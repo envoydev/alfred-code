@@ -4,7 +4,7 @@ The structure below shows the shape and density, not real project code - your sn
 
 **Bug mode (English request):**
 
-> This exists so the view always shows the latest user. A `Promise` is a coat-check ticket. You hand it over and get a stub back right away. The coat - the real value - arrives later. Read the stub too early and your hands are empty.
+> (high confidence) This exists so the view always shows the latest user. A `Promise` is a coat-check ticket. You hand it over and get a stub back right away. The coat - the real value - arrives later. Read the stub too early and your hands are empty.
 >
 > **1. The component asks for data.**
 > ```ts

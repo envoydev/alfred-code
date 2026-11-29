@@ -22,7 +22,7 @@ A general idea asked about this project ('how does the retry here back off?') ta
 
 ## The answer budget
 
-This walkthrough is a depth-lifted answer: it is written at this length because the user's own words lifted the house answer budget. Where they did not - a bare 'explain X', 'what is X', 'how does this work' - answer inside the house budget - 900 characters of prose, and bullets count - and offer the walkthrough in one line instead. The user's own words decide, not this file.
+This walkthrough is a depth-lifted answer: it is written at this length because the user's own words lifted the house answer budget. Where they did not - a bare 'explain X', 'what is X', 'how does this work' - answer inside the house budget - 900 characters of prose, and bullets count - and offer the walkthrough in one line instead. Where an entry of their personal preferences doc sets the budget, that entry holds in place of the 900 characters. The user's own words decide, not this file.
 
 Inside the lift, keep the answer in proportion to the question: drop a part that adds nothing to this topic.
 

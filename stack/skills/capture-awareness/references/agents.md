@@ -20,7 +20,7 @@ are the stack repo's `docs/capture-awareness-evidence.md` - an audit appendix, n
 ## Read, never assumed
 
 Every project trims the stack differently - skills left out of the pick, MCP servers the user registered or never
-did (the stack ships none), seats it never picked (each denied in `permissions.deny`). A predefined list would name
+did (the stack ships none), seats it never picked (never linked into `.claude/agents`) or switched off in `permissions.deny`. A predefined list would name
 capabilities the project does not have; the script reads the REAL inventory - the slash-only orchestration
 skills, the subagent seats, the MCP servers, the plugins - so every session knows exactly what this project can
 do and is never steered at a capability that is not there.
@@ -31,10 +31,10 @@ printed line behind it does not go in the report. It probes the `claude` CLI wit
 empty result (`<cmd> || echo none`, banned in `alfred-navigation.md`) and without `| head -N`, so `CLI absent` and
 `0 plugins` stay different report fields.
 
-A thin `.claude/agents` is not by itself a broken install: the core carries the seats (every skill is a copy under
-`.claude/skills`), so when a layer comes from plugins the script prints `SOURCE: PLUGIN-COVERED` and reports the
-UNION - what the enabled plugins carry plus whatever is copied locally. Stop and say so only when it printed
-neither a local nor a plugin source.
+A thin `.claude/agents` is not by itself a broken install: it links only the seats this project picked, and the core
+plugin carries none (every skill is a copy under `.claude/skills`). When a layer comes from other plugins, the script
+prints `SOURCE: PLUGIN-COVERED` and reports the UNION - what the enabled plugins carry plus whatever is copied
+locally. Stop and say so only when it printed neither a local nor a plugin source.
 
 ## The verdict lines
 

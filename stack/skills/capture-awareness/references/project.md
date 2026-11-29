@@ -227,7 +227,7 @@ lives, never by value. Before a local start, run the Data target check; before a
 - Reach: <the URL and port, the window, or the CLI entry>
 - Log in: <numbered steps - the screen, the fields, the role to pick - or 'no login, the app is open'>
 - Accounts: <one line per role - its purpose and the user name's home>
-- Credentials live in: <env var `<NAME>` | `<data root>/.secrets`, key `<NAME>` | vault item `<name>`> - checked for presence, never printed; a browser login asks the user to sign in, never types a stored value or its key name into a form; any other typed value goes through the secret guard's ask
+- Credentials live in: <env var `<NAME>` | `<data root>/.secrets`, key `<NAME>` | vault item `<name>`> - checked for presence, never printed; a browser login asks the user to sign in, never types a stored value or its key name into a form; a command that needs a value runs through the secret guard's `--with-sensitive`, and a value only a person can type is the user's to type
 
 ## Flows to verify
 <!-- id: flows-to-verify -->

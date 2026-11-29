@@ -83,10 +83,10 @@ test('M67: the shell-no-attach rationale is a maintainer comment in the path rul
         assert.ok(!/through the shell|first shell write/.test(live), `${name}.md: the injected text still explains the shell route: ${live}`);
         assert.match(squash(rule(name)), /<!--[^>]*shell[^>]*guard-read-whole-file\.js[^>]*-->/, `${name}.md keeps the rationale as a comment`);
     }
-    // audit 2026-11-19 C-1: the loader sends a path rule on a file-tool touch only (rules-session.js, its PostToolUse row), so a shell view attaches none
+    // audit 2026-11-29 C-2: each rule is also a native .claude/rules file, which Claude Code attaches on a one-file shell view
     const nav = injected('alfred-navigation');
-    assert.ok(nav.includes('The stack\'s path-scoped rules attach on a file-tool touch only (Read, Edit, Write) - a shell view or write attaches none, so the read guard names the governing rule on the first shell write.'), 'the always-on copy reaches the shell run and stays');
-    assert.ok(!nav.includes('Only a plain one-file view'), 'the native-attach claim the loader made stale');
+    assert.ok(nav.includes('The stack\'s path-scoped rules attach on a Read, Edit or Write, and on a one-file shell view with no pipe or redirect (`cat`, `head`, `tail`, `sed -n \'a,bp\'`, `grep`); any other shell read and every shell write attach none, so the read guard names the governing rule on the first shell write.'), 'the always-on copy reaches the shell run and stays');
+    assert.ok(!nav.includes('a shell view or write attaches none'), 'the file-tool-only claim the native copies made stale');
     assert.ok(!nav.includes('do not attach on the shell route'), 'the drifted claim');
     for (const name of ['csharp-conventions', 'markdown-docs'])
         assert.ok(squash(rule(name)).includes('gets no attach on a shell write'), `${name}.md: the comment names the shell write`);

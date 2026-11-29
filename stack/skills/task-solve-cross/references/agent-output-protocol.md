@@ -54,6 +54,7 @@ checked prior notes: <names | none>
 decisions: <the choice - precedent: <file:symbol | named rule> | none>
 ceilings: <where | limit | revisit when - one row per deliberate simplification | none>
 <the test results - devops: a literal `test:` line>
+deferred_runs: <the device smoke the main session owes - command + what it proves | none>      # the ionic implementer, on a native-critical task
 <anything blocked or diverging from the contract>
 status: DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED | BLOCKED_CONTRACT_CHANGE
 contract_version: <the card's - omitted entirely on a findings-plan dispatch>
@@ -74,6 +75,8 @@ status: SIGNED_OFF | PUNCH_LIST | BLOCKED_BY_BUILD | BLOCKED_BY_TESTS | CONTRACT
 contract_version: <the one gated against | none on a direct dispatch>
 ```
 
+A SIGNED_OFF may carry checks owed to the main session - a run on its `deferred_runs:` line, or a check the seat held no tool to observe on its UNVERIFIED line: the main session runs each one, or puts it to the user, before the commit, and a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, after which the verifier runs again.
+
 A rubric audit (`loop-code-quality`) returns the loop's keyed findings shape instead, with no footer; a plan audit (`task-verify-plan`) returns the eight fields its brief carries above the closing lines.
 
 A finding's severity is a claim: the orchestrator re-checks each one against the anchors and the skip-list below before routing it to an owner, and the integration-reviewer holds its own findings to the same three paragraphs.
@@ -93,10 +96,11 @@ status: SIGNED_OFF | PUNCH_LIST | CONTRACT_MISMATCH | BLOCKED_BY_TESTS | BLOCKED
 contract_version: v2
 summary: ...
 required_fixes: []            # each keyed to the owning domain + file/symbol
+deferred_runs: []             # each E2E run the main session owes - command + what it proves
 commit_allowed: true | false
 ```
 
-Commit is allowed only on SIGNED_OFF.
+Commit is allowed only on SIGNED_OFF, and with a `deferred_runs:` entry only once the main session has run each one green - `commit_allowed: false` until then, and a red one reopens the owning lane as a PUNCH_LIST.
 
 ## Security audit output
 

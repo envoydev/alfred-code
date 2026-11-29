@@ -16,8 +16,8 @@ Checked against Windows-MCP 0.8.8, the release the stack shipped until 2026-10-2
   holds) over a fixed `Wait`.
 - **Apps:** `App` (launch, switch, resize - and `launch_executable`, which starts any program with the
   arguments and working folder given).
-- **Control:** `ControlStatus` (read-only: who holds the desktop - the AI or the user - and the user's
-  idle wait left, in seconds).
+- **Control:** `ControlStatus` (who holds the desktop - the AI or the user - and the user's idle wait
+  left, in seconds; a current release's `release=true` hands the desktop back to the user).
 - **Other:** `Clipboard`, `Scrape`, `Notification`, and - switched off by the gate below - `PowerShell`,
   `Registry`, `Process`, `FileSystem` (read, write, copy, move, delete).
 
@@ -55,8 +55,10 @@ may have changed under the user's hands. Never race the user for the input.
   elevated one: an app started as administrator takes no clicks from a Claude Code that is not, and
   the reverse. A UAC prompt runs on the secure desktop and can never be automated - the user answers
   it.
-- **Screenshot size.** `WINDOWS_MCP_SCREENSHOT_SCALE` (0.1 to 1.0, default 1.0) shrinks every
-  screenshot; 0.5 keeps a 4K or multi-monitor desktop readable and cheap. Set it in the server's
+- **Screenshot size.** `WINDOWS_MCP_SCREENSHOT_SCALE` (0.1 to 1.0, default 1.0) scales every
+  screenshot, and a release can also cap the image size: a current one caps every image by default,
+  so on a desktop larger than the cap only a low value makes it smaller. Read the current README
+  through the documentation tools before you pick a value. Set it in the server's
   `env`, or the shell that starts Claude Code. An image costs its area in
   28x28-pixel patches, capped per model (platform.claude.com vision docs, read 2026-10-11): a
   1728x1046 screenshot is about 2.4k tokens at 1.0, 1.4k at 0.75 and 0.6k at 0.5, and every later

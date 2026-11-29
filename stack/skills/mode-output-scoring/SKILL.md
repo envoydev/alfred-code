@@ -13,7 +13,7 @@ A drafted output is graded by a fresh, read-only output-scoring seat that never 
 - A `scoring: on (level <n>, rounds <r>, ...)` line is in context and a producer is about to release an output it names - a designer plan file, a root-cause verdict, an inline plan.
 - A `scoring: stacked for this request (...)` line is in context: whatever this request releases is graded, under its own rubric, or as `custom` when no producer ran.
 - No such line in context: do nothing; the producer releases as today.
-- The switch: `/alfred-code:mode:scoring on` / `/alfred-code:mode:scoring off`, typed on its own line, turns the scoring on or off for the session. Typed with only a `--mode-*` token (a retired flag), this skill grades nothing: say in one line that the mode command replaced it, and stop.
+- The switch: `/alfred-code:mode:scoring on` / `/alfred-code:mode:scoring off`, typed on its own line, turns the scoring on or off; on stays on, new sessions included, until the off command (with no hook running, for this conversation only). Typed with only a `--mode-*` token (a retired flag), this skill grades nothing: say in one line that the mode command replaced it, and stop.
 - Each producer carries the line that brings it here, in one of two shapes:
   - automatic outputs: 'Where a `scoring: on` line naming <output> or a `scoring: stacked` line is in context, the FIRST action before releasing <output> is the `mode-output-scoring` Skill call with output `<name>`.'
   - typed-only outputs: 'Where a `scoring: stacked` line is in context, the FIRST action before releasing <output> is the `mode-output-scoring` Skill call with output `<name>`.'

@@ -18,7 +18,7 @@ description: House baseline - security. Always-on (no paths), installer-managed 
 
 ## Past the workspace
 
-- A read or a write past the workspace - another project's files or its database included - needs the user's yes first.
+- A read or a write past the workspace - another project's files or its database included - needs the user's yes first. Under auto-run, unless the user's request names the step, skip it and list it for the user in the close.
 
 ## Credentials
 

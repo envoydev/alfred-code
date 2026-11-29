@@ -10,9 +10,10 @@ The habits-adjust-agents-md skill fills it (create) or brings an existing one up
 ends on the deterministic check; by hand, the steps are:
 1. Write the sections from the authoring outline in the comment below - the H1 carries the folder name the
    seed stamped (`__PROJECT_NAME__` in a hand copy): make it the project's own name - then delete that comment.
-2. List no rules here: every rule loads itself - the library ones sent by the plugin from .alfred/stack/rules/, the
-   generated ones from .claude/rules/ (the `alfred-*` set each session, a path-scoped rule on its own `paths:`) - so a
-   list only repeats them in every session.
+2. List no rules here: every rule loads itself from .claude/rules/ (the `alfred-*` set each session, a path-scoped
+   rule on its own `paths:`) - the library ones as the installer's native copies (the plugin sends one that has no
+   copy yet, and every rule to Cursor), the generated ones as their capture writes them - so a list only repeats them
+   in every session.
 If the repo already has a root AGENTS.md (for other agent tooling), it IS the project's file: the
 installer seeds nothing beside it, and it is improved in place, never replaced by this template. Claude
 Code reads an AGENTS.md on its own only while no CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md sits in
@@ -45,7 +46,7 @@ records and whose docs outrank this file, so it never lands here), the freeze (n
 moved on), the TODO ledger (scratch notes), and the single source (everything here, nothing routed to a
 scoped rule or a skill).
 Prune it when things go wrong, and test a change by watching whether behaviour shifts. The cross-project working conventions
-are NOT here: they load from the always-on library rules in .alfred/stack/rules/ (installer-managed,
+are NOT here: they load from the always-on library rules in .claude/rules/ (installer-managed,
 refreshed on update) - never restate or list them in this file. (HTML comment: stripped from injection,
 so an unfilled template pays nothing for this block.) -->
 

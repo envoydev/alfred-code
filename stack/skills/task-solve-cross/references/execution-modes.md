@@ -104,9 +104,9 @@ The mode carries the seat set; each seat's effort is its own pin. Angular, three
 angular_small:   # one component/file, no API/auth/state change
   flow: single_chat or web-angular-implementer only
   model: { implementer: sonnet-medium }
-angular_medium:  # new page, local state or API service, tests, contract unchanged
-  flow: [web-angular-solution-designer, web-angular-implementer, web-angular-verifier]
-  model: { designer: opus-xhigh, implementer: sonnet-medium, verifier: sonnet-xhigh }
+angular_medium:  # new page, local state or API service, tests, contract unchanged - no risk trigger
+  flow: web-angular-implementer only (implementer_only) - the main session verifies
+  model: { implementer: sonnet-medium }
 angular_large:   # multiple areas, auth-sensitive UI, complex state, or a cross-domain API change
   flow: [web-angular-solution-designer, web-angular-implementer x N, web-angular-verifier]
   model: { designer: opus-xhigh, implementers: sonnet-medium, verifier: sonnet-xhigh }
@@ -122,11 +122,11 @@ Emit compact metadata, not repeated prompts:
 task_id: ANG-042
 domain: web-angular
 classification: medium
-risk_level: medium
+risk_level: high
 flow: domain_trio
 agents: [web-angular-solution-designer, web-angular-implementer, web-angular-verifier]
 contract_version: none
-reason: [adds a routed page, form validation, needs tests, no backend contract change]
+reason: [adds a routed page behind an admin role guard - an auth risk trigger, form validation, needs tests, no backend contract change]
 ```
 
 ## Issue / bug modes
