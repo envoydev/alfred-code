@@ -88,6 +88,21 @@ ONE line naming why it is a no-op (`[step 7/12 - plugins] skipped - area not sel
 vanishes, and steps are never merged, reordered, renumbered, or invented. Two runs must be
 comparable banner by banner; the content varies, the skeleton never does.
 
+## Do not
+
+- Do not fall back to a full re-install - this is the update path; a from-scratch install is the
+  sibling `init` command's install phase. Never present a layer question without its
+  `[step n/12 - <name>] ... · next: <name>` banner or without the full-catalog table.
+- Never drop a locked row on the user's behalf, never remove an orphan silently, and never
+  re-offer an orphan the user chose to keep - the reason column is the answer, the dependent's
+  layer is the remedy.
+- Do not paste tool output other than the decision tables, or run chatty per-file commands - the 'Narrate, don't trace' contract
+  holds for the whole run.
+- Do not skip the area pick, the walked layers, the add/drop rounds, the prerequisite gate, or the explicit-removal
+  pass. Do not write the archive, the extracted repo, or the working files into the project
+  tree, and do not leave `$TMP` behind on any exit path. Do not commit anything on the user's
+  behalf.
+
 ## 1. Install status - find it, inventory it, diff it
 
 - **Find the install.** `node "$TMP/repo/scripts/install/stamp.js" state .` prints one word (two for a worktree), read
@@ -625,18 +640,3 @@ The line is CONDITIONAL: print it only when the card carries nothing OWED. A sti
 Remove `$TMP` per `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md`, on EVERY exit path of
 THIS command: after a successful update, after an abort, after a blocker, and after the step-1
 'nothing changed, stop here' case. Then confirm the project tree holds only installed artifacts.
-
-## Do not
-
-- Do not fall back to a full re-install - this is the update path; a from-scratch install is the
-  sibling `init` command's install phase. Never present a layer question without its
-  `[step n/12 - <name>] ... · next: <name>` banner or without the full-catalog table.
-- Never drop a locked row on the user's behalf, never remove an orphan silently, and never
-  re-offer an orphan the user chose to keep - the reason column is the answer, the dependent's
-  layer is the remedy.
-- Do not paste tool output other than the decision tables, or run chatty per-file commands - the 'Narrate, don't trace' contract
-  holds for the whole run.
-- Do not skip the area pick, the walked layers, the add/drop rounds, the prerequisite gate, or the explicit-removal
-  pass. Do not write the archive, the extracted repo, or the working files into the project
-  tree, and do not leave `$TMP` behind on any exit path. Do not commit anything on the user's
-  behalf.

@@ -84,6 +84,27 @@ the next ask after a gap in the numbers (6 of 12 were missing in one run - audit
 
 1 find + inventory · 2 detect stacks · 3 rules · 4 agents · 5 skills · 6 hooks · 7 plugins · 8 environment · 9 judgment review · 10 apply · 11 post-check
 
+## Do not
+
+- Do not add or remove on a detection the user disputes, and never act on a layer without its
+  consent round - the evidence line and the per-layer consent are the whole safety model.
+- Do not touch a deliberate non-stack extra, an always-baseline item already installed, or a shared
+  item whose owning stack IS present - the tool already excludes these; never second-guess it.
+- Do not act on a `no-evidence:` advisory - it is information, not a removal candidate; package
+  absence is weak proof (vendored code, a preinstalled skill for planned work, a scan miss).
+- Do not act on a DORMANT advisory without an explicit user request, and never present dormancy
+  as a removal argument - occasion-bound machinery earns its place on the occasion; cite the
+  item's own description, not an invented usage frequency.
+- Do not propose a judgment drop or add without its gate evidence - the corroboration trail
+  (named greps with their zero or quoted-positive hits, the skill's own exclusion check) or the
+  verbatim-quoted conflicting rule with its source - and never put a JUDGMENT row in a signal-tier
+  table - the two have different reliability and the user must always see which is which. A
+  judgment add additionally needs a trail the run itself surfaced - never a speculative catalog
+  sweep - and an overlap drop additionally needs the survivor's gap named: a 'redundant' claim
+  that cannot say what the drop candidate uniquely does has not finished the analysis.
+- Do not skip the prerequisite gate before an install, and never remove what a kept item still
+  needs. Do not paste tool output (except the step-11 reports, verbatim) or leave `$TMP` behind on any exit path. Do not commit anything.
+
 ## 1. Find the install and inventory it
 
 Confirm the install (above), then **inventory the installed set through the
@@ -689,24 +710,3 @@ Remove `$TMP` per `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol
 "$MARK"` after the resolve block, never a glob such as `alfred-code-run.*` (zsh aborts the whole line on a glob
 that matches nothing - audit 2026-10-20 C16, 4f2bfdee) - on EVERY exit path of THIS command: after apply, after an abort, after a disputed-detection stop, and after a clean bill
 (nothing redundant or missing). Then confirm the project tree holds only installed artifacts.
-
-## Do not
-
-- Do not add or remove on a detection the user disputes, and never act on a layer without its
-  consent round - the evidence line and the per-layer consent are the whole safety model.
-- Do not touch a deliberate non-stack extra, an always-baseline item already installed, or a shared
-  item whose owning stack IS present - the tool already excludes these; never second-guess it.
-- Do not act on a `no-evidence:` advisory - it is information, not a removal candidate; package
-  absence is weak proof (vendored code, a preinstalled skill for planned work, a scan miss).
-- Do not act on a DORMANT advisory without an explicit user request, and never present dormancy
-  as a removal argument - occasion-bound machinery earns its place on the occasion; cite the
-  item's own description, not an invented usage frequency.
-- Do not propose a judgment drop or add without its gate evidence - the corroboration trail
-  (named greps with their zero or quoted-positive hits, the skill's own exclusion check) or the
-  verbatim-quoted conflicting rule with its source - and never put a JUDGMENT row in a signal-tier
-  table - the two have different reliability and the user must always see which is which. A
-  judgment add additionally needs a trail the run itself surfaced - never a speculative catalog
-  sweep - and an overlap drop additionally needs the survivor's gap named: a 'redundant' claim
-  that cannot say what the drop candidate uniquely does has not finished the analysis.
-- Do not skip the prerequisite gate before an install, and never remove what a kept item still
-  needs. Do not paste tool output (except the step-11 reports, verbatim) or leave `$TMP` behind on any exit path. Do not commit anything.
