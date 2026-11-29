@@ -51,6 +51,21 @@
         "Measured on 2026-09-29: 89 skills, none using allowed-tools or disallowed-tools; descriptions 13,586 chars total (~153 chars, ~40 tokens each); 24 bodies over 12k chars and 2 over 20k; the reference layer held 193 files (an earlier 146-file layer had 4 reachable only through a sibling); no skill directory held a human-centric file (README, CHANGELOG)."
       ]
     },
+    "commands": {
+      "roots": [
+        "setup-plugin/commands"
+      ],
+      "checks": [
+        "npm run lint",
+        "npm test"
+      ],
+      "notes": [
+        "The shipped commands live in setup-plugin/commands: configure, init, status, uninstall, update and validate, and the three mode switches in setup-plugin/commands/mode (auto-compact, auto-run, scoring). They reach an install through the core plugin as /alfred-code:<name> and /alfred-code:mode:<name>.",
+        "The mode commands are answered by hooks at UserPromptSubmit (guard-fresh-session-start.js modePrompt for auto-run and auto-compact, communication-reminder.js for scoring), each with one [mode] line the command body says word for word; .claude/rules/repo-hooks.md holds the contract.",
+        "The guided commands route through the setup-plugin router skill and its references (walk.md, init-install.md); lint pins their ask templates (SETUP_ASK_TEMPLATES) and check 61 their (Recommended) marks.",
+        "A command that writes (init, configure, update, uninstall) is exercised only in a throwaway project from this working tree (--source <repo>), with HOME and CLAUDE_CONFIG_DIR inside it and the keychain stub first on PATH, never in this repo or a real consuming project."
+      ]
+    },
     "agents": {
       "roots": [
         "stack/agents"

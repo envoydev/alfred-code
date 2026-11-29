@@ -1,5 +1,6 @@
 ---
-description: "ADJUST an existing Alfred Code install - inventory what is actually installed, report what an update would bring (the stamp compare), pick WHICH areas to adjust, then walk the chosen areas with init's install-phase walk in DELTA mode (one shared walk text), in dependency order: each layer shows ONE numbered table of the whole catalog with what is installed and what is locked (the required-by reason shown), then one call of ADD and DROP option questions (a Pick option opens grouped multi-select choices); an environment area adjusts the stack's own env values (the environment.json catalog) on the same consent. Every scope - project, user or local - and a move between them. Drops cascade BOTH ways, always with consent: what a dropped item alone pulled in is offered for removal at its own layer, and dropping a required item offers the dependent rules/agents that hold it for removal with it - nothing is ever removed silently. Prerequisite check, the installer's update action, explicit removals, and an OFFERED (never forced) AGENTS.md reconcile close the run. NOT for a first install - that is the sibling init command; for a plain refresh (+ prune of upstream removals) the sibling update command is the shorter path."
+description: "ADJUST an existing Alfred Code install - see what an update would bring, then add or drop rules, agents, skills, hooks and plugins and change the stack's settings, area by area, each change on your consent (a drop's dependents included); any scope, or a move between scopes. NOT for a first install - that is the sibling init command; a plain refresh is the sibling update command."
+argument-hint: "[--docs-versioning git|local]"
 disable-model-invocation: true
 ---
 
@@ -12,6 +13,15 @@ deterministic work; you orchestrate. Two differences from that install phase: th
 the baseline selection is what is INSTALLED, not the recommendations, so every layer is a straight
 modify with no recommended phase - and the action is `update`, not `install`. (For a no-questions refresh that also prunes what upstream removed, the
 sibling `update` command is the shorter path - this command is for CHOOSING what changes.)
+
+**The one argument, checked before any call.** The only text this command reads after its name is the docs
+versioning flag, spelled `--docs-versioning <value>` or `--docs-versioning=<value>`, its value `git` or `local` in any
+letter case - lower-case it, as the installer does (`scripts/install/args.js`); step 11 passes it on. A bare
+`--docs-versioning` with no value passes nothing, as before. Any other value, another flag or any other word stops the
+run before the first tool call, so nothing is read or written. Print this line:
+`usage: /alfred-code:configure [--docs-versioning git|local]`
+then one line naming what was typed, and end the turn. Why here: the installer refuses such a value before it writes,
+but it runs only at step 11, after step 8 may have written through `variables.js set`.
 
 **This run needs NO conversation context - so it is worth MOVING, but only out of a session that
 is actually loaded.** Measure before you ask: this session's own per-message context is `input +
@@ -294,7 +304,7 @@ refuses a mode key. Nothing else needs editing. Apply on consent with ONE
 `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ...` naming ONLY the chosen keys - it
 writes each where it takes effect and prints the file; a refused key is named with its reason. The one EXCEPTION is a
 MISSING `ALFRED_CODE_DOCS_VERSIONING` row accepted at its previewed (recommended) value: write that one by running
-`node $TMP/repo/scripts/stamp-docs-root.js <project root> --seed-versioning` instead, so the write re-probes at
+`node "$TMP/repo/scripts/stamp-docs-root.js" <project root> --seed-versioning` instead, so the write re-probes at
 write time rather than trusting a preview a few turns stale, and report its printed line. A typed override (Other)
 for that same row is a deliberate decision like any other row's and goes through `variables.js set` as-is. A key the
 workspace answers (its `show` source is `from <rel>`) is not MISSING: show no MISSING row for it. Area

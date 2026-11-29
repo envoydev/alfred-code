@@ -1,5 +1,5 @@
 ---
-description: "RECONCILE an existing Alfred Code install to THIS project - detect the project's real stacks by artifact (init's install-phase step-3 scan), inventory what is installed at any scope (project, user or local), then walk the selection one layer at a time (rules -> agents -> skills -> hooks -> plugins) showing, per layer, what is REDUNDANT (installed but its whole owning stack is absent - remove?) and what is MISSING (the detected stacks' + baseline closure not installed here - add?), each pre-marked with its reason and taken on per-item consent. Shared items, deliberate non-stack extras, and the always-baseline already installed are never touched. Detection evidence for every absent stack is shown BEFORE the walk so a mis-detection is vetoable. After the mechanical walk, a JUDGMENT step corroborates the advisory items' non-use in the code (named greps for the skill's domain, its own do-not-load exclusions, the docs' own citations of it) reviews the remainder against the project's stated conventions incl. version pins (a latest-major guidance tool fights a project pinned older - a citable conflict), mirrors gate 1 for ADDS (an uninstalled skill whose domain the code provably touches though no manifest signal covers it - only from trails the run itself surfaced, never a speculative catalog sweep), and hunts functional OVERLAP among kept items (two items covering one capability, the project docs citing only one - proposed only with the survivor's unique gap named) - drops and adds proposed only with gate evidence, each RANKED (MATERIAL/MINOR) and readable as what-it-does / why-marginal-here / the-keep-exception / recommendation, visibly labeled as judgment, never mixed with the signal tiers; plus a plain-text DORMANT advisory naming installed occasion-bound items (their own descriptions mark them release-/upgrade-/audit-time) with each one's honest idle cost and off lever - informational, acted on only by explicit request. Accepted adds and removes apply in ONE installer run over the read-back (--add / --drop) - the path configure uses; only a plugin uninstall stays explicit. This is the project-relative two-way audit that init (fresh), update (refresh), and configure (manual add/drop) do not do."
+description: "RECONCILE an existing Alfred Code install to THIS project - detect its stacks, then offer to remove what an absent stack brought and add what a detected stack is missing, layer by layer and on your consent, with a cited judgment review and an install audit at the end. NOT for picking items by hand - that is the sibling configure command; a refresh is update, a first install init."
 disable-model-invocation: true
 ---
 
@@ -132,7 +132,7 @@ next stamp rewrite drops it; never go looking for the withheld name. An `unrecor
 line is a stack copy made before the stamp recorded skills (its heading is one the stack shipped):
 the step-10 apply takes it over, so name it with the drift rows. The layout rows (`native-rule-*`,
 `link-*`, `seat-deny-left`, `exclude-drift`, `agents-shared-repo`) print here too: step 11 says what each
-means, and this report names them with the drift rows. Step 12 runs the same check again
+means, and this report names them with the drift rows. Step 11 runs the same check again
 over the result.
 
 ## 2. Detect the project's stacks - and show the evidence
@@ -493,9 +493,9 @@ output to `$TMP/select.out` - then:
   longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
  The installer closes the selection and copies the added artifacts; already-installed
   ones are simply re-laid, harmless. Show the prereq report first; never install past a blocker.
-- **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run: a core
-  seat is denied, a hook on the plugin route is named in `ALFRED_CODE_HOOKS_OFF`, a copied or
-  library skill, agent, rule or hook loses its file (a copied hook its wiring too). Report them from `grep -E 'installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|removed \(dropped\)|overwriting a hand-edited copy' "$TMP/install.log"` - for each `--drop <line> not applied - something kept requires it` among them, its reason is `grep -F 'installed-only: required: <line> ' "$TMP/install.log"`; a `dropping plugin <name>` for a `keep-parked` name is no removal, leave it out: `skill <name> stays loaded` is a core
+- **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run: a hook
+  on the plugin route is named in `ALFRED_CODE_HOOKS_OFF`, and a copied or library skill, agent,
+  rule or hook loses its file - an agent its link and store folder too, a copied hook its wiring. Report them from `grep -E 'installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|removed \(dropped\)|overwriting a hand-edited copy' "$TMP/install.log"` - for each `--drop <line> not applied - something kept requires it` among them, its reason is `grep -F 'installed-only: required: <line> ' "$TMP/install.log"`; a `dropping plugin <name>` for a `keep-parked` name is no removal, leave it out: `skill <name> stays loaded` is a core
   skill, which the core plugin goes on carrying - report it as carried, never as removed; `--drop
   <line> not applied` is an item something kept requires, or an always-on rule or skill (`locked`) -
   report it as kept, with the reason; a stack entry enabled at a broader scope is switched off for this
@@ -528,22 +528,6 @@ node "$TMP/repo/scripts/workspace.js" plan --root . --rescan --source "$TMP/repo
 
 Nothing printed: no project is joined below, and none is set aside - go on to step 11. Otherwise follow `validate-workspace.md`, printed
 with the plan: the fit check per child, its asks and the cascade, before step 11.
-
-**The run closes on a suggestion card, never on a question.** After the report, list the
-follow-ups that are the USER's to run - restart for a plugin change, `/capture-awareness`
-(when installed and this run added or removed something it lists), a manual-only capture whose
-output this run made stale, a credential to rotate or set by
-hand - as `Suggested next steps`, the recommended one first and each with the one reason it
-matters ('`/capture-awareness` - validate added 3 skills, so the generated
-inventory is short'). No AskUserQuestion over them: the walk's asks end with the installer (a
-write still gets its consent ask where it happens), and the closing ask over follow-ups was
-dropped as friction - the user's call, made knowing a prose next step was ignored 3 of 3 in one
-audited session, which is why the reason rides beside every step. Close with this line, verbatim:
-'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
-guard reads that sentence as a finished close; without it a 'done + next step' card is blocked
-as a stall and the guard demands the very ask this paragraph removes.
-The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead (measured: one close stated 'Still owed: revoke the old token in Sentry's dashboard' and this line in the same message). An item the user DEFERRED through an AskUserQuestion answer in this run ('Acknowledge and defer') is not owed: list it on ONE line that starts `Deferred by you:` and close with the line above - the stop-contract guard does not count that line as pending (audit 2026-10-11, session 6288ad94: a close listing a deferred rotation as 'Still owed from you' was blocked, and the retry cost 142.0k cache-read).
-
 
 ## 11. Post-check
 
@@ -683,6 +667,21 @@ It prints ONE `turn-check: advise - ...` line (done claims over an edit with not
 reached 3 in the newest 10 sessions) or nothing. At a workspace root the advisory covers the root and each child, each
 row carrying its `<rel>: `. Paste each printed line as-is in the same fenced block; nothing printed means no row. It is advisory: never write `ALFRED_CODE_TURN_CHECK` from this command -
 the user sets it through `/alfred-code:configure` or by hand.
+
+**The run closes on a suggestion card, never on a question.** After the report, list the
+follow-ups that are the USER's to run - restart for a plugin change, `/capture-awareness`
+(when installed and this run added or removed something it lists), a manual-only capture whose
+output this run made stale, a credential to rotate or set by
+hand - as `Suggested next steps`, the recommended one first and each with the one reason it
+matters ('`/capture-awareness` - validate added 3 skills, so the generated
+inventory is short'). No AskUserQuestion over them: the walk's asks end with the installer (a
+write still gets its consent ask where it happens), and the closing ask over follow-ups was
+dropped as friction - the user's call, made knowing a prose next step was ignored 3 of 3 in one
+audited session, which is why the reason rides beside every step. Close with this line, verbatim:
+'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
+guard reads that sentence as a finished close; without it a 'done + next step' card is blocked
+as a stall and the guard demands the very ask this paragraph removes.
+The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead (measured: one close stated 'Still owed: revoke the old token in Sentry's dashboard' and this line in the same message). An item the user DEFERRED through an AskUserQuestion answer in this run ('Acknowledge and defer') is not owed: list it on ONE line that starts `Deferred by you:` and close with the line above - the stop-contract guard does not count that line as pending (audit 2026-10-11, session 6288ad94: a close listing a deferred rotation as 'Still owed from you' was blocked, and the retry cost 142.0k cache-read).
 
 ## Clean up the temp dir - ALWAYS
 
