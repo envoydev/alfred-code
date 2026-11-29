@@ -14,6 +14,16 @@ touched. Quiet machinery - read, render the tables, one
 narration line per area at most. Anything the user wants CHANGED routes to the sibling commands
 (`configure` to add/drop, `update` to refresh, `validate` to reconcile).
 
+## Do not
+
+- Never download the source, resolve a snapshot, compute an upstream delta, or name what an update
+  would bring - that is `configure`'s opening. Never write or delete anything, `$TMP` included.
+- Never decide an install exists from `.claude/skills` or `.claude/agents` - the stamp state is the
+  one test.
+- Never render a chosen area without its banner, merge areas into one table, or reorder them.
+- Never emit a table in fragments - all reads done, then the block in one piece.
+- Never paste file bodies (a doc's stamp line is the exception) - tables only.
+
 ## 1. Find the install
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/install/stamp.js" state .` - one word (two for a worktree), read from the same
@@ -386,13 +396,3 @@ One line, no summary prose: point unfinished captures at their skills (`architec
 captured - /capture-awareness architecture`), a health failure or a `drift` / `behind` library row
 at the sibling command that fixes it, and changes at the sibling commands. Nothing else - this
 command's output IS the tables.
-
-## Do not
-
-- Never download the source, resolve a snapshot, compute an upstream delta, or name what an update
-  would bring - that is `configure`'s opening. Never write or delete anything, `$TMP` included.
-- Never decide an install exists from `.claude/skills` or `.claude/agents` - the stamp state is the
-  one test.
-- Never render a chosen area without its banner, merge areas into one table, or reorder them.
-- Never emit a table in fragments - all reads done, then the block in one piece.
-- Never paste file bodies (a doc's stamp line is the exception) - tables only.
