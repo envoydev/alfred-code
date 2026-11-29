@@ -49,7 +49,7 @@ A change-request word and a push count on every server. A branch, tag, file or r
 forge-shaped server: the input names a remote repository (`owner` + `repo`, a `group/project` path, a repository id),
 or the server's key carries a forge word and the input names no local checkout (`repo_path`, an absolute path), or the
 MCP configs launch it as a forge server. So Supabase's and Neon's `create_branch`, Sentry's `create_release`, AWS's
-`tag_resource` and a local git server's `git_commit` are not forge calls, and are neither denied nor asked.
+`tag_resource` and a local git server's `git_commit` are not forge calls and get no forge ask; the commit gate judges that `git_commit` as a `git commit` in the repo it names (hooks audit 2026-11-29 B10-RG1).
 
 ## Stub-session probe - the real payload, no model
 
@@ -144,7 +144,7 @@ second clone moved refs as a teammate (or a tool that bypassed the gate) would.
 | The guard ledgered a push whose call never finished (no PostToolUse) | Loud - an unconfirmed act explains nothing; the same push confirmed is silent |
 | The push half of the guard off | Nothing gated, the push still ledgered, the Stop silent |
 | A push from a worktree, the session in the main checkout | The act is ledgered at the repository root and explains `feat/wt`; no ledger in the worktree |
-| Supabase / Sentry / local-git `create_branch`, `create_release`, `git_commit` | Neither denied nor asked, attended or not; `github__create_branch {owner, repo}` and `tea pulls m 3` are gated |
+| Supabase / Sentry / local-git `create_branch`, `create_release`, `git_commit` | No forge ask, attended or not (a local `git_commit` is judged by the commit gate since 2026-11-29); `github__create_branch {owner, repo}` and `tea pulls m 3` are gated |
 | `glab mr subscribe`, `gh pr lock`, `az repos pr reviewer add`, `tea pulls reject` unattended | Not denied |
 
 ## No credential prompt

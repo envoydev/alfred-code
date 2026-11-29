@@ -3,7 +3,7 @@
 'use strict';
 const test = require('node:test');
 require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf, legacyBlock, blockText, askText } = require('./hook-test-env');
+const { verdictOf, legacyBlock, blockText } = require('./hook-test-env');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - the hold is made unattended too
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -71,9 +71,9 @@ const pre = (tool, input, session, extra = {}) => ({ hook_event_name: 'PreToolUs
 const edit = (file, session, extra) => pre('Edit', { file_path: file, old_string: 'x', new_string: 'y' }, session, extra);
 const bash = (command, session, extra) => pre('Bash', { command }, session, extra);
 const out = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput || {}; } catch { return {}; } };
-// The hold asks where a person can answer (guards ask): `denied` is a hold, `reason` the text the model reads after it (the pushed
-// pieces and the PATH line), `legacyBlock` giving the reason of an ask or a deny alike.
-const denied = (r) => verdictOf(r) === 'ask';
+// The hold denies in every mode (hooks audit 2026-11-29 B12-PS1): `denied` is a hold, `reason` the text the model reads in it
+// (the pushed pieces and the PATH line), `legacyBlock` giving the reason of an ask or a deny alike.
+const denied = (r) => verdictOf(r) === 'deny';
 const reason = (r) => (verdictOf(r) ? legacyBlock(r).stderr : '');
 // A hand-over that lets the call run (card item 13): the docs ride additionalContext, no permission decision.
 const handed = (r) => (out(r).permissionDecision === undefined ? String(out(r).additionalContext || '') : '');
@@ -210,6 +210,24 @@ test('the first git write waits for the git doc, its locked entries first, read 
         const again = reason(p.hook(bash('git push', sid())));
         assert.match(again, /name a branch topic\/<ticket>/, 'a new session reads the doc as it is now');
         assert.doesNotMatch(again, /feature\/<ticket>/);
+    }
+    finally { p.rm(); }
+});
+
+test('a git write through the PowerShell tool and a Monitor command waits for the git doc as a Bash one does (hooks audit 2026-11-29 B12-PS3)', () =>
+{
+    const p = project();
+    try
+    {
+        for (const tool of ['PowerShell', 'Monitor'])
+        {
+            const s = sid();
+            const held = p.hook(pre(tool, { command: 'git commit -m "x"' }, s));
+            assert.ok(denied(held), `${tool}: ${held.stdout}`);
+            assert.match(reason(held), /^(?:.*\n)?Before this git write, read the user's git preferences/);
+            assert.match(reason(held), /Do NOT commit or push/, 'the locked entries ride the hold');
+            assert.ok(!denied(p.hook(pre(tool, { command: 'git commit -m "x"' }, s))), `${tool}: the retry goes through`);
+        }
     }
     finally { p.rm(); }
 });
@@ -743,6 +761,29 @@ test('PF-6: the navigation server\'s rename and safe delete are edits', () =>
     finally { p.rm(); }
 });
 
+// hooks audit 2026-11-29 B2-X1: the hook is wired on every MCP call, but a filesystem server's write reached src/ unheld.
+test('B2-X1: a filesystem server\'s write_file, edit_file and move_file take the first-edit hold', () =>
+{
+    const p = project();
+    try
+    {
+        const writes = [
+            ['mcp__filesystem__write_file', { path: 'src/app.ts', content: 'x' }],
+            ['mcp__filesystem__edit_file', { path: 'src/app.ts', edits: [{ oldText: 'a', newText: 'b' }] }],
+            ['mcp__fs__move_file', { source: 'src/app.ts', destination: 'src/main.ts' }],
+        ];
+        for (const [tool, input] of writes)
+        {
+            const r = p.hook(pre(tool, input, sid()));
+            assert.ok(denied(r), tool);
+            assert.match(reason(r), /Single quotes/, `${tool}: the target picks its section`);
+        }
+        assert.ok(!denied(p.hook(pre('mcp__filesystem__edit_file', { path: 'src/app.ts', edits: [], dryRun: true }, sid()))), 'a dry run writes nothing');
+        assert.ok(!denied(p.hook(pre('mcp__filesystem__read_text_file', { path: 'src/app.ts' }, sid()))), 'a read is no edit');
+    }
+    finally { p.rm(); }
+});
+
 test('PF-7 / G1: a seat in .claude/worktrees is held like the project, and a linked worktree reads the main checkout\'s docs', () =>
 {
     const p = project({ docs: { 'PERSONAL-PREFERENCES.md': PERSONAL_PREFS, 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'PROJECT-CODE-PREFERENCES.md': PROJECT } });
@@ -912,7 +953,7 @@ test('a forge write on any transport is a git write: other CLIs and MCP servers,
             assert.ok(denied(p.hook(bash(cmd, sid()))), cmd);
         for (const [tool, input] of [['mcp__gitlab__create_merge_request', { title: 't' }], ['mcp__ado__repo_pull_request_write', { action: 'update', autoComplete: true }], ['mcp__github__push_files', { branch: 'main', files: [] }], ['mcp__gitlab__create_release', { tag_name: 'v1' }]])
             assert.ok(denied(p.hook(mcpCall(tool, input, sid()))), tool);
-        for (const [tool, input] of [['mcp__gitlab__get_merge_request', { merge_request_iid: 4 }], ['mcp__github__pull_request_read', { method: 'get_diff' }], ['mcp__fs__write_file', { path: 'a', content: 'b' }], ['mcp__github__add_issue_comment', { body: 'x' }]])
+        for (const [tool, input] of [['mcp__gitlab__get_merge_request', { merge_request_iid: 4 }], ['mcp__github__pull_request_read', { method: 'get_diff' }], ['mcp__fs__read_text_file', { path: 'a' }], ['mcp__github__add_issue_comment', { body: 'x' }]])
             assert.ok(!denied(p.hook(mcpCall(tool, input, sid()))), tool);
         for (const cmd of ['glab mr view 4', 'glab ci status --live', 'echo glab mr merge 4'])
             assert.ok(!denied(p.hook(bash(cmd, sid()))), cmd);
@@ -2355,24 +2396,20 @@ test('member: the first edit under a child is denied with the child\'s code docs
     finally { p.rm(); }
 });
 
-test('preferences-session: the hold asks with the docs pieces in the model text, and denies with today\'s text where nobody can answer', () =>
+test('preferences-session: the hold denies in every mode with the docs pieces in its reason - a prompt would let a Yes run the change before the docs arrive (hooks audit 2026-11-29 B12-PS1)', () =>
 {
     const p = joined();
     try
     {
-        const held = p.hook(edit('api/src/x.ts', sid()));
-        assert.strictEqual(verdictOf(held), 'ask', held.stdout);
-        assert.match(askText(held), /^alfred-code preferences-session: /);
-        assert.doesNotMatch(askText(held), /API-CODE/, 'the user\'s line is the first sentence, not the docs');
-        assert.match(askText(held), /read the user's/, 'the prompt says what is held, not the PATH line (review fix round 1)');
-        assert.match(askText(held), /^alfred-code preferences-session: Before changing/, 'the prompt opens with the hold, not the PATH line');
-        assert.ok(pathSecond(blockText(held)), 'the model text keeps the PATH line, ahead of the paths it governs');
-        assert.match(blockText(held), /API-CODE/);
-        const dontAsk = p.hook(edit('api/src/x.ts', sid(), { permission_mode: 'dontAsk' }));
-        assert.strictEqual(verdictOf(dontAsk), 'deny', dontAsk.stdout);
-        assert.ok(pathSecond(blockText(dontAsk)), 'a deny carries the same text');
-        assert.match(blockText(dontAsk), /API-CODE/);
-        assert.strictEqual(out(dontAsk).additionalContext, undefined, 'a deny carries no additionalContext');
+        for (const mode of ['default', 'acceptEdits', 'dontAsk'])
+        {
+            const held = p.hook(edit('api/src/x.ts', sid(), { permission_mode: mode }));
+            assert.strictEqual(verdictOf(held), 'deny', `${mode}: ${held.stdout}`);
+            assert.match(blockText(held), /^Before changing/, 'the reason opens with the hold, not the PATH line');
+            assert.ok(pathSecond(blockText(held)), 'the reason keeps the PATH line, ahead of the paths it governs');
+            assert.match(blockText(held), /API-CODE/);
+            assert.strictEqual(out(held).additionalContext, undefined, 'a deny carries no additionalContext');
+        }
     }
     finally { p.rm(); }
 });

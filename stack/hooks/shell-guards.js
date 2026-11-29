@@ -430,7 +430,9 @@ function combine(results)
 //   - a FOREGROUND `until` / `while` loop that sleeps holds the turn and every queued message until it ends (516e653d:
 //     a question waited 6m58s; 3b53e0e8: a sentinel that never matched ran the full 600s): blocked, naming
 //     run_in_background and the Monitor tool. A `while read` loop reads input and is no poll; the command's `timeout`s
-//     summing to 120s or less bound it. A foreground `tail -f` is the same wait (deep hooks review 2026-10-16).
+//     summing to 120s or less bound it. A foreground `tail -f` is the same wait (deep hooks review 2026-10-16). On the
+//     PowerShell tool a `while` / `do` loop that runs `Start-Sleep` and a `Get-Content -Wait` are the same waits, and no
+//     bound is read there (hooks audit 2026-11-29 B13-RG1, `powershellWait`).
 //   - an unaddressed `sed -i` `s///` whose pattern matches more than one line of its file gets a note naming the lines
 //     (49cb4b82: both task cards flipped).
 // What the first background call of an actor is told (RU04): the watch mechanics the quality-gates rule used to carry.
@@ -448,6 +450,63 @@ const MONITOR_NOTE = 'Monitor watch: every line this command prints wakes a turn
     + 'failure signature - never a line per sample or per loop pass (`while true; do echo ...; sleep 30; done` wakes you every 30s) - '
     + 'and end the command on the result or a crash. Tell the user ONE start line - what runs and when it should finish - then '
     + 'nothing until the result or a failure: never a reply per wake, never silence past the finish time you gave.';
+// The foreground-wait denial, on the Bash tool (audit 2026-10-10 C25) and the PowerShell tool (hooks audit 2026-11-29 B13-RG1).
+const FOREGROUND_WAIT = 'Blocked: a FOREGROUND wait - nothing ran. Wait in the background instead:\n'
+    + '  - the same command with `run_in_background: true` - its exit re-invokes you, and you keep working meanwhile;\n'
+    + '  - or the `Monitor` tool on the condition or the log line (deferred: `ToolSearch select:Monitor` first).\n'
+    + 'A sleeping `until` / `while` loop, a `tail -f` or a chain of bounded waits - in PowerShell a `while` / `do` loop that runs\n'
+    + '`Start-Sleep`, or a `Get-Content -Wait` - holds this turn and every message the user queues until it ends (measured: a\n'
+    + 'question waited 6m58s; a sentinel that never matched ran the full 600s).';
+
+// THE POWERSHELL WAIT (hooks audit 2026-11-29 B13-RG1): a foreground PowerShell call holds the turn as a Bash one does, so
+// its two shapes are read as the Bash ones are - a `while` / `do` loop whose body runs `Start-Sleep` (or its `sleep`
+// alias), and a `Get-Content` (`gc`, `cat`, `type`) with `-Wait`, the `tail -f` twin. Strings, here-strings and comments
+// are blanked first, newlines kept, and each search runs forward once, so the work stays linear in the command. PowerShell
+// reads its words in any case. No bound is read: PowerShell has no `timeout` command that wraps a call.
+const PS_LOOP_HEAD = /(?:^|[\s;|({}])(?:while|do)(?=$|[\s({])/gi;
+const PS_SLEEP = /(?:^|[\s;|({}])(?:start-sleep|sleep)(?=$|[\s;|)}])/gi;
+const PS_FOLLOW = /^[\s(&.]*(?:get-content|gc|cat|type)(?=\s)[\s\S]*\s-wait(?=$|[\s)])/i;
+const PS_COMMENT_AT = /[\s;|(){}]/;
+function powershellCode(text)
+{
+    const out = text.split('');
+    let i = 0;
+    while (i < text.length)
+    {
+        const c = text[i];
+        let end = -1;
+        if (c === '`') { i += 2; continue; }
+        if (c === '@' && (text[i + 1] === "'" || text[i + 1] === '"') && /^\r?\n/.test(text.slice(i + 2, i + 4)))
+        {
+            const close = text.indexOf(`\n${text[i + 1]}@`, i + 2);
+            end = close < 0 ? text.length : close + 3;
+        }
+        else if (c === '<' && text[i + 1] === '#') { const close = text.indexOf('#>', i + 2); end = close < 0 ? text.length : close + 2; }
+        else if (c === '#' && (i === 0 || PS_COMMENT_AT.test(text[i - 1]))) { const close = text.indexOf('\n', i); end = close < 0 ? text.length : close; }
+        else if (c === "'" || c === '"')
+        {
+            // a doubled quote is one quote inside its string; in a double-quoted one a backtick escapes the next character
+            let k = i + 1;
+            while (k < text.length && !(text[k] === c && text[k + 1] !== c)) k += text[k] === c || (c === '"' && text[k] === '`') ? 2 : 1;
+            end = k + 1;
+        }
+        if (end < 0) { i++; continue; }
+        for (let k = i; k < end && k < out.length; k++) if (out[k] !== '\n') out[k] = ' ';
+        i = end;
+    }
+    return out.join('');
+}
+function powershellWait(command)
+{
+    const code = powershellCode(String(command || ''));
+    if (code.length > 50000) return false;   // the bound the Bash loop reading keeps
+    if (code.split(/[;|\n{}]/).some((statement) => PS_FOLLOW.test(statement))) return true;
+    PS_LOOP_HEAD.lastIndex = 0;
+    const head = PS_LOOP_HEAD.exec(code);
+    if (!head) return false;
+    PS_SLEEP.lastIndex = head.index + head[0].length;
+    return PS_SLEEP.test(code);
+}
 
 // THE READ-ONLY SEATS (audit 2026-10-20 A-T1): a seat whose brief says it only observes - a verifier, a solution designer,
 // an analyzer, the integration reviewer, the security auditor, the evidence gatherer, an issue diagnoser - still carries
@@ -561,6 +620,16 @@ function ownChecks(stdin)
         out.results.push(blockResult(payload, text, `${SELF}.js`));
         return out;
     }
+    // -- the poll loop on the PowerShell tool (hooks audit 2026-11-29 B13-RG1): the same foreground wait, in its own words --
+    if (tool === 'PowerShell')
+    {
+        if (input.run_in_background !== true && powershellWait(command))
+        {
+            row({ reason: firstLine(FOREGROUND_WAIT).slice(0, 200), detail: { branch: 'poll-loop' } });
+            out.results.push(blockResult(payload, FOREGROUND_WAIT, `${SELF}.js`));
+        }
+        return out;
+    }
     if (!/^(?:Bash|Monitor)$/.test(tool)) return out;
     let masked = command;
     try { masked = sw.blankComments(sw.blankHeredocs(command)); }
@@ -570,7 +639,7 @@ function ownChecks(stdin)
     catch { spans = []; }
     const quoted = (i) => spans.some(([a, b]) => i >= a && i < b);
 
-    // -- the poll loop (Bash only: a Monitor command IS the background watch) --
+    // -- the poll loop (the Bash tool here, the PowerShell tool above: a Monitor command IS the background watch) --
     const LOOP = /(?:^|[\s;&|({]|\bthen\b|\bdo\b|\belse\b)(?:until|while)\s+(?!(?:IFS=\S*\s+)?read\b)[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+[\d.]+[smh]?\b[\s\S]*?\bdone\b/;
     let words = [];
     try { words = sw.commandWords(command); }
@@ -598,11 +667,7 @@ function ownChecks(stdin)
     const shellScript = words.filter((w) => /^(?:ba|z|da|k)?sh$/.test(w.name)).map((w) => w.argv[w.argv.indexOf('-c') + 1] || '').filter(Boolean);
     if (tool === 'Bash' && input.run_in_background !== true && !bounded && (follows || loopIn(blankQuotes) || shellScript.some(loopIn)))
     {
-        const text = 'Blocked: a FOREGROUND wait - nothing ran. Wait in the background instead:\n'
-            + '  - the same command with `run_in_background: true` - its exit re-invokes you, and you keep working meanwhile;\n'
-            + '  - or the `Monitor` tool on the condition or the log line (deferred: `ToolSearch select:Monitor` first).\n'
-            + `A sleeping \`until\` / \`while\` loop, a \`tail -f\` or a chain of bounded waits holds this turn and every message the user\n`
-            + 'queues until it ends (measured: a question waited 6m58s; a sentinel that never matched ran the full 600s).';
+        const text = FOREGROUND_WAIT;
         row({ reason: firstLine(text).slice(0, 200), detail: { branch: 'poll-loop' } });
         out.results.push(blockResult(payload, text, `${SELF}.js`));
     }

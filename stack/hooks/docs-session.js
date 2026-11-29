@@ -65,6 +65,9 @@ const COMPACT_NOTE_IDS = 6;
 const INLINE_CHARS = 3000;
 const ASK_SECTIONS = 3;
 const FILES_NAMED = 4;
+// The merged branches named in the start block, and the ids and conflicts named per branch: six, then a count, as the
+// block's other lists are cut (audit 2026-10-20, the hooks track's minor list).
+const MERGED_NAMED = 6;
 const READ = 'node .claude/hooks/docs.js';
 // THE TIME BUDGET (card items 1, 2 and 9, 2026-11-23): Claude Code cancels this hook at its 10s timeout and drops all it
 // would have said. On the events it runs as its own process, git work stops at HOOK_BUDGET_MS from the process start -
@@ -345,6 +348,26 @@ try { shellReader = require(path.join(__dirname, 'shell-writes.js')); ({ isShell
 // (toolPaths reads it), so its first change is held like an Edit's. The stack ships no server (2026-10-24): the tools are
 // matched by name under whatever server the user registered.
 const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
+// A filesystem server's three write tools, the names guard-config-protection.js and guard-cross-project-write.js take
+// (audit 2026-11-03 SYS-02): each writes a file in `tool_input.path` (a move: `source` to `destination`), so it is read as
+// the Write, MultiEdit or shell move it stands for, and every gate below judges it as it judges those (B2-S1).
+const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
+const shellQuoted = (word) => `'${word.replace(/'/g, `'\\''`)}'`;
+function asFileTool(input) {
+  const name = input && input.tool_name;
+  if (typeof name !== 'string' || !FS_WRITE.test(name)) return input;
+  const args = input.tool_input || {};
+  const as = (toolName, toolInput) => ({ ...input, mcpTool: name, tool_name: toolName, tool_input: toolInput });
+  if (name.endsWith('__write_file')) return as('Write', { file_path: args.path, content: args.content });
+  if (name.endsWith('__edit_file')) {
+    // A dry run previews the diff and writes nothing.
+    if (args.dryRun === true) return input;
+    const edits = Array.isArray(args.edits) ? args.edits : [];
+    return as('MultiEdit', { file_path: args.path, edits: edits.map((e) => ({ old_string: e && e.oldText, new_string: e && e.newText })) });
+  }
+  if (typeof args.source !== 'string' || typeof args.destination !== 'string') return input;
+  return as('Bash', { command: `mv -- ${shellQuoted(args.source)} ${shellQuoted(args.destination)}` });
+}
 // One log file holds every session's rows, and two sessions interleave in it, so each row carries the id that
 // tells them apart. It lives beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.js) -
 // every ledger in this stack does, never committed; before 2.8.0, under the docs root, which is still read.
@@ -455,15 +478,19 @@ function sessionStart(input, root, docs, state) {
   if (ranOutOfTime(docs)) st = null;
   const lines = orientation(root, docs);
   const extra = workspaceDocsLines(input, root, docs);
-  for (const p of landed) {
+  for (const p of landed.slice(0, MERGED_NAMED)) {
     const ok = p.results.filter((x) => x.result !== 'conflict');
     const bad = p.results.filter((x) => x.result === 'conflict');
     // The ids, the way the branch-override line beside it names its own: a count tells the session that something
     // it has not read just changed, and nothing about what to read. Six ids, then a count - the block is paid for
-    // by every session.
-    const names = ok.length ? ` and now hold its decisions: ${ok.slice(0, 6).map((x) => x.id).join(', ')}${ok.length > 6 ? ` (+${ok.length - 6} more)` : ''}` : '';
-    extra.push(`Branch ${p.branch} was merged: ${ok.length} doc section(s) folded into mainline${names}.${bad.length ? ` To reconcile: ${bad.map((x) => `${x.id} (\`${READ} show ${x.id} --conflict ${p.branch}\`, then \`${READ} set ${x.id}\`)`).join(', ')}.` : ''}`);
+    // by every session. The conflicts and the branches are cut the same way (B2-DS1): past 10,000 characters Claude
+    // Code hands the session a file path and a 2,000-character preview of the block (code.claude.com/docs/en/hooks).
+    const names = ok.length ? ` and now hold its decisions: ${ok.slice(0, MERGED_NAMED).map((x) => x.id).join(', ')}${ok.length > MERGED_NAMED ? ` (+${ok.length - MERGED_NAMED} more)` : ''}` : '';
+    const steps = bad.slice(0, MERGED_NAMED).map((x) => `${x.id} (\`${READ} show ${x.id} --conflict ${p.branch}\`, then \`${READ} set ${x.id}\`)`).join(', ');
+    const rest = bad.length > MERGED_NAMED ? ` (+${bad.length - MERGED_NAMED} more, each with the same two steps)` : '';
+    extra.push(`Branch ${p.branch} was merged: ${ok.length} doc section(s) folded into mainline${names}.${bad.length ? ` To reconcile: ${steps}${rest}.` : ''}`);
   }
+  if (landed.length > MERGED_NAMED) extra.push(`${landed.length - MERGED_NAMED} more merged branch(es) were folded in: their 'promote' rows in ${toPosix(path.relative(root, docsLogFile(root)))} name each section and each conflict.`);
   if (st && st.detached) extra.push('Detached HEAD: the docs are read-only until a branch is checked out.');
   // The declared mode wins over what git does, so where the two disagree the session is told before it writes a doc:
   // one line, the engine's own wording, and nothing at all when the install declares nothing or the two agree.
@@ -506,7 +533,7 @@ function sessionStart(input, root, docs, state) {
 }
 
 function main() {
-  const input = readInput();
+  const input = asFileTool(readInput());
   const event = input.hook_event_name;
   if (!event) return;
   // GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
@@ -1315,7 +1342,7 @@ function blockRow(root, input, reason, extra = {}) {
     const home = HOME || root;
     const dir = layout ? layout.statsPath(home, ['hook-blocks']) : path.resolve(home, docsRootEnv(), 'hook-blocks');
     fs.mkdirSync(dir, { recursive: true });
-    const row = { ts: new Date().toISOString(), hook: 'docs-session.js', event: input.hook_event_name || '', tool: input.tool_name || '', ...extra };
+    const row = { ts: new Date().toISOString(), hook: 'docs-session.js', event: input.hook_event_name || '', tool: input.mcpTool || input.tool_name || '', ...extra };
     if (MEMBER_REL) row.member = MEMBER_REL;
     const file = path.join(dir, `${String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
     fs.appendFileSync(file, `${JSON.stringify({ ...row, reason: String(reason).split('\n')[0].slice(0, 200) })}\n`);
@@ -1343,6 +1370,9 @@ function markClose(input, abs) {
     const size = input.transcript_path ? fs.statSync(input.transcript_path).size : 0;
     fs.writeFileSync(closeMarker(input, abs), String(size));
   } catch { /* no marker: the stamp guard judges as before */ }
+  // Nothing removes a marker once its close is over: the state hygiene rule's 7-day sweep of the prefix (B2-DS2,
+  // .claude/rules/repo-hooks.md 'STATE HYGIENE'), spelled out so the store drift test maps it to the tmp row.
+  try { require('./hook-prelude.js').sweepStale(os.tmpdir(), 'alfred-close-'); } catch { /* no prelude: no sweep */ }
 }
 function closeStillOpen(input, abs) {
   let at;
@@ -2123,7 +2153,7 @@ function stop(input, root, docs, state) {
   process.stdout.write(JSON.stringify({ decision: 'block', reason })); // guard-ask: Stop hold
 }
 
-module.exports = { pluginStateOnly, writeTargets, consultedBy, toolPaths, toPosix, sweepOldState, sweepRecords, saveState, loadState, sectionRefs, otherSessionWrites, pathsUnder, unknownRoots, stashMoves, seatsOut, architectureWrites, docsRootEnv };
+module.exports = { pluginStateOnly, writeTargets, consultedBy, toolPaths, toPosix, sweepOldState, sweepRecords, saveState, loadState, sectionRefs, otherSessionWrites, pathsUnder, unknownRoots, stashMoves, seatsOut, architectureWrites, docsRootEnv, asFileTool };
 if (require.main === module) {
   try { main(); entryTail(); if (startNote) { const note = startNote; startNote = ''; emit('SessionStart', note); } slowRow(); }
   catch (error) { process.stderr.write(`docs-session: ${error.message}\n`); }

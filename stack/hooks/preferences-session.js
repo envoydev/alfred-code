@@ -104,6 +104,12 @@ const DOC_READ_BYTES = 512 * 1024;
 const EDIT_TOOLS = /^(Write|Edit|MultiEdit|NotebookEdit)$/;
 // A navigation server's two edit tools, by name under any registration (docs-session.js NAV_EDIT).
 const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
+// A filesystem server's three write tools - the set the config and cross-project guards take (audit 2026-11-03 SYS-02) -
+// and the keys naming what each writes: a write or an edit its `path`, a move its `source` and `destination` (hooks audit
+// 2026-11-29 B2-X1). An edit_file dry run writes nothing.
+const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
+const FS_PATH_KEYS = Object.freeze(['path', 'source', 'destination']);
+const FS_DRY_RUN = /^mcp__.+__edit_file$/;
 // Its symbol lookups, which read code as a Read does - a seat told to locate before it reads may never call Read.
 const NAV_READ = /^mcp__.+__(?:find_symbol|find_referencing_symbols|get_symbols_overview|find_declaration|find_implementations)$/;
 // The harness's own readers and the input key naming what each reads: a Grep and an LSP call read code as a Read does, so
@@ -1240,11 +1246,14 @@ function withPathLine(reason, line) {
 // Stage 6: the pieces an actor entering a member is still owed ride the one reply - a denial while the whole stays within
 // INLINE_CAP, else an additionalContext of ENTRY_ROOM (the first piece always goes); each is marked once written.
 let PUSH = null, WROTE = false; const ENTRY_ROOM = 3600;
-// The hold (guards ask, D1): the prelude asks where a person can answer and denies otherwise, writing the one JSON object
-// itself; with no prelude the hold is today's deny.
+// The hold denies in every mode (hooks audit 2026-11-29 B12-PS1): it hands the docs over in its reason and marks them handed
+// before it answers, so a prompt would let a Yes run the change before the docs reach the model and a No drop them (a No drops
+// an ask's additionalContext). ALFRED_CODE_GUARD_ASK=0 for this one call, as the fresh-session hold's denyOnly does; with no
+// prelude the hold is the same deny.
+const DENY_ONLY_ENV = Object.freeze({ ALFRED_CODE_GUARD_ASK: '0' });
 function holdCall(input, text) {
   const p = prelude();
-  if (p && p.askOrBlock) { p.askOrBlock(input, text, { guard: 'preferences-session' }); return; }
+  if (p && p.askOrBlock) { p.askOrBlock(input, text, { guard: 'preferences-session', env: { ...process.env, ...DENY_ONLY_ENV } }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: text } })); // guard-ask fallback: no prelude
 }
 function emit(event, extra, input) {
@@ -1492,6 +1501,11 @@ function main() {
     if (reads && seatHold(ctx, input, files, marks, seat, reads.grep)) return;
     editTargets = targets;
     gitWrite = owner ? owner.git : gitWrites(command, cwd);
+  } else if (FS_WRITE.test(name)) {
+    if (FS_DRY_RUN.test(name) && t.dryRun === true) return;
+    const written = FS_PATH_KEYS.map((k) => t[k]).filter((p) => typeof p === 'string' && p);
+    if (!written.length) return;
+    editTargets = owner && owner.file ? [owner.file] : written.map((p) => path.resolve(cwd, p));
   } else if (/^mcp__/.test(name) && forgeLib) {
     gitWrite = mcpGitWrite(input);
     if (!gitWrite) return;

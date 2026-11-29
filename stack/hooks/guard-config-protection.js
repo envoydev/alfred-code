@@ -683,7 +683,30 @@ function extractLanded(verb, argv, resolveWord, dests) {
 }
 const COPY_FAMILY = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
 const EXTRACTS = new Set(['tar', 'bsdtar', 'gtar', 'unzip']);
-const DOWNLOADS = new Set(['curl', 'wget']);
+// PowerShell's fetch cmdlets write -OutFile as `curl -o` does, and Expand-Archive lands a zip's entries as `unzip` does
+// (hooks audit 2026-11-29 B14-RG1, replayed by the set planner: each passed while its Bash twin was judged).
+const DOWNLOADS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
+const PS_EXPANDS = new Set(['expand-archive']);
+const EXPAND_ARCHIVE_PARAMS = new Set(['path', 'literalpath', 'pspath', 'lp']);
+const EXPAND_VALUE_PARAMS = new Set(['destinationpath']);
+// Expand-Archive's words as the unzip argv extractLanded reads: its archive, from -Path / -LiteralPath or else its first
+// positional word (learn.microsoft.com, Expand-Archive: [-Path] <String> [[-DestinationPath] <String>]); none when unnamed.
+function expandArchiveAsUnzip(argv) {
+  const positional = [];
+  let archive = null;
+  for (let i = 0; i < argv.length; i++) {
+    const word = argv[i];
+    if (!word) continue;
+    if (!word.startsWith('-')) { positional.push(word); continue; }
+    const colon = word.indexOf(':');
+    const name = (colon === -1 ? word.slice(1) : word.slice(1, colon)).toLowerCase();
+    const inline = colon === -1 ? null : word.slice(colon + 1);
+    if (EXPAND_ARCHIVE_PARAMS.has(name)) { archive = inline !== null ? inline : argv[++i] || null; continue; }
+    if (EXPAND_VALUE_PARAMS.has(name) && inline === null) i += 1;
+  }
+  const source = archive !== null ? archive : positional[0];
+  return source ? [source] : [];
+}
 // `claude plugin disable|uninstall|remove` of the core, or `disable --all` (SYS-01b): read in the command and in every
 // script it carries (`bash -c '...'`), at a command position only (`shell-writes.js` `commandIndex`, past `sudo`, `env`
 // and the rest of the wrapper list; the binary by its path too), with heredoc bodies, comments and quoted text blanked
@@ -867,11 +890,13 @@ function guardOffShell() {
       continue;
     }
     const ctx = { carried: writtenBefore(t), how: `a ${verb}` };
-    if (Array.isArray(t.argv) && (COPY_FAMILY.has(verb) || shell.PS_COPY.has(verb) || EXTRACTS.has(verb))) {
+    if (Array.isArray(t.argv) && (COPY_FAMILY.has(verb) || shell.PS_COPY.has(verb) || EXTRACTS.has(verb) || PS_EXPANDS.has(verb))) {
       if (done.has(t.argv)) continue; // one call names several targets: its plan is read once
       done.add(t.argv);
-      const landed = EXTRACTS.has(verb)
-        ? extractLanded(verb, t.argv, resolveWord, scan.targets.filter((x) => x.argv === t.argv).map((x) => x.raw))
+      const dests = scan.targets.filter((x) => x.argv === t.argv).map((x) => x.raw);
+      const landed = PS_EXPANDS.has(verb) ? extractLanded('unzip', expandArchiveAsUnzip(t.argv), resolveWord, dests)
+        : EXTRACTS.has(verb)
+        ? extractLanded(verb, t.argv, resolveWord, dests)
         : copyLanded(verb, shell.PS_COPY.has(verb) ? shell.psCopyPlan(verb, t.argv) : shell.copyPlan(verb, t.argv), resolveWord);
       for (const l of landed) { const hit = judgeLanded(l, ctx); if (hit) return hit; }
       continue;

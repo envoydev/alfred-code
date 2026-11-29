@@ -980,9 +980,9 @@
     },
     {
       "file": "docs-session.js",
-      "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol)$",
+      "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file)$",
       "event": "",
-      "note": "the same hold on a navigation server's two edit tools (Serena's rename_symbol / safe_delete_symbol), matched by name under whatever server the user registered - the file is tool_input.relative_path"
+      "note": "the same hold on a navigation server's two edit tools (Serena's rename_symbol / safe_delete_symbol) - the file is tool_input.relative_path - and on a filesystem server's three write tools (write_file / edit_file / move_file, the config and cross-project guards' set), each read as the Write, MultiEdit or mv it stands for (B2-S1), matched by name under whatever server the user registered"
     },
     {
       "file": "docs-session.js",
@@ -1018,7 +1018,7 @@
       "file": "preferences-session.js",
       "matcher": "^mcp__.*",
       "event": "",
-      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.js reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
+      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), and so do a filesystem server's write_file, edit_file and move_file (tool_input.path, a move's source and destination; an edit_file dry run is no edit - hooks audit 2026-11-29 B2-X1), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.js reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
     },
     {
       "file": "preferences-session.js",

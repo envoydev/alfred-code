@@ -260,7 +260,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol)$",
+        "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file)$",
         "hooks": [
           {
             "type": "command",

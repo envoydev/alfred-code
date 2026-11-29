@@ -372,9 +372,20 @@ const commitCall = calls.find((c) => c.sub === 'commit' && !commitArgs(c.argv).f
 // A runtime spawning `git commit`, a `commit-tree` / `update-ref` pair and `rebase --exec` are not read (complexity
 // stage 1 B8: 0 fires in 442 sessions).
 const opaqueCall = commitCall ? null : calls.find((c) => c.opaque);
+// A git server's own commit tool (`git_commit {repo_path, message}`) commits the index of the repo it names, and it passed
+// with nothing judged while the shell's `git commit` asked (hooks audit 2026-11-29 B10-RG1): it is judged as a plain
+// `git commit` run in that repo. One naming no repo is left to forge.js, which asks about it as a forge call it cannot read.
+const MCP_COMMIT_TOOL = /^mcp__.+__git_commit$/;
+const MCP_REPO_KEYS = Object.freeze(['repo_path', 'repoPath', 'path']);
+function mcpCommitCall(input) {
+  const named = input && typeof input === 'object' ? MCP_REPO_KEYS.map((key) => input[key]).find((dir) => typeof dir === 'string' && dir.trim()) : null;
+  return named ? { at: 0, stop: 0, sub: 'commit', argv: [], dirs: [named], config: [], configEnv: [], gitDir: null, workTree: null, opaque: false, xargs: false } : null;
+}
+const mcpCommit = !commitCall && MCP_COMMIT_TOOL.test(String(payload.tool_name || '')) ? mcpCommitCall(payload.tool_input) : null;
 const commitMatch = commitCall ? { index: commitCall.at, call: commitCall, opaque: false }
-  : opaqueCall ? { index: opaqueCall.at, call: opaqueCall, opaque: true }
-    : gitRead.unreadAt >= 0 ? { index: gitRead.unreadAt, call: null, opaque: true } : null;
+  : mcpCommit ? { index: 0, call: mcpCommit, opaque: false }
+    : opaqueCall ? { index: opaqueCall.at, call: opaqueCall, opaque: true }
+      : gitRead.unreadAt >= 0 ? { index: gitRead.unreadAt, call: null, opaque: true } : null;
 // The publish half is on by default and switched off per install for a repo whose remote already
 // gates the branch (protection rules, a required review): `guard-ungated-commit:push` in ALFRED_CODE_HOOKS_OFF, or the old
 // ALFRED_CODE_PUSH_GATE=0 for the 2.x line (hook-prelude.js partOff).

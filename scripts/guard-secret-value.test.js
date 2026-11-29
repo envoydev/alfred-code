@@ -2115,3 +2115,45 @@ test('L1-11: a whitespace pair under a key that names no credential is masked to
     assert.strictEqual(printedAfterMask('see ${DB_PW}\n'), 'see ${DB_PW}\n');
   }, 'DB_URL=host=db user=app password=${DB_PW}\n');
 });
+
+// Hooks audit 2026-11-29 B8-RG1: a file tool's path is read by no shell, so a `[`, a brace list, a `$` or a quote in a
+// folder name is part of the name - under such a folder every Read, Grep and filesystem-server read of a credential file
+// passed, and so did a tree copy of the project, while the same file named relative from the shell asked.
+test('B8-RG1: a credential file under a folder named with [ ], { , }, $ or quotes is judged on every route', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'b8-rg1-'));
+  const project = path.join(dir, 'Work [acme]', 'proj');
+  const put = (rel, text) => { const file = path.join(project, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
+  const envFile = put('.env', `API_TOKEN=${FAKE_TOKEN}\n`);
+  put('.alfred/.secrets', 'DB_HOST=db.internal\n');
+  const credentialFiles = [envFile, ...['app/[locale]/settings.json', 'cfg/[id].json', 'cfg/x{1,2}.json', 'my$dir/settings.json', "it's/o'k/settings.json"]
+    .map((rel) => put(rel, SECRET_JSON))];
+  const clean = put('app/[locale]/clean.json', JSON.stringify({ name: 'acme' }));
+  const call = (tool_name, tool_input) => run({ tool_name, tool_input, cwd: project, session_id: 'b8-rg1' }, { CLAUDE_PROJECT_DIR: project }).status;
+  for (const file of credentialFiles) {
+    assert.strictEqual(call('Read', { file_path: file }), 2, `Read: ${file}`);
+    assert.strictEqual(call('Grep', { pattern: 'TOKEN', path: file, output_mode: 'content' }), 2, `Grep: ${file}`);
+    assert.strictEqual(call('mcp__filesystem__read_text_file', { path: file }), 2, `filesystem server: ${file}`); // mcp-fixture
+  }
+  assert.strictEqual(call('Grep', { pattern: 'API_TOKEN', path: project, output_mode: 'content' }), 2, 'a Grep over the project folder');
+  assert.strictEqual(call('PowerShell', { command: `Get-Content -LiteralPath '${envFile}'` }), 2, 'the shell route, an absolute path');
+  assert.strictEqual(call('Bash', { command: `cp -R "${project}" "${path.join(dir, 'copy')}"` }), 2, 'a tree copy of the project carries its store');
+  assert.strictEqual(call('Read', { file_path: clean }), 0, 'a clean file under the same folder still reads');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// Hooks audit 2026-11-29 B8-RG2: a shell word names what the shell expands it to. With the word read as written first,
+// a clean file literally named `x{1,2}.json` or `[ab].json` stood in for the credential files the shell reads.
+test('B8-RG2: a file named like a brace list or a glob does not hide what the shell expands the word to', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'b8-rg2-'));
+  const put = (rel, text) => { const file = path.join(dir, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  put('b/x{1,2}.json', JSON.stringify({ name: 'acme' }));
+  put('b/x1.json', SECRET_JSON);
+  put('g/[ab].json', JSON.stringify({ name: 'acme' }));
+  put('g/a.json', SECRET_JSON);
+  const call = (tool_name, tool_input, extra = {}) => run({ tool_name, tool_input, cwd: dir, session_id: 'b8-rg2', ...extra }, { CLAUDE_PROJECT_DIR: dir }).status;
+  const above = { transcript_path: transcriptOf('2.1.322') };
+  for (const command of ['cat b/x{1,2}.json', 'cat g/[ab].json', 'base64 b/x{1,2}.json']) assert.strictEqual(call('Bash', { command }), 2, `core: ${command}`);
+  for (const command of ['base64 b/x{1,2}.json', 'cat g/[ab].json | base64']) assert.strictEqual(call('Bash', { command }, above), 2, `above the floor: ${command}`);
+  assert.strictEqual(call('Read', { file_path: path.join(dir, 'b', 'x{1,2}.json') }), 0, 'the Read tool reads the clean file as written');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

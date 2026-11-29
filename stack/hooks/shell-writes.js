@@ -1376,6 +1376,42 @@ function psTargets(words) {
   }
   return out;
 }
+// PowerShell's own twins of `tee`, `curl -o`, `unzip -d` and tar's created archive (hooks audit 2026-11-29
+// B14-RG1: each passed every guard while its Bash twin was judged). Per cmdlet: `out`, the parameters and aliases
+// naming what it writes; `values`, its other parameters that take a value; `at`, the position the written path
+// takes when no parameter names it (-1: none), one lower for each parameter of `before` the call names - an
+// earlier positional one, or Tee-Object's -Variable, whose parameter set writes no file (each cmdlet's page on
+// learn.microsoft.com, read 2026-11-29). A parameter is matched by its full name or an alias, as psTargets does.
+const PS_TEE = Object.freeze({ out: ['filepath', 'path', 'literalpath', 'pspath', 'lp'], values: ['variable'], at: 0,
+  before: ['variable'], what: 'a `tee` write' });
+const PS_FETCH = Object.freeze({ out: ['outfile'], values: [], at: -1, before: [],
+  what: 'a download, extract or patch destination' });
+const PS_COMPRESS = Object.freeze({ out: ['destinationpath'], values: ['path', 'literalpath', 'pspath', 'compressionlevel'],
+  at: 1, before: ['path', 'literalpath', 'pspath'], what: 'a download, extract or patch destination' });
+const PS_EXPAND = Object.freeze({ ...PS_COMPRESS, extracts: true });
+const PS_OUT = new Map([['tee-object', PS_TEE], ['invoke-webrequest', PS_FETCH], ['iwr', PS_FETCH],
+  ['invoke-restmethod', PS_FETCH], ['irm', PS_FETCH], ['compress-archive', PS_COMPRESS], ['expand-archive', PS_EXPAND]]);
+// The paths one of those cmdlets writes: each value its `out` parameters name, else the word at its position.
+function psOutTargets(row, words) {
+  const out = [];
+  const positional = [];
+  let at = row.at;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    if (!w) continue;
+    if (!w.startsWith('-')) { positional.push(w); continue; }
+    const colon = w.indexOf(':');
+    const name = (colon === -1 ? w.slice(1) : w.slice(1, colon)).toLowerCase();
+    const inline = colon === -1 ? null : w.slice(colon + 1);
+    if (row.before.includes(name)) at -= 1;
+    if (row.out.includes(name)) {
+      const value = inline !== null ? inline : words[++i];
+      if (value) out.push(value);
+    } else if (inline === null && (row.values.includes(name) || PS_VALUE_PARAMS.has(name))) i += 1;
+  }
+  if (!out.length && at >= 0 && positional[at]) out.push(positional[at]);
+  return out;
+}
 // unlink, shred and the trash CLIs remove a file like rm (E1-2c): each operand is a target. shred's -n / -s values are counts.
 const FS_CHANGE = new Set(['rm', 'rmdir', 'mkdir', 'touch', 'truncate', 'chmod', 'chown', 'rimraf', 'unlink', 'shred', 'trash', 'trash-put']);
 const SHRED_VALUE = new Set(['-n', '--iterations', '-s', '--size']);
@@ -1467,6 +1503,11 @@ function writesOf(cmd, c, out, opts = {}) {
     }
     // `mv` REMOVES its source, so an out-of-tree source is a write to that tree even when the destination is local
     if (name === 'mv') { const src = args.find(plain); if (src) push(src, 'a move OUT of another project'); }
+  } else if (PS_OUT.has(lower)) {
+    const row = PS_OUT.get(lower);
+    const outs = psOutTargets(row, c.argv);
+    for (const t of outs) push(t, row.what);
+    if (opts.landing && !outs.length && row.extracts) push('.', 'an extract into the working folder');
   } else if (PS_WRITE.has(lower)) {
     const v = PS_REMOVE.has(lower) ? 'rm' : c.word.slice(c.word.lastIndexOf('/') + 1);
     for (const t of psTargets(c.argv)) push(t, 'a PowerShell write', v);

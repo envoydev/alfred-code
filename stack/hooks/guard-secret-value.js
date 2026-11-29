@@ -844,9 +844,21 @@ function statFile(p) {
   for (const c of cands) { try { if (fs.statSync(c).isFile()) return c; } catch { /* next anchor */ } }
   return null;
 }
+// The token as written first: a file tool's path (Read's absolute `file_path`, a Grep's or a filesystem server's `path`)
+// is read by no shell, so a `[`, `{a,b}`, `$` or quote in a folder name is part of it - under `Work [acme]/` every Read
+// of a credential file passed (hooks audit 2026-11-29 B8-RG1). The shell reading stays the fallback (`~`, `$HOME`, a glob).
 function resolveFile(token) {
+  const literal = statFile(nativePath(String(token)));
+  if (literal) return literal;
   for (const p of candidatePaths(token)) { const f = statFile(p); if (f) return f; }
   return null;
+}
+// A shell word names what the shell expands it to, and - a path under a folder named with `[` or `$` - the word as
+// written: both are judged, so a file named `x{1,2}.json` beside x1.json stands in for neither (hooks audit 2026-11-29 B8-RG2).
+function shellFiles(token) {
+  let expanded = null;
+  for (const p of candidatePaths(token)) { expanded = statFile(p); if (expanded) break; }
+  return [...new Set([expanded, statFile(nativePath(String(token)))].filter(Boolean))];
 }
 
 // The native realpath first, as secret-chain.js and layout.js take it (a Windows 8.3 short name in one spelling and the
@@ -1885,8 +1897,9 @@ function namedBy(entry, cwd, left) {
     const cut = w.search(/[=:]/); // an option's `=value` side, a `rev:path`
     const x = entry.sh.expand(w, entry.at);
     for (const t of [w, ...(cut > 0 ? [w.slice(cut + 1)] : []), ...(x !== w ? [x] : [])]) {
-      const f = resolveFile(t) || (ENGINE_NAMES.includes(baseOf(t)) ? resolveFile(`${t}.js`) : null);
-      if (f && (isStoreName(f) || isEngine(f) || secretIn(f))) out.push(f);
+      const named = shellFiles(t);
+      for (const f of named.length ? named : shellFiles(ENGINE_NAMES.includes(baseOf(t)) ? `${t}.js` : ''))
+        if (isStoreName(f) || isEngine(f) || secretIn(f)) out.push(f);
     }
   }
   cwdAnchor = null;
@@ -1925,7 +1938,8 @@ function storeCarry(command, cwd, sh = shellEntries(command, cwd)) {
     const tree = Boolean(spec.tree) && argv.some((w) => spec.tree.test(w));
     const left = excluded.map((x) => x.replace(/^\.\//, '').replace(/\/?\**$/, '')).filter(Boolean);
     cwdAnchor = anchorFor(e, cwd);
-    const paths = (op) => { try { return candidatePaths(op).flatMap((p) => (pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p)))); } catch { return []; } };
+    // the operand as written first, as resolveFile takes it (B8-RG1)
+    const paths = (op) => { try { return [nativePath(op), ...candidatePaths(op)].flatMap((p) => (pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p)))); } catch { return []; } };
     let hit = null;
     for (const op of ops.flatMap((w) => { const x = e.sh.expand(w, e.at); return x !== w ? [w, x] : [w]; })) {
       hit = storeNameTests(op).MENTION.test(op) ? op : paths(op).find((p) => {
@@ -2182,7 +2196,7 @@ if (payload.tool_name === 'Grep') {
     const file = target ? resolveFile(target) : null;
     let dir = null;
     if (target && !file) {
-      for (const p of candidatePaths(target)) {
+      for (const p of [nativePath(target), ...candidatePaths(target)]) {
         for (const c of pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p))) { try { if (!dir && fs.statSync(c).isDirectory()) dir = c; } catch { /* next anchor */ } }
       }
     }
