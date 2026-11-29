@@ -892,3 +892,31 @@ test('D25 (D3): the model\'s own ask opens no discard, answered by a hook or by 
   assert.ok(fs.readFileSync(path.join(p.root, 'a.txt')).equals(before), 'the dirty file is untouched');
   assert.equal(rm(p.write([typed('clean up'), asked('Discard a.txt?', DISCARD, 'Discard (Recommended)', 'AskUserQuestion', 'user_temporary')]), 'git checkout -- a.txt').status, 'ask', 'the user picked it');
 });
+
+// hooks audit 2026-11-29 B14-RG1, replayed by the set planner: PowerShell's download and expand cmdlets passed where `curl -o`
+// and an unread `unzip` into the same folder asked.
+test('B14-RG1: a PowerShell download or Expand-Archive into a watched folder is judged like curl -o and unzip', () => {
+  const p = project('b14-cp').write([typed('go')]);
+  p.file('.claude/settings.json', settings({ model: 'sonnet' }));
+  const ps = (command) => hookX(p, 'guard-config-protection.js', { tool_name: 'PowerShell', tool_input: { command } });
+  for (const cmd of ['Invoke-WebRequest -Uri https://example.com/s.json -OutFile .claude/settings.local.json', 'iwr https://example.com/s.json -OutFile:.claude/settings.json',
+    'irm https://example.com/s.json -OutFile .claude/settings.local.json', 'Expand-Archive x.zip -DestinationPath .claude', 'Expand-Archive x.zip .'])
+  {
+    const r = ps(cmd);
+    assert.equal(r.status, 2, `unread content asks: ${cmd}\n${r.stderr}`);
+    assert.match(r.stderr, /cannot read/, cmd);
+  }
+  // a readable zip is judged by its entries, as unzip's is: one landing a switch-off asks, one landing no watched file passes
+  const zips = fs.mkdtempSync(path.join(TMP, 'b14-cp-'));
+  fs.writeFileSync(path.join(zips, 'off.zip'), zipOf([['.claude/settings.local.json', offList('guard-catastrophic-rm')]]));
+  fs.writeFileSync(path.join(zips, 'clean.zip'), zipOf([['dist/a.js', 'x']]));
+  for (const cmd of [`Expand-Archive ${zips}/off.zip -DestinationPath .`, `Expand-Archive -LiteralPath ${zips}/off.zip .`])
+  {
+    const r = ps(cmd);
+    assert.equal(r.status, 2, `asks: ${cmd}\n${r.stderr}`);
+    assert.match(r.stderr, GUARD_OFF, cmd);
+  }
+  for (const cmd of ['Invoke-WebRequest -Uri https://example.com/a.js -OutFile dist/a.js', 'Invoke-WebRequest -Uri https://example.com/.claude/settings.json',
+    'Expand-Archive x.zip -DestinationPath dist', `Expand-Archive ${zips}/clean.zip -DestinationPath .`, `Expand-Archive -Path ${zips}/clean.zip .`])
+    assert.equal(ps(cmd).status, 0, `passes: ${cmd}`);
+});

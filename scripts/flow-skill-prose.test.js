@@ -82,7 +82,8 @@ test('M81: the awareness capture names the 1.x rule it supersedes, and the curre
     assert.match(text, /the 1\.x `baseline-project-capabilities\.md`, and the legacy architecture marker once the map's line is written\) once their content is imported/);
     const agents = flat(read('stack/skills/capture-awareness/references/agents.md'));
     assert.doesNotMatch(agents, /which on that route is only the items no plugin holds/, 'every skill is a copy since 2.1.0');
-    assert.match(agents, /the core carries the seats/);
+    assert.doesNotMatch(agents, /the core carries the seats/, 'the core plugin carries no seat since ff99e589');
+    assert.match(agents, /it links only the seats this project picked, and the core plugin carries none/);
 });
 
 // ---- M82: a manual-only capture is the user's to type ---------------------------------------------------------

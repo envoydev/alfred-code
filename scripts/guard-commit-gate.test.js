@@ -2770,3 +2770,29 @@ test('B7: a backtick git read is no publish, and a push to another checkout insi
   assert.match(tick.stderr, /publish gate receipt/, 'a backtick push still publishes');
   assert.doesNotMatch(dashC.stderr + tick.stderr, /acme-app|origin main/, 'the verb only');
 });
+
+// Hooks audit 2026-11-29 B10-RG1: a git server's commit tool commits the index of the repo it names, so it is judged as a
+// plain `git commit` run there - it passed with nothing judged while the shell's commit asked.
+test('B10-RG1: a git server\'s git_commit is judged as a git commit in the repo it names', () => {
+  const dir = scratchRepo();
+  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('add', '-A');
+  const mcp = (tool, input) => runIn('guard-ungated-commit.js', { tool_name: tool, tool_input: input, transcript_path: REVIEWED }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
+  });
+  const staged = mcp('mcp__git__git_commit', { repo_path: dir, message: 'x' });
+  assert.equal(staged.status, 2, 'three 40-line files staged and no receipt');
+  assert.match(staged.stderr, /without the pre-commit gate receipt/);
+  assert.equal(mcp('mcp__git__git_commit', { repoPath: dir, message: 'x' }).status, 2, 'the camelCase key names the repo too');
+  assert.equal(mcp('mcp__git__git_add', { repo_path: dir, files: ['a.txt'] }).status, 0, 'an add commits nothing');
+  git('reset', '-q', '--hard');
+  fs.writeFileSync(path.join(dir, 'a.txt'), '<<<<<<< HEAD\n');
+  git('add', '-A');
+  const marker = mcp('mcp__git__git_commit', { repo_path: dir, message: 'x' });
+  assert.equal(marker.status, 2, 'a one-line commit the user asked for still gets the staged scan');
+  assert.match(marker.stderr, /the commit adds what must never land/);
+  git('reset', '-q', '--hard');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed two\n');
+  git('add', '-A');
+  assert.equal(mcp('mcp__git__git_commit', { repo_path: dir, message: 'x' }).status, 0, 'a one-line commit the user asked for passes');
+});

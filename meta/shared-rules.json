@@ -77,6 +77,35 @@
         }
       ]
     },
+    "verifier-owed-check": {
+      "_note": "A check a verifier cannot run or observe in its seat - a run it names on its deferred_runs: line, or a form, view or live check it holds no tool for - is owed to the main session, not failed: with every check the seat ran green it returns SIGNED_OFF with that check on its line, and the main session runs it or puts it to the user before the commit; a red one reopens the lane as a PUNCH_LIST for the implementer that owns the path, and the gate runs again. The integration-reviewer, the final gate, carries the same exception for an E2E path it does not drive, with commit_allowed: false until the main session runs it green. Before it, 'unverified is never SIGNED_OFF' left such a gate no reachable status, while the protocol has the main session run the deferred runs once after the verifier returns and the integration-reviewer starts only on each verifier's SIGNED_OFF (audit 2026-11-29 SET29-1, Q2).",
+      "owner": {
+        "file": "stack/agents/browser-extension-verifier.md",
+        "marker": "except a check owed to the main session"
+      },
+      "sites": [
+        {
+          "file": "stack/agents/web-angular-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/ionic-angular-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/winforms-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/wpf-verifier.md",
+          "marker": "except a check owed to the main session"
+        },
+        {
+          "file": "stack/agents/integration-reviewer.md",
+          "marker": "except a check owed to the main session"
+        }
+      ]
+    },
     "docs-root-resolution": {
       "_note": "The docs root is <data root>/docs and the data root is always .alfred (the fixed root, 3.11.0), so .alfred/docs; outside .claude/, the directory Claude Code protects (2.0.0). ALFRED_CODE_DOCS_PATH is retired in 2.8.0 (the user's ruling of 2026-10-20, D7): no run writes it, an update moves the stack's docs from a leftover value and removes it (scripts/install/docs.js docsMovePlan), and every reader still reads a leftover key first for the 2.x line. The always-on alfred-docs-root rule is canonical; the code-level defaults (each hook's inline docsRootEnv() fallback, the installer's resolver, the re-stamp script) must state the same value. Every other code home of the fallback (the engines, the analyzers) is held to the same shape by scripts/docs-root-default.test.js, which also fails on a NEW home spelling another default.",
       "owner": {
@@ -5139,7 +5168,7 @@
       ]
     },
     "verifier-earn-the-verdict": {
-      "_note": "Never sign off without running build and tests this session; a gamed green is a fail finding; unverified is never SIGNED_OFF. Restated in the verifiers.",
+      "_note": "Never sign off without running build and tests this session; a gamed green is a fail finding; unverified is never SIGNED_OFF, save a check owed to the main session (verifier-owed-check). Restated in the verifiers.",
       "owner": {
         "file": "stack/agents/aspnet-verifier.md",
         "marker": "Earn the verdict - never sign off without running the build and tests this session"
@@ -8736,6 +8765,40 @@
         {
           "file": "stack/skills/capture-preferences/references/doc-shape.md",
           "marker": "in this order: the personal code and architecture docs, the project doc, the decision log and AGENTS.md, a loop prompt, a convention skill"
+        }
+      ]
+    },
+    "mode-command-no-hook-fallback": {
+      "_note": "Each mode command answers with the [mode] line its hook prints, and carries the same fallback for a session where no hook runs (hooks off, a host that runs none): say the mode is on or off by the user's word alone, and that it holds for this conversation only. The auto-run command owns the wording; the auto-compact and scoring commands restate it inline, since a command body reads no other file. Change it in all three, then keep each mode's own behaviour in its own copy.",
+      "owner": {
+        "file": "setup-plugin/commands/mode/auto-run.md",
+        "marker": "no hook holds the mode here, so it holds for this conversation only and a new session starts without it"
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/commands/mode/auto-compact.md",
+          "marker": "no hook holds the mode here, so it holds for this conversation only and a new session starts without it"
+        },
+        {
+          "file": "setup-plugin/commands/mode/scoring.md",
+          "marker": "no hook holds the mode here, so it holds for this conversation only and a new session starts without it"
+        }
+      ]
+    },
+    "mode-command-mode-line": {
+      "_note": "Each mode command first says the [mode] line its hook printed, word for word, and only without one falls back to the user's word. The hooks own the [mode] line (repo-hooks.md, the mode commands); the auto-run command owns this wording and the other two restate it. Pairs with mode-command-no-hook-fallback, which pins the fallback's tail.",
+      "owner": {
+        "file": "setup-plugin/commands/mode/auto-run.md",
+        "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
+      },
+      "sites": [
+        {
+          "file": "setup-plugin/commands/mode/auto-compact.md",
+          "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
+        },
+        {
+          "file": "setup-plugin/commands/mode/scoring.md",
+          "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
         }
       ]
     }

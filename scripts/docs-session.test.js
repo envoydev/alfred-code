@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { verdictOf, legacyBlock, blockText, askText } = require('./hook-test-env');
+const { verdictOf, legacyBlock, blockText } = require('./hook-test-env');
 const { repo, section, HOOKS } = require('./docs-fixture');
 const { putWorkspace } = require('./workspace-fixture.js');
 
@@ -3402,12 +3402,11 @@ test('member: through the dispatcher, one reply carries both hooks\' hand-overs 
     const s = sid();
     const child = fg(edit(path.join(r.root, 'api', 'src', 'a.ts'), s));
     const text = `${child.stdout}${child.stderr}`.replace(/\\n/g, '\n');
-    // docs-session's hold carries the path line after its first line, so its prompt and its model's first sentence name the
-    // hold and the line is read once (the reason after 'If the user declined'); preferences-session's one-sentence reason
-    // runs on into the line, so it shows in its prompt and twice in its model text: 1 + 3
-    assert.strictEqual(text.split(API_LINE).length - 1, 4, text);
-    assert.match(askText(child), /^alfred-code docs-session: Docs not read yet in this session\./, 'the prompt names the hold, not the path line');
-    assert.ok(!askText(child).startsWith(`alfred-code docs-session: ${API_LINE}`), askText(child));
+    // preferences-session's hold denies in every mode (hooks audit 2026-11-29 B12-PS1), so the one reply is a deny: its reason,
+    // then docs-session's after 'Also:', each with the path line once, after its first sentence
+    assert.strictEqual(verdictOf(child), 'deny', child.stdout);
+    assert.strictEqual(text.split(API_LINE).length - 1, 2, text);
+    assert.ok(text.includes(`\n\nAlso: Docs not read yet in this session.\n${API_LINE}`), 'docs-session\'s hold rides the deny, its first sentence before the path line');
     assert.match(text, /API-CODE/);
     assert.match(text, /API-SECTION/);
     assert.doesNotMatch(text, /ROOT-/);
@@ -3782,6 +3781,52 @@ test('PF1: a member\'s plan is guarded by shape; a flat plan keeps the Completed
   } finally { r.rm(); }
 });
 
+// ---- hooks audit 2026-11-29 batch 2 ----
+// B2-DS1: the landed-branch lines and their conflicts had no cap, while every other list in the start block is cut at
+// six - a start block past 10,000 characters reaches the session as a file path and a 2,000-character preview.
+test('B2-DS1: the start block names six merged branches, then counts the rest and names the log that holds them', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS, 'ORIENTATION.md': ORIENT } });
+  try {
+    for (let i = 1; i <= 8; i++) {
+      r.git('switch', '-qc', `feat/b${i}`);
+      r.write('src/Api/Orders/Refund.cs', `class Refund { int B${i}; }\n`); r.git('commit', '-qam', `b${i}`);
+      r.cli(['set', 'patterns#orders'], `## orders\n<!-- id: orders -->\n<!-- covers: src/Api/Orders/** -->\nRefunds are capped at ${i}.\n`);
+      r.git('switch', '-q', 'develop');
+      r.git('merge', '-q', '--no-ff', '-X', 'theirs', '-m', `merge b${i}`, `feat/b${i}`);
+    }
+    const text = ctx(r.hook({ hook_event_name: 'SessionStart', session_id: sid() }));
+    const merged = text.split('\n').filter((l) => /^Branch feat\/b\d was merged/.test(l));
+    assert.strictEqual(merged.length, 6, text);
+    assert.match(text, /^2 more merged branch\(es\) were folded in: their 'promote' rows in \.alfred\/statistics\/docs-log\.jsonl name each section and each conflict\.$/m);
+    const promoted = r.read('.alfred/statistics/docs-log.jsonl').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.event === 'promote');
+    assert.strictEqual(promoted.length, 8, 'every landed branch is still logged');
+  } finally { r.rm(); }
+});
+
+// B2-DS2: the close markers (`alfred-close-<session>-<actor>-<plan>`) were written into the temp dir and never removed.
+test('B2-DS2: the close that writes its marker sweeps the markers untouched for 7 days', () => {
+  const OPEN = '# Plan: csv export\nGated: 2026-10-09\nApproved: 2026-10-09 - build inline\n\n## Tasks\n- [x] Task 1 - export\n';
+  const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  const tmp = os.tmpdir();
+  const stale = path.join(tmp, 'alfred-close-old-session-main-000000000000');
+  const fresh = path.join(tmp, 'alfred-close-live-session-main-000000000000');
+  try {
+    fs.rmSync(path.join(tmp, '.alfred-sweep-alfred-close-'), { force: true });
+    for (const f of [stale, fresh]) fs.writeFileSync(f, '0');
+    const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
+    fs.utimesSync(stale, old, old);
+    r.write('.claude/docs/plans/csv-export.md', OPEN);
+    const s = sid();
+    const tp = path.join(r.root, `${s}.jsonl`);
+    fs.writeFileSync(tp, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'close it' } })}\n`);
+    const out = r.hook({ ...pre('Edit', { file_path: `${r.root}/.claude/docs/plans/csv-export.md`, old_string: 'build inline\n', new_string: 'build inline\nCompleted: 2026-11-29\n' }, s), transcript_path: tp });
+    assert.ok(!blocked(out), 'the stamp itself');
+    assert.ok(!fs.existsSync(stale), 'a marker 8 days old is swept');
+    assert.ok(fs.existsSync(fresh), 'a recent one stays');
+    assert.ok(fs.readdirSync(tmp).some((n) => n.startsWith(`alfred-close-${s}-main-`)), 'the close wrote its own marker');
+  } finally { r.rm(); for (const f of [stale, fresh]) fs.rmSync(f, { force: true }); }
+});
+
 test('PF1: the by-shape guard reads only a folder under work/plans; a project\'s own plans/<x>/ is not a plan folder (final review, finding 5)', () => {
   const r = repo({ files: { 'src/a.ts': 'x\n' } });
   try {
@@ -3796,4 +3841,64 @@ test('PF1: the by-shape guard reads only a folder under work/plans; a project\'s
     const member = planFolder(path.join(r.root, 'apps', 'api'), 'csv', { approve: true });
     assert.ok(denied(r.hook(pre('Edit', { file_path: path.join(member.dir, 'status.json'), old_string: 'a', new_string: 'b' }, s))), 'a member\'s work/plans folder stays guarded');
   } finally { r.rm(); }
+});
+
+// B2-S1: a filesystem server's three write tools reached every file this hook gates with no gate on them, while the config
+// and cross-project guards already took them (audit 2026-11-03 SYS-02). Each is read as the tool it stands for.
+const FS_SERVERS = ['filesystem', 'plugin_fs_filesystem'];
+test('B2-S1: a filesystem server\'s write_file, edit_file and move_file are held like a Write, a MultiEdit and a shell move', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  try {
+    for (const server of FS_SERVERS) {
+      const write = r.hook(pre(`mcp__${server}__write_file`, { path: path.join(r.root, 'src/Api/Orders/Refund.cs'), content: 'class Refund {}\n' }, sid()));
+      assert.ok(denied(write), `${server}: write_file is held`);
+      assert.match(write.stdout, /patterns#orders covers src\/Api\/Orders\/Refund\.cs - here it is/);
+      assert.ok(denied(r.hook(pre(`mcp__${server}__edit_file`, { path: 'src/Api/Orders/Refund.cs', edits: [{ oldText: 'x', newText: 'y' }] }, sid()))), `${server}: edit_file is held`);
+      assert.ok(denied(r.hook(pre(`mcp__${server}__move_file`, { source: 'src/Api/Orders/Refund.cs', destination: "src/Api/Orders/It's.cs" }, sid()))), `${server}: move_file is held`);
+    }
+    assert.ok(!blocked(r.hook(pre('mcp__filesystem__edit_file', { path: 'src/Api/Orders/Refund.cs', edits: [{ oldText: 'x', newText: 'y' }], dryRun: true }, sid()))), 'a dry run writes nothing');
+    assert.ok(!blocked(r.hook(pre('mcp__filesystem__read_text_file', { path: 'src/Api/Orders/Refund.cs' }, sid()))), 'a read is never held');
+    const s = sid();
+    r.hook(pre('Bash', { command: 'node .claude/hooks/docs.js show patterns#orders' }, s));
+    assert.ok(!blocked(r.hook(pre('mcp__filesystem__write_file', { path: 'src/Api/Orders/Refund.cs', content: 'y\n' }, s))), 'a section read unlocks it');
+    const rows = r.read('.alfred/statistics/docs-log.jsonl');
+    assert.match(rows, /"event":"hold"/);
+  } finally { r.rm(); }
+});
+
+test('B2-S1: a plan folder\'s status.json and an approved plan are refused on the filesystem server\'s writes too', () => {
+  const r = repo({ files: { 'src/a.ts': 'x\n' } });
+  try {
+    const plan = planFolder(r.root, 'csv', {});
+    const s = sid();
+    const write = r.hook(pre('mcp__filesystem__write_file', { path: path.join(plan.dir, 'status.json'), content: '{}' }, s));
+    assert.match(reasonOf(write), /status\.json is written by plan-status\.js only/);
+    assert.ok(denied(r.hook(pre('mcp__filesystem__move_file', { source: path.join(r.root, 'src/a.ts'), destination: path.join(plan.dir, 'status.json') }, s))), 'a move onto it');
+    plan.run(['approve', '--plan', 'csv', '--mode', 'session']);
+    const edit = r.hook(pre('mcp__filesystem__edit_file', { path: plan.md, edits: [{ oldText: 'slice 1', newText: 'slice one' }] }, s));
+    assert.match(reasonOf(edit), /csv\.md was approved .* the approved plan is not edited/s);
+    const tools = r.read(`.alfred/statistics/hook-blocks/${s}.jsonl`).trim().split('\n').map((l) => JSON.parse(l).tool);
+    assert.deepStrictEqual(tools, ['mcp__filesystem__write_file', 'mcp__filesystem__move_file', 'mcp__filesystem__edit_file'], 'each row names the tool the model called');
+  } finally { r.rm(); }
+});
+
+test('B2-S1: asFileTool reads the three write tools as the tool each stands for, and leaves every other payload alone', () => {
+  const { asFileTool } = require('../stack/hooks/docs-session.js');
+  const at = (tool, input) => asFileTool({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input });
+  assert.deepStrictEqual(at('mcp__fs__write_file', { path: 'a.ts', content: 'x' }).tool_input, { file_path: 'a.ts', content: 'x' });
+  assert.strictEqual(at('mcp__fs__write_file', { path: 'a.ts' }).mcpTool, 'mcp__fs__write_file');
+  assert.deepStrictEqual(at('mcp__fs__edit_file', { path: 'a.ts', edits: [{ oldText: 'a', newText: 'b' }] }).tool_input, { file_path: 'a.ts', edits: [{ old_string: 'a', new_string: 'b' }] });
+  assert.strictEqual(at('mcp__fs__move_file', { source: "it's.ts", destination: 'b.ts' }).tool_input.command, "mv -- 'it'\\''s.ts' 'b.ts'");
+  for (const [tool, input] of [['mcp__fs__edit_file', { path: 'a.ts', edits: [], dryRun: true }], ['mcp__fs__move_file', { source: 'a.ts' }], ['mcp__fs__read_text_file', { path: 'a.ts' }], ['Write', { file_path: 'a.ts' }], ['mcp__fs__write_file_x', { path: 'a.ts' }]]) {
+    const payload = { tool_name: tool, tool_input: input };
+    assert.strictEqual(asFileTool(payload), payload, tool);
+  }
+});
+
+test('B2-S1: the manifest wires docs-session on the three filesystem-server write tools beside the two navigation edits', () => {
+  const rows = require('../meta/stack-manifest.json').hooks.filter((row) => row.file === 'docs-session.js' && row.matcher.startsWith('^mcp__'));
+  assert.strictEqual(rows.length, 1);
+  const re = new RegExp(rows[0].matcher);
+  for (const tool of ['rename_symbol', 'safe_delete_symbol', 'write_file', 'edit_file', 'move_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool);
+  for (const tool of ['read_text_file', 'create_directory', 'replace_symbol_body', 'write_file_x']) assert.ok(!re.test(`mcp__filesystem__${tool}`), tool);
 });

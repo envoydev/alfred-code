@@ -73,7 +73,7 @@ command's phase file, the protocol, `walk.md`, a SKILL.md the plan names, every 
 sit outside the working directory (the plugin cache, `$TMP`), where the Read tool asks before every read in default
 and acceptEdits mode, while a read-only Bash command carries the broader read access
 (code.claude.com/docs/en/security, 'Working directory boundary') and a sandboxed one runs without a
-prompt (code.claude.com/docs/en/permissions) - an unattended run has nobody to answer that ask. A
+prompt once `sandbox.autoAllowBashIfSandboxed` is on (code.claude.com/docs/en/sandboxing, 'Sandbox modes') - an unattended run has nobody to answer that ask. A
 launcher that wants the Read tool to reach them too starts the session with
 `--add-dir "${CLAUDE_CODE_PLUGIN_CACHE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}/cache" --add-dir "${TMPDIR:-/tmp}"`. Never read the installer's
 source to check a preview - `derive-state.js` IS the installer's plan.

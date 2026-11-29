@@ -19,7 +19,7 @@ Updated: __TODAY__
 ## G3 - Never lose work
 <!-- id: g3 -->
 <!-- locked: safety -->
-- Rule: ask before any git command that discards or rewrites work - `git reset --hard`, `git clean`, a checkout or restore over uncommitted changes, `git branch -D`, `git stash drop`, an amend or rebase of a pushed commit; force-push only with `--force-with-lease`; know the undo before any non-trivial git (rebase, cherry-pick, recovery).
+- Rule: a discard of uncommitted work or a stash - `git reset --hard`, `git clean -f`, a checkout or restore over uncommitted changes, `git stash drop` or `clear` - goes to the user's permission prompt through the stack's rm guard, which names what it loses, so it takes no ask of yours first; where hooks are off, ask first. Ask before what no guard judges: `git branch -D`, an amend or rebase of a pushed commit; force-push only with `--force-with-lease`; know the undo before any non-trivial git (rebase, cherry-pick, recovery).
 - Scope: discards, history rewrites and recovery
 - Why: a forced push or a botched rebase loses work nobody can get back.
 

@@ -877,7 +877,7 @@ test('crucial seed: a 2.9.0 doc left as seeded keeps G1, G3, G4 and G6 under the
     assert.deepStrictEqual(lockedKeys(git), ['consent', 'checkpoint', 'safety', 'attribution', 'checks']);
     assert.match(git, /^Updated: 2026-10-21\nRetired: G2, G5, G7, G8\n/m);
     assert.doesNotMatch(git, /Commit message shape|Critical:|Branch names|under 400 LOC|derived FRESH/);
-    assert.match(git, /^## G4 - Keep history recoverable\n<!-- id: g4 -->\n<!-- locked: safety -->\n- Rule: ask before any git command that discards or rewrites work/m, 'the safety entry takes this release\'s text under its own heading');
+    assert.match(git, /^## G4 - Keep history recoverable\n<!-- id: g4 -->\n<!-- locked: safety -->\n- Rule: a discard of uncommitted work or a stash - `git reset --hard`, `git clean -f`/m, 'the safety entry takes this release\'s text under its own heading');
     assert.match(git, /^## G6 - No AI attribution\n<!-- id: g6 -->\n<!-- locked: attribution -->\n- Rule: never mention yourself/m);
     assert.ok(git.endsWith('ships what the check exists to stop.\n'), JSON.stringify(git.slice(-80)));
     assert.ok(logs.some((m) => /GIT-PREFERENCES\.md - updated the locked 'safety' entry \(G4\) to this release's text/.test(m)), logs.join(' | '));

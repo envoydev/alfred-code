@@ -40,7 +40,8 @@ Not for a web page in a browser, which a browser tool drives, or for writing the
 
    The screenshot size is the server's own: Windows-MCP reads `WINDOWS_MCP_SCREENSHOT_SCALE` (0.1 to
    1.0, default 1.0 - full size) from the shell that starts Claude Code, the stack seeds no value, and
-   the run cannot change it mid-session (`references/windows.md`).
+   the run cannot change it mid-session; a release that also caps the image size shrinks a desktop
+   larger than the cap at any value (`references/windows.md`).
 2. **Act - ONE action.** Address the element the LAST snapshot listed: its label id on Windows, the
    coordinates that snapshot gave on macOS (MacOS-MCP takes coordinates only). Filling a field is ONE
    Type call aimed at the field - it clicks the field itself, and `clear=True` replaces what it holds -

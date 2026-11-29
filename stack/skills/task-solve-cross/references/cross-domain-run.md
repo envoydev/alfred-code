@@ -14,7 +14,7 @@ Requirements clarified, scope + dependency direction established (above)
      consumer implementers are briefed from the recorded interface)
   -> integration-reviewer gates the assembled whole  (final gate, mandatory)
   -> optional security-auditor if the risk requires
-  -> commit only after the integration gate signs off
+  -> commit only after the integration gate signs off and the main session has run its deferred_runs green
 ```
 
 The producer designer's interface is recorded in the ledger before any consumer seat is briefed - routes, DTOs, error envelope, auth policy, whatever the seam carries. In light mode you brief the consumer implementers from it directly; in full mode the consumer designer checks it first. Either way the seam is written down once and every brief cites it.

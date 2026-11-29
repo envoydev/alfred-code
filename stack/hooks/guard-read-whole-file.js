@@ -795,7 +795,7 @@ function announceRules(text, extra = [], cds = []) {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         additionalContext: `This command touches files governed by ${fresh.map((r) => `\`${ruleAt(r)}\``).join(' and ')}. `
-          + `A path-scoped rule attaches on a FILE-TOOL touch only, so working through the shell never loads it - `
+          + `A path-scoped rule never attaches on a shell write, so this command did not load it - `
           + `read the rule and load the house-style skill it names before the next edit to those files.`,
       },
     }));
@@ -1142,6 +1142,29 @@ function headTailSpan(words) {
   return verb === 'head' ? ranged((lc) => Math.min(v, lc), (lc) => [1, Math.min(v, lc)])
     : ranged((lc) => Math.min(v, lc), (lc) => [Math.max(1, lc - v + 1), lc]);
 }
+// PowerShell's bounded reads, the head / tail twins of the shell route: Get-Content's -TotalCount (alias -Head, -First) and
+// -Tail (alias -Last), and a piped Select-Object -First N, -Last N or -Skip K (hooks audit 2026-11-29 B7-RG1: with a count
+// past the file each printed a 1,000-line file whole and passed, while `head -n 99999` and `| head -n 99999` asked).
+const GC_BOUND = /^-(?:totalcount|head|first|tail|last)$/i;
+const SELECT_COUNT = /^-(first|last|skip)$/i;
+// The lines a Select-Object stage lets through, or null when it counts no lines: -First N, -Last N, -Skip K and -Skip K
+// -First N; a bare Select-Object passes every line on. Any other parameter (-Property, -Index, -Unique), a count that is no
+// whole number, or -Last beside another count keeps the stage a bound, as before.
+function selectSpan(words) {
+  const verb = String(words[0] || '').replace(/^.*[\\/]/, '').toLowerCase();
+  if (verb !== 'select-object' && verb !== 'select') return null;
+  const counts = {};
+  for (let i = 1; i < words.length; i += 2) {
+    const name = SELECT_COUNT.exec(words[i].replace(/^["']|["']$/g, ''));
+    const countWord = String(words[i + 1] || '').replace(/^["']|["']$/g, '');
+    if (!name || !/^\d+$/.test(countWord)) return null;
+    counts[name[1].toLowerCase()] = Number(countWord);
+  }
+  if ('last' in counts) return 'first' in counts || 'skip' in counts ? null : (lc) => Math.min(counts.last, lc);
+  const skip = counts.skip || 0;
+  const first = 'first' in counts ? counts.first : Infinity;
+  return (lc) => Math.min(first, Math.max(0, lc - skip));
+}
 // What a segment's later stages let through of what its first stages print: null when a filter bounds it (the exemption it
 // always had), else the lines printed as a function of a file's line count - every later filter an identity (wholeFiles'
 // own rules, fed a marker on stdin) or a head / tail span, composed in order. `consumer` is set when a later stage is a
@@ -1159,7 +1182,8 @@ function segmentSpan(seg, fseg) {
     if (!FILTER_STAGE.test(filled)) { consumer = true; continue; }
     filters++;
     const words = raw.trim().match(/"[^"]*"|'[^']*'|\S+/g) || [];
-    const span = headTailSpan(words.slice(commandIndex(words)));
+    const stageWords = words.slice(commandIndex(words));
+    const span = headTailSpan(stageWords) || selectSpan(stageWords);
     if (span) { const before = printed; printed = (lc) => span(before(lc)); continue; }
     if (wholeFiles(`${raw} < ${MARK}`, raw, `${filled} < ${MARK}`).includes(MARK)) continue;
     return null;
@@ -1422,14 +1446,22 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     // The verb must be the segment's COMMAND (its start, or after a pipe, a paren, a brace or the quote of a script a shell runs, `pwsh -Command "..."`) - `grep type a.ts`
     // and `git gc` name the word as an argument.
     const gcM = unquotedMatch(seg, hseg, /(?:^\s*|[|(&{"']\s*)(?:get-content|gc|type)\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/i);
+    const gcSpans = [];
     if (gcM) {
       const words = gcM[1].trim().match(/"[^"]+"|'[^']+'|\S+/g) || [];
-      if (!words.some((w) => /^-(?:totalcount|head|first|tail|last)$/i.test(w))) {
+      // A count is a span like head -n / tail -n (B7-RG1): past THRESHOLD lines it is the dump its Bash twin is, and under
+      // it the span joins the range cap; a count that is no number stays a bound, as before.
+      const at = words.findIndex((w) => GC_BOUND.test(w));
+      const countWord = at < 0 ? '' : String(words[at + 1] || '').replace(/^["']|["']$/g, '');
+      const bound = at < 0 ? null : headTailSpan([/^-(?:tail|last)$/i.test(words[at]) ? 'tail' : 'head', '-n', countWord]);
+      if (at < 0 || bound) {
         for (let k = 0; k < words.length; k++) {
           const w = words[k];
           if (/^-(?:path|literalpath|lp|pspath)$/i.test(w)) continue;
+          if (GC_BOUND.test(w)) { k++; continue; }
           if (/^-/.test(w)) { if (/^-(?:encoding|delimiter|readcount|filter|include|exclude|stream|credential)$/i.test(w)) k++; continue; }
-          files.push(w.replace(/(?<!\))\)+$/, '').replace(/^["']|["']$/g, ''));
+          const file = w.replace(/(?<!\))\)+$/, '').replace(/^["']|["']$/g, '');
+          if (bound) gcSpans.push({ f: file, printed: bound, range: bound.range }); else files.push(file);
         }
       }
     }
@@ -1443,7 +1475,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
         `Name the one file and read a range, or grep -n across them for what you need first:\n` + LOAD_NAV,
       );
     }
-    const entries = files.map((f) => ({ f, printed: (lc) => lc })).concat(spanFiles(seg, fseg));
+    const entries = files.map((f) => ({ f, printed: (lc) => lc })).concat(spanFiles(seg, fseg), gcSpans);
     // A literal span (`sed -n a,bp`, head, tail, `awk NR`) that reaches the terminal as it is joins the Read tool's range
     // cap - judged after the file's other checks, so a span they block never counts as read (audit 2026-10-10 C11).
     const capSpans = [];

@@ -3837,6 +3837,24 @@ test('guard-read-whole-file: the PowerShell reads and anchors are judged like th
   assert.equal(pwsh('guard-read-whole-file.js', `$x = (Get-Content ${BIG})`), 'ask', 'a parenthesised read is still the command');
 });
 
+test('guard-read-whole-file: a PowerShell count past the file is the dump its Bash twin is (hooks audit 2026-11-29 B7-RG1)', () => {
+  // `head -n 99999 f` and `cat f | head -n 99999` asked on Bash while each of these printed the whole file and passed.
+  for (const c of [`Get-Content ${BIG} -TotalCount 99999`, `gc ${BIG} -Head 99999`, `Get-Content ${BIG} -Tail 99999`,
+    `Get-Content ${BIG} | Select-Object -First 99999`, `Get-Content ${BIG} | select -Last 99999`, `Get-Content ${BIG} | Select-Object -Skip 0`])
+    assert.equal(pwsh('guard-read-whole-file.js', c), 'ask', `must block: ${c}`);
+  for (const c of [`Get-Content ${BIG} | Select-Object -Skip 100 -First 40`, `Get-Content ${BIG} | Select-Object -First 99999 -Property Length`])
+    assert.equal(pwsh('guard-read-whole-file.js', c), 0, `bounded: ${c}`);
+  // a Get-Content span joins the range cap, as a head or tail span does
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b7-rg1-'));
+  const file = path.join(dir, 'half.ts');
+  fs.writeFileSync(file, Array.from({ length: 600 }, (_, i) => `const h${i} = ${i};`).join('\n') + '\n');
+  const session_id = `b7-rg1-${Math.random().toString(36).slice(2)}`;
+  const span = (command) => runIn('guard-read-whole-file.js', { tool_name: 'PowerShell', tool_input: { command }, session_id }, { cwd: dir }).status;
+  assert.equal(span(`Get-Content ${file} -TotalCount 300`), 0, 'half the file by a count passes');
+  assert.equal(span(`Get-Content ${file} -Tail 300`), 'ask', 'the other half, past the cap, is the whole-file read in two calls');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('guard-read-whole-file: every source-read denial says where the navigation tools load from', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loadline-'));
   const big = path.join(dir, 'big.ts');
@@ -4319,6 +4337,34 @@ test('PowerShell route: the cmdlets that write, and Set-Location, are judged lik
   assert.equal(psx(`Get-Content ${out}`), 0, 'reading the sibling, outside the zone, stays open');
   assert.equal(psx(`Set-Content -Path notes.txt -Value ${out}`), 0, 'the -Value is data, not a target');
   assert.equal(psx(`Write-Output 'Remove-Item ${out}'`), 0, 'a quoted cmdlet is prose');
+});
+
+// PowerShell's own twins of `tee`, `curl -o`, `unzip -d` and tar's created archive (hooks audit 2026-11-29 B14-RG1):
+// each exit 0 while the Bash twin, to the same path, exits 2.
+test('PowerShell route: Tee-Object, a download, Expand-Archive and Compress-Archive are judged like their Bash twins', () => {
+  const psx = (command) => xp({ tool_name: 'PowerShell', tool_input: { command } });
+  const out = path.join(XP_OTHER, 'ps-out', 'f.txt');
+  const dir = path.join(XP_OTHER, 'ps-out');
+  assert.equal(xpBash(`echo x | tee ${out}`), 2, 'the Bash twin: tee');
+  assert.equal(psx(`'x' | Tee-Object -FilePath ${out}`), 2, 'Tee-Object -FilePath');
+  assert.equal(psx(`'x' | Tee-Object ${out}`), 2, 'Tee-Object, positional');
+  assert.equal(psx(`'x' | tee-object -literalpath ${out}`), 2, 'Tee-Object -LiteralPath, any case');
+  assert.equal(xpBash(`curl -sS -o ${out} https://example.com/f`), 2, 'the Bash twin: curl -o');
+  assert.equal(psx(`Invoke-WebRequest -Uri https://example.com/f -OutFile ${out}`), 2, 'Invoke-WebRequest -OutFile');
+  assert.equal(psx(`iwr https://example.com/f -OutFile:${out}`), 2, 'iwr -OutFile:<path>');
+  assert.equal(psx(`irm https://example.com/f -OutFile ${out}`), 2, 'irm -OutFile');
+  assert.equal(xpBash(`unzip a.zip -d ${dir}`), 2, 'the Bash twin: unzip -d');
+  assert.equal(psx(`Expand-Archive a.zip -DestinationPath ${dir}`), 2, 'Expand-Archive -DestinationPath');
+  assert.equal(psx(`Expand-Archive a.zip ${dir}`), 2, 'Expand-Archive, positional destination');
+  assert.equal(psx(`Compress-Archive -Path src -DestinationPath ${dir}.zip`), 2, 'Compress-Archive -DestinationPath');
+  assert.equal(psx(`Compress-Archive -Path src ${dir}.zip`), 2, 'Compress-Archive, the destination after a named -Path');
+  // the passes carry equal weight - an in-project target, a variable, a fetch to the pipeline, a source outside
+  assert.equal(psx(`'x' | Tee-Object -FilePath notes.txt`), 0, 'an in-project Tee-Object');
+  assert.equal(psx(`Get-Process | Tee-Object -Variable procs`), 0, 'Tee-Object -Variable writes no file');
+  assert.equal(psx(`iwr https://example.com/f -OutFile f.bin`), 0, 'an in-project download');
+  assert.equal(psx(`Invoke-WebRequest -Uri https://example.com/${path.basename(XP_OTHER)}`), 0, 'a fetch with no -OutFile writes nothing');
+  assert.equal(psx(`Expand-Archive ${dir}.zip -DestinationPath out`), 0, 'an archive outside, extracted in the project');
+  assert.equal(psx(`Compress-Archive -Path ${dir} -DestinationPath a.zip`), 0, 'a source outside, the archive in the project');
 });
 
 // ---- SubagentStop: a subagent that stops on a wait nobody will end ----------------------------

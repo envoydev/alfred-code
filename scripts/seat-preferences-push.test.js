@@ -43,7 +43,7 @@ const out = (result) => { try { return JSON.parse(result.stdout).hookSpecificOut
 const startOf = (session, agentType, extra = { agent_id: 'g1' }) => ({ hook_event_name: 'SubagentStart', session_id: session, agent_type: agentType, ...extra });
 const pushText = (result) => String(out(result).additionalContext || '');
 const editBy = (session, file, agent) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Edit', tool_input: { file_path: file, old_string: 'x', new_string: 'y' }, ...agent });
-const isHeld = (result) => verdictOf(result) === 'ask';
+const isHeld = (result) => verdictOf(result) === 'deny';
 
 test('a general-purpose seat gets the preferences text and the read mark, and its first write passes', () =>
 {

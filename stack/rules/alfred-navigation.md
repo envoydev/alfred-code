@@ -7,7 +7,7 @@ description: House baseline - code navigation and reading. Always-on (no paths),
 ## What to read
 
 - Read only what is needed: `Read` is for code already located, never a whole file to find a symbol (`guard-read-whole-file.js` blocks it). Answer a blocked read with the ranged read its denial names - never the same read in another shape or against a second path; before editing, read the body and what it calls.
-- A shell read (`cat`, `sed`, `head`, `awk`, python, a heredoc) is the same read under the same rules. The stack's path-scoped rules attach on a file-tool touch only (Read, Edit, Write) - a shell view or write attaches none, so the read guard names the governing rule on the first shell write.
+- A shell read (`cat`, `sed`, `head`, `awk`, python, a heredoc) is the same read under the same rules. The stack's path-scoped rules attach on a Read, Edit or Write, and on a one-file shell view with no pipe or redirect (`cat`, `head`, `tail`, `sed -n 'a,bp'`, `grep`); any other shell read and every shell write attach none, so the read guard names the governing rule on the first shell write.
 - Never fetch what is already in context, by any route - no repeat symbol lookup, no second read of an unchanged file or range; re-check an edit at the edited range only.
 - No docs block at session start: say so once and navigate from code.
 - What the STACK does or wants is read from its own artifacts - the owning command's doc for a reconcile, the rule or hook that reads a setting for what it does - never guessed by hand-comparing files.

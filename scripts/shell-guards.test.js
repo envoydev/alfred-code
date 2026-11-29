@@ -845,6 +845,30 @@ test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is block
   assert.ok(rowsIn(dir).some((x) => !x.mode && x.detail && x.detail.branch === 'poll-loop'), 'a block row');
 });
 
+// hooks audit 2026-11-29 B13-RG1: the PowerShell tool holds the turn the same way, so its foreground waits are blocked too -
+// a while / do loop that runs Start-Sleep and a Get-Content -Wait - while a background call, a loop with no sleep, a plain
+// read and the words inside a string or a comment pass.
+test('B13-RG1: a foreground PowerShell poll loop or Get-Content -Wait is blocked like the Bash one', () => {
+  const dir = project('poll-ps-');
+  const ps = (command, extra = {}) => {
+    const r = run(DISPATCH, { hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command, ...extra }, session_id: 'own', cwd: dir }, { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir } });
+    return { verdict: verdictOf(r), text: blockText(r) };
+  };
+  for (const c of ['while (-not (Test-Path done.flag)) { Start-Sleep -Seconds 5 }', 'do { Start-Sleep 5 } until (Test-Path done.flag)',
+    'WHILE ($true) { if (Select-String -Path run.log -Pattern READY -Quiet) { break }; sleep 2 }', 'Get-Content run.log -Wait',
+    'gc run.log -Tail 20 -Wait | Select-String READY', 'Get-Content -Path (Join-Path . run.log) -Wait']) {
+    const r = ps(c);
+    assert.equal(r.verdict, 'ask', `PowerShell: ${c}`);
+    assert.match(r.text, /FOREGROUND wait[\s\S]*run_in_background: true[\s\S]*ToolSearch select:Monitor/, `the background routes lead: ${c}`);
+  }
+  assert.equal(ps('while (-not (Test-Path done.flag)) { Start-Sleep -Seconds 5 }', { run_in_background: true }).verdict, 0, 'in the background');
+  assert.equal(ps('Get-Content run.log -Wait', { run_in_background: true }).verdict, 0, 'a background follow');
+  for (const c of ['Get-Content run.log -Tail 50', 'while ($i -lt 3) { $i++ }', 'Start-Sleep 2; Get-ChildItem', 'foreach ($f in 1..3) { Start-Sleep 1 }',
+    "Write-Host 'while (1) { Start-Sleep 1 }'", 'Write-Host "do { sleep 1 }"', '# while ($true) { Start-Sleep 1 }', 'Get-Content run.log | Select-String -Pattern Wait'])
+    assert.equal(ps(c).verdict, 0, `PowerShell: ${c} passes`);
+  assert.ok(rowsIn(dir).some((x) => !x.mode && x.tool === 'PowerShell' && x.detail && x.detail.branch === 'poll-loop'), 'a block row on the PowerShell route');
+});
+
 // audit 2026-10-14 RU04: the watch mechanics left the always-on quality-gates rule (533 chars every session) for the
 // first background call of each actor, where they apply (a background Bash call in 24.8% of sessions).
 test('audit 2026-10-14 RU04: the first background Bash call of each actor carries the watch note, once', () => {
