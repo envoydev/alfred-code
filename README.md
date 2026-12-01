@@ -144,7 +144,7 @@ session and every new one in the same checkout - until you type its `off`:
 ```
 
 A mode command with no word after it says whether that mode is on. A new session says the modes left on in its first
-line, and each prompt shows them (`Modes ON: auto-run, scoring (level 80), auto-compact`).
+line, and each prompt shows them (`Modes ON: auto-run, scoring (level 80 rounds 3), auto-compact`).
 
 **Where a mode is kept.** In the `env` of the checkout's own `.claude/settings.local.json`, which git never shares, so
 a teammate's clone starts with every mode off. A project below its repository's top uses the top's file, and a git

@@ -1777,7 +1777,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     line is injected, so nothing is graded and the backstop owes nothing (AC1-AC6, AC13, AC19, AC20, AC23-AC25;
     `communication-reminder.test.js`). A line carrying only a `--mode-*` token is no stack. While auto-run is on, the context also carries `auto-run: on
     - each ask takes its (Recommended) option; only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
-    user-visible `systemMessage`, `Modes ON: auto-run, scoring (level N), auto-compact`, listing only the modes on (`auto-compact` for the causes
+    user-visible `systemMessage`, `Modes ON: auto-run, scoring (level N rounds M), auto-compact`, listing only the modes on (`auto-compact` for the causes
     `auto-run` and `mode`, never for the project's variable alone) - each computed
     from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read
     back after the start hook's write, since the two run in parallel; a compaction's start re-emits both context lines and

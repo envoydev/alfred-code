@@ -721,7 +721,7 @@ function removeStatus(root, deps, options) {
 // The modes a status names, in the words and order of the first prompt's ON line (communication-reminder.js); '' when none is on.
 function modesLine(s) {
   const [sc, ac] = s && typeof s === 'object' ? [scoringOf(s), s.autoCompact || {}] : [null, {}];
-  const on = [s && s.autoRun === true && 'auto-run', sc && sc.on && `scoring (level ${sc.level})`,
+  const on = [s && s.autoRun === true && 'auto-run', sc && sc.on && `scoring (level ${sc.level}${posInt(sc.rounds) ? ` rounds ${sc.rounds}` : ''})`,
     ac.on && `auto-compact${posInt(ac.at) ? ` (at ${Math.round(ac.at / 1000)}k)` : ''}`].filter(Boolean);
   return on.length ? `Modes ON: ${on.join(', ')}` : '';
 }

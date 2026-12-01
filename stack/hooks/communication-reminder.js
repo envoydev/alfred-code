@@ -497,7 +497,7 @@ function modesText(prompt) {
     // auto-compact: auto-run, or the variable - this prompt's typed on or off first, while the hook that saves it runs
     const typed = flags && flags.compact && !pre.hookDisabled('guard-fresh-session-start', process.env) ? flags.compact : '';
     const compact = auto || (typed ? typed === 'on' : Boolean(typeof pre.compactCause === 'function' && pre.compactCause(payload, process.env, flags)));
-    const on = [auto ? 'auto-run' : '', scoring ? `scoring (level ${s.level})` : '', compact ? `auto-compact${compactAt()}` : ''].filter(Boolean);
+    const on = [auto ? 'auto-run' : '', scoring ? `scoring (level ${s.level}${Number.isInteger(s.rounds) && s.rounds > 0 ? ` rounds ${s.rounds}` : ''})` : '', compact ? `auto-compact${compactAt()}` : ''].filter(Boolean);
     const line = !(parsed && parsed.mode === 'scoring') || parsed.extra || !s ? ''
       : !s.usable || s.copy === 'user-invocable-only' ? `[mode] scoring is not available here: ${SCORING_UNUSABLE[s.copy] || (s.usable ? 'the scoring skill is user-invocable-only here' : 'a scoring hook is switched off')}`
         : s.said || `[mode] scoring is ${scoring ? `ON${s.flag ? '' : scoringFrom(root, true)} (level ${s.level}, rounds ${s.rounds})` : `OFF${s.flag ? '' : scoringFrom(root, false)}${s.flag === 'off' ? ` (level ${s.level}, rounds ${s.rounds} kept)` : ''}`}${s.saved || ''}`;
