@@ -719,7 +719,11 @@ test('L1-15 (r1): a flag value that is the filesystem root alone is no path word
 // L1-16 runs on POSIX here with the Windows variables set by the test; the Windows leg itself is NOT RUN on a Windows host.
 test('L1-16: a script under a Windows system folder named by ProgramFiles, ProgramFiles(x86), SystemRoot or windir is exempt', withFixture((fx) => {
   const folders = { ProgramFiles: 'Program Files', 'ProgramFiles(x86)': 'Program Files (x86)', SystemRoot: 'Windows', windir: 'WinDir' };
+  // CI Windows leg, 2026-12-01: node 26.14.0 aborts at start ('Assertion failed: ncrypto::CSPRNG(nullptr, 0)') when its
+  // SystemRoot names no real Windows folder, so on Windows the two system-root rows run no hook; POSIX keeps all four.
+  const OS_ROOT = new Set(['SystemRoot', 'windir']);
   for (const [name, folder] of Object.entries(folders)) {
+    if (process.platform === 'win32' && OS_ROOT.has(name)) continue;
     const dir = path.join(fx.outer, folder);
     fs.mkdirSync(dir, { recursive: true });
     const tool = path.join(dir, 'tool.py');
