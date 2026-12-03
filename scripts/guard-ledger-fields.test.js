@@ -127,7 +127,10 @@ test('shell-guards: a call that trips the poll-loop check and the rm guard write
   const id = session();
   spawnHook(path.join(HOOKS, 'shell-guards.js'), root, pre('Bash', { command: 'until false; do sleep 1; done; rm -rf ~' }, id));
   const rows = rowsOf(root, id).filter((row) => !row.mode);
-  assert.strictEqual(rows.length, 2, `two blocks, two rows: ${JSON.stringify(rows.map((row) => [row.hook, row.decision, row.cls]))}`);
+  // One row per block: on Windows `~` also lies outside the project, so the cross-project guard blocks too and writes its own row.
+  const hooks = rows.map((row) => row.hook);
+  assert.strictEqual(new Set(hooks).size, hooks.length, `one row per block: ${JSON.stringify(rows.map((row) => [row.hook, row.decision, row.cls]))}`);
+  assert.ok(rows.length === 2 || (process.platform === 'win32' && rows.length === 3), `two blocks, two rows (three on Windows): ${JSON.stringify(hooks)}`);
   const wait = rows.find((row) => row.detail && row.detail.branch === 'poll-loop');
   const rm = rows.find((row) => /catastrophic-rm/.test(row.hook || ''));
   assert.ok(wait && rm, JSON.stringify(rows.map((row) => row.hook)));
