@@ -1634,9 +1634,11 @@ function parkText(input, text, opts)
 {
     const guard = guardOf(opts);
     const { first, act } = parkAct(input, { guard, cls: opts.cls, reason: text }, opts.env || process.env);
-    const lead = `${guardLabel(guard)}: parked for the user - ${firstSentence(text) || 'a guard blocked this call.'}`;
+    // The reason can quote the raw act (an MCP call's input JSON): masked like the list row, in the lead and the full text.
+    const safe = redactShapes(text);
+    const lead = `${guardLabel(guard)}: parked for the user - ${firstSentence(safe) || 'a guard blocked this call.'}`;
     const extra = input.agent_id ? [seatLine(act)] : first ? [pushLine(act)] : [];
-    return [lead, PARK_GO_ON, ...extra, text].join('\n');
+    return [lead, PARK_GO_ON, ...extra, safe].join('\n');
 }
 
 // The verdict a block writes, with the text the block row keeps (`said`) - never throws. The mode is today's (ask where a
@@ -1659,7 +1661,7 @@ function deliverVerdict(input, reason, opts)
         const denied = (said, decision = 'deny') => ({ decision, said, hookSpecificOutput: { ...output, permissionDecision: 'deny', permissionDecisionReason: said } });
         const mode = cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
         // A nested guard's text is the dispatcher's input, not the user's: plain, with its class and route on the record.
-        if (mode === 'park' && nestedGuard(env)) return denied(text, 'park');
+        if (mode === 'park' && nestedGuard(env)) return denied(redactShapes(text), 'park');
         if (mode === 'park')
         {
             try { return denied(parkText(input, text, { ...opts, env }), 'park'); }
@@ -1696,8 +1698,8 @@ function verdictExtras(input, opts)
     catch { return { cls: 'routine', route: '', run: '' }; }
 }
 
-// What global.BLOCK_VERDICT holds for a verdict: the decision, the text the row keeps, the class, the route and the run.
-const verdictRecord = (input, verdict, opts) => ({ decision: verdict.decision, reason: verdict.said, ...verdictExtras(input, opts) });
+// What global.BLOCK_VERDICT holds for a verdict: the decision, the text the row keeps (credential shapes masked, for every decision), the class, the route and the run.
+const verdictRecord = (input, verdict, opts) => ({ decision: verdict.decision, reason: redactShapes(verdict.said), ...verdictExtras(input, opts) });
 
 // The verdict a block writes - never throws: { decision, hookSpecificOutput } with `decision` ask, deny or park (deliverVerdict
 // says which). It also sets global.BLOCK_VERDICT, so a guard that calls it directly leaves the same fields as askOrBlock does.

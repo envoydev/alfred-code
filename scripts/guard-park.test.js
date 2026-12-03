@@ -7,6 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
 delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -20,6 +21,7 @@ process.chdir(TMP);
 const prelude = require('../stack/hooks/hook-prelude.js');
 const { blockVerdict, askOrBlock, blockExitCode, parkedFile, parkedRows, parkAct, clearParked, runIdOf, verdictFields, actOf, runMarkerFile } = prelude;
 
+const GUARD_FILE = path.join(__dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
 const MINUTE_MS = 60 * 1000;
 const GUARD = 'guard-cross-project-write';
 const REASON = 'Blocked: x.\nmore text.';
@@ -285,4 +287,22 @@ test('parkAct: a list that ends in a torn fragment gets the next row on a line o
     parkAct(run.input, { guard: GUARD, cls: 'routine', reason: 'r' }, run.env);
     assert.deepStrictEqual(parkedRows(run.input, run.env).map((row) => row.act), ['cp a ~/x'], 'the new row parses, the fragment is skipped');
     assert.strictEqual(fs.readFileSync(file, 'utf8').split('\n').length, 3, 'fragment, row, trailing break');
+});
+
+test('a parked MCP call with a credential in its input never carries the value: not in the park lead, the appended reason, stderr or the block row', () =>
+{
+    const token = fakeToken();
+    const run = autoRun({ tool_name: 'mcp__github__frobnicate_pull_request', tool_input: { auth: token, number: 7 } });
+    const env = { ...process.env, ...run.env, ALFRED_CODE_GUARD_LEVEL: 'low' };
+    const spawned = spawnSync(process.execPath, [GUARD_FILE], { cwd: run.root, encoding: 'utf8', env, input: JSON.stringify(run.input) });
+    const reason = JSON.parse(spawned.stdout).hookSpecificOutput.permissionDecisionReason;
+    assert.ok(reason.split('\n')[0].includes('parked for the user - github__frobnicate_pull_request'), reason);
+    assert.ok(!spawned.stdout.includes(token), 'stdout');
+    assert.ok(!spawned.stderr.includes(token), 'stderr');
+    assert.ok(!fs.readFileSync(parkedFile(run.input, run.env), 'utf8').includes(token), 'the list file');
+    const ledger = path.join(run.root, '.alfred', 'statistics', 'hook-blocks', `${run.input.session_id}.jsonl`);
+    const rows = fs.readFileSync(ledger, 'utf8').trim().split('\n').map((row) => JSON.parse(row));
+    assert.strictEqual(rows.length, 1);
+    assert.strictEqual(rows[0].decision, 'park');
+    assert.ok(!JSON.stringify(rows).includes(token), 'the block row');
 });
