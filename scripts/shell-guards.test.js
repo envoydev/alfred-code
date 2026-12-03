@@ -1520,3 +1520,24 @@ test('parkAct: a nested guard writes no list row and no push marker', () => {
   assert.strictEqual(plain.first, true);
   assert.strictEqual(parkedRowsIn(dir, 'nested-park').length, 1);
 });
+
+test('two blocks of one call park its outer act once: one list row, and the second block still carries the park lead', () => {
+  const session = 'twice-park';
+  const { dir, env, transcript } = autoRunProject(session);
+  const payload = { ...bashPayload('cp notes.md ~/Desktop/notes.md', dir), session_id: session, transcript_path: transcript, tool_use_id: 'toolu_twice' };
+  const saved = { project: process.env.CLAUDE_PROJECT_DIR, level: process.env.ALFRED_CODE_GUARD_LEVEL };
+  process.env.CLAUDE_PROJECT_DIR = dir;
+  process.env.ALFRED_CODE_GUARD_LEVEL = 'medium';
+  global.PARK_ONCE = new Set();
+  try {
+    const first = shell.blockResult(payload, 'Blocked: first.\n', 'guard-a.js', 'routine');
+    const second = shell.blockResult(payload, 'Blocked: second.\n', 'guard-b.js', 'routine');
+    assert.match(first.stdout, /parked for the user/);
+    assert.match(second.stdout, /parked for the user/, 'the second block is still a park text');
+    assert.doesNotMatch(second.stdout, /First parked act of this run/);
+    assert.strictEqual(parkedRowsIn(dir, session).length, 1, 'one list row for one call');
+  } finally {
+    delete global.PARK_ONCE;
+    for (const [key, value] of Object.entries({ CLAUDE_PROJECT_DIR: saved.project, ALFRED_CODE_GUARD_LEVEL: saved.level })) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+});

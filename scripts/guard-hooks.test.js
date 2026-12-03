@@ -312,6 +312,8 @@ test('swap 1 rotate: an exposure the secret guard asked about is consented, any 
   asksRotation('the guard\'s block row with the id');
   rows(askRow('toolu_t9', { mode: undefined, decision: 'deny' }));
   asksRotation('the guard\'s route deny of the Read is no consent');
+  rows(askRow('toolu_t9', { tool: 'Bash' }));
+  asksRotation('an ask row of another tool with the id is no consent to a Read');
   fs.writeFileSync(ledger, 'not json\n');
   asksRotation('a torn ledger');
   rows(askRow('toolu_other'), askRow('toolu_t9'));

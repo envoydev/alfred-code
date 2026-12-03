@@ -1947,7 +1947,7 @@ function askedExposure(row) {
     const rows = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8').split('\n');
     return rows.some((line) => {
       if (!line.includes(row.id)) return false;
-      try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && (r.decision === 'ask' || r.mode === 'ask') && r.tool_use_id === row.id; } catch { return false; }
+      try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && r.tool === 'Read' && (r.decision === 'ask' || r.mode === 'ask') && r.tool_use_id === row.id; } catch { return false; }
     });
   } catch {
     return false; // no ledger - no consent recorded
@@ -2017,15 +2017,23 @@ function closesRun(text) {
 // (a mid-run Stop keeps the list for it).
 const PARKED_LEAD = "Parked for you this run - print each under 'Left for you':";
 const PARKED_NAME_CHARS = 80;
+// An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
+const listedAct = (row) => require('./hook-prelude.js').redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
+// A run marker counts only while this session's AUTO stamp is live: a marker left by a run whose stamp lapsed hides nothing.
+const runLive = (input) => {
+  const marker = runMarkerOf(input);
+  if (!marker || !fs.existsSync(marker)) return false;
+  const stamp = stampOf(input);
+  return Boolean(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first));
+};
 function parkedState(input, text) {
   const none = { acts: false, unnamed: [] };
   try {
     if (input.agent_id) return none;
-    const marker = runMarkerOf(input);
-    if (marker && fs.existsSync(marker) && !closesRun(text)) return none;
+    if (runLive(input) && !closesRun(text)) return none;
     const rows = require('./hook-prelude.js').parkedRows(input);
     const body = String(text || '');
-    return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(String(row.act || '').slice(0, PARKED_NAME_CHARS))) };
+    return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(listedAct(row).slice(0, PARKED_NAME_CHARS))) };
   } catch { return none; }
 }
 // The text that asks the close for its unnamed parked acts, one `- <act> (<guard>)` line each, and the mark that the hold asked
@@ -2034,18 +2042,25 @@ function parkedHoldText(input, text) {
   const { unnamed } = parkedState(input, text);
   if (!unnamed.length) return '';
   try { const mark = require('./hook-prelude.js').parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
-  return `${PARKED_LEAD}\n${unnamed.map((row) => `- ${row.act} (${row.guard || 'guard'})`).join('\n')}`;
+  return `${PARKED_LEAD}\n${unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`).join('\n')}`;
 }
-// Clears the list once a Stop has printed it or asked for it; the one place that removes it.
-function parkedClear(input) {
-  try { require('./hook-prelude.js').clearParked(input); } catch { /* an unremovable list is asked for again at the next Stop */ }
+// Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at
+// or before that time go, so an act parked after the hold stays for the next close.
+function parkedClear(input, untilMs) {
+  try { require('./hook-prelude.js').clearParked(input, process.env, untilMs); } catch { /* an unremovable list is asked for again at the next Stop */ }
 }
-// The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act.
+// The time a hold mark was written: its own text, else the file's time.
+function heldMarkTime(mark) {
+  const written = Date.parse(fs.readFileSync(mark, 'utf8').trim());
+  return Number.isFinite(written) ? written : fs.statSync(mark).mtimeMs;
+}
+// The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act. A mark clears the rows that
+// were listed when it was written; a row parked after it, a stale mark included, stays.
 function parkedOnHeldPass(input, text) {
   if (input.agent_id) return;
   try {
     const mark = require('./hook-prelude.js').parkedHeldFile(input);
-    if (mark && fs.existsSync(mark)) return parkedClear(input);
+    if (mark && fs.existsSync(mark)) return parkedClear(input, heldMarkTime(mark));
   } catch { return; }
   const state = parkedState(input, text);
   if (state.acts && !state.unnamed.length) parkedClear(input);

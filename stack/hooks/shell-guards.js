@@ -978,6 +978,7 @@ function main()
     catch { /* an install without the prelude runs every guard */ }
     // the dispatcher's own checks first: a zsh fix hands every guard the command that will run
     const started = performance.now();
+    global.PARK_ONCE = new Set(); // hook-prelude.js parkAct: this call's act is listed once, whichever guard parks it
     let own = { stdin, results: [] };
     try { own = ownChecks(stdin); }
     catch { /* never breaks the guards */ }

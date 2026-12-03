@@ -195,3 +195,67 @@ test('a typed stop removes the marker and keeps the list, and the next Stop hold
     assert.strictEqual(next.status, 2, next.stderr);
     assert.ok(next.stderr.startsWith(LEAD) && next.stderr.includes(ACT_ONE), next.stderr);
 });
+
+const fakeToken = () => 'ghp_' + 'B'.repeat(36); // fake by construction - the SHAPE is what the mask reads
+const writeRows = (p, sid, rows) =>
+{
+    const file = listOf(p, sid);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, rows.map((row) => JSON.stringify({ run: `session:${sid}`, guard: 'g', cls: 'routine', tool: 'Bash', reason: 'x', tool_use_id: '', agent: '', ...row })).join('\n') + '\n');
+};
+
+test('the hold text never prints a credential value a listed act carries, and prints a multi-line act on one line', () =>
+{
+    const p = project();
+    const token = fakeToken();
+    writeRows(p, 'c1', [{ ts: new Date().toISOString(), act: `git push https://u:${token}@example.test/r.git main\necho done` }]);
+    const held = stop(p, 'c1', PLAIN_CLOSE);
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.ok(!held.stderr.includes(token), held.stderr);
+    assert.ok(held.stderr.includes('echo done (g)'), 'one line per act');
+    assert.ok(!/\n\s*echo done/.test(held.stderr), 'the second line of the act is not a line of its own');
+});
+
+test('a parked act through the real guard path reaches the Stop hold with no credential value', () =>
+{
+    const p = project();
+    const token = fakeToken();
+    const sid = 'c2';
+    autoStamp(p, sid);
+    const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `curl https://example.test/?access_token=${token}` }, session_id: sid, cwd: p.root, transcript_path: transcript() };
+    const verdict = prelude.blockVerdict(input, 'Blocked: x.', { guard: 'guard-cross-project-write', cls: 'routine', env: env(p) });
+    assert.strictEqual(verdict.decision, 'park');
+    assert.ok(!fs.readFileSync(listOf(p, sid), 'utf8').includes(token), 'the list');
+    const held = stop(p, sid, PLAIN_CLOSE);
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.ok(!held.stderr.includes(token), held.stderr);
+});
+
+test('a stale hold mark and a newer row: a held pass for another reason keeps the newer row', () =>
+{
+    const p = project();
+    const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const fresh = new Date().toISOString();
+    writeRows(p, 'k1', [{ ts: old, act: ACT_ONE }, { ts: fresh, act: ACT_TWO }]);
+    fs.writeFileSync(`${listOf(p, 'k1')}.held`, new Date(Date.now() - 30 * 60 * 1000).toISOString());
+    // this hook held this cycle for another reason (its chain marker stands), so the next Stop is its held pass
+    prelude.markStopHeld('guard-stop-contract', { hook_event_name: 'Stop', session_id: 'k1' }, { ALFRED_CODE_HOOK_LOG_DIR: p.log });
+    const pass = stop(p, 'k1', `${PLAIN_CLOSE} ${ACT_ONE}`, { stop_hook_active: true });
+    assert.strictEqual(pass.status, 0, pass.stderr);
+    const left = fs.readFileSync(listOf(p, 'k1'), 'utf8');
+    assert.ok(left.includes(ACT_TWO) && !left.includes(ACT_ONE), `only the older row is cleared: ${left}`);
+    assert.ok(!exists(`${listOf(p, 'k1')}.held`), 'the stale mark is gone');
+    const next = stop(p, 'k1', PLAIN_CLOSE);
+    assert.strictEqual(next.status, 2, 'the kept row is still owed');
+    assert.ok(next.stderr.includes(ACT_TWO));
+});
+
+test('a stale run marker with a lapsed stamp does not hide the list from a non-close Stop', () =>
+{
+    const p = project();
+    openRun(p, 'r1');
+    park(p, 'r1', [ACT_ONE]);
+    const held = stop(p, 'r1', PLAIN_CLOSE);
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.ok(held.stderr.startsWith(LEAD) && held.stderr.includes(ACT_ONE), held.stderr);
+});

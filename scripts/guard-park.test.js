@@ -248,3 +248,41 @@ test('blockVerdict: ALFRED_CODE_GUARD_ASK=0 under auto-run keeps the route lead 
     assert.strictEqual(blockVerdict(run.input, REASON, { guard: GUARD, cls: 'routine', env }).decision, 'park');
     assert.strictEqual(parkedRows(run.input, run.env).length, 1);
 });
+
+const fakeToken = () => 'ghp_' + 'A'.repeat(36); // fake by construction - the SHAPE is what the mask reads
+
+test('a parked act with a credential shape never carries the value: not in the list, the deny text, the push line or the seat line', () =>
+{
+    const token = fakeToken();
+    const command = `curl -H 'x: 1' https://example.test/x?token=abc123&k=1 && git push https://user:${token}@example.test/r.git main --force`;
+    for (const extra of [{}, { agent_id: 'seat-9' }])
+    {
+        const run = autoRun({ tool_input: { command }, ...extra });
+        const v = blockVerdict(run.input, REASON, { guard: GUARD, cls: 'routine', env: run.env });
+        assert.strictEqual(v.decision, 'park');
+        assert.ok(!v.hookSpecificOutput.permissionDecisionReason.includes(token), 'the deny text');
+        assert.ok(!fs.readFileSync(parkedFile(run.input, run.env), 'utf8').includes(token), 'the list file');
+        assert.ok(parkedRows(run.input, run.env)[0].act.includes('<redacted>'));
+        assert.ok(!parkedRows(run.input, run.env)[0].act.includes('abc123'), 'a query token');
+        assert.ok(!parkedRows(run.input, run.env)[0].act.includes(`user:${token}`), 'userinfo password');
+    }
+});
+
+test('actOf: masks credential shapes before the cut, so a token over the cut leaves no half of it', () =>
+{
+    const token = fakeToken();
+    const act = actOf({ tool_name: 'Bash', tool_input: { command: `${'x'.repeat(290)} ${token}` } });
+    assert.ok(!/ghp_/.test(act), act);
+    assert.strictEqual(actOf({ tool_name: 'Bash', tool_input: { command: 'echo a\nb\r\nc' } }), 'echo a b c', 'newlines flattened');
+});
+
+test('parkAct: a list that ends in a torn fragment gets the next row on a line of its own', () =>
+{
+    const run = autoRun();
+    const file = parkedFile(run.input, run.env);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"ts":"2026-12-03T10:00:00Z","act":"cut off by a parallel wri');
+    parkAct(run.input, { guard: GUARD, cls: 'routine', reason: 'r' }, run.env);
+    assert.deepStrictEqual(parkedRows(run.input, run.env).map((row) => row.act), ['cp a ~/x'], 'the new row parses, the fragment is skipped');
+    assert.strictEqual(fs.readFileSync(file, 'utf8').split('\n').length, 3, 'fragment, row, trailing break');
+});

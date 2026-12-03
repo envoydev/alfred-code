@@ -1435,8 +1435,23 @@ function guardMode(input, env, cls)
 
 const rootOfCall = (input, env) => (env || process.env).CLAUDE_PROJECT_DIR || (input && typeof input.cwd === 'string' ? input.cwd : '');
 
+// The credential shapes a parked act is masked by: a copy of guard-secret-value.js SECRET_SHAPE (meta/shared-rules.json
+// credential-literal-shapes holds the copies equal), with the g flag for a replace. A parked act is stored in a list file, sent in
+// the push line and the seat line and printed by the Stop hook, so a value in it would be a new copy of the exposure; a URL's
+// userinfo password, a secret-named query value and a PEM private key are masked beside the shapes.
+const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
+const SECRET_SHAPE_GLOBAL = new RegExp(SECRET_SHAPE.source, 'g');
+const URL_USERINFO_RE = /(:\/\/[^\s\/:@'"]+:)[^\s\/@'"]+@/g;
+const SECRET_QUERY_RE = /([?&](?:[\w.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|signature|auth)[\w.-]*|key|sig|pwd)=)[^&\s'"]+/gi;
+const PEM_BLOCK_RE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g;
+const REDACTED = '<redacted>';
+const redactShapes = (text) => String(text == null ? '' : text)
+    .replace(PEM_BLOCK_RE, REDACTED).replace(SECRET_SHAPE_GLOBAL, REDACTED)
+    .replace(URL_USERINFO_RE, `$1${REDACTED}@`).replace(SECRET_QUERY_RE, `$1${REDACTED}`);
+
 // The act a block stands for, as the user can run or approve it: the command of a shell tool, else '<tool> <file_path or
-// path>', cut to 300 characters. A closing line names it by its first 80.
+// path>', with credential values masked and line breaks joined into spaces, cut to 300 characters. A closing line names it by
+// its first 80.
 function actOf(input)
 {
     try
@@ -1445,7 +1460,7 @@ function actOf(input)
         const given = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
         const target = [given.file_path, given.path].find((value) => typeof value === 'string' && value) || '';
         const act = PARK_SHELL_TOOLS.has(tool) && typeof given.command === 'string' ? given.command : `${tool} ${target}`.trim();
-        return act.slice(0, PARK_ACT_MAX);
+        return redactShapes(act).replace(/\s*[\r\n]+\s*/g, ' ').slice(0, PARK_ACT_MAX);
     }
     catch { return ''; }
 }
@@ -1473,6 +1488,20 @@ function parkedFile(input, env = process.env)
     return layout.statePath(root, 'sessions', `${PARKED_FILE_PREFIX}${safeSession(sid)}${PARKED_FILE_SUFFIX}`, env);
 }
 
+// True where the list ends in a fragment with no line break (a parallel write cut short): the next row starts on a line of its own.
+function tornTail(file)
+{
+    try
+    {
+        const size = fs.statSync(file).size;
+        if (!size) return false;
+        const fd = fs.openSync(file, 'r');
+        try { const last = Buffer.alloc(1); fs.readSync(fd, last, 0, 1, size - 1); return last[0] !== 0x0a; }
+        finally { fs.closeSync(fd); }
+    }
+    catch { return false; }
+}
+
 // Writes one row for a parked act, with one append of one line, and says whether this call is the main session's first park
 // of the run (an exclusive create of the '.push' marker, so two parallel parks cannot both win; a seat never tries). It throws
 // where no list can be named or written: the caller then denies with today's text.
@@ -1482,12 +1511,17 @@ function parkAct(input, { guard, cls, reason }, env = process.env)
     const file = parkedFile(input, env);
     if (!file) throw new Error('no parked list for this call');
     const act = actOf(input);
+    // A dispatcher that runs several guards for one call sets `global.PARK_ONCE`: the call's act is listed once, whichever guard parks it first.
+    const once = global.PARK_ONCE instanceof Set ? global.PARK_ONCE : null;
+    const onceKey = `${input.session_id || ''}|${input.agent_id || ''}|${input.tool_use_id || ''}|${act}`;
+    if (once && once.has(onceKey)) return { first: false, act };
+    if (once) once.add(onceKey);
     const row = {
         ts: new Date().toISOString(), run: runIdOf(input, env), guard: guard || '', cls: classOf(cls), tool: String(input.tool_name || ''),
-        act, reason: String(reason || '').split(/\r?\n/)[0].slice(0, PARK_REASON_MAX), tool_use_id: String(input.tool_use_id || ''), agent: String(input.agent_id || ''),
+        act, reason: redactShapes(String(reason || '').split(/\r?\n/)[0]).slice(0, PARK_REASON_MAX), tool_use_id: String(input.tool_use_id || ''), agent: String(input.agent_id || ''),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
+    fs.appendFileSync(file, `${tornTail(file) ? '\n' : ''}${JSON.stringify(row)}\n`);
     if (input.agent_id) return { first: false, act };
     try { fs.closeSync(fs.openSync(file + PUSH_MARKER_SUFFIX, 'wx')); return { first: true, act }; }
     catch { return { first: false, act }; }
@@ -1519,10 +1553,30 @@ function parkedHeldFile(input, env = process.env)
 }
 
 // Removes the session's parked list, its push marker and its hold mark. Each removal stands alone; a missing file is no error.
-function clearParked(input, env = process.env)
+// With `untilMs` it removes only the rows written at or before that time (a line that does not parse goes too); where later rows
+// are left, the list, the push marker (the run's push line is said) stay and only the hold mark goes.
+function clearParked(input, env = process.env, untilMs)
 {
     const file = parkedFile(input, env);
     if (!file) return;
+    if (Number.isFinite(untilMs))
+    {
+        try
+        {
+            const later = [];
+            for (const line of fs.readFileSync(file, 'utf8').split('\n'))
+            {
+                try { const row = JSON.parse(line); if (isPlainObject(row) && !(Date.parse(row.ts) <= untilMs)) later.push(line); } catch { /* a torn or blank line */ }
+            }
+            if (later.length)
+            {
+                fs.writeFileSync(file, `${later.join('\n')}\n`);
+                try { fs.unlinkSync(file + HELD_MARKER_SUFFIX); } catch { /* none */ }
+                return;
+            }
+        }
+        catch { /* an unreadable list is removed below */ }
+    }
     for (const name of [file, file + PUSH_MARKER_SUFFIX, file + HELD_MARKER_SUFFIX]) try { fs.unlinkSync(name); } catch { /* none, or not a file */ }
 }
 
@@ -2387,6 +2441,6 @@ function heldByReview(reviews, abs, content)
 // the stop contract's ask deny (the answer hook's Stop block shared it until 2026-10-20; they disagreed before audit 2026-10-08).
 const HOUSE_DASH = /[\u2014\u2013\u2015]/;
 
-module.exports = { HOUSE_DASH, transcriptField, toolResultOf, declinedByUser, blockingStdio, hookDisabled, partOff, PART_SWITCHES, HOOK_RENAMED, hookProfile, profileOff, switchOn, HOOK_PROFILES, STRICT_ON, yieldToCopiedTwin, useSession, writeTwinSnapshot, twinSnapshot, neverSetUp, cursorHost, cursorStandDown, checkoutsOf, INSTALL_RECORDS, PROTECTIVE, standDown, isCliInvocation, unattended, autoStampLive, approvalStamp, autoStampVerified, FLOW_FAMILY_RE, MODE_LIKE_RE, modeFlags, typedAutoEvent, OTHER_LIVE_MS, otherSessionLive, autoRunRefusal, autoRunFor, COMPACT_SAID, compactCause, runMarkerFile, runMarkerSkill, writeRunMarker, harnessPrompt, IDLE_NOTICE_RE, IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, UNREADABLE_SHARE, shortLivedLinks, withoutShortLived, SHORT_LIVED_MAX_S, AUTO_STAMP_MAX_MS, COPIED_PREFIX, CORE_PLUGIN, envOf, stopHeldThisCycle, markStopHeld, stopMarkerFile, scanBudget, SCAN_LIMITS, gitSafe, GIT_SAFE_CONFIG, tempRoots, ASK_TIMEOUT_RE, askTimedOut, askTimeoutMarker, sweepStale, sweepStamp, leavesProject, capLog, STALE_MS, SWEEP_EVERY_MS, bareSkill, reviewKind, REVIEW_SKILL, QUALITY_TOPICS, qualityPart, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets, REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, proseOf, skillCopyState, oursLoadable, SCORING_SKILLS, SCORING_AUTOMATIC, SCORING_PHRASES, scoringLevel, scoringRounds, scoringOutputs, safeSession, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks, sweepScoringFolders };
+module.exports = { HOUSE_DASH, transcriptField, toolResultOf, declinedByUser, blockingStdio, hookDisabled, partOff, PART_SWITCHES, HOOK_RENAMED, hookProfile, profileOff, switchOn, HOOK_PROFILES, STRICT_ON, yieldToCopiedTwin, useSession, writeTwinSnapshot, twinSnapshot, neverSetUp, cursorHost, cursorStandDown, checkoutsOf, INSTALL_RECORDS, PROTECTIVE, standDown, isCliInvocation, unattended, autoStampLive, approvalStamp, autoStampVerified, FLOW_FAMILY_RE, MODE_LIKE_RE, modeFlags, typedAutoEvent, OTHER_LIVE_MS, otherSessionLive, autoRunRefusal, autoRunFor, COMPACT_SAID, compactCause, runMarkerFile, runMarkerSkill, writeRunMarker, harnessPrompt, IDLE_NOTICE_RE, IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, UNREADABLE_SHARE, shortLivedLinks, withoutShortLived, redactShapes, SECRET_SHAPE, SHORT_LIVED_MAX_S, AUTO_STAMP_MAX_MS, COPIED_PREFIX, CORE_PLUGIN, envOf, stopHeldThisCycle, markStopHeld, stopMarkerFile, scanBudget, SCAN_LIMITS, gitSafe, GIT_SAFE_CONFIG, tempRoots, ASK_TIMEOUT_RE, askTimedOut, askTimeoutMarker, sweepStale, sweepStamp, leavesProject, capLog, STALE_MS, SWEEP_EVERY_MS, bareSkill, reviewKind, REVIEW_SKILL, QUALITY_TOPICS, qualityPart, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets, REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, proseOf, skillCopyState, oursLoadable, SCORING_SKILLS, SCORING_AUTOMATIC, SCORING_PHRASES, scoringLevel, scoringRounds, scoringOutputs, safeSession, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks, sweepScoringFolders };
 Object.assign(module.exports, { printMode, canAsk, GUARD_CLASSES, classOf, guardLevel, awayNow, guardMode, blockVerdict, askOrBlock, blockExitCode, ASKED_PREFIX, autoRunStanding, autoLasts, byUser, pluginWalkOf, pluginWalkNow, promptEndsFlow, flowEndStep, userAway, AWAY_AFTER_MS });   // beside the one-line list, which a new name would push past 160
 Object.assign(module.exports, { parkedFile, parkedHeldFile, parkAct, parkedRows, clearParked, runIdOf, verdictFields, actOf });
