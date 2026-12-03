@@ -72,7 +72,8 @@ test('a script that runs itself is read once and the cycle ends', { skip: proces
   const log = path.join(fx.home, 'opens.log');
   const spy = fx.put('spy/spy.js', `const fs = require('fs');\nconst open = fs.openSync;\nfs.openSync = function (p, ...rest) { if (String(p).endsWith('loop.sh')) fs.appendFileSync(${JSON.stringify(log)}, 'open\\n'); return open.call(this, p, ...rest); };\n`);
   fx.script('loop.sh', `echo hi\nbash loop.sh\ncat ${fx.other}\n`);
-  asks(fx, 'bash loop.sh', 'a cycle still reads the sibling it names', { NODE_OPTIONS: `--require ${spy}` });
+  // guard level 'high' keeps the ask this case reads; at the default level the unread-script route is a deny (guard prompt classes, 2026-12-03)
+  asks(fx, 'bash loop.sh', 'a cycle still reads the sibling it names', { ALFRED_CODE_GUARD_LEVEL: 'high', NODE_OPTIONS: `--require ${spy}` });
   assert.strictEqual(fs.readFileSync(log, 'utf8').trim().split('\n').length, 1, 'one open of the script');
 }));
 

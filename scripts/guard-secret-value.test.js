@@ -1743,6 +1743,8 @@ test('swap 1: --redact-stdin and any unknown mode print usage and exit 2', () =>
 // --- swap 1, Task 3: the Read ask ------------------------------------------------------------------------------------
 // A Read of a credential file is the host's to ask about (ruling 5); where nobody can answer it is refused. The store
 // under both names and the key file stay a plain deny, as do the Grep tool and a filesystem server's read (ruling 9).
+// Since guard prompt classes (2026-12-03, Task 4) every one of these is a route block: a deny in every mode, with the route lead
+// ('Not asked - take this route instead: ...') first and today's text after it - never a prompt.
 const KUBE_VAL = 'kc-' + 'w6'.repeat(8);
 const OLD_STORE = ['.sensitive', 'data'].join('-');
 let askFx = null;
@@ -1768,41 +1770,41 @@ const fileOf = (rel, fx = askFixture()) => path.join(fx.project, ...rel.split('/
 const readFile = (rel, payload, opts = {}) => fileCall('Read', { file_path: fileOf(rel, opts.fx) }, { ...opts, payload });
 const ASK_MODES = ['default', 'acceptEdits', 'plan', 'auto', undefined];
 const CURSOR = { cursor_version: '2.1.0', hook_event_name: 'preToolUse' };
-// The helper's prompt: the guard's label, this sentence, the recommendation. The presence route rides in the model's context.
-const ASK_RE = /^alfred-code guard-secret-value: Read of .*kubeconfig\.yaml: it holds a credential under `[^`]+`, and allowing it puts the value in this transcript permanently\.\nRecommended: No, unless you meant this call - after a No, Claude stops until you write\.$/;
-const ASK_CONTEXT_RE = /^A guard asked the user about this call: .*permanently\. If the result shows the call ran, the user approved it - do not redo it\. If the user declined: Read of .*kubeconfig\.yaml: it holds[\s\S]*Presence only: node ".*guard-secret-value\.js" --presence ".*kubeconfig\.yaml" \[KEY \.\.\.\]\n$/;
 const DENY_RE = /^Blocked: Read of .*kubeconfig\.yaml, which holds a credential under `[^`]+` - nobody can answer an ask here, and the value would enter the transcript permanently\. Presence: node ".*guard-secret-value\.js" --presence ".*kubeconfig\.yaml" \[KEY \.\.\.\]; the user opens the file\.$/m;
 // Where nobody can answer the Read is a deny (one JSON object, today's reason); on a Cursor payload it is exit 2 with the reason on stderr.
+const ROUTE_LEAD_RE = /^Not asked - take this route instead: \S/;
+// A route block's text: the lead on line 1 (the route itself), today's text after it.
+const afterLead = (text, what) => { const [lead, ...rest] = String(text).split('\n'); assert.match(lead, ROUTE_LEAD_RE, `${what}: the route lead opens`); return rest.join('\n'); };
 const denied = (r, what, cursor = false) => {
   assert.strictEqual(r.word, cursor ? 2 : 'deny', what);
-  assert.match(cursor ? r.stderr : r.text, DENY_RE, what);
+  assert.match(afterLead(cursor ? r.stderr : r.text, what), DENY_RE, what);
   assert.strictEqual(r.asked.length, 0, `${what}: no ask row`);
 };
-// A block that asks: the user's text names the guard, the model's carries today's full reason.
-const asks = (r, reasonRe, what) => {
-  assert.strictEqual(r.word, 'ask', what);
-  assert.match(r.userText, /^alfred-code guard-secret-value: .+\nRecommended: No, unless you meant this call - after a No, Claude stops until you write\.$/, what);
-  assert.match(r.text, reasonRe, what);
+// A route block where a person could answer: still a deny, the route lead first, today's full reason after it.
+const routeDeny = (r, reasonRe, what) => {
+  assert.strictEqual(r.word, 'deny', what);
+  assert.match(afterLead(r.text, what), reasonRe, what);
   assert.strictEqual(r.asked.length, 0, `${what}: no consent row - only a credential Read writes one`);
 };
 
-test('swap 1 ask: a Read of a credential file asks an attended session', () => {
+test('swap 1 route: a Read of a credential file is denied in every mode with the redacted view as its route, never asked', () => {
   for (const mode of ASK_MODES) {
     const r = readFile('deploy/kubeconfig.yaml', { permission_mode: mode, tool_use_id: 'toolu_ask1' });
     assert.strictEqual(r.status, 0, `${mode}\n${r.stderr}`);
     const h = JSON.parse(r.stdout).hookSpecificOutput;
     assert.strictEqual(h.hookEventName, 'PreToolUse');
-    assert.strictEqual(h.permissionDecision, 'ask');
-    assert.match(h.permissionDecisionReason, /in this transcript permanently/);
-    assert.match(h.permissionDecisionReason, ASK_RE, 'the exact ask text');
-    assert.match(h.additionalContext, ASK_CONTEXT_RE, 'a decline gives the model the presence route');
-    assert.ok(!r.stdout.includes(KUBE_VAL) && !r.stderr.includes(KUBE_VAL), 'the ask carries no value');
-    assert.ok(r.rows.some((x) => x.hook === 'guard-secret-value.js' && x.mode === 'ask' && x.tool_use_id === 'toolu_ask1' && x.detail.branch === 'read'
-      && x.detail.file === 'kubeconfig.yaml'), `${mode}: one ask row naming the call and the file's basename`);
+    assert.strictEqual(h.permissionDecision, 'deny', mode);
+    assert.strictEqual(h.additionalContext, undefined, `${mode}: a deny has no additionalContext`);
+    const [lead] = h.permissionDecisionReason.split('\n');
+    assert.match(lead, ROUTE_LEAD_RE, mode);
+    assert.match(lead, /--redacted ".*kubeconfig\.yaml"/, `${mode}: the route is the masked view`);
+    assert.match(h.permissionDecisionReason, /in this transcript permanently/, mode);
+    assert.match(h.permissionDecisionReason, /Presence only: node ".*guard-secret-value\.js" --presence ".*kubeconfig\.yaml" \[KEY \.\.\.\]/, `${mode}: and the presence route`);
+    assert.ok(!r.stdout.includes(KUBE_VAL) && !r.stderr.includes(KUBE_VAL), 'the deny carries no value');
   }
   const ranged = fileCall('Read', { file_path: fileOf('deploy/kubeconfig.yaml'), offset: 1, limit: 20 }, { payload: { permission_mode: 'default' } });
-  assert.ok(ranged.ask, 'a ranged Read of the same lines asks too');
-  assert.strictEqual(readFile('deploy/kubeconfig.yaml', { permission_mode: 'default' }, { env: { ALFRED_CODE_HOOKS_OFF: 'guard-secret-value' } }).stdout, '', 'control: the guard switched off asks nothing');
+  assert.strictEqual(ranged.word, 'deny', 'a ranged Read of the same lines is denied too');
+  assert.strictEqual(readFile('deploy/kubeconfig.yaml', { permission_mode: 'default' }, { env: { ALFRED_CODE_HOOKS_OFF: 'guard-secret-value' } }).stdout, '', 'control: the guard switched off blocks nothing');
 });
 
 test('swap 1 ask: denied where nobody can answer', () => {
@@ -1812,54 +1814,55 @@ test('swap 1 ask: denied where nobody can answer', () => {
     denied(readFile('deploy/kubeconfig.yaml', { ...payload, tool_use_id: 'toolu_deny1' }, { env }), JSON.stringify([payload, env]));
 });
 
-test('swap 1 ask: a credential Read asks under a live AUTO stamp with an idle user, and under every mode that can answer', () => {
+test('swap 1 route: a credential Read is denied with its route under a live AUTO stamp with an idle user, and under every mode', () => {
   const fx = askFixture();
   const stamp = path.join(fx.project, '.alfred', 'state', 'approvals', 'APPROVAL');
   fs.mkdirSync(path.dirname(stamp), { recursive: true });
   fs.writeFileSync(stamp, 'AUTO - "run it"\nsession: auto-sess\nat: now\n');
   for (const mode of ASK_MODES) {
     const r = readFile('deploy/kubeconfig.yaml', { permission_mode: mode, session_id: 'auto-sess' }, { fx });
-    assert.strictEqual(r.word, 'ask', `${mode} under a live AUTO stamp: the stamp is never read`);
+    assert.strictEqual(r.word, 'deny', `${mode} under a live AUTO stamp: a route is never asked and never parked`);
+    assert.match(r.text.split('\n')[0], ROUTE_LEAD_RE, mode);
   }
   fs.rmSync(stamp);
 });
 
 const denied2 = (r, what) => {
   assert.strictEqual(r.word, 'deny', what);
-  assert.match(r.text, /^Blocked: /, what);
+  assert.match(afterLead(r.text, what), /^Blocked: /, what);
   assert.strictEqual(r.asked.length, 0, `${what}: no ask row`);
 };
-test('swap 1 Cursor: the Read route denies on a Cursor payload in every mode; Grep and the MCP read ask elsewhere and deny under dontAsk', () => {
+test('swap 1 Cursor: the Read route denies on a Cursor payload in every mode; Grep and the MCP read deny with their route elsewhere too', () => {
   for (const mode of [...ASK_MODES, 'bypassPermissions'])
     denied(readFile('deploy/kubeconfig.yaml', { ...CURSOR, permission_mode: mode }), `a Cursor Read under ${mode}`, true);
   const kube = fileOf('deploy/kubeconfig.yaml');
   for (const [tool, input] of [['Grep', { pattern: 'token', path: kube, output_mode: 'content' }], ['mcp__filesystem__read_text_file', { path: kube }]]) { // mcp-fixture
     for (const payload of [CURSOR, { permission_mode: 'default' }]) {
       const r = fileCall(tool, input, { payload });
-      if (payload === CURSOR) { assert.strictEqual(r.word, 2, `${tool} on Cursor`); assert.match(r.stderr, /^Blocked: /); }
-      else asks(r, /If the user declined: Blocked: /, `${tool} where a person can answer`);
+      if (payload === CURSOR) { assert.strictEqual(r.word, 2, `${tool} on Cursor`); assert.match(afterLead(r.stderr, tool), /^Blocked: /); }
+      else routeDeny(r, /^Blocked: /, `${tool} where a person can answer`);
       assert.strictEqual(r.asked.length, 0, `${tool}: no ask row`);
       denied2(fileCall(tool, input, { payload: { permission_mode: 'dontAsk' } }), `${tool} under dontAsk`);
     }
   }
 });
 
-test('swap 1 dotenv: a Read of a dotenv with no credential key asks; a sample dotenv reads freely', () => {
+test('swap 1 dotenv: a Read of a dotenv with no credential key is denied with its route; a sample dotenv reads freely', () => {
   const r = readFile('.env.local', { permission_mode: 'default', tool_use_id: 'toolu_env1' });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(r.ask, 'a dotenv is the project\'s sensitive data whatever its keys: the host asks');
-  assert.ok(r.asked.some((x) => x.tool_use_id === 'toolu_env1' && x.detail.file === '.env.local'), 'its ask row');
+  assert.strictEqual(r.word, 'deny', 'a dotenv is the project\'s sensitive data whatever its keys: a route block');
+  assert.match(r.text.split('\n')[0], /--redacted ".*\.env\.local"/, 'its route is the masked view');
   assert.strictEqual(readFile('.env.local', CURSOR).status, 2, 'refused on a Cursor payload');
   const sample = readFile('.env.example', { permission_mode: 'default' });
   assert.deepStrictEqual([sample.status, sample.stdout, sample.rows.length], [0, '', 0], 'a sample dotenv: no ask, no row');
 });
 
-test('swap 1 ask: the store under both names and the key file ask where a person can answer and deny where nobody can', () => {
+test('swap 1 route: the store under both names and the key file are denied with their route in every mode', () => {
   for (const rel of ['.alfred/.secrets', `.alfred/${OLD_STORE}`, '.mcps-secrets']) {
     for (const mode of [...ASK_MODES, 'bypassPermissions', 'dontAsk']) {
       const r = readFile(rel, { permission_mode: mode });
       if (mode === 'bypassPermissions' || mode === 'dontAsk') denied2(r, `${rel} under ${mode}`);
-      else asks(r, /If the user declined: Blocked: Read of /, `${rel} under ${mode}`);
+      else routeDeny(r, /^Blocked: Read of /, `${rel} under ${mode}`);
       assert.doesNotMatch(r.text, /nobody can answer/, `${rel}: the store's own reason, never the credential ask's fallback`);
     }
   }
@@ -1891,23 +1894,34 @@ test('swap 1 ask: a SECRET-READ-ALLOW receipt opens nothing', () => {
   const kube = fileOf('deploy/kubeconfig.yaml');
   const r = fileCall('Read', { file_path: kube }, { payload: live });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(r.ask, 'the receipt opens no silent Read: the host is still asked');
+  assert.strictEqual(r.word, 'deny', 'the receipt opens no silent Read: the route block stands');
+  assert.match(r.text.split('\n')[0], ROUTE_LEAD_RE);
   const shut = fileCall('Read', { file_path: kube }, { payload: { ...live, permission_mode: 'bypassPermissions' } });
   assert.strictEqual(shut.word, 'deny', 'nor where nobody can answer');
-  assert.match(shut.text, DENY_RE);
-  assert.strictEqual(fileCall('Grep', { pattern: 'token', path: kube, output_mode: 'content' }, { payload: live }).word, 'ask', 'a content Grep');
-  assert.strictEqual(fileCall('mcp__filesystem__read_text_file', { path: kube }, { payload: live }).word, 'ask', 'a filesystem server read'); // mcp-fixture
+  assert.match(afterLead(shut.text, 'bypassPermissions'), DENY_RE);
+  assert.strictEqual(fileCall('Grep', { pattern: 'token', path: kube, output_mode: 'content' }, { payload: live }).word, 'deny', 'a content Grep');
+  assert.strictEqual(fileCall('mcp__filesystem__read_text_file', { path: kube }, { payload: live }).word, 'deny', 'a filesystem server read'); // mcp-fixture
   assert.strictEqual(fileCall('Bash', { command: `echo ${GH}` }, { payload: live }).word, 'ask', 'a credential literal in a command');
-  assert.strictEqual(fileCall('Grep', { pattern: GH, path: fileOf('.env.example') }, { payload: live }).word, 'ask', 'a credential literal in a Grep pattern');
+  assert.strictEqual(fileCall('Grep', { pattern: GH, path: fileOf('.env.example') }, { payload: live }).word, 'deny', 'a credential literal in a Grep pattern');
   for (const f of ['guard-secret-value.js', 'guard-stop-contract.js'])
     assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, f), 'utf8').includes(receiptName), `${f} names no receipt`);
 });
 
 test('guards ask: a credential literal in a command asks where a person can answer, denies where nobody can, with today\'s reason', () => {
   const command = { command: `echo ${GH}` };
-  for (const mode of ASK_MODES) asks(fileCall('Bash', command, { payload: { permission_mode: mode } }), /If the user declined: Blocked: the command carries a credential-shaped literal/, `Bash under ${mode}`);
-  for (const mode of ['bypassPermissions', 'dontAsk']) denied2(fileCall('Bash', command, { payload: { permission_mode: mode } }), `Bash under ${mode}`);
-  denied2(fileCall('Bash', command, { payload: { permission_mode: 'default' }, env: { ALFRED_CODE_UNATTENDED: '1' } }), 'Bash unattended');
+  // a credential literal is a critical block (the value would sit in the transcript): asked where a person can answer, with no route
+  for (const mode of ASK_MODES) {
+    const r = fileCall('Bash', command, { payload: { permission_mode: mode } });
+    assert.strictEqual(r.word, 'ask', `Bash under ${mode}`);
+    assert.match(r.userText, /^alfred-code guard-secret-value: .+\nRecommended: No, unless you meant this call - after a No, Claude stops until you write\.$/, `Bash under ${mode}`);
+    assert.match(r.text, /If the user declined: Blocked: the command carries a credential-shaped literal/, `Bash under ${mode}`);
+    assert.strictEqual(r.asked.length, 0, `Bash under ${mode}: no consent row - only a credential Read writes one`);
+  }
+  for (const [payload, env] of [[{ permission_mode: 'bypassPermissions' }, {}], [{ permission_mode: 'dontAsk' }, {}], [{ permission_mode: 'default' }, { ALFRED_CODE_UNATTENDED: '1' }]]) {
+    const r = fileCall('Bash', command, { payload, env });
+    assert.strictEqual(r.word, 'deny', JSON.stringify([payload, env]));
+    assert.match(r.text, /^Blocked: /, 'a critical block carries no route lead');
+  }
   const rows = fileCall('Bash', command, { payload: { permission_mode: 'default' } }).rows;
   assert.ok(rows.some((x) => x.hook === 'guard-secret-value.js' && /^Blocked: the command carries/.test(x.reason)), 'an ask writes one block row with today\'s reason');
 });
@@ -1926,14 +1940,14 @@ test('fixed root Cursor: the secret guard finds the store with no ALFRED_CODE va
   for (const command of ['cat ../.alfred/.secrets', `cat ${path.join(fx.project, '.alfred', '.secrets')}`]) {
     const r = call({ tool_name: 'Bash', tool_input: { command } });
     assert.strictEqual(r.status, 2, `${command}: ${r.stderr}`);
-    assert.match(r.stderr, /^Blocked: this command names a credential file \(\.secrets\)/, command);
+    assert.match(afterLead(r.stderr, command), /^Blocked: this command names a credential file \(\.secrets\)/, command);
     assert.match(r.stderr, /--presence/, command);
     assert.ok(!(r.stdout + r.stderr).includes(STORE_VAL), 'no value is printed');
   }
   // The Read route knows the file as the store - the plain deny, never the ask's fallback - by <project>/.alfred alone.
   const read = call({ tool_name: 'Read', tool_input: { file_path: path.join(fx.project, '.alfred', '.secrets') } });
   assert.strictEqual(read.status, 2, read.stderr);
-  assert.match(read.stderr, /^Blocked: Read of /);
+  assert.match(afterLead(read.stderr, 'the store Read'), /^Blocked: Read of /);
   assert.doesNotMatch(read.stderr, /nobody can answer/);
   assert.ok(!(read.stdout + read.stderr).includes(STORE_VAL), 'no value is printed');
 });
@@ -2156,4 +2170,34 @@ test('B8-RG2: a file named like a brace list or a glob does not hide what the sh
   for (const command of ['base64 b/x{1,2}.json', 'cat g/[ab].json | base64']) assert.strictEqual(call('Bash', { command }, above), 2, `above the floor: ${command}`);
   assert.strictEqual(call('Read', { file_path: path.join(dir, 'b', 'x{1,2}.json') }), 0, 'the Read tool reads the clean file as written');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// Guard prompt classes (2026-12-03, Task 4): a content Grep of a credential file is a route block, so in every caller and mode it
+// is a deny whose first line names the --redacted view the model can take instead - never a prompt, never a park.
+test('guard prompt classes: a content Grep of a credential file denies with the --redacted route, whoever asks and under any auto-run state', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'route-grep-'));
+  const project = path.join(dir, 'proj');
+  fs.mkdirSync(path.join(project, '.alfred', 'state', 'approvals'), { recursive: true });
+  const file = path.join(project, 'appsettings.json');
+  fs.writeFileSync(file, JSON.stringify({ Sentry: { Dsn: 'https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42' } }));
+  const session = 'routegrep';
+  const typed = (content) => JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - 60 * 1000).toISOString(), message: { role: 'user', content } });
+  const transcript = path.join(dir, 't.jsonl');
+  fs.writeFileSync(transcript, `${typed('<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>')}\n${typed([{ type: 'text', text: 'carry on' }])}\n`);
+  const stamp = path.join(project, '.alfred', 'state', 'approvals', 'APPROVAL');
+  const payload = { hook_event_name: 'PreToolUse', tool_name: 'Grep', tool_input: { pattern: 'Dsn', path: file, output_mode: 'content' }, session_id: session, cwd: project, transcript_path: transcript };
+  try {
+    for (const live of [false, true]) {
+      if (live) fs.writeFileSync(stamp, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${session}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
+      else fs.rmSync(stamp, { force: true });
+      for (const seat of [false, true]) {
+        const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ ...payload, ...(seat ? { agent_id: 'seat-1' } : {}) }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: project } });
+        const label = `${seat ? 'a seat' : 'the main session'}, auto-run ${live ? 'live' : 'off'}`;
+        assert.strictEqual(verdictOf(r), 'deny', `${label}: ${r.stdout}${r.stderr}`);
+        const reason = JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
+        assert.ok(reason.split('\n')[0].startsWith('Not asked - take this route instead: '), `${label}: ${reason}`);
+        assert.ok(reason.split('\n')[0].includes('--redacted'), `${label}: line 1 names --redacted: ${reason}`);
+      }
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -6,6 +6,8 @@ const test = require('node:test');
 // The hook writes its block row under CLAUDE_PROJECT_DIR || cwd: every spawn runs in the suite's own project, or the
 // rows land in the checkout's real ledger (audit 2026-10-08: 494 nosession.jsonl rows were this suite's).
 const { project } = require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 const { verdictResult, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env');
 const inProject = (env = {}) => ({ cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: project, ...env } });
 const assert = require('node:assert');
@@ -215,12 +217,14 @@ test('a No to the hold\'s ask is not held forever: the re-send passes', () => {
   } finally { fs.rmSync(markerOf(session, 't1'), { force: true }); }
 });
 
+// The gate's blocks are route blocks (guard prompt classes, 2026-12-03): a deny opens with the route lead line, which `afterLead` cuts.
+const afterLead = (text) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
 test('a hold where nobody can answer is a deny and sets no printed marker', () => {
   const own = [say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];
   const session = freshSession();
   const r = runPre([...UNPASTED(), ...own], 'a9', ask, {}, session, { permission_mode: 'dontAsk' });
   assert.strictEqual(r.out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.match(r.out.hookSpecificOutput.permissionDecisionReason, /^alfred-code layer-table gate: the agents table ran but its output is not in your message - this ask was held before the user saw it/);
+  assert.match(afterLead(r.out.hookSpecificOutput.permissionDecisionReason), /^alfred-code layer-table gate: the agents table ran but its output is not in your message - this ask was held before the user saw it/);
   assert.ok(!fs.existsSync(markerOf(session, 't1')), 'a deny prints nothing the user answers over');
 });
 
@@ -565,7 +569,7 @@ test('a layer ask names the guard once: the prompt drops the text\'s own label, 
   assert.ok(!/layer-table gate/.test(prompt(inventoryAsk)));
   // where nobody can answer the deny keeps its lead: a later run counts it in the result (the valve of three)
   const denied = run(rows, layerAsk('Agents: install the marked rows?'), { ALFRED_CODE_GUARD_ASK: '0' });
-  assert.match(blockText(denied), /^alfred-code layer-table gate: the agents table never ran - /, blockText(denied));
+  assert.match(afterLead(blockText(denied)), /^alfred-code layer-table gate: the agents table never ran - /, blockText(denied));
 });
 
 test('the DELTA add / drop ask names its layer too', () => {

@@ -430,7 +430,8 @@ test('in a repo never set up the protective guards stay live and write nothing; 
         const secret = fireIn('guard-secret-value.js', dir, { file_path: path.join(dir, 'config.json') }, 'Read', { permission_mode: 'bypassPermissions' });
         assert.strictEqual(secret.status, 2, `a credential file read blocked: ${secret.stderr}`);
         const asked = fireRaw('guard-secret-value.js', dir, { file_path: path.join(dir, 'config.json') }, 'Read', { permission_mode: 'default' });
-        assert.match(asked.stdout, /"permissionDecision":"ask"/, 'an attended session is asked there too (swap 1)');
+        assert.match(asked.stdout, /"permissionDecision":"deny"/, 'an attended session is sent to the redacted view there too: the Read is a route block, never a prompt (guard prompt classes)');
+        assert.match(asked.stdout, /Not asked - take this route instead: .*--redacted/, 'the route is the guard\'s own redacted view');
         assert.ok(!fs.existsSync(path.join(dir, '.claude')) && !fs.existsSync(path.join(dir, '.alfred')), 'three blocks, no block row - nothing written into a repo never set up');
 
         // Positive control: once set up, the same block writes its row.

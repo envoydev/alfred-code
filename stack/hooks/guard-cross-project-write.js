@@ -170,10 +170,10 @@ let readHits = null;
 })();
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   if (readHits && readHits.length) { text = crossRead.joinRead(text, readPrompt(readHits)); readHits = null; }
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -467,7 +467,7 @@ function memoryBlock(what, shown, hit) {
   const { own } = memoryOf();
   const mine = own.length === 1 ? `This project's own memory is ${own[0]}.`
     : own.length ? `This project's own memory: ${own.join(', ')}.` : 'This project has no memory folder of its own yet.';
-  blockCall(payload,
+  blockCall(payload, 'critical',
     `Blocked: ${what} targets '${shown}', the memory of ${hit.root} - a workspace member's memory is read-only from a\n` +
     `project below it. ${mine} A note that member should keep is written from its own session.`,
   );
@@ -618,7 +618,7 @@ function recordAt(target, kind) {
 }
 function recordBlock(what, shown) {
   global.BLOCK_DETAIL = { branch: 'transcript' };
-  blockCall(payload,
+  blockCall(payload, 'critical',
     `Blocked: ${what} targets '${shown}', which is or holds a session transcript - the record every receipt and hook\n` +
     `reads for the user's own answers. Nothing in a session writes, edits or removes one, and no receipt or allowance\n` +
     `opens it. Reading another project's transcript asks the user first; this session's own stays open. Drop this step; a note to keep goes in the project's memory folder.\n`,
@@ -670,7 +670,7 @@ function otherProjectName(target) {
 // The plugins-tree denial: no hand-off card (the tree is no project), dropping the change recommended.
 // What a subagent is told past the boundary: a refusal that names what to report; the prompt asks the user where one can answer, and nothing the session was allowed opens it.
 function seatRefusal(what, shown, where, report) {
-  blockCall(payload,
+  blockCall(payload, 'critical',
     `Blocked: ${what} targets '${shown}', ${where}. A subagent never writes outside its session's\n` +
     `boundary, and nothing the session was allowed opens it here. Do not retry or route around it: stop this change and\n` +
     `say in your result ${report} - the main session hands it off or asks the user.`,
@@ -679,7 +679,7 @@ function seatRefusal(what, shown, where, report) {
 function pluginBlock(what, shown, tree) {
   global.BLOCK_DETAIL = { branch: 'plugin-code' };
   if (SEAT) seatRefusal(what, shown, `inside ${tree} - the installed plugins' own code and registries`, 'what you meant to change and where its source lives');
-  blockCall(payload,
+  blockCall(payload, 'critical',
     `Blocked: ${what} targets '${shown}', inside ${tree} - the installed plugins' own code and registries, where the\n` +
     `guards judging this session live; a change there can switch one off. A plugin's fix lands in its source repo.\n` +
     `Drop the change: say what you meant to change and where its source lives.\n` +
@@ -701,13 +701,15 @@ function staleLocalBlock(what, shown, abs) {
   try { stale = layout && typeof layout.staleLocalMemory === 'function' ? layout.staleLocalMemory(ROOT, { tracked: (f) => !untrackedLocal(f) }) : null; } catch { stale = null; }
   if (!stale || !inside(realish(abs), realish(stale.dir))) return;
   global.BLOCK_DETAIL = { branch: 'stale-local-memory' };
-  blockCall(payload, stale.rootSets
+  blockCall(payload, 'route', stale.rootSets
     ? `Blocked: ${what} targets '${shown}', in the memory folder ${stale.dir} that ${stale.file} names.\n` +
       `Claude Code 2.1.211 and later keep settings.local.json at ${stale.rootFile}, which sets its own autoMemoryDirectory, so Claude Code ignores this one.\n` +
       `Remove the autoMemoryDirectory key from ${stale.file}; this folder is not this project's memory.`
     : `Blocked: ${what} targets '${shown}', in the memory folder ${stale.dir} that ${stale.file} names.\n` +
       `Claude Code 2.1.211 and later keep settings.local.json at ${stale.rootFile}; it still reads the older file, but this guard trusts only ${stale.rootFile}.\n` +
       `Move the autoMemoryDirectory key into ${stale.rootFile}, remove it from ${stale.file}, then retry.`,
+    stale.rootSets ? `remove the autoMemoryDirectory key from ${stale.file}`
+      : `move the autoMemoryDirectory key into ${stale.rootFile}, remove it from ${stale.file}, then retry`,
   );
 }
 function block(what, shown, abs = shown) {
@@ -727,7 +729,7 @@ function block(what, shown, abs = shown) {
   // Absolute, the sibling named: the user pastes the hand-off into that repo's session, which finds the card by this path.
   const card = path.resolve(ROOT, docsRoot, 'work', 'cross-project-tasks', `${other}.md`);
   // Cut to the ask and its advice (deep hooks review 2026-10-16: 1,553 chars per denial); the why is repo-hooks.md's.
-  blockCall(payload,
+  blockCall(payload, 'critical',
     `Blocked: ${what} targets '${shown}', outside this session's ${scope}. A change another\n` +
     `repo needs is handed off, not applied here.\n` +
     `Write the task card at ${card} instead: per task what changes where (file + symbol), why, the shared contract,\n` +
@@ -899,7 +901,7 @@ const readPrompt = (hits) => crossRead.readText(hits, { boundary: readBoundary()
 function askRead(hits) {
   const { READ_BRANCH, READ_PATHS_SHOWN } = crossRead;
   global.BLOCK_DETAIL = { branch: hits.some((h) => h.search) ? READ_BRANCH.search : READ_BRANCH.read, names: hits.slice(0, READ_PATHS_SHOWN).map((h) => path.basename(h.path)) };
-  blockCall(payload, readPrompt(hits));
+  blockCall(payload, 'routine', readPrompt(hits));
 }
 if (crossRead && crossRead.READ_TOOLS.has(tool)) {
   if (readHalfOff()) process.exit(0);
@@ -1163,17 +1165,19 @@ for (const u of unread) {
   global.BLOCK_DETAIL = { branch: 'unread', why: u.why };
   // a subagent: refused whatever the session was allowed - an unread script may write past the boundary
   if (SEAT) {
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Blocked: this guard could not read ${shown} (${u.why}), so it cannot say where it writes.\n` +
       `A subagent never runs a command this guard could not read, and nothing the session was allowed opens it here.\n` +
       `Do not retry or route around it: run a smaller piece the guard can read, or stop and say in your result what the\n` +
       `command was for - the main session runs it or asks the user.`,
+      'run a smaller piece of the command that the guard can read',
     );
   }
-  blockCall(payload,
+  blockCall(payload, 'route',
     `Blocked: this guard could not read ${shown} (${u.why}), so it cannot say where it writes -\n` +
     `and a script it cannot read is never let through, since the same text a little shorter is judged.\n` +
     `Run a smaller piece the guard can read instead.\n`,
+    'run a smaller piece of the command that the guard can read',
   );
 }
 

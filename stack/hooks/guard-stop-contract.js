@@ -272,9 +272,9 @@ function ledgerRow(row) {
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2. Not a Stop
 // hold: those stay exit 2 (Claude Code gives Stop and SubagentStop no ask).
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-stop-contract' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-stop-contract', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -3700,7 +3700,7 @@ if (payload.tool_name === 'AskUserQuestion') {
   } catch { userStepHit = null; }
   if (userStepHit) {
     global.BLOCK_DETAIL = { branch: 'user-step' };
-    blockCall(payload, userStepHit.reason);
+    blockCall(payload, 'route', userStepHit.reason, USER_STEP_REASON);
   }
 }
 let autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
@@ -3802,7 +3802,7 @@ function reAskDeny() {
   // own, so the verdict it leaves for the exit wrapper is dropped: the wrapper must not write a second row for this block.
   let wrote = false;
   let decision = '';
-  try { const p = require('./hook-prelude.js'); decision = p.askOrBlock(payload, why, { guard: 'guard-stop-contract' }); wrote = true; delete global.BLOCK_VERDICT; } catch { /* no prelude: today's deny */ }
+  try { const p = require('./hook-prelude.js'); decision = p.askOrBlock(payload, why, { guard: 'guard-stop-contract', cls: 'route', route: 'answer the user\'s question in prose and end the turn' }); wrote = true; delete global.BLOCK_VERDICT; } catch { /* no prelude: today's deny */ }
   ledgerRow({ agent: null, tool_use_id: payload.tool_use_id || null, reason: redactShapes(why.split('\n')[0]).slice(0, 200), detail: { branch: 'reask', kind: open.kind }, ...(decision === 'ask' ? { decision } : {}) });
   if (!wrote) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })); // guard-ask fallback: no prelude
   reaskDenied = true;
@@ -4055,7 +4055,7 @@ if (payload.tool_name === 'AskUserQuestion') {
         if (dropHandoff) reasons.push('a fresh-session hand-off where a fresh session does not pay back with the cache warm');
         global.BLOCK_DETAIL = { branch: 'ask-voice', voice: voice.map((v) => v.split(' (')[0]), numbers: !!numbers, other: typeIntoOther, unmarked, misMarked, newCycle: !!newCycle, blind: !!blind, noReview: !!noReview, compactFresh, pointsAbove, dropHandoff };
         denied = true;
-        blockCall(payload, `Blocked: this AskUserQuestion carries ${reasons.join('; ')}.${autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
+        blockCall(payload, 'route', `Blocked: this AskUserQuestion carries ${reasons.join('; ')}.${autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
           + (voice.length ? ` The house voice (alfred-interaction.md) covers an ask's question, header, labels and descriptions, and the user reads them as written.` : '')
           + (typeIntoOther ? ` A picked option returns only its LABEL - a value the user must type goes in plain prose that ends the turn, and the ask carries what they can PICK (${pickLabels}).` : '')
           + (unmarked ? ` Mark the recommended option '(Recommended)' and list it first. A question that must wait for the user - a hard stop, a rule every later session follows, privacy or another person's data or access, money, deleting data on the user's machine that the user did not name and this run did not make, an act that cannot be undone - still marks its safe option, and opens 'waits for you: <why>'; auto-run never answers it.` : '')
@@ -4065,7 +4065,8 @@ if (payload.tool_name === 'AskUserQuestion') {
           + (newCycle ? ` A finished cycle closed in this chat, so add a fresh-session option to this first ask of a new cycle - ${fresh.payText(newCycle.ctx, fresh.freshVerdict(newCycle.ctx))} Also state the new cycle's \`Size:\` line in the question - or, if this ask still belongs to the finished cycle, re-send it unchanged.` : '')
           + (compactFresh ? ` Here the session compacts past its window's trigger and the work goes on, so no ask offers a new session.${tooFew ? ' A question left with one option is no question: take that option and drop the question.' : ''}` : '')
           + (dropHandoff ? ` ${notPay}${leftAlone ? ` A question left with one option is no question: take that option${leftAlone.options[0] ? ` - '${String(leftAlone.options[0].label || '')}' -` : ''} and drop the question.` : ''}` : '')
-          + (mechanical && resend.length ? ` Re-send the ask with these questions - only ${[voice.length ? 'the dashes and quotes' : '', numbers ? 'the fresh option\'s numbers' : '', compactFresh ? 'the fresh-session option dropped' : '', pointsAbove ? 'the resume-block pointer' : '', dropHandoff ? 'the fresh-session hand-off dropped' : ''].filter(Boolean).join(' and ')} changed:\n${JSON.stringify(resend, null, 1)}\n` : '\n'));
+          + (mechanical && resend.length ? ` Re-send the ask with these questions - only ${[voice.length ? 'the dashes and quotes' : '', numbers ? 'the fresh option\'s numbers' : '', compactFresh ? 'the fresh-session option dropped' : '', pointsAbove ? 'the resume-block pointer' : '', dropHandoff ? 'the fresh-session hand-off dropped' : ''].filter(Boolean).join(' and ')} changed:\n${JSON.stringify(resend, null, 1)}\n` : '\n'),
+          'fix what the block names, then re-send the AskUserQuestion');
       }
       else if (voice.length) notes.push(`The ask just sent carried ${voice.join(' and ')} after its first denial. Keep the house voice `
         + `(alfred-interaction.md) in every later ask: single dashes, single quotes.`);

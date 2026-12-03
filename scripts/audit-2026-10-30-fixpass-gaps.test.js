@@ -31,6 +31,8 @@ process.env.CLAUDE_CONFIG_DIR = path.join(HOME, '.claude');
 fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
 for (const k of Object.keys(process.env))
   if (/^ALFRED_CODE_/.test(k) || k === 'CLAUDE_PLUGIN_ROOT' || k === 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE') delete process.env[k];
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
 const git = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 // A set-up project under the sandbox home: a git repo with the install stamp and a credential file.

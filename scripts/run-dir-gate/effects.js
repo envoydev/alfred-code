@@ -178,7 +178,7 @@ function emit(verdict, payload, { record, env, prelude })
     if (verdict.decision === VERDICT.deny && record) appendBlockRow(payload, verdict.reason, env); // guard-ask: run-dir verdict, asked below
     if (verdict.decision === VERDICT.deny && prelude && typeof prelude.askOrBlock === 'function') // guard-ask: run-dir verdict, asked below
     {
-        prelude.askOrBlock(payload, verdict.reason, { env, guard: 'run-dir-gate' });
+        prelude.askOrBlock(payload, verdict.reason, { env, guard: 'run-dir-gate', cls: 'route', route: 'run the resolve block again and use the run dir its newest RESOLVED or REUSING line prints' });
         return;
     }
     process.stdout.write(JSON.stringify(output)); // no prelude handed over: the verdict as it stands

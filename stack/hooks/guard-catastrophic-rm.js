@@ -879,9 +879,9 @@ function discardConsented(payload, groups, losses, gitIn, single)
 }
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-catastrophic-rm' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-catastrophic-rm', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -965,10 +965,10 @@ function main()
             const m = /(?:^|[\s(/\\])claude(?:\.exe|\.cmd)?\s+plugins?\s+marketplace\s+(?:remove|rm)\b(.*)$/.exec(seg);
             if (!m || /(?:^|\s)(?:--scope(?:=|\s)|-h\b|--help\b)/.test(m[1])) continue;
             global.BLOCK_DETAIL = { branch: 'marketplace-remove-unscoped' };
-            blockCall(payload, withWipe('BLOCKED: `claude plugin marketplace remove` with no --scope removes the marketplace from EVERY scope and '
+            blockCall(payload, 'route', withWipe('BLOCKED: `claude plugin marketplace remove` with no --scope removes the marketplace from EVERY scope and '
                 + 'uninstalls every plugin installed from it, in every project on this machine. Name the scope the declaration '
                 + 'sits at - `--scope user`, `project` or `local` (`claude plugin marketplace list --json` shows it) - and run it '
-                + 'once per scope the user asked for.\n'));
+                + 'once per scope the user asked for.\n'), 'run `claude plugin marketplace remove <name> --scope user|project|local`, with the one scope the user asked for');
         }
     };
 
@@ -1155,7 +1155,7 @@ function main()
                 : 'Keep it all instead: run none of it; `git stash -u` or commit the work first.';
         const narrow = one === 'stash' ? 'Narrow it: drop ONE named entry instead of every one.\n'
             : groups.has('tree') ? 'Narrow it: name the ONE file to revert instead of the whole tree.\n' : '';
-        blockCall(payload, withWipe(
+        blockCall(payload, 'critical', withWipe(
             body +
             `\nA house rule enforced here, no prose copy to consult - same class as the recursive-rm gate in this file.` +
             `\n${keep}\n` + narrow +
@@ -1173,7 +1173,7 @@ function main()
     }
     if (wipe.detail) global.BLOCK_DETAIL = wipe.detail;
 
-    blockCall(payload, wipe.text);
+    blockCall(payload, 'critical', wipe.text);
 }
 
 main();

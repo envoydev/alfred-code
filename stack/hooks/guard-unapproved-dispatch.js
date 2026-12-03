@@ -139,14 +139,14 @@ function changedInput(call, extra = briefExtra(call)) {
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2. An asked
 // Agent or Task call carries the input change an allowed one would get, so a Yes runs the call with it (a deny never does).
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
   try {
     const p = require('./hook-prelude.js');
     const dispatched = (input.tool_name === 'Agent' || input.tool_name === 'Task') && input.tool_input && typeof input.tool_input === 'object';
     let updatedInput = null;
     if (dispatched) { try { updatedInput = changedInput(input.tool_input); } catch { /* no change rides the ask */ } }
-    code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-unapproved-dispatch', ...(updatedInput ? { updatedInput } : {}) }));
+    code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-unapproved-dispatch', cls, route, ...(updatedInput ? { updatedInput } : {}) }));
   }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
@@ -181,7 +181,7 @@ const capDeny = (g, c) => {
   global.BLOCK_DETAIL = { branch: 'agent-cap', running: c.running, cap: g.n };
   if (c.byName) global.BLOCK_DETAIL.byName = true;
   if (!payload.agent_id) capMarkDenied = () => agentCap.markDenied(g.reg, c, g.n);
-  blockCall(payload, agentCap.denialText(c, g.n, { seat: Boolean(payload.agent_id), byName: !!c.byName }));
+  blockCall(payload, 'route', agentCap.denialText(c, g.n, { seat: Boolean(payload.agent_id), byName: !!c.byName }), 'wait for a running agent to end, then dispatch this one again');
 };
 const capProbe = (g) => agentCap.probeWriter(g.root, payload, path.basename(__filename));
 const capUnjudged = (g) => capProbe(g)('agent-cap-unjudged', 'probe: the agent cap could not take its lock or write its registry - the call passed unjudged');
@@ -280,10 +280,11 @@ const caller = typeof payload.agent_type === 'string' ? payload.agent_type : '';
 const callerSeat = !caller.includes(':') ? caller : (HOUSE_PREFIX.test(caller) ? caller.slice(caller.indexOf(':') + 1) : '');
 if (/^(?:alfred-)?issue-diagnoser-(?:ci|runtime)$/.test(callerSeat) && houseSeat !== 'evidence-gatherer') {
   global.BLOCK_DETAIL = { branch: 'diagnoser-pin', caller: callerSeat };
-  blockCall(payload,
+  blockCall(payload, 'route',
     `Blocked: ${caller} dispatched ${seat}. A diagnoser is read-only and dispatches only the evidence gatherer\n` +
       `(\`evidence-gatherer\`), one gather task each.\n` +
       `A fix, a design or a review is the ROUTE in your report - the session dispatches it.`,
+    'put the fix, design or review in your report as the route, and let the session dispatch it',
   );
 }
 
@@ -338,7 +339,7 @@ if (SEARCH_SEATS.has(seat)) {
   const asked = symbolQuestion(brief) || brief.match(REFERENCE_QUESTION) || brief.match(WHERE_QUESTION) || brief.match(TYPE_QUESTION);
   if (asked) {
     global.BLOCK_DETAIL = { branch: 'symbol-question', asked: asked[0].trim().slice(0, 80) };
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Blocked: dispatch of ${seat} for a SYMBOL question ('${asked[0].trim()}').\n` +
         `A grep-shaped seat answers that by name-match, and name-matches lie; the built-in\n` +
         `Explore does not load this project's rules at all, so it cannot know to use the navigation tools.\n` +
@@ -348,6 +349,7 @@ if (SEARCH_SEATS.has(seat)) {
         `line (its ToolSearch select:). With none of them, a name-matched grep -n, each hit checked by reading it.\n` +
         `Dispatch a search seat only for a genuinely broad\n` +
         `multi-file sweep that asks no symbol question.`,
+      'answer the symbol question inline with the navigation tools: LSP goToDefinition, findReferences or documentSymbol',
     );
   }
 }
@@ -512,27 +514,29 @@ function stampAfterTimeout(file) {
 if (isImplementer) {
   if (planId === null) {
     global.BLOCK_DETAIL = { branch: 'implementer-bad-plan-id' };
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Blocked: dispatch of ${seat} - the brief's plan: line names no plan id. A plan id is the plan file's name without\n` +
       `.md, or the run's own id: letters, digits, '.', '_' and '-', opening with a letter or digit, at most 128 characters.\n` +
       `Fix the line (plan: <plan id>) to name the plan whose stamp, ${path.join(approvalsDir, '<plan id>', 'APPROVAL')}, records the\n` +
-      `user's approval, then retry the dispatch.`);
+      `user's approval, then retry the dispatch.`,
+      'fix the brief\'s line to plan: <plan id>, naming the plan whose approval stamp records the user\'s approval, then retry the dispatch');
   }
   const planStamp = planId ? readStamp(layout.approvalPath(root, planId), planId) : null;
   const approving = planStamp && CONSENT.test(planStamp.first) ? planStamp
     : /^AUTO\b/.test(rootStamp.first) || (!planId && CONSENT.test(rootStamp.first)) ? rootStamp : null;
   if (approving && stampAfterTimeout(approving.file)) {
     global.BLOCK_DETAIL = { branch: 'implementer-ask-timed-out' };
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Blocked: dispatch of ${seat} - the question timed out - re-ask. The approval stamp at ${approving.file} was written after\n` +
       `an AskUserQuestion that Claude Code closed on its idle timeout ('No response after ...'), so nobody approved\n` +
       `anything. Re-ask through ONE AskUserQuestion when the user is back and write the stamp from their answer.\n` +
-      `Never delete or edit the stamp to get past this.`);
+      `Never delete or edit the stamp to get past this.`,
+      'put the question to the user again through ONE AskUserQuestion when they are back, and write the stamp from their answer');
   }
   if (approving) answer();
   const needed = planStamp || rootStamp;
   global.BLOCK_DETAIL = { branch: needed.stale ? 'implementer-stale-stamp' : autoSpent ? 'implementer-auto-spent' : 'implementer-unapproved' };
-  blockCall(payload,
+  blockCall(payload, 'route',
     (needed.stale
       ? `Blocked: dispatch of ${seat} - the approval stamp at ${needed.file} is stale: older than 8h, or written before this session began, so it records another run's decision rather than this one's (measured: a 2h52m-old stamp from a closed session authorized five implementer dispatches).\n`
       : autoSpent
@@ -555,6 +559,7 @@ if (isImplementer) {
       `this block by building inline and shipped the runtime defect the gated flow's\n` +
       `verify step exists to catch).\n` +
       `Clear the file when the run completes.`,
+    'get the user\'s approval of this plan through ONE AskUserQuestion, write the approval stamp from their answer, then retry the dispatch',
   );
 }
 // Generic seat: blocked only while a flow is actively stamped - the root stamp or any plan's.
@@ -578,7 +583,7 @@ if (runSkill && GENERIC_DISPATCH_SKILLS.has(runSkill.replace(/^alfred-code:/, ''
   answer();
 }
 global.BLOCK_DETAIL = { branch: 'generic-while-stamped' };
-blockCall(payload,
+blockCall(payload, 'route',
   `Blocked: dispatch of ${seat} while a flow is active (${liveStamp.file} is stamped).\n` +
     `A stamped run dispatches its NAMED domain seats - a generic seat carries none of the\n` +
     `seat's pins, preloads, or trap-lists, and silently bypasses the implementer gate.\n` +
@@ -588,4 +593,5 @@ blockCall(payload,
     `whether the run is over: 'Keep the run going (Recommended)' - use a named seat instead; 'End the run' -\n` +
     `the run's own close then deletes its run marker (auto-run itself ends only with the user's /alfred-code:mode:auto-run off),\n` +
     `and the dispatch goes after it.`,
+  'dispatch the matching named seat instead of the generic one',
 );

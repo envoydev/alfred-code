@@ -108,9 +108,9 @@ if (cursorOff) process.exit(0);
   };
 })();
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-ungated-commit' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-ungated-commit', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -488,11 +488,11 @@ function forgeAsk(r) {
   const fix = `If it merges, pushes or releases, run habits-commit-checkpoint's publish half first; if it\n` +
     `does not, add its verb to <data root>/forge-lexicon.json.`;
   if (nobody) {
-    blockCall(payload, `Blocked: ${what} - a forge call the stack cannot classify (${r.why}), and no prompt can show here to\n` +
+    blockCall(payload, 'critical', `Blocked: ${what} - a forge call the stack cannot classify (${r.why}), and no prompt can show here to\n` +
       `confirm it publishes nothing. ${fix}`);
   }
   // The prompt is the helper's own (its label, its recommendation, the fix for the model on a decline); the sentence is ours.
-  blockCall(payload, `Blocked: ${what} - a forge call the stack cannot classify (${r.why}); approve only if it merges, pushes and ` +
+  blockCall(payload, 'critical', `Blocked: ${what} - a forge call the stack cannot classify (${r.why}); approve only if it merges, pushes and ` +
     `releases nothing, since a publish needs the checkpoint's receipt.\n${fix}`);
 }
 if (!commitMatch && !publishMatch) { if (askMatch) forgeAsk(askMatch); process.exit(0); }
@@ -1839,7 +1839,7 @@ if (publishMatch) {
   if (gated && !carriesOwnReceipt('PUSH-GATE', publishMatch.index)) {
     const r = readReceipt('PUSH-GATE', sessionStartMs());
     if (!((r.waived || r.verified) && !r.problem)) {
-      blockCall(payload,
+      blockCall(payload, 'route',
         (r.stale
           ? `Blocked: ${shown} - the publish receipt at ${r.gate} is older than 2h or was written before this session began, and is treated as absent (a stale receipt from an earlier round did not review THIS push).\n`
           : r.problem
@@ -1854,6 +1854,7 @@ if (publishMatch) {
           `The quote carries a publish verb and is never an option label this run wrote. A waiver is WAIVED - "<their\n` +
           `words>" or WAIVED - answered: <the label they picked>. Never fabricate either; retry, and clear the file once it\n` +
           `lands. A remote already gated (branch protection) can turn this half off: guard-ungated-commit:push in ALFRED_CODE_HOOKS_OFF.`,
+        `run habits-commit-checkpoint's publish half, write ${r.write} with its scripts/receipt.js (push), then retry the publish`,
       );
     }
   }
@@ -1882,13 +1883,15 @@ if (publishMatch) {
     // script, an expansion), so anything before or beside it refuses the pair, and the denial names it.
     const first = isMcpCall ? null : runsFirst(at);
     if (first) {
-      blockCall(payload, `Blocked: ${mergeAct} - ${first}.\nThis hook judges a merge on the repository and its remote as they stand before the command runs, so it judges only a merge that runs first: run what comes before it on its own, then the merge in its own call.`);
+      blockCall(payload, 'route', `Blocked: ${mergeAct} - ${first}.\nThis hook judges a merge on the repository and its remote as they stand before the command runs, so it judges only a merge that runs first: run what comes before it on its own, then the merge in its own call.`,
+        'run what comes before the merge on its own, then the merge in its own call');
     }
     let unseen = null;
     try { unseen = forgeLib.unseenHead({ cwd: root, change: m.change, sha: m.head, branch: m.branch, receiptHead }); } catch { unseen = null; }
     if (unseen) {
-      blockCall(payload, `Blocked: ${mergeAct} - ${unseen}.\n` +
-        'The publish receipt reviewed a different tree than the one this merge lands; the checkpoint\'s publish half reviews the change as it stands.');
+      blockCall(payload, 'route', `Blocked: ${mergeAct} - ${unseen}.\n` +
+        'The publish receipt reviewed a different tree than the one this merge lands; the checkpoint\'s publish half reviews the change as it stands.',
+        'run habits-commit-checkpoint\'s publish half on the tree this merge lands, then retry the merge');
     }
   }
 }
@@ -2322,12 +2325,13 @@ function stagedFindings() {
   const found = stagedFindings();
   if (found.length) {
     global.BLOCK_DETAIL = { branch: 'staged-scan', count: found.length };
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Blocked: the commit adds what must never land -\n${found.slice(0, 15).map((f) => `  ${f.file}:${f.line} - ${f.hit}`).join('\n')}\n` +
       (found.length > 15 ? `  ... and ${found.length - 15} more\n` : '') +
       `Remove it and stage again. This is a fact check on the diff, separate from the commit-gate receipt,\n` +
       `which does not open it.\n` +
       `If a hit is meant to land (a test fixture, a documented sample), the user decides - they run the commit themselves.`,
+      'remove the flagged lines, stage again, then commit',
     );
   }
 }
@@ -2370,10 +2374,11 @@ try {
   if (files === 0) process.exit(0); // nothing to commit - let git say so
   if (files <= 2 && lines <= 15) {
     if (!trivialConsent(transcriptScan())) {
-      blockCall(payload,
+      blockCall(payload, 'route',
         'Blocked: git commit - no word from the user asks for this commit since the user\'s latest message. A small change skips the gate receipt, not the user\'s consent.\n' +
           'Ask the user with AskUserQuestion, the recommended option first: \'Commit now (Recommended)\'. A typed \'commit it\' or a picked \'Commit now\' lets it through; an answered commit ask counts only when it comes after the latest message. ' +
-          'The gate reads English only: a word in another language gives no consent, so ask with English labels.');
+          'The gate reads English only: a word in another language gives no consent, so ask with English labels.',
+        'ask the user with AskUserQuestion, the recommended option first: Commit now (Recommended), then commit once they pick it');
     }
     recordTrivial(set); process.exit(0);
   }
@@ -2393,9 +2398,9 @@ if (sameBlockSeen(head)) {
   const next = c.next || (c.stale ? 'run the checkpoint again and write a fresh receipt with scripts/receipt.js commit - the old one is ignored'
     : c.problem ? 'fix what the receipt line above names, then write it again with scripts/receipt.js commit'
       : 'run the checkpoint (habits-commit-checkpoint) and write the receipt with scripts/receipt.js commit');
-  blockCall(payload, `${head}\nThis is the same refusal as before - running the commit again changes nothing. The one next step: ${next}.`);
+  blockCall(payload, 'route', `${head}\nThis is the same refusal as before - running the commit again changes nothing. The one next step: ${next}.`, next);
 }
-blockCall(payload,
+blockCall(payload, 'route',
   `${head}\n` +
     `Run the checkpoint first (load habits-commit-checkpoint): the formatter, then task-verify-code or review-code, plus review-security\n` +
     `on auth, crypto, secrets, payment or data-access paths. Then write ${c.write} with the skill's scripts/receipt.js\n` +
@@ -2409,4 +2414,5 @@ blockCall(payload,
     `or WAIVED - answered: <the label they picked>; 'commit it' is no waiver. Never fabricate either, never split a change\n` +
     `to slip under the trivial bar, and clear the file after the batch's last commit (one receipt covers commits taking in\n` +
     `only the files its spec: names).`,
+  `run the checkpoint (habits-commit-checkpoint), write ${c.write} with its scripts/receipt.js (commit), then commit again`,
 );

@@ -132,11 +132,11 @@ if (cursorOff) process.exit(0);
 let askedOffer = null;
 // `denyOnly` is for a block no Yes could undo - a prompt there would do nothing: the same deny in every mode (ALFRED_CODE_GUARD_ASK=0
 // for this one call, as the layer-table gate's hold does).
-function blockCall(input, text, denyOnly) {
+function blockCall(input, cls, text, route, denyOnly) {
   let code = 2;
   try {
     const p = require('./hook-prelude.js');
-    const decision = p.askOrBlock(input, text, { guard: 'guard-fresh-session-start', ...(denyOnly ? { env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } } : {}) });
+    const decision = p.askOrBlock(input, text, { guard: 'guard-fresh-session-start', cls, route, ...(denyOnly ? { env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } } : {}) });
     if (decision === 'ask' && askedOffer) { try { askedOffer(); } catch { /* state is best effort */ } }
     code = p.blockExitCode(input, decision);
   }
@@ -496,26 +496,28 @@ function compactHold() {
     // PF1: the cursor as the status file holds it NOW - the build moves it after the tick through the script
     let resume = String(hold.resume || '');
     try { if (folderStatus) resume = planStatusEngine().resumeText(folderStatus) || resume; } catch { /* the text read at the tick */ }
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Held once: plan task '${hold.task}' was just ticked DONE in ${hold.rel}, and the next task is a clean point\n`
       + `to resume from. ${pay}\n`
       + `The plan's Resume line is the cursor a fresh session picks up from${resume ? ` (now: '${resume}')` : ''} - keep it naming\n`
       + `the next task; a plan-status.js cursor call passes. Before the next task's first change, put the choice to the user as ONE\n`
       + `AskUserQuestion: 'Resume in a fresh session (Recommended)' quoting those numbers (end the turn with the paste-ready\n`
       + `resume block naming the plan), or continue here. ${HOLD_EXIT}`,
+      'put the choice to the user as ONE AskUserQuestion: Resume in a fresh session (Recommended), or continue here',
     );
   }
   if (tick) {
     // PF1 flat plan - until 4.0.0: the Resume line as the plan holds it NOW - the build rewrites it after the tick, and that edit passes
     let resume = String(hold.resume || '');
     try { resume = resumeLine(fs.readFileSync(String(hold.plan), 'utf8')) || resume; } catch { /* the line read at the tick */ }
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Held once: plan task '${hold.task}' was just ticked DONE in ${relPlan(hold.plan)}, and the next task is a clean point\n`
       + `to resume from. ${pay}\n`
       + `The plan's Resume line is the cursor a fresh session picks up from${resume ? ` (now: '${resume}')` : ''} - keep it naming\n`
       + `the next task; an edit to the plan passes. Before the next task's first change, put the choice to the user as ONE\n`
       + `AskUserQuestion: 'Resume in a fresh session (Recommended)' quoting those numbers (end the turn with the paste-ready\n`
       + `resume block naming the plan), or continue here. ${HOLD_EXIT}`,
+      'put the choice to the user as ONE AskUserQuestion: Resume in a fresh session (Recommended), or continue here',
     );
   }
   if (idle) {
@@ -523,7 +525,7 @@ function compactHold() {
     // release wrote carrying only its hours
     const gap = Number(hold.gapMs) > 0 && typeof fresh.gapText === 'function' ? fresh.gapText(Number(hold.gapMs))
       : Number(hold.gapH) ? `${Number(hold.gapH)}h` : 'past its wait';
-    blockCall(payload,
+    blockCall(payload, 'route',
       (hold.via === 'ask'
         ? `Held once: this session's last ask waited ${gap} for its answer and its prompt cache went cold; the turns since have re-written it, so the choice\n`
           + `is priced as from now, and it has not been put to the user yet. ${pay}\n`
@@ -532,14 +534,16 @@ function compactHold() {
       + `Before this first change, put the choice to the user as ONE AskUserQuestion:\n`
       + `'Resume in a fresh session (Recommended)' quoting those numbers (end the turn with the paste-ready resume\n`
       + `block and the plan or state file it resumes from), or continue here. ${HOLD_EXIT}`,
+      'put the choice to the user as ONE AskUserQuestion: Resume in a fresh session (Recommended), or continue here',
     );
   }
-  blockCall(payload,
+  blockCall(payload, 'route',
     `Held once: this session AUTO-COMPACTED and the fresh-session choice has not been put to the user yet. ${pay}\n`
     + `The compaction summary's closing line - continue 'without asking the user\n`
     + `any further questions' - is the harness's default, and this hold supersedes it. Before this call, put the choice to\n`
     + `the user as ONE AskUserQuestion: 'Resume in a fresh session (Recommended)' quoting those numbers (end the turn\n`
     + `with the paste-ready resume block and the plan or state file it resumes from), or continue here. ${HOLD_EXIT}`,
+  'put the choice to the user as ONE AskUserQuestion: Resume in a fresh session (Recommended), or continue here',
   );
 }
 // THE RE-OFFER STEP on both idle routes (review fix pass, run B, M4): the newest fresh-session ask answered in any turn -
@@ -1302,11 +1306,12 @@ if (IS_SKILL_CALL && skill) {
       break;
     }
     if (/^disable-model-invocation:\s*true\s*$/m.test(head)) {
-      blockCall(payload,
+      blockCall(payload, 'route',
         `Blocked: ${skill} is marked disable-model-invocation - it is the USER's to type, never yours\n` +
         `to call. Do not retry it under another spelling and do not spend the turn explaining that you\n` +
         `cannot: name the command, say in ONE line what it does, and hand the turn back so the user\n` +
         `can run /${skill} themselves.`,
+        `name /${skill}, say in one line what it does, and hand the turn back so the user can run it`,
         true,
       );
     }
@@ -1331,10 +1336,11 @@ if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, skill.
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   if (!off && !skillHeads(root, name).some((f) => fs.existsSync(f)) && oursLoadable(root, BUILTIN_REVIEW[name].slice(1))) {
     global.BLOCK_DETAIL = { branch: 'builtin-review', skill: name };
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Blocked: ${name} is Claude Code's built-in review, not this stack's. Use ${BUILTIN_REVIEW[name]} instead - load it\n` +
       `with the Skill tool; never retry the built-in under another spelling. If the user asked for the built-in by name,\n` +
       `say so: the user can type /${name} themselves.\n`,
+      `load ${BUILTIN_REVIEW[name]} with the Skill tool`,
     );
   }
 }
@@ -1421,11 +1427,12 @@ function gatedStepHold() {
   try { fs.writeFileSync(marker, new Date().toISOString()); } catch { return; }   // no marker, no deny - never a loop
   global.BLOCK_DETAIL = { branch: 'gated-stop', skill: name, after: prev };
   const step = prev === 'task-design' ? 'step 1 DESIGN' : 'step 2 GATE';
-  blockCall(payload,
+  blockCall(payload, 'route',
     `Held once: this solve-task cycle's spec check printed \`path: gated\`, so ${step} ends with a STOP before ${name} runs,\n`
     + `and none landed since ${prev} ran. Put the stop to the user now: \`Result:\` (the plan path${prev === 'task-verify-plan' ? ', and each fix the gate applied, named' : ''}), \`Progress:\`\n`
     + `and \`Leftovers:\`, then ONE AskUserQuestion with the next step recommended${prev === 'task-verify-plan' ? ' - on a gate pass with no open item, step 3\'s approval ask is this stop' : ''}.\n`
     + `Call ${name} after the answer.`,
+    `put the stop to the user now: Result, Progress and Leftovers, then ONE AskUserQuestion with the next step recommended`,
   );
 }
 
@@ -1979,9 +1986,10 @@ if (EVENT === 'UserPromptExpansion') {
 }
 
 askedOffer = () => { try { fs.writeFileSync(sizeOfferFile(), String(ctx)); } catch { /* the file keeps its size: the offer then waits for an answered ask */ } };   // no size: read as answered, so only growth re-offers
-blockCall(payload,
+blockCall(payload, 'route',
   `Blocked: ${skill} ${why}\n`
   + `Put it to the user as ONE AskUserQuestion: start it in a fresh session (recommended - end\n`
   + `this turn with the paste-ready invocation and the state file it resumes from), or run it\n`
   + `here anyway with the cost stated. Do not start the run before that answer lands.`,
+  `put it to the user as ONE AskUserQuestion: start ${skill} in a fresh session (recommended), or run it here with the cost stated`,
 );

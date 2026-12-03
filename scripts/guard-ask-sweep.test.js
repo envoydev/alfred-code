@@ -143,7 +143,10 @@ test('B62: a docs-session hold on a hand-back is a deny in default, auto and don
       r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
       const out = r.hook({ hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message: 'status: DONE\ncontract_version: 3' }, permission_mode: mode, ...seat }, GIT);
       assert.strictEqual(verdictOf(out), 'deny', `${mode}: ${out.stdout}`);
-      assert.match(blockText(out), /^Docs check: you changed src\/Api\/Program\.cs/, mode);
+      // the hold is a route site (guard prompt classes, 2026-12-03): its text follows the route lead
+      const [lead, ...held] = blockText(out).split('\n');
+      assert.match(lead, /^Not asked - take this route instead: \S/, mode);
+      assert.match(held.join('\n'), /^Docs check: you changed src\/Api\/Program\.cs/, mode);
     } finally { r.rm(); }
   }
 });

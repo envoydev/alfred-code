@@ -661,10 +661,10 @@ function deliver(ctx, outcome) {
   writeLedger(ctx, outcome);
   if (outcome.mode === 'ask') {
     // The helper's own prompt (its label, its recommendation, the model's context on a decline) around this guard's sentence.
-    const verdict = ctx.prelude.blockVerdict(ctx.payload, outcome.text, { guard: 'guard-data-class' });
+    const verdict = ctx.prelude.blockVerdict(ctx.payload, outcome.text, { guard: 'guard-data-class', cls: 'critical' });
     process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   } else if (outcome.mode === 'deny') {
-    const verdict = ctx.prelude.askOrBlock(ctx.payload, outcome.text, { guard: 'guard-data-class' });
+    const verdict = ctx.prelude.askOrBlock(ctx.payload, outcome.text, { guard: 'guard-data-class', cls: 'critical' });
     process.exit(ctx.prelude.blockExitCode(ctx.payload, verdict));
   }
 }

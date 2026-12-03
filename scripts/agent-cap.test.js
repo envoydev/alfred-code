@@ -6,6 +6,9 @@ const test = require('node:test');
 require('./hook-test-env').isolateHookSuite({ ownTmp: true });
 const { verdictOf, legacyBlock } = require('./hook-test-env');
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
+// This suite pins the dispatch guard's ask mechanics (the asked pending file, the prompt's count). Since guard prompt classes (2026-12-03) the
+// guard's blocks are route blocks and deny by default; guard level 'high' is today's behaviour, which these cases read. The default is pinned below.
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -430,6 +433,17 @@ test('the deny: a sixth agent while five run, the key unset (AC1)', () =>
     const d = callHook(GUARD, noOne, agentPayload(noOne, { extra: { permission_mode: 'dontAsk' } }));
     assert.strictEqual(d.status, 'deny', d.stderr);
     assert.ok(fs.existsSync(cap.deniedOf(noReg)), 'a main-session deny writes .denied');
+});
+
+test('the deny at the default guard level is a route block: a deny with the route lead, never a prompt, and the Stop may send the dispatch again', () =>
+{
+    const root = project();
+    const reg = regOf(root);
+    runningFiles(reg, ['Explore', 'Plan', 'alfred-code:aspnet-verifier', 'general-purpose', 'Explore']);
+    const r = callHook(GUARD, root, agentPayload(root), { ALFRED_CODE_GUARD_LEVEL: 'medium' });
+    assert.strictEqual(r.status, 'deny', r.stderr);
+    assert.match(r.stderr, /^Not asked - take this route instead: wait for a running agent to end, then dispatch this one again\n5 of this session's agents are running/);
+    assert.ok(fs.existsSync(cap.deniedOf(reg)), 'a deny writes .denied');
 });
 
 test('the deny: the type list stops at eight names, then the count of the rest', () =>

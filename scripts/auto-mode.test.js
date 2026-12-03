@@ -19,6 +19,8 @@ const { spawnSync } = require('node:child_process');
 // expanded twice passes the same one.
 const { randomUUID } = require('node:crypto');
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
@@ -2290,7 +2292,7 @@ test('old flag: the answer hook\'s scoring switch and ON line read no retired fl
     fs.mkdirSync(copy, { recursive: true });
     fs.writeFileSync(path.join(copy, 'SKILL.md'), '---\nname: mode-output-scoring\n---\n');
     const answer = (sid, text, scoring) => JSON.parse(run('communication-reminder.js', { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: text },
-        { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_SCORING: scoring }).stdout || '{}');
+        { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_SCORING: scoring, ALFRED_CODE_GUARD_LEVEL: 'medium' }).stdout || '{}'); // medium: a level other than it adds a 'guard level' word to the Modes ON line
     const said = (sid, text, scoring) => String((answer(sid, text, scoring).hookSpecificOutput || {}).additionalContext || '');
     const switches = () => (rawMode(p) === null ? [] : ['the mode file']);   // v2: a scoring switch is the mode file's
     for (const text of ['go --mode-output-scorer-on', '/task-solve fix x --mode-output-scorer-on', '/task-solve --mode-output-scorer-on x', '/mode-output-scoring --mode-output-scorer-on',

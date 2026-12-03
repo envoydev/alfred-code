@@ -58,6 +58,8 @@ process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // ALFRED_CODE_AUTO_COMPACT would move or silence every offer. The cases that need one set it explicitly.
 for (const k of ['ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K',
   'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_AUTO_COMPACT']) delete process.env[k];
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 // The seeds an install writes (meta/environment.json): a tier variable unset or garbage reads as
 // ALFRED_CODE_CONTEXT_WINDOW_DEFAULT (the user's ruling of 2026-10-21), so a case meaning 'an installed project' carries them.
 const WINDOW_SEEDS = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000',
@@ -675,7 +677,10 @@ const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 // The whole shape of a deny where nobody can answer: exit 0, one decision object, today's reason and nothing else - no
 // additionalContext, no updatedInput, nothing on stderr. A prefix match passes a deny that grew or lost a part.
-const assertWholeDeny = (r, reason, what) => {
+// A route block (guard prompt classes, 2026-12-03) opens its deny with the route lead; `afterLead` cuts it, and `assertWholeDeny` takes the route as its fourth argument.
+const afterLead = (text) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
+const assertWholeDeny = (r, reason, what, route) => {
+  if (route) reason = `Not asked - take this route instead: ${route}\n${reason}`;
   assert.equal(r.status, 0, `${what}: a Claude deny exits 0`);
   assert.equal(r.stderr, '', `${what}: nothing on stderr`);
   assert.deepStrictEqual(JSON.parse(r.stdout), { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }, what);
@@ -4645,7 +4650,7 @@ test('guard-ungated-commit: a STAGED-SCAN-ALLOW receipt opens nothing, and dontA
   assert.equal(verdictOf(call()), 'ask', 'a receipt naming every hit opens nothing either');
   const denied = call({ permission_mode: 'dontAsk' });
   assert.equal(verdictOf(denied), 'deny', 'B35: dontAsk denies');
-  assert.match(blockText(denied), /^Blocked: the commit adds what must never land -\n {2}a\.spec\.ts:1 - a focused test\n {2}b\.ts:1 - a debugger statement\nRemove it and stage again\. This is a fact check on the diff, separate from the commit-gate receipt,\nwhich does not open it\.\nIf a hit is meant to land \(a test fixture, a documented sample\), the user decides - they run the commit themselves\.$/, "today's text, less the receipt sentences");
+  assert.match(afterLead(blockText(denied)), /^Blocked: the commit adds what must never land -\n {2}a\.spec\.ts:1 - a focused test\n {2}b\.ts:1 - a debugger statement\nRemove it and stage again\. This is a fact check on the diff, separate from the commit-gate receipt,\nwhich does not open it\.\nIf a hit is meant to land \(a test fixture, a documented sample\), the user decides - they run the commit themselves\.$/, "today's text, less the receipt sentences");
   assert.equal(verdictOf(call({}, { ALFRED_CODE_GUARD_ASK: '0' })), 'deny', 'the rollback switch denies');
 });
 
@@ -6028,7 +6033,8 @@ test('guards ask (D3): the proof receipts still decide, the missing one asks, an
       + `  live-probe: <what you ran, or NOT RUN - <reason>>   scope: <workspace, or the projects - when it spans several>\n`
       + `The quote carries a publish verb and is never an option label this run wrote. A waiver is WAIVED - "<their\n`
       + `words>" or WAIVED - answered: <the label they picked>. Never fabricate either; retry, and clear the file once it\n`
-      + `lands. A remote already gated (branch protection) can turn this half off: guard-ungated-commit:push in ALFRED_CODE_HOOKS_OFF.`, `B32 ${permission_mode}`);
+      + `lands. A remote already gated (branch protection) can turn this half off: guard-ungated-commit:push in ALFRED_CODE_HOOKS_OFF.`, `B32 ${permission_mode}`,
+      `run habits-commit-checkpoint's publish half, write ${path.join(dir, '.alfred', 'state', 'approvals', 'PUSH-GATE')} with its scripts/receipt.js (push), then retry the publish`);
   }
   const commitDir = scratchRepo();
   const commit = (extra = {}) => hookSpawn([path.join(HOOKS, 'guard-ungated-commit.js')], {

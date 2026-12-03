@@ -30,6 +30,8 @@ const { blockVerdict } = require('../stack/hooks/hook-prelude.js');
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 for (const k of Object.keys(process.env))
   if (/^ALFRED_CODE_/.test(k) || k === 'CLAUDE_PLUGIN_ROOT' || k === 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE') delete process.env[k];
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 
 const git = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
@@ -1365,7 +1367,9 @@ test('own checks deny where nobody can answer', () => {
     assert.match(reason, block.re, block.name);
     assert.ok(reason.startsWith('Blocked: '), `${block.name}: the full text, no lead added`);
     const tail = blockText(asked);
-    assert.strictEqual(reason, tail.slice(tail.indexOf(DECLINED) + DECLINED.length), `${block.name}: the deny reason is the ask's full text, byte for byte`);
+    // A guard the runner line runs in-process denies with its route lead (guard prompt classes, 2026-12-03); the ask's text carries none. The dispatcher's own classes are Task 5's.
+    const withoutLeads = reason.replace(/^Not asked - take this route instead: [^\n]*\n/gm, '');
+    assert.strictEqual(withoutLeads, tail.slice(tail.indexOf(DECLINED) + DECLINED.length), `${block.name}: the deny reason is the ask's full text, byte for byte`);
     assert.strictEqual(ledgerRows(dir, session).filter((x) => !x.mode && x.detail && x.detail.branch === block.branch).length, 1, `${block.name}: the row is written on a deny too`);
   }
 });

@@ -1010,10 +1010,11 @@ function answerRow(root, input, a, key, reply) {
 
 // The one write of a PreToolUse block (guards ask, D1): the prelude asks where a person can answer and denies otherwise, and
 // writes the hook's one JSON object itself. A SubagentHandback is denied in every mode (canAsk). With no prelude: today's deny.
-function blockWrite(input, reason) {
+const HOLD_ROUTE = 'repeat the change now; the docs it needed are in the reason';
+function blockWrite(input, reason, route = HOLD_ROUTE) {
   let prelude = null;
   try { prelude = require('./hook-prelude.js'); } catch { /* an install without the prelude denies as before */ }
-  if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session' }); return; }
+  if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session', cls: 'route', route }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })); // guard-ask fallback: no prelude
 }
 
@@ -1026,7 +1027,7 @@ function handback(input, root, docs) {
   if (a.blocked) { if (!a.answered) answerRow(root, input, a, key, report); return; }
   const reason = seatAsk(input, root, docs, a, key, HANDBACK_LAST);
   if (!reason) return;
-  blockWrite(input, reason);
+  blockWrite(input, reason, 'update the docs the reason names, then send the hand-back again');
 }
 
 function subagentStop(input, root, docs) {
@@ -1439,7 +1440,7 @@ function stampAfterTimeoutWrite(input, root) {
     + 'AskUserQuestion when the user is back and write the stamp from their answer.';
   log(root, input, { event: 'stamp-after-timeout', target: rel });
   blockRow(root, input, reason);
-  blockWrite(input, reason);
+  blockWrite(input, reason, 're-ask through ONE AskUserQuestion when the user is back, and write the stamp from their answer');
   return true;
 }
 // PF1 (spec 6, D12): a plan folder's status.json and scoring.json are written by their scripts only, and its approved
@@ -1500,7 +1501,7 @@ function planFolderWrite(input, root) {
       } else continue;
       log(root, input, { event, target: rel });
       blockRow(root, input, reason);
-      blockWrite(input, reason);
+      blockWrite(input, reason, 'record the change through node .claude/hooks/plan-status.js (decide, deviate or add-task), or start the new scope in a new plan folder');
       return true;
     }
   } catch { /* fail-open */ }
@@ -1552,7 +1553,7 @@ function stampedPlanWrite(input, root) {
     + 'Result) may change in this file, through Edit, MultiEdit or Write - never a shell write.';
   log(root, input, { event: 'stamped-plan', target: rel });
   blockRow(root, input, reason);
-  blockWrite(input, reason);
+  blockWrite(input, reason, 'start the new scope in a new plan file (task-solve from step 1), or state the work as one `ungated: <why>` line');
   return true;
 }
 
@@ -1699,16 +1700,16 @@ function seatHold(input, root, docs) {
   ].join('\n');
   log(root, input, { event: 'seat-hold', target, seats: out.map(([, s]) => s.type) });
   blockRow(root, input, reason);
-  deny(input, reason);
+  deny(input, reason, 'wait for the analyzer seats to hand back, fold their digest in, then write');
   return true;
 }
-const deny = (input, reason) => {
+const deny = (input, reason, route) => {
   // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
   let text = PATH_LINE ? require('./preferences-session.js').withPathLine(reason, PATH_LINE) : reason;
   if (ENTRY && text.length + 2 + ENTRY.text.length <= 7000 && claimed()) text += `\n\n${ENTRY.text}`;
   WROTE = true;
-  blockWrite(input, text);
+  blockWrite(input, text, route);
 };
 
 // Before this call runs, the tree is still the one the session found when the main session has written nothing and run

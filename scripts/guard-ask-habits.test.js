@@ -4,7 +4,7 @@
 'use strict';
 const test = require('node:test');
 require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env');
+const { verdictOf, blockText } = require('./hook-test-env');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -37,18 +37,18 @@ const spawnHook = (hook, root, payload, env = {}) => spawnSync(process.execPath,
 const DONT_ASK = { permission_mode: 'dontAsk' };
 const stateFile = (session) => path.join(os.tmpdir(), `guard-read-${session}.json`);
 
-// Both modes of one call: asked in a mode a person answers, denied with today's text in dontAsk.
+// A habit block is a route site (guard prompt classes, 2026-12-03): it names a safe route the model takes alone, so it is a deny
+// in every mode - the route lead first, then today's full text - and never a prompt.
+const ROUTE_LEAD = /^Not asked - take this route instead: \S/;
+const afterLead = (text) => { const [lead, ...rest] = String(text).split('\n'); assert.match(lead, ROUTE_LEAD, `the route lead opens: ${text}`); return rest.join('\n'); };
 function bothWays(what, make, textRe) {
-  const asked = make({});
-  assert.strictEqual(verdictOf(asked), 'ask', `${what}: default mode asks (${asked.stdout}${asked.stderr})`);
-  assert.match(askText(asked), /^alfred-code [\w-]+: \S/, `${what}: the user's line names the guard`);
-  assert.match(blockText(asked), /^A guard asked the user about this call: /, `${what}: the model text opens with the asked line`);
-  assert.match(legacyBlock(asked).stderr, textRe, `${what}: and carries today's full reason`);
-  const denied = make(DONT_ASK);
-  assert.strictEqual(verdictOf(denied), 'deny', `${what}: dontAsk denies (${denied.stdout}${denied.stderr})`);
-  assert.match(blockText(denied), textRe, `${what}: the deny carries today's full text`);
-  const output = JSON.parse(denied.stdout).hookSpecificOutput;
-  assert.strictEqual(output.additionalContext, undefined, `${what}: a deny has no additionalContext`);
+  for (const [mode, extra] of [['default mode', {}], ['dontAsk', DONT_ASK]]) {
+    const denied = make(extra);
+    assert.strictEqual(verdictOf(denied), 'deny', `${what}: ${mode} denies (${denied.stdout}${denied.stderr})`);
+    assert.match(afterLead(blockText(denied)), textRe, `${what}: the ${mode} deny carries today's full text after the route lead`);
+    const output = JSON.parse(denied.stdout).hookSpecificOutput;
+    assert.strictEqual(output.additionalContext, undefined, `${what}: a deny has no additionalContext`);
+  }
 }
 
 test('each habit block denies under dontAsk with today\'s text: whole Read (B14), range cap (B12), cat dump (B13)', () => {
@@ -76,7 +76,7 @@ test('a user-only skill (B38) is denied in every mode, never asked: a Yes could 
     const r = call(mode);
     const what = `a disable-model-invocation skill under ${JSON.stringify(mode)}`;
     assert.strictEqual(verdictOf(r), 'deny', `${what}: a deny (${r.stdout}${r.stderr})`);
-    assert.match(blockText(r), /^Blocked: users-own is marked disable-model-invocation - it is the USER's to type/, what);
+    assert.match(afterLead(blockText(r)), /^Blocked: users-own is marked disable-model-invocation - it is the USER's to type/, what);
     assert.strictEqual(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, undefined, `${what}: no additionalContext`);
   }
 });
@@ -104,7 +104,7 @@ test('the rule notice never rides a block: one JSON object on stdout, and the ru
     const session = sessionId();
     const blocked = spawnHook(READ_GUARD, root, { session_id: session, tool_name: 'Bash', tool_input: { command: `${write} && cat ${big}` }, ...extra });
     const verdict = verdictOf(blocked);   // throws where stdout holds two JSON objects
-    assert.strictEqual(verdict, extra.permission_mode ? 'deny' : 'ask', blocked.stdout);
+    assert.strictEqual(verdict, 'deny', blocked.stdout);   // a route site denies in every mode
     assert.doesNotMatch(blocked.stdout, noticeRe, 'the notice is not in the block');
     assert.ok(!fs.existsSync(stateFile(session)), 'the __rules state is not written for a blocked call');
   }

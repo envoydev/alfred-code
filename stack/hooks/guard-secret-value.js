@@ -1772,13 +1772,13 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
 const input = payload.tool_input || {};
 // A refusal asks where a person can answer and denies where nobody can (blockCall); no receipt opens one (swap 1).
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-secret-value' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-secret-value', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
-const refuse = (msg) => blockCall(payload, msg);
+const refuse = (cls, msg, route) => blockCall(payload, cls, msg, route);
 // The store's values reach a command through --with-sensitive, which alfred-security.md says the denial names; a key
 // file's never do (--with-sensitive reads the data-root store alone).
 const runHint = (file) => (isStoreName(realOf(file)) && baseOf(realOf(file)) !== KEY_FILE
@@ -1972,7 +1972,7 @@ if (isShellTool(payload.tool_name)) {
   const fetched = SECRET_SHAPE.test(raw) ? shortLivedFetch(raw) : null;
   if (fetched) shortLivedRow(fetched);
   if (!fetched && SECRET_SHAPE.test(raw)) {
-    refuse('Blocked: the command carries a credential-shaped literal (a token / key / JWT).\n' +
+    refuse('critical', 'Blocked: the command carries a credential-shaped literal (a token / key / JWT).\n' +
       'Per alfred-security.md a secret never passes through a tool call or the chat: the user puts it\n' +
       'in the file by hand, or runs a copy-ready command in their own terminal (getpass, not an argument).\n');
   }
@@ -2018,11 +2018,11 @@ if (isShellTool(payload.tool_name)) {
   const cwd = payload.cwd || process.cwd();
   const sh = shellEntries(raw, cwd);
   const carried = storeCarry(raw, cwd, sh);
-  if (carried) { global.BLOCK_DETAIL = { branch: 'store-carry' }; refuse(carried); }
+  if (carried) { global.BLOCK_DETAIL = { branch: 'store-carry' }; refuse('route', carried, `read a file's values masked: node "${__filename}" --redacted "<file>", or its presence: node "${__filename}" --presence "<file>" [KEY ...]`); }
   const left = { n: 64 };
   const named = new Map();
   const namedOf = (e) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return named.get(e); };
-  const deny = (branch, file, why) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse(`Blocked: ${why}\n${presenceHint(file)}`); };
+  const deny = (branch, file, why) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, `node "${__filename}" --redacted "${file}"`); };
   if (coreMode(payload)) {
     for (const e of sh) {
       const f = namedOf(e)[0];
@@ -2071,10 +2071,10 @@ function askOrDeny(file, key) {
   const presence = `node "${__filename}" --presence "${file}" [KEY ...]`;
   let nobody = true; // no prelude reads as nobody: deny
   try { nobody = !require('./hook-prelude.js').canAsk(payload, process.env); } catch { /* no prelude: deny */ }
-  if (nobody) refuse(`Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`);
+  if (nobody) refuse('route', `Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`, presence);
   ledgerRow('ask', { branch: 'read', file: pathMod.basename(file) });
   // The helper's own prompt (its label, its recommendation, the presence route for the model on a decline) around this sentence.
-  const verdict = require('./hook-prelude.js').blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value' });
+  const verdict = require('./hook-prelude.js').blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${__filename}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
   process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   process.exit(0);
 }
@@ -2088,7 +2088,7 @@ if (payload.tool_name === 'Read') {
   const window = input.offset != null || input.limit != null ? { offset: input.offset, limit: input.limit } : null;
   const key = file && secretIn(file, window);
   // The store under both names and the key file are the model's never (ruling 6): a plain deny, by identity.
-  if (key && isStoreName(realOf(file))) refuse(`Blocked: Read of ${file}, which holds a credential under \`${key}\`.\n` + presenceHint(file));
+  if (key && isStoreName(realOf(file))) refuse('route', `Blocked: Read of ${file}, which holds a credential under \`${key}\`.\n` + presenceHint(file), `node "${__filename}" --redacted "${file}"`);
   if (key) askOrDeny(file, key);
 }
 // The FIFTH read route (audit 2026-10-30 HK-26): a filesystem server the user registers returns a file's text to the model
@@ -2106,8 +2106,8 @@ if (FS_READ_TOOL.test(String(payload.tool_name || ''))) {
     const key = file && secretIn(file, window);
     if (key) {
       global.BLOCK_DETAIL = { branch: 'mcp-file-read', matched: pathMod.basename(file).slice(0, 40) };
-      refuse(`Blocked: ${String(payload.tool_name).replace(/^mcp__.+__/, '')} of ${file}, which holds a credential under \`${key}\` - a`
-        + ` filesystem server returns the file's text to the chat, the same value read a Read is refused.\n` + presenceHint(file));
+      refuse('route', `Blocked: ${String(payload.tool_name).replace(/^mcp__.+__/, '')} of ${file}, which holds a credential under \`${key}\` - a`
+        + ` filesystem server returns the file's text to the chat, the same value read a Read is refused.\n` + presenceHint(file), `node "${__filename}" --redacted "${file}"`);
     }
   }
 }
@@ -2182,11 +2182,12 @@ if (payload.tool_name === 'Grep') {
   // free through the search tool. The pattern is the call's own input and lands in the transcript
   // whatever the search returns - judged here by the same shape test, in every output mode.
   if (SECRET_SHAPE.test(String(input.pattern || ''))) {
-    refuse('Blocked: the Grep pattern carries a credential-shaped literal (a token / key / JWT).\n'
+    refuse('route', 'Blocked: the Grep pattern carries a credential-shaped literal (a token / key / JWT).\n'
       + 'Per alfred-security.md a secret never passes through a tool call or the chat, and a search\n'
       + 'pattern is a tool input like any other - it is in the transcript before the first match is.\n'
       + 'Search for the KEY NAME instead, or ask presence:\n'
-      + `  node "${__filename}" --presence <file> [KEY ...]\n`);
+      + `  node "${__filename}" --presence <file> [KEY ...]\n`,
+      `search for the KEY NAME instead, or ask presence: node "${__filename}" --presence <file> [KEY ...]`);
   }
   if (String(input.output_mode || 'files_with_matches') === 'content') {
     const target = String(input.path || '');
@@ -2203,21 +2204,23 @@ if (payload.tool_name === 'Grep') {
     if (file) {
       const key = secretIn(file);
       if (key) {
-        refuse(`Blocked: Grep -> content of ${file}, which holds a credential under \`${key}\`.\n` +
+        refuse('route', `Blocked: Grep -> content of ${file}, which holds a credential under \`${key}\`.\n` +
           `A content-mode Grep of a credential file is refused whatever the pattern - a narrower one is refused again.\n` +
           `Use \`output_mode: "count"\` or \`"files_with_matches"\` to ask whether a key is there, or search the file's\n` +
           `value-free view: node "${__filename}" --redacted "${file}" --note-to-stderr | grep -n '<pattern>'\n` +
-          presenceHint(file));
+          presenceHint(file),
+          `node "${__filename}" --redacted "${file}" --note-to-stderr | grep -n '<pattern>'`);
       }
     } else if (!target || dir) {
       const hit = walkCredentialFile(dir || (typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.env.CLAUDE_PROJECT_DIR || process.cwd()), input);
       if (hit) {
-        refuse(`Blocked: Grep -> content over a directory reaches ${hit}, which holds a credential under \`${secretIn(hit)}\`, and the pattern matches a line of it.\n` +
+        refuse('route', `Blocked: Grep -> content over a directory reaches ${hit}, which holds a credential under \`${secretIn(hit)}\`, and the pattern matches a line of it.\n` +
           `A content-mode Grep is refused on ANY line of a credential file - a narrower pattern that still matches a line of\n` +
           `it is refused again, and a \`!\` glob is not read. Leave the file out with a positive \`glob\` (\`*.cs\`) or a narrower\n` +
           `\`path\`, use \`output_mode: "count"\` or \`"files_with_matches"\`, or search the file's value-free view:\n` +
           `  node "${__filename}" --redacted "${hit}" --note-to-stderr | grep -n '<pattern>'\n` +
-          presenceHint(hit));
+          presenceHint(hit),
+          `node "${__filename}" --redacted "${hit}" --note-to-stderr | grep -n '<pattern>'`);
       }
     }
   }

@@ -1253,7 +1253,7 @@ let PUSH = null, WROTE = false; const ENTRY_ROOM = 3600;
 const DENY_ONLY_ENV = Object.freeze({ ALFRED_CODE_GUARD_ASK: '0' });
 function holdCall(input, text) {
   const p = prelude();
-  if (p && p.askOrBlock) { p.askOrBlock(input, text, { guard: 'preferences-session', env: { ...process.env, ...DENY_ONLY_ENV } }); return; }
+  if (p && p.askOrBlock) { p.askOrBlock(input, text, { guard: 'preferences-session', cls: 'route', route: 'read the preferences this reason hands over, then repeat the call', env: { ...process.env, ...DENY_ONLY_ENV } }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: text } })); // guard-ask fallback: no prelude
 }
 function emit(event, extra, input) {

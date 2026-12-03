@@ -3,6 +3,8 @@
 'use strict';
 const test = require('node:test');
 require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 const { verdictOf, legacyBlock, blockText } = require('./hook-test-env');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - the hold is made unattended too
 const assert = require('node:assert');
@@ -74,7 +76,9 @@ const out = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput || {};
 // The hold denies in every mode (hooks audit 2026-11-29 B12-PS1): `denied` is a hold, `reason` the text the model reads in it
 // (the pushed pieces and the PATH line), `legacyBlock` giving the reason of an ask or a deny alike.
 const denied = (r) => verdictOf(r) === 'deny';
-const reason = (r) => (verdictOf(r) ? legacyBlock(r).stderr : '');
+// The hold is a route block (guard prompt classes, 2026-12-03): its deny opens with the route lead line, which `afterLead` cuts so the text keeps its old shape.
+const afterLead = (text) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
+const reason = (r) => (verdictOf(r) ? afterLead(legacyBlock(r).stderr) : '');
 // A hand-over that lets the call run (card item 13): the docs ride additionalContext, no permission decision.
 const handed = (r) => (out(r).permissionDecision === undefined ? String(out(r).additionalContext || '') : '');
 // A read or review hand-over: the docs as context, the call let run (no deny) - the PATH line or memory may lead the text.
@@ -2405,8 +2409,9 @@ test('preferences-session: the hold denies in every mode with the docs pieces in
         {
             const held = p.hook(edit('api/src/x.ts', sid(), { permission_mode: mode }));
             assert.strictEqual(verdictOf(held), 'deny', `${mode}: ${held.stdout}`);
-            assert.match(blockText(held), /^Before changing/, 'the reason opens with the hold, not the PATH line');
-            assert.ok(pathSecond(blockText(held)), 'the reason keeps the PATH line, ahead of the paths it governs');
+            assert.match(blockText(held), /^Not asked - take this route instead: read the preferences this reason hands over, then repeat the call\n/, 'the route leads');
+            assert.match(afterLead(blockText(held)), /^Before changing/, 'the reason opens with the hold, not the PATH line');
+            assert.ok(pathSecond(afterLead(blockText(held))), 'the reason keeps the PATH line, ahead of the paths it governs');
             assert.match(blockText(held), /API-CODE/);
             assert.strictEqual(out(held).additionalContext, undefined, 'a deny carries no additionalContext');
         }
