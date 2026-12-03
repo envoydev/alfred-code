@@ -3463,3 +3463,51 @@ test('--hook-blocks, one project and a named folder: the probe lines of today (a
   assert.match(bare, /\n\nDONE GATE \(probe\): 2 done claim\(s\)/);
   assert.ok(!/^(\.|api): /m.test(bare));
 });
+
+// Guard prompt classes, T8: a block row carries `decision` ('ask' | 'deny' | 'park') and `run`; rows from before
+// carry neither and are `unknown`, never a deny. One line per run, after the per-hook table.
+function perRunFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const file = writeFixture(dir);
+  const blocks = path.join(dir, 'hook-blocks');
+  fs.mkdirSync(blocks);
+  const row = (extra) => line({ ts: '2026-07-15T07:00:00.000Z', hook: 'guard-cross-project-write.js', event: 'PreToolUse', tool: 'Write', reason: 'outside the project', ...extra });
+  fs.writeFileSync(path.join(blocks, 'session.jsonl'),
+    row({ decision: 'ask', cls: 'critical', run: 'R1' }) + row({ decision: 'ask', cls: 'critical', run: 'R1' }) +
+    row({ decision: 'park', cls: 'routine', run: 'R1' }) + row({ decision: 'deny', cls: 'route', run: 'R1' }) +
+    row({ decision: 'park', cls: 'routine', run: 'R2' }) +
+    row({}) + row({}));
+  return { dir, file, blocks };
+}
+
+test('hook-blocks per run: prompts, parked acts and denies are tallied per run; rows with no decision are unknown', () => {
+  const { dir, file, blocks } = perRunFixture();
+  try {
+    const { hookBlocks } = run([file, '--hook-blocks', blocks]);
+    assert.deepStrictEqual(hookBlocks.byRun, {
+      R1: { ask: 2, park: 1, deny: 1, unknown: 0 },
+      R2: { ask: 0, park: 1, deny: 0, unknown: 0 },
+      'session:session': { ask: 0, park: 0, deny: 0, unknown: 2 },
+    });
+    const out = execFileSync('node', [SCRIPT, file, '--hook-blocks', blocks], { encoding: 'utf8' });
+    assert.match(out, /^ {2}R1: 2 prompt\(s\), 1 parked, 1 denied$/m);
+    assert.match(out, /^ {2}R2: 0 prompt\(s\), 1 parked, 0 denied$/m);
+    assert.match(out, /^ {2}session:session: 0 prompt\(s\), 0 parked, 0 denied, 2 unknown$/m);
+    const md = execFileSync('node', [SCRIPT, file, '--hook-blocks', blocks, '--report-md'], { encoding: 'utf8' });
+    assert.match(md, /^- `R1`: 2 prompt\(s\), 1 parked, 1 denied$/m);
+    assert.match(md, /^- `R2`: 0 prompt\(s\), 1 parked, 0 denied$/m);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('hook-blocks per run: a ledger from before the fields prints no per-run line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  try {
+    const file = writeFixture(dir);
+    const blocks = path.join(dir, 'hook-blocks');
+    fs.mkdirSync(blocks);
+    fs.writeFileSync(path.join(blocks, 'session.jsonl'), line({ ts: '2026-07-15T07:00:00.000Z', hook: 'guard-read-whole-file.js', event: 'PreToolUse', tool: 'Read', reason: 'whole-file Read of Big.cs' }));
+    const out = execFileSync('node', [SCRIPT, file, '--hook-blocks', blocks], { encoding: 'utf8' });
+    assert.ok(!/prompt\(s\)/.test(out), 'an old ledger keeps its old output');
+    assert.ok(!/unknown/.test(out.split('HOOK BLOCKS')[1] || ''));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -3615,6 +3615,22 @@ function ledgersText(ledgers, dir) {
     : `${l.from === 'flag' ? l.file : path.relative(dir, l.file).split(path.sep).join('/')} (${l.from})`}`).join('; ');
 }
 
+// Guard prompt classes: a tool-call block row carries `decision` ('ask' | 'deny' | 'park') and `run` (a run marker's
+// `at:` value, else `session:<id>`). A row from an older release, or a Stop hold, carries neither: it is `unknown`
+// and grouped under its session, never counted as a deny.
+const RUN_DECISIONS = Object.freeze(['ask', 'park', 'deny']);
+function tallyRun(out, row, sessionId) {
+  const run = row.run ? String(row.run) : `session:${sessionId || 'nosession'}`;
+  const byRun = out.byRun || (out.byRun = {});
+  const t = byRun[run] || (byRun[run] = { ask: 0, park: 0, deny: 0, unknown: 0 });
+  if (RUN_DECISIONS.includes(row.decision)) { t[row.decision] += 1; out.decisionRows = (out.decisionRows || 0) + 1; } else t.unknown += 1;
+}
+// One line per run, after the per-hook table; none for a ledger with no decision column (its output stays as it was).
+function runLines(l) {
+  if (!l || !l.decisionRows || !l.byRun) return [];
+  return Object.entries(l.byRun).map(([run, t]) => ({ run, text: `${t.ask} prompt(s), ${t.park} parked, ${t.deny} denied${t.unknown ? `, ${t.unknown} unknown` : ''}` }));
+}
+
 function readBlockLedger(target, sessionId, transcript) {
   // `given` separates 'no ledger passed' from 'a ledger with no row for this session' - the second
   // is a measured zero, the first is no measurement at all.
@@ -3664,6 +3680,7 @@ function readBlockLedger(target, sessionId, transcript) {
         continue;
       }
       out.rows += 1;
+      tallyRun(out, o, sessionId);
       if (o.ts) out.rowTs.push({ ts: Date.parse(o.ts), hook: o.hook });
       const e = out.byHook[o.hook] || (out.byHook[o.hook] = { blocks: 0, reasons: new Map(), events: new Set(), tools: new Set() });
       e.blocks += 1;
@@ -4491,6 +4508,7 @@ function printReport(main, agents, hookLog, window, blockLedger, invUse, sources
       if (reasons.length > 5) console.log(`  ${pad('', 32)} ${rpad('', 6)} ${rpad('', 22)} … +${reasons.length - 5} more distinct reason(s)`);
     }
     console.log(`  ${blockLedger.rows} block(s) total${blockSplit(blockLedger)} - review each distinct reason on its own; two reasons naming two files are two causes.`);
+    for (const r of runLines(blockLedger)) console.log(`  ${r.run}: ${r.text}`);
   }
   if (blockLedger && blockLedger.missing) console.log(`\nHOOK BLOCKS: ${blockLedger.missing} (looked for <sid>.jsonl and hook-blocks-<sid>.jsonl) - no measurement, never a zero; a repo never set up writes no row, so count its blocks from the transcript`);
   if (blockLedger && blockLedger.doneGate) console.log('\n' + doneGateLine(blockLedger.doneGate));
@@ -4909,6 +4927,8 @@ function printMarkdown(main, agents, hookLog, window, blockLedger, invUse, confo
       }
     }
     out.push('', `${blockLedger.rows} block(s) total${blockSplit(blockLedger)}.`, '');
+    const perRun = runLines(blockLedger);
+    if (perRun.length) out.push(...perRun.map((r) => `- \`${r.run}\`: ${r.text}`), '');
   } else if (blockLedger && blockLedger.missing) {
     out.push(`_${blockLedger.missing} (looked for \`<sid>.jsonl\` and \`hook-blocks-<sid>.jsonl\`) - no measurement, never a zero; a repo never set up writes no row, so count its blocks from the transcript. Pass the ledger file itself._`, '');
   } else {
