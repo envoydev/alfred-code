@@ -1513,7 +1513,7 @@ Nothing to do in an installed project beyond the update.
 take this route instead: ...', in every mode, and Claude takes the route alone. A block with no such route asks as
 before without auto-run, whether the act can be undone or not (the ones that cannot: a force-push to a protected
 branch, work discarded, a credential value shown, a write outside the project, a protective guard switched off). A
-subagent never prompts.
+subagent never prompts, level `high` aside.
 
 Under auto-run the asks narrow further. An act that can be undone is parked, and so is one that cannot while you are away
 (10 minutes with no typed message) or the guard level is `low`. A parked act is not allowed: it is written to the run's
@@ -1521,7 +1521,8 @@ list, Claude sends one push notification at the first park, and the turn's end p
 
 `/alfred-code:mode:guard-level high|medium|low` sets the level. `medium` is the default. `high` brings back every ask the
 guards had before, wherever a person can answer. `low` parks an act that cannot be undone under auto-run at once.
-`ALFRED_CODE_GUARD_ASK=0`, `dontAsk`, `bypassPermissions`, `claude -p` and Cursor still give the plain deny. The hook-blocks
+`ALFRED_CODE_GUARD_ASK=0`, `dontAsk`, `bypassPermissions`, `claude -p` and Cursor never prompt: the act is denied, and under
+auto-run it is also listed for the close. The hook-blocks
 rows now record the decision, the class and the run, and the usage report counts prompts, parked acts and denies per run.
 
 Nothing to do in an installed project beyond the update. Report that a prompt now comes only for an act that cannot be

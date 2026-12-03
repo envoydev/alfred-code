@@ -302,7 +302,9 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   user's shell profile (`export NVM_SYMLINK_CURRENT=true`, `nvm alias default <version>`, `nvm use default`).
   A GUARD ASKS BEFORE IT BLOCKS (guards ask instead of block, 2026-11-25): every PreToolUse block goes through
   `askOrBlock(input, reason, { env, guard })` in `hook-prelude.js`, the one place a block decides - with `canAsk(input, env)`,
-  `blockVerdict` and `blockExitCode` beside it - and each guard's own `blockCall` is one call to it. Where a person can answer, the hook
+  `blockVerdict` and `blockExitCode` beside it - and each guard's own `blockCall` is one call to it. A block that names a safe route is a deny with the route, never an ask; an act with no route asks without auto-run, and
+  under auto-run is parked (`guardMode`: a routine act always, a critical one when the user is away or the level is `low`).
+  Where the hook asks it
   writes `permissionDecision: 'ask'`: Claude Code's prompt shows the user text (`alfred-code <guard>: <first sentence of the
   reason>` and a fixed line that recommends No unless the call was meant), Yes runs that one call, and No refuses it and ends the turn:
   the model writes nothing until the user does (measured live 2026-11-27, Claude Code 2.1.332, auto mode - the prompt shown,

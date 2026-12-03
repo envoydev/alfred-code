@@ -22,7 +22,7 @@ never auto-run's to allow: take its safe option and list the act for the user in
   reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
 - At the first parked act of a run, send one push notification (PushNotification, where this session has it):
   'Auto-run parked: <act>'. When a seat's report names a parked act and no push was sent this run, send one.
-- A seat never prompts: its blocks deny or park, and its report says 'Parked for the user: <act>'.
+- A seat never prompts (level `high` aside): its blocks deny or park, and its report says 'Parked for the user: <act>'.
 - `/alfred-code:mode:guard-level high|medium|low` sets how much a guard asks; `high` asks wherever a person can answer.
 
 **Availability** - the flows this skill names are user-typed commands, installed only where the install picked them. The
