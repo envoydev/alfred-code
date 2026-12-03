@@ -167,6 +167,11 @@ if (cursorOff) process.exit(0);
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
+    // A main-session Stop hold that is a close also asks for the run's parked acts (parkedHoldText); written past the ledger row
+    // and by the pipe's own writer, so the row's reason stays the hold's first line. The list hold wrote its own text already.
+    if (code === 2 && payload.hook_event_name === 'Stop' && !global.PARKED_WRITTEN) {
+      try { const extra = parkedHoldText(payload, payload.last_assistant_message); if (extra) w(`\n${extra}\n`); } catch { /* the list waits for the next Stop */ }
+    }
     exit(code);
   };
 })();
@@ -2006,6 +2011,57 @@ function closesRun(text) {
   if (progress && progress.n < progress.m) return false;
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
+// The parked list (guard prompt classes, 2026-12-03; hook-prelude.js parkedRows / clearParked / parkedHeldFile). A park is a guard's
+// act held for the user under auto-run; the close must print each under 'Left for you'. A row counts as printed when its `act`'s first
+// PARKED_NAME_CHARS characters stand in the text. Only the main session acts, and with a live run marker only on the run's close
+// (a mid-run Stop keeps the list for it).
+const PARKED_LEAD = "Parked for you this run - print each under 'Left for you':";
+const PARKED_NAME_CHARS = 80;
+function parkedState(input, text) {
+  const none = { acts: false, unnamed: [] };
+  try {
+    if (input.agent_id) return none;
+    const marker = runMarkerOf(input);
+    if (marker && fs.existsSync(marker) && !closesRun(text)) return none;
+    const rows = require('./hook-prelude.js').parkedRows(input);
+    const body = String(text || '');
+    return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(String(row.act || '').slice(0, PARKED_NAME_CHARS))) };
+  } catch { return none; }
+}
+// The text that asks the close for its unnamed parked acts, one `- <act> (<guard>)` line each, and the mark that the hold asked
+// for them; '' where nothing is owed.
+function parkedHoldText(input, text) {
+  const { unnamed } = parkedState(input, text);
+  if (!unnamed.length) return '';
+  try { const mark = require('./hook-prelude.js').parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
+  return `${PARKED_LEAD}\n${unnamed.map((row) => `- ${row.act} (${row.guard || 'guard'})`).join('\n')}`;
+}
+// Clears the list once a Stop has printed it or asked for it; the one place that removes it.
+function parkedClear(input) {
+  try { require('./hook-prelude.js').clearParked(input); } catch { /* an unremovable list is asked for again at the next Stop */ }
+}
+// The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act.
+function parkedOnHeldPass(input, text) {
+  if (input.agent_id) return;
+  try {
+    const mark = require('./hook-prelude.js').parkedHeldFile(input);
+    if (mark && fs.existsSync(mark)) return parkedClear(input);
+  } catch { return; }
+  const state = parkedState(input, text);
+  if (state.acts && !state.unnamed.length) parkedClear(input);
+}
+// The list's own hold, the last of this hook's holds: holds the close once for the acts it leaves out, clears the list where it
+// names them all.
+function parkedHold(input, text) {
+  const state = parkedState(input, text);
+  if (!state.acts) return;
+  const owed = parkedHoldText(input, text);
+  if (!owed) return parkedClear(input);
+  blockDetail('parked-acts', String(state.unnamed.length));
+  global.PARKED_WRITTEN = true;
+  process.stderr.write(`${owed}\n`);
+  process.exit(2); // guard-ask: Stop hold
+}
 // Removes this session's run marker when `text` is a run close under its live AUTO stamp; true once the marker is gone.
 function endRunOnClose(input, text) {
   if (input.agent_id || !closesRun(text)) return false;
@@ -2647,6 +2703,7 @@ if (payload.hook_event_name === 'Stop') {
   // the auto-fields hold - and ends the run in the AUTO-RUN section (review 2026-11-27, finding 2).
   if (stopHeld(payload)) {
     endRunOnClose(payload, payload.last_assistant_message);
+    parkedOnHeldPass(payload, payload.last_assistant_message);
     process.exit(0);
   }
   // The probes below count per TURN, and a continuation is the same turn - they read only the turn's own Stop.
@@ -2955,6 +3012,8 @@ if (payload.hook_event_name === 'Stop') {
   const autoMarker = autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first) ? runMarkerOf(payload) : null;
   let markerStat = null;
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
+  // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
+  parkedHold(payload, text);
   if (markerStat && endRunOnClose(payload, prose)) process.exit(0);
   if (markerStat && endRunOnTypedStop(payload, autoMarker)) process.exit(0);
   if (markerStat) {

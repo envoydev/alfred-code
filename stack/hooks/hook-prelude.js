@@ -1344,6 +1344,7 @@ const PARK_SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor', 'Shell']);
 const PARKED_FILE_PREFIX = 'PARKED-';
 const PARKED_FILE_SUFFIX = '.jsonl';
 const PUSH_MARKER_SUFFIX = '.push';
+const HELD_MARKER_SUFFIX = '.held';
 const RUN_AT_RE = /^at:[ \t]*(\S+)/m;
 const pushLine = (act) => `First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: ${act}'.`;
 const seatLine = (act) => `Say in your report: 'Parked for the user: ${act}'.`;
@@ -1510,12 +1511,19 @@ function parkedRows(input, env = process.env)
     catch { return []; }
 }
 
-// Removes the session's parked list and its push marker. Each removal stands alone; a missing file is no error.
+// The mark a Stop hold leaves when it asked for the list: the held pass reads it, then clears the list; null where no list can be named.
+function parkedHeldFile(input, env = process.env)
+{
+    const file = parkedFile(input, env);
+    return file ? file + HELD_MARKER_SUFFIX : null;
+}
+
+// Removes the session's parked list, its push marker and its hold mark. Each removal stands alone; a missing file is no error.
 function clearParked(input, env = process.env)
 {
     const file = parkedFile(input, env);
     if (!file) return;
-    for (const name of [file, file + PUSH_MARKER_SUFFIX]) try { fs.unlinkSync(name); } catch { /* none, or not a file */ }
+    for (const name of [file, file + PUSH_MARKER_SUFFIX, file + HELD_MARKER_SUFFIX]) try { fs.unlinkSync(name); } catch { /* none, or not a file */ }
 }
 
 // The decision, class and run of the block this process wrote last, for a ledger row; {} where none was written.
@@ -2381,4 +2389,4 @@ const HOUSE_DASH = /[\u2014\u2013\u2015]/;
 
 module.exports = { HOUSE_DASH, transcriptField, toolResultOf, declinedByUser, blockingStdio, hookDisabled, partOff, PART_SWITCHES, HOOK_RENAMED, hookProfile, profileOff, switchOn, HOOK_PROFILES, STRICT_ON, yieldToCopiedTwin, useSession, writeTwinSnapshot, twinSnapshot, neverSetUp, cursorHost, cursorStandDown, checkoutsOf, INSTALL_RECORDS, PROTECTIVE, standDown, isCliInvocation, unattended, autoStampLive, approvalStamp, autoStampVerified, FLOW_FAMILY_RE, MODE_LIKE_RE, modeFlags, typedAutoEvent, OTHER_LIVE_MS, otherSessionLive, autoRunRefusal, autoRunFor, COMPACT_SAID, compactCause, runMarkerFile, runMarkerSkill, writeRunMarker, harnessPrompt, IDLE_NOTICE_RE, IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, UNREADABLE_SHARE, shortLivedLinks, withoutShortLived, SHORT_LIVED_MAX_S, AUTO_STAMP_MAX_MS, COPIED_PREFIX, CORE_PLUGIN, envOf, stopHeldThisCycle, markStopHeld, stopMarkerFile, scanBudget, SCAN_LIMITS, gitSafe, GIT_SAFE_CONFIG, tempRoots, ASK_TIMEOUT_RE, askTimedOut, askTimeoutMarker, sweepStale, sweepStamp, leavesProject, capLog, STALE_MS, SWEEP_EVERY_MS, bareSkill, reviewKind, REVIEW_SKILL, QUALITY_TOPICS, qualityPart, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets, REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, proseOf, skillCopyState, oursLoadable, SCORING_SKILLS, SCORING_AUTOMATIC, SCORING_PHRASES, scoringLevel, scoringRounds, scoringOutputs, safeSession, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks, sweepScoringFolders };
 Object.assign(module.exports, { printMode, canAsk, GUARD_CLASSES, classOf, guardLevel, awayNow, guardMode, blockVerdict, askOrBlock, blockExitCode, ASKED_PREFIX, autoRunStanding, autoLasts, byUser, pluginWalkOf, pluginWalkNow, promptEndsFlow, flowEndStep, userAway, AWAY_AFTER_MS });   // beside the one-line list, which a new name would push past 160
-Object.assign(module.exports, { parkedFile, parkAct, parkedRows, clearParked, runIdOf, verdictFields, actOf });
+Object.assign(module.exports, { parkedFile, parkedHeldFile, parkAct, parkedRows, clearParked, runIdOf, verdictFields, actOf });

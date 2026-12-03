@@ -1,0 +1,197 @@
+'use strict';
+// guard-stop-contract.js and the parked list (guard prompt classes, 2026-12-03, Task 7): a main-session close holds until it
+// prints each parked act under 'Left for you', then the list is cleared. Every case runs through the hook's real entry.
+const test = require('node:test');
+require('./hook-test-env').isolateHookSuite();
+const { verdictResult } = require('./hook-test-env');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
+delete process.env.CLAUDE_PLUGIN_ROOT;
+delete process.env.CLAUDE_CODE_ENTRYPOINT;
+delete process.env.CLAUDE_PROJECT_DIR;
+
+const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-parked-'));
+test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
+process.chdir(TMP);
+const prelude = require('../stack/hooks/hook-prelude.js');
+
+const LEAD = "Parked for you this run - print each under 'Left for you':";
+const ACT_ONE = 'cp notes.md ~/Desktop/notes.md';
+const ACT_TWO = 'rm -rf ~/Library/Caches/old-build';
+const PLAIN_CLOSE = 'The two failing cases are fixed.';
+
+let seq = 0;
+function project()
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    fs.mkdirSync(path.join(root, '.alfred', 'state', 'approvals'), { recursive: true });
+    return { root, gate: path.join(root, '.alfred', 'state', 'approvals', 'APPROVAL'), log: fs.mkdtempSync(path.join(TMP, 'log-')) };
+}
+const env = (p) => ({ CLAUDE_PROJECT_DIR: p.root });
+const listOf = (p, sid) => prelude.parkedFile({ session_id: sid, cwd: p.root }, env(p));
+const park = (p, sid, acts, guard = 'alfred-code guard-cross-project-write') =>
+{
+    const file = listOf(p, sid);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, acts.map((act) => JSON.stringify({ ts: new Date().toISOString(), run: `session:${sid}`, guard, cls: 'routine', tool: 'Bash', act, reason: 'x', tool_use_id: '', agent: '' })).join('\n') + '\n');
+    fs.writeFileSync(`${file}.push`, '');
+};
+const marker = (p, sid) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
+const openRun = (p, sid) =>
+{
+    fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
+    fs.writeFileSync(marker(p, sid), `skill: loop-code-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
+};
+const autoStamp = (p, sid) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
+const transcript = (rows = []) =>
+{
+    const file = path.join(TMP, `t-${++seq}.jsonl`);
+    const at = new Date(Date.now() - 60000).toISOString();
+    const base = [
+        { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
+        { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${++seq}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 30000 } } },
+    ];
+    fs.writeFileSync(file, [...base, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n');
+    return file;
+};
+const stop = (p, sid, text, extra = {}) => verdictResult(spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: transcript(), last_assistant_message: text, background_tasks: [], ...extra }),
+    encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.log, ...env(p) },
+}));
+const exists = (file) => fs.existsSync(file);
+
+test('every parked act named in the close: the Stop passes and the list is gone', () =>
+{
+    const p = project();
+    park(p, 'n1', [ACT_ONE, ACT_TWO]);
+    const r = stop(p, 'n1', `${PLAIN_CLOSE}\n\nLeft for you:\n- ${ACT_ONE}\n- ${ACT_TWO}`);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(!exists(listOf(p, 'n1')), 'the list is removed');
+    assert.ok(!exists(`${listOf(p, 'n1')}.push`), 'and its push marker');
+});
+
+test('one act unnamed: the Stop is held with that act only, and the held pass clears the list, the push marker and the hold mark', () =>
+{
+    const p = project();
+    park(p, 'h1', [ACT_ONE, ACT_TWO]);
+    const held = stop(p, 'h1', `${PLAIN_CLOSE}\n\nLeft for you:\n- ${ACT_ONE}`);
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.ok(held.stderr.startsWith(LEAD), `the reason opens with the lead: ${held.stderr}`);
+    assert.ok(held.stderr.includes(`- ${ACT_TWO} (alfred-code guard-cross-project-write)`), 'the unnamed act, with its guard');
+    assert.ok(!held.stderr.includes(ACT_ONE), 'the named act is not listed again');
+    assert.ok(exists(`${listOf(p, 'h1')}.held`), 'the hold mark is written');
+    assert.ok(exists(listOf(p, 'h1')), 'the list stays until the held pass');
+    const pass = stop(p, 'h1', `${PLAIN_CLOSE}\n\nLeft for you:\n- ${ACT_ONE}\n- ${ACT_TWO}`, { stop_hook_active: true });
+    assert.strictEqual(pass.status, 0, pass.stderr);
+    for (const name of ['', '.push', '.held']) assert.ok(!exists(`${listOf(p, 'h1')}${name}`), `'${name || 'list'}' is removed`);
+});
+
+test('the held pass clears the list even when the rewrite still leaves an act out (one hold per cycle)', () =>
+{
+    const p = project();
+    park(p, 'h2', [ACT_ONE, ACT_TWO]);
+    assert.strictEqual(stop(p, 'h2', PLAIN_CLOSE).status, 2);
+    assert.strictEqual(stop(p, 'h2', PLAIN_CLOSE, { stop_hook_active: true }).status, 0);
+    assert.ok(!exists(listOf(p, 'h2')));
+});
+
+test('a later turn after a cleared list does not hold', () =>
+{
+    const p = project();
+    park(p, 'l1', [ACT_ONE]);
+    assert.strictEqual(stop(p, 'l1', PLAIN_CLOSE).status, 2);
+    assert.strictEqual(stop(p, 'l1', `${PLAIN_CLOSE} ${ACT_ONE}`, { stop_hook_active: true }).status, 0);
+    assert.strictEqual(stop(p, 'l1', PLAIN_CLOSE).status, 0, 'the next turn is clean');
+});
+
+test('a torn line and an empty list never hold', () =>
+{
+    const p = project();
+    const file = listOf(p, 't1');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"act":"cp a b","gu');
+    assert.strictEqual(stop(p, 't1', PLAIN_CLOSE).status, 0);
+});
+
+test('a close that also trips the auto-fields hold gets one hold carrying both texts, and the held pass clears the list', () =>
+{
+    const p = project();
+    const solve = transcript([{ type: 'user', entrypoint: 'cli', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } }]);
+    autoStamp(p, 'f1');
+    openRun(p, 'f1');
+    park(p, 'f1', [ACT_ONE, ACT_TWO]);
+    const close = (text, extra = {}) => stop(p, 'f1', text, { transcript_path: solve, ...extra });
+    const held = close(`Done: the fix is built and verified - met\nLeft for you: ${ACT_ONE}`);
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.match(held.stderr, /THREE named fields/, 'the auto-fields text');
+    assert.ok(held.stderr.includes(`${LEAD}\n- ${ACT_TWO} (`), `and the list of the unnamed act: ${held.stderr}`);
+    assert.ok(held.stderr.indexOf('THREE named fields') < held.stderr.indexOf(LEAD), 'the first hold keeps its own text first');
+    assert.ok(exists(`${listOf(p, 'f1')}.held`), 'the hold mark is written');
+    const pass = close(`Done: the fix - met\nResult: built\nProgress: 4 of 4\nLeftovers: none\nLeft for you: ${ACT_ONE}\n${ACT_TWO}`, { stop_hook_active: true });
+    assert.strictEqual(pass.status, 0, pass.stderr);
+    assert.ok(!exists(listOf(p, 'f1')), 'the list is cleared');
+    assert.ok(!exists(marker(p, 'f1')), 'the run is closed');
+});
+
+test('a live run marker: a mid-run Stop keeps the list and carries no list text, the close holds and then clears', () =>
+{
+    const p = project();
+    autoStamp(p, 'm1');
+    openRun(p, 'm1');
+    park(p, 'm1', [ACT_ONE, ACT_TWO]);
+    const mid = stop(p, 'm1', 'Stage 2 of 4 is done; stage 3 starts next.');
+    assert.strictEqual(mid.status, 2, 'the run is sent back as before');
+    assert.ok(!mid.stderr.includes(LEAD), 'with no list text');
+    assert.ok(exists(listOf(p, 'm1')), 'the list stays for the run\'s close');
+    assert.ok(!exists(`${listOf(p, 'm1')}.held`));
+    const held = stop(p, 'm1', `Done: stage 4 of 4 - met\nLeft for you: ${ACT_ONE}`, { stop_hook_active: false });
+    assert.strictEqual(held.status, 2, held.stderr);
+    assert.ok(held.stderr.startsWith(LEAD) && held.stderr.includes(ACT_TWO), held.stderr);
+    const pass = stop(p, 'm1', `Done: stage 4 of 4 - met\nLeft for you: ${ACT_ONE}; ${ACT_TWO}`, { stop_hook_active: true });
+    assert.strictEqual(pass.status, 0, pass.stderr);
+    assert.ok(!exists(listOf(p, 'm1')), 'the list is cleared');
+    assert.ok(!exists(marker(p, 'm1')), 'and the marker is removed by the close');
+});
+
+test('a run close that names every act clears the list and ends the run in one Stop', () =>
+{
+    const p = project();
+    autoStamp(p, 'm2');
+    openRun(p, 'm2');
+    park(p, 'm2', [ACT_ONE]);
+    const r = stop(p, 'm2', `Done: the copy - met\nLeft for you: ${ACT_ONE}`);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(!exists(listOf(p, 'm2')));
+    assert.ok(!exists(marker(p, 'm2')));
+});
+
+test('a seat Stop never holds and never clears the list', () =>
+{
+    const p = project();
+    park(p, 'a1', [ACT_ONE]);
+    const r = stop(p, 'a1', PLAIN_CLOSE, { agent_id: 'seat-1', agent_type: 'general-purpose' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(exists(listOf(p, 'a1')), 'the list stands');
+});
+
+test('a typed stop removes the marker and keeps the list, and the next Stop holds for it', () =>
+{
+    const p = project();
+    autoStamp(p, 'y1');
+    openRun(p, 'y1');
+    park(p, 'y1', [ACT_ONE]);
+    const typedStop = transcript([{ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() + 2000).toISOString(), message: { role: 'user', content: 'stop everything until I ask' } }]);
+    const first = stop(p, 'y1', 'Stage 2 of 4 is done; stage 3 starts next.', { transcript_path: typedStop });
+    assert.strictEqual(first.status, 0, first.stderr);
+    assert.ok(!exists(marker(p, 'y1')), 'the marker is gone');
+    assert.ok(exists(listOf(p, 'y1')), 'the list is kept');
+    const next = stop(p, 'y1', PLAIN_CLOSE);
+    assert.strictEqual(next.status, 2, next.stderr);
+    assert.ok(next.stderr.startsWith(LEAD) && next.stderr.includes(ACT_ONE), next.stderr);
+});

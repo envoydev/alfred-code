@@ -158,10 +158,12 @@ test('parkedRows: a torn line is skipped, a missing list and a folder in its pla
     fs.appendFileSync(file, '\n');
     blockVerdict({ ...run.input, tool_input: { command: 'cp b ~/y' } }, REASON, { guard: GUARD, cls: 'routine', env: run.env });
     assert.deepStrictEqual(parkedRows(run.input, run.env).map((row) => row.act), ['cp a ~/x', 'cp b ~/y']);
+    fs.writeFileSync(`${file}.held`, '');
     clearParked(run.input, run.env);
     assert.deepStrictEqual(parkedRows(run.input, run.env), []);
     assert.strictEqual(fs.existsSync(file), false);
     assert.strictEqual(fs.existsSync(`${file}.push`), false);
+    assert.strictEqual(fs.existsSync(`${file}.held`), false, 'the Stop hold mark goes with the list');
     fs.mkdirSync(file, { recursive: true });
     assert.deepStrictEqual(parkedRows(run.input, run.env), []);
     assert.doesNotThrow(() => clearParked(run.input, run.env));
