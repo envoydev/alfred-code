@@ -1361,6 +1361,57 @@ function canAsk(input, env = process.env)
     catch { return false; }
 }
 
+// The three classes a guard block carries (guard prompt classes, 2026-12-03): a route has a safe way round and is never
+// asked, a critical act cannot be undone, a routine act can.
+const GUARD_CLASSES = Object.freeze(['route', 'critical', 'routine']);
+const GUARD_LEVELS = Object.freeze(['high', 'low']);
+
+// The class a block site names; a missing or unknown one reads as routine.
+function classOf(cls)
+{
+    return GUARD_CLASSES.includes(cls) ? cls : 'routine';
+}
+
+// The saved guard level, ALFRED_CODE_GUARD_LEVEL: 'high' or 'low' (trimmed, any case), else 'medium'.
+function guardLevel(env)
+{
+    try
+    {
+        const word = String(envOf(env || process.env, 'GUARD_LEVEL') ?? '').trim().toLowerCase();
+        return GUARD_LEVELS.includes(word) ? word : 'medium';
+    }
+    catch { return 'medium'; }
+}
+
+// Whether a critical act counts as asked of nobody: level low always, else the user's newest typed prompt is old (userAway).
+function awayNow(input, env)
+{
+    return guardLevel(env) === 'low' || userAway(input);
+}
+
+// What a guard block does for a class, the caller and the mode: 'ask' the user, 'deny' with no prompt, or 'park' the act
+// for the close. Level high gives today's result first; a hand-back is never parked; a route is never asked; a plugin walk
+// under auto-run asks, since its asks go to the user; a throw reads as today's result.
+function guardMode(input, env, cls)
+{
+    const askable = canAsk(input, env);
+    try
+    {
+        if (guardLevel(env) === 'high') return askable ? 'ask' : 'deny';
+        if (input && input.tool_name === SUBAGENT_HANDBACK) return 'deny';
+        const kind = classOf(cls);
+        if (kind === 'route') return 'deny';
+        const auto = autoRunFor(input, env) && !pluginWalkNow(input);
+        const parkOrDeny = auto ? 'park' : 'deny';
+        if (!askable) return parkOrDeny;
+        if (input.agent_id) return parkOrDeny;
+        if (!auto) return 'ask';
+        if (kind === 'routine') return 'park';
+        return awayNow(input, env) ? 'park' : 'ask';
+    }
+    catch { return askable ? 'ask' : 'deny'; }
+}
+
 // The guard name an options argument carries; a missing or hostile argument gives ''.
 function guardOf(opts)
 {
@@ -2163,4 +2214,4 @@ function heldByReview(reviews, abs, content)
 const HOUSE_DASH = /[\u2014\u2013\u2015]/;
 
 module.exports = { HOUSE_DASH, transcriptField, toolResultOf, declinedByUser, blockingStdio, hookDisabled, partOff, PART_SWITCHES, HOOK_RENAMED, hookProfile, profileOff, switchOn, HOOK_PROFILES, STRICT_ON, yieldToCopiedTwin, useSession, writeTwinSnapshot, twinSnapshot, neverSetUp, cursorHost, cursorStandDown, checkoutsOf, INSTALL_RECORDS, PROTECTIVE, standDown, isCliInvocation, unattended, autoStampLive, approvalStamp, autoStampVerified, FLOW_FAMILY_RE, MODE_LIKE_RE, modeFlags, typedAutoEvent, OTHER_LIVE_MS, otherSessionLive, autoRunRefusal, autoRunFor, COMPACT_SAID, compactCause, runMarkerFile, runMarkerSkill, writeRunMarker, harnessPrompt, IDLE_NOTICE_RE, IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, UNREADABLE_SHARE, shortLivedLinks, withoutShortLived, SHORT_LIVED_MAX_S, AUTO_STAMP_MAX_MS, COPIED_PREFIX, CORE_PLUGIN, envOf, stopHeldThisCycle, markStopHeld, stopMarkerFile, scanBudget, SCAN_LIMITS, gitSafe, GIT_SAFE_CONFIG, tempRoots, ASK_TIMEOUT_RE, askTimedOut, askTimeoutMarker, sweepStale, sweepStamp, leavesProject, capLog, STALE_MS, SWEEP_EVERY_MS, bareSkill, reviewKind, REVIEW_SKILL, QUALITY_TOPICS, qualityPart, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets, REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, proseOf, skillCopyState, oursLoadable, SCORING_SKILLS, SCORING_AUTOMATIC, SCORING_PHRASES, scoringLevel, scoringRounds, scoringOutputs, safeSession, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks, sweepScoringFolders };
-Object.assign(module.exports, { printMode, canAsk, blockVerdict, askOrBlock, blockExitCode, ASKED_PREFIX, autoRunStanding, autoLasts, byUser, pluginWalkOf, pluginWalkNow, promptEndsFlow, flowEndStep, userAway, AWAY_AFTER_MS });   // beside the one-line list, which a new name would push past 160
+Object.assign(module.exports, { printMode, canAsk, GUARD_CLASSES, classOf, guardLevel, awayNow, guardMode, blockVerdict, askOrBlock, blockExitCode, ASKED_PREFIX, autoRunStanding, autoLasts, byUser, pluginWalkOf, pluginWalkNow, promptEndsFlow, flowEndStep, userAway, AWAY_AFTER_MS });   // beside the one-line list, which a new name would push past 160
