@@ -173,7 +173,7 @@ test('askOrBlock: writes one JSON object, sets the verdict, returns it', () =>
     assert.strictEqual(asked.decision, 'ask');
     assert.strictEqual(asked.out.length, 1, 'one write');
     assert.strictEqual(JSON.parse(asked.out[0]).hookSpecificOutput.permissionDecision, 'ask');
-    assert.deepStrictEqual(asked.verdict, { decision: 'ask', reason: REASON });
+    assert.deepStrictEqual(asked.verdict, { decision: 'ask', reason: REASON, cls: 'routine', route: '', run: 'session:nosession' });
     assert.deepStrictEqual(asked.err, []);
     assert.strictEqual(blockExitCode(bash(), asked.decision), 0);
 
@@ -182,7 +182,7 @@ test('askOrBlock: writes one JSON object, sets the verdict, returns it', () =>
     assert.strictEqual(denied.decision, 'deny');
     assert.strictEqual(JSON.parse(denied.out[0]).hookSpecificOutput.permissionDecisionReason, REASON);
     assert.ok(denied.err.join('').includes(REASON), 'a Cursor deny names the reason on stderr');
-    assert.deepStrictEqual(denied.verdict, { decision: 'deny', reason: REASON });
+    assert.deepStrictEqual(denied.verdict, { decision: 'deny', reason: REASON, cls: 'routine', route: '', run: 'session:nosession' });
     assert.strictEqual(blockExitCode(cursor, denied.decision), 2);
     assert.strictEqual(blockExitCode(bash({ permission_mode: 'dontAsk' }), 'deny'), 0, 'a Claude deny exits 0');
 });

@@ -1327,6 +1327,19 @@ function cursorHost(input)
 const ASKED_PREFIX = 'A guard asked the user about this call: ';
 // After a No, Claude Code ends the turn and the model writes nothing until the user does (live, 2026-11-27, 2.1.332).
 const ASK_RECOMMENDATION = 'Recommended: No, unless you meant this call - after a No, Claude stops until you write.';
+// The texts of a deny that is no prompt (guard prompt classes, 2026-12-03): a route's lead line, a park's second line and the
+// two lines a park may carry - the push line for the main session's first park of a run, the report line for a seat.
+const ROUTE_LEAD = 'Not asked - take this route instead: ';
+const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command.";
+const PARK_ACT_MAX = 300;
+const PARK_REASON_MAX = 200;
+const PARK_SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor', 'Shell']);
+const PARKED_FILE_PREFIX = 'PARKED-';
+const PARKED_FILE_SUFFIX = '.jsonl';
+const PUSH_MARKER_SUFFIX = '.push';
+const RUN_AT_RE = /^at:[ \t]*(\S+)/m;
+const pushLine = (act) => `First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: ${act}'.`;
+const seatLine = (act) => `Say in your report: 'Parked for the user: ${act}'.`;
 const ASK_CONTEXT_MIDDLE = '. If the result shows the call ran, the user approved it - do not redo it. If the user declined: ';
 const ASK_SENTENCE_MAX = 400;
 const BLOCK_LEAD_RE = /^(?:Blocked|Held once): /;
@@ -1412,6 +1425,103 @@ function guardMode(input, env, cls)
     catch { return askable ? 'ask' : 'deny'; }
 }
 
+const rootOfCall = (input, env) => (env || process.env).CLAUDE_PROJECT_DIR || (input && typeof input.cwd === 'string' ? input.cwd : '');
+
+// The act a block stands for, as the user can run or approve it: the command of a shell tool, else '<tool> <file_path or
+// path>', cut to 300 characters. A closing line names it by its first 80.
+function actOf(input)
+{
+    try
+    {
+        const tool = input && typeof input.tool_name === 'string' ? input.tool_name : '';
+        const given = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
+        const target = [given.file_path, given.path].find((value) => typeof value === 'string' && value) || '';
+        const act = PARK_SHELL_TOOLS.has(tool) && typeof given.command === 'string' ? given.command : `${tool} ${target}`.trim();
+        return act.slice(0, PARK_ACT_MAX);
+    }
+    catch { return ''; }
+}
+
+// The run a block belongs to: the run marker's `at:` value, else 'session:<session id>' where no marker exists.
+function runIdOf(input, env = process.env)
+{
+    const sid = input && input.session_id ? String(input.session_id) : '';
+    try
+    {
+        const marker = runMarkerFile(rootOfCall(input, env), sid, env);
+        const at = marker ? (RUN_AT_RE.exec(fs.readFileSync(marker, 'utf8')) || [])[1] : '';
+        if (at) return at;
+    }
+    catch { /* no marker: the session names the run */ }
+    return `session:${sid || 'nosession'}`;
+}
+
+// The session's parked list, beside the run marker; null where no root, no session or no layout names one.
+function parkedFile(input, env = process.env)
+{
+    const sid = input && input.session_id ? input.session_id : '';
+    const root = rootOfCall(input, env);
+    if (!layout || !root || !sid) return null;
+    return layout.statePath(root, 'sessions', `${PARKED_FILE_PREFIX}${safeSession(sid)}${PARKED_FILE_SUFFIX}`, env);
+}
+
+// Writes one row for a parked act, with one append of one line, and says whether this call is the main session's first park
+// of the run (an exclusive create of the '.push' marker, so two parallel parks cannot both win; a seat never tries). It throws
+// where no list can be named or written: the caller then denies with today's text.
+function parkAct(input, { guard, cls, reason }, env = process.env)
+{
+    const file = parkedFile(input, env);
+    if (!file) throw new Error('no parked list for this call');
+    const act = actOf(input);
+    const row = {
+        ts: new Date().toISOString(), run: runIdOf(input, env), guard: guard || '', cls: classOf(cls), tool: String(input.tool_name || ''),
+        act, reason: String(reason || '').split(/\r?\n/)[0].slice(0, PARK_REASON_MAX), tool_use_id: String(input.tool_use_id || ''), agent: String(input.agent_id || ''),
+    };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
+    if (input.agent_id) return { first: false, act };
+    try { fs.closeSync(fs.openSync(file + PUSH_MARKER_SUFFIX, 'wx')); return { first: true, act }; }
+    catch { return { first: false, act }; }
+}
+
+// The rows of the session's parked list; a line that does not parse is skipped, and a missing, unreadable or directory
+// list is empty.
+function parkedRows(input, env = process.env)
+{
+    try
+    {
+        const file = parkedFile(input, env);
+        if (!file) return [];
+        const rows = [];
+        for (const line of fs.readFileSync(file, 'utf8').split('\n'))
+        {
+            try { const row = JSON.parse(line); if (isPlainObject(row)) rows.push(row); } catch { /* a torn or blank line */ }
+        }
+        return rows;
+    }
+    catch { return []; }
+}
+
+// Removes the session's parked list and its push marker. Each removal stands alone; a missing file is no error.
+function clearParked(input, env = process.env)
+{
+    const file = parkedFile(input, env);
+    if (!file) return;
+    for (const name of [file, file + PUSH_MARKER_SUFFIX]) try { fs.unlinkSync(name); } catch { /* none, or not a file */ }
+}
+
+// The decision, class and run of the block this process wrote last, for a ledger row; {} where none was written.
+function verdictFields()
+{
+    try
+    {
+        const verdict = global.BLOCK_VERDICT;
+        if (!verdict || typeof verdict !== 'object' || !verdict.decision) return {};
+        return { decision: verdict.decision, ...(verdict.cls ? { cls: verdict.cls } : {}), ...(verdict.run ? { run: verdict.run } : {}) };
+    }
+    catch { return {}; }
+}
+
 // The guard name an options argument carries; a missing or hostile argument gives ''.
 function guardOf(opts)
 {
@@ -1448,54 +1558,100 @@ function recordAskedCall(input, guard, reason, opts)
 
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-// The verdict a block writes - never throws. `ask` carries the user's text and, as additionalContext, the model's, and is
-// recorded for the relay after a No (a No drops that context; the runner's inner pass records a guard twice, and the note says it once);
-// `deny` carries today's full reason and no additionalContext. `opts.updatedInput` (a plain object) rides an ask only:
+// The text of a park: the lead with the first sentence, the go-on line, the push line (the main session's first park of the
+// run) or the report line (a seat), then today's full text.
+function parkText(input, text, opts)
+{
+    const guard = guardOf(opts);
+    const { first, act } = parkAct(input, { guard, cls: opts.cls, reason: text }, opts.env || process.env);
+    const lead = `${guardLabel(guard)}: parked for the user - ${firstSentence(text) || 'a guard blocked this call.'}`;
+    const extra = input.agent_id ? [seatLine(act)] : first ? [pushLine(act)] : [];
+    return [lead, PARK_GO_ON, ...extra, text].join('\n');
+}
+
+// The verdict a block writes, with the text the block row keeps (`said`) - never throws. The mode is today's (ask where a
+// person can answer, else deny) for a call that names no class, and guardMode's for one that does. `ask` carries the user's
+// text and, as additionalContext, the model's, and is recorded for the relay after a No (a No drops that context; the
+// runner's inner pass records a guard twice, and the note says it once); `deny` carries today's full reason and no
+// additionalContext - a `route` site with a route puts the route lead first; `park` is a deny that wrote its row to the
+// parked list, and one whose row cannot be written is today's deny. `opts.updatedInput` (a plain object) rides an ask only:
 // Claude Code runs an approved ask with it, so a Yes keeps the input change the guard writes on an allowed call.
-function blockVerdict(input, reason, opts)
+function deliverVerdict(input, reason, opts)
 {
     let text;
     let guard = '';
     try
     {
-        const { env = process.env, guard: named = '', updatedInput } = opts || {};
+        const { env = process.env, guard: named = '', updatedInput, cls, route } = opts || {};
         guard = named;
         text = String(reason);
         const output = { hookEventName: 'PreToolUse' };
-        if (!canAsk(input, env))
-            return { decision: 'deny', hookSpecificOutput: { ...output, permissionDecision: 'deny', permissionDecisionReason: text } };
+        const denied = (said, decision = 'deny') => ({ decision, said, hookSpecificOutput: { ...output, permissionDecision: 'deny', permissionDecisionReason: said } });
+        const mode = cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
+        if (mode === 'park')
+        {
+            try { return denied(parkText(input, text, { ...opts, env }), 'park'); }
+            catch { return denied(text); }
+        }
+        if (mode === 'deny')
+        {
+            const routeText = typeof route === 'string' ? route.trim().replace(/\s*[\r\n]+\s*/g, ' ') : '';
+            return denied(cls === 'route' && routeText ? `${ROUTE_LEAD}${routeText}\n${text}` : text);
+        }
         recordAskedCall(input, guard, text, opts);
         const sentence = firstSentence(text) || 'a guard blocked this call.';
         const spoken = sentence.replace(/[.!?]+$/, '');
-        return { decision: 'ask', hookSpecificOutput: { ...output, permissionDecision: 'ask',
+        return { decision: 'ask', said: text, hookSpecificOutput: { ...output, permissionDecision: 'ask',
             permissionDecisionReason: `${guardLabel(guard)}: ${sentence}\n${ASK_RECOMMENDATION}`,
             additionalContext: `${ASKED_PREFIX}${spoken}${ASK_CONTEXT_MIDDLE}${text}`,
             ...(isPlainObject(updatedInput) ? { updatedInput } : {}) } };
     }
     catch
     {
-        return { decision: 'deny', hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny',
-            permissionDecisionReason: typeof text === 'string' ? text : `${guardLabel(guard)}: a guard blocked this call.` } };
+        const said = typeof text === 'string' ? text : `${guardLabel(guard)}: a guard blocked this call.`;
+        return { decision: 'deny', said, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: said } };
     }
 }
 
-// Writes the verdict as the hook's one JSON object and returns the decision. A Cursor deny also writes the reason to stderr
-// (blockExitCode then gives 2). Sets global.BLOCK_VERDICT for the block row. It never exits - the site does. A throw
+// The class, route and run a block row carries; a throw reads as a routine block with no route or run.
+function verdictExtras(input, opts)
+{
+    try
+    {
+        const { env = process.env, cls, route } = opts || {};
+        return { cls: classOf(cls), route: typeof route === 'string' ? route : '', run: runIdOf(input, env) };
+    }
+    catch { return { cls: 'routine', route: '', run: '' }; }
+}
+
+// What global.BLOCK_VERDICT holds for a verdict: the decision, the text the row keeps, the class, the route and the run.
+const verdictRecord = (input, verdict, opts) => ({ decision: verdict.decision, reason: verdict.said, ...verdictExtras(input, opts) });
+
+// The verdict a block writes - never throws: { decision, hookSpecificOutput } with `decision` ask, deny or park (deliverVerdict
+// says which). It also sets global.BLOCK_VERDICT, so a guard that calls it directly leaves the same fields as askOrBlock does.
+function blockVerdict(input, reason, opts)
+{
+    const verdict = deliverVerdict(input, reason, opts);
+    try { global.BLOCK_VERDICT = verdictRecord(input, verdict, opts); } catch { /* a hostile global */ }
+    return { decision: verdict.decision, hookSpecificOutput: verdict.hookSpecificOutput };
+}
+
+// Writes the verdict as the hook's one JSON object and returns the decision. A Cursor deny or park also writes the reason to
+// stderr (blockExitCode then gives 2). Sets global.BLOCK_VERDICT for the block row. It never exits - the site does. A throw
 // anywhere in it writes a fixed deny (never no output, which Claude Code reads as a hook error that lets the call run).
 function askOrBlock(input, reason, opts)
 {
     let wrote = false;
     try
     {
-        const named = guardOf(opts);
-        const verdict = blockVerdict(input, reason, opts);
-        const denied = verdict.decision === 'deny';
-        const said = denied ? verdict.hookSpecificOutput.permissionDecisionReason : reasonText(reason, named);
-        global.BLOCK_VERDICT = { decision: verdict.decision, reason: said };
+        const verdict = deliverVerdict(input, reason, opts);
+        const record = verdictRecord(input, verdict, opts);
+        const denied = verdict.decision !== 'ask';
+        global.BLOCK_VERDICT = record;
         wrote = true;
         try { process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput })); } catch { /* a closed pipe */ }
         if (denied && cursorHost(input))
-            try { process.stderr.write(`${said}\n`); } catch { /* a closed pipe */ }
+            try { process.stderr.write(`${record.reason}\n`); } catch { /* a closed pipe */ }
         return verdict.decision;
     }
     catch
@@ -1512,8 +1668,8 @@ function askOrBlock(input, reason, opts)
     }
 }
 
-// The exit code a block site returns: 2 only for a deny on a Cursor payload, which reads exit 2 as the block.
-const blockExitCode = (input, decision) => (decision === 'deny' && cursorHost(input) ? 2 : 0);
+// The exit code a block site returns: 2 only for a deny or a park on a Cursor payload, which reads exit 2 as the block.
+const blockExitCode = (input, decision) => ((decision === 'deny' || decision === 'park') && cursorHost(input) ? 2 : 0);
 
 // GATE 6's call. A hook runs it ONCE, right after it has parsed its own payload (`if (prelude.cursorStandDown(
 // payload, __filename)) process.exit(0)`): true only for a Cursor payload and a NON-protective hook, never for
@@ -2215,3 +2371,4 @@ const HOUSE_DASH = /[\u2014\u2013\u2015]/;
 
 module.exports = { HOUSE_DASH, transcriptField, toolResultOf, declinedByUser, blockingStdio, hookDisabled, partOff, PART_SWITCHES, HOOK_RENAMED, hookProfile, profileOff, switchOn, HOOK_PROFILES, STRICT_ON, yieldToCopiedTwin, useSession, writeTwinSnapshot, twinSnapshot, neverSetUp, cursorHost, cursorStandDown, checkoutsOf, INSTALL_RECORDS, PROTECTIVE, standDown, isCliInvocation, unattended, autoStampLive, approvalStamp, autoStampVerified, FLOW_FAMILY_RE, MODE_LIKE_RE, modeFlags, typedAutoEvent, OTHER_LIVE_MS, otherSessionLive, autoRunRefusal, autoRunFor, COMPACT_SAID, compactCause, runMarkerFile, runMarkerSkill, writeRunMarker, harnessPrompt, IDLE_NOTICE_RE, IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, UNREADABLE_SHARE, shortLivedLinks, withoutShortLived, SHORT_LIVED_MAX_S, AUTO_STAMP_MAX_MS, COPIED_PREFIX, CORE_PLUGIN, envOf, stopHeldThisCycle, markStopHeld, stopMarkerFile, scanBudget, SCAN_LIMITS, gitSafe, GIT_SAFE_CONFIG, tempRoots, ASK_TIMEOUT_RE, askTimedOut, askTimeoutMarker, sweepStale, sweepStamp, leavesProject, capLog, STALE_MS, SWEEP_EVERY_MS, bareSkill, reviewKind, REVIEW_SKILL, QUALITY_TOPICS, qualityPart, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets, REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, proseOf, skillCopyState, oursLoadable, SCORING_SKILLS, SCORING_AUTOMATIC, SCORING_PHRASES, scoringLevel, scoringRounds, scoringOutputs, safeSession, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks, sweepScoringFolders };
 Object.assign(module.exports, { printMode, canAsk, GUARD_CLASSES, classOf, guardLevel, awayNow, guardMode, blockVerdict, askOrBlock, blockExitCode, ASKED_PREFIX, autoRunStanding, autoLasts, byUser, pluginWalkOf, pluginWalkNow, promptEndsFlow, flowEndStep, userAway, AWAY_AFTER_MS });   // beside the one-line list, which a new name would push past 160
+Object.assign(module.exports, { parkedFile, parkAct, parkedRows, clearParked, runIdOf, verdictFields, actOf });
