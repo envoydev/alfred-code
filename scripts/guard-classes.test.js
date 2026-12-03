@@ -21,7 +21,7 @@ const NAMES = ['blockCall', 'refuse', 'blockResult', 'blockVerdict', 'askOrBlock
 // Where a call's class and route sit among its arguments; blockVerdict and askOrBlock take them as options.
 const SLOTS = { blockCall: { cls: 1, route: 3 }, refuse: { cls: 0, route: 2 }, blockResult: { cls: 3, route: 4 }, blockVerdict: null, askOrBlock: null };
 
-// The count of each class per file, from the code (the spec's site table, counted by call). shell-guards.js joins in Task 5.
+// The count of each class per file, from the code (the spec's site table, counted by call).
 const EXPECTED = {
   'stack/hooks/guard-catastrophic-rm.js': { route: 1, critical: 2, routine: 0 },
   'stack/hooks/guard-config-protection.js': { route: 0, critical: 4, routine: 1 },
@@ -34,6 +34,7 @@ const EXPECTED = {
   'stack/hooks/guard-stop-contract.js': { route: 3, critical: 0, routine: 0 },
   'stack/hooks/guard-unapproved-dispatch.js': { route: 7, critical: 0, routine: 0 },
   'stack/hooks/guard-ungated-commit.js': { route: 7, critical: 2, routine: 0 },
+  'stack/hooks/shell-guards.js': { route: 4, critical: 0, routine: 0 },
   'stack/hooks/docs-session.js': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/preferences-session.js': { route: 1, critical: 0, routine: 0 },
   'setup-plugin/hooks/guard-layer-table.js': { route: 5, critical: 0, routine: 0 },
@@ -208,8 +209,6 @@ test('a hook file outside the table that calls askOrBlock or blockVerdict fails,
     for (const file of fs.readdirSync(path.join(ROOT, dir))) {
       const rel = `${dir}/${file}`;
       if (!file.endsWith('.js') || file.endsWith('.test.js') || file === 'hook-prelude.js' || rel in EXPECTED) continue;
-      // shell-guards.js joins EXPECTED in Task 5 (its blockResult calls take a class there); until then it is skipped by name.
-      if (file === 'shell-guards.js') continue;
       if (scan(read(rel), ['askOrBlock', 'blockVerdict']).length) stray.push(rel);
     }
   }

@@ -1334,6 +1334,10 @@ const ASK_RECOMMENDATION = 'Recommended: No, unless you meant this call - after 
 // two lines a park may carry - the push line for the main session's first park of a run, the report line for a seat.
 const ROUTE_LEAD = 'Not asked - take this route instead: ';
 const PARK_GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command.";
+// The env value a dispatcher sets for a guard it runs inside its own block (the --with-sensitive runner's line): that guard
+// reports its class and route, and the dispatcher parks once.
+const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';
+const nestedGuard = (env) => Boolean(env) && env[GUARD_NESTED_ENV] === '1';
 const PARK_ACT_MAX = 300;
 const PARK_REASON_MAX = 200;
 const PARK_SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor', 'Shell']);
@@ -1473,6 +1477,7 @@ function parkedFile(input, env = process.env)
 // where no list can be named or written: the caller then denies with today's text.
 function parkAct(input, { guard, cls, reason }, env = process.env)
 {
+    if (nestedGuard(env)) return { first: false, act: actOf(input) };
     const file = parkedFile(input, env);
     if (!file) throw new Error('no parked list for this call');
     const act = actOf(input);
@@ -1591,6 +1596,8 @@ function deliverVerdict(input, reason, opts)
         const output = { hookEventName: 'PreToolUse' };
         const denied = (said, decision = 'deny') => ({ decision, said, hookSpecificOutput: { ...output, permissionDecision: 'deny', permissionDecisionReason: said } });
         const mode = cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
+        // A nested guard's text is the dispatcher's input, not the user's: plain, with its class and route on the record.
+        if (mode === 'park' && nestedGuard(env)) return denied(text, 'park');
         if (mode === 'park')
         {
             try { return denied(parkText(input, text, { ...opts, env }), 'park'); }
@@ -1599,7 +1606,7 @@ function deliverVerdict(input, reason, opts)
         if (mode === 'deny')
         {
             const routeText = typeof route === 'string' ? route.trim().replace(/\s*[\r\n]+\s*/g, ' ') : '';
-            return denied(cls === 'route' && routeText ? `${ROUTE_LEAD}${routeText}\n${text}` : text);
+            return denied(cls === 'route' && routeText && !nestedGuard(env) ? `${ROUTE_LEAD}${routeText}\n${text}` : text);
         }
         recordAskedCall(input, guard, text, opts);
         const sentence = firstSentence(text) || 'a guard blocked this call.';

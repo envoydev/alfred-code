@@ -16,6 +16,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
+const { realLong } = require('./test-paths');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
@@ -23,6 +24,7 @@ const shell = require(DISPATCH);
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-guards-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const BIG = path.join(__dirname, 'lint-skills.js');
+const ROUTE_LEAD = 'Not asked - take this route instead: ';
 const { blockVerdict } = require('../stack/hooks/hook-prelude.js');
 
 // The containment every guard suite applies: an empty account dir, no ambient stack settings from the
@@ -1365,11 +1367,155 @@ test('own checks deny where nobody can answer', () => {
     assert.strictEqual(verdictOf(res), 'deny', block.name);
     const reason = blockText(res);
     assert.match(reason, block.re, block.name);
-    assert.ok(reason.startsWith('Blocked: '), `${block.name}: the full text, no lead added`);
+    // An own block is a route (guard prompt classes, 2026-12-03): one lead on line 1, then the full text. The runner line's lead is its inner guard's own.
+    const [lead, ...rest] = reason.split('\n');
+    assert.ok(lead.startsWith(ROUTE_LEAD) && lead.length > ROUTE_LEAD.length, `${block.name}: the route lead on line 1 (${lead})`);
+    assert.strictEqual(reason.split('\n').filter((line) => line.startsWith(ROUTE_LEAD)).length, 1, `${block.name}: one lead`);
+    assert.ok(rest[0].startsWith('Blocked: '), `${block.name}: the full text follows the lead`);
     const tail = blockText(asked);
-    // A guard the runner line runs in-process denies with its route lead (guard prompt classes, 2026-12-03); the ask's text carries none. The dispatcher's own classes are Task 5's.
-    const withoutLeads = reason.replace(/^Not asked - take this route instead: [^\n]*\n/gm, '');
-    assert.strictEqual(withoutLeads, tail.slice(tail.indexOf(DECLINED) + DECLINED.length), `${block.name}: the deny reason is the ask's full text, byte for byte`);
+    assert.strictEqual(rest.join('\n'), tail.slice(tail.indexOf(DECLINED) + DECLINED.length), `${block.name}: the deny reason is the ask's full text after its lead, byte for byte`);
     assert.strictEqual(ledgerRows(dir, session).filter((x) => !x.mode && x.detail && x.detail.branch === block.branch).length, 1, `${block.name}: the row is written on a deny too`);
   }
+});
+
+// ---- guard prompt classes (2026-12-03, Task 5): the dispatcher's own blocks are routes, and the runner wrap carries the child's class ----
+const MEDIUM = { ALFRED_CODE_GUARD_LEVEL: 'medium' };
+const parkedRowsIn = (dir, session) =>
+{
+  const file = path.join(dir, '.alfred', 'state', 'sessions', `PARKED-${session}.jsonl`);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+};
+// A throwaway project under standing auto-run with the user present: the stamp names the session, and the transcript holds the
+// typed prompt a minute old. Home and the account dir are the project's own.
+function autoRunProject(session)
+{
+  const outer = realLong(fs.mkdtempSync(path.join(TMP, 'autorun-')));
+  const home = path.join(outer, 'home');
+  const dir = path.join(home, 'work', 'proj');
+  fs.mkdirSync(dir, { recursive: true });
+  git(dir, 'init', '-q');
+  fs.mkdirSync(path.join(dir, '.alfred', 'state', 'approvals'), { recursive: true });
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\n');
+  fs.writeFileSync(path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL'),
+    `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${session}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
+  const at = new Date(Date.now() - 60 * 1000).toISOString();
+  const typedRow = (content) => ({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content } });
+  const transcript = path.join(dir, 't.jsonl');
+  fs.writeFileSync(transcript, [
+    typedRow('<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>'),
+    typedRow([{ type: 'text', text: 'carry on' }]),
+  ].map((row) => JSON.stringify(row)).join('\n') + '\n');
+  const env = { ...MEDIUM, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_PROJECT_DIR: dir, CLAUDE_PLUGIN_ROOT: HOOKS };
+  return { dir, home, env, transcript };
+}
+
+test('an own block is a route: the foreground wait denies with the route lead on line 1', () => {
+  const dir = project('ownroute-');
+  const res = run(DISPATCH, { ...bashPayload('until grep -q READY run.log; do sleep 5; done', dir), session_id: 'route-wait' }, { cwd: dir, env: { ...MEDIUM, CLAUDE_PROJECT_DIR: dir, CLAUDE_PLUGIN_ROOT: HOOKS } });
+  assert.strictEqual(verdictOf(res), 'deny', res.stdout);
+  const lines = blockText(res).split('\n');
+  assert.ok(lines[0].startsWith(ROUTE_LEAD), lines[0]);
+  assert.ok(lines[0].length > ROUTE_LEAD.length, 'the lead carries a route');
+  assert.strictEqual(lines.filter((l) => l.startsWith(ROUTE_LEAD)).length, 1, 'one lead');
+  assert.ok(lines[1].startsWith('Blocked: a FOREGROUND wait'), lines[1]);
+});
+
+test('a runner line the secret guard refuses is one deny: its own route lead on line 1, the child text once, at most one list row', () => {
+  const session = 'runner-secret';
+  const { dir, env, transcript } = autoRunProject(session);
+  fs.writeFileSync(path.join(dir, '.env'), 'API_TOKEN=abcdef123456xyz\n');
+  fs.appendFileSync(transcript, `${JSON.stringify({ type: 'assistant', version: '2.1.400', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`);
+  const command = `node "${path.join(HOOKS, 'guard-secret-value.js')}" --with-sensitive -- "base64 .env"`;
+  const res = run(DISPATCH, { ...bashPayload(command, dir), session_id: session, transcript_path: transcript }, { cwd: dir, env });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(verdictOf(res), 'deny', res.stdout);
+  const lines = blockText(res).split('\n');
+  assert.ok(lines[0].startsWith(ROUTE_LEAD), lines[0]);
+  assert.match(lines[0], /--redacted|--presence/, 'the secret guard\'s own runnable route');
+  assert.strictEqual(lines.filter((l) => l.startsWith(ROUTE_LEAD)).length, 1, 'one lead, none left mid-text from the child');
+  assert.ok(parkedRowsIn(dir, session).length <= 1, 'at most one list row');
+});
+
+test('a runner line the read guard refuses: the child route lead stands alone on line 1, the child text follows once, and no row is parked', () => {
+  const session = 'runner-read';
+  const { dir, env, transcript } = autoRunProject(session);
+  fs.writeFileSync(path.join(dir, 'big.ts'), 'const a = 1;\n'.repeat(500));
+  const command = `node "${path.join(HOOKS, 'guard-secret-value.js')}" --with-sensitive -- "cat big.ts"`;
+  const res = run(DISPATCH, { ...bashPayload(command, dir), session_id: session, transcript_path: transcript }, { cwd: dir, env });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(verdictOf(res), 'deny', res.stdout);
+  const lines = blockText(res).split('\n');
+  assert.ok(lines[0].startsWith(`${ROUTE_LEAD}locate what you need first`), lines[0]);
+  assert.ok(lines[1].startsWith('Blocked: the --with-sensitive runner runs'), lines[1]);
+  assert.strictEqual(lines.filter((l) => l.startsWith(ROUTE_LEAD)).length, 1, 'one lead');
+  assert.ok(lines.includes('Blocked: whole-file dump of big.ts (500 lines) via Bash.'), 'the child text, once');
+  assert.strictEqual(parkedRowsIn(dir, session).length, 0, 'a route is never parked');
+});
+
+test('a Bash command a child parks is one deny and one list row', () => {
+  const session = 'child-park';
+  const { dir, home, env, transcript } = autoRunProject(session);
+  const other = path.join(home, 'other-proj', 'notes.md');
+  fs.mkdirSync(path.dirname(other), { recursive: true });
+  fs.writeFileSync(other, 'x\n');
+  const res = run(DISPATCH, { ...bashPayload(`cat ${other}`, dir), session_id: session, transcript_path: transcript }, { cwd: dir, env });
+  assert.strictEqual(res.status, 0, res.stderr);
+  assert.strictEqual(verdictOf(res), 'deny', res.stdout);
+  assert.strictEqual(blockText(res).split('parked for the user').length, 2, blockText(res));
+  assert.strictEqual(parkedRowsIn(dir, session).length, 1, 'one list row');
+});
+
+test('runGuard: a nested run restores ALFRED_CODE_GUARD_NESTED and reports the verdict, while the global is gone', () => {
+  const dir = project('nested-');
+  const payload = Buffer.from(JSON.stringify({ ...bashPayload('cat big.ts', dir), session_id: 'nested' }));
+  fs.writeFileSync(path.join(dir, 'big.ts'), 'const a = 1;\n'.repeat(500));
+  const guard = path.join(HOOKS, 'guard-read-whole-file.js');
+  const saved = { nested: process.env.ALFRED_CODE_GUARD_NESTED, level: process.env.ALFRED_CODE_GUARD_LEVEL, project: process.env.CLAUDE_PROJECT_DIR };
+  process.env.ALFRED_CODE_GUARD_LEVEL = 'medium';
+  process.env.CLAUDE_PROJECT_DIR = dir;
+  try {
+    delete process.env.ALFRED_CODE_GUARD_NESTED;
+    const first = shell.runGuard(guard, payload, { nested: true });
+    assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, undefined, 'unset before, unset after');
+    assert.strictEqual(first.verdict && first.verdict.cls, 'route', JSON.stringify(first.verdict));
+    assert.ok(first.verdict.route, 'the verdict carries the route');
+    assert.strictEqual(global.BLOCK_VERDICT, undefined);
+    process.env.ALFRED_CODE_GUARD_NESTED = 'kept';
+    shell.runGuard(guard, payload, { nested: true });
+    assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, 'kept', 'a value set before comes back');
+    const plain = shell.runGuard(guard, payload);
+    assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, 'kept');
+    assert.ok(plain.verdict, 'a run that is not nested reports its verdict too');
+    const quiet = shell.runGuard(guard, Buffer.from(JSON.stringify({ ...bashPayload('ls', dir), session_id: 'nested' })), { nested: true });
+    assert.strictEqual(quiet.verdict, null, 'no block, no verdict');
+  } finally {
+    for (const [key, value] of [['ALFRED_CODE_GUARD_NESTED', saved.nested], ['ALFRED_CODE_GUARD_LEVEL', saved.level], ['CLAUDE_PROJECT_DIR', saved.project]])
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+});
+
+test('blockResult: a class and a route reach the verdict; a missing class reads as routine', () => {
+  const payload = { tool_name: 'Bash', permission_mode: 'dontAsk' };
+  const prior = process.env.ALFRED_CODE_GUARD_LEVEL;
+  process.env.ALFRED_CODE_GUARD_LEVEL = 'medium';
+  try {
+    const routed = shell.blockResult(payload, 'Blocked: x.', 'shell-guards.js', 'route', 'do y');
+    assert.strictEqual(blockText(routed), `${ROUTE_LEAD}do y\nBlocked: x.`);
+    assert.strictEqual(global.BLOCK_VERDICT.cls, 'route');
+    shell.blockResult(payload, 'Blocked: x.', 'shell-guards.js');
+    assert.strictEqual(global.BLOCK_VERDICT.cls, 'routine');
+  } finally { if (prior === undefined) delete process.env.ALFRED_CODE_GUARD_LEVEL; else process.env.ALFRED_CODE_GUARD_LEVEL = prior; }
+});
+
+test('parkAct: a nested guard writes no list row and no push marker', () => {
+  const { parkAct, parkedFile } = require('../stack/hooks/hook-prelude.js');
+  const { dir, env } = autoRunProject('nested-park');
+  const input = { ...bashPayload('cat /somewhere/else', dir), session_id: 'nested-park' };
+  const nested = parkAct(input, { guard: 'guard-x', cls: 'routine', reason: 'a reason' }, { ...env, ALFRED_CODE_GUARD_NESTED: '1' });
+  assert.deepStrictEqual(nested, { first: false, act: 'cat /somewhere/else' });
+  assert.strictEqual(fs.existsSync(parkedFile(input, env)), false, 'no list file');
+  const plain = parkAct(input, { guard: 'guard-x', cls: 'routine', reason: 'a reason' }, env);
+  assert.strictEqual(plain.first, true);
+  assert.strictEqual(parkedRowsIn(dir, 'nested-park').length, 1);
 });

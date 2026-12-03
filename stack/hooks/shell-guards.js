@@ -179,13 +179,24 @@ function restoreEnv(snapshot)
     for (const [key, value] of Object.entries(snapshot)) if (process.env[key] !== value) process.env[key] = value;
 }
 
+const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';
+// The class and route a guard's block left on `global.BLOCK_VERDICT`; null where it wrote none.
+function verdictOf(record)
+{
+    if (!record || typeof record !== 'object' || !record.decision) return null;
+    return { decision: record.decision, cls: record.cls, route: typeof record.route === 'string' ? record.route : '' };
+}
+
 // Runs one guard file against the payload as its own process would, and returns what that process
 // would have produced: { guard, code, stdout, stderr }, plus `error` when it threw and `swallowed` when
 // its code visibly ran on past an exit - it wrote, exited again with another code, or fell off the end.
 // That is a catch around process.exit, which a process never reaches and this runner cannot stop; the
 // first exit stays the verdict either way, and the suites fail on the flag. (A catch whose body only
 // exits with the same code, like the commit gate's size check, is the process's own answer.)
-function runGuard(file, stdin)
+// `result.verdict` is the block the guard wrote through the prelude, { decision, cls, route }, or null where it wrote none; with
+// `{ nested: true }` the guard runs as the dispatcher's own step (ALFRED_CODE_GUARD_NESTED=1 for the call): it writes no parked
+// row and plain text, and the dispatcher parks once.
+function runGuard(file, stdin, { nested = false } = {})
 {
     const guard = path.basename(file);
     const result = { guard, code: 0, stdout: '', stderr: '' };
@@ -205,6 +216,7 @@ function runGuard(file, stdin)
         else result.swallowed = true;
         return true;
     };
+    if (nested) process.env[GUARD_NESTED_ENV] = '1';
     process.stdout.write = sink('stdout');
     process.stderr.write = sink('stderr');
     process.exit = function exit(code)
@@ -265,6 +277,7 @@ function runGuard(file, stdin)
         process.argv = saved.argv;
         process.exitCode = saved.exitCode;
         restoreEnv(saved.env);
+        result.verdict = verdictOf(global.BLOCK_VERDICT);
         delete global.BLOCK_DETAIL;
         delete global.BLOCK_VERDICT;
     }
@@ -296,12 +309,13 @@ const joinBlocks = (texts) => (texts.length === 1 ? texts[0] : texts.map((t) => 
 // A block of the dispatcher's own (B3-B6), built the way a guard's block is: through the prelude's blockVerdict, so it asks where a
 // person can answer and denies where nobody can. A Cursor deny is exit 2 with the text on stderr. With no prelude (a copy set
 // without it) the block is today's exit 2. `guard` is the result's guard file name; the prompt names it without `.js`.
-function blockResult(payload, text, guard)
+// `cls` and `route` are the block's class and route (guard prompt classes), which decide ask, deny or park.
+function blockResult(payload, text, guard, cls, route)
 {
     try
     {
         const prelude = require('./hook-prelude.js');
-        const verdict = prelude.blockVerdict(payload, text, { guard: String(guard).replace(/\.js$/, '') });
+        const verdict = prelude.blockVerdict(payload, text, { guard: String(guard).replace(/\.js$/, ''), cls, route });
         const code = prelude.blockExitCode(payload, verdict.decision);
         return { guard, code, stdout: JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }), stderr: code === 2 ? text : '' };
     }
@@ -617,7 +631,7 @@ function ownChecks(stdin)
             + '2026-10-10). Run the read form instead (`git diff`, `git status`, `git stash list`, a dry run), write scratch output\n'
             + 'under the OS temp dir, or put the change you would make in your report for the caller to apply.';
         row({ reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null, detail: { branch: 'read-only-seat', seat, matched: seatWrite.matched.slice(0, 120) } });
-        out.results.push(blockResult(payload, text, `${SELF}.js`));
+        out.results.push(blockResult(payload, text, `${SELF}.js`, 'route', SEAT_WRITE_ROUTE));
         return out;
     }
     // -- the poll loop on the PowerShell tool (hooks audit 2026-11-29 B13-RG1): the same foreground wait, in its own words --
@@ -626,7 +640,7 @@ function ownChecks(stdin)
         if (input.run_in_background !== true && powershellWait(command))
         {
             row({ reason: firstLine(FOREGROUND_WAIT).slice(0, 200), detail: { branch: 'poll-loop' } });
-            out.results.push(blockResult(payload, FOREGROUND_WAIT, `${SELF}.js`));
+            out.results.push(blockResult(payload, FOREGROUND_WAIT, `${SELF}.js`, 'route', FOREGROUND_WAIT_ROUTE));
         }
         return out;
     }
@@ -669,7 +683,7 @@ function ownChecks(stdin)
     {
         const text = FOREGROUND_WAIT;
         row({ reason: firstLine(text).slice(0, 200), detail: { branch: 'poll-loop' } });
-        out.results.push(blockResult(payload, text, `${SELF}.js`));
+        out.results.push(blockResult(payload, text, `${SELF}.js`, 'route', FOREGROUND_WAIT_ROUTE));
     }
 
     // -- the first background call: how to watch it (audit 2026-10-14 RU04) --
@@ -868,6 +882,18 @@ function askedReason(hso, prelude)
 }
 
 const OWN_READERS = ['guard-secret-value', 'guard-read-whole-file'];
+// The routes of the dispatcher's own blocks, each the step that gets the work done where the block stopped it.
+const SEAT_WRITE_ROUTE = 'run the read form of the command (git diff, git status, a dry run), or put the change in your report for the caller to apply';
+const FOREGROUND_WAIT_ROUTE = 'run the same command with run_in_background: true, or watch the condition with the Monitor tool';
+const RUNNER_CAP_ROUTE = 'run at most 4 runner calls per command, each at the top level or inside one shell';
+const RUNNER_LINE_ROUTE = "run the line's safe form instead, outside the runner or inside it";
+const CHILD_CLASSES = ['route', 'critical', 'routine'];
+// The wrap of a block an inner guard raised on a runner line: the inner guard's own class (a missing one reads as routine),
+// and for a route the inner guard's own route, else the line's safe form. The inner guard ran nested, so it parked nothing.
+function childBlockResult(payload, text, guard, cls, route)
+{
+    return blockResult(payload, text, guard, CHILD_CLASSES.includes(cls) ? cls : 'routine', route || RUNNER_LINE_ROUTE);
+}
 const RUNNER_LINES_MAX = 4;
 function runnerResults(stdin, guards)
 {
@@ -896,14 +922,14 @@ function runnerResults(stdin, guards)
             + `Run at most ${RUNNER_LINES_MAX} runner calls per command, each at the top level or inside one shell; nothing ran.`;
         ledgerRow(payload, prelude, { reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null,
             detail: { branch: 'sensitive-runner-cap', lines: lines.length, unread: Boolean(lines.unread) } });
-        return [blockResult(payload, `${text}\n`, `${guarded[0]}.js`)];
+        return [blockResult(payload, `${text}\n`, `${guarded[0]}.js`, 'route', RUNNER_CAP_ROUTE)];
     }
     for (const line of lines)
     {
         const inner = Buffer.from(JSON.stringify({ ...payload, cwd: line.cwd || payload.cwd, tool_input: { ...payload.tool_input, command: line.text } }));
         for (const g of OWN_READERS.filter((name) => guards.includes(name)))
         {
-            const r = runGuard(path.join(__dirname, `${g}.js`), inner);
+            const r = runGuard(path.join(__dirname, `${g}.js`), inner, { nested: true });
             const { json } = parseOut(r.stdout);
             const hso = json && json.hookSpecificOutput && typeof json.hookSpecificOutput === 'object' ? json.hookSpecificOutput : {};
             const asked = askedReason(hso, prelude);
@@ -917,7 +943,7 @@ function runnerResults(stdin, guards)
                 + 'Run the line\'s safe form instead, outside the runner or inside it; nothing ran.';
             ledgerRow(payload, prelude, { reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null,
                 detail: { branch: 'sensitive-runner', guard: g, matched: line.text.slice(0, 120) } });
-            out.push(blockResult(payload, text, `${g}.js`));
+            out.push(childBlockResult(payload, text, `${g}.js`, r.verdict && r.verdict.cls, r.verdict && r.verdict.route));
         }
     }
     return out;
