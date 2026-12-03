@@ -1510,10 +1510,10 @@ Nothing to do in an installed project beyond the update.
 
 **Each guard block now has a class, and the class decides whether it prompts.** A block whose text names a safe route
 (a redacted view of a secret file, a ranged read, a narrower scope) is no prompt: it is a deny that opens 'Not asked -
-take this route instead: ...', in every mode, and Claude takes the route alone. A block with no such route asks as
-before without auto-run, whether the act can be undone or not (the ones that cannot: a force-push to a protected
-branch, work discarded, a credential value shown, a write outside the project, a protective guard switched off). A
-subagent never prompts, level `high` aside.
+take this route instead: ...', in every mode but level `high`, and Claude takes the route alone. A block with no such
+route asks as before without auto-run, whether the act can be undone or not (the ones that cannot: a force-push to a
+protected branch, work discarded, a credential value shown, a write outside the project, a protective guard switched
+off). A subagent never prompts, level `high` aside.
 
 Under auto-run the asks narrow further. An act that can be undone is parked, and so is one that cannot while you are away
 (10 minutes with no typed message) or the guard level is `low`. A parked act is not allowed: it is written to the run's
