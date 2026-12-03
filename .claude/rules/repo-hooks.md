@@ -318,12 +318,18 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   once (`refusedCalls`: `toolResultOf` plus `declinedByUser`; a call that ran or a hook's deny is dropped, one with no
   result kept for an hour). Limit: the prompt hook stands down in a repo never set up, where only the three protective
   guards ask, so there the model still gets no reason. The prompt
-  comes every time: a yes in chat opens nothing. Where nobody can answer, it writes the same reason as a `deny` - a route site with its route lead; under auto-run a critical or routine act there is parked, a deny with the park lead plus a row in the parked list. `canAsk` is false for
+  comes every time: a yes in chat opens nothing. Where nobody can answer, it writes the same reason as a `deny` - a route site with its route lead; under auto-run a critical or routine act there is parked (level `high` aside, where nothing parks), a deny with the park lead plus a row in the parked list. `canAsk` is false for
   `dontAsk`, `bypassPermissions`, print mode (`claude -p`), `ALFRED_CODE_UNATTENDED=1` and a Cursor payload (whose deny also writes the
   reason to stderr and exits 2, `blockExitCode`), and for a `SubagentHandback` call in EVERY mode: the hooks page says no prompt
-  appears for it and the call runs, so an ask there would let a hand-back through (B62). The model's `Skill` call of a `disable-model-invocation` skill (B38) is a deny in every mode, set by the guard itself and not by `canAsk`: Claude Code refuses that call whatever the hook says, so a Yes could run nothing. The preferences hold (`preferences-session.js holdCall`) is a deny in every mode too, set the same way: it hands the docs over in its reason and marks them handed before it answers, so a Yes would run the change before the docs reach the model and a No would drop them (hooks audit 2026-11-29 B12-PS1). `canAsk` never reads the auto-run stamp, so the park decision sits in `guardMode`: under auto-run a routine act parks always,
+  appears for it and the call runs, so an ask there would let a hand-back through (B62). The model's `Skill` call of a
+  `disable-model-invocation` skill (B38) is a deny in every mode, set by the guard itself and not by `canAsk`: Claude
+  Code refuses that call whatever the hook says, so a Yes could run nothing. The preferences hold
+  (`preferences-session.js holdCall`) is a deny in every mode too, set the same way: it hands the docs over in its
+  reason and marks them handed before it answers, so a Yes would run the change before the docs reach the model and a No
+  would drop them (hooks audit 2026-11-29 B12-PS1). `canAsk` never reads the auto-run stamp, so the park decision sits
+  in `guardMode` (at level `high` nothing parks): under auto-run a routine act parks always,
   and a critical act parks when the user is away (10 minutes with no typed message) or at level `low`. `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `.variables`;
-  any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks. The helper never answers `allow`: a call no guard judged harmful gets
+  any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets
   no output, as before, and a failure inside it writes a `deny`, never nothing. It sets `global.BLOCK_VERDICT`, so the block row each
   guard writes is as before and `analyze-usage.js --hook-blocks` still counts each fired block. Since guard prompt classes (2026-12-03) each block row also carries `decision` (`ask`, `deny` or `park`), `cls` (`route`, `critical` or `routine`) and `run` (the run marker's `at:` value, else `session:<id>`), from `hook-prelude.js verdictFields`: the row is written AFTER the verdict, ONE row per block, and a row naming a `mode` (a probe or a hand-over) or a Stop or PostToolUse hold, which no ask or deny answers, carries none. The dispatchers collect each guard's
   answer (`shell-guards.js` `combine`): two asks join into ONE prompt, their user texts a blank line apart, and a deny beside an ask
