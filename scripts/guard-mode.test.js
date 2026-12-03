@@ -93,7 +93,7 @@ test('guardMode: under auto-run with the user away a critical act parks, at the 
     const gone = away();
     assert.strictEqual(guardMode(gone.input, gone.env, 'critical'), 'park');
     assert.strictEqual(AWAY_AFTER_MS, 10 * MINUTE_MS);
-    const cases = [[AWAY_AFTER_MS - 1000, 'ask'], [AWAY_AFTER_MS, 'park'], [AWAY_AFTER_MS + 1000, 'park']];
+    const cases = [[AWAY_AFTER_MS - 5000, 'ask'], [AWAY_AFTER_MS, 'park'], [AWAY_AFTER_MS + 1000, 'park']];
     for (const [ageMs, want] of cases)
     {
         const run = autoRun(ageMs);

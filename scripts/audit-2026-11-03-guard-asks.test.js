@@ -817,7 +817,6 @@ const rawWrite = (p, file, content, opts) => hook(p, 'guard-config-protection.js
 const rawEdit = (p, file, old_string, new_string, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Edit', tool_input: { file_path: file, old_string, new_string } }, opts);
 const rawShell = (p, command, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Bash', tool_input: { command } }, opts);
 
-
 test('4c store: a file-tool write to a store rule, the store folders or the workspace file asks, naming the file', () => {
   const p = project('store-files').write([typed('go')]);
   p.file(RULE, '# x\n');

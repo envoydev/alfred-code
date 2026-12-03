@@ -238,6 +238,24 @@ test('a deny-path hold, then the re-send passes - one hold per layer where nobod
   assert.strictEqual(again.out, null, 'the re-send after a denied hold reaches the ask');
 });
 
+// At the default guard level (medium) the hold is a route block where a person can answer too: a deny with the route lead and the table
+// printed beside it, and the re-send passes - the print is the marker.
+test('at the default level the hold is a route deny that prints the table, and the re-send passes', () => {
+  const own = [say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];
+  const session = freshSession();
+  const medium = { ALFRED_CODE_GUARD_LEVEL: 'medium' };
+  try {
+    const held = runPre([...UNPASTED(), ...own], 'a9', ask, medium, session);
+    assert.strictEqual(held.out.hookSpecificOutput.permissionDecision, 'deny');
+    const reason = held.out.hookSpecificOutput.permissionDecisionReason;
+    assert.match(reason, /^Not asked - take this route instead: send this same ask again, unchanged - do not re-run or paste the table\n/);
+    assert.match(held.out.systemMessage, /^Alfred - the agents table:\n 1 {2}x/, 'the table is printed for the user');
+    assert.ok(fs.existsSync(markerOf(session, 't1')), 'the print is the printed-table marker');
+    const again = runPre([...UNPASTED(), ...own, result('a9', reason, true), call('a10', 'AskUserQuestion', ask)], 'a10', ask, medium, session);
+    assert.strictEqual(again.out, null, 'the re-send reaches the ask');
+  } finally { fs.rmSync(markerOf(session, 't1'), { force: true }); }
+});
+
 // L1, 656: the hold keeps the table's systemMessage beside the ask - one JSON object, never two.
 test('holdUnpasted keeps its systemMessage beside the ask', () => {
   const own = [say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];

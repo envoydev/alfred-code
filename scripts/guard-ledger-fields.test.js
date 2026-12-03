@@ -122,6 +122,20 @@ test('shell-guards: the foreground wait block writes ONE row with the route deci
   assert.strictEqual(row.detail.branch, 'poll-loop');
 });
 
+test('shell-guards: a call that trips the poll-loop check and the rm guard writes one row for each block, each with its own fields', () => {
+  const root = project();
+  const id = session();
+  spawnHook(path.join(HOOKS, 'shell-guards.js'), root, pre('Bash', { command: 'until false; do sleep 1; done; rm -rf ~' }, id));
+  const rows = rowsOf(root, id).filter((row) => !row.mode);
+  assert.strictEqual(rows.length, 2, `two blocks, two rows: ${JSON.stringify(rows.map((row) => [row.hook, row.decision, row.cls]))}`);
+  const wait = rows.find((row) => row.detail && row.detail.branch === 'poll-loop');
+  const rm = rows.find((row) => /catastrophic-rm/.test(row.hook || ''));
+  assert.ok(wait && rm, JSON.stringify(rows.map((row) => row.hook)));
+  assert.deepStrictEqual([wait.cls, wait.decision], ['route', 'deny'], 'the dispatcher\'s own block is a route deny');
+  assert.deepStrictEqual([rm.cls, ['ask', 'park', 'deny'].includes(rm.decision)], ['critical', true], 'the rm guard\'s block is critical');
+  for (const row of rows) assert.ok(typeof row.run === 'string' && row.run, `a run on each row: ${JSON.stringify(row)}`);
+});
+
 test('shell-guards: the dispatcher\'s probe row names its mode and carries no verdict fields', () => {
   const root = project();
   const id = session();

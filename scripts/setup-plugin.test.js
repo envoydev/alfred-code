@@ -56,18 +56,20 @@ test('plugin.json is valid, the commands folder is listed (ten commands), and th
     assert.ok(!fs.existsSync(path.join(PLUGIN_DIR, 'commands', 'alfred-code.md')), 'no router COMMAND - a command named like the plugin displays as the /alfred-code:alfred-code stutter');
 });
 
-// The three mode commands (2026-11-12): typed by the user alone, `on|off`, a short body that repeats the hook's
+// The mode commands (2026-11-12; guard-level, 2026-12-03): typed by the user alone, `on|off`, a short body that repeats the hook's
 // `[mode]` line and names no stack skill (a command ships in the core, a skill may be absent).
-test('the three mode commands: user-typed only, on|off, a short body around the [mode] line', () => {
-    for (const name of ['scoring', 'auto-run', 'auto-compact'])
+test('the mode commands: user-typed only, on|off (a level word for guard-level), a short body around the [mode] line', () => {
+    for (const name of ['scoring', 'auto-run', 'auto-compact', 'guard-level'])
     {
+        const typed = name === 'guard-level' ? 'high\\|medium\\|low' : 'on\\|off';
         const text = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'mode', `${name}.md`), 'utf8');
         const fm = (/^---\n([\s\S]*?)\n---\n/.exec(text) || ['', ''])[1];
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        assert.match(fm, name === 'scoring' ? /^argument-hint: on\|off \[level\] \[rounds\]$/m : /^argument-hint: on\|off$/m, `${name}: the argument hint`);
-        assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} on\\|off`, 'm'), `${name}: the description names the typed form`);
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[rounds\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
+        assert.match(fm, hint, `${name}: the argument hint`);
+        assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);
         assert.ok(body.includes('[mode]'), `${name}: the body acts on the hook's [mode] line`);
         assert.ok(body.includes(`/alfred-code:mode:${name} $ARGUMENTS`), `${name}: the body shows what was typed`);
