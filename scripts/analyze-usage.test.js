@@ -3480,6 +3480,20 @@ function perRunFixture() {
   return { dir, file, blocks };
 }
 
+test('hook-blocks per run: a run id named like an Object member is its own run, not the prototype\'s', () => {
+  const { dir, file, blocks } = perRunFixture();
+  try {
+    const row = (extra) => line({ ts: '2026-07-15T07:00:00.000Z', hook: 'guard-cross-project-write.js', event: 'PreToolUse', tool: 'Write', reason: 'x', ...extra });
+    fs.writeFileSync(path.join(blocks, 'session.jsonl'), row({ decision: 'park', run: 'constructor' }) + row({ decision: 'deny', run: '__proto__' }) + row({ decision: 'ask', run: 'toString' }));
+    const { hookBlocks } = run([file, '--hook-blocks', blocks]);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(hookBlocks.byRun)), {
+      constructor: { ask: 0, park: 1, deny: 0, unknown: 0 },
+      ['__proto__']: { ask: 0, park: 0, deny: 1, unknown: 0 },
+      toString: { ask: 1, park: 0, deny: 0, unknown: 0 },
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('hook-blocks per run: prompts, parked acts and denies are tallied per run; rows with no decision are unknown', () => {
   const { dir, file, blocks } = perRunFixture();
   try {

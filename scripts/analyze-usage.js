@@ -3621,7 +3621,7 @@ function ledgersText(ledgers, dir) {
 const RUN_DECISIONS = Object.freeze(['ask', 'park', 'deny']);
 function tallyRun(out, row, sessionId) {
   const run = row.run ? String(row.run) : `session:${sessionId || 'nosession'}`;
-  const byRun = out.byRun || (out.byRun = {});
+  const byRun = out.byRun || (out.byRun = Object.create(null)); // a run id is untrusted text: no prototype to collide with
   const t = byRun[run] || (byRun[run] = { ask: 0, park: 0, deny: 0, unknown: 0 });
   if (RUN_DECISIONS.includes(row.decision)) { t[row.decision] += 1; out.decisionRows = (out.decisionRows || 0) + 1; } else t.unknown += 1;
 }
