@@ -2020,7 +2020,13 @@ if (isShellTool(payload.tool_name)) {
   const cwd = payload.cwd || process.cwd();
   const sh = shellEntries(raw, cwd);
   const carried = storeCarry(raw, cwd, sh);
-  if (carried) { global.BLOCK_DETAIL = { branch: 'store-carry' }; refuse('route', carried, `read a file's values masked: node "${__filename}" --redacted "<file>", or its presence: node "${__filename}" --presence "<file>" [KEY ...]`); }
+  if (carried) {
+    global.BLOCK_DETAIL = { branch: 'store-carry' };
+    // the store: a command that needs the values runs through the runner; the key file: its presence or its masked view
+    const route = carried === storeRefusal() ? `run the command that needs the values through the runner: node "${__filename}" --with-sensitive -- "<command line>"`
+      : `read a file's values masked: node "${__filename}" --redacted "<file>", or its presence: node "${__filename}" --presence "<file>" [KEY ...]`;
+    refuse('route', carried, route);
+  }
   const left = { n: 64 };
   const named = new Map();
   const namedOf = (e) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return named.get(e); };
@@ -2064,10 +2070,12 @@ function storeNameTests(text) {
     BARE: /(?:^|[^\w.-])\.secrets(?![\w.-])/i, ROOT_WORD: new RegExp(`(?:^|[^\\w.-])${ROOT}(?![\\w.-])`, 'i') };
 }
 
-// A Read of a credential file is the host's to ask about (swap 1, ruling 5): the user sees which file and what allowing
-// costs, and answers once per Read. Where nobody can answer - bypassPermissions, dontAsk, an unattended run, a Cursor
-// payload (its preToolUse takes 'ask' and does not enforce it) - the Read is refused with the same reason. The block row with
-// `decision: 'ask'` is what the stop contract reads as the consent to that call's value being in the transcript (askedExposure).
+// A Read of a credential file is a route block (guard prompt classes, 2026-12-03): at the default level it is a deny that leads with
+// the safe route, the redacted view or the presence read. At level high, where a person can answer (swap 1, ruling 5), the host
+// asks: the user sees which file and what allowing costs, and answers once per Read. Where nobody can answer - bypassPermissions,
+// dontAsk, an unattended run, a Cursor payload (its preToolUse takes 'ask' and does not enforce it) - the Read is refused with the
+// same reason. The block row with `decision: 'ask'` is what the stop contract reads as the consent to that call's value being in
+// the transcript (askedExposure), so only an asked Read carries one.
 function askOrDeny(file, key) {
   const what = `holds a credential under \`${key}\``;
   const presence = `node "${__filename}" --presence "${file}" [KEY ...]`;

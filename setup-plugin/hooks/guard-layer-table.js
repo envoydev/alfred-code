@@ -703,9 +703,11 @@ function holdUnpasted() {
   const line = `${MARKER}: the ${name} ran but its output is not in your message - this ask was held before the user saw it; ` + (found.shown
     ? `${PRINTED}; send this same ask again, unchanged - do not re-run or paste the table.`
     : 'send ONE message: the step banner, the output byte-for-byte in a fenced block, then this same ask - your thinking is never on screen. Do not re-run the table - its output is already in your context.');
-  // The ask (guards ask, D1) keeps the table's systemMessage beside it: one JSON object, the verdict inside. It asks only
-  // where it prints the table: that print is the marker the void and the re-send read. A hold with no table to print, or one
-  // whose marker cannot be written, stays a deny - nothing on screen would make a Yes count, and the void would throw it away.
+  // The hold keeps the table's systemMessage beside the verdict: one JSON object. It prints the table only where it can write the
+  // marker, and that print is what the void and the re-send read. The hold is a route block: at the default level a deny that leads
+  // with the route (the print and the marker stand), at level high, where a person can answer, an ask. A hold with no table to
+  // print, or one whose marker cannot be written, is a deny at every level - nothing on screen would make a Yes count, and the
+  // void would throw it away.
   let verdict = null;
   let asked = false;
   try {

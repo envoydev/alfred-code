@@ -1008,9 +1008,10 @@ function answerRow(root, input, a, key, reply) {
   log(root, input, { event: 'ask-answer', agent: key, via: a.via || 'stop', sections: asked, warned: a.warned || [], rewrote, outcome, saidDocsOk: saidDocsOk(reply) });
 }
 
-// The one write of a PreToolUse block (guards ask, D1): the prelude asks where a person can answer and denies otherwise, and
-// writes the hook's one JSON object itself. A SubagentHandback is denied in every mode (canAsk). With no prelude: today's deny.
 const HOLD_ROUTE = 'repeat the change now; the docs it needed are in the reason';
+// The one write of a PreToolUse block (guards ask, D1): the prelude decides (a route block - this guard's - is a deny with the route
+// lead at the default level, an ask only at level high where a person can answer) and writes the hook's one JSON object itself.
+// A SubagentHandback is denied in every mode (canAsk). With no prelude: today's deny.
 function blockWrite(input, reason, route = HOLD_ROUTE) {
   let prelude = null;
   try { prelude = require('./hook-prelude.js'); } catch { /* an install without the prelude denies as before */ }
