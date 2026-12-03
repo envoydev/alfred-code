@@ -631,6 +631,11 @@ function judgeCall(ctx) {
   return null;
 }
 
+// The decision, class and run of the block just delivered; {} where the prelude holds no verdict.
+function verdictFieldsOf(prelude) {
+  try { return prelude.verdictFields(); } catch { return {}; }
+}
+
 function writeLedger(ctx, outcome) {
   const { payload } = ctx;
   try {
@@ -650,6 +655,7 @@ function writeLedger(ctx, outcome) {
       tool_use_id: payload.tool_use_id || null,
       reason: `data-class ${outcome.branch}`,
       detail: { branch: outcome.branch, mode: outcome.mode, base: outcome.base, counts: outcome.counts },
+      ...verdictFieldsOf(ctx.prelude),
     };
     fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify(row) + '\n');
   } catch {
@@ -657,15 +663,19 @@ function writeLedger(ctx, outcome) {
   }
 }
 
+// The row follows the verdict, so it carries the decision, the class and the run; a mode with no block writes its row alone.
 function deliver(ctx, outcome) {
-  writeLedger(ctx, outcome);
   if (outcome.mode === 'ask') {
     // The helper's own prompt (its label, its recommendation, the model's context on a decline) around this guard's sentence.
     const verdict = ctx.prelude.blockVerdict(ctx.payload, outcome.text, { guard: 'guard-data-class', cls: 'critical' });
+    writeLedger(ctx, outcome);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   } else if (outcome.mode === 'deny') {
     const verdict = ctx.prelude.askOrBlock(ctx.payload, outcome.text, { guard: 'guard-data-class', cls: 'critical' });
+    writeLedger(ctx, outcome);
     process.exit(ctx.prelude.blockExitCode(ctx.payload, verdict));
+  } else {
+    writeLedger(ctx, outcome);
   }
 }
 

@@ -941,6 +941,8 @@ function main()
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
+          // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
+          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }

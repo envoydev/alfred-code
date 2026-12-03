@@ -654,7 +654,8 @@ test('file-guards: the secret guard\'s ask reaches the host through the dispatch
   const h = JSON.parse(r.stdout).hookSpecificOutput;
   assert.deepStrictEqual([h.hookEventName, h.permissionDecision], ['PreToolUse', 'ask']);
   assert.match(h.permissionDecisionReason, /in this transcript permanently/);
-  assert.ok(ledgerRows(dir, 'fg-ask').some((x) => x.hook === 'guard-secret-value.js' && x.mode === 'ask' && x.tool_use_id === 'toolu_fg1'), 'the ask row');
+  const askRows = ledgerRows(dir, 'fg-ask').filter((x) => x.hook === 'guard-secret-value.js' && x.tool_use_id === 'toolu_fg1');
+  assert.deepStrictEqual(askRows.map((x) => x.decision), ['ask'], 'exactly one row for the call, the block row of the ask');
   const cursor = run(FILES, { ...payload, session_id: 'fg-ask-cursor', cursor_version: '2.1.0', hook_event_name: 'preToolUse' }, { cwd: dir, env });
   assert.strictEqual(cursor.status, 2, 'a Cursor Read is denied');
   assert.match(cursor.stderr, /nobody can answer an ask here/);

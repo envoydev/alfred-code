@@ -1096,7 +1096,7 @@ test('printed: the answer to a printed table writes one probe row - an option la
 });
 
 // The block row names the call and says `ask` only for a prompt: the stop contract reads a No on it as a refusal (limit H), and a
-// deny - nobody to answer - writes no `decision`.
+// deny - nobody to answer - says `deny` (guard prompt classes, 2026-12-03: every block row carries its decision, class and run).
 test('the block row carries the call id, and `decision: ask` only where the gate asked', () => {
   const rowsFor = (extra) => {
     const proj = fs.mkdtempSync(path.join(TMP, 'rows-ask-'));
@@ -1109,5 +1109,5 @@ test('the block row carries the call id, and `decision: ask` only where the gate
     return fs.readFileSync(path.join(proj, '.alfred', 'statistics', 'hook-blocks', 'lt.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   };
   assert.deepStrictEqual(rowsFor({}).map((r) => [r.tool_use_id, r.decision, r.detail.branch]), [['a9', 'ask', 'agents table']], 'the never-ran ask');
-  assert.deepStrictEqual(rowsFor({ permission_mode: 'dontAsk' }).map((r) => [r.tool_use_id, r.decision]), [['a9', undefined]], 'a deny names the call and says no ask');
+  assert.deepStrictEqual(rowsFor({ permission_mode: 'dontAsk' }).map((r) => [r.tool_use_id, r.decision]), [['a9', 'deny']], 'a deny names the call and says deny, never ask');
 });

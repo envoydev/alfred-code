@@ -1558,6 +1558,8 @@ if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) de
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
+          // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
+          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -2064,15 +2066,17 @@ function storeNameTests(text) {
 
 // A Read of a credential file is the host's to ask about (swap 1, ruling 5): the user sees which file and what allowing
 // costs, and answers once per Read. Where nobody can answer - bypassPermissions, dontAsk, an unattended run, a Cursor
-// payload (its preToolUse takes 'ask' and does not enforce it) - the Read is refused with the same reason. The ask row
-// is what the stop contract reads as the consent to that call's value being in the transcript (askedExposure).
+// payload (its preToolUse takes 'ask' and does not enforce it) - the Read is refused with the same reason. The block row with
+// `decision: 'ask'` is what the stop contract reads as the consent to that call's value being in the transcript (askedExposure).
 function askOrDeny(file, key) {
   const what = `holds a credential under \`${key}\``;
   const presence = `node "${__filename}" --presence "${file}" [KEY ...]`;
   let nobody = true; // no prelude reads as nobody: deny
   try { nobody = !require('./hook-prelude.js').canAsk(payload, process.env); } catch { /* no prelude: deny */ }
   if (nobody) refuse('route', `Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`, presence);
-  ledgerRow('ask', { branch: 'read', file: pathMod.basename(file) });
+  // The exit wrapper writes this block's ONE row - the decision, the class and the call id - with this branch as its detail;
+  // the stop contract reads an ask there as the consent to the Read (askedExposure).
+  global.BLOCK_DETAIL = { branch: 'read', file: pathMod.basename(file) };
   // The helper's own prompt (its label, its recommendation, the presence route for the model on a decline) around this sentence.
   const verdict = require('./hook-prelude.js').blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${__filename}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
   process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));

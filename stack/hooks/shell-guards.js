@@ -630,8 +630,8 @@ function ownChecks(stdin)
             + 'index, the working tree, a branch or a stash (a verifier\'s `git reset -q` unstaged a user\'s `git rm` - audit\n'
             + '2026-10-10). Run the read form instead (`git diff`, `git status`, `git stash list`, a dry run), write scratch output\n'
             + 'under the OS temp dir, or put the change you would make in your report for the caller to apply.';
-        row({ reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null, detail: { branch: 'read-only-seat', seat, matched: seatWrite.matched.slice(0, 120) } });
         out.results.push(blockResult(payload, text, `${SELF}.js`, 'route', SEAT_WRITE_ROUTE));
+        row({ reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null, detail: { branch: 'read-only-seat', seat, matched: seatWrite.matched.slice(0, 120) } });
         return out;
     }
     // -- the poll loop on the PowerShell tool (hooks audit 2026-11-29 B13-RG1): the same foreground wait, in its own words --
@@ -639,8 +639,8 @@ function ownChecks(stdin)
     {
         if (input.run_in_background !== true && powershellWait(command))
         {
-            row({ reason: firstLine(FOREGROUND_WAIT).slice(0, 200), detail: { branch: 'poll-loop' } });
             out.results.push(blockResult(payload, FOREGROUND_WAIT, `${SELF}.js`, 'route', FOREGROUND_WAIT_ROUTE));
+            row({ reason: firstLine(FOREGROUND_WAIT).slice(0, 200), detail: { branch: 'poll-loop' } });
         }
         return out;
     }
@@ -682,8 +682,8 @@ function ownChecks(stdin)
     if (tool === 'Bash' && input.run_in_background !== true && !bounded && (follows || loopIn(blankQuotes) || shellScript.some(loopIn)))
     {
         const text = FOREGROUND_WAIT;
-        row({ reason: firstLine(text).slice(0, 200), detail: { branch: 'poll-loop' } });
         out.results.push(blockResult(payload, text, `${SELF}.js`, 'route', FOREGROUND_WAIT_ROUTE));
+        row({ reason: firstLine(text).slice(0, 200), detail: { branch: 'poll-loop' } });
     }
 
     // -- the first background call: how to watch it (audit 2026-10-14 RU04) --
@@ -830,7 +830,15 @@ function ownChecks(stdin)
     return out;
 }
 
-// One row in the session's hook-blocks ledger under the dispatcher's own name - its own checks' rows and the slow probe.
+// The decision, class and run of the block the dispatcher just answered; {} where the prelude is missing or no verdict was set.
+function verdictFieldsOf(prelude)
+{
+    try { return prelude && typeof prelude.verdictFields === 'function' ? prelude.verdictFields() : {}; }
+    catch { return {}; }
+}
+
+// One row in the session's hook-blocks ledger under the dispatcher's own name - its own checks' rows and the slow probe. A block
+// row is written AFTER its blockResult, so it carries the verdict's fields; a row naming a `mode` is a measurement and carries none.
 // A repo never set up writes none (GATE 4); telemetry never changes a verdict.
 function ledgerRow(payload, prelude, fields)
 {
@@ -843,6 +851,7 @@ function ledgerRow(payload, prelude, fields)
         fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
             ts: new Date().toISOString(), hook: `${SELF}.js`, event: payload.hook_event_name || '', tool: String(payload.tool_name || ''), ...fields,
+            ...(fields.mode ? {} : verdictFieldsOf(prelude)),
         }) + '\n');
     }
     catch { /* telemetry never changes a verdict */ }
@@ -920,9 +929,10 @@ function runnerResults(stdin, guards)
             : `hands the --with-sensitive runner ${lines.length} command lines, more than ${RUNNER_LINES_MAX} judged in one call`;
         const text = `Blocked: this command ${why}, so a line would run unjudged - the runner masks only the stored values' exact text, never makes a line safe.\n`
             + `Run at most ${RUNNER_LINES_MAX} runner calls per command, each at the top level or inside one shell; nothing ran.`;
+        const blocked = blockResult(payload, `${text}\n`, `${guarded[0]}.js`, 'route', RUNNER_CAP_ROUTE);
         ledgerRow(payload, prelude, { reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null,
             detail: { branch: 'sensitive-runner-cap', lines: lines.length, unread: Boolean(lines.unread) } });
-        return [blockResult(payload, `${text}\n`, `${guarded[0]}.js`, 'route', RUNNER_CAP_ROUTE)];
+        return [blocked];
     }
     for (const line of lines)
     {
@@ -941,9 +951,9 @@ function runnerResults(stdin, guards)
                 + 'the runner masks only the stored values\' exact text in its output, so it never makes a line safe.\n'
                 + `${g}.js on the line:\n${String(why).trim()}\n`
                 + 'Run the line\'s safe form instead, outside the runner or inside it; nothing ran.';
+            out.push(childBlockResult(payload, text, `${g}.js`, r.verdict && r.verdict.cls, r.verdict && r.verdict.route));
             ledgerRow(payload, prelude, { reason: firstLine(text).slice(0, 200), agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null,
                 detail: { branch: 'sensitive-runner', guard: g, matched: line.text.slice(0, 120) } });
-            out.push(childBlockResult(payload, text, `${g}.js`, r.verdict && r.verdict.cls, r.verdict && r.verdict.route));
         }
     }
     return out;

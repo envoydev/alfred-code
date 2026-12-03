@@ -161,8 +161,9 @@ if (cursorOff) process.exit(0);
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
-          // An ask says so: a user's No on it reads like their own rejection of the AskUserQuestion, and this field tells the two apart (hookAskedCall).
-          ...(global.BLOCK_VERDICT && global.BLOCK_VERDICT.decision === 'ask' ? { decision: 'ask' } : {}),
+          // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
+          // An ask says so there: a user's No on it reads like their own rejection of the AskUserQuestion, and `decision` tells the two apart (hookAskedCall).
+          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -192,7 +193,7 @@ function autoAnswerRowsSince(sinceMs) {
   });
 }
 // Whether a hook asked the user about this call: a block row of the hook-blocks ledger that carries the call's id and says `ask`
-// (`decision: 'ask'` on a guard's block row, `mode: 'ask'` on the secret guard's own row). The ledger is a file the model can write:
+// (`decision: 'ask'` on a guard's block row, `mode: 'ask'` on the secret guard's own row of an older release). The ledger is a file the model can write:
 // a forged row makes one declined ask count as a hook's refusal and nothing more.
 function hookAskedCall(id) {
   if (!id || typeof id !== 'string') return false;
@@ -1929,7 +1930,7 @@ const secretExposure = () => credentialScan().user;
 const secretInSession = () => secretExposure() !== null;
 
 // The CONSENT to a value being in this transcript is the secret guard's own ask (swap 1, ruling 10): its hook-blocks
-// row with `mode: 'ask'` and the exposure's call id says the host was asked about that Read, and the tool result in the
+// row with `decision: 'ask'` (an older release wrote `mode: 'ask'`) and the exposure's call id says the host was asked about that Read, and the tool result in the
 // transcript says the user allowed it - such a shape is not re-asked for rotation every turn. The ledger is a file the
 // model can write: a forged row skips one rotation ask and nothing more. No receipt is read any more.
 function askedExposure(row) {
@@ -1941,7 +1942,7 @@ function askedExposure(row) {
     const rows = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8').split('\n');
     return rows.some((line) => {
       if (!line.includes(row.id)) return false;
-      try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && r.mode === 'ask' && r.tool_use_id === row.id; } catch { return false; }
+      try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && (r.decision === 'ask' || r.mode === 'ask') && r.tool_use_id === row.id; } catch { return false; }
     });
   } catch {
     return false; // no ledger - no consent recorded
@@ -3798,12 +3799,13 @@ function reAskDeny() {
     + 'so it is not answered yet: answer that question, put no ask in this turn, and end it. The ask comes back when their next '
     + 'message picks, approves or says go on - or re-send it unchanged if the answer itself needs their pick now.';
   breadcrumb(`block reask: ${open.kind}`);
-  // The ask (guards ask, D1): the prelude asks where a person can answer and denies otherwise. The row above is this site's
-  // own, so the verdict it leaves for the exit wrapper is dropped: the wrapper must not write a second row for this block.
+  // The ask (guards ask, D1): the prelude asks where a person can answer and denies otherwise. The row below is this site's
+  // own and carries the verdict's fields, so the verdict is dropped after it: the exit wrapper must not write a second row.
   let wrote = false;
-  let decision = '';
-  try { const p = require('./hook-prelude.js'); decision = p.askOrBlock(payload, why, { guard: 'guard-stop-contract', cls: 'route', route: 'answer the user\'s question in prose and end the turn' }); wrote = true; delete global.BLOCK_VERDICT; } catch { /* no prelude: today's deny */ }
-  ledgerRow({ agent: null, tool_use_id: payload.tool_use_id || null, reason: redactShapes(why.split('\n')[0]).slice(0, 200), detail: { branch: 'reask', kind: open.kind }, ...(decision === 'ask' ? { decision } : {}) });
+  let fields = {};
+  try { const p = require('./hook-prelude.js'); p.askOrBlock(payload, why, { guard: 'guard-stop-contract', cls: 'route', route: 'answer the user\'s question in prose and end the turn' }); wrote = true; fields = p.verdictFields(); } catch { /* no prelude: today's deny */ }
+  ledgerRow({ agent: null, tool_use_id: payload.tool_use_id || null, reason: redactShapes(why.split('\n')[0]).slice(0, 200), detail: { branch: 'reask', kind: open.kind }, ...fields });
+  delete global.BLOCK_VERDICT;
   if (!wrote) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })); // guard-ask fallback: no prelude
   reaskDenied = true;
   process.exit(0);

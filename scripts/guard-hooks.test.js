@@ -310,10 +310,14 @@ test('swap 1 rotate: an exposure the secret guard asked about is consented, any 
   asksRotation('another hook\'s row with the id');
   rows(askRow('toolu_t9', { mode: 'block' }));
   asksRotation('the guard\'s block row with the id');
+  rows(askRow('toolu_t9', { mode: undefined, decision: 'deny' }));
+  asksRotation('the guard\'s route deny of the Read is no consent');
   fs.writeFileSync(ledger, 'not json\n');
   asksRotation('a torn ledger');
   rows(askRow('toolu_other'), askRow('toolu_t9'));
   assert.equal(stop().status, 0, 'the guard asked about this call: the exposure is consented');
+  rows(askRow('toolu_other'), askRow('toolu_t9', { mode: undefined, decision: 'ask' }));
+  assert.equal(stop().status, 0, 'the block row of an ask (decision: ask) is the consent too');
   // the scan state carries the exposure's call id under v 2; a v 1 file (an older release's, no id in it) is read cold
   const stateFile = path.join(logDir, fs.readdirSync(logDir).find((f) => /^guard-stop-scan-s1-/.test(f)));
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));

@@ -1764,7 +1764,7 @@ function fileCall(tool, input, opts = {}) {
   try { rows = fs.readFileSync(path.join(fx.project, '.alfred', 'statistics', 'hook-blocks', `${payload.session_id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { /* no row */ }
   let ask = null;
   try { const h = JSON.parse(r.stdout).hookSpecificOutput; if (h.permissionDecision === 'ask') ask = h; } catch { /* no answer */ }
-  return { status: r.status, stdout: r.stdout, stderr: r.stderr, rows, ask, asked: rows.filter((x) => x.mode === 'ask'), word: verdictOf(r), text: blockText(r), userText: askText(r) };
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, rows, ask, asked: rows.filter((x) => x.tool === 'Read' && (x.mode === 'ask' || x.decision === 'ask')), word: verdictOf(r), text: blockText(r), userText: askText(r) };
 }
 const fileOf = (rel, fx = askFixture()) => path.join(fx.project, ...rel.split('/'));
 const readFile = (rel, payload, opts = {}) => fileCall('Read', { file_path: fileOf(rel, opts.fx) }, { ...opts, payload });
@@ -1799,6 +1799,7 @@ test('swap 1 route: a Read of a credential file is denied in every mode with the
     assert.match(lead, ROUTE_LEAD_RE, mode);
     assert.match(lead, /--redacted ".*kubeconfig\.yaml"/, `${mode}: the route is the masked view`);
     assert.match(h.permissionDecisionReason, /in this transcript permanently/, mode);
+    assert.deepStrictEqual(r.rows.map((x) => [x.decision, x.cls, x.tool_use_id, x.detail.branch, x.detail.file]), [['deny', 'route', 'toolu_ask1', 'read', 'kubeconfig.yaml']], `${mode}: exactly one row, the block's, naming the call and the file's basename`);
     assert.match(h.permissionDecisionReason, /Presence only: node ".*guard-secret-value\.js" --presence ".*kubeconfig\.yaml" \[KEY \.\.\.\]/, `${mode}: and the presence route`);
     assert.ok(!r.stdout.includes(KUBE_VAL) && !r.stderr.includes(KUBE_VAL), 'the deny carries no value');
   }
@@ -1852,6 +1853,7 @@ test('swap 1 dotenv: a Read of a dotenv with no credential key is denied with it
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.word, 'deny', 'a dotenv is the project\'s sensitive data whatever its keys: a route block');
   assert.match(r.text.split('\n')[0], /--redacted ".*\.env\.local"/, 'its route is the masked view');
+  assert.deepStrictEqual(r.rows.map((x) => [x.decision, x.tool_use_id, x.detail.file]), [['deny', 'toolu_env1', '.env.local']], 'exactly one row, the block\'s');
   assert.strictEqual(readFile('.env.local', CURSOR).status, 2, 'refused on a Cursor payload');
   const sample = readFile('.env.example', { permission_mode: 'default' });
   assert.deepStrictEqual([sample.status, sample.stdout, sample.rows.length], [0, '', 0], 'a sample dotenv: no ask, no row');

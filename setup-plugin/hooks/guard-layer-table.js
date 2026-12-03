@@ -113,11 +113,15 @@ const appendRow = (row) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), hook: path.basename(__filename), event: EVENT, tool: payload.tool_name || '', ...row }) + '\n');
 };
-// The row names the call (`tool_use_id`) and, for an ask, says `ask`: the stop contract joins a hook's ask to the user's No on it
+// The row names the call (`tool_use_id`) and carries the verdict's `decision`: the stop contract joins a hook's ask to the user's No on it
 // by those two fields (`hookAskedCall`), so a No on this gate's prompt is read as a refusal, not as an answer.
-function blockRow(reason, table, decision) {
+function blockRow(reason, table) {
   if (unsetRepo) return;
-  try { appendRow({ reason: reason.slice(0, 200), detail: { branch: table }, ...(payload.tool_use_id ? { tool_use_id: String(payload.tool_use_id) } : {}), ...(decision === 'ask' ? { decision: 'ask' } : {}) }); } catch { /* telemetry is never allowed to break the gate */ }
+  try { appendRow({ reason: reason.slice(0, 200), detail: { branch: table }, ...(payload.tool_use_id ? { tool_use_id: String(payload.tool_use_id) } : {}), ...verdictFieldsOf() }); } catch { /* telemetry is never allowed to break the gate */ }
+}
+// The decision, the class and the run of the verdict the gate just wrote (the prelude's verdictFields); {} for a void, which no ask or deny answers.
+function verdictFieldsOf() {
+  try { return (prelude || require(PRELUDE)).verdictFields(); } catch { return {}; }
 }
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks where a person can answer and denies otherwise; with no
 // prelude, today's exit 2. `blockCall` writes the row itself, after the verdict, so an ask row carries the call id and `decision: 'ask'`. A deny keeps the text's own `MARKER: ` lead, which the
@@ -131,7 +135,7 @@ function blockCall(input, cls, text, route, branch) {
     code = p.blockExitCode(input, p.askOrBlock(input, said, { guard: 'guard-layer-table', cls, route }));
   }
   catch { process.stderr.write(text); }
-  blockRow(text.split('\n')[0], branch, global.BLOCK_VERDICT && global.BLOCK_VERDICT.decision);
+  blockRow(text.split('\n')[0], branch);
   process.exit(code); // guard-ask: blockCall exit
 }
 // One probe row per kind and id: a later gate run reads the same transcript again and writes none.
@@ -713,7 +717,7 @@ function holdUnpasted() {
   } catch { /* no prelude: today's deny */ }
   const output = verdict ? verdict.hookSpecificOutput : { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: line }; // guard-ask fallback: no prelude
   process.stdout.write(JSON.stringify({ ...(found.shown ? { systemMessage: `Alfred - the ${name}:\n${found.shown}` } : {}), hookSpecificOutput: output }));
-  blockRow(line, found.branch, verdict && verdict.decision);
+  blockRow(line, found.branch);
   if (verdict) global.BLOCK_VERDICT = { ...global.BLOCK_VERDICT, decision: verdict.decision, reason: verdict.hookSpecificOutput.permissionDecisionReason };
   process.exit(verdict ? (prelude || require(PRELUDE)).blockExitCode(payload, verdict.decision) : 0);
 }
