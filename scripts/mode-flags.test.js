@@ -10,7 +10,7 @@ const path = require('node:path');
 
 const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.js');
 
-const EMPTY = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null };
+const EMPTY = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null };
 
 // The 2.2.0 old prefix, built at run time: the rename sweep fails any tracked file that spells an old name.
 const OLD_FLOW = ['alfred', 'task-solve'].join('-');
@@ -98,6 +98,14 @@ const ROWS = [
     [`/${OLD_FLOW} X`, { family: true, request: 'X' }],
     ['/task-solve `--mode-auto-run-on` X', { run: [], old: [], autoRun: null, request: '`--mode-auto-run-on` X' }],
     ['  /task-solve   fix  it  ', { family: true, request: 'fix  it' }],
+    ['/alfred-code:mode:guard-level low', { mode: 'guard-level', guardLevel: 'low', extra: false, family: true, flagOnly: true }],
+    ['/alfred-code:mode:guard-level HIGH', { mode: 'guard-level', guardLevel: 'high', extra: false }],
+    ['/alfred-code:mode:guard-level medium', { mode: 'guard-level', guardLevel: 'medium', extra: false }],
+    ['/alfred-code:mode:guard-level', { mode: 'guard-level', guardLevel: null, extra: false }],
+    ['/alfred-code:mode:guard-level on', { mode: 'guard-level', guardLevel: null, extra: true }],
+    ['/alfred-code:mode:guard-level loud', { mode: 'guard-level', guardLevel: null, extra: true }],
+    ['/alfred-code:mode:guard-level low now', { mode: 'guard-level', guardLevel: null, extra: true }],
+    [`${SCORING} low`, { mode: 'scoring', scoring: null, extra: true }],
 ];
 
 test('modeFlags: a mode command line switches, a retired flag only lands in `old`, and nothing else is read', () => {

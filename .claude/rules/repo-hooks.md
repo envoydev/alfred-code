@@ -95,7 +95,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   **auto-run** (the mode commands, the owner's request of 2026-11-12; before them the stack-modes spec of 2026-10-27 and
   its four `--mode-*` flags, and auto-mode's per-run flag from the rulings of 2026-10-14 to 2026-10-17): three plugin
   commands under `setup-plugin/commands/mode/`, each typed ALONE on its line with `on` or `off` -
-  `/alfred-code:mode:auto-run`, `/alfred-code:mode:scoring`, `/alfred-code:mode:auto-compact`. `hook-prelude.js modeFlags`
+  `/alfred-code:mode:auto-run`, `/alfred-code:mode:scoring`, `/alfred-code:mode:auto-compact`; a fourth, `/alfred-code:mode:guard-level high|medium|low` (guard prompt classes, 2026-12-03), takes a level word instead of on or off, saves `ALFRED_CODE_GUARD_LEVEL` (`medium` removes the key) and is said by `communication-reminder.js`. `hook-prelude.js modeFlags`
   is the ONE parser every reader calls - the start hook, the scoring switch, the ON line, the banner, the dispatch guard
   and the stop contract's solve-flow mark. A mode command line gives `mode`, `flagOnly` and the field it switches
   (`autoRun`, `scoring`, `compact`); anything but one `on` / `off` after it sets `extra`, which switches nothing and is

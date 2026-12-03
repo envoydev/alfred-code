@@ -404,7 +404,7 @@
         <tr><td><span class="name">Agents</span></td><td>45</td><td class="desc">Designers, implementers and verifiers for ten domains, plus diagnosers, resolvers, analyzers and reviewers. Open the <b>Agents</b> tab.</td><td>a library: each seat the project picks is stored in <code>.alfred/stack/agents</code> and linked into <code>.claude/agents</code></td></tr>
         <tr><td><span class="name">Rules</span></td><td>18</td><td class="desc">Six always-on house basics and twelve path-scoped rules that attach a skill when a matching file is touched. Open the <b>Rules</b> tab.</td><td><code>.alfred/stack/rules/</code>, sent by the rule loader hook</td></tr>
         <tr><td><span class="name">Hooks</span></td><td>19</td><td class="desc">The guards, plus the hooks that load the rules, the docs, the preferences and the session history. Open the <b>Hooks</b> tab.</td><td>the core <code>alfred-code</code> plugin</td></tr>
-        <tr><td><span class="name">Commands</span></td><td>9</td><td class="desc">Install, update, configure, check and remove the stack, and switch the three modes. Open <b>Plugins &amp; commands</b>.</td><td>the core plugin: <code>/alfred-code:&lt;command&gt;</code></td></tr>
+        <tr><td><span class="name">Commands</span></td><td>10</td><td class="desc">Install, update, configure, check and remove the stack, and switch the modes and the guard level. Open <b>Plugins &amp; commands</b>.</td><td>the core plugin: <code>/alfred-code:&lt;command&gt;</code></td></tr>
         <tr><td><span class="name">Plugins</span></td><td>3</td><td class="desc">Optional: the claude-hud status line (recommended) and the C# and TypeScript language servers.</td><td>the Claude Code plugin cache</td></tr>
       </tbody>
     </table>
@@ -458,7 +458,7 @@ claude plugin install alfred-code@envoydev --scope local
       <h3>1 &middot; Install, then keep it current</h3>
       <p>One command per step; the installer is the only route that writes, on every OS.</p>
       <ol class="steps">
-        <li><div class="step"><span class="k">plugin</span><b>Install the core plugin</b><span><code>claude plugin install alfred-code@envoydev</code> - the hooks and the nine commands</span></div></li>
+        <li><div class="step"><span class="k">plugin</span><b>Install the core plugin</b><span><code>claude plugin install alfred-code@envoydev</code> - the hooks and the ten commands</span></div></li>
         <li><div class="step" style="--c:var(--design)"><span class="k">scan</span><b><code>/alfred-code:init</code></b><span>reads the project, finds its stacks, recommends a set with the reason for each row</span><span class="stop">stop - you pick</span></div></li>
         <li><div class="step" style="--c:var(--build)"><span class="k">install</span><b>The installer writes</b><span>skills and rules into <code>.alfred/stack/</code>, a link per skill, the settings, the install stamp</span></div></li>
         <li><div class="step" style="--c:var(--qa)"><span class="k">finish</span><b>Restart, <code>/alfred-code:init</code> again</b><span>the language servers, the status line, the first project docs</span></div></li>
@@ -1158,7 +1158,7 @@ claude plugin install alfred-code@envoydev --scope local
   <div class="panel" id="p-plugins" role="tabpanel" aria-labelledby="t-plugins">
     <div class="sec-head"><h2>Commands</h2></div>
     <p class="panel-intro">
-      The core plugin's nine commands. The first time: <b>init</b>, restart, <b>init</b> again; after that, <b>update</b>
+      The core plugin's ten commands. The first time: <b>init</b>, restart, <b>init</b> again; after that, <b>update</b>
       when a release lands. Not sure which one? Type <code>/alfred-code</code> and it names the command to run.
     </p>
     <table style="margin-top:18px">
@@ -1173,6 +1173,7 @@ claude plugin install alfred-code@envoydev --scope local
         <tr><td><code>/alfred-code:mode:auto-run on|off</code></td><td class="desc">Each question takes its recommended option, until off - new sessions included.</td></tr>
         <tr><td><code>/alfred-code:mode:scoring on|off [level] [rounds]</code></td><td class="desc">A fresh grader scores plans and root-cause verdicts before they are released, until off.</td></tr>
         <tr><td><code>/alfred-code:mode:auto-compact on|off</code></td><td class="desc">No fresh-session question: a long session compacts and goes on, until off.</td></tr>
+        <tr><td><code>/alfred-code:mode:guard-level high|medium|low</code></td><td class="desc">How much a guard asks: high asks wherever a person can answer, medium only for an act that cannot be undone, low parks that act under auto-run at once.</td></tr>
       </tbody>
     </table>
 

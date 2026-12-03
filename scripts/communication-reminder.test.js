@@ -849,3 +849,39 @@ test('v2 a failed save says why', () => { putRawMode(ROOT, '{ bad'); assert.stri
 test('v2 the ON line: auto-compact for either cause, with the window when it is known', () => { putMode(ROOT, { env: { ALFRED_CODE_AUTO_COMPACT: '1' }, modelSettings: { [MODEL]: { autoCompactWindow: 400000 } } });
     assert.match(outOf('s1', 'hello', {}, { transcript_path: transcriptFor(MODEL) }).systemMessage, /^Modes ON: .*auto-compact \(at 400k\)$/);
     putMode(ROOT, { env: { ALFRED_CODE_AUTO_COMPACT: '1' } }); assert.match(outOf('s1', 'hello').systemMessage, /auto-compact$/); });
+
+// the guard level (guard prompt classes, 2026-12-03): /alfred-code:mode:guard-level high|medium|low saves ALFRED_CODE_GUARD_LEVEL
+const GUARD_LEVEL = '/alfred-code:mode:guard-level';
+const GUARD_KEY = 'ALFRED_CODE_GUARD_LEVEL';
+test('guard level: low and high write the key and say the [mode] line', () => {
+    assert.strictEqual(lineOf(outOf('gl1', `${GUARD_LEVEL} low`)), '[mode] guard level is LOW');
+    assert.strictEqual(modeOf().env[GUARD_KEY], 'low');
+    assert.strictEqual(lineOf(outOf('gl1', `${GUARD_LEVEL} HIGH`)), '[mode] guard level is HIGH');
+    assert.strictEqual(modeOf().env[GUARD_KEY], 'high');
+});
+test('guard level: medium removes the key, the default, and keeps the user\'s other env key', () => {
+    putMode(ROOT, { env: { [GUARD_KEY]: 'low', MY_KEY: 'keep' } });
+    assert.strictEqual(lineOf(outOf('gl2', `${GUARD_LEVEL} medium`)), '[mode] guard level is MEDIUM');
+    assert.deepStrictEqual(modeOf().env, { MY_KEY: 'keep' });
+});
+test('guard level: a word other than the three changes nothing', () => {
+    putMode(ROOT, { env: { [GUARD_KEY]: 'low' } });
+    const before = rawMode();
+    assert.strictEqual(lineOf(outOf('gl3', `${GUARD_LEVEL} loud`)), '[mode] the guard level is high, medium or low - nothing changed');
+    assert.strictEqual(lineOf(outOf('gl3', `${GUARD_LEVEL} on`)), '[mode] the guard level is high, medium or low - nothing changed');
+    assert.strictEqual(rawMode(), before);
+});
+test('guard level: the loader carries the saved key into a hook env', () => {
+    outOf('gl4', `${GUARD_LEVEL} low`);
+    const env = { CLAUDE_PROJECT_DIR: ROOT };
+    require('../stack/hooks/layout.js').applyVariables(ROOT, env);
+    assert.strictEqual(env[GUARD_KEY], 'low');
+});
+test('guard level: the next prompt reads the saved level, and the Modes ON line lists it unless medium', () => {
+    outOf('gl5', `${GUARD_LEVEL} low`);
+    autoStamp('gl5');
+    assert.match(msgOf('gl5', `${AUTO_CMD} on`, OFF), /^Modes ON: auto-run, .*guard level low$/);
+    assert.match(msgOf('gl5', 'next', OFF), /guard level low$/);
+    outOf('gl5', `${GUARD_LEVEL} medium`);
+    assert.doesNotMatch(msgOf('gl5', 'next', OFF), /guard level/);
+});

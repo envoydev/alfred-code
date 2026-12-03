@@ -718,11 +718,15 @@ function removeStatus(root, deps, options) {
   return out;
 }
 
+// The saved guard level the loader gave this hook's env: 'high', 'medium' or 'low'; 'medium' where the prelude is absent.
+const guardLevelOf = (d) => { try { return d.prelude && d.prelude.guardLevel ? d.prelude.guardLevel(d.env) : 'medium'; } catch { return 'medium'; } };
+
 // The modes a status names, in the words and order of the first prompt's ON line (communication-reminder.js); '' when none is on.
 function modesLine(s) {
   const [sc, ac] = s && typeof s === 'object' ? [scoringOf(s), s.autoCompact || {}] : [null, {}];
   const on = [s && s.autoRun === true && 'auto-run', sc && sc.on && `scoring (level ${sc.level}${posInt(sc.rounds) ? ` rounds ${sc.rounds}` : ''})`,
-    ac.on && `auto-compact${posInt(ac.at) ? ` (at ${Math.round(ac.at / 1000)}k)` : ''}`].filter(Boolean);
+    ac.on && `auto-compact${posInt(ac.at) ? ` (at ${Math.round(ac.at / 1000)}k)` : ''}`,
+    s && (s.guardLevel === 'high' || s.guardLevel === 'low') && `guard level ${s.guardLevel}`].filter(Boolean);
   return on.length ? `Modes ON: ${on.join(', ')}` : '';
 }
 
@@ -748,8 +752,8 @@ function onSessionStart(payload, entry, deps) {
     const on = readerOn(root, d.env, d);
     if (!on) probeRow(p, { kind: 'status-gate', result: 'off', ms: msSince(gateFrom) }, d);
     writeStatus(p, { entry }, { when: 'always', deps: d, on });
-    if (['startup', 'resume', 'clear'].includes(p.source)) line = modesLine(readStatusFile(statusFile(p, d, on) || '', String(p.session_id))
-      || buildStatus(p, { entry, handoffPrompt: null }, d));
+    if (['startup', 'resume', 'clear'].includes(p.source)) line = modesLine({ ...(readStatusFile(statusFile(p, d, on) || '', String(p.session_id))
+      || buildStatus(p, { entry, handoffPrompt: null }, d)), guardLevel: guardLevelOf(d) });
     if (!root) return line;
     if (path.isAbsolute(root) && sweepDue(root, d)) {
       const sweepFrom = process.hrtime.bigint();

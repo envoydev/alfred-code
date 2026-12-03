@@ -803,6 +803,7 @@ function modeTypoWord(prompt) {
   return word && !more.length && MODE_TYPO_RE.test(word) ? word : '';
 }
 function modeCommand(pre, flags, root, stamp, markerFile) {
+  if (flags.mode === 'guard-level') return '';   // communication-reminder.js saves it and says the line, a wrong word included
   if (flags.extra) {
     const word = modeTypoWord(String(payload.prompt || ''));
     return word ? `[mode] '${word}' is not on or off - type \`${flags.commands[0]} on\` or \`off\`` : '[mode] type the command alone on its line, then on or off';

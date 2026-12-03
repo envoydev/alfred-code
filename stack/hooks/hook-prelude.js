@@ -846,15 +846,16 @@ function autoStampVerified(stamp, payload)
 const FLOW_FAMILY_RE = /^(?:alfred-code:)?(?:alfred-)?(?:task|capture|loop|issue|mode)-[a-z][a-z0-9-]*$/;
 // The grader's skill names, the shipped one first: a copy, a typed stack or a run under the old name acts until 4.0.0.
 const SCORING_SKILLS = Object.freeze(['mode-output-scoring', 'mode-output-scorer']);   // legacy name, until 4.0.0
-const MODE_COMMAND_RE = /^\/alfred-code:mode:(scoring|auto-run|auto-compact)$/i;
-const MODE_FIELD = { scoring: 'scoring', 'auto-run': 'autoRun', 'auto-compact': 'compact' };
+const MODE_COMMAND_RE = /^\/alfred-code:mode:(scoring|auto-run|auto-compact|guard-level)$/i;
+const MODE_FIELD = { scoring: 'scoring', 'auto-run': 'autoRun', 'auto-compact': 'compact', 'guard-level': 'guardLevel' };
+const GUARD_LEVEL_WORDS = Object.freeze(['high', 'medium', 'low']);   // the one word guard-level takes, where the others take on or off
 const MODE_LIKE_RE = /^--(?:mode-[a-z][a-z0-9-]*|auto-mode|score-(?:on|off))$/;
 const COMMAND_TOKEN_RE = /^\/[A-Za-z0-9:_-]+$/;
 const COMMAND_GROUP_MAX = 6;
 const commandSkill = (command) => bareSkill(String(command).replace(/^\//, ''));
 function modeFlags(text)
 {
-    const flags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, mode: null, extra: false, flagOnly: false,
+    const flags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false,
         old: [], level: null, rounds: null };
     if (typeof text !== 'string') return flags;
     const tagged = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text);
@@ -868,7 +869,9 @@ function modeFlags(text)
         const slots = /^scoring$/i.test(mode[1]) && tokens.length >= 3 && tokens.length <= 4 && tokens.slice(2).every((t) => /^\d+$/.test(t[0])) ? tokens.slice(2).map((t) => t[0]) : [];
         const [level = null, rounds = null] = slots;
         const word = tokens.length === 2 || slots.length ? tokens[1][0].toLowerCase() : '';
-        Object.assign(flags, { commands: [tokens[0][0]], family: true, flagOnly: true, mode: mode[1].toLowerCase(), extra: tokens.length > 1 && word !== 'on' && word !== 'off' });
+        const isGuardLevel = /^guard-level$/i.test(mode[1]);
+        const plain = isGuardLevel ? GUARD_LEVEL_WORDS.includes(word) : word === 'on' || word === 'off';
+        Object.assign(flags, { commands: [tokens[0][0]], family: true, flagOnly: true, mode: mode[1].toLowerCase(), extra: tokens.length > 1 && !plain });
         if (!flags.extra && word) Object.assign(flags, { [MODE_FIELD[flags.mode]]: word, level, rounds });
         return flags;
     }

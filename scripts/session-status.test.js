@@ -1897,3 +1897,13 @@ test('readerOn: with no plugin key set the answer is false, whatever the machine
     g.managedFile({ enabledPlugins: { 'some-other-plugin@market': true } });
     assert.strictEqual(g.on(), false, 'a managed file with another plugin only');
 });
+
+test('modesLine: a guard level other than medium is listed last', () =>
+{
+    assert.ok(S().modesLine({ autoRun: true, guardLevel: 'low' }).endsWith('guard level low'));
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'low' }), 'Modes ON: auto-run, guard level low');
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'high', scorer: { on: true, level: 80, rounds: 3 } }), 'Modes ON: auto-run, scoring (level 80 rounds 3), guard level high');
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'medium' }), 'Modes ON: auto-run');
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'loud' }), 'Modes ON: auto-run');
+    assert.strictEqual(S().modesLine({ autoRun: false, guardLevel: 'medium' }), '');
+});

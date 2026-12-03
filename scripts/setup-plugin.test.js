@@ -35,7 +35,7 @@ test('the stack owns the core and its retired names, never a sibling plugin of t
     for (const name of ['alfred-code', 'alfred-code-hooks']) assert.ok(!foreign.has(name), `${name} is the stack's`);
 });
 
-test('plugin.json is valid, the commands folder is listed (nine commands), and the router skill exists', () => {
+test('plugin.json is valid, the commands folder is listed (ten commands), and the router skill exists', () => {
     const pj = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.strictEqual(pj.name, 'alfred-code');
     assert.ok(typeof pj.version === 'string' && pj.version.trim() !== '');
@@ -46,7 +46,7 @@ test('plugin.json is valid, the commands folder is listed (nine commands), and t
     // The FOLDER is listed (2026-11-12): a sub-folder is one more `:` segment of the name (/alfred-code:mode:scoring).
     assert.deepStrictEqual(pj.commands, ['./commands/']);
     assert.deepStrictEqual(commandFiles(path.join(PLUGIN_DIR, 'commands')),
-        ['configure.md', 'init.md', 'mode/auto-compact.md', 'mode/auto-run.md', 'mode/scoring.md', 'status.md', 'uninstall.md', 'update.md', 'validate.md']);
+        ['configure.md', 'init.md', 'mode/auto-compact.md', 'mode/auto-run.md', 'mode/guard-level.md', 'mode/scoring.md', 'status.md', 'uninstall.md', 'update.md', 'validate.md']);
     for (const name of ['init', 'update', 'configure', 'validate', 'status', 'uninstall'])
     {
         assert.ok(fs.existsSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`)), `the /alfred-code:${name} command exists`);
@@ -2038,9 +2038,9 @@ test('validate: a catalog row\'s follow word is valid, named in the INVALID rule
     for (const row of rows) assert.ok(text.includes(`\`${row.validate.follow}\``), `${row.key}: '${row.validate.follow}' is named valid in the INVALID rule`);
 });
 
-// variables.js set refuses a mode key and drops the whole call, so validate reports the five MODE keys as modes with their
+// variables.js set refuses a mode key and drops the whole call, so validate reports the six MODE keys as modes with their
 // command, in step 8 and again where step 10 builds the one set call, and keeps each out of it (configure.md does the same).
-test('validate: the five mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
+test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat(/## 8\. Environment[\s\S]*?\n## 9\./.exec(body)[0]);
     const step10 = flat(/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body)[0]);
@@ -2049,7 +2049,7 @@ test('validate: the five mode keys are reported as modes with their command and 
         for (const key of layout.MODE_KEYS) assert.ok(text.includes(`\`${key}\``), `${name} names ${key}`);
         assert.match(text, /mode key[^.]*(is|are) (reported|a mode)/i, `${name} reports them as modes`);
     }
-    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [rounds]'])
+    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [rounds]', '/alfred-code:mode:guard-level high|medium|low'])
         assert.ok(step8.includes(`\`${command}\``), `step 8 names ${command}`);
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');
 });
