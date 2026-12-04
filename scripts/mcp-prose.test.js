@@ -78,7 +78,7 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
 {
     const shipped = [
         ...each('stack', /\.(md|js|json)$/), ...each('setup-plugin', /\.(md|js|json)$/),
-        'meta/shared-rules.json', 'docs/alfred-code.html', ...require('./claude-docs.js').claudeDocFiles(),
+        'meta/shared-rules.json', 'docs/alfred-code.html', ...require('./claude-docs.mts').claudeDocFiles(),
     ];
     for (const f of shipped)
     {

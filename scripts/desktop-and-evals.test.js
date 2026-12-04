@@ -4,7 +4,7 @@
 // behaviour itself is pinned where it runs (build-marketplace, install-mcp).
 const test = require('node:test');
 const assert = require('node:assert');
-const { readClaudeDocs } = require('./claude-docs.js');
+const { readClaudeDocs } = require('./claude-docs.mts');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

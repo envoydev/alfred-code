@@ -2,18 +2,19 @@
 // I45): each case pins one finding's fix - a stale platform fact, an unresolved slot in the generated
 // capabilities rule, the always-on budget measuring the wrong set, a stale rationale, and the generated rule
 // restating the baselines.
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const { readClaudeDocs } = require('./claude-docs.js');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { readClaudeDocs } from './claude-docs.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (text) => text.replace(/\s+/g, ' ');
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (text: string) => text.replace(/\s+/g, ' ');
 const CAPS_DIR = 'stack/skills/capture-awareness';
 const SCRIPT = path.join(ROOT, CAPS_DIR, 'scripts', 'awareness-state.js');
 // The agents reference holds the doc's copy target, the stamped usage policy and the routing map.
@@ -21,7 +22,7 @@ const TEMPLATE = `${CAPS_DIR}/references/agents.md`;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'capabilities-rule-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
-function write(p, text)
+function write(p: string, text: string): string
 {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, text);
@@ -34,7 +35,7 @@ function policyBlock()
     const lines = read(TEMPLATE).split('\n');
     const at = lines.findIndex((l) => /<!--\s*policy-rev:/.test(l));
     const out = [];
-    for (let i = at + 1; i < lines.length && !/^#{1,6} /.test(lines[i]) && !/^```/.test(lines[i]); i++) out.push(lines[i]);
+    for (let i = at + 1; i < lines.length && !/^#{1,6} /.test(lines[i] ?? '') && !/^```/.test(lines[i] ?? ''); i++) out.push(lines[i]);
     return out.join('\n');
 }
 
@@ -49,7 +50,7 @@ function routingMapText()
 }
 
 // A project the script can inventory with no CLI on PATH: its servers come from .mcp.json.
-function project(name, { servers = ['playwright-chrome', 'windows-desktop'], settings, local, account } = {})
+function project(name: string, { servers = ['playwright-chrome', 'windows-desktop'], settings, local, account }: { servers?: string[]; settings?: object; local?: object | string; account?: object } = {})
 {
     const root = path.join(TMP, name);
     write(path.join(root, '.claude', 'skills', 'capture-awareness', 'SKILL.md'), '---\nname: capture-awareness\ndescription: "x"\ndisable-model-invocation: true\n---\n');
@@ -62,7 +63,7 @@ function project(name, { servers = ['playwright-chrome', 'windows-desktop'], set
     return { root, home };
 }
 
-function run(args, { cwd, home, env = {} })
+function run(args: string[], { cwd, home, env = {} }: { cwd: string; home?: string; env?: Record<string, string> })
 {
     fs.mkdirSync(path.join(TMP, 'empty-bin'), { recursive: true });
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { PATH: path.join(TMP, 'empty-bin'), HOME: home || TMP, ...env } });
@@ -74,7 +75,7 @@ function loadScript()
     assert.match(fs.readFileSync(SCRIPT, 'utf8'), /if \(require\.main === module\)/, 'the script runs main() on require - no unit entry points');
     return require(SCRIPT);
 }
-const rowsOf = (out) => out.split('\n').filter((l) => /^\s+- `/.test(l)).map((l) => l.trim());
+const rowsOf = (out: string) => out.split('\n').filter((l) => /^\s+- `/.test(l)).map((l) => l.trim());
 
 // ------------------------------------------------------------------ I19
 
@@ -94,10 +95,10 @@ test('I20: the rows name the resolved data root, never the slots', () =>
     const { root, home } = project('data-root-default', { servers: ['playwright-chrome', 'playwright-firefox', 'windows-desktop'] });
     const rows = rowsOf(run([], { cwd: root, home }).out);
     assert.equal(rows.length, 3, rows.join('\n'));
-    assert.ok(rows[0].startsWith('- `playwright-chrome` - the browser server') && rows[1].startsWith('- `playwright-firefox` - the browser server'), rows.join('\n'));
+    assert.ok(rows[0]?.startsWith('- `playwright-chrome` - the browser server') && rows[1]?.startsWith('- `playwright-firefox` - the browser server'), rows.join('\n'));
     for (const row of rows.slice(0, 2)) assert.ok(row.includes("the server's `--output-dir`"), row);
     // stage 1 B12: the desktop exec guard retired, so the desktop row names no guard or receipt and carries no data root.
-    assert.ok(rows[2].includes("with no guard in front of it - only on the user's ask") && !rows[2].includes('DESKTOP-EXEC-ALLOW'), rows[2]);
+    assert.ok(rows[2]?.includes("with no guard in front of it - only on the user's ask") && !rows[2].includes('DESKTOP-EXEC-ALLOW'), rows[2]);
     for (const row of rows) assert.doesNotMatch(row, /<data root>|<engine>|<server>|<docs-path>/, row);
 });
 
@@ -148,7 +149,7 @@ test('I20: --verify fails a rule still holding an unresolved slot', () =>
 
 test('I21: the injected rule text drops the frontmatter and block HTML comments, never a fenced one', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.mts');
+    const { injectedRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const text = '---\ndescription: a note nobody is sent\n---\n\n# Rule\n\n- keep this\n\n<!-- Maintainer note: stripped\n     across lines. -->\n\n```md\n<!-- kept: inside a fence -->\n```\n- and this\n';
     const got = injectedRuleText(text);
     assert.ok(!got.includes('description:'), got);
@@ -159,7 +160,7 @@ test('I21: the injected rule text drops the frontmatter and block HTML comments,
 
 test('I21: the always-on surface skips manual-only descriptions and prices the generated rule\'s fixed text', () =>
 {
-    const { alwaysOnSurface } = require('./always-on-surface.mts');
+    const { alwaysOnSurface } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const base = path.join(TMP, 'surface');
     write(path.join(base, 'rules', 'baseline-a.md'), '---\ndescription: x\n---\n\nABCDE\n\n<!-- note -->\n');
     write(path.join(base, 'rules', 'scoped.md'), '---\npaths: ["**/*.cs"]\n---\n\nlazy text\n');
@@ -183,7 +184,7 @@ test('I21: the always-on surface skips manual-only descriptions and prices the g
 // of the listing's 45,027 chars - and check 33 measured none of it.
 test('C28: the always-on surface measures each seat\'s listed tools suffix and prints it beside the capped parts', () =>
 {
-    const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.mts');
+    const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const base = path.join(TMP, 'surface-tools');
     write(path.join(base, 'rules', 'r.md'), 'R\n');
     write(path.join(base, 'agents', 'inline.md'), '---\nname: inline\ndescription: "d"\ntools: Read, Bash\n---\n');
@@ -235,7 +236,7 @@ test('I24: the stamped policy drops the docs-placement and memory lines and stat
 // the name the record of the shipped servers registers it under.
 test('I24: the routing map keys one row per recorded server and names no server the stack shipped', () =>
 {
-    const keys = routingMapText().split('\n').map((l) => /^- `([^`]+)` - /.exec(l)).filter(Boolean).map((m) => m[1]);
+    const keys = routingMapText().split('\n').map((l) => /^- `([^`]+)` - /.exec(l)).filter((m): m is RegExpExecArray => m !== null).map((m) => m[1]);
     assert.deepStrictEqual(keys, ['playwright', 'windows-desktop', 'macos-desktop', 'appium-mcp']);
     const record = Object.keys(JSON.parse(read('stack/mcp/original-mcps.json')).mcpServers);
     for (const key of keys.slice(1)) assert.ok(record.includes(key), `${key} is a record name`);
@@ -247,11 +248,11 @@ test('I24: the routing map keys one row per recorded server and names no server 
 // baselines are locked into every install, so the generated rule paid ~190 chars for a copy of them.
 test('I24: the generated rule holds no sentence a baseline owns', () =>
 {
-    const registry = JSON.parse(read('meta/shared-rules.json')).rules;
+    const registry: Record<string, { owner?: { file: string; marker: string } }> = JSON.parse(read('meta/shared-rules.json')).rules;
     const generated = squash(`${policyBlock()}\n${routingMapText()}`);
     const restated = Object.entries(registry)
         .filter(([, r]) => r.owner && /^stack\/rules\/alfred-/.test(r.owner.file))
-        .filter(([, r]) => generated.includes(squash(r.owner.marker)))
+        .filter(([, r]) => generated.includes(squash(r.owner?.marker ?? '')))
         .map(([id]) => id);
     assert.deepStrictEqual(restated, []);
     assert.ok(!registry['navigation-edit-tools'], 'the edit line has one home, the navigation rule');
@@ -263,10 +264,10 @@ test('I24: the report prints one row per registered server, and --verify passes 
     const { out } = run([], { cwd: root, home });
     const rows = rowsOf(out);
     assert.equal(rows.length, 2, rows.join('\n'));
-    assert.equal(rows.filter((r) => /^- `playwright-chrome` - /.test(r)).length, 1, rows.join('\n'));
-    assert.equal(rows.filter((r) => /^- `windows-desktop` - /.test(r)).length, 1, rows.join('\n'));
+    assert.equal(rows.filter((r: string) => /^- `playwright-chrome` - /.test(r)).length, 1, rows.join('\n'));
+    assert.equal(rows.filter((r: string) => /^- `windows-desktop` - /.test(r)).length, 1, rows.join('\n'));
     const unknown = rowsOf(run([], { cwd: project('unknown-server', { servers: ['serena'] }).root, home }).out);
-    assert.deepStrictEqual(unknown.map((r) => /^- `([^`]+)` - routing: see project docs\./.exec(r)?.[1]), ['serena'], 'a server the map does not key gets the unknown row');
+    assert.deepStrictEqual(unknown.map((r: string) => /^- `([^`]+)` - routing: see project docs\./.exec(r)?.[1]), ['serena'], 'a server the map does not key gets the unknown row');
 
     const skill = read(TEMPLATE).split('\n');
     const at = skill.findIndex((l) => /<!--\s*policy-rev:/.test(l));
@@ -300,7 +301,7 @@ test('I12: the navigation rule keeps rename and safe delete, every other edit on
 
 test('I45: the macOS row leads with the failed start, and an empty snapshot only past the skip switch', () =>
 {
-    const row = squash(routingMapText().split('\n').find((l) => l.startsWith('- `macos-desktop`')));
+    const row = squash(routingMapText().split('\n').find((l) => l.startsWith('- `macos-desktop`')) ?? '');
     assert.ok(!row.includes('an empty snapshot means the Accessibility grant is missing'), row);
     assert.ok(row.includes('fails to connect at start') && row.includes('System Settings opens'), row);
     assert.ok(row.includes('`MACOS_MCP_SKIP_PERMISSION_CHECK=1`'), row);
@@ -309,7 +310,7 @@ test('I45: the macOS row leads with the failed start, and an empty snapshot only
 
 test('I10 / stage 1 B12: the Windows row keeps FileSystem excluded and App launch_executable on the user\'s ask', () =>
 {
-    const row = squash(routingMapText().split('\n').find((l) => l.startsWith('- `windows-desktop`')));
+    const row = squash(routingMapText().split('\n').find((l) => l.startsWith('- `windows-desktop`')) ?? '');
     assert.ok(row.includes('`FileSystem`'), row);
     assert.ok(row.includes('`launch_executable`') && row.includes("with no guard in front of it - only on the user's ask") && !row.includes('DESKTOP-EXEC-ALLOW'), row);
 });
@@ -320,21 +321,21 @@ test('appium-mcp: the row names the server\'s output dirs and the registration\'
     const { root, home } = project('mobile-row', { servers: ['appium-mcp'] });
     const rows = rowsOf(run([], { cwd: root, home }).out);
     assert.strictEqual(rows.length, 1, rows.join('\n'));
-    assert.ok(rows[0].startsWith('- `appium-mcp` - the mobile server (appium-mcp)'), rows[0]);
-    for (const dir of ['PAGE_SOURCES_DIR', 'SCREENSHOTS_DIR']) assert.ok(rows[0].includes(`\`${dir}\``), rows[0]);
-    assert.match(rows[0], /ToolSearch select:mcp__appium-mcp__appium_session_management,mcp__appium-mcp__appium_find_element,/);   // mcp-fixture: the registration spelling a copy-route row is re-spelled to
-    assert.doesNotMatch(rows[0], /<data root>|<server>|<engine>/, rows[0]);
+    assert.ok(rows[0]?.startsWith('- `appium-mcp` - the mobile server (appium-mcp)'), rows[0]);
+    for (const dir of ['PAGE_SOURCES_DIR', 'SCREENSHOTS_DIR']) assert.ok(rows[0]?.includes(`\`${dir}\``), rows[0]);
+    assert.match(rows[0] ?? '', /ToolSearch select:mcp__appium-mcp__appium_session_management,mcp__appium-mcp__appium_find_element,/);   // mcp-fixture: the registration spelling a copy-route row is re-spelled to
+    assert.doesNotMatch(rows[0] ?? '', /<data root>|<server>|<engine>/, rows[0]);
 });
 
 // ---------------------------------------------------------------- the project split and the map line (spec 2026-10-29)
 // `--rule` imports AGENTS, PROJECT-INFO, RUN-AND-DEBUG, RESOURCES, RELATED (with an entry) and USER (whenever it exists),
 // each only when the file exists; it prints a size line per import and an over-budget line past a cap (1.4); and the
 // architecture map is a pointer line after the imports, never an import, which retires alfred-architecture.md (1.7).
-const AW = (root) => path.join(root, '.alfred', 'docs', 'awareness');
-const AWARE_RULE = (root) => path.join(root, '.claude', 'rules', 'alfred-awareness.md');
-const importsOf = (root) => fs.readFileSync(AWARE_RULE(root), 'utf8').split('\n').filter((l) => l.startsWith('@'))
+const AW = (root: string) => path.join(root, '.alfred', 'docs', 'awareness');
+const AWARE_RULE = (root: string) => path.join(root, '.claude', 'rules', 'alfred-awareness.md');
+const importsOf = (root: string) => fs.readFileSync(AWARE_RULE(root), 'utf8').split('\n').filter((l) => l.startsWith('@'))
     .map((l) => l.replace('@../../.alfred/docs/awareness/', ''));
-const stamped = (title) => `Captured: main@abc1234, 2026-10-30\n\n# ${title}\n`;
+const stamped = (title: string) => `Captured: main@abc1234, 2026-10-30\n\n# ${title}\n`;
 const MAP_LINE = 'Architecture map: `.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md` - only pointed at, never imported: read it by section before a structural change.';
 // The retired marker as 3.3.0 wrote it.
 const MARKER_330 = '---\ndescription: Project architecture capture marker - generated by /capture-architecture; edit via a re-run.\n---\n\n' // legacy

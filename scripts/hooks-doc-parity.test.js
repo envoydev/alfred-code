@@ -23,7 +23,7 @@ test('I1: every shell guard reads the shell route from shell-writes.js, and no h
   assert.ok(!('shell-tool-route' in (rules.rules || rules)), 'the pin on the inline copies is retired');
 });
 
-const claude = () => require('./claude-docs.js').readClaudeDocs();
+const claude = () => require('./claude-docs.mts').readClaudeDocs();
 const manifestRows = () => JSON.parse(read('meta/stack-manifest.json')).hooks;
 
 test('I1: CLAUDE.md names the Monitor route and the widened dispatcher matcher', () => {

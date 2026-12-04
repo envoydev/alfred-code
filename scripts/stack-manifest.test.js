@@ -122,7 +122,7 @@ test('stack-manifest: the twins folder is gone, and no script or test names it',
     // The repo root is never walked (only its named directories are), so a root file - the instruction file's
     // own installer-layout prose named the deleted twins unmarked and the sweep missed it - is
     // checked explicitly by name instead.
-    const SCAN_FILES = [...require('./claude-docs.js').claudeDocFiles(), 'README.md', 'docs/install-footprint.md'];
+    const SCAN_FILES = [...require('./claude-docs.mts').claudeDocFiles(), 'README.md', 'docs/install-footprint.md'];
     const TWIN_PATTERN = /scripts\/os\//;
     const offenders = [];
     const check = (full) =>

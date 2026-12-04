@@ -10,7 +10,7 @@ require('./hook-test-env').isolateHookSuite();
 const { verdictResult } = require('./hook-test-env');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
 const assert = require('node:assert');
-const { readClaudeDocs } = require('./claude-docs.js');
+const { readClaudeDocs } = require('./claude-docs.mts');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

@@ -54,7 +54,7 @@ test('M-F4-1: meta/environment.json describes ALFRED_CODE_INSTRUMENT=0 as a node
 // left with the servers in 2.10.1, so the docs no longer describe it, and the preload spelling keeps its own sentence
 // in the catalog rule: a seat's preloads are bare in the source since 2.1.0.
 test('M-F4-3: the docs describe no MCP copy route, and the preload spelling keeps its own sentence', () => {
-    const claudeMd = require('./claude-docs.js').readClaudeDocs();
+    const claudeMd = require('./claude-docs.mts').readClaudeDocs();
     assert.doesNotMatch(claudeMd, /`ALFRED_CODE_MCPS_VIA_PLUGIN=false` restores/, 'the MCP copy-route sentence came back');
     assert.match(claudeMd, /`skills:` preloads are BARE - the project copy/, 'the preload spelling names its own rule');
 });
