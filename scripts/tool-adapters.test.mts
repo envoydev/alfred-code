@@ -1,25 +1,45 @@
-'use strict';
 // The adapter table: meta/tool-adapters.json (hand-edited) is built into the copy the capture skill and the hooks read,
 // each type's pinned version and tool list folded in from meta/mcp-tools.json; lint check 66 fails a stale copy.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { build, drift, META, SHIPPED } = require('./tool-adapters.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { build, drift, META, SHIPPED } from './tool-adapters.mts';
 
-const readMeta = () => JSON.parse(fs.readFileSync(META, 'utf8'));
+const require = createRequire(import.meta.url);
+
+interface TestMeta
+{
+    jobs: { navigation: { default: string[] } };
+    types: {
+        serena: { pin: string; off: string[]; context?: string; jobs: { navigation: string[]; refactoring?: string[] } };
+        playwright: { pin: string; edit: string[] };
+        'memory-service': { pin: string; jobs: { memory: string[] } };
+    };
+}
+interface PinsFile { servers: { 'alfred-memory': { tools: string[] } } }
+interface OriginalMcps { mcpServers: { serena: { args: string[] } } }
+
+const readMeta = (): TestMeta => JSON.parse(fs.readFileSync(META, 'utf8'));
+const typeOf = (table: ReturnType<typeof build>, name: string): ReturnType<typeof build>['types'][string] =>
+{
+    const found = table.types[name];
+    assert.ok(found, `the built table has the type ${name}`);
+    return found;
+};
 
 test('build folds each type\'s pinned version and tools', () =>
 {
     const t = build();
-    assert.strictEqual(t.types.serena.version, '2.1.0');
-    assert.ok(t.types.serena.tools.includes('find_symbol'));
-    assert.strictEqual(t.types.context7.version, null);
-    assert.deepStrictEqual(t.types.context7.tools, ['query-docs', 'resolve-library-id']);
-    assert.deepStrictEqual(t.jobs.navigation.default, ['serena', 'LSP', 'Grep']);
+    assert.strictEqual(typeOf(t, 'serena').version, '2.1.0');
+    assert.ok(typeOf(t, 'serena').tools.includes('find_symbol'));
+    assert.strictEqual(typeOf(t, 'context7').version, null);
+    assert.deepStrictEqual(typeOf(t, 'context7').tools, ['query-docs', 'resolve-library-id']);
+    assert.deepStrictEqual(t.jobs['navigation']?.default, ['serena', 'LSP', 'Grep']);
     assert.strictEqual(t.generatedBy, 'tool-adapters');
-    assert.strictEqual(t.note, undefined, 'the built copy drops the hand-edit note');
+    assert.strictEqual(Reflect.get(t, 'note'), undefined, 'the built copy drops the hand-edit note');
 });
 
 test('build refuses a job or edit tool the pinned server does not have', () =>
@@ -43,12 +63,12 @@ test('serena serves its pin less the six tools its upstream claude-code context 
     const meta = readMeta();
     assert.deepStrictEqual(meta.types.serena.off, SIX);
     assert.strictEqual(meta.types.serena.context, undefined, 'no stack context file');
-    assert.ok(!fs.existsSync(path.join(__dirname, '..', 'stack', 'mcp', 'navigation-context.yml')), 'the stack ships no navigation context');
-    assert.ok(/--context","claude-code"/.test(JSON.stringify(require('../stack/mcp/original-mcps.json').mcpServers.serena.args)), 'the record launches the upstream context');
+    assert.ok(!fs.existsSync(path.join(import.meta.dirname, '..', 'stack', 'mcp', 'navigation-context.yml')), 'the stack ships no navigation context');
+    assert.ok(/--context","claude-code"/.test(JSON.stringify((require('../stack/mcp/original-mcps.json') as OriginalMcps).mcpServers.serena.args)), 'the record launches the upstream context');
     const t = build();
-    for (const tool of SIX) assert.ok(!t.types.serena.tools.includes(tool), tool);
-    for (const tool of ['write_memory', 'replace_symbol_body', 'onboarding', 'rename_symbol', 'find_symbol']) assert.ok(t.types.serena.tools.includes(tool), tool);
-    assert.strictEqual(t.types.serena.off, undefined, 'the built copy carries the served list, not the off list');
+    for (const tool of SIX) assert.ok(!typeOf(t, 'serena').tools.includes(tool), tool);
+    for (const tool of ['write_memory', 'replace_symbol_body', 'onboarding', 'rename_symbol', 'find_symbol']) assert.ok(typeOf(t, 'serena').tools.includes(tool), tool);
+    assert.strictEqual(Reflect.get(typeOf(t, 'serena'), 'off'), undefined, 'the built copy carries the served list, not the off list');
     meta.types.serena.jobs.navigation.push('read_file');
     assert.throws(() => build({ meta }), /serena: read_file is not a tool of alfred-navigation at 2\.1\.0 as its upstream context serves it/);
     const odd = readMeta();
@@ -59,11 +79,11 @@ test('serena serves its pin less the six tools its upstream claude-code context 
 // Since 2.10.1 the install denies no server tool (it ships none): a type with no context file serves its whole pin.
 test('a type with no context file serves its whole pin', () =>
 {
-    const pins = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'mcp-tools.json'), 'utf8')).servers;
+    const pins = (JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'mcp-tools.json'), 'utf8')) as PinsFile).servers;
     const t = build();
-    assert.deepStrictEqual(t.types['memory-service'].tools, [...pins['alfred-memory'].tools].sort());
-    assert.ok(t.types.playwright.tools.includes('browser_run_code_unsafe'));
-    assert.ok(t.types.playwright.tools.includes('browser_navigate'));
+    assert.deepStrictEqual(typeOf(t, 'memory-service').tools, [...pins['alfred-memory'].tools].sort());
+    assert.ok(typeOf(t, 'playwright').tools.includes('browser_run_code_unsafe'));
+    assert.ok(typeOf(t, 'playwright').tools.includes('browser_navigate'));
     const meta = readMeta();
     meta.types['memory-service'].jobs.memory.push('memory_nonexistent');
     assert.throws(() => build({ meta }), /memory-service: memory_nonexistent is not a tool of alfred-memory at 12\.1\.1$/);
@@ -98,7 +118,7 @@ test('drift is empty for the committed copy and names a stale one', () =>
     {
         const file = path.join(dir, 'tool-adapters.json');
         const stale = build();
-        stale.types.serena.version = '1.0.0';
+        typeOf(stale, 'serena').version = '1.0.0';
         fs.writeFileSync(file, `${JSON.stringify(stale, null, 2)}\n`);
         assert.deepStrictEqual(drift({ file }), ['stack/skills/capture-preferences/scripts/tool-adapters.json is not what meta/tool-adapters.json builds - run npm run tool-adapters']);
         assert.deepStrictEqual(drift({ file: path.join(dir, 'absent.json') }), ['stack/skills/capture-preferences/scripts/tool-adapters.json is missing - run npm run tool-adapters']);

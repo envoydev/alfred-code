@@ -2704,9 +2704,9 @@ function main()
     catch (err) { seatDrift = [`meta/seat-tools.json or meta/mcp-tools.json could not be read (${err.message}), so no seat's tool lines were checked`]; }
     for (const finding of seatDrift) flag(finding);
     // 66. The adapter table the capture skill and the hooks read is what meta/tool-adapters.json builds
-    // (scripts/tool-adapters.js): a stale copy, or a job or edit tool its pinned server does not have, is a finding.
+    // (scripts/tool-adapters.mts): a stale copy, or a job or edit tool its pinned server does not have, is a finding.
     let adapterDrift;
-    try { adapterDrift = require('./tool-adapters.js').drift(); }
+    try { adapterDrift = require('./tool-adapters.mts').drift(); }
     catch (err) { adapterDrift = [`meta/tool-adapters.json or meta/mcp-tools.json could not be read (${err.message}), so the adapter table was not checked`]; }
     for (const finding of adapterDrift) flag(finding);
     // 68. Every claim of meta/conformance.json cites the line that states its behaviour (scripts/conformance.js): a marker
@@ -3173,7 +3173,7 @@ const REALPATH_PINS = {
     'scripts/shell-guards.test.js': 7,
     'scripts/shell-writes.test.mts': 1,
     'scripts/source-cache.test.js': 2,
-    'scripts/tools-doc.test.js': 1,
+    'scripts/tools-doc.test.mts': 1,
     'scripts/tools-inventory.test.js': 1,
     'scripts/tools-order.test.js': 1,
     'scripts/tools-refresh.test.js': 1,

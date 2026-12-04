@@ -1,16 +1,32 @@
-'use strict';
 // The tools doc (TOOLS-PREFERENCES.md): parsed through the preferences section reader with its own fields, linted
 // against the adapter table and this machine's inventory, its next id past the retired ones.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const SCRIPTS = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const require = createRequire(import.meta.url);
+const SCRIPTS = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts');
 const TOOLS = path.join(SCRIPTS, 'tools.js');
-const { parseToolsDoc, lintToolsDoc, nextToolsId, readAdapters, TOOLS_CAP, TOOLS_FIELD } = require(TOOLS);
-const { parseSections } = require(path.join(SCRIPTS, 'preferences.js'));
+
+interface Adapters { types: Record<string, unknown> }
+interface Inventory { version: number; captured: string; servers: Record<string, { type: string; tools: Record<string, { readOnly: null; destructive: null; target: null }> }> }
+interface ToolsEntry { id: string; job: string; ranks: unknown[]; purpose: string; deny: unknown[] }
+interface ToolsApi
+{
+    parseToolsDoc: (text: string, adapters?: Adapters) => { entries: ToolsEntry[]; problems: string[] };
+    lintToolsDoc: (text: string, options?: { adapters?: Adapters; inventory?: Inventory | null; shapeOnly?: boolean }) => { problems: string[]; notes: string[] };
+    nextToolsId: (text: string) => string;
+    readAdapters: () => Adapters;
+    TOOLS_CAP: number;
+    TOOLS_FIELD: RegExp;
+}
+interface PreferencesApi { parseSections: (text: string, field?: RegExp) => { fields: Record<string, string> }[] }
+const { parseToolsDoc, lintToolsDoc, nextToolsId, readAdapters, TOOLS_CAP, TOOLS_FIELD } = require(TOOLS) as ToolsApi;
+const { parseSections } = require(path.join(SCRIPTS, 'preferences.js')) as PreferencesApi;
 
 const EXAMPLE = [
     '# Tools preferences', '', 'Updated: 2026-10-23', '',
@@ -24,15 +40,15 @@ const EXAMPLE = [
     '- Purpose: read schema and data while debugging; never write', '',
     '## T4 - Not for agents', '<!-- id: t4 -->', '- Job: deny', '- Deny: own:postgres, own:jetbrains execute_terminal_command',
     '- Why: database access and messages stay with the main session', ''].join('\n');
-const server = (type, tools) => ({ type, tools: Object.fromEntries(tools.map((t) => [t, { readOnly: null, destructive: null, target: null }])) });
-const INVENTORY = { version: 1, captured: '2026-10-23', servers: {
+const server = (type: string, tools: string[]) => ({ type, tools: Object.fromEntries(tools.map((t: string) => [t, { readOnly: null, destructive: null, target: null }])) });
+const INVENTORY: Inventory = { version: 1, captured: '2026-10-23', servers: {
     mcp__jetbrains__: server('own:jetbrains', ['find_usages', 'get_symbol_info', 'execute_terminal_command']),
     mcp__exa__: server('own:exa', ['web_search_exa']),
     mcp__postgres__: server('own:postgres', ['query']),
 } };
 const adapters = readAdapters();
-const lint = (text, inventory = INVENTORY) => lintToolsDoc(text, { adapters, inventory });
-const swap = (from, to) => EXAMPLE.replace(from, to);
+const lint = (text: string, inventory: Inventory | null = INVENTORY) => lintToolsDoc(text, { adapters, inventory });
+const swap = (from: string, to: string): string => EXAMPLE.replace(from, to);
 
 test('parseToolsDoc reads ranks, purpose and the deny list', () =>
 {
@@ -40,12 +56,14 @@ test('parseToolsDoc reads ranks, purpose and the deny list', () =>
     assert.deepStrictEqual(parseToolsDoc(EXAMPLE).entries, entries, 'the table is read when none is handed in');
     assert.deepStrictEqual(problems, []);
     assert.deepStrictEqual(entries.map((e) => [e.id, e.job]), [['T1', 'navigation'], ['T2', 'documentation'], ['T3', 'database'], ['T4', 'deny']]);
-    assert.deepStrictEqual(entries[0].ranks, [
+    const [first, , , fourth] = entries;
+    assert.ok(first !== undefined && fourth !== undefined, 'the example has four entries');
+    assert.deepStrictEqual(first.ranks, [
         { kind: 'server', type: 'own:jetbrains', tools: ['find_usages', 'get_symbol_info'] },
         { kind: 'server', type: 'serena', tools: ['find_symbol', 'find_referencing_symbols'] },
         { kind: 'builtin', name: 'LSP' }, { kind: 'builtin', name: 'Grep' }]);
-    assert.strictEqual(entries[0].purpose, 'locate symbols, callers and types before reading or editing code');
-    assert.deepStrictEqual(entries[3].deny, [{ type: 'own:postgres', tool: null }, { type: 'own:jetbrains', tool: 'execute_terminal_command' }]);
+    assert.strictEqual(first.purpose, 'locate symbols, callers and types before reading or editing code');
+    assert.deepStrictEqual(fourth.deny, [{ type: 'own:postgres', tool: null }, { type: 'own:jetbrains', tool: 'execute_terminal_command' }]);
 });
 
 test('lint passes the example with an inventory holding its own types', () =>
@@ -157,8 +175,11 @@ test('nextToolsId skips retired ids', () =>
 test('parseSections keeps its default fields', () =>
 {
     const text = '## C1 - One\n- Rule: a rule\n- Job: navigation\n';
-    assert.deepStrictEqual(parseSections(text)[0].fields, { Rule: 'a rule' });
-    assert.deepStrictEqual(parseSections(text, TOOLS_FIELD)[0].fields, { Job: 'navigation' });
+    const byDefault = parseSections(text)[0];
+    const byToolsField = parseSections(text, TOOLS_FIELD)[0];
+    assert.ok(byDefault !== undefined && byToolsField !== undefined, 'one section');
+    assert.deepStrictEqual(byDefault.fields, { Rule: 'a rule' });
+    assert.deepStrictEqual(byToolsField.fields, { Job: 'navigation' });
 });
 
 test('the lint command reads the doc under the docs root', () =>
@@ -190,7 +211,7 @@ test('the lint command reads the doc under the docs root', () =>
 // The skill's tools area runs these commands by name; a renamed one would leave the flow calling a command that is gone.
 test('tools-area.md names every tools.js command it runs, and the CLI accepts each', () =>
 {
-    const text = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'tools-area.md'), 'utf8');
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'tools-area.md'), 'utf8');
     for (const cmd of ['inventory', 'lint', 'order', 'next']) assert.ok(text.includes(`tools.js ${cmd}`), cmd);
     assert.strictEqual(spawnSync(process.execPath, [TOOLS, 'nope']).status, 2);
 });
@@ -206,11 +227,12 @@ test('an empty or entry-less doc fails lint', () =>
 // lint refuses sends the capture into a fix loop (the final review, Minor 6, re-graded).
 test('every rank tools-area.md spells lints, and it shows a known type\'s', () =>
 {
-    const text = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'tools-area.md'), 'utf8');
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'tools-area.md'), 'utf8');
     const known = Object.keys(readAdapters().types);
-    const ranks = [...text.matchAll(/`((?:own:[a-z][\w-]*|[a-z][\w-]*) [A-Za-z_][\w-]*(?:, [A-Za-z_][\w-]*)*)`/g)].map((m) => m[1])
-        .filter((r) => r.startsWith('own:') || known.includes(r.split(' ')[0]));
-    assert.ok(ranks.some((r) => known.includes(r.split(' ')[0])), `a known type's rank: ${ranks.join(' | ')}`);
+    const rankType = (rank: string): string => rank.split(' ')[0] as string;
+    const ranks = [...text.matchAll(/`((?:own:[a-z][\w-]*|[a-z][\w-]*) [A-Za-z_][\w-]*(?:, [A-Za-z_][\w-]*)*)`/g)].map((m) => m[1] as string)
+        .filter((r) => r.startsWith('own:') || known.includes(rankType(r)));
+    assert.ok(ranks.some((r) => known.includes(rankType(r))), `a known type's rank: ${ranks.join(' | ')}`);
     for (const rank of ranks)
     {
         const doc = `# Tools preferences\n\nUpdated: 2026-10-24\n\n## T1 - Job\n<!-- id: t1 -->\n- Job: navigation\n- Order: ${rank} > LSP\n`;

@@ -69,7 +69,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
     `scripts/rule-openings.test.js` fails when a current opening is missing, so run it after a rule's first line changes.
   - `tool-adapters.json` - hand-edited, the one home of each known MCP server type (how a registration is recognised, the
     tools that serve each job, the ones that edit or act outward) and each job's defaults; `npm run tool-adapters`
-    (`scripts/tool-adapters.js`) builds the copy the capture skill and the hooks read,
+    (`scripts/tool-adapters.mts`) builds the copy the capture skill and the hooks read,
     `stack/skills/capture-preferences/scripts/tool-adapters.json`, with each type's pinned version and tool list folded
     in from `mcp-tools.json` (check 66 fails a stale copy).
   - `seat-tools.json` - hand-edited, the one home of what each seat holds (`Read`, `<server>:<tool>`, `<server>:*`,

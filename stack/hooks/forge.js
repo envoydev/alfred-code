@@ -535,7 +535,7 @@ function classifyShell(c, raw, cwd, pre) {
 
 // ---- the MCP route -------------------------------------------------------------------------------------------------
 // A tool of a known LOCAL type - a navigation, documentation or memory server's, the adapter table's types (built by
-// scripts/tool-adapters.js, read from the capture skill beside the hooks) - can move no remote ref, under any registration
+// scripts/tool-adapters.mts, read from the capture skill beside the hooks) - can move no remote ref, under any registration
 // (no-MCP spec N6, 2026-10-24: the stack ships no server, so this replaces the old exemption of the stack's own names). A
 // browser, desktop or mobile tool can act outward and is judged. No table beside the hooks: no tool is exempt.
 const LOCAL_JOBS = new Set(['navigation', 'documentation', 'memory']);

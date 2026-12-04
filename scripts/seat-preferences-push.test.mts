@@ -1,34 +1,40 @@
-// scripts/seat-preferences-push.test.js - C10: a seat that can edit gets the user's code preferences at its start, with the
+// scripts/seat-preferences-push.test.mts - C10: a seat that can edit gets the user's code preferences at its start, with the
 // read mark, so its first write passes. A read-only seat gets nothing new. Driven through stdin payloads in throwaway repos.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { verdictOf } = require('./hook-test-env.mts');
-delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { realLong } from './test-paths.mts';
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'preferences-session.js');
-const { seatGetsPush } = require(HOOK);
+isolateHookSuite({ ownTmp: true });
+delete process.env.CLAUDE_CODE_ENTRYPOINT;
+
+const require = createRequire(import.meta.url);
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'preferences-session.js');
+interface SeatKind { frontmatter: string }
+const { seatGetsPush } = require(HOOK) as { seatGetsPush: (seat: 'other' | SeatKind, type: string | null | undefined) => boolean };
+type HookResult = SpawnSyncReturns<string>;
+interface Payload { hook_event_name?: string; session_id?: string; agent_id?: string; agent_type?: string; source?: string }
+interface AgentIds { agent_id?: string; agent_type?: string }
 const PREFS = '.alfred/docs/preferences';
 const PERSONAL = '# Personal code preferences\n\nUpdated: 2026-10-21\n\n## C1 - No static helper classes\n<!-- id: c1 -->\n- Rule: put behaviour on the type that owns the data, never in a static helper class.\n- Scope: every language\n';
 const ARCHITECTURE = '# Architecture preferences\n\nUpdated: 2026-10-21\n\n## A1 - Handlers stay thin\n<!-- id: a1 -->\n- Rule: a handler validates, calls one service and maps the result.\n';
 const PUSH_MARK = /put behaviour on the type that owns the data/;
-const entry = (id, title, body) => `## ${id.toUpperCase()} - ${title}\n<!-- id: ${id} -->\n${body}\n`;
+const entry = (id: string, title: string, body: string): string => `## ${id.toUpperCase()} - ${title}\n<!-- id: ${id} -->\n${body}\n`;
 
 let counter = 0;
 const sessionId = () => `seat-push-${process.pid}-${++counter}`;
 
-function project(docs = { 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE })
+function project(docs: Record<string, string> = { 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE })
 {
     const root = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'seat-push-')));
     const config = fs.mkdtempSync(path.join(os.tmpdir(), 'seat-push-config-'));
-    const write = (rel, text) => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    const write = (rel: string, text: string): void => { const file = path.join(root, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
     git('init', '-q', '-b', 'develop');
     write('.gitignore', '.alfred/\n');
     write('src/app.ts', 'export const x = 1;\n');
@@ -36,14 +42,14 @@ function project(docs = { 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'ARCHITECTUR
     for (const [name, text] of Object.entries(docs)) write(path.join(PREFS, name), text);
     write(path.join(PREFS, 'watch.json'), '{}\n');
     const env = { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: config, ALFRED_CODE_HOOKS_OFF: 'preferences-session:tools,preferences-session:host' };
-    const hook = (payload) => spawnSync(process.execPath, [HOOK], { cwd: root, input: JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env });
+    const hook = (payload: Payload): HookResult => spawnSync(process.execPath, [HOOK], { cwd: root, input: JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env });
     return { root, write, hook, rm: () => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(config, { recursive: true, force: true }); } };
 }
-const out = (result) => { try { return JSON.parse(result.stdout).hookSpecificOutput || {}; } catch { return {}; } };
-const startOf = (session, agentType, extra = { agent_id: 'g1' }) => ({ hook_event_name: 'SubagentStart', session_id: session, agent_type: agentType, ...extra });
-const pushText = (result) => String(out(result).additionalContext || '');
-const editBy = (session, file, agent) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Edit', tool_input: { file_path: file, old_string: 'x', new_string: 'y' }, ...agent });
-const isHeld = (result) => verdictOf(result) === 'deny';
+const out = (result: HookResult): { additionalContext?: unknown; permissionDecision?: unknown } => { try { return JSON.parse(result.stdout).hookSpecificOutput || {}; } catch { return {}; } };
+const startOf = (session: string, agentType: string, extra: AgentIds = { agent_id: 'g1' }) => ({ hook_event_name: 'SubagentStart', session_id: session, agent_type: agentType, ...extra });
+const pushText = (result: HookResult): string => String(out(result).additionalContext || '');
+const editBy = (session: string, file: string, agent: AgentIds) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Edit', tool_input: { file_path: file, old_string: 'x', new_string: 'y' }, ...agent });
+const isHeld = (result: HookResult): boolean => verdictOf(result) === 'deny';
 
 test('a general-purpose seat gets the preferences text and the read mark, and its first write passes', () =>
 {
@@ -98,7 +104,7 @@ test('an Explore seat and a stack seat with Read and Grep only get nothing new',
 
 test('a preferences file over the shared room gets the pointer only, and the first write is held', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number): string => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const personal = `# Personal code preferences\n\nUpdated: 2026-10-22\n\n${Array.from({ length: 14 }, (_, i) => long(i + 1)).join('\n')}`;
     const p = project({ 'PERSONAL-CODE-PREFERENCES.md': personal, 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE });
     try
@@ -186,7 +192,7 @@ test('a start with no agent_type gets nothing', () =>
 
 test('seatGetsPush decides by seat kind and type', () =>
 {
-    const frontmatter = (tools) => ({ frontmatter: `---\nname: x\n${tools}---\n` });
+    const frontmatter = (tools: string): SeatKind => ({ frontmatter: `---\nname: x\n${tools}---\n` });
     assert.strictEqual(seatGetsPush('other', 'general-purpose'), true);
     assert.strictEqual(seatGetsPush('other', 'some-plugin:custom'), true);
     for (const type of ['Explore', 'Plan', 'claude-code-guide', 'statusline-setup']) assert.strictEqual(seatGetsPush('other', type), false, type);
@@ -206,7 +212,7 @@ test('seatGetsPush decides by seat kind and type', () =>
 // L2-26 (fix wave 2026-11-28): a seat with no `tools:` line but a `disallowedTools:` that takes away Edit and Write cannot write.
 test('L2-26: a seat whose disallowedTools denies Edit and Write is handed no push, with or without a tools line', () =>
 {
-    const seat = (lines) => ({ frontmatter: `---\nname: x\n${lines}---\n` });
+    const seat = (lines: string): SeatKind => ({ frontmatter: `---\nname: x\n${lines}---\n` });
     for (const lines of ['disallowedTools: Edit, Write\n', 'disallowedTools: Edit, Write, NotebookEdit, MultiEdit\n', 'disallowedTools: [Write, Edit]\n',
         'disallowedTools:\n- Edit\n- Write\n', 'disallowedTools: "Edit", "Write"\n', 'tools: *\ndisallowedTools: Edit, Write\n', 'tools: Read, Edit, Write\ndisallowedTools: Edit, Write\n',
         'disallowedTools: Bash, Edit, Write\n'])
@@ -223,11 +229,11 @@ const COPY_ROUTE_STAMP = 'seats-route: copy\npicked-skills: \npicked-agents: sec
 const LIBRARY_ROUTE_STAMP = 'seats-route: library\npicked-skills: \npicked-agents: security-auditor@alfred-code\nlibrary-skills: \nlibrary-agents: \n';
 const longCodeDoc = () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number): string => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     return { 'PERSONAL-CODE-PREFERENCES.md': `# Personal code preferences\n\nUpdated: 2026-10-22\n\n${Array.from({ length: 14 }, (_, i) => long(i + 1)).join('\n')}`, 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE };
 };
-const readBy = (session, agent) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Read', tool_input: { file_path: 'src/app.ts' }, ...agent });
-const readHandsDocs = (result) => out(result).permissionDecision === undefined && /preferences/.test(String(out(result).additionalContext || ''));
+const readBy = (session: string, agent: AgentIds) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Read', tool_input: { file_path: 'src/app.ts' }, ...agent });
+const readHandsDocs = (result: HookResult): boolean => out(result).permissionDecision === undefined && /preferences/.test(String(out(result).additionalContext || ''));
 
 test('on the full copy route a bare stack judge is read from picked-agents: it gets the push, the Read pointer and a held first Read', () =>
 {

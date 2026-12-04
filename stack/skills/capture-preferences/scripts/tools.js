@@ -69,7 +69,7 @@ const shown = (projectRoot, abs) =>
 // ---------------------------------------------------------------- the adapter table
 
 let adapterCache = null;
-// The built table beside this script (scripts/tool-adapters.js builds it from meta/tool-adapters.json).
+// The built table beside this script (scripts/tool-adapters.mts builds it from meta/tool-adapters.json).
 function readAdapters()
 {
     if (!adapterCache) adapterCache = JSON.parse(fs.readFileSync(ADAPTERS, 'utf8'));
