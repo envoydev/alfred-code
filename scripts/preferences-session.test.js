@@ -2,10 +2,10 @@
 // first edit and the first git write of each actor wait until the preferences docs were read, and the hold hands them over.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictOf, legacyBlock, blockText } = require('./hook-test-env');
+const { verdictOf, legacyBlock, blockText } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - the hold is made unattended too
 const assert = require('node:assert');
 const fs = require('node:fs');

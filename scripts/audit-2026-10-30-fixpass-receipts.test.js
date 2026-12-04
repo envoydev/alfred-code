@@ -8,7 +8,7 @@
 //   that receipt: the rotation consent is the ledger's ask row now, and the receipt cases ride CROSS-WRITE-ALLOW.
 // - FA-4: an `answers` result counted without being the answer to an AskUserQuestion call.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -39,7 +39,7 @@ const result = (id, content, extra = {}) => ({ type: 'user', sessionId: S, times
 const denial = (receipt, tool = 'Read') => ({ type: 'user', sessionId: S, timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `d${++ids}`, is_error: true,
   content: `PreToolUse:${tool} hook error: [node "guard.js"]: Blocked: ... write .alfred/state/approvals/${receipt} and retry` }] } });
 const askInput = (label, q = 'Go on?') => ({ questions: [{ question: q, header: 'Go', multiSelect: false, options: [{ label, description: 'the allow' }, { label: 'Drop it', description: 'the other' }] }] });
-const { userPick, legacyBlock } = require('./hook-test-env');
+const { userPick, legacyBlock } = require('./hook-test-env.mts');
 const answerRow = (id, label, q = 'Go on?', source) => result(id, `User has answered your questions: "${q}"="${label}". You can now continue with the user's answers in mind.`,
   { ...userPick(source), toolUseResult: { questions: [{ question: q, options: [] }], answers: { [q]: label } } });
 // An ask and its answer as Claude Code writes them: the model's call, then the harness's result row naming the call's id.

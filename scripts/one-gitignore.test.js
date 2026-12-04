@@ -7,7 +7,7 @@
 // The project's sensitive data exists from the first install on, written only where git keeps it out.
 
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

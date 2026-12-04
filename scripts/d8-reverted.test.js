@@ -2,7 +2,7 @@
 // D8 left the stack (O3, docs/d8-seats-ab-evidence.md): the billed A/B measured no win for the heavy-session seats, so
 // the Seats fact line, its engine facts and the skills' heavy-session text were reverted to arm A. These pins keep it out.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

@@ -3,13 +3,13 @@
 // is read (B6-S1), a denial on the store names --with-sensitive (B6-F2), and the Grep denials name a way out that works
 // (B6-G1). Every planted value is built in code, and no assertion message prints one.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { legacyBlock } = require('./hook-test-env');
+const { legacyBlock } = require('./hook-test-env.mts');
 
 const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'secret-b6-')));

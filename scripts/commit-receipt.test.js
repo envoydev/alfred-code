@@ -2,8 +2,8 @@
 // guard-ungated-commit hook, so a helper that drifts from the guard's own file set or field rules fails here.
 const test = require('node:test');
 // No inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite();
-const { reviewedTranscript, legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { reviewedTranscript, legacyBlock } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

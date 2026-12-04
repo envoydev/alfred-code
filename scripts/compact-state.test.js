@@ -5,8 +5,8 @@
 // injection points at it.
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-const { statusAccount, verdictResult } = require('./hook-test-env');
-require('./hook-test-env').isolateHookSuite();
+const { statusAccount, verdictResult } = require('./hook-test-env.mts');
+require('./hook-test-env.mts').isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()

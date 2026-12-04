@@ -3,7 +3,7 @@
 // sees a Write may hold that write, ask about it or record it as a docs edit: every manifest row whose matcher takes
 // Write is run on a PreToolUse Write of a memory file, then the matching PostToolUse.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 const assert = require('node:assert');
 const fs = require('node:fs');

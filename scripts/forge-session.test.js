@@ -3,7 +3,7 @@
 // are forge servers (by their launch command or URL, never their name) - facts the model maps each concept onto, so it
 // never guesses the remote. No network.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

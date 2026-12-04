@@ -7,8 +7,8 @@
 // print is not caught - the twin-parser case below reads values back as hex through it). The session starts with its KEYS.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { legacyBlock } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

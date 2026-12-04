@@ -3,8 +3,8 @@
 // one settings scope only, yet the config guard asked as if every guard went down. When another scope's `enabledPlugins`
 // still holds the core, the call passes with a one-line note; the last scope that keeps the core still asks.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { blockText } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { blockText } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 const assert = require('node:assert');
 const fs = require('node:fs');

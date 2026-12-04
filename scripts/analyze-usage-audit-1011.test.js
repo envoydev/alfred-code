@@ -14,7 +14,7 @@ const path = require('node:path');
 
 const SCRIPT = process.env.ANALYZE_USAGE_SCRIPT || path.join(__dirname, 'analyze-usage.js');
 // The version-row test spawns the instrumentation hook: the suite takes the containment helper every hook suite carries.
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 
 const line = (o) => JSON.stringify(o) + '\n';
 const usage = (input, cc, cr, out) => ({ input_tokens: input, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: out });

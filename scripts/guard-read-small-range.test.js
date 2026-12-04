@@ -4,13 +4,13 @@
 // pinned: the 41st line and an ordinary project file with no range still meet the guard as before.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { legacyBlock } = require('./hook-test-env');
+const { legacyBlock } = require('./hook-test-env.mts');
 
 const READ = path.join(__dirname, '..', 'stack', 'hooks', 'guard-read-whole-file.js');
 const { realLong } = require('./test-paths');

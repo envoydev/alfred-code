@@ -10,7 +10,7 @@
 // Both directions are pinned: a gate that also fires on the clean neighbour teaches a bypass.
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 const assert = require('node:assert');
@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
-const { verdictOf, blockText, askText } = require('./hook-test-env');
+const { verdictOf, blockText, askText } = require('./hook-test-env.mts');
 
 const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stop-method-'));

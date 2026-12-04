@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, spawn } = require('node:child_process');
-const { scrubbed } = require('./hook-test-env');
+const { scrubbed } = require('./hook-test-env.mts');
 
 const ENGINE = path.join(__dirname, '..', 'stack', 'hooks', 'plan-status.js');
 const P = require(ENGINE);

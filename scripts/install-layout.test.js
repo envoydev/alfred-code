@@ -5,7 +5,7 @@
 // docs move as git renames, a clash keeps the old file, any failure puts every file back, a second run changes nothing.
 
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

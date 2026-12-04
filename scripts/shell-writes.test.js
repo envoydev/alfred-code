@@ -8,8 +8,8 @@
 // scan budget (hook-prelude.js, the one home) counts characters and depth, never time - and what is unread is judged
 // conservatively, never let through.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { verdictOf } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { verdictOf } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

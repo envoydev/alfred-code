@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
-// No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.js).
-require('./hook-test-env').isolateHookSuite();
+// No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -557,7 +557,7 @@ test('rulesFor: an unsupported glob is named and the rule\'s other globs still m
 
 // Task 4: the row handlers, the record and the probe row.
 const { spawnSync, spawn } = require('node:child_process');
-const { scrubbed } = require('./hook-test-env');
+const { scrubbed } = require('./hook-test-env.mts');
 const LAYOUT = require('../stack/hooks/layout.js');
 const SID = 'sess-1';
 // A home of the suite's own: never a folder of a test tree, which the project walk stops at.

@@ -5,10 +5,10 @@
 // (final-review-216.md: M1, M2, M3, m1, m2, m4, m5).
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictOf } = require('./hook-test-env');
+const { verdictOf } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

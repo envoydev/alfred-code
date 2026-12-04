@@ -2,7 +2,7 @@
 // Mode inheritance D3: every line that says a mode's state names an inherited source - the bare state lines, the
 // scoring and auto-run context lines, the run contract, the child's own off and its refusal where git tracks the file.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

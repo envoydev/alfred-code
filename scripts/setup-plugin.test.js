@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = require('./install/plugins.js');
 const { commandFiles } = require('./lint-skills.js');
 
@@ -1513,7 +1513,7 @@ test('init\'s install phase and configure read permissions.defaultMode with the 
         const transcript = (version) => { const p = path.join(home, `t-${version}.jsonl`); fs.writeFileSync(p, JSON.stringify({ type: 'user', entrypoint: 'cli', version }) + '\n'); return p; };
         const HOSTS = { 'above the floor': { transcript_path: transcript('2.1.322') }, 'an older Claude Code': { transcript_path: transcript('2.1.321') },
             Cursor: { cursor_version: '2.1.0', hook_event_name: 'preToolUse' } };
-        const guard = (payload) => require('./hook-test-env').legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')],
+        const guard = (payload) => require('./hook-test-env.mts').legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')],
             { input: JSON.stringify({ session_id: 'suite', cwd: dir, ...payload }), encoding: 'utf8', env }));
         const before = (host, command) => guard({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, ...HOSTS[host] });
         const read = (host) => {

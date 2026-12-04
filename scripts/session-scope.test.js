@@ -5,8 +5,8 @@
 // <docs-path>/flow/; guard-ungated-commit.js leaves them out of the receipt's count and the trivial-diff bar.
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite();
-const { reviewedTranscript, legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { reviewedTranscript, legacyBlock } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a hook case
 const assert = require('node:assert');
 const fs = require('node:fs');

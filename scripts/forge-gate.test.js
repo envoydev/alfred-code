@@ -4,8 +4,8 @@
 // nobody is at the terminal); a read, a quoted merge and a non-forge tool pass. Nothing is ledgered: the act ledger and the
 // ref watch that read it left in complexity stage 1 (B9).
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { reviewedTranscript, legacyBlock, blockText, askText, verdictOf: verdictOfHook } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { reviewedTranscript, legacyBlock, blockText, askText, verdictOf: verdictOfHook } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

@@ -2,7 +2,7 @@
 // layout.js's loader reads a workspace member's mode file (mode inheritance D1): a joined child that holds no value of
 // a mode key at any of its own layers takes the nearest member's mode-file value, and inheritedModes names where from.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

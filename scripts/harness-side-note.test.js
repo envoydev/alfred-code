@@ -3,8 +3,8 @@
 // a user's slash command (its `<command-args>`) are the user's own. Each case runs through the hook's real entry.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { legacyBlock } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -165,7 +165,7 @@ test('the stop contract keeps a fallback copy of the harness regex that reads th
 // A push receipt's authorized: quote that an ask's option label spells is the model's sentence unless a typed turn holds it
 // (isOwnOptionLabel): the words a user typed in a slash command's args are typed, a side agent's note is not.
 const HELPER = path.join(__dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
-const { REVIEW_ROW } = require('./hook-test-env');
+const { REVIEW_ROW } = require('./hook-test-env.mts');
 function aheadRepo() {
   const base = fs.mkdtempSync(path.join(TMP, 'p-'));
   spawnSync('git', ['init', '-q', '--bare', path.join(base, 'remote.git')]);

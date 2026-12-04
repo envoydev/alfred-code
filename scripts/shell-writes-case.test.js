@@ -2,8 +2,8 @@
 // A `case` arm's pattern is no command: `[/])` read as a script run by its path made nvm.sh unread, and the rm guard
 // blocked `source ~/.nvm/nvm.sh` in every dirty checkout as a whole-tree discard (2026-11-24).
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { verdictOf } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

@@ -2,8 +2,8 @@
 // HOME, asks the user first (plan outside-workspace-reads, task 1). Every case runs the guard as its own process under a
 // fake HOME, so what is pinned is the verdict a session would see.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { scrubbed, verdictOf, askText, blockText } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { scrubbed, verdictOf, askText, blockText } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

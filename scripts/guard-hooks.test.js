@@ -4,8 +4,8 @@
 // Both directions matter: a hook that fires on the wrong turn trains the model to ignore blocks.
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
-const { reviewedTranscript, REVIEW_ROW, userPick, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+const { reviewedTranscript, REVIEW_ROW, userPick, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -28,7 +28,7 @@ const typedUser = (text, timestamp = '2000-01-01T00:00:00Z') => ({ type: 'user',
 const REVIEWED = reviewedTranscript(TMP, [JSON.stringify(typedUser('push it')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
 const BIG = path.join(__dirname, 'lint-skills.js'); // a real, long source file in this repo
 
-// What the hook decided, as one word (hook-test-env.js verdictOf): 0 a pass, 'ask' or 'deny' a converted guard's block, 2 a
+// What the hook decided, as one word (hook-test-env.mts verdictOf): 0 a pass, 'ask' or 'deny' a converted guard's block, 2 a
 // guard that still exits 2.
 function run(hook, payload) {
   return verdictOf(hookSpawn([path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8' }));

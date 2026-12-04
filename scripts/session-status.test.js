@@ -2,7 +2,7 @@
 // The session status file (the session-status-file design of 2026-10-29): the plan
 // read's one home in history.js (openPlan, entryFor) and session-status.js, the file a main session keeps under its cwd.
 const test = require('node:test');
-const SUITE = require('./hook-test-env').isolateHookSuite();
+const SUITE = require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -130,7 +130,7 @@ test('entryFor reads the record', () =>
 // --- session-status.js (plan task 3) -----------------------------------------------------------------------------
 const { spawnSync, execFileSync } = require('node:child_process');
 const SLOW_HOST_GIT_TIMEOUT_MS = 30000;
-const { scrubbed, strayRoots, statusAccount } = require('./hook-test-env');
+const { scrubbed, strayRoots, statusAccount } = require('./hook-test-env.mts');
 const STATUS = path.join(HOOKS, 'session-status.js');
 const S = () => require(STATUS);
 // removeStatus checks the process's age against the exclude deadline; pinned, so a slow runner never reads 'late' (the Windows VM gate)

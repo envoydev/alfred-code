@@ -7,7 +7,7 @@
 // from eating a project's documents.
 const test = require('node:test');
 // the run-book tests spawn the docs engine (its lint), so the suite takes the hook containment (2.1.5 M5)
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

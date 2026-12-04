@@ -9,8 +9,8 @@
 //   answered since the user's last message opened it. Guards ask instead of block (D3, 2026-11-25) took that opener out: the
 //   discard is the guard's own ask now, and the model's ask opens nothing - every case below still asks.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf, blockText, legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { verdictOf, blockText, legacyBlock } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -41,7 +41,7 @@ const asked = (question, options, picked, tool = 'AskUserQuestion', source) => {
   const id = `toolu_${++ids}`;
   const input = { questions: [{ question, header: 'Next', multiSelect: false, options: options.map(([label, description]) => ({ label, description })) }] };
   return [call(tool, input, id), result(id, `User has answered your questions: "${question}"="${picked}".`,
-    { ...require('./hook-test-env').userPick(source), toolUseResult: { questions: input.questions, answers: { [question]: picked } } })];
+    { ...require('./hook-test-env.mts').userPick(source), toolUseResult: { questions: input.questions, answers: { [question]: picked } } })];
 };
 const jsonl = (rows) => rows.flat().map((r) => JSON.stringify(r)).join('\n') + '\n';
 

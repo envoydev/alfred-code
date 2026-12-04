@@ -3,8 +3,8 @@
 // JSON object the hook writes, that the answer is the user's own. Every case drives the hook's real entry by payload.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { verdictResult } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

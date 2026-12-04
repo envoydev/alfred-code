@@ -4,7 +4,7 @@
 // entries of `detail.answers` on the auto-answer rows since the run marker's start (the session start with no marker), and adds
 // ONE note when the lines outnumber them. The note is context: exit 0, no `decision: block`.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Replays local Claude Code transcripts through the data-class guard's judges and prints counts only.
 'use strict';
-const { run } = require('./guard-data-class-replay/effects');
+const { run } = require('./guard-data-class-replay/effects.mts');
 const { FLAG } = require('./guard-data-class-replay/constants.mts');
 
 function valueOf(argv, flag) {

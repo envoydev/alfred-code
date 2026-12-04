@@ -3,7 +3,7 @@
 // cancelled at 10,092-10,986ms in a large checkout, 31,022ms measured cold by hand).
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 const assert = require('node:assert');
 const fs = require('node:fs');

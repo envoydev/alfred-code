@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
-// No inherited stack env, entrypoint or project dir (hook-test-env.js): the hook cases below spawn the real hook.
-require('./hook-test-env').isolateHookSuite();
+// No inherited stack env, entrypoint or project dir (hook-test-env.mts): the hook cases below spawn the real hook.
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');

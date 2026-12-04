@@ -2,7 +2,7 @@
 // Session audit 2026-11-27, seat A (the deferred fixes of guard-stop-contract.js). Each test is named for the defect it pins.
 // Asks go through the hook's real PreToolUse route under auto-run; Stop closes go through its real Stop route.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

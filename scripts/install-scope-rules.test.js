@@ -10,7 +10,7 @@
 //   7. every mutating CLI call names its scope;
 //   8. managed scope is update-only - never installed to, removed from or overridden.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

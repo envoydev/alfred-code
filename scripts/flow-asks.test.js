@@ -6,10 +6,10 @@
 // hook's close push, and lint check 61 over every `ask` template.
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictResult } = require('./hook-test-env');
+const { verdictResult } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');

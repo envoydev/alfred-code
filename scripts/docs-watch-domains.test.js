@@ -4,7 +4,7 @@
 // their entries through `docs.js watch-merge`, and no shipped text still calls quality/ watch-less.
 const test = require('node:test');
 
-require('./hook-test-env').isolateHookSuite({ ownTmp: true }); // AC18 spawns the docs hook
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // AC18 spawns the docs hook
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');

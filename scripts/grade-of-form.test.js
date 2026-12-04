@@ -3,8 +3,8 @@
 // `gradeUnderPass` read only 'N/100'. It also reads 'N of M' beside a grade word and 'N (level M)'. Each case goes through the
 // stop contract's real ask route under auto-run, so a wait shows as the 'grade under its pass level' ledger row.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { verdictResult } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

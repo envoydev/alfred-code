@@ -3,7 +3,7 @@
 // by the loader, so `modes.js refresh` never copies it into a child, `pruneChained` never takes a child's own line for it
 // away, and `keepOnLeave` carries it into the leaving child's own MODE FILE, never its tracked `.variables`.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

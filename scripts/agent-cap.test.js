@@ -3,8 +3,8 @@
 // how many of a session's agents may run at once. The registry under <data root>/state/sessions/, the dispatch guard's
 // deny, the start and stop events, the Stop reconcile and its one continuation, and the line the flows read.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf, legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { verdictOf, legacyBlock } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 // This suite pins the dispatch guard's ask mechanics (the asked pending file, the prompt's count). Since guard prompt classes (2026-12-03) the
 // guard's blocks are route blocks and deny by default; guard level 'high' is today's behaviour, which these cases read. The default is pinned below.

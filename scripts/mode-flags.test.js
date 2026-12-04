@@ -2,7 +2,7 @@
 // The modes' one parser and its refusal check (hook-prelude.js modeFlags / autoRunRefusal), and the run marker's
 // helpers: every hook that reads a mode calls these, so the grammar has one test table (stack-modes spec section 1).
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

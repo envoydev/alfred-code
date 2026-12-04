@@ -3,8 +3,8 @@
 // a side agent's note and a hook-answered ask give no consent. Each case runs through the hook's real entry.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { legacyBlock, REVIEW_ROW, userPick, foreignWords } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { legacyBlock, REVIEW_ROW, userPick, foreignWords } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

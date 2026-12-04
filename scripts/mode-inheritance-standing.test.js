@@ -2,7 +2,7 @@
 // Mode inheritance D2: a joined child takes the workspace member's standing auto-run, where git vouches the member's mode
 // file is that person's alone. mode-settings.js autoRunInherited, and hook-prelude.js autoRunStanding that reads it.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

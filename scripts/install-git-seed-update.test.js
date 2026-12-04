@@ -3,7 +3,7 @@
 // took the 3.19.6 seed holds its G1 text, so restoreLocked must read it as an earlier seed and update it, never as a user
 // edit. Each test starts from the old state and ends in the new one.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

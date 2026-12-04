@@ -2,8 +2,8 @@
 // (hook-prelude.js SCAN_LIMITS.depth) and for `git commit -F<file>` with the file attached to the flag. Split from
 // guard-cross-read.test.js, which is past the file size limit. Every case runs the guard as its own process under a fake HOME.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { scrubbed, verdictOf } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { scrubbed, verdictOf } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

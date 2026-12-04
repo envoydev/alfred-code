@@ -3,8 +3,8 @@
 'use strict';
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
-const { userPick, legacyBlock, verdictOf, blockText, askText } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
+const { userPick, legacyBlock, verdictOf, blockText, askText } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -604,7 +604,7 @@ test('guard-secret-value: a translation bundle holds labels, not credentials', (
   fs.mkdirSync(path.join(dir, 'i18n'), { recursive: true });
   const bundle = path.join(dir, 'i18n', 'uk.json');
   // The translated labels are generated from code points (foreignWords): no other language is written into this repo's code.
-  const { foreignWords } = require('./hook-test-env');
+  const { foreignWords } = require('./hook-test-env.mts');
   const label = foreignWords(1, 51);
   fs.writeFileSync(bundle, JSON.stringify({ login: { password: label, token: foreignWords(1, 52), secret: 'Secret question' } }, null, 2));
   assert.equal(bash(`cat ${bundle}`), 0, 'a translation file is read as written');

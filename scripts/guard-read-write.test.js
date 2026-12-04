@@ -7,7 +7,7 @@
 'use strict';
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 const assert = require('node:assert');
@@ -28,7 +28,7 @@ process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 process.env.ALFRED_CODE_DOCS_PATH = path.join(TMP, 'ledger');
 const ROOT = process.env.CLAUDE_PROJECT_DIR;
 
-const { legacyBlock, verdictOf } = require('./hook-test-env');
+const { legacyBlock, verdictOf } = require('./hook-test-env.mts');
 const run = (hook, payload, opts) => legacyBlock(spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 const bash = (hook, command, opts) => run(hook, { tool_name: 'Bash', tool_input: { command } }, opts);
 const ctxOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };

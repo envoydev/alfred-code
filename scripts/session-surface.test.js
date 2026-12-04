@@ -3,7 +3,7 @@
 // project's files, an account dir with a plugin registry, a marketplace and cached plugins whose hooks are tiny
 // node scripts. The real-install run is the temp-project matrix's; these pin the rules the map is built by.
 const test = require('node:test');
-const { isolateHookSuite } = require('./hook-test-env.js');
+const { isolateHookSuite } = require('./hook-test-env.mts');
 isolateHookSuite({ ownTmp: true });
 const assert = require('node:assert');
 const fs = require('node:fs');

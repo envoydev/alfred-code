@@ -3,8 +3,8 @@
 // in one nearest-wins order - settings.local.json, the project's own file, the process env, then each linked member's
 // file while the switch is on - and applied once per process, so every envOf copy reads the winner unchanged.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { legacyBlock } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { legacyBlock } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

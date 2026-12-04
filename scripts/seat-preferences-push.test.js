@@ -2,8 +2,8 @@
 // read mark, so its first write passes. A read-only seat gets nothing new. Driven through stdin payloads in throwaway repos.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { verdictOf } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 const assert = require('node:assert');
 const fs = require('node:fs');

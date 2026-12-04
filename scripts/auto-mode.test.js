@@ -8,8 +8,8 @@
 // window). Every hook case runs through the hook's real entry.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { foreignWords, verdictResult } = require('./hook-test-env'); // another script's text, generated from code points
+require('./hook-test-env.mts').isolateHookSuite();
+const { foreignWords, verdictResult } = require('./hook-test-env.mts'); // another script's text, generated from code points
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

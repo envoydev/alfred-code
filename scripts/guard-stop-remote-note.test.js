@@ -3,7 +3,7 @@
 // 'Remote-Ops' drew the note in a folder with no git. The note needs a git work tree and a lowercase 'remote' or
 // 'upstream' not joined to a hyphen. Each case drives the hook through its AskUserQuestion payload, spawned.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

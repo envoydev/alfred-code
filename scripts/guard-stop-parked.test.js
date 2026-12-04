@@ -2,8 +2,8 @@
 // guard-stop-contract.js and the parked list (guard prompt classes, 2026-12-03, Task 7): a main-session close holds until it
 // prints each parked act under 'Left for you', then the list is cleared. Every case runs through the hook's real entry.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { verdictResult } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

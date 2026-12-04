@@ -4,13 +4,13 @@
 // reclass or a new site changes a count and must be named in the commit.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { verdictOf } = require('./hook-test-env');
+const { verdictOf } = require('./hook-test-env.mts');
 const { realLong } = require('./test-paths');
 
 const ROOT = path.join(__dirname, '..');

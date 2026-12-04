@@ -1277,7 +1277,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     `Progress:` short of M or a `Not run:` / `Left for you:` line naming an item, only a close ENDING on '?' asked, and work
     still out in the registry or the transcript passes it (`neutral-live-work`). `Leftovers:` alone is no signal, and a
     close carrying none of the labels passes - the stated limit, never a word list; the suites build such text from code
-    points (`hook-test-env.js foreignWords`). Replayed text-only over all 3,482 closes (no transcript-backed exemption can
+    points (`hook-test-env.mts foreignWords`). Replayed text-only over all 3,482 closes (no transcript-backed exemption can
     run there) it holds 223 where the old reading held 448.
     THE STOP JUDGE (audit 2026-10-30 HK-22) is RETIRED (2026-11-04, decision D7): a Claude Code `prompt` hook asking Haiku
     whether a close owes a step, measured against the retuned regex on 161 labelled closes - median 125 / min 123 right,

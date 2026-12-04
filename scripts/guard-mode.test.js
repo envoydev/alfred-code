@@ -1,7 +1,7 @@
 // guardMode (guard prompt classes, 2026-12-03): one decision from a block's class, the caller, auto-run and the guard
 // level - ask, deny or park. Each test below is one row of the spec's decision table.
 'use strict';
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

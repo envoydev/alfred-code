@@ -11,7 +11,7 @@
 // left in place. There is no keep: every docs file of the stack's belongs under the data root. With no answer the key
 // stays until update asks.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

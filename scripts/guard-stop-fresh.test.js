@@ -6,7 +6,7 @@
 // turn that mattered.
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { verdictResult } = require('./hook-test-env');
+const { verdictResult } = require('./hook-test-env.mts');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stop-fresh-'));
@@ -35,7 +35,7 @@ delete process.env.ALFRED_CODE_AUTO_COMPACT;
 // unpinned run forges field ledger rows into this repo's own docs root. Pin a scratch root.
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 
-// status is the decision as one word (hook-test-env.js verdictResult): 0 a pass, 'ask' a PreToolUse block, 2 a Stop hold.
+// status is the decision as one word (hook-test-env.mts verdictResult): 0 a pass, 'ask' a PreToolUse block, 2 a Stop hold.
 const runIn = (hook, payload, opts) =>
   verdictResult(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 
@@ -1493,7 +1493,7 @@ test('communication-reminder: a verbatim-repeated prompt is an ambiguity signal,
 // Deep hooks review 2026-10-16, the user's ruling 'English + script rule': the word lists read English only, so a close
 // in another language is not judged on its words - only on its neutral signals.
 test('guard-stop-contract: a close the hook cannot read as English is not judged on its words, a closing question mark still is (deep review: English only)', () => {
-  const { foreignWords } = require('./hook-test-env'); // another script's text, generated from code points
+  const { foreignWords } = require('./hook-test-env.mts'); // another script's text, generated from code points
   const stall = `${foreignWords(1, 41)} 3 ${foreignWords(1, 42)}. ${foreignWords(4, 43)}.`;
   const ask = `${foreignWords(1, 41)} 3 ${foreignWords(1, 42)}. ${foreignWords(1, 44)}?`;
   for (const [state, rows] of [['none', fgBash], ['agent', reviewAgent]]) {

@@ -7,7 +7,7 @@
 const test = require('node:test');
 // 2.1.5 M5: two seed cases spawn the copied engines and the rm guard - no inherited stack env, entrypoint or project
 // dir reaches them, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -1368,7 +1368,7 @@ test('seed: the copied hooks run as CommonJS in a "type": "module" project, on b
             return { file, status: r.status, stderr: r.stderr };
         });
         const rm = fs.existsSync(path.join(hooks, 'guard-catastrophic-rm.js'))
-            ? require('./hook-test-env').verdictOf(spawnSync(process.execPath, [path.join(hooks, 'guard-catastrophic-rm.js')], { cwd: repo, env, encoding: 'utf8',
+            ? require('./hook-test-env.mts').verdictOf(spawnSync(process.execPath, [path.join(hooks, 'guard-catastrophic-rm.js')], { cwd: repo, env, encoding: 'utf8',
                 input: JSON.stringify({ session_id: 'esm', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf ~' } }) }))
             : null;
         const marker = path.join(hooks, 'package.json');

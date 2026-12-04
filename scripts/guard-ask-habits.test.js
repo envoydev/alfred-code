@@ -3,8 +3,8 @@
 // pins what the block DOES: the verdict per mode, the one JSON object on stdout, and the dispatch cap's pending file.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf, blockText } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { verdictOf, blockText } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

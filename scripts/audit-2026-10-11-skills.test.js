@@ -2,7 +2,7 @@
 // Usage audit 2026-10-11 (31 Windows sessions of a consuming project), the skills and agents track. One file for the
 // track's pins, so the parallel apply branches never collide in a shared test file. Each block names its finding.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -68,7 +68,7 @@ test('the checkpoint review read keeps a merge and the index, reads a brand-new 
             const perFile = (files) => files.map((f) => unit.replace('<file-1>', f)).join('; ');
             const floor = path.join(os.tmpdir(), `sd-review-floor-${process.pid}.jsonl`);
             fs.writeFileSync(floor, JSON.stringify({ type: 'user', entrypoint: 'cli', version: '2.1.322' }) + '\n');
-            const guard = (payload) => require('./hook-test-env').legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')], { cwd: repo, encoding: 'utf8',
+            const guard = (payload) => require('./hook-test-env.mts').legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')], { cwd: repo, encoding: 'utf8',
                 input: JSON.stringify({ tool_name: 'Bash', session_id: 'suite', cwd: repo, transcript_path: floor, ...payload }), env: { ...process.env, CLAUDE_PROJECT_DIR: repo } }));
             const refused = guard({ tool_input: { command: perFile(listed) } });
             assert.strictEqual(refused.status, 2, 'the call naming the credential file is refused');

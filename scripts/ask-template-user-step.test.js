@@ -4,8 +4,8 @@
 // the hook's real entry, as a payload, and none may draw that denial.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { verdictResult } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

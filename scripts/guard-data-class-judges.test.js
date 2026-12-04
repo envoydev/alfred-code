@@ -2,7 +2,7 @@
 // Final-review suite for the pure judges of stack/hooks/guard-data-class.js. Runs with `npm test` (node --test).
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');

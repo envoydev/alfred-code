@@ -49,7 +49,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'at-'));
 const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp };
 // A run that writes into the checkout's own hook-blocks ledger fails whatever its tests did (bug 2 of the complexity
 // audit, 2026-11-10): a hook spawned with the checkout as its project left 213 rows there that read as sessions.
-const { checkoutLedgers, ledgerSnapshot, ledgerGrowth } = require('./hook-test-env.js');
+const { checkoutLedgers, ledgerSnapshot, ledgerGrowth } = require('./hook-test-env.mts');
 const ledgersBefore = ledgerSnapshot(checkoutLedgers(ROOT));
 let r;
 try { r = spawnSync(process.execPath, ['--test', ...args, ...(args.some(isTarget) ? [] : PATTERNS)], { cwd: ROOT, stdio: 'inherit', env }); }

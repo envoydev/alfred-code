@@ -1,7 +1,7 @@
 // Delivery of a guard block's decision (guard prompt classes, 2026-12-03): a route's lead line, a park's text, the parked list,
 // the run's one push line, the seat's report line, and the fields a block row reads back (verdictFields).
 'use strict';
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

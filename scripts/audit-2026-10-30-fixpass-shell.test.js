@@ -12,7 +12,7 @@
 // 6. the print-verb table read a compressor's `-9c` as a file.
 // Nothing here runs a dangerous command: each is stdin text to a hook, in mkdtemp folders removed after.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 const assert = require('node:assert');
 const fs = require('node:fs');

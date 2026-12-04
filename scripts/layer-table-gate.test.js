@@ -5,10 +5,10 @@ const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // The hook writes its block row under CLAUDE_PROJECT_DIR || cwd: every spawn runs in the suite's own project, or the
 // rows land in the checkout's real ledger (audit 2026-10-08: 494 nosession.jsonl rows were this suite's).
-const { project } = require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+const { project } = require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictResult, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env');
+const { verdictResult, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env.mts');
 const inProject = (env = {}) => ({ cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: project, ...env } });
 const assert = require('node:assert');
 const fs = require('node:fs');

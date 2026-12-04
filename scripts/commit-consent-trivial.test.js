@@ -2,8 +2,8 @@
 // the consent as well as the receipt, and a real session committed a one-line change with no word from the user. The exit
 // now needs the user's commit consent - a typed sentence or a picked option - and skips only the verify receipt.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite();
-const { legacyBlock, userPick, REVIEW_ROW } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite();
+const { legacyBlock, userPick, REVIEW_ROW } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

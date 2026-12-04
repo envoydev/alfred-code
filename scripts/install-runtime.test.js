@@ -169,7 +169,7 @@ test('install-runtime: resolveWin never looks in the current directory - an empt
 test('install-runtime: a path under a non-ASCII folder reaches the spawn exactly as Node holds it - .exe direct, .cmd through cmd.exe (I1)', () =>
 {
     // The folder name is generated from code points (foreignWords): no other language is written into this repo's code.
-    const DIR = require('./hook-test-env').foreignWords(1, 31);
+    const DIR = require('./hook-test-env.mts').foreignWords(1, 31);
     const env = { PATH: `C:\\${DIR}\\bin;C:\\Windows`, ComSpec: 'C:\\Windows\\system32\\cmd.exe' };
     const exe = files(`C:\\${DIR}\\bin\\${BIN}.exe`);
     const direct = recorder();

@@ -2,8 +2,8 @@
 // The rm guard's discard with no prompt (discard-consent.js): the user's typed word after the model proposed the discard
 // of each row, and a discard of the session's own lines.
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
-const { verdictOf, blockText } = require('./hook-test-env');
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { verdictOf, blockText } = require('./hook-test-env.mts');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

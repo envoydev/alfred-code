@@ -3,11 +3,11 @@
 // stay; the marker counts per file are pinned, so a marker added to hide a missed site changes a count and fails here.
 'use strict';
 const test = require('node:test');
-require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { verdictOf, blockText } = require('./hook-test-env');
+const { verdictOf, blockText } = require('./hook-test-env.mts');
 const { repo, section } = require('./docs-fixture');
 const { canAsk } = require('../stack/hooks/hook-prelude.js');
 

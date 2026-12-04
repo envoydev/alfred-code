@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-const SUITE = require('./hook-test-env').isolateHookSuite();
+const SUITE = require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -244,7 +244,7 @@ function fire(file, env)
     const [, script, ...args] = command.split(/\s+/).filter(Boolean);
     const rel = script.replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\//, '');
     const clean = { PATH: process.env.PATH, HOME: env.CLAUDE_CONFIG_DIR || os.tmpdir(), ...env };
-    return require('./hook-test-env').legacyBlock(spawnSync(process.execPath, [path.join(__dirname, '..', rel), ...args], {
+    return require('./hook-test-env.mts').legacyBlock(spawnSync(process.execPath, [path.join(__dirname, '..', rel), ...args], {
         input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push --force origin main' }, session_id: 's' }), env: clean, encoding: 'utf8',
     }));
 }
@@ -348,7 +348,7 @@ const unsetEnv = (dir) => ({ CLAUDE_PLUGIN_ROOT: UNSET_ROOT, CLAUDE_PROJECT_DIR:
 const HOOK_FILE = (file) => path.join(__dirname, '..', 'stack', 'hooks', file);
 function fireIn(file, dir, toolInput, toolName = 'Bash', more = {})
 {
-    return require('./hook-test-env').legacyBlock(fireRaw(file, dir, toolInput, toolName, more));
+    return require('./hook-test-env.mts').legacyBlock(fireRaw(file, dir, toolInput, toolName, more));
 }
 // the hook's own answer, an ask or a deny read as it is printed
 function fireRaw(file, dir, toolInput, toolName = 'Bash', more = {})
@@ -645,10 +645,10 @@ test('every hook suite takes the containment helper, and no suite hands a hook t
     for (const control of ['guard-hooks', 'shell-guards', 'check-turn-build', 'hooks-entry', 'install-plugins'])
         assert.ok(discovered.includes(control), `the discovery finds ${control}.test.js (found: ${discovered.join(', ')})`);
     for (const s of discovered)
-        assert.match(fs.readFileSync(path.join(__dirname, `${s}.test.js`), 'utf8'), /require\('\.\/hook-test-env'\)\.isolateHookSuite\((?:\{[^()]*\})?\)/, `${s}.test.js spawns a hook and takes no helper`);
+        assert.match(fs.readFileSync(path.join(__dirname, `${s}.test.js`), 'utf8'), /require\('\.\/hook-test-env\.mts'\)\.isolateHookSuite\((?:\{[^()]*\})?\)/, `${s}.test.js spawns a hook and takes no helper`);
     for (const f of fs.readdirSync(__dirname).filter((n) => (n.endsWith('.test.js') || n.endsWith('.test.mts'))))
         assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /CLAUDE_PROJECT_DIR:\s*os\.tmpdir\(\)/, `${f} hands a hook the temp root as its project`);
-    const env = require('./hook-test-env');
+    const env = require('./hook-test-env.mts');
     assert.deepStrictEqual(Object.keys(env.scrubbed({ ALFRED_CODE_DOCS_PATH: 'x', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_PROJECT_DIR: '/p', PATH: '/bin' })), ['PATH'],
         'a runner\'s stack key, entrypoint and project dir never reach a hook');
     assert.ok(!('ALFRED_CODE_DOCS_PATH' in process.env) && !('CLAUDE_CODE_ENTRYPOINT' in process.env), 'and this suite runs without them');
@@ -1149,7 +1149,7 @@ test('H2 replay: a foreign repository\'s fsmonitor program never runs from the r
         // the user typed 'commit it': a trivial commit needs that word (N01, 2026-11-27)
         const typed = path.join(proj, 'typed.jsonl');
         fs.writeFileSync(typed, JSON.stringify({ type: 'user', timestamp: '2026-11-27T09:00:00Z', message: { role: 'user', content: 'commit it' } }) + '\n');
-        const fire = (hook, payload) => require('./hook-test-env').legacyBlock(spawnSync(process.execPath, [path.join(__dirname, '..', 'stack', 'hooks', hook)],
+        const fire = (hook, payload) => require('./hook-test-env.mts').legacyBlock(spawnSync(process.execPath, [path.join(__dirname, '..', 'stack', 'hooks', hook)],
             { input: JSON.stringify({ session_id: 'h2', transcript_path: typed, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } }));
         const cases = [
             ['guard-read-whole-file.js', { tool_name: 'Read', tool_input: { file_path: path.join(repo, 'big.ts'), offset: 1, limit: 350 } }, 2],
@@ -1622,7 +1622,7 @@ const onEvent = (event, matcher, ...hooks) => ({ hooks: { [event]: [{ ...(matche
 function dispatch(p, file, payload, args = [])
 {
     const env = { PATH: process.env.PATH, HOME: p.home, USERPROFILE: p.home, CLAUDE_CONFIG_DIR: path.join(p.home, '.claude'), ...p.env };
-    return require('./hook-test-env').legacyBlock(spawnSync(process.execPath, [path.join(WORKTREE_HOOKS, file), ...args], {
+    return require('./hook-test-env.mts').legacyBlock(spawnSync(process.execPath, [path.join(WORKTREE_HOOKS, file), ...args], {
         input: JSON.stringify({ session_id: 's', cwd: p.repo, hook_event_name: 'PreToolUse', ...payload }), cwd: p.repo, env, encoding: 'utf8' }));
 }
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
@@ -1705,7 +1705,7 @@ test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand 
         const r = dispatch(p, 'shell-guards.js', bash('rm -rf ~'));
         assert.strictEqual(r.status, 0, r.stderr);
         assert.strictEqual(r.stdout + r.stderr, '', 'the plugin copy says nothing - the copy is the guard');
-        const copy = require('./hook-test-env').legacyBlock(spawnSync(process.execPath, [path.join(p.repo, '.claude', 'hooks', 'shell-guards.js')], {
+        const copy = require('./hook-test-env.mts').legacyBlock(spawnSync(process.execPath, [path.join(p.repo, '.claude', 'hooks', 'shell-guards.js')], {
             input: JSON.stringify({ session_id: 's', cwd: p.repo, hook_event_name: 'PreToolUse', ...bash('rm -rf ~') }), cwd: p.repo,
             env: { PATH: process.env.PATH, HOME: p.home, CLAUDE_PROJECT_DIR: p.repo, CLAUDE_CONFIG_DIR: path.join(p.home, '.claude') }, encoding: 'utf8' }));
         assert.strictEqual(copy.status, 2, `the copy itself blocks: ${copy.stderr}`);

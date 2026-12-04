@@ -1,18 +1,20 @@
-'use strict';
 // The seats' handoff bus without a memory server (the user's ruling of 2026-10-24: no MCP in the stack). handoff.js is
 // an engine copied beside docs.js: a seat stores one note per name through Bash, the next seat lists its run's notes,
 // and the orchestrator counts and purges a feature's notes at the close - under the MAIN checkout's
 // <data root>/state/handoff/, so a seat in a linked worktree writes where the next seat reads.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
+import assert from 'node:assert';
+import { spawnSync, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
 
-const ENGINE = path.join(__dirname, '..', 'stack', 'hooks', 'handoff.js');
+const require = createRequire(import.meta.url);
 
-function project()
+const ENGINE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'handoff.js');
+
+function project(): string
 {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-')));
     execFileSync('git', ['init', '-q', root]);
@@ -20,7 +22,7 @@ function project()
     fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'source: test\n');
     return root;
 }
-const run = (cwd, args, input = '', env = {}) =>
+const run = (cwd: string, args: string[], input = '', env: Record<string, string> = {}) =>
 {
     const r = spawnSync(process.execPath, [ENGINE, ...args], { cwd, input, encoding: 'utf8', env: { ...process.env, ALFRED_CODE_DATA_PATH: '', ...env } });
     return { status: r.status, out: r.stdout, err: r.stderr };
@@ -146,7 +148,7 @@ test('a bad name, an empty note and an unknown command are refused; a long note 
         assert.strictEqual(run(root, ['nope']).status, 2);
         run(root, ['put', 'checkout/v1/designer'], `${'x'.repeat(5000)}\n`);
         const l = run(root, ['list', 'checkout/v1']).out;
-        assert.ok(l.includes('[cut at 4000 chars]') && l.length < 4200, l.length);
+        assert.ok(l.includes('[cut at 4000 chars]') && l.length < 4200, String(l.length));
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -208,7 +210,7 @@ test('B-m4b: Windows device names and a trailing dot are refused', () =>
 
 test('B-m4c: a run list is capped in total', () =>
 {
-    const { LIST_CAP } = require(ENGINE);
+    const { LIST_CAP } = require(ENGINE) as typeof import('../stack/hooks/handoff.js');
     assert.strictEqual(LIST_CAP, 40000);
     const root = project();
     try
@@ -248,7 +250,7 @@ test('fixed root: a relative data key does not move the store', () =>
 // brief names the bus by the main checkout's path, as it names docs.js.
 test('every worktree brief names the bus by the main checkout\'s path', () =>
 {
-    const skills = path.join(__dirname, '..', 'stack', 'skills');
+    const skills = path.join(import.meta.dirname, '..', 'stack', 'skills');
     const files = fs.readdirSync(skills).map((d) => path.join(skills, d, 'references', 'domain-trio-protocol.md')).filter((f) => fs.existsSync(f));
     assert.ok(files.length >= 5, files.join('\n'));
     for (const f of files) assert.match(fs.readFileSync(f, 'utf8'), /A worktree brief carries its own step zero\.[^\n]*`node <main root>\/\.claude\/hooks\/handoff\.js`/, f);

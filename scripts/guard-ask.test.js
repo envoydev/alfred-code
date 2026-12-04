@@ -1,14 +1,14 @@
 // The shared block helper (guards ask instead of block, 2026-11-25): canAsk says whether a person can answer a prompt for
 // a call, blockVerdict builds the ask or the deny, askOrBlock writes it, and the test helpers read it back.
 'use strict';
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { verdictOf, blockText, askText } = require('./hook-test-env');
+const { verdictOf, blockText, askText } = require('./hook-test-env.mts');
 const { canAsk, blockVerdict, askOrBlock, blockExitCode, unattended, ASKED_PREFIX } = require('../stack/hooks/hook-prelude.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-ask-'));
@@ -235,7 +235,7 @@ test('verdictOf: the shapes', () =>
 
 test('a runner env with the switch at 0 is scrubbed', () =>
 {
-    const script = "require('./scripts/hook-test-env').isolateHookSuite();"
+    const script = "require('./scripts/hook-test-env.mts').isolateHookSuite();"
         + 'console.log(JSON.stringify([process.env.ALFRED_CODE_GUARD_ASK, process.env.CLAUDE_CODE_ENTRYPOINT]));';
     const r = spawnSync(process.execPath, ['-e', script], {
         cwd: path.join(__dirname, '..'), encoding: 'utf8',

@@ -3,7 +3,7 @@
 // right one present, where no subject suite fits. The evidence behind each is named beside it.
 const test = require('node:test');
 // The purge-count cases run the memory engine (stack/hooks/memory.js) as a project would: no inherited stack env.
-require('./hook-test-env').isolateHookSuite();
+require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -129,7 +129,7 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
 // The purge count is a script's number, never a recollection: `node .claude/hooks/handoff.js left <feature>` reads the
 // handoff bus (2026-10-24; the memory database and an older release's navigation-server notes before it) in node, so no
 // shell tool can read it as 'none left'. The engine's own cases - the data root, an unreadable store - are
-// handoff-engine.test.js; here the protocol's line is run as written.
+// handoff-engine.test.mts; here the protocol's line is run as written.
 const purgeLine = () => /The purge is counted, not claimed\.\*\* At close, from the project root: `([^`]+)`/.exec(read(TRIO_COPIES[0]))[1];
 test('M39 the purge count is the bus\'s own count of the feature\'s notes, the same line in every copy', () =>
 {

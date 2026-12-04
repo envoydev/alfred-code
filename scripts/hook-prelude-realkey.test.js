@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test');
-const SUITE = require('./hook-test-env').isolateHookSuite();
+const SUITE = require('./hook-test-env.mts').isolateHookSuite();
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');

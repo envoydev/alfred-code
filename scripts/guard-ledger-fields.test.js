@@ -3,7 +3,7 @@
 // writer group, each spawned in a throwaway project; each asserts EXACTLY ONE row for the block, with the three fields.
 'use strict';
 const test = require('node:test');
-const SUITE = require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+const SUITE = require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
