@@ -1,15 +1,21 @@
-'use strict';
 // The session status file (the session-status-file design of 2026-10-29): the plan
 // read's one home in history.js (openPlan, entryFor) and session-status.js, the file a main session keeps under its cwd.
-const test = require('node:test');
-const SUITE = require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync, execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+import { isolateHookSuite, scrubbed, strayRoots, statusAccount } from './hook-test-env.mts';
+const SUITE = isolateHookSuite();
+const require = createRequire(import.meta.url);
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const history = require(path.join(HOOKS, 'history.js'));
+type Env = Record<string, string | undefined>;
+type Deps = Record<string, unknown>;
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const history = require(path.join(HOOKS, 'history.js')) as typeof import('../stack/hooks/history.js');
 
 // The native resolve: a GitHub Windows runner's temp folder sits under an 8.3 short name (`RUNNER~1`), which only the
 // native call expands - git writes a worktree's paths in the long form, and a stub dirKey with no resolve must match them.
@@ -18,9 +24,9 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let seq = 0;
 const project = () => { const root = path.join(TMP, `p-${seq++}`); fs.mkdirSync(root, { recursive: true }); return root; };
 const PLANS = '.alfred/docs/work/plans';
-const writePlan = (root, name, text) => { const file = path.join(root, PLANS, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return `${PLANS}/${name}`; };
+const writePlan = (root: string, name: string, text: string) => { const file = path.join(root, PLANS, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return `${PLANS}/${name}`; };
 // Records oldest first: each a later mtime, so lastForBranch reads the last one first.
-function records(root, rows)
+function records(root: string, rows: Record<string, unknown>[])
 {
     const dir = path.join(root, '.alfred', 'state', 'history');
     fs.mkdirSync(dir, { recursive: true });
@@ -77,10 +83,10 @@ test('the chosen plan ends the search', () =>
 {
     const older = 'Resume: task 1 - older\n';
     const cases = [
-        (root) => writePlan(root, 'new.md', '# no resume line\n'),
-        (root) => writePlan(root, 'new.md', '# x\nResume:   \n'),
-        (root) => { fs.mkdirSync(path.join(root, PLANS, 'dir.md'), { recursive: true }); return `${PLANS}/dir.md`; },
-        (root) => writePlan(root, 'big.md', `Resume: big\n${'x'.repeat(1024 * 1024)}`),
+        (root: string) => writePlan(root, 'new.md', '# no resume line\n'),
+        (root: string) => writePlan(root, 'new.md', '# x\nResume:   \n'),
+        (root: string) => { fs.mkdirSync(path.join(root, PLANS, 'dir.md'), { recursive: true }); return `${PLANS}/dir.md`; },
+        (root: string) => writePlan(root, 'big.md', `Resume: big\n${'x'.repeat(1024 * 1024)}`),
     ];
     for (const make of cases)
     {
@@ -106,13 +112,13 @@ test('the Resume text drops its label, then scrubs and cuts', () =>
     const root = project();
     const long = writePlan(root, 'long.md', `Resume:   ${'a'.repeat(120)}\n`);
     records(root, [{ session: 'r1', branch: 'main', plan: long }]);
-    const got = history.openPlan(root, 'main', 3);
+    const got = history.openPlan(root, 'main', 3) as { plan: string; resume: string };
     assert.strictEqual(got.resume, `${'a'.repeat(77)}...`);
     assert.ok(!got.resume.includes('Resume:'));
     const root2 = project();
     const secret = writePlan(root2, 's.md', `Resume: push with ghp_${'A'.repeat(24)} now\n`);
     records(root2, [{ session: 'r1', branch: 'main', plan: secret }]);
-    assert.strictEqual(history.openPlan(root2, 'main', 3).resume, 'push with [redacted] now');
+    assert.strictEqual((history.openPlan(root2, 'main', 3) as { resume: string }).resume, 'push with [redacted] now');
 });
 
 test('entryFor reads the record', () =>
@@ -128,31 +134,37 @@ test('entryFor reads the record', () =>
 });
 
 // --- session-status.js (plan task 3) -----------------------------------------------------------------------------
-const { spawnSync, execFileSync } = require('node:child_process');
 const SLOW_HOST_GIT_TIMEOUT_MS = 30000;
-const { scrubbed, strayRoots, statusAccount } = require('./hook-test-env.mts');
 const STATUS = path.join(HOOKS, 'session-status.js');
-const S = () => require(STATUS);
+// session-status.js infers writeStatus's options from their defaults (`{ when? }`, no `deps`, `gate` or `on`) and removeStatus's result
+// without `late`; this states those two, and the rest of the module keeps its inferred types.
+type StatusJs = typeof import('../stack/hooks/session-status.js');
+interface SessionStatus extends Omit<StatusJs, 'writeStatus' | 'removeStatus'>
+{
+    writeStatus(payload: Deps, fields: Deps, options?: { when?: string; deps?: Deps; gate?: unknown; on?: unknown }): ReturnType<StatusJs['writeStatus']>;
+    removeStatus(root: string, deps: Deps, options?: Deps): ReturnType<StatusJs['removeStatus']> & { late?: number };
+}
+const S = () => require(STATUS) as SessionStatus;
 // removeStatus checks the process's age against the exclude deadline; pinned, so a slow runner never reads 'late' (the Windows VM gate)
-const removeStatus = (root, deps, options) => S().removeStatus(root, { uptime: () => 0, ...deps }, options);
+const removeStatus = (root: string, deps: Deps, options?: Deps) => S().removeStatus(root, { uptime: () => 0, ...deps }, options);
 const ACCOUNT = statusAccount();   // settings.json enabling alfred-mods: the one thing that opens the status gate
 const HOME = path.join(TMP, 'home');
 fs.mkdirSync(HOME, { recursive: true });
 process.env.CLAUDE_CONFIG_DIR = ACCOUNT;   // the in-process writers' gate and the account settings fresh-session reads: a throwaway, never the runner's
-const statusOf = (base, id) => path.join(base, '.alfred', 'state', 'sessions', 'status', `${id}.json`);
-const legacyStatusOf = (base, id) => path.join(base, '.claude', 'session-inspector', 'status', `${id}.json`);
-const readStatus = (base, id) => JSON.parse(fs.readFileSync(statusOf(base, id), 'utf8'));
-const transcript = (root, model, name = 't.jsonl') =>
+const statusOf = (base: string, id: string) => path.join(base, '.alfred', 'state', 'sessions', 'status', `${id}.json`);
+const legacyStatusOf = (base: string, id: string) => path.join(base, '.claude', 'session-inspector', 'status', `${id}.json`);
+const readStatus = (base: string, id: string) => JSON.parse(fs.readFileSync(statusOf(base, id), 'utf8'));
+const transcript = (root: string, model: string, name = 't.jsonl') =>
 {
     const file = path.join(root, name);
     fs.writeFileSync(file, `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { model } })}\n`);
     return file;
 };
 const dayMs = 86400000;
-const age = (file, ms) => { const at = (Date.now() - ms) / 1000; fs.utimesSync(file, at, at); };
-const link = (target, at) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
+const age = (file: string, ms: number) => { const at = (Date.now() - ms) / 1000; fs.utimesSync(file, at, at); };
+const link = (target: string, at: string) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
 // The field cases run in a child: fresh-session reads its variables once, at load (P1).
-function inChild(env, code)
+function inChild(env: Env, code: string)
 {
     const base = scrubbed(process.env);
     for (const k of ['ANTHROPIC_MODEL', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE']) delete base[k];
@@ -187,7 +199,7 @@ test('T2 fullContext', () =>
 {
     const root = project();
     const sonnet = transcript(root, 'claude-sonnet-4-5');
-    const build = (env, t = sonnet) => inChild({ CLAUDE_PROJECT_DIR: root, ...env }, `return S.buildStatus({ session_id: 's1', cwd: ${JSON.stringify(root)}, transcript_path: ${JSON.stringify(t)} }, { entry: null });`);
+    const build = (env: Env, t = sonnet) => inChild({ CLAUDE_PROJECT_DIR: root, ...env }, `return S.buildStatus({ session_id: 's1', cwd: ${JSON.stringify(root)}, transcript_path: ${JSON.stringify(t)} }, { entry: null });`);
     assert.strictEqual(build({ ALFRED_CODE_AUTO_COMPACT: '1' }).fullContext, 'compact');
     const off = build({ ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '0' });
     assert.strictEqual(off.fullContext, 'off');
@@ -216,7 +228,7 @@ const sonnetSession = () =>
 test('T2b fullContext under auto-run', () =>
 {
     const { root, P } = sonnetSession();
-    const build = (env, fields, deps = 'undefined') => inChild({ CLAUDE_PROJECT_DIR: root, ...env }, `return S.buildStatus(${P}, ${JSON.stringify(fields)}, ${deps});`);
+    const build = (env: Env, fields: Deps, deps = 'undefined') => inChild({ CLAUDE_PROJECT_DIR: root, ...env }, `return S.buildStatus(${P}, ${JSON.stringify(fields)}, ${deps});`);
     const on = build({}, { entry: null, autoRun: true });
     const off = build({}, { entry: null, autoRun: false });
     assert.strictEqual(on.fullContext, 'compact');
@@ -232,7 +244,7 @@ test('T2b fullContext under auto-run', () =>
 });
 
 // --- mode commands v2 stage 3, Task 7: the autoCompact field ----------------------------------------------------
-const putMode = (root, obj) => { fs.mkdirSync(path.join(root, '.claude'), { recursive: true }); fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), JSON.stringify(obj)); };
+const putMode = (root: string, obj: unknown) => { fs.mkdirSync(path.join(root, '.claude'), { recursive: true }); fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), JSON.stringify(obj)); };
 const SONNET = 'claude-sonnet-4-5';
 test('FIELDS: autoCompact after scorer, schema still 1', () =>
 {
@@ -240,7 +252,7 @@ test('FIELDS: autoCompact after scorer, schema still 1', () =>
 });
 test('autoCompact: on with the window, on with none, off, and null without the engine', () =>
 {
-    const field = (mode, deps = 'undefined') =>
+    const field = (mode: unknown, deps = 'undefined') =>
     {
         const { root, P } = sonnetSession();
         if (mode) putMode(root, mode);
@@ -293,7 +305,7 @@ test('modesLine: the ON line\'s words, in its order', () =>
 test('auto-run reads compact without the fresh engine', () =>
 {
     const root = project();
-    for (const [autoRun, want] of [[true, 'compact'], [false, 'off']])
+    for (const [autoRun, want] of [[true, 'compact'], [false, 'off']] as const)
     {
         const s = S().buildStatus({ session_id: 's1', cwd: root }, { entry: null, autoRun }, { env: {}, fresh: null, prelude: null, history: null });
         assert.strictEqual(s.fullContext, want, `autoRun ${autoRun}`);
@@ -305,19 +317,19 @@ test('auto-run reads compact without the fresh engine', () =>
 // pointer and the session compacts - though autoRunFor, which needs the session's own stamp, reads false there.
 test('nobody at the terminal reads compact, autoRun false', () =>
 {
-    const handWritten = (root, tp) =>
+    const handWritten = (root: string, tp: string) =>
     {
-        const file = require(path.join(HOOKS, 'layout.js')).statePath(root, 'approvals', 'APPROVAL', {});
+        const file = (require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js')).statePath(root, 'approvals', 'APPROVAL', {});
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, 'AUTO - the user is away\n');
         // the user TYPED the words the stamp quotes (audit 2026-10-30 HK-03, hook-prelude.js autoStampVerified)
         fs.appendFileSync(tp, JSON.stringify({ type: 'user', message: { role: 'user', content: 'the user is away' } }) + '\n');
     };
-    for (const [label, env, setUp] of [['UNATTENDED', { ALFRED_CODE_UNATTENDED: '1' }], ['print mode', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }], ['a hand-written AUTO stamp', {}, handWritten]])
+    for (const [label, env, setUp] of [['UNATTENDED', { ALFRED_CODE_UNATTENDED: '1' }], ['print mode', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }], ['a hand-written AUTO stamp', {}, handWritten]] as [string, Env, ((root: string, tp: string) => void)?][])
     {
         const { root, p, P } = sonnetSession();
         if (setUp) setUp(root, p.transcript_path);
-        const build = (more) => inChild({ CLAUDE_PROJECT_DIR: root, ...env, ...more }, `return S.buildStatus(${P}, { entry: null });`);
+        const build = (more: Env) => inChild({ CLAUDE_PROJECT_DIR: root, ...env, ...more }, `return S.buildStatus(${P}, { entry: null });`);
         const s = build({});
         assert.deepStrictEqual([s.autoRun, s.fullContext], [false, 'compact'], label);
         assert.ok(Number.isInteger(s.resumeAt) && s.resumeAt > 0, `${label}: the engine's numbers stay`);
@@ -331,7 +343,7 @@ test('nobody at the terminal reads compact, autoRun false', () =>
 
 test('the prompt\'s auto-run flip rewrites fullContext', () =>
 {
-    for (const [env, offValue] of [[{}, 'fresh-session'], [OFF4, 'off']])
+    for (const [env, offValue] of [[{}, 'fresh-session'], [OFF4, 'off']] as const)
     {
         const { root, P, FILE } = sonnetSession();
         const got = inChild({ CLAUDE_PROJECT_DIR: root, ...env }, `const read = () => JSON.parse(require('fs').readFileSync(${FILE}, 'utf8'));
@@ -357,7 +369,7 @@ test('a Stop keeps compact while the file says auto-run', () =>
 });
 
 // Every fixture is a whole buildStatus object (readStatusFile takes nothing less), the named fields then set by hand.
-const fixture = (FILE, P, fields, patch) => `const fs = require('fs');
+const fixture = (FILE: string, P: string, fields: unknown, patch: unknown) => `const fs = require('fs');
     fs.mkdirSync(require('path').dirname(${FILE}), { recursive: true });
     fs.writeFileSync(${FILE}, JSON.stringify({ ...S.buildStatus(${P}, ${JSON.stringify(fields)}), ...${JSON.stringify(patch)} }));`;
 test('a 3.3.0 file under auto-run is corrected at the next Stop', () =>
@@ -376,7 +388,7 @@ test('a 3.3.0 file under auto-run is corrected at the next Stop', () =>
 // and before its second, where a prompt landing mid-write shows up.
 test('the second read\'s autoRun decides fullContext', () =>
 {
-    for (const [from, to, want] of [[false, true, 'compact'], [true, false, 'fresh-session']])
+    for (const [from, to, want] of [[false, true, 'compact'], [true, false, 'fresh-session']] as const)
     {
         const { root, P, FILE } = sonnetSession();
         // R117: the rebuild carries the first build's handoffPrompt (entryFor read once) and the second read's scorer.
@@ -424,7 +436,7 @@ test('R137: the prompt\'s stand-down runs only when a write is due', () =>
 test('R118: a truthy non-boolean autoRunFor reads true, a falsy one false', () =>
 {
     const root = project();
-    for (const [given, want] of [['yes', true], [1, true], [0, false], ['', false], [null, false]])
+    for (const [given, want] of [['yes', true], [1, true], [0, false], ['', false], [null, false]] as const)
         assert.strictEqual(S().buildStatus({ session_id: 's1', cwd: root }, {}, { env: {}, prelude: { autoRunFor: () => given } }).autoRun, want, JSON.stringify(given));
 });
 
@@ -453,7 +465,7 @@ test('R136: a hand-edited "false" autoRun and a string scorer read false and nul
 // R134 (burn-down 2026-11-04): the folder list was read with no regular-file test or size cap.
 test('R134: the legacy folder list as a link to a FIFO, or a large file, reads as none - within a second', () =>
 {
-    const cases = [['a large file', (list) => fs.writeFileSync(list, JSON.stringify(Array.from({ length: 5000 }, (_, i) => `/x/${'y'.repeat(20)}${i}`)))]];
+    const cases: [string, (list: string) => void][] = [['a large file', (list: string) => fs.writeFileSync(list, JSON.stringify(Array.from({ length: 5000 }, (_, i) => `/x/${'y'.repeat(20)}${i}`)))]];
     if (process.platform !== 'win32') cases.push(['a link to a FIFO', (list) => { const fifo = path.join(path.dirname(list), 'pipe'); assert.strictEqual(spawnSync('mkfifo', [fifo]).status, 0); fs.symlinkSync(fifo, list); }]);
     for (const [why, make] of cases)
     {
@@ -539,21 +551,21 @@ test('T6 handoffPrompt', () =>
     assert.strictEqual(S().handoffPrompt(done, 'feat/x', { env }), null, 'every plan completed');
     const long = project();
     records(long, [{ session: 'r1', branch: 'feat/x', plan: writePlan(long, 'l.md', `Resume: ${'r'.repeat(2000)}\n`) }]);
-    assert.ok(S().handoffPrompt(long, 'feat/x', { env }).length <= 1000);
-    const sentence = (branch) => `Read ${b}, check that branch ${branch} is checked out, and continue from its Resume: line (task 4 - write the router).`;
+    assert.ok((S().handoffPrompt(long, 'feat/x', { env }) as string).length <= 1000);
+    const sentence = (branch: string) => `Read ${b}, check that branch ${branch} is checked out, and continue from its Resume: line (task 4 - write the router).`;
     const fixed = sentence('').length;
-    for (const [target, want] of [[999, 999], [1000, 1000], [1001, 1000]])
+    for (const [target, want] of [[999, 999], [1000, 1000], [1001, 1000]] as const)
     {
         const edge = project();
         const branch = `f/${'x'.repeat(target - fixed - 2)}`;
         records(edge, [{ session: 'r1', branch, plan: writePlan(edge, 'b.md', '# B\n\nResume: task 4 - write the router\n') }]);
         assert.strictEqual(sentence(branch).length, target);
-        assert.strictEqual(S().handoffPrompt(edge, branch, { env }).length, want, `a ${target}-character sentence`);
+        assert.strictEqual((S().handoffPrompt(edge, branch, { env }) as string).length, want, `a ${target}-character sentence`);
     }
 });
 
 // A subfolder base an older release left behind: a status file in it and its entry in the project's folder list.
-function legacyStray(root, sub, id)
+function legacyStray(root: string, sub: string, id: string)
 {
     const file = legacyStatusOf(sub, id);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -578,7 +590,7 @@ test('T9 ids and payloads', () =>
 {
     const root = project();
     const env = { CLAUDE_CONFIG_DIR: ACCOUNT };
-    const write = (p) => S().writeStatus({ cwd: root, hook_event_name: 'Stop', ...p }, { entry: null }, { when: 'always', deps: { env } });
+    const write = (p: Deps) => S().writeStatus({ cwd: root, hook_event_name: 'Stop', ...p }, { entry: null }, { when: 'always', deps: { env } });
     assert.strictEqual(write({ session_id: 'a'.repeat(128) }), 'written');
     assert.strictEqual(write({ session_id: 'a'.repeat(129) }), 'skipped');
     assert.ok(!fs.existsSync(statusOf(root, 'a'.repeat(129))));
@@ -613,7 +625,6 @@ test('the legacy sweep leaves a listed base whose .claude links out of the proje
 
 test('a control character in the base\'s path writes no exclude line', { skip: process.platform === 'win32' && 'no newline in a Windows file name' }, () =>
 {
-    const { execFileSync } = require('node:child_process');
     const gitEnv = { ...scrubbed(process.env), HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(ACCOUNT, 'gitconfig') };
     fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, '');
     const root = project();
@@ -645,7 +656,7 @@ test('the legacy sweep ignores garbage folder-list entries and a base outside th
     const elsewhere = path.join(TMP, `elsewhere-${seq++}`);
     const list = path.join(root, '.alfred', 'state', 'sessions', 'status-folders.json');
     fs.mkdirSync(path.dirname(list), { recursive: true });
-    const posix = (p) => p.split(path.sep).join('/');
+    const posix = (p: string) => p.split(path.sep).join('/');
     fs.writeFileSync(list, JSON.stringify([42, 'rel/x', `${posix(root)}/../${path.basename(elsewhere)}`, posix(sub)]));
     const a = legacyStatusOf(sub, 'bbbbbbbb');
     const c = legacyStatusOf(elsewhere, 'cccccccc');
@@ -661,7 +672,7 @@ test('the prune\'s 7-day edge', () =>
     const root = project();
     const now = Math.floor(Date.now() / 1000) * 1000;
     const { PRUNE_MS } = S();
-    const files = [['aaaaaaaa', now - PRUNE_MS + 60000], ['bbbbbbbb', now - PRUNE_MS], ['cccccccc', now - PRUNE_MS - 60000]].map(([id, at]) =>
+    const files = ([['aaaaaaaa', now - PRUNE_MS + 60000], ['bbbbbbbb', now - PRUNE_MS], ['cccccccc', now - PRUNE_MS - 60000]] as const).map(([id, at]) =>
     {
         const f = statusOf(root, id);
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -712,10 +723,9 @@ test('the stray check watches the temp dir\'s status folder', () =>
 
 test('one spawn per common dir, none past the deadline', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const gitEnv = { ...scrubbed(process.env), HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(ACCOUNT, 'gitconfig') };
     fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, '');
-    const g = (cwd, ...a) => execFileSync('git', a, { cwd, env: gitEnv, stdio: 'pipe' });
+    const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: gitEnv, stdio: 'pipe' });
     const root = project();
     g(root, 'init', '-q', '-b', 'main');
     g(root, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-q', '--allow-empty', '-m', 'start');
@@ -725,11 +735,11 @@ test('one spawn per common dir, none past the deadline', () =>
         const exclude = path.join(root, '.git', 'info', 'exclude');
         const before = fs.readFileSync(exclude, 'utf8');
         let spawns = 0;
-        const late = S().ensureExcluded([root, ...wts], { env: {}, uptime: () => 9000, exec: (cmd, argv, opts) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
+        const late = S().ensureExcluded([root, ...wts], { env: {}, uptime: () => 9000, exec: (cmd: string, argv: string[], opts: ExecFileSyncOptions) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
         assert.deepStrictEqual(late, ['late', 'late', 'late']);
         assert.strictEqual(spawns, 0, 'no spawn past the deadline');
         assert.strictEqual(fs.readFileSync(exclude, 'utf8'), before, 'the exclude file untouched');
-        const got = S().ensureExcluded([root, ...wts], { env: {}, uptime: () => 0, exec: (cmd, argv, opts) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
+        const got = S().ensureExcluded([root, ...wts], { env: {}, uptime: () => 0, exec: (cmd: string, argv: string[], opts: ExecFileSyncOptions) => { spawns++; return execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }); } });
         assert.deepStrictEqual(got, ['added', 'present', 'present']);
         assert.strictEqual(spawns, 1, 'one spawn for the main checkout and its two worktrees');
         const text = fs.readFileSync(exclude, 'utf8');
@@ -753,7 +763,6 @@ test('one spawn per common dir, none past the deadline', () =>
 // project in the same repository added, a linked status folder.
 test('removeStatus takes back the status files and the exclude lines this project added, and nothing else', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const gitEnv = { ...scrubbed(process.env), HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(ACCOUNT, 'gitconfig') };
     fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, '');
     const top = project();
@@ -817,7 +826,6 @@ test('removeStatus takes back the status files and the exclude lines this projec
 // The fixed root (3.11.0): an uninstall over a folder an update has not moved yet names it; a hook never does.
 test('fixed root: removeStatus reads the list under the dataRoot it is handed', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const gitEnv = { ...scrubbed(process.env), HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(ACCOUNT, 'gitconfig') };
     fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, '');
     const root = project();
@@ -842,19 +850,18 @@ test('fixed root: removeStatus reads the list under the dataRoot it is handed', 
 // work trees; a pair still in use anywhere, a lone line of the user's and the root-form pair are left as they were.
 function sweepRepo()
 {
-    const { execFileSync } = require('node:child_process');
     const gitEnv = { ...scrubbed(process.env), HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(ACCOUNT, 'gitconfig') };
     fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, '');
     const top = fs.realpathSync(project());
-    const git = (...a) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd: top, env: gitEnv, stdio: 'pipe' });
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd: top, env: gitEnv, stdio: 'pipe' });
     git('init', '-q');
     fs.writeFileSync(path.join(top, 'seed.txt'), 'seed\n');
     git('add', 'seed.txt'); git('commit', '-qm', 'seed');
     const wt = path.join(fs.realpathSync(project()), 'wt');
     git('worktree', 'add', '-q', '-b', 'side', wt);
     const exclude = path.join(top, '.git', 'info', 'exclude');
-    const pair = (rel) => `${S().EXCLUDE_COMMENT}\n/${rel}/.claude/session-inspector/status/\n`;
-    const folder = (at, rel) => fs.mkdirSync(path.join(at, rel, '.claude', 'session-inspector', 'status'), { recursive: true });
+    const pair = (rel: string) => `${S().EXCLUDE_COMMENT}\n/${rel}/.claude/session-inspector/status/\n`;
+    const folder = (at: string, rel: string) => fs.mkdirSync(path.join(at, rel, '.claude', 'session-inspector', 'status'), { recursive: true });
     return { top, wt, exclude, pair, folder, git };
 }
 test('SYS-03: an unlisted pair whose folder is gone in every worktree is removed', () =>
@@ -905,14 +912,14 @@ test('SYS-03: no worktree listing, no sweep', () =>
 {
     const { top, exclude, pair } = sweepRepo();
     fs.writeFileSync(exclude, pair('a'));
-    const fail = (cmd, argv, opts) => { if (argv.includes('worktree')) throw new Error('timed out'); return require('node:child_process').execFileSync(cmd, argv, opts); };
+    const fail = (cmd: string, argv: string[], opts: ExecFileSyncOptions) => { if (argv.includes('worktree')) throw new Error('timed out'); return execFileSync(cmd, argv, opts); };
     assert.strictEqual(removeStatus(top, { env: { CLAUDE_PROJECT_DIR: top }, exec: fail }).lines, 0);
     assert.strictEqual(fs.readFileSync(exclude, 'utf8'), pair('a'), 'today\'s behaviour: the unlisted pair stays');
 });
 
-const planStatus = require(path.join(HOOKS, 'plan-status.js'));
-const planDir = (root, id = 'csv') => { const dir = path.join(root, PLANS, id); fs.mkdirSync(dir, { recursive: true }); return dir; };
-const putStatus = (dir, change = () => {}) => { const s = planStatus.emptyStatus('CSV export', '2026-11-13T10:00Z'); change(s); fs.writeFileSync(path.join(dir, 'status.json'), `${JSON.stringify(s, null, 2)}\n`); };
+const planStatus = require(path.join(HOOKS, 'plan-status.js')) as typeof import('../stack/hooks/plan-status.js');
+const planDir = (root: string, id = 'csv') => { const dir = path.join(root, PLANS, id); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const putStatus = (dir: string, change: (status: Deps) => void = () => {}) => { const s = planStatus.emptyStatus('CSV export', '2026-11-13T10:00Z'); change(s); fs.writeFileSync(path.join(dir, 'status.json'), `${JSON.stringify(s, null, 2)}\n`); };
 
 test('planField: the folder relative to the root, forward slashes, one trailing slash - or null', () =>
 {
@@ -963,7 +970,7 @@ test('plan: set through the fields, carried by every later write, null once the 
     const dir = planDir(root);
     const now = () => JSON.parse(fs.readFileSync(file, 'utf8'));
     const env = { CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: ACCOUNT };
-    const start = (fields) => inChild(env, `return S.writeStatus({ ...${P}, hook_event_name: 'SessionStart' }, ${JSON.stringify(fields)}, { when: 'always' });`);
+    const start = (fields: unknown) => inChild(env, `return S.writeStatus({ ...${P}, hook_event_name: 'SessionStart' }, ${JSON.stringify(fields)}, { when: 'always' });`);
     const stop = () => inChild(env, `return S.writeStatus({ ...${P}, hook_event_name: 'Stop' }, {}, { when: 'changed' });`);
     start({ plan: dir });
     assert.deepStrictEqual([now().plan, Object.keys(now()).pop()], [`${PLANS}/csv/`, 'plan']);
@@ -991,7 +998,7 @@ test('onPlan: sets the key, compares first, carries the modes, and says nothing 
     const now = () => JSON.parse(fs.readFileSync(file, 'utf8'));
     const env = { CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: ACCOUNT };
     const dir = planDir(root);
-    const call = (folder, extra = '') => inChild(env, `return S.onPlan({ ...${P}, hook_event_name: 'PreToolUse'${extra} }, ${JSON.stringify(folder)}, () => true);`);
+    const call = (folder: unknown, extra = '') => inChild(env, `return S.onPlan({ ...${P}, hook_event_name: 'PreToolUse'${extra} }, ${JSON.stringify(folder)}, () => true);`);
     inChild(env, `return S.writeStatus({ ...${P}, hook_event_name: 'SessionStart' }, { autoRun: true, scorer: { on: true, level: 90, rounds: 3 } }, { when: 'always' });`);
     const before = now();
     assert.strictEqual(call(dir), 'written');
@@ -1011,7 +1018,7 @@ test('onPlan: a second plan\'s call moves the key; a plan outside the root nulls
     const { root, P, FILE } = sonnetSession();
     const now = () => JSON.parse(fs.readFileSync(JSON.parse(FILE), 'utf8'));
     const env = { CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: ACCOUNT };
-    const call = (folder) => inChild(env, `return S.onPlan({ ...${P}, hook_event_name: 'PreToolUse' }, ${JSON.stringify(folder)}, () => true);`);
+    const call = (folder: unknown) => inChild(env, `return S.onPlan({ ...${P}, hook_event_name: 'PreToolUse' }, ${JSON.stringify(folder)}, () => true);`);
     call(planDir(root));
     call(planDir(root, 'next'));
     assert.strictEqual(now().plan, `${PLANS}/next/`);
@@ -1027,7 +1034,7 @@ test('onPlan: a mistyped --plan (no such folder) leaves the session\'s plan as i
     const { root, P, FILE } = sonnetSession();
     const now = () => JSON.parse(fs.readFileSync(JSON.parse(FILE), 'utf8'));
     const env = { CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: ACCOUNT };
-    const call = (folder) => inChild(env, `return S.onPlan({ ...${P}, hook_event_name: 'PreToolUse' }, ${JSON.stringify(folder)}, () => true);`);
+    const call = (folder: unknown) => inChild(env, `return S.onPlan({ ...${P}, hook_event_name: 'PreToolUse' }, ${JSON.stringify(folder)}, () => true);`);
     assert.strictEqual(call(planDir(root)), 'written');
     for (const typo of [`${PLANS}/cvs`, path.join(root, PLANS, 'cvs'), `${PLANS}/csv/nope`]) {
         assert.strictEqual(call(typo), 'unchanged', typo);
@@ -1044,7 +1051,7 @@ test('the Stop fallback: with no plan in the file, the history record\'s folder 
     const env = { CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: ACCOUNT };
     planDir(root);
     fs.writeFileSync(path.join(root, PLANS, 'csv', 'csv.md'), '# Feature - plan\n');
-    const stop = (entry) => inChild(env, `return S.writeStatus({ ...${P}, hook_event_name: 'Stop' }, { entry: ${JSON.stringify(entry)} }, { when: 'changed' });`);
+    const stop = (entry: unknown) => inChild(env, `return S.writeStatus({ ...${P}, hook_event_name: 'Stop' }, { entry: ${JSON.stringify(entry)} }, { when: 'changed' });`);
     stop({ branch: 'main', plan: `${PLANS}/old.md` });
     assert.strictEqual(now().plan, null, 'a flat plan sets nothing');
     stop({ branch: 'main', plan: '~/elsewhere/plans/csv/csv.md' });
@@ -1055,8 +1062,8 @@ test('the Stop fallback: with no plan in the file, the history record\'s folder 
 
 test('handoffPrompt: the resume call for a folder plan, the Read line for a flat one (R26)', () =>
 {
-    const history = (open) => ({ openPlan: () => open, historyCount: () => 5 });
-    const text = (open) => S().handoffPrompt('/r', 'feature/x', { history: history(open), env: {} });
+    const history = (open: unknown) => ({ openPlan: () => open, historyCount: () => 5 });
+    const text = (open: unknown) => S().handoffPrompt('/r', 'feature/x', { history: history(open), env: {} });
     assert.strictEqual(text({ plan: `${PLANS}/csv/csv.md`, resume: 'next task 2', dir: `${PLANS}/csv/` }),
         `Run node .claude/hooks/plan-status.js resume --plan ${PLANS}/csv/, check that branch feature/x is checked out, and continue from its Resume: line (next task 2).`);
     assert.strictEqual(text({ plan: `${PLANS}/old.md`, resume: 'next task 2' }),
@@ -1077,7 +1084,7 @@ test('a plan call landing between a prompt\'s two reads is kept', () =>
 // --- the reader gate (status-file-root design, Part 2) -----------------------------------------------------------
 // readerOn: the file is written only while alfred-mods or session-inspector is enabled in the merged enabledPlugins;
 // nothing overrides it.
-const LAYOUT = require(path.join(HOOKS, 'layout.js'));
+const LAYOUT = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
 let gateSeq = 0;
 const enabled = (key = 'alfred-mods@market', value = true) => ({ enabledPlugins: { [key]: value } });
 function gateSetup()
@@ -1086,7 +1093,7 @@ function gateSetup()
     const root = project();
     const account = path.join(TMP, `gate-account-${n}`);
     const managed = path.join(TMP, `gate-managed-${n}`, 'managed-settings.json');
-    const put = (file, data) =>
+    const put = (file: string, data: unknown) =>
     {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data));
@@ -1095,18 +1102,18 @@ function gateSetup()
     const layout = { ...LAYOUT, managedSettingsFile: () => managed };
     return {
         root, account, managed, layout,
-        user: (data) => put(path.join(account, 'settings.json'), data),
-        project: (data) => put(path.join(root, '.claude', 'settings.json'), data),
-        local: (data) => put(path.join(root, '.claude', 'settings.local.json'), data),
-        managedFile: (data) => put(managed, data),
-        dropIn: (name, data) => put(path.join(path.dirname(managed), 'managed-settings.d', name), data),
+        user: (data: unknown) => put(path.join(account, 'settings.json'), data),
+        project: (data: unknown) => put(path.join(root, '.claude', 'settings.json'), data),
+        local: (data: unknown) => put(path.join(root, '.claude', 'settings.local.json'), data),
+        managedFile: (data: unknown) => put(managed, data),
+        dropIn: (name: string, data: unknown) => put(path.join(path.dirname(managed), 'managed-settings.d', name), data),
         on: (env = {}, at = root) => S().readerOn(at, { CLAUDE_CONFIG_DIR: account, ...env }, { layout }),
     };
 }
 
 test('readerOn: each layer alone opens the gate', () =>
 {
-    for (const layer of ['user', 'project', 'local', 'managedFile'])
+    for (const layer of ['user', 'project', 'local', 'managedFile'] as const)
     {
         const g = gateSetup();
         assert.strictEqual(g.on(), false, `${layer}: nothing yet`);
@@ -1230,7 +1237,7 @@ test('readerOn: the median of 50 calls on a project holding all four files', (t)
     g.local({ enabledPlugins: { 'other@z': true } });
     g.managedFile(enabled());
     assert.strictEqual(g.on(), true, 'warm');
-    const spent = [];
+    const spent: number[] = [];
     for (let i = 0; i < 50; i++)
     {
         const from = process.hrtime.bigint();
@@ -1238,15 +1245,15 @@ test('readerOn: the median of 50 calls on a project holding all four files', (t)
         spent.push(Number(process.hrtime.bigint() - from) / 1e6);
     }
     spent.sort((a, b) => a - b);
-    const median = spent[25];
-    t.diagnostic(`readerOn median over 50 calls: ${median.toFixed(3)} ms (max ${spent[49].toFixed(3)} ms)`);
+    const median = spent[25] as number;
+    t.diagnostic(`readerOn median over 50 calls: ${median.toFixed(3)} ms (max ${(spent[49] as number).toFixed(3)} ms)`);
     assert.ok(median < 25, `${median} ms`);
 });
 
 // the gate's wiring, in a child like the field cases: a hook's own entry points, the real process env
-const GATE_ENV = (g) => ({ CLAUDE_PROJECT_DIR: g.root, CLAUDE_CONFIG_DIR: g.account });
-const GATE_PATCH = (g) => `require(${JSON.stringify(path.join(HOOKS, 'layout.js'))}).managedSettingsFile = () => ${JSON.stringify(g.managed)};`;
-const gateRows = (root, id) =>
+const GATE_ENV = (g: { root: string; account: string }) => ({ CLAUDE_PROJECT_DIR: g.root, CLAUDE_CONFIG_DIR: g.account });
+const GATE_PATCH = (g: { managed: string }) => `require(${JSON.stringify(path.join(HOOKS, 'layout.js'))}).managedSettingsFile = () => ${JSON.stringify(g.managed)};`;
+const gateRows = (root: string, id: string) =>
 {
     try { return fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', `${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); }
     catch { return []; }
@@ -1255,7 +1262,7 @@ const gateRows = (root, id) =>
 test('the gate off: a start makes no status folder and leaves one status-gate row; a Stop and a prompt leave none', () =>
 {
     const g = gateSetup();
-    const payload = (event) => JSON.stringify({ session_id: 'gate-off', cwd: g.root, hook_event_name: event, source: 'startup' });
+    const payload = (event: string) => JSON.stringify({ session_id: 'gate-off', cwd: g.root, hook_event_name: event, source: 'startup' });
     inChild(GATE_ENV(g), `${GATE_PATCH(g)}
         S.onSessionStart(${payload('SessionStart')}, null);
         S.onStop(${payload('Stop')}, null);
@@ -1288,7 +1295,7 @@ test('the gate on: the file is written, the status-write row carries a numeric g
 test('the gate re-reads at each write moment: enabling the mod mid-session writes the file at the next Stop (A6)', () =>
 {
     const g = gateSetup();
-    const payload = (event) => JSON.stringify({ session_id: 'gate-mid', cwd: g.root, hook_event_name: event, source: 'startup' });
+    const payload = (event: string) => JSON.stringify({ session_id: 'gate-mid', cwd: g.root, hook_event_name: event, source: 'startup' });
     inChild(GATE_ENV(g), `${GATE_PATCH(g)} S.onSessionStart(${payload('SessionStart')}, null); return null;`);
     assert.ok(!fs.existsSync(statusOf(g.root, 'gate-mid')));
     g.user(enabled());
@@ -1305,10 +1312,10 @@ const sweepGit = () =>
 {
     const gitEnv = { ...scrubbed(process.env), HOME, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(ACCOUNT, 'gitconfig') };
     fs.writeFileSync(gitEnv.GIT_CONFIG_GLOBAL, '');
-    return (cwd, ...a) => require('node:child_process').execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd, env: gitEnv, stdio: 'pipe' });
+    return (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd, env: gitEnv, stdio: 'pipe' });
 };
-const stackPair = (rel) => `${S().EXCLUDE_COMMENT}\n${rel ? `/${rel}` : ''}${ROOT_FORM}\n`;
-const posixOf = (p) => p.split(path.sep).join('/');
+const stackPair = (rel: string) => `${S().EXCLUDE_COMMENT}\n${rel ? `/${rel}` : ''}${ROOT_FORM}\n`;
+const posixOf = (p: string) => p.split(path.sep).join('/');
 function sweepProject()
 {
     const git = sweepGit();
@@ -1317,8 +1324,8 @@ function sweepProject()
     const a = path.join(root, 'a');
     const ab = path.join(a, 'b');
     fs.mkdirSync(ab, { recursive: true });
-    const files = {};
-    for (const [name, base] of [['root', root], ['a', a], ['ab', ab]])
+    const files = {} as Record<'root' | 'a' | 'ab', string>;
+    for (const [name, base] of [['root', root], ['a', a], ['ab', ab]] as const)
     {
         files[name] = legacyStatusOf(base, `s-${name}`);
         fs.mkdirSync(path.dirname(files[name]), { recursive: true });
@@ -1339,10 +1346,10 @@ function sweepProject()
 // `gate` 'on' hands the hook the account that enables alfred-mods, 'off' one that holds no settings at all
 const BARE_ACCOUNT = path.join(TMP, 'account-bare');
 fs.mkdirSync(BARE_ACCOUNT, { recursive: true });
-const sweepEnv = (root, gate) => ({ CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: gate === 'on' ? ACCOUNT : BARE_ACCOUNT });
-const startAt = (f, gate, extra = {}) => S().onSessionStart({ session_id: 'sweeper', cwd: f.root, hook_event_name: 'SessionStart', source: 'startup' }, null,
+const sweepEnv = (root: string, gate: string) => ({ CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: gate === 'on' ? ACCOUNT : BARE_ACCOUNT });
+const startAt = (f: { root: string }, gate: string, extra: Deps = {}) => S().onSessionStart({ session_id: 'sweeper', cwd: f.root, hook_event_name: 'SessionStart', source: 'startup' }, null,
     { env: sweepEnv(f.root, gate), uptime: () => 0, ...extra });
-const sweepRows = (root) => gateRows(root, 'sweeper').filter((r) => r.kind === 'status-sweep');
+const sweepRows = (root: string) => gateRows(root, 'sweeper').filter((r) => r.kind === 'status-sweep');
 
 test('the sweep, reader on: the subfolders lose their files and pairs at any age, the root keeps its own', () =>
 {
@@ -1382,7 +1389,7 @@ test('the sweep: the root\'s age bound is 25 hours, kept below it, removed at it
     const file = legacyStatusOf(root, 's-edge');
     const now = Math.floor(Date.now() / 1000) * 1000;
     const hour = 3600 * 1000;
-    for (const [ms, kept] of [[24 * hour + 59 * 60000, true], [25 * hour, false], [25 * hour + 60000, false]])
+    for (const [ms, kept] of [[24 * hour + 59 * 60000, true], [25 * hour, false], [25 * hour + 60000, false]] as const)
     {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, '{}');
@@ -1394,12 +1401,11 @@ test('the sweep: the root\'s age bound is 25 hours, kept below it, removed at it
 
 test('the sweep: the exclude deadline is the strict > of ensureExcluded, and a group not reached stays listed', () =>
 {
-    const { execFileSync } = require('node:child_process');
-    for (const [uptime, spawns] of [[7999, true], [8000, true], [8001, false]])
+    for (const [uptime, spawns] of [[7999, true], [8000, true], [8001, false]] as const)
     {
         const f = sweepProject();
         let count = 0;
-        const exec = (...a) => { count++; return execFileSync(...a); };
+        const exec = (...a: Parameters<typeof execFileSync>) => { count++; return execFileSync(...a); };
         removeStatus(f.root, { env: { CLAUDE_PROJECT_DIR: f.root }, uptime: () => uptime, exec }, { except: f.root, rootMinAgeMs: SWEEP_MS });
         assert.strictEqual(count > 0, spawns, `uptime ${uptime}`);
         assert.ok(!fs.existsSync(f.files.a), 'the files go whatever the clock says');
@@ -1428,7 +1434,7 @@ test('the sweep: a list that is a symbolic link is neither read nor replaced', {
 });
 
 // A linked worktree of `top`, a commit behind it, its status folder holding one file of the given age.
-function sweepWorktree(top, git, ageMs)
+function sweepWorktree(top: string, git: (cwd: string, ...a: string[]) => string | Buffer, ageMs: number)
 {
     git(top, 'commit', '-q', '--allow-empty', '-m', 'start');
     const wt = `${top}-wt`;
@@ -1443,7 +1449,7 @@ function sweepWorktree(top, git, ageMs)
 test('the sweep, Windows forms: bases are compared through layout.dirKey, so a spelling that maps to the root\'s key is the root', () =>
 {
     const f = sweepProject();
-    const winKey = (p) => path.win32.normalize(String(p)).replace(/\//g, '\\').toLowerCase();
+    const winKey = (p: unknown) => path.win32.normalize(String(p)).replace(/\//g, '\\').toLowerCase();
     const layout = { ...LAYOUT, dirKey: winKey };
     const alias = f.root.toUpperCase();
     assert.notStrictEqual(alias, f.root);
@@ -1527,7 +1533,7 @@ test('the sweep: with an except folder that does not exist yet, the root-form li
 
 // The main checkout holds an old legacy file and no list; an unlisted linked worktree holds one of the given age; the
 // stack's root-form pair sits in the shared exclude beside a line of the user's.
-function unlistedWorktreeSweep(worktreeFileAgeMs)
+function unlistedWorktreeSweep(worktreeFileAgeMs: number)
 {
     const git = sweepGit();
     const top = project();
@@ -1572,13 +1578,12 @@ test('the next sweep drops the root-form pair once no worktree holds a legacy fi
 
 test('uninstall past the exclude deadline keeps the list and the pairs it could not reach, and says how many bases were not reached', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const f = sweepProject();
     let spawns = 0;
-    const exec = (...a) => { spawns++; return execFileSync(...a); };
+    const exec = (...a: Parameters<typeof execFileSync>) => { spawns++; return execFileSync(...a); };
     const late = removeStatus(f.root, { env: { CLAUDE_PROJECT_DIR: f.root }, uptime: () => 9000, exec });
     assert.strictEqual(spawns, 0, 'no git spawn past the deadline');
-    assert.ok(late.late > 0, 'the count of bases not reached is returned');
+    assert.ok((late.late as number) > 0, 'the count of bases not reached is returned');
     assert.strictEqual(late.files, 3, 'the files went all the same');
     assert.strictEqual(fs.readFileSync(f.exclude, 'utf8'), `/mine/\n${stackPair('')}${stackPair('a')}${stackPair('a/b')}`, 'every pair stays for the next run');
     assert.deepStrictEqual(f.held(), [f.root, f.a, f.ab].map(posixOf), 'the list that names their bases stays');
@@ -1602,11 +1607,10 @@ test('uninstall with nothing to drop is never late: a fresh repository, no statu
 
 test('uninstall: a worktree list cut by the deadline marks its group late and keeps the list', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const f = sweepProject();
     let calls = 0;
-    const out = removeStatus(f.root, { env: { CLAUDE_PROJECT_DIR: f.root }, uptime: () => (++calls <= 1 ? 0 : 9000), exec: (cmd, argv, opts) => execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }) });
-    assert.ok(out.late > 0, `late: ${JSON.stringify(out)}`);
+    const out = removeStatus(f.root, { env: { CLAUDE_PROJECT_DIR: f.root }, uptime: () => (++calls <= 1 ? 0 : 9000), exec: (cmd: string, argv: string[], opts: ExecFileSyncOptions) => execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS }) });
+    assert.ok((out.late as number) > 0, `late: ${JSON.stringify(out)}`);
     assert.ok(fs.existsSync(f.list), 'the list stays for the next run');
     assert.deepStrictEqual(f.held().sort(), [f.root, f.a, f.ab].map(posixOf).sort(), 'every base stays on it');
 });
@@ -1648,10 +1652,10 @@ test('the sweep: a listed linked worktree owns its young file (the root\'s 25 ho
 // no folder list entry and no exclude line for it - the data root's own .gitignore keeps it out of git. The old folder, the
 // list and the old pairs belong to the legacy sweep alone.
 const DATA_PARTS = ['.alfred', 'state', 'sessions', 'status'];
-const newStatusOf = (root, id) => path.join(root, ...DATA_PARTS, `${id}.json`);
-const listOf = (root) => path.join(root, '.alfred', 'state', 'sessions', 'status-folders.json');
-const startPayload = (root, id = 's1', extra = {}) => ({ session_id: id, cwd: root, hook_event_name: 'SessionStart', source: 'startup', ...extra });
-const execSpy = () => { const calls = []; return { calls, exec: (...a) => { calls.push(a); return ''; } }; };
+const newStatusOf = (root: string, id: string) => path.join(root, ...DATA_PARTS, `${id}.json`);
+const listOf = (root: string) => path.join(root, '.alfred', 'state', 'sessions', 'status-folders.json');
+const startPayload = (root: string, id = 's1', extra: Deps = {}) => ({ session_id: id, cwd: root, hook_event_name: 'SessionStart', source: 'startup', ...extra });
+const execSpy = () => { const calls: unknown[][] = []; return { calls, exec: (...a: unknown[]) => { calls.push(a); return ''; } }; };
 
 test('the status file is written under the data root', () =>
 {
@@ -1683,7 +1687,7 @@ test('an absolute ALFRED_CODE_DATA_PATH is the data root', () =>
 
 test('a linked status folder refuses the write and the prune; a link inside the root is followed', () =>
 {
-    const env = (root) => ({ CLAUDE_CONFIG_DIR: ACCOUNT, CLAUDE_PROJECT_DIR: root });
+    const env = (root: string) => ({ CLAUDE_CONFIG_DIR: ACCOUNT, CLAUDE_PROJECT_DIR: root });
     DATA_PARTS.forEach((segment, index) =>
     {
         const root = project();
@@ -1728,7 +1732,7 @@ test('the 7-day prune runs in the new folder alone', () =>
     const six = newStatusOf(root, 'bbbbbbbb');
     const legacy = legacyStatusOf(sub, 'cccccccc');
     const legacyRoot = legacyStatusOf(root, 'dddddddd');
-    for (const [file, days] of [[eight, 8], [six, 6], [legacy, 8], [legacyRoot, 8]])
+    for (const [file, days] of [[eight, 8], [six, 6], [legacy, 8], [legacyRoot, 8]] as const)
     {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, '{}');
@@ -1751,7 +1755,7 @@ test('the legacy sweep runs with the reader on', () =>
     const a = path.join(root, 'a');
     const ab = path.join(a, 'b');
     fs.mkdirSync(ab, { recursive: true });
-    const put = (base, id, ageMs) =>
+    const put = (base: string, id: string, ageMs: number) =>
     {
         const file = legacyStatusOf(base, id);
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1765,7 +1769,7 @@ test('the legacy sweep runs with the reader on', () =>
     fs.writeFileSync(exclude, `/mine/\n${stackPair('')}${stackPair('a')}${stackPair('a/b')}`);
     fs.mkdirSync(path.dirname(listOf(root)), { recursive: true });
     fs.writeFileSync(listOf(root), JSON.stringify([root, a, ab].map(posixOf)));
-    const slowHostExec = (cmd, argv, opts) => execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS });
+    const slowHostExec = (cmd: string, argv: string[], opts: ExecFileSyncOptions) => execFileSync(cmd, argv, { ...opts, timeout: SLOW_HOST_GIT_TIMEOUT_MS });
     S().onSessionStart(startPayload(root, 'sweeper'), null, { env: sweepEnv(root, 'on'), clock: () => now, uptime: () => 0, exec: slowHostExec });
     assert.ok(subFiles.every((f) => !fs.existsSync(f)), 'the subfolder files are gone');
     assert.ok(!fs.existsSync(path.join(ab, '.claude')), 'the emptied subfolders go');
@@ -1810,7 +1814,7 @@ test('a start past the deadline keeps every base and its pair; a start in time r
 
 test('a garbage, empty or absent list starts without a throw and writes the new file', () =>
 {
-    for (const [why, text] of [['garbage', '{ not json'], ['empty', ''], ['an empty array', '[]'], ['absent', null]])
+    for (const [why, text] of [['garbage', '{ not json'], ['empty', ''], ['an empty array', '[]'], ['absent', null]] as const)
     {
         const root = project();
         if (text !== null) { fs.mkdirSync(path.dirname(listOf(root)), { recursive: true }); fs.writeFileSync(listOf(root), text); }
