@@ -1,38 +1,40 @@
 // Session audit 2026-11-27, C2 (N11, N02 base): a side agent's note ('Here is a note offered by a side agent ...') and a
 // peer message are the harness's text, never a turn the user typed - no consent for a commit, no stop word. The words of
 // a user's slash command (its `<command-args>`) are the user's own. Each case runs through the hook's real entry.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { legacyBlock } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, legacyBlock, REVIEW_ROW } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+isolateHookSuite();
+// The prelude applies the stack's variables at load: it stays a call after the env lines and the chdir below.
+const require = createRequire(import.meta.url);
 
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 delete process.env.CLAUDE_PROJECT_DIR;
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const GUARD = path.join(HOOKS, 'guard-ungated-commit.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-side-note-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // Out of TMP first: Windows refuses to remove the folder a process stands in (EBUSY).
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.chdir(TMP);
-const { harnessPrompt } = require('../stack/hooks/hook-prelude.js');
+const { harnessPrompt } = require('../stack/hooks/hook-prelude.js') as { harnessPrompt: (prompt: string) => boolean };
 
 const NOTE_OPENER = 'Here is a note offered by a side agent';
 const PEER_OPENER = 'Another Claude session sent a message:';
 
 let n = 0;
 // a repo holding one staged one-line change (the trivial class)
-function repo() {
+function repo(): string {
   const dir = fs.mkdtempSync(path.join(TMP, 'r-'));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed');
@@ -40,17 +42,19 @@ function repo() {
   git('add', '-A');
   return dir;
 }
-const row = (text, at) => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
-function commitWith(rows) {
+const row = (text: string, at: string) => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
+// A block as the suites written before guards asked read it (legacyBlock): the hook's stderr is text.
+const blockResult = (run: SpawnSyncReturns<string>) => legacyBlock(run) as { status: number | null; stderr: string };
+function commitWith(rows: string[]) {
   const dir = repo();
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, rows.length ? `${rows.join('\n')}\n` : '');
-  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+  return blockResult(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `side-${n}`, tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: dir, transcript_path: tp }),
     cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }));
 }
-const passes = (rows) => { const r = commitWith(rows); assert.equal(r.status, 0, r.stderr); };
-const meetsAsk = (rows) => {
+const passes = (rows: string[]) => { const r = commitWith(rows); assert.equal(r.status, 0, r.stderr); };
+const meetsAsk = (rows: string[]) => {
   const r = commitWith(rows);
   assert.equal(r.status, 2, 'the commit is held');
   assert.match(r.stderr, /AskUserQuestion/, 'the reason names the commit ask');
@@ -67,7 +71,7 @@ test('a typed prompt quoting the side-agent phrase mid-text stays typed', () => 
 });
 
 // A live run: the AUTO stamp, the typed row that proves it, and the run marker (the helpers of auto-mode.test.js, trimmed).
-function liveRun(sid) {
+function liveRun(sid: string) {
   const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
   const sessions = path.join(root, '.alfred', 'state', 'sessions');
   const approvals = path.join(root, '.alfred', 'state', 'approvals');
@@ -83,10 +87,10 @@ function liveRun(sid) {
 test('a stop word in a side-agent note ends no auto-run and is no input to it', () => {
   const sid = 'note-s1';
   const run = liveRun(sid);
-  const prompt = (text) => spawnSync(process.execPath, [path.join(HOOKS, 'guard-fresh-session-start.js')], {
+  const prompt = (text: string) => spawnSync(process.execPath, [path.join(HOOKS, 'guard-fresh-session-start.js')], {
     input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: run.root, transcript_path: run.tp, prompt: text }),
     encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: run.root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')) } });
-  const said = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
+  const said = (r: SpawnSyncReturns<string>) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
   const inputRows = () => { try { return fs.readFileSync(run.ledger, 'utf8').split('\n').filter((l) => l.includes('auto-input')).length; } catch { return 0; } };
   assert.match(said(prompt('stop the run now')), /INPUT to the run/, 'control: a typed message mid-run is input to the run');
   assert.equal(inputRows(), 1);
@@ -122,8 +126,8 @@ test('a <command-name> row with no args gives no consent', () => {
   meetsAsk([row('<command-name>/commit it</command-name>', '10:00:00')]);
 });
 
-const tagged = (args, name = 'solve-task') => `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`;
-const bare = (args, name = 'solve-task') => `<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`;
+const tagged = (args: string, name = 'solve-task') => `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`;
+const bare = (args: string, name = 'solve-task') => `<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`;
 
 test('a task notice, a command output, a side-agent note and a peer message quoting command-args give no consent', () => {
   const quoted = bare('commit it', 'x');
@@ -164,14 +168,13 @@ test('the stop contract keeps a fallback copy of the harness regex that reads th
 
 // A push receipt's authorized: quote that an ask's option label spells is the model's sentence unless a typed turn holds it
 // (isOwnOptionLabel): the words a user typed in a slash command's args are typed, a side agent's note is not.
-const HELPER = path.join(__dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
-const { REVIEW_ROW } = require('./hook-test-env.mts');
-function aheadRepo() {
+const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
+function aheadRepo(): string {
   const base = fs.mkdtempSync(path.join(TMP, 'p-'));
   spawnSync('git', ['init', '-q', '--bare', path.join(base, 'remote.git')]);
   const dir = path.join(base, 'repo');
   spawnSync('git', ['clone', '-q', path.join(base, 'remote.git'), dir]);
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
@@ -182,14 +185,14 @@ function aheadRepo() {
 const QUOTE = 'fix X and push';
 const labelRow = JSON.stringify({ type: 'assistant', timestamp: '2026-11-27T09:00:00Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion',
   input: { questions: [{ question: 'Next?', header: 'Next', multiSelect: false, options: [{ label: QUOTE }, { label: 'Hold' }] }] } }] } });
-function pushWith(userRow) {
+function pushWith(userRow: string) {
   const dir = aheadRepo();
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${REVIEW_ROW}\n${labelRow}\n${userRow}\n`);
   const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
   const h = spawnSync(process.execPath, [HELPER, 'push', '--verified', 'the change', '--authorized', QUOTE, '--probe', 'NOT RUN - fixture'], { cwd: dir, encoding: 'utf8', env });
   assert.equal(h.status, 0, h.stderr);
-  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+  return blockResult(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `side-push-${n}`, tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: dir, transcript_path: tp }),
     cwd: dir, encoding: 'utf8', env }));
 }

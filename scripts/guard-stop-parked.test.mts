@@ -1,25 +1,36 @@
-'use strict';
 // guard-stop-contract.js and the parked list (guard prompt classes, 2026-12-03, Task 7): a main-session close holds until it
 // prints each parked act under 'Left for you', then the list is cleared. Every case runs through the hook's real entry.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
+isolateHookSuite();
+// The prelude applies the stack's variables at load: it stays a call after the env lines below.
+const require = createRequire(import.meta.url);
 for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 delete process.env.CLAUDE_PROJECT_DIR;
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-parked-'));
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.chdir(TMP);
-const prelude = require('../stack/hooks/hook-prelude.js');
+type Payload = Record<string, unknown>;
+interface Project { root: string; gate: string; log: string }
+interface BlockOptions { guard: string; cls: string; env: NodeJS.ProcessEnv }
+interface Prelude
+{
+    parkedFile: (input: Payload, env: NodeJS.ProcessEnv) => string;
+    blockVerdict: (input: Payload, reason: string, options: BlockOptions) => { decision: string };
+    markStopHeld: (hook: string, input: Payload, env: NodeJS.ProcessEnv) => void;
+}
+const prelude = require('../stack/hooks/hook-prelude.js') as Prelude;
 
 const LEAD = "Parked for you this run - print each under 'Left for you':";
 const ACT_ONE = 'cp notes.md ~/Desktop/notes.md';
@@ -27,29 +38,29 @@ const ACT_TWO = 'rm -rf ~/Library/Caches/old-build';
 const PLAIN_CLOSE = 'The two failing cases are fixed.';
 
 let seq = 0;
-function project()
+function project(): Project
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     fs.mkdirSync(path.join(root, '.alfred', 'state', 'approvals'), { recursive: true });
     return { root, gate: path.join(root, '.alfred', 'state', 'approvals', 'APPROVAL'), log: fs.mkdtempSync(path.join(TMP, 'log-')) };
 }
-const env = (p) => ({ CLAUDE_PROJECT_DIR: p.root });
-const listOf = (p, sid) => prelude.parkedFile({ session_id: sid, cwd: p.root }, env(p));
-const park = (p, sid, acts, guard = 'alfred-code guard-cross-project-write') =>
+const env = (p: Project) => ({ CLAUDE_PROJECT_DIR: p.root });
+const listOf = (p: Project, sid: string) => prelude.parkedFile({ session_id: sid, cwd: p.root }, env(p));
+const park = (p: Project, sid: string, acts: string[], guard = 'alfred-code guard-cross-project-write') =>
 {
     const file = listOf(p, sid);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, acts.map((act) => JSON.stringify({ ts: new Date().toISOString(), run: `session:${sid}`, guard, cls: 'routine', tool: 'Bash', act, reason: 'x', tool_use_id: '', agent: '' })).join('\n') + '\n');
     fs.writeFileSync(`${file}.push`, '');
 };
-const marker = (p, sid) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
-const openRun = (p, sid) =>
+const marker = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
+const openRun = (p: Project, sid: string) =>
 {
     fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
     fs.writeFileSync(marker(p, sid), `skill: loop-code-quality\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`);
 };
-const autoStamp = (p, sid) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
-const transcript = (rows = []) =>
+const autoStamp = (p: Project, sid: string) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
+const transcript = (rows: Payload[] = []) =>
 {
     const file = path.join(TMP, `t-${++seq}.jsonl`);
     const at = new Date(Date.now() - 60000).toISOString();
@@ -60,11 +71,13 @@ const transcript = (rows = []) =>
     fs.writeFileSync(file, [...base, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n');
     return file;
 };
-const stop = (p, sid, text, extra = {}) => verdictResult(spawnSync(process.execPath, [HOOK], {
+// The hook's stderr is text: verdictResult types it unknown.
+const stopResult = (run: SpawnSyncReturns<string>) => { const result = verdictResult(run); return { ...result, stderr: result.stderr as string }; };
+const stop = (p: Project, sid: string, text: string, extra: Payload = {}) => stopResult(spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: transcript(), last_assistant_message: text, background_tasks: [], ...extra }),
     encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.log, ...env(p) },
 }));
-const exists = (file) => fs.existsSync(file);
+const exists = (file: string) => fs.existsSync(file);
 
 test('every parked act named in the close: the Stop passes and the list is gone', () =>
 {
@@ -126,7 +139,7 @@ test('a close that also trips the auto-fields hold gets one hold carrying both t
     autoStamp(p, 'f1');
     openRun(p, 'f1');
     park(p, 'f1', [ACT_ONE, ACT_TWO]);
-    const close = (text, extra = {}) => stop(p, 'f1', text, { transcript_path: solve, ...extra });
+    const close = (text: string, extra: Payload = {}) => stop(p, 'f1', text, { transcript_path: solve, ...extra });
     const held = close(`Done: the fix is built and verified - met\nLeft for you: ${ACT_ONE}`);
     assert.strictEqual(held.status, 2, held.stderr);
     assert.match(held.stderr, /THREE named fields/, 'the auto-fields text');
@@ -196,8 +209,8 @@ test('a typed stop removes the marker and keeps the list, and the next Stop hold
     assert.ok(next.stderr.startsWith(LEAD) && next.stderr.includes(ACT_ONE), next.stderr);
 });
 
-const fakeToken = () => 'ghp_' + 'B'.repeat(36); // fake by construction - the SHAPE is what the mask reads
-const writeRows = (p, sid, rows) =>
+const fakeToken = (): string => 'ghp_' + 'B'.repeat(36); // fake by construction - the SHAPE is what the mask reads
+const writeRows = (p: Project, sid: string, rows: Payload[]) =>
 {
     const file = listOf(p, sid);
     fs.mkdirSync(path.dirname(file), { recursive: true });

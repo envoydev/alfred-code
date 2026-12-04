@@ -1,16 +1,16 @@
-'use strict';
 // guard-stop-contract.js, the ask branch's 'remote or job state' note (session audit B5): a project name such as
 // 'Remote-Ops' drew the note in a folder with no git. The note needs a git work tree and a lowercase 'remote' or
 // 'upstream' not joined to a hyphen. Each case drives the hook through its AskUserQuestion payload, spawned.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
+isolateHookSuite({ ownTmp: true });
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-note-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
@@ -19,7 +19,7 @@ const REMOTE_NOTE = /This ask named remote or job state/;
 const ANY_NOTE = /This ask named (?:remote or job|git) state/;
 
 let seq = 0;
-const makeProject = (withGit) => {
+const makeProject = (withGit: boolean): string => {
   const dir = fs.mkdtempSync(path.join(TMP, withGit ? 'repo-' : 'plain-'));
   if (withGit) assert.strictEqual(spawnSync('git', ['init', '-q'], { cwd: dir }).status, 0, 'git init');
   return dir;
@@ -27,7 +27,7 @@ const makeProject = (withGit) => {
 const REPO = makeProject(true);
 const PLAIN = makeProject(false);
 
-const ask = (project, question) => {
+const ask = (project: string, question: string): string => {
   const id = `r${++seq}`;
   const rows = [
     { type: 'user', message: { role: 'user', content: 'go' } },
