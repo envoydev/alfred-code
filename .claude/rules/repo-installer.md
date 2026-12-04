@@ -211,7 +211,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   autoCompactWindow=<hash>`) leave at their hash, a hand-changed one stays. `scripts/variables.js set` refuses a mode
   key and names its command. Nothing is written for a model while this file, the sibling project file or the account
   file sets a top-level `autoCompactWindow`, and a model the sibling or the account file names is left to it.
-- **The project's own tools skip the data root (the user's ruling of 2026-10-14; `install/tool-ignores.js`).** A tool
+- **The project's own tools skip the data root (the user's ruling of 2026-10-14; `install/tool-ignores.mts`).** A tool
   that walks the tree reads its own ignore file and at most the ROOT `.gitignore`, never the data root's nested one:
   `prettier --check .` flagged 272 files under a project's `.alfred/` (measured on Prettier 3.9.1 - a browser profile,
   the docs, serena's memories), and the config guard keeps the model out of an existing ignore file. `.claude/` too (the
@@ -283,7 +283,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   (`releaseChildren`) - first writes every value the child read through the chain into its own `.variables`
   (`keepOnLeave`, which now also copies the docs versioning), so nothing it reads changes. DOCS VERSIONING in a child
   (the mechanism is in `repo-memory-data.md`): `settings.js childSeeds` seeds the key only for a FIRM answer that
-  differs from the chain, `workspace.js pruneVersioningSeed` is the one remover (`versioning/rank.js seedLeaves`: a
+  differs from the chain, `workspace.js pruneVersioningSeed` is the one remover (`versioning/rank.mts seedLeaves`: a
   stack seed at its ledger hash, off `answered-env:`; at `local` scope it is named, not removed), and a project outside
   any git repository gets no stack seed of it (a seed there leaves). The root's `refreshBelow` writes nothing into a
   child's git files: it names each child whose `.gitignore` head marker lags the effective versioning (`workspace: <rel>

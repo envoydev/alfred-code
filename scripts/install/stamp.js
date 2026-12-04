@@ -42,7 +42,7 @@
 // The settings file cannot tell that off from the user's own /plugin disable, so this line is the only
 // reason a switch back enables the core: it lists what is still owed and is gone once it is enabled.
 //
-// `tool-ignores` is each project tool ignore file the run keeps the data root's line in (tool-ignores.js,
+// `tool-ignores` is each project tool ignore file the run keeps the data root's line in (tool-ignores.mts,
 // `<file>=created|appended`): what tells a block the user took out from one never written, and a file the stack made.
 //
 // `mcp-denied` is each `deniedMcpServers` serverName entry the stack wrote (`<file scope>:<name>`, `local` for
@@ -544,7 +544,7 @@ function readStoodDown(file)
     if (!m) return [];
     return m[1].split(',').map((s) => STOOD_DOWN.exec(s.trim())).filter(Boolean).map(([, scope, spec]) => ({ scope, spec }));
 }
-// The `tool-ignores` record - {} with no stamp or no line; only the files tool-ignores.js knows, so a hand-edited line
+// The `tool-ignores` record - {} with no stamp or no line; only the files tool-ignores.mts knows, so a hand-edited line
 // never names a path the run would write or delete.
 function readToolIgnores(file)
 {
@@ -552,7 +552,7 @@ function readToolIgnores(file)
     try { text = fs.readFileSync(file, 'utf8'); } catch { return {}; }
     const m = /^tool-ignores:(.*)$/m.exec(text);
     if (!m) return {};
-    const known = require('./tool-ignores.js').TOOLS.map((t) => t.file);
+    const known = require('./tool-ignores.mts').TOOLS.map((t) => t.file);
     return Object.fromEntries(m[1].split(',').map((s) => /^([^=]+)=(created|appended)$/.exec(s.trim())).filter((e) => e && known.includes(e[1])).map(([, f, how]) => [f, how]));
 }
 // The `mcp-denied` record - [] with no stamp or no line; an entry of any other shape is dropped, so a hand-edited

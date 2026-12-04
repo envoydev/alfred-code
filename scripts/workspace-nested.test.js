@@ -212,7 +212,7 @@ test('remove-nested only unlinks an item-level link to the root\'s copy and leav
 test('remove-nested also takes the stamp\'s .mcp.json entries, mcp-denied rows and tool-ignore block, and names a kept .mcp.json', POSIX_ONLY, () =>
 {
     const { entryHash } = require('./install/stamp.js');
-    const { MARK, END } = require('./install/tool-ignores.js');
+    const { MARK, END } = require('./install/tool-ignores.mts');
     const got = withNested((repo, run, work) =>
     {
         const pkg = path.join(repo, 'pkg');

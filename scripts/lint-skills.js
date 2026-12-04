@@ -1150,7 +1150,7 @@ function lintAgentTools(label, text)
 // in two installs were never updated).
 function lintSkillHeadings(root = ROOT)
 {
-    const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.js');
+    const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.mts');
     const past = pastHeadings(root);
     if (!past.size) return ['meta/skill-headings.json is missing or unreadable - run `npm run skill-headings` (check 64)'];
     const skillsDir = path.join(root, 'stack', 'skills');
@@ -2718,7 +2718,7 @@ function main()
     // 69. Each skill's scripts/ folder carries the CommonJS marker.
     for (const finding of checkSkillScriptMarkers()) flag(finding);
     // 64. meta/skill-headings.json holds every stack skill's CURRENT heading, so the next description change still knows
-    // this one (the installer's M3 claim of an older copy the stamp does not record, scripts/install/skill-headings.js).
+    // this one (the installer's M3 claim of an older copy the stamp does not record, scripts/install/skill-headings.mts).
     for (const finding of lintSkillHeadings()) flag(finding);
     // 60. The inventory page's inline script parses - a broken string there renders an empty page.
     for (const finding of lintPageScripts()) flag(finding);

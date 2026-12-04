@@ -9,7 +9,7 @@ const path = require('node:path');
 const keys = require('./install/settings-keys.js');
 const settings = require('./install/settings.js');
 const stamp = require('./install/stamp.js');
-const { createReport } = require('./install/report.js');
+const { createReport } = require('./install/report.mts');
 const { realLong } = require('./test-paths.js');
 
 const OBJECT = 'skillOverrides';

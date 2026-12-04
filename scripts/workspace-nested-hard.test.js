@@ -12,7 +12,7 @@ const { POSIX_ONLY } = require('./seed-sandbox.js');
 const { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } = require('./nested-sandbox.js');
 const { hashItem } = require('./install/library.js');
 const { entryHash } = require('./install/stamp.js');
-const { MARK, END } = require('./install/tool-ignores.js');
+const { MARK, END } = require('./install/tool-ignores.mts');
 
 const REPO = path.join(__dirname, '..');
 const stampOf = (pkg) => path.join(pkg, '.claude', 'alfred-code.stamp');

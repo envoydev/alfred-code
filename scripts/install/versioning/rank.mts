@@ -1,10 +1,36 @@
-'use strict';
-
 // The ranked docs versioning answer and the remover's test - pure: values in, values out (spec D2, D3).
-const { KEY, VALUES, RANK } = require('./constants.js');
+import { KEY, VALUES, RANK } from './constants.mts';
+
+interface Advice {
+    value: string;
+    firm?: boolean;
+}
+interface Ranked {
+    value: string;
+    source: string;
+}
+interface RankInput {
+    flag?: string;
+    carry?: string;
+    reseed?: string;
+    own?: string;
+    firm?: Advice;
+    chain?: string;
+    linked?: boolean;
+}
+interface SeedInput {
+    value?: string;
+    atLedgerHash?: boolean;
+    answeredEnv?: unknown;
+    firm?: Advice;
+    chain?: string;
+    linked?: boolean;
+    heldElsewhere?: boolean;
+    noRepo?: boolean;
+}
 
 // A value as the key holds it: `git` or `local` in any case, anything else is no value.
-function normaliseValue(raw)
+export function normaliseValue(raw: unknown): string | undefined
 {
     const value = String(raw ?? '').trim().toLowerCase();
     return value === VALUES.git || value === VALUES.local ? value : undefined;
@@ -13,14 +39,14 @@ function normaliseValue(raw)
 // Whether the workspace chain's value answers a linked child (D10): it does unless the child's own layout holds a firm
 // answer that differs from it (rankVersioning's order). `advice` is the seed rule's { value, firm }. Returns the value or
 // undefined. The walk's default (`variables.js recommend --child`) and the seed (`stamp-docs-root.js --seed-versioning`) read it.
-function chainAnswers({ chain, advice })
+export function chainAnswers({ chain, advice }: { chain?: string; advice?: Advice }): string | undefined
 {
     return chain && !(advice && advice.firm && advice.value !== chain) ? chain : undefined;
 }
 
 // `firm` is the seed rule's advice, { value, firm }. In a linked child whose chain holds a value the reseed is skipped:
 // the stack's own local seed leaves through the remover, so one scope change rewrites the git files once.
-function rankVersioning({ flag, carry, reseed, own, firm, chain, linked })
+export function rankVersioning({ flag, carry, reseed, own, firm, chain, linked }: RankInput): Ranked
 {
     if (flag) return { value: flag, source: RANK.flag };
     if (carry) return { value: carry, source: RANK.carry };
@@ -37,7 +63,7 @@ function rankVersioning({ flag, carry, reseed, own, firm, chain, linked })
 // no chain needed. `answeredEnv` is the stamp's answered
 // keys (a list or a set), or a plain flag for this key. `heldElsewhere`: a layer the loader reads between `.variables` and
 // the members (settings.json, the account's, the launch env) holds a value - it would answer once the line left, so it stays.
-function seedLeaves({ value, atLedgerHash, answeredEnv, firm, chain, linked, heldElsewhere = false, noRepo = false })
+export function seedLeaves({ value, atLedgerHash, answeredEnv, firm, chain, linked, heldElsewhere = false, noRepo = false }: SeedInput): boolean
 {
     const chained = linked && chain !== undefined;
     if ((!chained && !noRepo) || !atLedgerHash || heldElsewhere) return false;
@@ -45,5 +71,3 @@ function seedLeaves({ value, atLedgerHash, answeredEnv, firm, chain, linked, hel
     if (answered) return false;
     return noRepo || !firm || value === chain;
 }
-
-module.exports = { rankVersioning, seedLeaves, normaliseValue, chainAnswers };

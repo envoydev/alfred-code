@@ -690,13 +690,13 @@ function pruneChained(projectRoot, { env = process.env, log = () => {}, seeds = 
 
 // D3's one remover: the stack's own seed of the docs versioning leaves a linked child's `.variables` once the workspace
 // answers it - the value at its ledger hash, no recorded answer, and either the seed rule's answer is not firm or the
-// chain holds the same value (versioning/rank.js seedLeaves decides). `write: false` (a tracked file the run may not
+// chain holds the same value (versioning/rank.mts seedLeaves decides). `write: false` (a tracked file the run may not
 // write) names the line and removes nothing. Returns { dropped, kept }: `kept` is the value still in the file.
 function pruneVersioningSeed(projectRoot, { env = process.env, advice = null, answeredEnv = [], log = () => {}, write = true } = {})
 {
     const variables = require('./variables.js');
-    const { KEY } = require('./versioning/constants.js');
-    const { seedLeaves, normaliseValue } = require('./versioning/rank.js');
+    const { KEY } = require('./versioning/constants.mts');
+    const { seedLeaves, normaliseValue } = require('./versioning/rank.mts');
     const file = variables.fileOf(projectRoot, { env });
     const inFile = variables.read(file).values[KEY];
     if (inFile === undefined) return { dropped: false, kept: null };
@@ -734,7 +734,7 @@ function pruneVersioningSeed(projectRoot, { env = process.env, advice = null, an
 // adds its key to it (an array handed in is appended to), so the next run stays silent. Git is asked whether it tracks the file.
 function versioningNotices(projectRoot, { scope, dataRoot = dataRootMod.dataRootOf({ projectDir: projectRoot }).root, before, after, value, source, seed, ownLine, ledgerRow, answered, chain: chained, said = [], exec = runtime.execCommand } = {})
 {
-    const { noticeRows } = require('./versioning/notices.js');
+    const { noticeRows } = require('./versioning/notices.mts');
     const file = `${dataRoot}/.gitignore`;
     let tracked = false;
     try { tracked = String(exec('git', ['ls-files', '--', file], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim() !== ''; }
@@ -749,7 +749,7 @@ function versioningNotices(projectRoot, { scope, dataRoot = dataRootMod.dataRoot
 function laggingLine(child, rel, childEnv)
 {
     const { effectiveVersioning } = require('./versioning/effects.js');
-    const { lagLine } = require('./versioning/notices.js');
+    const { lagLine } = require('./versioning/notices.mts');
     const copy = require('./copy.js');
     const dataRoot = dataRootMod.dataRootOf({ projectDir: child }).root;
     let text;
@@ -768,7 +768,7 @@ function keepOnLeave(projectRoot, { env = process.env, log = () => {}, ignored =
 {
     const variables = require('./variables.js');
     const layout = require('../../stack/hooks/layout.js');
-    const { KEY: VERSIONING_KEY } = require('./versioning/constants.js');
+    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts');
     const root = realOf(projectRoot);
     const view = readWorkspace(root, { env }).view;
     const members = chain(root, { env }).members;
@@ -1130,7 +1130,7 @@ const csv = (v) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolea
 // removes it, and until then it is no chosen value to hand on.
 function holdsStaleSeed(member, value)
 {
-    const { KEY } = require('./versioning/constants.js');
+    const { KEY } = require('./versioning/constants.mts');
     if (!require('./docs.js').outsideRepo(member.root)) return false;
     const file = stamp.stampFiles({ projectRoot: member.root }).read;
     if (!file) return false;
@@ -1145,7 +1145,7 @@ function holdsStaleSeed(member, value)
 // member's `rel` for the run's one line.
 function chainValues(projectRoot, { env = process.env, stale } = {})
 {
-    const { KEY: VERSIONING_KEY } = require('./versioning/constants.js');
+    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts');
     const layout = require('../../stack/hooks/layout.js');
     const out = {};
     if (!layout.workspaceOn({ env, projectRoot })) return out;

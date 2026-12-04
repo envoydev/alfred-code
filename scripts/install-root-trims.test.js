@@ -13,7 +13,7 @@ const settingsKeys = require('./install/settings-keys.js');
 const childrenOnly = require('./install/children-only-read.js');
 const childHide = require('./install/child-hide.js');
 const { NAME_ONLY, ROOT_SKILLS, trimLogLine } = require('./install/children-only-constants.mts');
-const { SKILL_SHOWN } = require('./install/settings-keys-constants.js');
+const { SKILL_SHOWN } = require('./install/settings-keys-constants.mts');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const { putWorkspace } = require('./workspace-fixture.js');
 

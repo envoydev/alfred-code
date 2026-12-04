@@ -363,7 +363,7 @@ test('left_out names no seat for an Agent(alfred-code:<name>) row that is no shi
 
 test('the report line cuts a name list at 8 with ", ..." and leaves out the brackets of an empty one', () =>
 {
-    const { createReport } = require('./install/report.js');
+    const { createReport } = require('./install/report.mts');
     const report = createReport();
     assert.strictEqual(report.line('.'), 'report: .: added 0, updated 0, removed 0, kept, yours 0');
     for (let i = 1; i <= 9; i++) report.remove('skill', `s${i}`);
@@ -376,7 +376,7 @@ test('the report line cuts a name list at 8 with ", ..." and leaves out the brac
 
 test('the seat deny rows are one report item, listed after the others', () =>
 {
-    const { createReport } = require('./install/report.js');
+    const { createReport } = require('./install/report.mts');
     const report = createReport();
     for (const seat of ['a', 'b', 'c']) report.remove('deny', seat);
     report.remove('skill', 'old');
@@ -385,7 +385,7 @@ test('the seat deny rows are one report item, listed after the others', () =>
 
 test('a name removed and then added in one run is one updated item', () =>
 {
-    const { createReport } = require('./install/report.js');
+    const { createReport } = require('./install/report.mts');
     const report = createReport();
     report.remove('rule', 'x');
     report.add('rule', 'x');

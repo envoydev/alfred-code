@@ -358,7 +358,7 @@ test('name-only, a local on over a shared off, an unnamed skill and a malformed 
 // of its own, a name the stack never shipped and a recorded copy are not.
 test('an unrecorded copy under a heading the stack shipped is reported unrecorded; the project\'s own is not', () =>
 {
-    const { headingOf, headingHash } = require('./install/skill-headings.js');
+    const { headingOf, headingHash } = require('./install/skill-headings.mts');
     const f = fx();
     const older = '---\nname: langy\ndescription: an older, much longer description\n---\nold body\n';
     fs.mkdirSync(path.join(f.src, 'stack/skills/langy'), { recursive: true });

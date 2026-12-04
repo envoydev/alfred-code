@@ -1,22 +1,21 @@
-'use strict';
 // scripts/install/release-notes.js - the update-history sections an update owes THIS install, by the stamp's version
 // (audit 2026-10-20 C15: the whole release history rode every update's body, for installs long past it).
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { compareVersions, sectionsOf, owed } = require('./install/release-notes.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { compareVersions, sectionsOf, owed } from './install/release-notes-command.mts';
 
-const SCRIPT = path.join(__dirname, 'install', 'release-notes.js');
-const HISTORY = path.join(__dirname, '..', 'setup-plugin', 'references', 'update-history.md');
+const SCRIPT = path.join(import.meta.dirname, 'install', 'release-notes.js');
+const HISTORY = path.join(import.meta.dirname, '..', 'setup-plugin', 'references', 'update-history.md');
 const MD = ['# notes', '', 'intro text', '', '## in 2.0.0 - a', 'body a', '', '## after 2.1.0 - b', 'body b', '',
     '## in 2.2.0 - c', 'body c', '', '## table - names', '| was | now |', ''].join('\n');
-const dirs = [];
+const dirs: string[] = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'release-notes-')); dirs.push(d); return d; };
-const titles = (list) => list.map((s) => s.text.split('\n')[0]);
+const titles = (list: ReturnType<typeof owed>): (string | undefined)[] => list.map((s) => s.text.split('\n')[0]);
 
 test('compareVersions: numeric triples, a missing version reads as the oldest', () =>
 {
@@ -45,7 +44,7 @@ test('the CLI reads the stamp\'s version, prints only what is owed, and says so 
     const dir = tmp();
     const file = path.join(dir, 'h.md');
     fs.writeFileSync(file, MD);
-    const run = (...a) => execFileSync('node', [SCRIPT, '--file', file, ...a], { encoding: 'utf8' });
+    const run = (...a: string[]) => execFileSync('node', [SCRIPT, '--file', file, ...a], { encoding: 'utf8' });
     fs.mkdirSync(path.join(dir, '.claude'));
     fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'version: 2.1.0\nsha: abc\n');
     const out = run('--root', dir);

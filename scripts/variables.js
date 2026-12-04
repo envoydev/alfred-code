@@ -14,8 +14,8 @@ const path = require('node:path');
 const layout = require('../stack/hooks/layout.js');
 const variables = require('./install/variables.js');
 const stamp = require('./install/stamp.js');
-const { KEY: DOCS_VERSIONING_KEY } = require('./install/versioning/constants.js');
-const { normaliseValue, chainAnswers } = require('./install/versioning/rank.js');
+const { KEY: DOCS_VERSIONING_KEY } = require('./install/versioning/constants.mts');
+const { normaliseValue, chainAnswers } = require('./install/versioning/rank.mts');
 
 const USAGE = [
     'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...',

@@ -19,7 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { envOf } = require('../../stack/hooks/hook-prelude.js');
-const { RANK } = require('./versioning/constants.js');
+const { RANK } = require('./versioning/constants.mts');
 
 const DOCS_ROOT_RULE = 'alfred-docs-root.md';
 

@@ -142,7 +142,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   `retired.rules`, `renamed.rules`, the migration code and its tests, and the `docs/*-evidence.md` history. An update over
   an older install prunes the seven old library copies by the `retired` list (the existing policy: by name, hand-edited
   or not, one `rule pruned (retired upstream)` line each) and writes the new ones - an old copy the stamp holds no hash
-  for goes only when its successor is recorded and its text is one the stack shipped (`scripts/install/retired-rules.js`,
+  for goes only when its successor is recorded and its text is one the stack shipped (`scripts/install/retired-rules.mts`,
   audit 2026-10-10 C10), so an edited one stays. A successor renamed since counts as recorded under its older name
   (`baseline-git` maps to `alfred-preferences`, and a 2.8.0 stamp records `alfred-git`; `renamedRuleClaim`), and with no
   rule recorded a shipped text goes too, whatever the successor opens with. The disk read-back maps a leftover old

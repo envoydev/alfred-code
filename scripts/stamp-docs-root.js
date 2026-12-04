@@ -26,8 +26,8 @@ const rt = require('./install/runtime.js');  // R105: every external command thr
 const { envOf } = require('../stack/hooks/hook-prelude.js');
 const layout = require('../stack/hooks/layout.js');
 const { parseJson } = require('./install/json-file.js');
-const { KEY: VERSIONING_KEY } = require('./install/versioning/constants.js');
-const { normaliseValue, chainAnswers } = require('./install/versioning/rank.js');
+const { KEY: VERSIONING_KEY } = require('./install/versioning/constants.mts');
+const { normaliseValue, chainAnswers } = require('./install/versioning/rank.mts');
 
 const STAMP_RE = /(This install's root: `)[^`]*(`)/;
 

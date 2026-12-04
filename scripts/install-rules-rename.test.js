@@ -188,7 +188,7 @@ for (const [label, unstamp] of [['a garbled library-rules line', (t) => t.replac
 // both sets loaded on every message (34,059 chars). The copies are real shipped texts (scripts/fixtures/retired-rules.js -
 // three of the seven, whose history holds a text free of the retired 1.x name).
 const SHIPPED_OLD = require('./fixtures/retired-rules.js');
-const { shippedText } = require('./install/retired-rules.js');
+const { shippedText } = require('./install/retired-rules.mts');
 
 function make220(repo, { edit = [], crlf = [], unrecord = [] } = {})
 {

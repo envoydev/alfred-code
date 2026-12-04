@@ -1,25 +1,26 @@
-// The project's own tree-walking tools skip the data root (scripts/install/tool-ignores.js, the user's ruling of
+// The project's own tree-walking tools skip the data root (scripts/install/tool-ignores.mts, the user's ruling of
 // 2026-10-14): Prettier reads no nested .gitignore, so `prettier --check .` walked .alfred/ and flagged 272 files.
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { ensureToolIgnores, removeToolIgnores, prettierUsed, MARK, END } = require('./install/tool-ignores.js');
-const block = (eol = '\n', ...dirs) => [MARK, ...(dirs.length ? dirs : ['/.alfred/', '/.claude/']), END].join(eol) + eol;
-const { readToolIgnores } = require('./install/stamp.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ensureToolIgnores, removeToolIgnores, prettierUsed, MARK, END } from './install/tool-ignores.mts';
+import stampModule from './install/stamp.js';
+
+const { readToolIgnores } = stampModule;
+const block = (eol = '\n', ...dirs: string[]) => [MARK, ...(dirs.length ? dirs : ['/.alfred/', '/.claude/']), END].join(eol) + eol;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-ignores-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-const project = (files = {}) =>
+const project = (files: Record<string, string> = {}): string =>
 {
     const root = fs.mkdtempSync(path.join(TMP, 'p-'));
     for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(root, name), text);
     return root;
 };
-const rd = (root, name) => { try { return fs.readFileSync(path.join(root, name), 'utf8'); } catch { return null; } };
-const run = (root, prior = {}, dataRoot = '.alfred') => { const said = []; const notes = []; const record = ensureToolIgnores({ projectRoot: root, root: dataRoot, prior, log: (l) => said.push(l), note: (l) => notes.push(l) }); return { record, said, notes }; };
+const rd = (root: string, name: string): string | null => { try { return fs.readFileSync(path.join(root, name), 'utf8'); } catch { return null; } };
+const run = (root: string, prior: Record<string, string> = {}, dataRoot = '.alfred') => { const said: string[] = []; const notes: string[] = []; const record = ensureToolIgnores({ projectRoot: root, root: dataRoot, prior, log: (l) => said.push(l), note: (l) => notes.push(l) }); return { record, said, notes }; };
 
 test('a project on Prettier gets the data root and .claude/ in .prettierignore - made when absent, and a re-run changes nothing', () =>
 {
@@ -122,15 +123,15 @@ test('uninstall: a file the stack made goes when only its block is left, and sta
 test('a child at local scope never appends the block to a tracked .eslintignore; a block appended earlier stays and is named once', () =>
 {
     const root = project({ '.eslintignore': 'dist/\n' });
-    const tracked = (file) => path.basename(file) === '.eslintignore';
-    const said = [];
+    const tracked = (file: string): boolean => path.basename(file) === '.eslintignore';
+    const said: string[] = [];
     const record = ensureToolIgnores({ projectRoot: root, root: '.alfred', prior: {}, skipTracked: true, tracked, log: (l) => said.push(l) });
     assert.strictEqual(rd(root, '.eslintignore'), 'dist/\n', 'a tracked file gained the block');
     assert.deepStrictEqual(record, {});
     assert.deepStrictEqual(said, ['  tool ignores: .eslintignore is tracked here - the block is not added, so teammates get no Alfred edit; add /.alfred/ and /.claude/ yourself if eslint walks them']);
     const earlier = project({ '.eslintignore': `dist/\n\n${block()}` });
     const before = rd(earlier, '.eslintignore');
-    const again = [];
+    const again: string[] = [];
     const kept = ensureToolIgnores({ projectRoot: earlier, root: '.ws-data', prior: { '.eslintignore': 'appended' }, skipTracked: true, tracked, log: (l) => again.push(l) });
     assert.strictEqual(rd(earlier, '.eslintignore'), before, 'a block in a tracked file was rewritten');
     assert.deepStrictEqual(kept, { '.eslintignore': 'appended' });

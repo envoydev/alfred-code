@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const { TOP, CHILD, join, demote, runSteps } = require('./child-world-fixture.js');
-const { NEW_SESSION_LINE } = require('./install/report-constants.js');
+const { NEW_SESSION_LINE } = require('./install/report-constants.mts');
 
 const SEL = 'skill markdown-style\nskill javascript\nrule alfred-security\nagent evidence-gatherer\n';
 const REPORT = /^==> report: \.: added (\d+)(?: \((.*?)\))?, updated (\d+)(?: \((.*?)\))?, removed (\d+)(?: \((.*?)\))?, kept, yours (\d+)/m;

@@ -22,7 +22,7 @@ const childrenOnly = require('./children-only-constants.mts');
 const hide = require('../workspace-include/hide.js');
 const brand = require('./brand.mts');
 const settingsKeys = require('./settings-keys.js');
-const { OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } = require('./settings-keys-constants.js');
+const { OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } = require('./settings-keys-constants.mts');
 const { RULES_DIR_PARTS } = require('./native-rules-constants.mts');
 
 const bare = (file) => file.replace(/\.md$/, '');

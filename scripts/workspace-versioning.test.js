@@ -197,7 +197,7 @@ test('an older child\'s git seed leaves after the stamp and the same run already
     const shape = (work) => ({ ...look(work), ignore: fs.readFileSync(path.join(childAt(work), '.alfred', '.gitignore'), 'utf8') });
     const r = scenario([{}, { at: API, after: shape }, { at: API, act: 'update', before: join, after: shape }]);
     assert.strictEqual(r.steps[2].row, undefined, 'the stamp the run wrote holds no row for the removed line');
-    const { markerOf } = require('./install/versioning/notices.js');
+    const { markerOf } = require('./install/versioning/notices.mts');
     assert.deepStrictEqual([markerOf(r.steps[1].ignore), markerOf(r.steps[2].ignore)], ['git', 'local'], 'the .gitignore follows the workspace\'s local');
     assert.match(r.outs[2], /workspace: .*ALFRED_CODE_DOCS_VERSIONING.*removed/);
 });

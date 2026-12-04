@@ -2,8 +2,8 @@
 
 // The one place the ranked docs versioning answer reads the disk: the project's own value, the seed rule's advice, the
 // workspace chain and the last stamp. Computed once per installer run; every later step reads it (spec D2).
-const { KEY } = require('./constants.js');
-const { rankVersioning, seedLeaves, normaliseValue } = require('./rank.js');
+const { KEY } = require('./constants.mts');
+const { rankVersioning, seedLeaves, normaliseValue } = require('./rank.mts');
 const copy = require('../copy.js');
 const docs = require('../docs.js');
 const stamp = require('../stamp.js');

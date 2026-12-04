@@ -25,7 +25,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const rt = require('./install/runtime.js');
-const { RANK } = require('./install/versioning/constants.js');
+const { RANK } = require('./install/versioning/constants.mts');
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i > -1 ? process.argv[i + 1] : ''; };
 const git = (args, cwd) => String(rt.execCommand('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim();

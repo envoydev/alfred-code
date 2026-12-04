@@ -31,7 +31,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { readLibrary, readPicked, validItemName, readSeatsRoute } = require('./install/stamp.js');
-const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.js');
+const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.mts');
 const { stampFile } = require('./install/brand.mts');
 const { hashItem, hashBuffer, renderSkillFile } = require('./install/library.js');
 const { parseJson } = require('./install/json-file.js');

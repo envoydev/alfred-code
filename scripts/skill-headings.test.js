@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.js');
+const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.mts');
 const { write } = require('./skill-headings.js');
 const { lintSkillHeadings } = require('./lint-skills.js');
 

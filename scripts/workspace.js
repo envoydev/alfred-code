@@ -40,7 +40,7 @@ const includeFx = () => require('./workspace-include/effects.js');
 const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-include/constants.js');
 const rt = require('./install/runtime.js');
 const { parseArgs } = require('./install/args.mts');
-const { REPORT_LINE_AT_TOP } = require('./install/report-constants.js');
+const { REPORT_LINE_AT_TOP } = require('./install/report-constants.mts');
 const { BRAND } = require('./install/brand.mts');
 
 // This CLI's own flags stop at `--`; what follows is `answer`'s installer arguments.

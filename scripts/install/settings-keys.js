@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { formatOf, stringifyLike } = require('./json-file.js');
 const { valueHash } = require('./stamp.js');
-const { KEY_PATH } = require('./settings-keys-constants.js');
+const { KEY_PATH } = require('./settings-keys-constants.mts');
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const keyRow = (objectPath, key) => `${objectPath}{${valueHash(key)}}`;

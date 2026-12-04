@@ -42,16 +42,16 @@ const { seatsLine, countSeatFiles } = require('./seats-line.js');
 const stampLayer = require('./stamp.js');
 const library = require('./library.js');
 const { recordView, recordOf, editedSince, carriedRows } = require('./records.mts');
-const skillHeadings = require('./skill-headings.js');
+const skillHeadings = require('./skill-headings.mts');
 const ruleOpenings = require('./rule-openings.js');
 const nativeRules = require('./native-rules.js');
 const { CANARY_RULE } = require('./native-rules-constants.mts');
 const { nvmPathWarning } = require('./node-path.js');
-const { createReport } = require('./report.js');
-const { NEW_SESSION_LINE, TOP_REL } = require('./report-constants.js');
-const { shippedText } = require('./retired-rules.js');
+const { createReport } = require('./report.mts');
+const { NEW_SESSION_LINE, TOP_REL } = require('./report-constants.mts');
+const { shippedText } = require('./retired-rules.mts');
 const uninstallLayer = require('./uninstall.js');
-const toolIgnoresLayer = require('./tool-ignores.js');
+const toolIgnoresLayer = require('./tool-ignores.mts');
 const { scanOldNameReferences } = require('./old-name-hold/effects.mts');
 const { holdLines, holdsRename } = require('./old-name-hold/references.mts');
 const { installedPaths } = require('./old-name-hold/installed.mts');
@@ -66,13 +66,13 @@ const variables = require('./variables.js');
 const modes = require('./modes.js');
 const memoryDir = require('./memory-dir.js');
 const { effectiveVersioning, chainValueOf, ownVersioningLine } = require('./versioning/effects.js');
-const { normaliseValue } = require('./versioning/rank.js');
+const { normaliseValue } = require('./versioning/rank.mts');
 const agentFolders = require('./agent-folders/effects.mts');
 const { isStackText } = require('./agent-folders/plan.mts');
-const { KEY: DOCS_VERSIONING_KEY, staleSeedNotice } = require('./versioning/constants.js');
+const { KEY: DOCS_VERSIONING_KEY, staleSeedNotice } = require('./versioning/constants.mts');
 const runtime = require('./runtime.js');
 const { snapshotSessionError } = require('./run-session.js');
-const { RUN_SESSION_FILE, SESSION_ENV } = require('./run-session-constants.js');
+const { RUN_SESSION_FILE, SESSION_ENV } = require('./run-session-constants.mts');
 const { readJson, formatOf, stringifyLike } = require('./json-file.js');
 const { envMigrations } = require('./env-migrations.mts');
 const { BRAND, marketOf, movedCatalog } = require('./brand.mts');
@@ -476,7 +476,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
                 told: stampFile ? stampLayer.readToldTracked(stampFile) : [], created: stampFile ? stampLayer.readCreatedDirs(stampFile) : [] }, { versioning: early });
         }
         const homes = Object.fromEntries(links.KINDS.map((k) => [k, links.homeOf(projectRoot, k, { rt, write: writes })]));
-        // What this run's writers add, update, remove or keep as the user's own (report.js), and the user's-file lines already said.
+        // What this run's writers add, update, remove or keep as the user's own (report.mts), and the user's-file lines already said.
         const report = createReport();
         const said = new Set();
         if (writes) links.syncLinks({ projectRoot, prior: (stampFile ? stampLayer.readLinks(stampFile) : []).filter((e) => homes[e.path.split('/')[0]].state === 'visible'), rt, log, said, report });   // a scope move: links become copies before any write follows one
@@ -1339,7 +1339,7 @@ function dataRootLayer(ctx, docsPath)
         catch (err) { note(`the run book could not be re-pointed at ${root}/${dataRoot.SECRETS_FILE} (${err.code || err.message}) - edit its credentials line by hand`); }
         if (n) log(`  sensitive: run book re-pointed at ${root}/${dataRoot.SECRETS_FILE} (${n})`);
     }
-    // The project's own tree-walking tools skip the data root (tool-ignores.js): one marked line per ignore file. A joined
+    // The project's own tree-walking tools skip the data root (tool-ignores.mts): one marked line per ignore file. A joined
     // child at local scope never edits a file its team tracks.
     const tracked = (file) => ctx.rt.spawnCommand('git', ['ls-files', '--error-unmatch', '--', path.relative(projectRoot, file)], { cwd: projectRoot, stdio: 'ignore' }).status === 0;
     ctx.toolIgnores = toolIgnoresLayer.ensureToolIgnores({ projectRoot, root, prior: stampLayer.readToolIgnores(ctx.stampFile), log, note,
