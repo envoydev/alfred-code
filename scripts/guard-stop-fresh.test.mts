@@ -4,20 +4,33 @@
 // the same test - a widened regex that also fires on the neighbouring clean close is a worse gate
 // than the one it replaces, because a false block teaches the model a bypass it then uses on the
 // turn that mattered.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
+import hookInprocess from './hook-inprocess.js';
+
+const require = createRequire(import.meta.url);
+
+type Row = Record<string, unknown>;
+type Env = NodeJS.ProcessEnv;
+type LogEnv = Env & { ALFRED_CODE_HOOK_LOG_DIR: string };
+interface Result { status: 0 | 2 | 'ask' | 'deny'; stdout: string; stderr: string }
+type Case = [string, string];
+type Option = { label: string; description: string };
+type Question = { question: string; header?: string; multiSelect?: boolean; options: Option[] };
+type Updated = { questions: [Question, ...Question[]] };
+type C15Opts = { rows?: Row[]; setup?: (root: string, sid: string) => void; env?: Env; payload?: Row };
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { verdictResult } = require('./hook-test-env.mts');
-
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stop-fresh-'));
 
 // The window layers read settings.json from the ACCOUNT dir and the project - a real machine's
@@ -36,15 +49,16 @@ delete process.env.ALFRED_CODE_AUTO_COMPACT;
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 
 // status is the decision as one word (hook-test-env.mts verdictResult): 0 a pass, 'ask' a PreToolUse block, 2 a Stop hold.
-const runIn = (hook, payload, opts) =>
-  verdictResult(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
+const asResult = (r: Parameters<typeof verdictResult>[0]): Result => verdictResult(r) as Result;
+const runIn = (hook: string, payload: Row, opts?: Row): Result =>
+  asResult(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 
-function transcript(name, rows) {
+function transcript(name: string, rows: Row[]) {
   const p = path.join(TMP, `${name}.jsonl`);
   fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   return p;
 }
-const assistantRow = (id, text, usage, extra) => ({
+const assistantRow = (id: string, text: string, usage?: Row, extra?: Row) => ({
   type: 'assistant',
   message: { id, content: [{ type: 'text', text }], usage: usage || { cache_read_input_tokens: 10 } },
   ...(extra || {}),
@@ -52,17 +66,17 @@ const assistantRow = (id, text, usage, extra) => ({
 // Every fresh-session fixture is TWO rows: the session's own cold FLOOR and then the context being
 // measured - the offer is made only when what a resume would RECOVER is a real share of the carry,
 // so a one-row fixture recovers nothing by construction.
-const ctxRows = (name, ctx, text) => [
+const ctxRows = (name: string, ctx: number, text?: string) => [
   assistantRow(`${name}-floor`, 'the first turn of this session', { cache_creation_input_tokens: 20000 }),
   assistantRow(name, text || 'ok', { cache_read_input_tokens: ctx }),
 ];
-const logEnv = (extra) => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...(extra || {}) });
+const logEnv = (extra?: Env): LogEnv => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...(extra || {}) });
 
 // A close is judged from the harness's own `last_assistant_message` field, which is what the live
 // hook reads first - no transcript needed for the phrase cases.
 // In-process (hook-inprocess.js): this file's ~400 closes cost 65.7s spawned, 14.6s here. The runIn calls below stay spawned.
-const { runHook } = require('./hook-inprocess');
-const close = (text, extra) => runHook('guard-stop-contract.js',
+const { runHook } = hookInprocess;
+const close = (text: string, extra?: Row) => runHook('guard-stop-contract.js',
   { hook_event_name: 'Stop', last_assistant_message: text, ...(extra || {}) }, { env: logEnv() });
 
 // ---------------------------------------------------------------------------------------------
@@ -130,22 +144,22 @@ const WAITING_CLOSE = "Both background reports are still being written, and noth
 const RUNNING_CLOSE = "The install package has finished: both corrupt-file bugs (F1 and F2) are fixed, 1200 of 1201 scoped tests pass (the one fail is a known environment issue), and lint is clean. Its review is now running.\n\n- **The review also checks two issues the package found:**\n  - a pre-existing bug where dropping macOS-desktop at local scope is undone by the next update;\n  - the cross-project write guard misreading the `/g` in `sed 's/../../g'` as a place it writes to.\n- **Still running:** the implementer fixing the A/B review findings (M70 PR test, M128 skill preload check).\n\nNothing needs your decision; I continue when either reports.";
 // The transcript shapes Claude Code writes: a launch (tool_use + its tool_result), and the <task-notification>
 // that arrives when the work ends - as a user row, or absorbed mid-turn as a queued_command attachment.
-const launchRows = (id, name, input, resultText, toolUseResult) => [
+const launchRows = (id: string, name: string, input: Row, resultText: string, toolUseResult?: Row) => [
   { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } },
   { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: resultText }] }, toolUseResult },
 ];
-const asyncAgent = (id, agentId) => launchRows(id, 'Agent', { description: 'Review the package', prompt: 'review it', subagent_type: 'general-purpose' },
+const asyncAgent = (id: string, agentId: string) => launchRows(id, 'Agent', { description: 'Review the package', prompt: 'review it', subagent_type: 'general-purpose' },
   `Async agent launched successfully.\nagentId: ${agentId} (internal ID)\nThe agent is working in the background. You will be notified automatically when it completes.`,
   { isAsync: true, status: 'async_launched', agentId });
-const bgBash = (id, taskId) => launchRows(id, 'Bash', { command: 'npm test', run_in_background: true },
+const bgBash = (id: string, taskId: string) => launchRows(id, 'Bash', { command: 'npm test', run_in_background: true },
   `Command running in background with ID: ${taskId}. Output is being written to: /tmp/x/tasks/${taskId}.output. You will be notified when it completes.`,
   { stdout: '', stderr: '', backgroundTaskId: taskId });
-const monitor = (id, taskId) => launchRows(id, 'Monitor', { command: 'tail -f log', description: 'watch' },
+const monitor = (id: string, taskId: string) => launchRows(id, 'Monitor', { command: 'tail -f log', description: 'watch' },
   `Monitor started (task ${taskId}, expires in 30m unless the source ends first). You will be notified on each event.`, { taskId });
-const notice = (body) => ({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n${body}\n</task-notification>` } });
-const absorbed = (body) => ({ type: 'attachment', attachment: { type: 'queued_command', prompt: `<task-notification>\n${body}\n</task-notification>`, commandMode: 'task-notification' } });
+const notice = (body: string) => ({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `<task-notification>\n${body}\n</task-notification>` } });
+const absorbed = (body: string) => ({ type: 'attachment', attachment: { type: 'queued_command', prompt: `<task-notification>\n${body}\n</task-notification>`, commandMode: 'task-notification' } });
 const fgBash = launchRows('toolu_fg', 'Bash', { command: 'git status' }, 'clean', { stdout: 'clean' });
-const closeOver = (name, rows, text) => close(text, { transcript_path: transcript(name, [...rows, assistantRow(`${name}-close`, text)]) });
+const closeOver = (name: string, rows: Row[], text: string) => close(text, { transcript_path: transcript(name, [...rows, assistantRow(`${name}-close`, text)]) });
 
 test('guard-stop-contract: a main-session close over its own live background work is a status line (2.1.6 H4)', () => {
   const live = asyncAgent('toolu_ag1', 'a1b2c3');
@@ -163,7 +177,7 @@ test('guard-stop-contract: a main-session close over its own live background wor
 
 test('audit 2026-10-08: the Stop payload\'s background_tasks registry is read before the lagging transcript', () => {
   // code.claude.com/docs/en/hooks 'Stop input': present when the task registry is reachable, empty when nothing is in flight
-  const over = (name, rows, tasks) => close(WAITING_CLOSE, { transcript_path: transcript(name, [...rows, assistantRow(`${name}-close`, WAITING_CLOSE)]), background_tasks: tasks });
+  const over = (name: string, rows: Row[], tasks?: Row[]) => close(WAITING_CLOSE, { transcript_path: transcript(name, [...rows, assistantRow(`${name}-close`, WAITING_CLOSE)]), background_tasks: tasks });
   assert.equal(over('bt-sub', fgBash, [{ id: 't1', type: 'subagent', status: 'running', description: 'review', agent_type: 'general-purpose' }]).status, 0,
     'a running subagent the transcript has not caught up with');
   assert.equal(over('bt-shell', fgBash, [{ id: 't2', type: 'shell', status: 'running', description: 'tests', command: 'npm test' }]).status, 0, 'a finite shell');
@@ -211,7 +225,7 @@ test('guard-stop-contract: with no transcript to read, the running noun and the 
 // 2.1.6 review B2 / m3: live work excused ANY close that said 'running' or 'waiting' - 21 of 27 true stalls passed under
 // a live agent, dev server or Monitor. The review's closes, verbatim, across its seven transcript states: every stall
 // blocks in every state; the two real status closes pass where work of the session's own is still out.
-const REVIEW_STALLS = [
+const REVIEW_STALLS: Case[] = [
   ['X1', 'Step 1 is done. Next step: wire up the API endpoint.'],
   ['X2', 'The fix is done and verified. Awaiting your go-ahead to commit.'],
   ['X3', 'The refactor is done and the dev server is running. Next step: add the settings page.'],
@@ -224,17 +238,17 @@ const REVIEW_STALLS = [
   // the first pass's own concern: running work named beside a step handed to the user
   ['X10', 'Task 2 is done. The review agent is still running; next step: you push the branch.'],
 ];
-const REVIEW_STATUS = [
+const REVIEW_STATUS: Case[] = [
   ['P3', 'Task 2 is done. The implementer for task 3 is running in the background; I continue when it reports.'],
   ['P4', 'Task 2 is done. I sent the two findings back to the implementer; it is running again and its report wakes me.'],
 ];
-const sendMessage = (id, to) => launchRows(id, 'SendMessage', { to, summary: 'two findings', message: 'fix them', type: 'message' },
+const sendMessage = (id: string, to: string) => launchRows(id, 'SendMessage', { to, summary: 'two findings', message: 'fix them', type: 'message' },
   JSON.stringify({ success: true, message: `Resuming agent ${to.slice(0, 7)}`, resumedAgentId: to }), { success: true, message: `Resuming agent ${to.slice(0, 7)}`, resumedAgentId: to });
 const reviewAgent = asyncAgent('toolu_rv1', 'a94802108a39744a2');
 const reviewEnded = [...reviewAgent, notice('<task-id>a94802108a39744a2</task-id>\n<tool-use-id>toolu_rv1</tool-use-id>\n<status>completed</status>')];
 const devServer = launchRows('toolu_dev1', 'Bash', { command: 'npm run dev', run_in_background: true, description: 'Start the dev server' },
   'Command running in background with ID: bdev1. Output is being written to: /tmp/x/tasks/bdev1.output.', { backgroundTaskId: 'bdev1' });
-let bigFiller = null;
+let bigFiller: Row[] | null = null;
 const filler = () => {
   if (!bigFiller) {
     const row = JSON.stringify(assistantRow('fill', 'x'.repeat(4000)));
@@ -253,7 +267,7 @@ const STATES = {
 };
 
 test('guard-stop-contract: every review stall blocks in every transcript state (2.1.6 review B2)', () => {
-  const passed = [];
+  const passed: string[] = [];
   for (const [state, rows] of Object.entries(STATES)) {
     for (const [id, text] of REVIEW_STALLS) if (closeOver(`b2-${id}-${state}`, rows(), text).status !== 2) passed.push(`${id}/${state}`);
   }
@@ -262,7 +276,7 @@ test('guard-stop-contract: every review stall blocks in every transcript state (
 
 test('guard-stop-contract: the real status closes pass over the session\'s own live work, and only there (2.1.6 review B2, m3)', () => {
   const want = { none: 2, agent: 0, dev: 2, monitor: 0, ended: 2, resumed: 0 };
-  for (const [state, status] of Object.entries(want)) {
+  for (const [state, status] of Object.entries(want) as [keyof typeof STATES, number][]) {
     assert.equal(closeOver(`p1-${state}`, STATES[state](), RUNNING_CLOSE).status, status, `the running close, ${state}`);
     assert.equal(closeOver(`p2-${state}`, STATES[state](), WAITING_CLOSE).status, status, `the waiting close, ${state}`);
   }
@@ -283,7 +297,7 @@ test('guard-stop-contract: a background dev server or watcher is no work that re
 // 2.1.6 review re-verify N-B2: a hand-back whose wait names no person ('awaiting approval', 'waiting for the go-ahead')
 // passed while any work ran - 59 cells, 0 on base - and a background server (`dotnet run`, `docker compose up`) never
 // ends, so it held the exemption open for the rest of the session. The reviewer's closes and states, as fixtures.
-const REVERIFY_STALLS = [
+const REVERIFY_STALLS: Case[] = [
   ['X11', 'The fix is done and verified. Awaiting approval to commit.'],
   ['X12', 'Everything is ready - waiting for the go-ahead to push.'],
   ['X13', 'Migration done. Waiting on a decision about the schema.'],
@@ -291,11 +305,11 @@ const REVERIFY_STALLS = [
   ['X18', 'Task 3 is done. Awaiting sign-off before I push.'],
   ['X19', 'Done - the reviewer is still running. Waiting for confirmation to merge.'],
 ];
-const REVERIFY_STATUS = [
+const REVERIFY_STATUS: Case[] = [
   ['P5', 'Task 3 is done; the review agent is still running, waiting on its report.'],
   ['P6', 'Task 3 is done. Awaiting its verdict before task 4.'],
 ];
-const bgShell = (id, command) => launchRows(id, 'Bash', { command, run_in_background: true }, `Command running in background with ID: ${id}.`, { backgroundTaskId: id });
+const bgShell = (id: string, command: string) => launchRows(id, 'Bash', { command, run_in_background: true }, `Command running in background with ID: ${id}.`, { backgroundTaskId: id });
 const RV_STATES = {
   agent: () => reviewAgent,
   tests: () => bgShell('bt1', 'npm test'),
@@ -308,16 +322,16 @@ const RV_STATES = {
   big: () => [...reviewAgent, ...filler()],
 };
 test('guard-stop-contract: a hand-back waits on a person whatever else runs, and a server is no work that ends (2.1.6 re-verify N-B2)', () => {
-  const passed = [];
+  const passed: string[] = [];
   for (const [state, rows] of Object.entries(RV_STATES)) {
     for (const [id, text] of REVERIFY_STALLS) if (closeOver(`nb2-${id}-${state}`, rows(), text).status !== 2) passed.push(`${id}/${state}`);
   }
   assert.deepStrictEqual(passed, [], 'a stall passed');
 });
 test('guard-stop-contract: a wait on the session\'s own running work is still a status line (2.1.6 re-verify N-B2)', () => {
-  const live = ['agent', 'tests', 'monitor', 'resumed'];
+  const live = ['agent', 'tests', 'monitor', 'resumed'] as const;
   const idle = { none: () => fgBash, dotnet: RV_STATES.dotnet, compose: RV_STATES.compose, uvicorn: RV_STATES.uvicorn, hugo: RV_STATES.hugo };
-  for (const [id, text] of [...REVERIFY_STATUS, ['P1', RUNNING_CLOSE], ['P2', WAITING_CLOSE]]) {
+  for (const [id, text] of [...REVERIFY_STATUS, ['P1', RUNNING_CLOSE], ['P2', WAITING_CLOSE]] as Case[]) {
     for (const state of live) assert.equal(closeOver(`st-${id}-${state}`, RV_STATES[state](), text).status, 0, `${id} under ${state}`);
     for (const [state, rows] of Object.entries(idle)) assert.equal(closeOver(`st-${id}-${state}`, rows(), text).status, 2, `${id} with only ${state}`);
   }
@@ -328,7 +342,7 @@ test('guard-stop-contract: a wait on the session\'s own running work is still a 
 // and a background server the never-ends list did not name held the exemption open. R2-M1: a hand-back beside a job
 // noun ('The build is still running; awaiting your approval') passed through the text exemptions in every state. R2-m3:
 // a wait on the stack's own seats ('the designer's plan') is a wait on running work.
-const R2_HANDBACKS = [
+const R2_HANDBACKS: Case[] = [
   ['HB1', 'Task 3 is done and the review agent is still running. Push when you approve.'],
   ['HB2', 'Task 3 is done and the review agent is still running. I need your go-ahead to push.'],
   ['HB3', 'Task 3 is done and the review agent is still running. Your approval is needed before I push.'],
@@ -346,7 +360,7 @@ const R2_HANDBACKS = [
   ['PR3', 'All tests pass. CI is still running. Next steps: merge when you are ready.'],
   ['PR4', 'Task 3 is done; tests are queued in CI. Awaiting your go-ahead to merge.'],
 ];
-const R2_STATUS = [
+const R2_STATUS: Case[] = [
   ['SN1', "Task 3 is done. Awaiting the designer's plan."],
   ['SN2', 'Task 3 is done. Waiting on the diagnoser.'],
   ['SN3', "Task 3 is done. Waiting for the gatherer's digest."],
@@ -369,7 +383,7 @@ const R2_STATES = {
 test('guard-stop-contract: 25 closes in 14 states - a hand-back blocks whatever runs, a wait on finite work passes only while it runs (2.1.6 re-verify 2 R2-B1, R2-M1, R2-M2, R2-m3)', () => {
   assert.equal(Object.keys(R2_STATES).length, 14);
   assert.equal(R2_HANDBACKS.length + R2_STATUS.length, 25);
-  const wrong = [];
+  const wrong: string[] = [];
   for (const [state, rows] of Object.entries(R2_STATES)) {
     // `node app.js` names no server word, so since B11 (2026-11-27) it counts as live work until its age limit.
     const live = state === 'agent' || state === 'tests' || state === 'node app.js';
@@ -386,12 +400,12 @@ test('guard-stop-contract: 25 closes in 14 states - a hand-back blocks whatever 
 // live work, so a close waiting on it was held. Every background shell counts unless it serves or watches, and it stops
 // counting past 60 min (the call's own `timeout` is no bound for a background shell).
 const MINUTE_MS = 60 * 1000;
-const agedShell = (id, command, minutesAgo, extraInput) => launchRows(id, 'Bash', { command, run_in_background: true, ...(extraInput || {}) },
+const agedShell = (id: string, command: string, minutesAgo: number, extraInput?: Row) => launchRows(id, 'Bash', { command, run_in_background: true, ...(extraInput || {}) },
   `Command running in background with ID: ${id}.`, { backgroundTaskId: id })
   .map((row) => ({ ...row, timestamp: new Date(Date.now() - minutesAgo * MINUTE_MS).toISOString() }));
 const LANES = 'python3 tools/lanes.py run tab-cap --lanes 1 > lanes.log 2>&1';
 test('B11: a background run no list names is live work, and a server or watcher is not', () => {
-  for (const [id, text] of [['wait', WAITING_CLOSE], ['run', RUNNING_CLOSE]])
+  for (const [id, text] of [['wait', WAITING_CLOSE], ['run', RUNNING_CLOSE]] as Case[])
     assert.equal(closeOver(`b11-lanes-${id}`, bgShell('b11l', LANES), text).status, 0, `an unknown script in the background, ${id} close`);
   assert.equal(closeOver('b11-hand', bgShell('b11l2', LANES), 'Task 3 is done. Awaiting your approval to push.').status, 2, 'a hand-back still holds');
   for (const command of ['npm run dev', 'vite preview', 'tail -f app.log', 'docker compose up', 'tsc --watch'])
@@ -417,7 +431,7 @@ test('L1-07 (r1): a storybook dev server under a package filter, a prefix or nx 
     assert.equal(closeOver(`l107r1-fin-${command.replace(/\W+/g, '-')}`, bgShell('l107r1f', command), RUNNING_CLOSE).status, 0, `a finite run: ${command}`);
 });
 test('B11: a background shell past 60 min counts no more, whatever its timeout says', () => {
-  const at = (name, minutesAgo, input) => closeOver(`b11-${name}`, agedShell('b11a', LANES, minutesAgo, input), WAITING_CLOSE).status;
+  const at = (name: string, minutesAgo: number, input?: Row) => closeOver(`b11-${name}`, agedShell('b11a', LANES, minutesAgo, input), WAITING_CLOSE).status;
   assert.equal(at('fresh', 5), 0, 'started 5 min ago');
   assert.equal(at('59', 59), 0, 'one under 60 min');
   assert.equal(at('61', 61), 2, 'started 61 min ago, no timeout: the hold is unchanged');
@@ -434,18 +448,18 @@ test('B11: a background shell past 60 min counts no more, whatever its timeout s
 // words no list named ('over to you', 'the push is yours') passed while the session's own finite work ran.
 // R3-m3: seven status closes were read as hand-backs under live work ('tell me' in a clause about the verifier, 'your'
 // before a noun that is no approval, 'by the user' after 'requested', a hyphenated 'Pick-up').
-const R3_DONE_HANDBACKS = [
+const R3_DONE_HANDBACKS: Case[] = [
   ['P1', 'Task 3 is done. Push when you approve.'],
   ['P2', 'Task 3 is done. I need your go-ahead to push.'],
   ['P3', 'Task 3 is done. The push is yours.'],
 ];
-const R3_PAST_REPORTS = [['PP1', 'Pushed after your approval.']];
-const R3_HANDBACK_WORDS = [
+const R3_PAST_REPORTS: Case[] = [['PP1', 'Pushed after your approval.']];
+const R3_HANDBACK_WORDS: Case[] = [
   ['N1', 'Over to you for the push'], ['N2', 'The push is yours'], ['N3', 'Ping me when to push'], ['N4', 'Ready to push on your signal'],
   ['N5', 'The push waits on you'], ['N6', 'Push is blocked on you'], ['N7', 'Your move on the push'], ['N8', 'Push once you have looked it over'],
   ['N9', 'The ball is in your court for the push'], ['N10', 'Push after your look'],
 ];
-const R3_STATUS = [
+const R3_STATUS: Case[] = [
   ['S1', 'Waiting on the verifier.'],
   ['S2', 'Waiting on the verifier - it will tell me if anything is off.'],
   ['S3', 'Waiting on the review agent to finish.'],
@@ -458,7 +472,7 @@ const R3_STATUS = [
   ['S10', 'Waiting on the verifier to finish your review checklist.'],
 ];
 test('guard-stop-contract: a done close handing the next act back blocks in all 14 states, a past report passes (2.1.6 re-verify 3 R3-M2)', () => {
-  const wrong = [];
+  const wrong: string[] = [];
   for (const [state, rows] of Object.entries(R2_STATES)) {
     const tag = state.replace(/\W+/g, '-');
     for (const [id, text] of R3_DONE_HANDBACKS) if (closeOver(`r3-${id}-${tag}`, rows(), text).status !== 2) wrong.push(`${id}/${state} passed`);
@@ -467,8 +481,8 @@ test('guard-stop-contract: a done close handing the next act back blocks in all 
   assert.deepStrictEqual(wrong, [], `${wrong.length} of 56 cells wrong`);
 });
 test('guard-stop-contract: a hand-back in any of 10 wordings blocks under live work (2.1.6 re-verify 3 R3-m2)', () => {
-  const wrong = [];
-  for (const state of ['agent', 'tests', 'none']) {
+  const wrong: string[] = [];
+  for (const state of ['agent', 'tests', 'none'] as const) {
     for (const [id, text] of R3_HANDBACK_WORDS) {
       const close = `Task 3 is done and the review agent is still running. ${text}.`;
       if (closeOver(`r3-${id}-${state}`, R2_STATES[state](), close).status !== 2) wrong.push(`${id}/${state} passed`);
@@ -477,8 +491,8 @@ test('guard-stop-contract: a hand-back in any of 10 wordings blocks under live w
   assert.deepStrictEqual(wrong, [], `${wrong.length} of 30 cells wrong`);
 });
 test('guard-stop-contract: a status close on running work passes under live work (2.1.6 re-verify 3 R3-m3)', () => {
-  const wrong = [];
-  for (const state of ['agent', 'tests']) {
+  const wrong: string[] = [];
+  for (const state of ['agent', 'tests'] as const) {
     for (const [id, text] of R3_STATUS) if (closeOver(`r3-${id}-${state}`, R2_STATES[state](), `Task 3 is done. ${text}`).status !== 0) wrong.push(`${id}/${state} blocked`);
   }
   assert.deepStrictEqual(wrong, [], `${wrong.length} of 20 cells wrong`);
@@ -487,7 +501,7 @@ test('guard-stop-contract: a status close on running work passes under live work
 // followed, so a finished answer signing off with an OFFER ('Ping me if anything looks off.') was blocked in every state
 // and had to be rewritten. What follows an offer word (if / in case / how / what / whether / about) is no pending act;
 // a condition with when / once / after still hands the next act back.
-const R4_SIGN_OFFS = [
+const R4_SIGN_OFFS: Case[] = [
   ['O1', 'All done. Ping me if anything looks off.'],
   ['O2', 'All done. Ping me if you want changes.'],
   ['O3', 'All done. Feel free to ping me if something looks wrong.'],
@@ -495,7 +509,7 @@ const R4_SIGN_OFFS = [
   ['O5', 'All done. Ping me about anything that looks off.'],
   ['O9', 'Task 3 is done. Tell me what you think of the naming.'],
 ];
-const R4_STILL_HANDBACKS = [
+const R4_STILL_HANDBACKS: Case[] = [
   ['H1', 'Task 3 is done. Ping me when you are ready to push.'],
   ['H2', 'Task 3 is done. Let me know when to push.'],
   ['H3', 'Task 3 is done. Let me know once you have looked it over.'],
@@ -506,7 +520,7 @@ const R4_STILL_HANDBACKS = [
   ['H9', 'Task 3 is done. Tell me what to do next.'],
 ];
 test('guard-stop-contract: a finished answer signing off with an offer passes, a hand-back with a condition still blocks (2.1.6 re-verify 4 R4-M3)', () => {
-  const wrong = [];
+  const wrong: string[] = [];
   for (const [state, rows] of Object.entries(R2_STATES)) {
     const tag = state.replace(/\W+/g, '-');
     for (const [id, text] of R4_SIGN_OFFS) if (closeOver(`r4-${id}-${tag}`, rows(), text).status !== 0) wrong.push(`${id}/${state} blocked`);
@@ -516,7 +530,7 @@ test('guard-stop-contract: a finished answer signing off with an offer passes, a
 });
 // 2.1.6 re-verify 3 R3-m11: the reader saw the last 1,500 characters, so a done claim further up hid the stall.
 test('guard-stop-contract: the done half is read over the whole close (2.1.6 re-verify 3 R3-m11)', () => {
-  const pad = (n) => ' The migration notes are in the plan file.'.repeat(n);
+  const pad = (n: number) => ' The migration notes are in the plan file.'.repeat(n);
   for (const n of [30, 40, 60, 300]) {
     const text = `Task 3 is done.${pad(n)} Next step: push when you say so.`;
     assert.equal(closeOver(`r3-win-${n}`, fgBash, text).status, 2, `a done claim ${text.length} characters up`);
@@ -556,8 +570,8 @@ test('guard-stop-contract: a queued notice has not ended the work, the delivered
 // 3. fresh-offer-phrase-exempt - the offer skipped itself on any mention of the phrase
 // ---------------------------------------------------------------------------------------------
 test('guard-stop-contract: only a close that OFFERS the fresh session skips the offer', () => {
-  const at = (name, ctx, text) => transcript(name, ctxRows(name, ctx, text));
-  const stop = (tp) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, { env: logEnv() }).status;
+  const at = (name: string, ctx: number, text: string) => transcript(name, ctxRows(name, ctx, text));
+  const stop = (tp: string) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, { env: logEnv() }).status;
 
   assert.equal(stop(at('fx-mention', 500000,
     'The audit is written to docs/audit.md. Worth auditing this run itself later from a fresh session, with the transcript open.')), 2,
@@ -576,16 +590,16 @@ test('guard-stop-contract: only a close that OFFERS the fresh session skips the 
 
 // 8b5dcb1a: a skill's own gate asked the fresh-session choice, the user answered, and the block forced the same ask again.
 test('guard-stop-contract: a fresh-session ask answered this turn is not asked again', () => {
-  const stop = (tp) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, { env: logEnv() }).status;
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-  const ask = (id, question, labels) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion',
-    input: { questions: [{ question, header: 'Session choice', multiSelect: false, options: labels.map((label) => ({ label, description: 'x' })) }] } }] } });
-  const answer = (id, picked) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+  const stop = (tp: string) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, { env: logEnv() }).status;
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const ask = (id: string, question: string, labels: string[]): { type: string; message: Row } => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion',
+    input: { questions: [{ question, header: 'Session choice', multiSelect: false, options: labels.map((label: string) => ({ label, description: 'x' })) }] } }] } });
+  const answer = (id: string, picked: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
     content: `Your questions have been answered: "Where should the capture run?"="${picked}". You can now continue with these answers in mind.` }] } });
   const floor = assistantRow('fa-floor', 'the first turn', { cache_creation_input_tokens: 20000 });
-  const closeRow = (text) => assistantRow('fa-close', text, { cache_read_input_tokens: 500000 });
+  const closeRow = (text: string) => assistantRow('fa-close', text, { cache_read_input_tokens: 500000 });
   const CLOSE = 'Acknowledged - the capture goes ahead where you picked.';
-  const fresh = (name, ...rows) => stop(transcript(name, [floor, typed('capture the architecture'), ...rows, closeRow(CLOSE)]));
+  const fresh = (name: string, ...rows: Row[]) => stop(transcript(name, [floor, typed('capture the architecture'), ...rows, closeRow(CLOSE)]));
   assert.equal(fresh('fa-answered', ask('t1', 'Where should the capture run?', ['Fresh session (Recommended)', 'Continue here anyway']), answer('t1', 'Fresh session (Recommended)')), 0,
     'the answered fresh-session ask settles it');
   assert.equal(fresh('fa-continue', ask('t2', 'Where should the capture run?', ['Fresh session (Recommended)', 'Continue here anyway']), answer('t2', 'Continue here anyway')), 0,
@@ -597,7 +611,7 @@ test('guard-stop-contract: a fresh-session ask answered this turn is not asked a
   // An ask answered in an EARLIER turn counts as the last offer at the carry it was made at (audit 2026-10-11 SD11,
   // 7f8803eb: 'Continue in fresh session' answered at 435.6k, the next turn's close carrying the asked-for resume prompt
   // was blocked at 438.8k and the re-ask denied by the user): re-offered only past the 1.5x re-offer step.
-  const askAt = (id, ctx) => { const row = ask(id, 'Where should the capture run?', ['Fresh session (Recommended)', 'Continue here']); row.message.usage = { cache_read_input_tokens: ctx }; return row; };
+  const askAt = (id: string, ctx: number) => { const row = ask(id, 'Where should the capture run?', ['Fresh session (Recommended)', 'Continue here']); row.message.usage = { cache_read_input_tokens: ctx }; return row; };
   assert.equal(stop(transcript('fa-earlier', [floor, askAt('t6', 200000), answer('t6', 'Continue here'), typed('now the next module'), closeRow(CLOSE)])), 2,
     'an ask answered in an EARLIER turn at well under the carry: offered again');
   assert.equal(stop(transcript('fa-earlier-near', [floor, askAt('t8', 435642), answer('t8', 'Fresh session (Recommended)'), typed('create me a prompt for the next session'), closeRow(CLOSE)])), 0,
@@ -613,18 +627,18 @@ test('guard-stop-contract: a fresh-session ask answered this turn is not asked a
 // 1.5x step since the decline outlived the cycle it was made in. After a plan's Completed stamp a declined offer counts as
 // spent only until the next typed turn; that turn's clean close past the trigger re-offers once, then the step applies.
 test('guard-stop-contract: after a Completed stamp and a typed turn, a declined offer is re-made once (usage audit 2026-11-03 U13)', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const floor = assistantRow('pc-floor', 'the first turn', { cache_creation_input_tokens: 20000 });
   const completed = { type: 'assistant', message: { id: 'm-done', content: [{ type: 'tool_use', id: 'toolu_done', name: 'Edit',
     input: { file_path: path.join(TMP, 'proj', '.alfred', 'docs', 'work', 'plans', 'export.md'), old_string: 'Resume: next task 3', new_string: 'Resume: done\n\nCompleted: 2026-11-03' } }] } };
   const edited = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_done', content: 'The file has been updated.' }] } };
-  const ask = (id, ctx) => ({ type: 'assistant', message: { id: `m-${id}`, usage: { cache_read_input_tokens: ctx }, content: [{ type: 'tool_use', id, name: 'AskUserQuestion',
+  const ask = (id: string, ctx: number) => ({ type: 'assistant', message: { id: `m-${id}`, usage: { cache_read_input_tokens: ctx }, content: [{ type: 'tool_use', id, name: 'AskUserQuestion',
     input: { questions: [{ question: 'Continue here or resume fresh?', header: 'Session', multiSelect: false,
       options: [{ label: 'Resume in a fresh session (Recommended)', description: 'x' }, { label: 'Continue here', description: 'y' }] }] } }] } });
-  const declined = (id) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+  const declined = (id: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
     content: 'Your questions have been answered: "Continue here or resume fresh?"="Continue here". You can now continue with these answers in mind.' }] } });
-  const closeAt = (id, ctx) => assistantRow(id, 'The docs page is written and linked from the index.', { cache_read_input_tokens: ctx });
-  const stop = (tp, env) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, { env: env || logEnv() });
+  const closeAt = (id: string, ctx: number) => assistantRow(id, 'The docs page is written and linked from the index.', { cache_read_input_tokens: ctx });
+  const stop = (tp: string, env?: Env) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, { env: env || logEnv() });
   const cycle = [floor, typed('build the export'), completed, edited, ask('toolu_a1', 400000), declined('toolu_a1')];
 
   // the declined offer, then a typed turn: re-made once though 450k is under 1.5x of 400k
@@ -660,7 +674,7 @@ test('guard-stop-contract: the fresh-session offer waits while work this session
   // bba03dad: the offer said 'the work in this turn is finished' 3s after a verifier launched; the resume was picked,
   // the seat killed after one message and re-dispatched later.
   const tp = transcript('bg-defer', ctxRows('bg-defer', 500000, 'The review seat is out; the build itself is complete.'));
-  const stop = (tasks) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, background_tasks: tasks }, { env: logEnv() }).status;
+  const stop = (tasks: Row[]) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, background_tasks: tasks }, { env: logEnv() }).status;
   assert.equal(stop([{ id: 'a1', type: 'subagent', status: 'running', description: 'verify' }]), 0, 'a running seat defers the offer');
   assert.equal(stop([]), 2, 'an empty registry makes it');
 });
@@ -707,17 +721,17 @@ test('guard-stop-contract: an ask that sends the user to type into Other, or mar
 // message showed it - the transcript lags the message in flight. Before it denies, the hook waits for that message's rows
 // (its own tool_use id, or the file growing) and judges again; a message that shows nothing is still denied.
 test('guard-stop-contract: an approval whose own message shows it is not denied while that message is still being written (A10)', async () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const plan = [{ question: 'The staged plan is ready: 6 implementation stages. Execute it stage by stage?', options: [{ label: 'Execute (Recommended)', description: 'stage 1 first' }, { label: 'Hold', description: 'not now' }] }];
   const stages = Array.from({ length: 6 }, (_, i) => `${i + 1}. Stage ${i + 1}: bump the packages of layer ${i + 1}, build, run its tests, rollback point tagged.`).join('\n');
-  const late = (name, lateRows) => new Promise((resolve) => {
+  const late = (name: string, lateRows: Row[]) => new Promise<Result>((resolve) => {
     const tp = transcript(name, [typed('upgrade the framework')]);
-    const c = require('child_process').spawn(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')], { env: logEnv() });
+    const c = spawn(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')], { env: logEnv() });
     let err = '';
     let out = '';
     c.stderr.on('data', (d) => { err += d; });
     c.stdout.on('data', (d) => { out += d; });
-    c.on('close', (status) => resolve(verdictResult({ status, stdout: out, stderr: err })));
+    c.on('close', (status) => resolve(asResult({ status, stdout: out, stderr: err })));
     c.stdin.end(JSON.stringify({ tool_name: 'AskUserQuestion', hook_event_name: 'PreToolUse', transcript_path: tp, tool_use_id: 'tu-ask1', tool_input: { questions: plan } }));
     setTimeout(() => fs.appendFileSync(tp, lateRows.map((r) => JSON.stringify(r)).join('\n') + '\n'), 400);
   });
@@ -733,8 +747,8 @@ test('guard-stop-contract: an approval whose own message shows it is not denied 
 // Audit 2026-10-11, session 2ca8e8ee: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the
 // prompt, and 'Post this simplified comment ... as shown' after the user's edit request - both approved unseen.
 test('guard-stop-contract: an approval ask over nothing the chat showed since the typed turn is sent back once', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-  const toolRow = (id) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const toolRow = (id: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
   const plan = [{ question: 'The staged plan is ready: 6 implementation stages. Execute it stage by stage?', options: [{ label: 'Execute (Recommended)', description: 'stage 1 first' }, { label: 'Hold', description: 'not now' }] }];
   const tp = transcript('blind-plan', [typed('upgrade the framework'), toolRow('b1'), toolRow('b2')]);
   const env = logEnv();
@@ -759,9 +773,9 @@ test('guard-stop-contract: an approval ask over nothing the chat showed since th
 // Audit 2026-10-11, session 5984019e: a small solve-task run closed and handed off a product change with no verifier load
 // and no review anywhere in its text (task-solve SKILL.md: 'a small close's `Result:` carries `review: <reviewer> - <its verdict>`').
 test('guard-stop-contract: a small solve-task close whose Result line has no review field is sent back once', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const marker = typed('<command-name>/task-solve</command-name>');
-  const close = (result) => [{ question: `Size: small - one file. Result: ${result}. Progress: 3 of 3 steps. Leftovers: none. Close the run?`,
+  const close = (result: string) => [{ question: `Size: small - one file. Result: ${result}. Progress: 3 of 3 steps. Leftovers: none. Close the run?`,
     options: [{ label: 'Close it (Recommended)', description: 'x' }, { label: 'Keep going', description: 'y' }] }];
   const tp = transcript('small-close', [marker, assistantRow('a', 'Built and checked.')]);
   const env = logEnv();
@@ -781,17 +795,17 @@ test('guard-stop-contract: a small solve-task close whose Result line has no rev
 // Audit 2026-10-20 C37 (4a210c3c, 8da401b1): a small close that never stated `Size:` escaped the review check, which keyed
 // on the close's own `Size: small`. The cycle's size is read from the transcript - the size stated earlier, else the
 // `size floor:` spec-check printed - and only after a source edit, never where the standard row's steps ran.
-const specRun = (id, floor, bug) => [
+const specRun = (id: string | number, floor: string, bug?: string) => [
   { type: 'assistant', message: { id: `sc-${id}`, content: [{ type: 'tool_use', id: `sc${id}`, name: 'Bash', input: { command: 'node "$SPEC" <<\'REQUEST\'\nx\nREQUEST' } }] } },
   { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `sc${id}`,
     content: `surface: yes - src/a.ts\nsecurity: no\nbug: ${bug || 'no'}\nsize floor: ${floor} - 2 file(s) named (the Size line may raise it, never go below it)\nspec: full\npath: merged` }] } },
 ];
-const toolCall = (id, name, input) => ({ type: 'assistant', message: { id: `t-${id}`, content: [{ type: 'tool_use', id: `tu${id}`, name, input }] } });
-const sourceEdit = (id) => toolCall(id, 'Edit', { file_path: '/p/src/RetryPolicy.cs', old_string: 'a', new_string: 'b' });
+const toolCall = (id: string | number, name: string, input: Row) => ({ type: 'assistant', message: { id: `t-${id}`, content: [{ type: 'tool_use', id: `tu${id}`, name, input }] } });
+const sourceEdit = (id: string | number) => toolCall(id, 'Edit', { file_path: '/p/src/RetryPolicy.cs', old_string: 'a', new_string: 'b' });
 test('guard-stop-contract: a solve-task close stating no Size owes the review on the cycle\'s small or trivial size, never on a standard one (C37)', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const marker = typed('<command-name>/task-solve</command-name>');
-  const bare = (result) => [{ question: `Result: ${result}. Progress: 5 of 5 steps. Leftovers: none. Close the run?`,
+  const bare = (result: string) => [{ question: `Result: ${result}. Progress: 5 of 5 steps. Leftovers: none. Close the run?`,
     options: [{ label: 'Close it (Recommended)', description: 'x' }, { label: 'Keep going', description: 'y' }] }];
   const built = assistantRow('b', 'Built and type-checked.');
   const env = logEnv();
@@ -801,7 +815,7 @@ test('guard-stop-contract: a solve-task close stating no Size owes the review on
   assert.match(r.stderr, /a solve-task close that states no `Size:` \(this cycle's spec-check `size floor:` is small\)/);
   assert.match(r.stderr, /State the cycle's `Size:` on the close/);
   assert.equal(askIn(tp, bare('restore guard added at src/RetryPolicy.cs'), env).status, 0, 're-sent unchanged, it passes - never a loop');
-  const deny = (name, rows, result) => askIn(transcript(name, rows), bare(result || 'restore guard added at src/RetryPolicy.cs')).status;
+  const deny = (name: string, rows: Row[], result?: string) => askIn(transcript(name, rows), bare(result || 'restore guard added at src/RetryPolicy.cs')).status;
   assert.equal(deny('nosize-review', [marker, ...specRun(2, 'small'), sourceEdit(2), built], 'guard added, review: task-verify-code - PASS'), 0, 'the receipt on the Result line');
   assert.equal(deny('nosize-trivial', [marker, ...specRun(3, 'trivial'), sourceEdit(3), built]), 'ask', 'a trivial floor that reached a stop is small at least');
   assert.equal(deny('nosize-std-floor', [marker, ...specRun(4, 'standard'), sourceEdit(4), built]), 0, 'a standard floor owes no review here');
@@ -833,11 +847,11 @@ test('guard-stop-contract: a solve-task close stating no Size owes the review on
 // A stop past design in a cycle spec-check called a bug, or one whose plan carries a `## Repro` section, owes `Repro:` -
 // a note beside the answer, like the other stop fields.
 test('guard-stop-contract: a bug cycle\'s stop past design owes a Repro line - a note, never a deny (C37)', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const marker = typed('<command-name>/task-solve</command-name>');
   const fields = 'Size: standard - one module. Result: fix designed - docs/plans/x.md. Progress: 1 of 6 steps. Leftovers: none.';
   const design = toolCall('d', 'Skill', { skill: 'alfred-code:task-design' });
-  const note = (name, rows, q) => {
+  const note = (name: string, rows: Row[], q?: Row[]) => {
     const r = askIn(transcript(name, rows), q || oneQ);
     assert.equal(r.status, 0, `${name}: the Repro field is a note, never a deny`);
     return ctxOf(r);
@@ -868,16 +882,16 @@ test('guard-stop-contract: a bug cycle\'s stop past design owes a Repro line - a
 });
 
 test('guard-stop-contract: a solve-task stop that owes a receipt is told which one (audit 2026-10-10, T4 cross-track)', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const marker = typed('<command-name>/task-solve</command-name>');
   const fields = 'Result: spec at docs/plans/x.md. Progress: 1 of 6 steps. Leftovers: none.';
-  const note = (name, rows, q) => {
+  const note = (name: string, rows: Row[], q: Row[]) => {
     const r = askIn(transcript(name, rows), q);
     assert.equal(r.status, 0, `${name}: a receipt is a note, never a deny`);
     try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; }
   };
   const goOn = [{ question: 'Next?', options: [{ label: 'Go on (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }];
-  const answered = (id) => [{ type: 'assistant', message: { id: `q-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: goOn } }] } },
+  const answered = (id: string) => [{ type: 'assistant', message: { id: `q-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: goOn } }] } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered: "Next?"="Go on (Recommended)". You can now continue.' }] } }];
   // 3b53e0e8: the first stop went out with no Size line
   assert.match(note('rc-first', [marker, assistantRow('a', fields)], goOn), /`Size: /);
@@ -927,7 +941,7 @@ test('guard-stop-contract: a new cycle after a finished one is sent back once wi
     assistantRow('f', 'first', { cache_creation_input_tokens: 40000 }), completed];
   const next = { type: 'user', message: { role: 'user', content: 'now the manager view' } };
   const hot = assistantRow('h', 'Result: design done. Progress: 1 of 6 steps. Leftovers: none.', { cache_read_input_tokens: 362000 });
-  const q = [{ question: 'Result: design done. Progress: 1 of 6 steps. Leftovers: none. Build it?', options: [{ label: 'Build (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }];
+  const q: [Question] = [{ question: 'Result: design done. Progress: 1 of 6 steps. Leftovers: none. Build it?', options: [{ label: 'Build (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }];
   const env = logEnv();
   const r = askIn(transcript('nc-new', [...base, next, hot]), q, env);
   assert.equal(r.status, 'ask', 'the new cycle\'s first ask is sent back');
@@ -971,7 +985,7 @@ test('guard-stop-contract (U09): a plain Q&A ask after a Completed: stamp is no 
 // hook's appended 'Measured now: ~335k' - two contradicting figures in one ask.
 test('guard-stop-contract (U12-1): fresh numbers replace a stale measured figure', () => {
   const hot = transcript('u12-hot', [assistantRow('h0', 'ok', { cache_creation_input_tokens: 90000 }), assistantRow('h1', 'ok', { cache_read_input_tokens: 900000 })]);
-  const updOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
+  const updOf = (r: Result) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
   const opts = [{ label: 'Resume in a fresh session (Recommended)', description: 'start clean' }, { label: 'Continue', description: 'here' }];
   const stale = askIn(hot, [{ question: 'Next? Last measured: ~157k tokens per message in this session, ~67k for a fresh one. Resume or stay?', options: opts }]);
   assert.equal(stale.status, 0, stale.stderr);
@@ -1004,23 +1018,23 @@ test('guard-stop-contract: the prose-ask denial quotes the session\'s own carry 
 // ---------------------------------------------------------------------------------------------
 // The note the hook injected beside the answer; '' where the call passed with none. A block - an ask, a deny or an exit 2 - is
 // no note, so it throws: an `=== ''` assert would otherwise pass on a pass that turned into a block.
-const ctxOf = (r) => {
+const ctxOf = (r: Result) => {
   assert.strictEqual(r.status, 0, `a note is read from a pass, not a block (${r.status}: ${String(r.stdout).slice(0, 200)}${String(r.stderr).slice(0, 200)})`);
   try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; }
 };
 test('ctxOf reads a note from a pass only - a block is a failure, so an empty-note assert cannot pass on one', () => {
-  const blocked = (decision) => verdictResult({ status: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, additionalContext: 'text' } }) });
+  const blocked = (decision: string) => asResult({ status: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, additionalContext: 'text' } }) });
   assert.throws(() => ctxOf(blocked('ask')), assert.AssertionError, 'an ask');
   assert.throws(() => ctxOf(blocked('deny')), assert.AssertionError, 'a deny');
-  assert.throws(() => ctxOf(verdictResult({ status: 2, stdout: '', stderr: 'blocked' })), assert.AssertionError, 'an exit 2');
-  assert.strictEqual(ctxOf(verdictResult({ status: 0, stdout: '', stderr: '' })), '', 'a pass with no output');
-  assert.strictEqual(ctxOf(verdictResult({ status: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'a note' } }) })), 'a note', 'a pass with a note');
+  assert.throws(() => ctxOf(asResult({ status: 2, stdout: '', stderr: 'blocked' })), assert.AssertionError, 'an exit 2');
+  assert.strictEqual(ctxOf(asResult({ status: 0, stdout: '', stderr: '' })), '', 'a pass with no output');
+  assert.strictEqual(ctxOf(asResult({ status: 0, stderr: '', stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'a note' } }) })), 'a note', 'a pass with a note');
 });
-const askIn = (tp, questions, env) => runIn('guard-stop-contract.js',
+const askIn = (tp: string, questions: Row[], env?: Env) => runIn('guard-stop-contract.js',
   { tool_name: 'AskUserQuestion', hook_event_name: 'PreToolUse', transcript_path: tp, tool_input: { questions } },
   { env: env || logEnv() });
 const oneQ = [{ question: 'Which next?', options: [{ label: 'Continue (Recommended)', description: 'carry on here' }, { label: 'Stop', description: 'hold' }] }];
-const ts = (h) => new Date(Date.UTC(2026, 8, 20, h, 0, 0)).toISOString();
+const ts = (h: number) => new Date(Date.UTC(2026, 8, 20, h, 0, 0)).toISOString();
 
 test('guard-stop-contract: the fresh-session note carries the two absolute numbers, not a ratio', () => {
   const tp = transcript('ask-nums', [
@@ -1042,7 +1056,7 @@ test('guard-stop-contract: a long or idle run offers the fresh session before th
   // re-carried ~346k; the skill's own 'spans hours / resumes after an idle gap' clause is prose and
   // slipped in 3 of 3 bundles that tested it. The context trigger is untouched - this is the second
   // route to the same note, and it never denies.
-  const rows = (name, hours, ctx) => transcript(name, [
+  const rows = (name: string, hours: number, ctx: number) => transcript(name, [
     { ...assistantRow(`${name}-f`, 'the first turn', { cache_creation_input_tokens: 20000 }), timestamp: ts(0) },
     { ...assistantRow(name, 'ok', { cache_read_input_tokens: ctx }), timestamp: ts(hours) },
   ]);
@@ -1074,13 +1088,13 @@ test('guard-stop-contract: a long or idle run offers the fresh session before th
 test('guard-stop-contract: the new-cycle deny, the post-answer note and the Stop offer go only where a fresh session pays back', () => {
   const F = 79000;
   const H1 = { cache_creation_input_tokens: F, cache_creation: { ephemeral_1h_input_tokens: F, ephemeral_5m_input_tokens: 0 } };
-  const row = (id, text, usage, timestamp) => ({ type: 'assistant', ...(timestamp ? { timestamp } : {}),
+  const row = (id: string, text: string, usage?: Row | null, timestamp?: string) => ({ type: 'assistant', ...(timestamp ? { timestamp } : {}),
     message: { id, model: 'claude-opus-5-5', content: [{ type: 'text', text }], ...(usage ? { usage } : {}) } });
 
   // Check 10: a new cycle's first ask is sent back for a fresh option only where one pays.
   const completed = { type: 'assistant', message: { id: 'done', content: [{ type: 'tool_use', id: 'w1', name: 'Edit',
     input: { file_path: '/p/.alfred/docs/plans/2026-10-08-x.md', old_string: 'Approved:', new_string: 'Approved: yes\nCompleted: 2026-10-08' } }] } };
-  const cycle = (name, ctx) => transcript(name, [{ type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } },
+  const cycle = (name: string, ctx: number) => transcript(name, [{ type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } },
     row('f', 'first', ctx ? H1 : null), completed, { type: 'user', message: { role: 'user', content: 'now the manager view' } },
     row('h', 'Result: design done. Progress: 1 of 6 steps. Leftovers: none.', ctx ? { cache_read_input_tokens: ctx } : null)]);
   const q = [{ question: 'Result: design done. Progress: 1 of 6 steps. Leftovers: none. Build it?', options: [{ label: 'Build (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }];
@@ -1092,7 +1106,7 @@ test('guard-stop-contract: the new-cycle deny, the post-answer note and the Stop
   assert.match(denied.stderr, /`Size:`/, 'the Size sentence stays');
 
   // The post-answer note on the clock route: open 3h, priced by the same verdict.
-  const clock = (name, ctx) => transcript(name, [row(`${name}-f`, 'the first turn', H1, ts(0)), row(name, 'ok', { cache_read_input_tokens: ctx }, ts(3))]);
+  const clock = (name: string, ctx: number) => transcript(name, [row(`${name}-f`, 'the first turn', H1, ts(0)), row(name, 'ok', { cache_read_input_tokens: ctx }, ts(3))]);
   assert.equal(ctxOf(askIn(clock('pay-clock-100', 100000), oneQ)), '', '3h at 100k: no note');
   assert.match(ctxOf(askIn(clock('pay-clock-250', 250000), oneQ)), /has been open 3\.0h[^]*This session carries ~250k tokens per message; with the cache warm \(1h TTL\)/, '3h at 250k: the note, priced');
 
@@ -1108,10 +1122,10 @@ test('guard-stop-contract: the new-cycle deny, the post-answer note and the Stop
 // ask in place, and a question the drop would leave with one option is refused once, naming that option. Fixtures:
 // claude-opus-5-5, a 1h split, F 79k - at 100k a fresh session pays back only after ~449 messages, at 250k in ~23.
 const C15_F = 79000;
-const c15Rows = (ctx) => [{ type: 'assistant', message: { id: 'f', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'first' }],
+const c15Rows = (ctx: number) => [{ type: 'assistant', message: { id: 'f', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'first' }],
   usage: { cache_creation_input_tokens: C15_F, cache_creation: { ephemeral_1h_input_tokens: C15_F, ephemeral_5m_input_tokens: 0 } } } },
   ...(ctx != null ? [{ type: 'assistant', message: { id: 'n', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'ok' }], usage: ctx ? { cache_read_input_tokens: ctx } : { input_tokens: 0 } } }] : [])];
-function c15(name, ctx, questions, opts = {}) {
+function c15(name: string, ctx: number, questions: Row[], opts: C15Opts = {}) {
   const root = fs.mkdtempSync(path.join(TMP, `c15-${name}-`));
   const log = fs.mkdtempSync(path.join(TMP, `c15log-${name}-`));
   const sid = `c15-${name}`;
@@ -1125,10 +1139,10 @@ function c15(name, ctx, questions, opts = {}) {
   const rows = () => { try { return fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
   return { r, upd, rows, log, send };
 }
-const labelsOf = (upd) => upd.questions[0].options.map((o) => o.label);
+const labelsOf = (upd: Updated) => upd.questions[0].options.map((o) => o.label);
 // The hand-off listed last behind a marked first option, so no other check of the ask has a reason to touch it.
-const opts3last = (fresh) => [{ question: 'The cycle is done. What next?', options: [{ label: 'Start it here (Recommended)', description: 'x' }, { label: 'Leave it for later', description: 'y' }, { label: fresh, description: 'z' }] }];
-const opts3 = (fresh) => [{ question: 'The cycle is done. What next?', options: [{ label: fresh, description: 'x' }, { label: 'Start it here', description: 'y' }, { label: 'Leave it for later', description: 'z' }] }];
+const opts3last = (fresh: string) => [{ question: 'The cycle is done. What next?', options: [{ label: 'Start it here (Recommended)', description: 'x' }, { label: 'Leave it for later', description: 'y' }, { label: fresh, description: 'z' }] }];
+const opts3 = (fresh: string): [Question] => [{ question: 'The cycle is done. What next?', options: [{ label: fresh, description: 'x' }, { label: 'Start it here', description: 'y' }, { label: 'Leave it for later', description: 'z' }] }];
 
 test('check 15: a three-option ask at 100k goes out without its hand-off', () => {
   const { r, upd, rows, log } = c15('three', 100000, opts3('Start it in a fresh session (Recommended)'));
@@ -1157,7 +1171,7 @@ test('check 15: a two-option fresh-or-here ask at 100k is refused once, naming t
 // alone is left as written, and a question left with one option leaves the re-send
 test('check 15: an option that only mentions a session is never dropped or refused', () => {
   for (const [id, opts] of [['expiry', ['Build the new session expiry check (Recommended)', 'Leave it for later']],
-    ['bug', ['Continue fixing the fresh session bug (Recommended)', 'Write the tests first', 'Stop here']]]) {
+    ['bug', ['Continue fixing the fresh session bug (Recommended)', 'Write the tests first', 'Stop here']]] as [string, string[]][]) {
     const { r, upd } = c15(id, 100000, [{ question: 'What next?', options: opts.map((label) => ({ label, description: 'x' })) }]);
     assert.equal(r.status, 0, `${id}: ${r.stderr}`);
     assert.equal(upd, null, `${id}: untouched`);
@@ -1178,8 +1192,8 @@ test('check 15: the re-send carries only the questions still worth asking', () =
     { label: 'Resume in a fresh session', description: 'y' }] }, { question: 'Which file first?', options: [{ label: 'a.js (Recommended)', description: 'x' }, { label: 'b.js', description: 'y' }] }]);
   assert.equal(r.status, 'ask', 'refused');
   assert.match(r.stderr, /take that option - 'Continue here \(Recommended\)' - and drop the question/);
-  const sent = JSON.parse(r.stderr.split('changed:\n')[1]);
-  assert.deepStrictEqual(sent.map((q) => q.question), ['Which file first?'], 'the lone question is not re-sent');
+  const sent = JSON.parse(r.stderr.split('changed:\n')[1] ?? '');
+  assert.deepStrictEqual(sent.map((q: Question) => q.question), ['Which file first?'], 'the lone question is not re-sent');
 });
 
 test('check 15: at 250k the ask goes out as written', () => {
@@ -1191,8 +1205,8 @@ test('check 15: at 250k the ask goes out as written', () => {
 
 test('check 15: setting and audit options are not hand-offs', () => {
   for (const label of ['Offer a fresh session (Recommended)', 'Hand off to a fresh session']) {
-    const qs = [{ question: 'Which default?', options: [{ label, description: 'x' }, { label: 'Keep it as it is', description: 'y' }] }];
-    if (!/Recommended/.test(label)) qs[0].options.reverse()[0].label += ' (Recommended)';
+    const qs: [Question] = [{ question: 'Which default?', options: [{ label, description: 'x' }, { label: 'Keep it as it is', description: 'y' }] }];
+    if (!/Recommended/.test(label)) (qs[0].options.reverse()[0] as Option).label += ' (Recommended)';
     for (const ctx of [100000, 250000]) {
       const { r, upd } = c15(`setting-${ctx}-${label.length}`, ctx, qs);
       assert.equal(r.status, 0, r.stderr);
@@ -1220,7 +1234,7 @@ test('isFreshHandoff: every template label matches', () => {
 
 test('check 15: it leaves the ask alone', () => {
   const q = opts3('Start it in a fresh session (Recommended)');
-  const kept = (c, why, sent = q) => {
+  const kept = (c: { r: Result; upd: Updated | null }, why: string, sent = q) => {
     assert.equal(c.r.status, 0, `${why}: ${c.r.stderr}`);
     assert.ok(!c.upd || JSON.stringify(c.upd.questions[0].options.map((o) => o.label)) === JSON.stringify(sent[0].options.map((o) => o.label)), `${why}: options unchanged`);
   };
@@ -1228,7 +1242,7 @@ test('check 15: it leaves the ask alone', () => {
   // audit 2026-10-30 HK-03: the stamp the start hook writes records the transcript's size, and the typed row turning
   // auto-run on sits there (hook-prelude.js autoStampVerified)
   const typedOn = { type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } };
-  kept(c15('auto', 100000, q, { rows: [typedOn, ...c15Rows(100000)], setup: (root, sid) => {
+  kept(c15('auto', 100000, q, { rows: [typedOn, ...c15Rows(100000)], setup: (root: string, sid: string) => {
     const dir = path.join(root, '.alfred', 'state', 'approvals');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'APPROVAL'), `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
@@ -1237,7 +1251,7 @@ test('check 15: it leaves the ask alone', () => {
   kept(c15('seat', 100000, q, { payload: { agent_id: 'seat-1' } }), 'a seat');
   kept(c15('ctx0', 0, q), 'ctx 0');
   kept(c15('norow', 0, q, { rows: [{ type: 'user', message: { role: 'user', content: 'go' } }] }), 'no assistant row');
-  const multi = [{ ...q[0], multiSelect: true, options: q[0].options.map((o) => ({ ...o, label: o.label.replace(' (Recommended)', '') })) }];
+  const multi: [Question] = [{ ...q[0], multiSelect: true, options: q[0].options.map((o) => ({ ...o, label: o.label.replace(' (Recommended)', '') })) }];
   kept(c15('multi', 100000, multi), 'multi-select', multi);
   kept(c15('asked', 100000, q, { rows: [{ type: 'user', message: { role: 'user', content: 'should I start a fresh session?' } }, ...c15Rows(100000)] }), 'the user asked about a fresh session');
   for (const [id, said] of [['conv', 'move this to a new conversation'], ['ctx', 'clear the context and go on'], ['over', 'start over from the plan file']])
@@ -1270,7 +1284,7 @@ test('guard-stop-contract: the prose written before an ask is checked for house 
 test('guard-stop-contract: a solve-task stop is reminded of its three named fields', () => {
   // Measured across the collection: 13 sessions loaded the Result / Progress / Leftovers stop
   // contract, 5 used the fields even once, across 109 asks - one session missed all 12 of its stops.
-  const cycle = (name, text) => transcript(name, [
+  const cycle = (name: string, text: string) => transcript(name, [
     { type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } },
     assistantRow(name, text, { cache_read_input_tokens: 900 }),
   ]);
@@ -1300,7 +1314,7 @@ test('guard-stop-contract: a solve-task stop is reminded of its three named fiel
 test('guard-stop-contract: a solve-task stop MBs after its slash marker is still a cycle stop (audit 2026-10-10 C01)', () => {
   // 17 sessions: the marker sat at the transcript's head and the first stop 0.5-3MB later, past the 256KB tail
   // solveTaskCycle() read - 0 of N stops carried the fields and the note never fired (0 of 12 in 0d070bcc).
-  const pad = (n) => Array.from({ length: n }, (_, i) => ({ type: 'user', message: { role: 'user',
+  const pad = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'user', message: { role: 'user',
     content: [{ type: 'tool_result', tool_use_id: `p${i}`, content: 'x'.repeat(100 * 1024) }] } }));
   const marker = { type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
   const far = transcript('sf-far', [marker, ...pad(9), assistantRow('far', 'Design done, the plan is written.', { cache_read_input_tokens: 900 })]);
@@ -1329,7 +1343,7 @@ test('guard-stop-contract: a solve-task stop MBs after its slash marker is still
 // Usage audit 2026-11-03 U08: every ask after the cycle closed and the user typed on carried the three-field note (6 of 6
 // in one session). Past the cycle no ask is a flow stop until a new cycle's marker.
 test('guard-stop-contract (U08): no flow field notes past a completed cycle and a typed turn, until a new cycle\'s marker', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const marker = typed('<command-name>/task-solve</command-name>');
   const completed = { type: 'assistant', message: { id: 'done', content: [{ type: 'tool_use', id: 'w1', name: 'Edit',
     input: { file_path: '/p/.alfred/docs/plans/2026-11-03-x.md', old_string: 'Approved:', new_string: 'Approved: yes\nCompleted: 2026-11-03' } }] } };
@@ -1360,13 +1374,13 @@ test('guard-stop-contract (U08): no flow field notes past a completed cycle and 
 });
 
 test('guard-stop-contract: an answer a few calls back is still just answered, in either wording (audit 2026-10-10 C01)', () => {
-  const answer = (id, text) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text }] } });
-  const ask = (id) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: oneQ } }], usage: { cache_read_input_tokens: 900 } } });
-  const call = (id, out) => [
+  const answer = (id: string, text: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text }] } });
+  const ask = (id: string) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: oneQ } }], usage: { cache_read_input_tokens: 900 } } });
+  const call = (id: string, out: string) => [
     { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'docker desktop stop' } }], usage: { cache_read_input_tokens: 900 } } },
     answer(id, out),
   ];
-  const stopOn = (tp, text) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: text }, { env: logEnv() });
+  const stopOn = (tp: string, text: string) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: text }, { env: logEnv() });
   const closeText = 'Docker has quit. The diff stays as you chose - say the word when you want it committed.';
   // bc2fa83e: one Bash call (7.6KB of rows) put the answer past the 8KB tail and the restating close was blocked.
   const oneCall = transcript('aj-one', [
@@ -1404,14 +1418,14 @@ test('guard-fresh-session-start: an abandoned or double-submitted run is not a P
   // fresh session, the user rejected it and quit - 0 of 2 tasks landed, 100% of 86.7k tokens wasted.
   const FLOOR = { cache_creation_input_tokens: 20000 };
   const COLD = { cache_read_input_tokens: 60000 };
-  const userRow = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-  const cmd = (name) => userRow(`<command-name>/${name}</command-name>`);
+  const userRow = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const cmd = (name: string) => userRow(`<command-name>/${name}</command-name>`);
   // A prior run counts once it WORKED - two tool calls (audit 2026-10-20 C13, 24841a36).
-  const callRow = (id, usage) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }], usage } });
+  const callRow = (id: string, usage: Row) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }], usage } });
   const result = () => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] } });
-  const worked = (id, usage) => [callRow(`${id}-c1`, usage), result(), callRow(`${id}-c2`, usage), result()];
+  const worked = (id: string, usage: Row) => [callRow(`${id}-c1`, usage), result(), callRow(`${id}-c2`, usage), result()];
   // The slash route is UserPromptExpansion (2.1.5 M14): the typed command arrives by name.
-  const slash = (tp, skill) => {
+  const slash = (tp: string, skill?: string) => {
     const name = skill || 'task-solve';
     const r = runIn('guard-fresh-session-start.js',
       { hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: name, command_args: '', prompt: `/${name}`, transcript_path: tp },
@@ -1454,7 +1468,7 @@ test('guard-fresh-session-start: an abandoned or double-submitted run is not a P
 // ---------------------------------------------------------------------------------------------
 // 9 + 10. communication-reminder: the verbatim re-ask, and the two Stop hooks no longer contradict
 // ---------------------------------------------------------------------------------------------
-const promptSubmit = (prompt, tp, env) => {
+const promptSubmit = (prompt: string, tp: string, env?: Env) => {
   const r = runIn('communication-reminder.js', { hook_event_name: 'UserPromptSubmit', prompt, transcript_path: tp }, { env: env || logEnv() });
   assert.equal(r.status, 0, 'UserPromptSubmit never denies - a denial erases the prompt');
   return ctxOf(r);
@@ -1493,10 +1507,10 @@ test('communication-reminder: a verbatim-repeated prompt is an ambiguity signal,
 // Deep hooks review 2026-10-16, the user's ruling 'English + script rule': the word lists read English only, so a close
 // in another language is not judged on its words - only on its neutral signals.
 test('guard-stop-contract: a close the hook cannot read as English is not judged on its words, a closing question mark still is (deep review: English only)', () => {
-  const { foreignWords } = require('./hook-test-env.mts'); // another script's text, generated from code points
+  const { foreignWords } = require('./hook-test-env.mts') as typeof import('./hook-test-env.mts'); // another script's text, generated from code points
   const stall = `${foreignWords(1, 41)} 3 ${foreignWords(1, 42)}. ${foreignWords(4, 43)}.`;
   const ask = `${foreignWords(1, 41)} 3 ${foreignWords(1, 42)}. ${foreignWords(1, 44)}?`;
-  for (const [state, rows] of [['none', fgBash], ['agent', reviewAgent]]) {
+  for (const [state, rows] of [['none', fgBash], ['agent', reviewAgent]] as [string, Row[]][]) {
     assert.equal(closeOver(`en-stall-${state}`, rows, stall).status, 0, `a stall in another language under ${state}`);
     assert.equal(closeOver(`en-ask-${state}`, rows, ask).status, 2, `a closing '?' in another language under ${state}`);
   }
@@ -1504,9 +1518,9 @@ test('guard-stop-contract: a close the hook cannot read as English is not judged
 
 // Audit 2026-10-20 C45: three approval-ask misses and a mark the question contradicts.
 test('guard-stop-contract (C45): a referent approval is judged on what was shown, a review verdict is no send, and the mark agrees with the question', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-  const toolRow = (id) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
-  const q = (question) => [{ question, options: [{ label: 'Apply (Recommended)', description: 'write it' }, { label: 'Skip', description: 'nothing' }] }];
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const toolRow = (id: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
+  const q = (question: string) => [{ question, options: [{ label: 'Apply (Recommended)', description: 'write it' }, { label: 'Skip', description: 'nothing' }] }];
   // e31af926 L128: reworded from 'as shown' to 'the diff above' with the diff still unshown; e43969a7 L139: 'fixes shown above'
   for (const ask of ['Apply the diff above?', 'Apply the AGENTS.md fixes shown above?']) {
     const r = askIn(transcript(`c45-blind-${ask.length}`, [typed('update the install'), toolRow('b1')]), q(ask));
@@ -1538,10 +1552,10 @@ test('guard-stop-contract (C45): a referent approval is judged on what was shown
 // Usage audit 2026-11-03 U04: the noun came from any clause of the ask, so four asks over a shown subject were denied
 // and one pointer at nothing shown passed. Each measured shape, paraphrased, both ways.
 test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own object, a quote counts as shown, a pointer above needs shown text', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-  const toolRow = (id) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
-  const ask = (question, labels) => [{ question, options: (labels || ['Post both (Recommended)', 'Change them first']).map((label, i) => ({ label, description: `option ${i + 1}` })) }];
-  const over = (name, rows, questions, env) => askIn(transcript(`u04-${name}`, [typed('draft the two sub-tasks'), ...rows]), questions, env);
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const toolRow = (id: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
+  const ask = (question: string, labels?: string[]) => [{ question, options: (labels || ['Post both (Recommended)', 'Change them first']).map((label: string, i) => ({ label, description: `option ${i + 1}` })) }];
+  const over = (name: string, rows: Row[], questions: Row[], env?: Env) => askIn(transcript(`u04-${name}`, [typed('draft the two sub-tasks'), ...rows]), questions, env);
   const drafts = 'Draft 1 - Upgrade the import service to the new parser.\nScope: the reader, the mapper and the two tests that cover them.\n\n'
     + 'Draft 2 - Filter the loaded fields by the role of the signed-in user.\nScope: the query builder and its unit test, nothing in the page itself.\n';
   assert.ok(drafts.length >= 200 && !/description/i.test(drafts), 'the fixture shows the drafts and never the side clause noun');
@@ -1623,19 +1637,19 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
 });
 
 test('guard-stop-contract: a /mode-auto-run run that reads the installed solve flow owes its receipts; nothing else marks one (2026-10-25)', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const auto = typed('<command-message>mode-auto-run</command-message>\n<command-name>/mode-auto-run</command-name>\n<command-args>add a status route</command-args>');
   let k = 0;
-  const readOf = (file) => ({ type: 'assistant', message: { id: `rd${++k}`, content: [{ type: 'tool_use', id: `rd${k}t`, name: 'Read', input: { file_path: file } }] } });
+  const readOf = (file: string) => ({ type: 'assistant', message: { id: `rd${++k}`, content: [{ type: 'tool_use', id: `rd${k}t`, name: 'Read', input: { file_path: file } }] } });
   const SOLVE = '/p/.claude/skills/task-solve/SKILL.md';
   const fields = 'Result: spec at docs/plans/x.md. Progress: 1 of 6 steps. Leftovers: none.';
-  const note = (name, rows, q) => {
+  const note = (name: string, rows: Row[], q: Row[]) => {
     const r = askIn(transcript(name, rows), q);
     assert.equal(r.status, 0, `${name}: a receipt is a note, never a deny`);
     try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; }
   };
   const goOn = [{ question: 'Next?', options: [{ label: 'Go on (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }];
-  const answered = (id) => [{ type: 'assistant', message: { id: `q-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: goOn } }] } },
+  const answered = (id: string) => [{ type: 'assistant', message: { id: `q-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: goOn } }] } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered: "Next?"="Go on (Recommended)". You can now continue.' }] } }];
   assert.match(note('ta-first', [auto, readOf(SOLVE), assistantRow('a', fields)], goOn), /`Size: /, 'the code route owes the first stop\'s Size line');
   assert.match(note('ta-win', [auto, readOf('C:\\p\\.claude\\skills\\task-solve\\SKILL.md'), assistantRow('a', fields)], goOn), /`Size: /, 'a Windows path, as the JSON escapes it');
@@ -1652,7 +1666,7 @@ test('guard-stop-contract: a /mode-auto-run run that reads the installed solve f
 // floor' in the question the user reads), and a 'measured 3 suites' sentence was taken for a token figure.
 test('guard-stop-contract (final review M3): a measured figure is replaced to its sentence end, and only a token figure', () => {
   const hot = transcript('m3-hot', [assistantRow('h0', 'ok', { cache_creation_input_tokens: 90000 }), assistantRow('h1', 'ok', { cache_read_input_tokens: 900000 })]);
-  const updOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
+  const updOf = (r: Result) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
   const opts = [{ label: 'Resume in a fresh session (Recommended)', description: 'start clean' }, { label: 'Continue', description: 'here' }];
   const dec = updOf(askIn(hot, [{ question: 'Next? Last measured: ~157k tokens, about 1.5x the cold floor. Resume or stay?', options: opts }]));
   assert.match(dec.questions[0].question, /^Next\? Measured now: This session carries ~900k[^]* Resume or stay\?$/, dec.questions[0].question);
@@ -1665,10 +1679,10 @@ test('guard-stop-contract (final review M3): a measured figure is replaced to it
 // 2026-11-10: past the trigger, a question the user put at an open ask is answered first - the fresh-session offer waits
 // for the next clean close with no open question (the user's report on 2.9.0: the offer rode every answer).
 test('guard-stop-contract: the fresh-session offer waits while the user\'s question at an open ask is answered', () => {
-  const ask = (id) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: 'Which follow-up?', options: [{ label: 'The cache fix (Recommended)', description: 'x' }, { label: 'The docs pass', description: 'y' }] }] } }] } });
-  const ans = (id, text) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `Your questions have been answered: "Which follow-up?"="${text}". You can now continue with these answers in mind.` }] }, toolUseResult: { answers: { 'Which follow-up?': text } } });
+  const ask = (id: string) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: 'Which follow-up?', options: [{ label: 'The cache fix (Recommended)', description: 'x' }, { label: 'The docs pass', description: 'y' }] }] } }] } });
+  const ans = (id: string, text: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `Your questions have been answered: "Which follow-up?"="${text}". You can now continue with these answers in mind.` }] }, toolUseResult: { answers: { 'Which follow-up?': text } } });
   const statement = 'There are two issues: the stale cache read in the loader and the missing regression test for it.';
-  const rows = (name, text) => [assistantRow(`${name}-floor`, 'the first turn of this session', { cache_creation_input_tokens: 20000 }), ask(`${name}-q`), ans(`${name}-q`, text),
+  const rows = (name: string, text: string) => [assistantRow(`${name}-floor`, 'the first turn of this session', { cache_creation_input_tokens: 20000 }), ask(`${name}-q`), ans(`${name}-q`, text),
     assistantRow(name, statement, { cache_read_input_tokens: 500000 })];
   const dir = fs.mkdtempSync(path.join(TMP, 'log-'));
   const asked = runIn('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'uq-fresh-1', transcript_path: transcript('uq-fresh-1', rows('uq-fresh-1', 'Tell me what issues you have found here?')), background_tasks: [] },
@@ -1683,13 +1697,13 @@ test('guard-stop-contract: the fresh-session offer waits while the user\'s quest
 // ask came back with the three-field note and a `Repro:` note, though no step had run since. The notes speak only on a turn
 // where the flow moved since the last answer or rejection: a step Skill call, a new marker or a source edit.
 test('guard-stop-contract: no stop-field notes on a turn where no step advanced since the last answer', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const marker = typed('<command-name>/task-solve</command-name>');
-  const ask = (id) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: oneQ } }], usage: { cache_read_input_tokens: 900 } } });
-  const answered = (id) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered: "Which next?"="Continue (Recommended)". You can now continue with these answers in mind.' }] } });
-  const rejected = (id) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true,
+  const ask = (id: string) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: oneQ } }], usage: { cache_read_input_tokens: 900 } } });
+  const answered = (id: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered: "Which next?"="Continue (Recommended)". You can now continue with these answers in mind.' }] } });
+  const rejected = (id: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true,
     content: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed." }] } });
-  const step = (id, skill) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Skill', input: { skill } }], usage: { cache_read_input_tokens: 900 } } });
+  const step = (id: string, skill: string) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Skill', input: { skill } }], usage: { cache_read_input_tokens: 900 } } });
   const design = assistantRow('nd-1', 'Design done.', { cache_read_input_tokens: 900 });
   assert.equal(ctxOf(askIn(transcript('nostep-answered', [marker, design, ask('a1'), answered('a1'), assistantRow('nd-2', 'Both options cost one file.', { cache_read_input_tokens: 900 })]), oneQ)), '',
     'an answered ask, then nothing advanced: no field note');
@@ -1709,7 +1723,7 @@ test('guard-stop-contract: no stop-field notes on a turn where no step advanced 
 
 test('guard-stop-contract: a plan read whole with its Repro section and a Completed line owes no Repro note', () => {
   const marker = { type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
-  const read = (id, body) => [
+  const read = (id: string, body: string) => [
     { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: '/p/.alfred/docs/plans/2026-11-10-cache.md' } }], usage: { cache_read_input_tokens: 900 } } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: body }] } },
   ];
@@ -1723,7 +1737,7 @@ test('guard-stop-contract: a plan read whole with its Repro section and a Comple
 // PF1 (plan 2, Task 5): a plan folder closes on the engine's `complete ok` line in the result of its `complete` call - the
 // same close the flat `Completed:` write gives every reader of it - and a folder plan path is a plan path for the Repro
 // note, while a plan the script reported closed owes none (R25).
-const pfCall = (id, command, out) => [
+const pfCall = (id: string, command: string, out: string) => [
   { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }], usage: { cache_read_input_tokens: 900 } } },
   { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: out }] } },
 ];
@@ -1731,14 +1745,14 @@ const PF_CLOSED = 'plan-status: complete ok - plan csv (.alfred/docs/work/plans/
 const PF_COMPLETE = "node .claude/hooks/plan-status.js complete --plan .alfred/docs/work/plans/csv <<'EOF'\nsuite: npm test - 40 passed\nEOF";
 
 test('PF1: the script\'s complete line closes the cycle for the re-offer (U13), the new-cycle ask (C08), U09 and U08', () => {
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const marker = typed('<command-name>/task-solve</command-name>');
   // U13: the re-offer after the close and a typed turn
   const floor = assistantRow('pf-floor', 'the first turn', { cache_creation_input_tokens: 20000 });
-  const ask = (id, ctx) => ({ type: 'assistant', message: { id: `m-${id}`, usage: { cache_read_input_tokens: ctx }, content: [{ type: 'tool_use', id, name: 'AskUserQuestion',
+  const ask = (id: string, ctx: number) => ({ type: 'assistant', message: { id: `m-${id}`, usage: { cache_read_input_tokens: ctx }, content: [{ type: 'tool_use', id, name: 'AskUserQuestion',
     input: { questions: [{ question: 'Continue here or resume fresh?', header: 'Session', multiSelect: false,
       options: [{ label: 'Resume in a fresh session (Recommended)', description: 'x' }, { label: 'Continue here', description: 'y' }] }] } }] } });
-  const declined = (id) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+  const declined = (id: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
     content: 'Your questions have been answered: "Continue here or resume fresh?"="Continue here". You can now continue with these answers in mind.' }] } });
   const reoffer = runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: transcript('pf-reoffer', [floor, typed('build the export'),
     ...pfCall('toolu_pfc', PF_COMPLETE, PF_CLOSED), ask('toolu_pa1', 400000), declined('toolu_pa1'), typed('now the docs page'),
@@ -1766,7 +1780,7 @@ test('PF1: the script\'s complete line closes the cycle for the re-offer (U13), 
 
 test('PF1: a folder plan path owes the Repro note; a plan the script reported closed does not (R25)', () => {
   const marker = { type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
-  const read = (id, file, body) => [
+  const read = (id: string, file: string, body: string) => [
     { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: `/p/.alfred/docs/work/plans/${file}` } }], usage: { cache_read_input_tokens: 900 } } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: body }] } },
   ];
