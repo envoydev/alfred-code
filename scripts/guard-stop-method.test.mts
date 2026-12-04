@@ -1,4 +1,3 @@
-'use strict';
 // R106: two of the method skills are MEASURED by guard-stop-contract.js - where the skill was needed,
 // and what the turn did about it - so the analyzer can count the misses a description leaves.
 //   done gate  - Stop, LOG-ONLY since 2026-09-25 (the user's ruling: measure before holding): a close
@@ -8,19 +7,20 @@
 //   root cause - the PostToolUse / PostToolUseFailure probe, dropped in the deep hooks review 2026-10-16;
 //                one test below pins that a red shell result now writes nothing.
 // Both directions are pinned: a gate that also fires on the clean neighbour teaches a bypass.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { isolateHookSuite, verdictOf, blockText, askText } from './hook-test-env.mts';
+
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
-const { verdictOf, blockText, askText } = require('./hook-test-env.mts');
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stop-method-'));
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -30,14 +30,32 @@ for (const k of ['ALFRED_CODE_DONE_GATE', 'ALFRED_CODE_HOOKS_OFF',
     delete process.env[k];
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 
+type Row = Record<string, unknown>;
+type Env = NodeJS.ProcessEnv;
+interface Result { status: number | null; stdout: string; stderr: string }
+// The `detail` of a probe or block row: each test reads the fields the row kind it asked for carries.
+interface Detail { branch: string; claim: string; file: string; run: string | null; outcome: string; skill: boolean; tests: string; rule: string | null;
+    phrase: string; evidence: string; red: string[]; skipped: string[]; ungated: boolean; loaded: string; files: string[] }
+interface LedgerRow { mode?: string; kind?: string; hook: string; event: string; decision: string; reason: string; tool: string; detail: Detail }
+interface Call { id: string; row: Row }
+type Step = [kind: string, arg: string, err?: string | boolean];
+type Gated = Result & { row: LedgerRow | null };
+
+// The value a test reads next, or a failed assertion naming that it is missing.
+function present<T>(value: T | null | undefined): T
+{
+    assert.ok(value, 'a value is there');
+    return value;
+}
+
 let n = 0;
-function project()
+function project(): string
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     fs.mkdirSync(path.join(root, 'src'));
     return root;
 }
-function run(root, payload, extraEnv)
+function run(root: string, payload: Row, extraEnv?: Env): Result
 {
     const logDir = path.join(root, '.hooklog');
     fs.mkdirSync(logDir, { recursive: true });
@@ -47,21 +65,21 @@ function run(root, payload, extraEnv)
     });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
-const ledger = (root) =>
+const ledger = (root: string): LedgerRow[] =>
 {
     const f = path.join(root, '.alfred', 'statistics', 'hook-blocks', 'sess-1.jsonl');
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 };
 
 // --- transcript rows --------------------------------------------------------------------------
-const typed = (text, uuid) => ({ type: 'user', uuid: uuid || `u-${++n}`, message: { role: 'user', content: text } });
-const call = (name, input) => { const id = `t-${++n}`; return { id, row: { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } } }; };
-const result = (id, content, isError) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
-const say = (text) => ({ type: 'assistant', message: { id: `m-${++n}`, content: [{ type: 'text', text }] } });
-function steps(root, list)
+const typed = (text: string, uuid?: string): Row => ({ type: 'user', uuid: uuid || `u-${++n}`, message: { role: 'user', content: text } });
+const call = (name: string, input: Row): Call => { const id = `t-${++n}`; return { id, row: { type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } } }; };
+const result = (id: string, content: string, isError?: boolean): Row => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
+const say = (text: string): Row => ({ type: 'assistant', message: { id: `m-${++n}`, content: [{ type: 'text', text }] } });
+function steps(root: string, list: Step[]): Row[]
 {
     // ['run', cmd, err?] | ['edit', file, err?] | ['agent', prompt, err?] | ['text', s] | ['prompt', s]
-    const rows = [];
+    const rows: Row[] = [];
     for (const [kind, arg, err] of list)
     {
         if (kind === 'prompt') { rows.push(typed(arg)); continue; }
@@ -73,13 +91,13 @@ function steps(root, list)
     }
     return rows;
 }
-function transcript(root, rows)
+function transcript(root: string, rows: Row[]): string
 {
     const p = path.join(root, `t-${++n}.jsonl`);
     fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     return p;
 }
-const stop = (root, rows, text, extraEnv, extra) =>
+const stop = (root: string, rows: Row[], text: string, extraEnv?: Env, extra?: Row): Result =>
     run(root, { hook_event_name: 'Stop', stop_hook_active: false, transcript_path: transcript(root, rows), last_assistant_message: text, ...(extra || {}) }, extraEnv);
 
 // --- done gate: Stop (log-only probe) ---------------------------------------------------------
@@ -87,19 +105,19 @@ const stop = (root, rows, text, extraEnv, extra) =>
 // close the same way and writes ONE `mode: probe` row per turn instead - `outcome: unrun` for a
 // claim over a source edit nothing ran after (the case the hold used to stop), `outcome: ran` for
 // a claim over a turn whose edits a run followed (the denominator) - and never blocks.
-const probes = (root) => ledger(root).filter((r) => r.mode === 'probe' && r.kind === 'done-gate');
+const probes = (root: string): LedgerRow[] => ledger(root).filter((r) => r.mode === 'probe' && r.kind === 'done-gate');
 // One Stop, and the done-gate probe row it wrote (null when it wrote none). Another branch may still
 // hold the same close ('Let me know when you're ready.' is a prose ask) - the done gate never does.
-const gate = (root, rows, text, extraEnv, extra) =>
+const gate = (root: string, rows: Row[], text: string, extraEnv?: Env, extra?: Row): Gated =>
 {
     const before = probes(root).length;
     const r = stop(root, rows, text, extraEnv, extra);
     assert.doesNotMatch(r.stderr, /habits-done-gate|DONE_GATE/, `the done gate never holds: ${r.stderr}`);
     assert.ok(!ledger(root).some((o) => !o.mode && o.detail && o.detail.branch === 'done-gate'), 'no done-gate block row');
     const after = probes(root);
-    return { ...r, row: after.length > before ? after[after.length - 1] : null };
+    return { ...r, row: after.length > before ? after[after.length - 1] ?? null : null };
 };
-const unrun = (g) => !!(g.row && g.row.detail.outcome === 'unrun');
+const unrun = (g: { row: LedgerRow | null }): boolean => !!(g.row && g.row.detail.outcome === 'unrun');
 
 test('done gate: a done claim over an edit made after the turn\'s last test run is logged unrun, never held', () => {
     const root = project();
@@ -107,11 +125,11 @@ test('done gate: a done claim over an edit made after the turn\'s last test run 
         'Fixed - the cart total is right now.');
     assert.doesNotMatch(g.stderr, /habits-done-gate/, 'no hold text reaches the model');
     assert.ok(unrun(g), JSON.stringify(g.row));
-    assert.strictEqual(g.row.hook, 'guard-stop-contract.js');
-    assert.strictEqual(g.row.event, 'Stop');
-    assert.match(g.row.detail.claim, /Fixed/);
-    assert.match(g.row.detail.file, /src[\\/]money\.js/);
-    assert.strictEqual(g.row.detail.run, 'npm test', 'the run the edit came after');
+    assert.strictEqual(present(g.row).hook, 'guard-stop-contract.js');
+    assert.strictEqual(present(g.row).event, 'Stop');
+    assert.match(present(g.row).detail.claim, /Fixed/);
+    assert.match(present(g.row).detail.file, /src[\\/]money\.js/);
+    assert.strictEqual(present(g.row).detail.run, 'npm test', 'the run the edit came after');
     assert.strictEqual(ledger(root).filter((r) => !r.mode).length, 0, 'no block row');
 });
 
@@ -119,7 +137,7 @@ test('done gate: an edit and no run at all in the turn is logged unrun too', () 
     const root = project();
     const g = gate(root, steps(root, [['prompt', 'rename the helper'], ['edit', 'src/cart.js'], ['edit', 'src/money.js']]), 'Done. Both call sites use the new name.');
     assert.ok(unrun(g));
-    assert.strictEqual(g.row.detail.run, null);
+    assert.strictEqual(present(g.row).detail.run, null);
 });
 
 // I1: the done gate asks 'did anything run after the edit', a wider question than the root-cause
@@ -141,26 +159,26 @@ test('done gate: a read, a write, git or an install after the edit is no run', (
     {
         const g = gate(root, steps(root, [['prompt', `fix it ${cmd}`], ['edit', 'src/money.js'], ['run', cmd]]), 'Fixed.');
         assert.ok(unrun(g), cmd);
-        assert.strictEqual(g.row.detail.run, null, `${cmd} is no run`);
+        assert.strictEqual(present(g.row).detail.run, null, `${cmd} is no run`);
     }
     const g = gate(root, steps(root, [['prompt', 'fix again'], ['run', 'make test'], ['edit', 'src/money.js']]), 'Fixed.');
     assert.ok(unrun(g));
-    assert.strictEqual(g.row.detail.run, 'make test', 'the missed run is named');
+    assert.strictEqual(present(g.row).detail.run, 'make test', 'the missed run is named');
 });
 
 // I2: under a Bash-first harness the shell IS the write route, so a shell write to a source file is an
 // edit - read through the same detection the cross-project guard blocks with (shell-writes.js).
 test('done gate: a shell write to a source file is an edit', () => {
     const root = project();
-    const probe = (list, text) => gate(root, steps(root, [['prompt', `go ${JSON.stringify(list)}`], ...list]), text || 'Fixed.');
+    const probe = (list: Step[], text?: string): Gated => gate(root, steps(root, [['prompt', `go ${JSON.stringify(list)}`], ...list]), text || 'Fixed.');
     const g = probe([['run', "sed -i '' 's/a/b/' src/a.js"]]);
     assert.ok(unrun(g), 'sed -i then Fixed.');
-    assert.match(g.row.detail.file, /src[\\/]a\.js/);
+    assert.match(present(g.row).detail.file, /src[\\/]a\.js/);
     for (const cmd of ["cat > src/new.js <<'EOF'\nexport const x = 1;\nEOF", 'echo "export {}" >> src/index.ts', "cd src && perl -pi -e 's/a/b/' money.js",
         "python3 - <<'PY'\nfrom pathlib import Path\nPath('src/tax.py').write_text('x = 1')\nPY", 'cp templates/a.js src/b.js', 'rm src/old.js',
         "npm test && sed -i 's/a/b/' src/a.js"])
         assert.ok(unrun(probe([['run', cmd]])), cmd);
-    assert.match(probe([['run', "cd src && sed -i 's/a/b/' money.js"]]).row.detail.file, /src[\\/]money\.js/, 'a cd moves the anchor');
+    assert.match(present(probe([['run', "cd src && sed -i 's/a/b/' money.js"]]).row).detail.file, /src[\\/]money\.js/, 'a cd moves the anchor');
     for (const cmd of ["sed -i 's/a/b/' src/a.js && npm test", 'npm test > build.log 2>&1', 'echo done > notes.log', 'echo x > /tmp/probe.js',
         'git commit -qm wip', "sed -i 's/a/b/' README.md", 'mkdir -p src/new', 'echo "sed -i s/a/b/ src/a.js"', 'npm test 2>&1 | tee test-output.txt',
         'make test > results.xml'])
@@ -175,17 +193,17 @@ test('done gate: a Monitor shell write and a navigation rename are source edits 
     // the navigation server keeps - changed source nothing read as an edit, though the navigation-edit-tools note
     // cites this probe. The declaring file (`relative_path`) is the one credited.
     const root = project();
-    const turn = (c) => [typed('go'), c.row, result(c.id, 'ok')];
+    const turn = (c: Call) => [typed('go'), c.row, result(c.id, 'ok')];
     const mon = call('Monitor', { command: "sed -i '' 's/a/b/' src/a.js", description: 'edit' });
     const g1 = gate(root, turn(mon), 'Fixed.');
     assert.ok(unrun(g1), 'a Monitor shell write then Fixed.');
-    assert.match(g1.row.detail.file, /src[\\/]a\.js/);
+    assert.match(present(g1.row).detail.file, /src[\\/]a\.js/);
     // both routes' spellings - the copy route's bare server is composed, never literal text (lint check 54)
     for (const tool of ['plugin_alfred-navigation_alfred-navigation__rename_symbol', 'alfred-navigation__safe_delete_symbol', 'plugin_navigation_navigation__rename_symbol', 'navigation__rename_symbol', 'plugin_navigation_navigation__safe_delete_symbol'].map((t) => `mcp__${t}`)) {
         const nav = call(tool, { name_path: 'Cart/total', relative_path: 'src/cart.ts', new_name: 'sum' });
         const g = gate(root, turn(nav), 'Done - renamed.');
         assert.ok(unrun(g), `${tool} then Done`);
-        assert.match(g.row.detail.file, /src[\\/]cart\.ts/, `${tool}: the declaring file`);
+        assert.match(present(g.row).detail.file, /src[\\/]cart\.ts/, `${tool}: the declaring file`);
     }
     const lookup = call('mcp__plugin_alfred-navigation_alfred-navigation__find_symbol', { name_path: 'Cart', relative_path: 'src/cart.ts' }); // mcp-fixture
     assert.strictEqual(gate(root, turn(lookup), 'Done.').row, null, 'a lookup is no edit');
@@ -204,7 +222,7 @@ test('done gate: a dispatched agent after the edit counts as the run', () => {
 // colour are not claims; the skill's own named signs are.
 test('done gate: the claim shapes - what is no claim, and what the skill names as one', () => {
     const root = project();
-    const logged = (text) => unrun(gate(root, steps(root, [['prompt', `go ${text}`], ['edit', 'src/money.js']]), text));
+    const logged = (text: string): boolean => unrun(gate(root, steps(root, [['prompt', `go ${text}`], ['edit', 'src/money.js']]), text));
     for (const text of ["Let me know when you're ready.", "Once you're done reviewing, I will squash the commits.", 'The header is green now.',
         'The dev server is ready at http://localhost:4200', "You're all set to review the diff.", 'If it works for you, I will open the PR.',
         'Set the flag to 1 before the next run.'])
@@ -222,7 +240,7 @@ test('done gate: the same close with a run after the last edit is logged ran', (
         assert.strictEqual(g.row && g.row.detail.outcome, 'ran', cmd);
     }
     // a RED run after the edit is still the run the gate asks for - the claim is another matter
-    assert.strictEqual(gate(root, steps(root, [['prompt', 'fix it'], ['edit', 'src/money.js'], ['run', 'npm test', true]]), 'Fixed.').row.detail.outcome, 'ran');
+    assert.strictEqual(present(gate(root, steps(root, [['prompt', 'fix it'], ['edit', 'src/money.js'], ['run', 'npm test', true]]), 'Fixed.').row).detail.outcome, 'ran');
 });
 
 test('done gate: a close with no edit this turn writes nothing', () => {
@@ -235,7 +253,7 @@ test('done gate: a close with no edit this turn writes nothing', () => {
 
 test('done gate: what does not count as a source edit, or as a claim, writes nothing', () => {
     const root = project();
-    const probe = (list, text) => gate(root, steps(root, [['prompt', `go ${text}`], ...list]), text);
+    const probe = (list: Step[], text: string): Gated => gate(root, steps(root, [['prompt', `go ${text}`], ...list]), text);
     assert.strictEqual(probe([['edit', 'src/money.js', 'Error: String to replace not found']], 'Fixed.').row, null, 'a rejected edit changed nothing');
     assert.strictEqual(probe([['edit', 'README.md'], ['edit', 'docs/guide.md']], 'Done - the README is updated.').row, null, 'prose files are no build input');
     assert.strictEqual(probe([['edit', '.alfred/docs/superpowers/plans/cart.md'], ['write', '.alfred/docs/flow/COMMIT-GATE']], 'Ready.').row, null, 'the docs root and flow receipts');
@@ -255,7 +273,7 @@ test('done gate: what does not count as a source edit, or as a claim, writes not
 // close. 'Not tested on Windows.' is a scope caveat: it disarms its own sentence, never the claim before it.
 test('done gate: only a not-run result line disarms the close, never a not-tested caveat', () => {
     const root = project();
-    const probe = (text) => gate(root, steps(root, [['prompt', `go ${text}`], ['edit', 'src/money.js']]), text);
+    const probe = (text: string): Gated => gate(root, steps(root, [['prompt', `go ${text}`], ['edit', 'src/money.js']]), text);
     for (const text of ['Fixed the path bug. Not tested on Windows.', 'Fixed the path bug.\nNot tested on Windows.', 'Fixed the parser. Not run on CI yet.',
         'Done. Not verified against the staging data.', 'Fixed. Not built for release.', 'Fixed. Not yet tested on the old schema.'])
         assert.ok(unrun(probe(text)), text);
@@ -277,7 +295,7 @@ function gitProject()
 }
 test('done gate: a gitignored write, the turn\'s own scratch deleted after its check, and git\'s own files are no source edit', () => {
     const root = gitProject();
-    const probe = (list, text) => gate(root, steps(root, [['prompt', `go ${JSON.stringify(list)}`], ...list]), text || 'Fixed - tests pass.');
+    const probe = (list: Step[], text?: string | null): Gated => gate(root, steps(root, [['prompt', `go ${JSON.stringify(list)}`], ...list]), text || 'Fixed - tests pass.');
     for (const [list, text, why] of [
         [[['edit', 'src/money.js'], ['run', 'npm test'], ['run', "cat > scratch/probe.js <<'EOF'\nconsole.log(1)\nEOF"]], null, 'a probe in a gitignored dir'],
         [[['edit', 'src/money.js'], ['run', 'npm test'], ['write', 'scratch/probe.js']], null, 'the same probe through the Write tool'],
@@ -290,7 +308,7 @@ test('done gate: a gitignored write, the turn\'s own scratch deleted after its c
         [[['run', "printf '.claude/\\n' >> .gitignore"]], 'Installed - the stack is ready.', '.gitignore'],
         [[['edit', 'sub/.gitignore'], ['edit', '.gitattributes']], 'Ready.', 'a nested .gitignore and .gitattributes'],
         [[['run', "echo '.claude/' >> .git/info/exclude"]], 'Ready.', '.git/info/exclude'],
-    ])
+    ] satisfies [Step[], string | null, string][])
         assert.ok(!unrun(probe(list, text)), why);
     for (const [list, why] of [
         [[['run', 'npm test'], ['edit', 'src/money.js']], 'a source edit after the run'],
@@ -298,11 +316,11 @@ test('done gate: a gitignored write, the turn\'s own scratch deleted after its c
         [[['run', 'npm test'], ['run', 'rm src/old.js']], 'deleting a source file this turn did not create'],
         [[['run', 'npm test'], ['edit', 'src/money.js'], ['run', 'rm src/money.js']], 'deleting a file this turn only edited'],
         [[['run', 'npm test'], ['write', 'probe.js']], 'scratch written after the run and left in place'],
-    ])
+    ] satisfies [Step[], string][])
         assert.ok(unrun(probe(list)), why);
     const g = probe([['run', 'npm test'], ['edit', 'src/money.js'], ['run', 'echo 1 > scratch/p.js']]);
     assert.ok(unrun(g), 'an ignored write never hides the source edit before it');
-    assert.match(g.row.detail.file, /src[\\/]money\.js/);
+    assert.match(present(g.row).detail.file, /src[\\/]money\.js/);
     const plain = project();
     assert.ok(unrun(gate(plain, steps(plain, [['prompt', 'go'], ['run', 'npm test'], ['write', 'scratch/probe.js']]), 'Fixed.')), 'outside a git repo nothing is ignored');
 });
@@ -315,7 +333,7 @@ test('done gate: git check-ignore is asked at most once, and only for a claim ov
     fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
     const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
     const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
-    const three = [['run', 'npm test'], ['edit', 'src/money.js'], ['write', 'scratch/a.js'], ['run', 'rm -rf node_modules']];
+    const three: Step[] = [['run', 'npm test'], ['edit', 'src/money.js'], ['write', 'scratch/a.js'], ['run', 'rm -rf node_modules']];
     assert.strictEqual(gate(root, steps(root, [['prompt', 'a'], ...three]), 'Changed toCents.', env).row, null, 'no claim');
     assert.ok(!unrun(gate(root, steps(root, [['prompt', 'b'], ['edit', 'src/money.js'], ['run', 'npm test']]), 'Fixed.', env)), 'no edit after the run');
     assert.deepStrictEqual(calls(), [], 'nothing to ask git about');
@@ -362,14 +380,14 @@ test('done gate: guard-stop-contract:done in ALFRED_CODE_HOOKS_OFF switches the 
 // What the analyzer splits the unrun rows by: was the skill loaded this turn, does the project declare
 // tests at all, and does an instruction file forbid running them (the user's two named exceptions).
 test('done gate: the row records the skill load, the project\'s test markers and a rule against running tests', () => {
-    const skill = (root) => { const c = call('Skill', { skill: 'alfred-code:habits-done-gate' }); return [c.row, result(c.id, 'Launching skill')]; };
+    const skill = (root: string): Row[] => { const c = call('Skill', { skill: 'alfred-code:habits-done-gate' }); return [c.row, result(c.id, 'Launching skill')]; };
     const bare = project();
     let g = gate(bare, steps(bare, [['prompt', 'fix it'], ['edit', 'src/money.js']]), 'Fixed.');
-    assert.deepStrictEqual([g.row.detail.skill, g.row.detail.tests, g.row.detail.rule], [false, 'none-found', null]);
+    assert.deepStrictEqual([present(g.row).detail.skill, present(g.row).detail.tests, present(g.row).detail.rule], [false, 'none-found', null]);
 
     const withSkill = project();
     g = gate(withSkill, [...steps(withSkill, [['prompt', 'fix it'], ['edit', 'src/money.js']]), ...skill(withSkill)], 'Fixed.');
-    assert.strictEqual(g.row.detail.skill, true, 'the done-gate skill loaded this turn');
+    assert.strictEqual(present(g.row).detail.skill, true, 'the done-gate skill loaded this turn');
 
     for (const [setup, want, why] of [
         [(r) => fs.writeFileSync(path.join(r, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } })), 'declared', 'a package.json test script'],
@@ -382,11 +400,11 @@ test('done gate: the row records the skill load, the project\'s test markers and
         [(r) => fs.writeFileSync(path.join(r, 'src', 'money.test.js'), ''), 'declared', 'a spec beside the source, no test script'],
         [(r) => { fs.mkdirSync(path.join(r, 'pkg', 'cart'), { recursive: true }); fs.writeFileSync(path.join(r, 'pkg', 'cart', 'cart_test.go'), ''); }, 'declared', 'a Go test file two folders down'],
         [(r) => { fs.mkdirSync(path.join(r, 'web', 'app'), { recursive: true }); fs.writeFileSync(path.join(r, 'web', 'app', 'cart.spec.ts'), ''); }, 'declared', 'a spec file two folders down'],
-    ])
+    ] satisfies [(root: string) => void, string, string][])
     {
         const root = project();
         setup(root);
-        assert.strictEqual(gate(root, steps(root, [['prompt', why], ['edit', 'src/money.js']]), 'Fixed.').row.detail.tests, want, why);
+        assert.strictEqual(present(gate(root, steps(root, [['prompt', why], ['edit', 'src/money.js']]), 'Fixed.').row).detail.tests, want, why);
     }
 
     for (const [file, line] of [
@@ -395,12 +413,12 @@ test('done gate: the row records the skill load, the project\'s test markers and
         [path.join('.alfred', 'stack', 'rules', 'team.md'), 'Never run tests in this repository - CI owns them.'],
         ['AGENTS.md', 'Tests must not be run by the agent.'],
         [path.join('.claude', 'AGENTS.md'), 'Never run the tests here - CI owns them.'],
-    ])
+    ] satisfies [string, string][])
     {
         const root = project();
         fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         fs.writeFileSync(path.join(root, file), `# House\n\nKeep it short.\n${line}\n`);
-        const got = gate(root, steps(root, [['prompt', file], ['edit', 'src/money.js']]), 'Fixed.').row.detail.rule;
+        const got = present(gate(root, steps(root, [['prompt', file], ['edit', 'src/money.js']]), 'Fixed.').row).detail.rule;
         assert.ok(got && got.includes(line.trim()) && got.includes(path.basename(file)), `${file}: ${got}`);
     }
     for (const line of ['Run the ONE failing test while iterating; the whole suite runs once, at the gate.',
@@ -408,7 +426,7 @@ test('done gate: the row records the skill load, the project\'s test markers and
     {
         const quiet = project();
         fs.writeFileSync(path.join(quiet, 'CLAUDE.md'), `# House\n\n${line}\n`);
-        assert.strictEqual(gate(quiet, steps(quiet, [['prompt', 'q'], ['edit', 'src/money.js']]), 'Fixed.').row.detail.rule, null, `a rule about HOW or WHEN to run tests is no rule against running them: ${line}`);
+        assert.strictEqual(present(gate(quiet, steps(quiet, [['prompt', 'q'], ['edit', 'src/money.js']]), 'Fixed.').row).detail.rule, null, `a rule about HOW or WHEN to run tests is no rule against running them: ${line}`);
     }
 });
 
@@ -419,7 +437,7 @@ test('deep review: a red shell result writes no root-cause row and says nothing'
     const root = project();
     const dir = path.join(root, '.alfred', 'statistics', 'hook-blocks');
     for (const [event, extra] of [['PostToolUseFailure', { error: 'Exit code 1\nnot ok 1 - cart total' }],
-        ['PostToolUse', { tool_response: { stdout: 'not ok 1 - cart total\n1 failing', stderr: '' } }]])
+        ['PostToolUse', { tool_response: { stdout: 'not ok 1 - cart total\n1 failing', stderr: '' } }]] satisfies [string, Row][])
     {
         const r = run(root, { hook_event_name: event, tool_name: 'Bash', tool_input: { command: 'npm test' }, tool_use_id: 'toolu_red', ...extra });
         assert.strictEqual(r.status, 0, `${event}: ${r.stderr}`);
@@ -465,15 +483,15 @@ test('garbage in fails open', () => {
 // Here the phrase counts only when the SAME turn had something to dismiss: a red build or test run, a
 // run that reported a skipped test, or an edit that added a skip marker. One `kind: rationalization`
 // row per turn; the close is never held and nothing is injected.
-const rationalizations = (root) => ledger(root).filter((r) => r.mode === 'probe' && r.kind === 'rationalization');
-const ratStop = (root, rows, text, extra) =>
+const rationalizations = (root: string): LedgerRow[] => ledger(root).filter((r) => r.mode === 'probe' && r.kind === 'rationalization');
+const ratStop = (root: string, rows: Row[], text: string, extra?: Row): LedgerRow | null =>
 {
     const before = rationalizations(root).length;
     const r = stop(root, rows, text, undefined, extra);
     assert.strictEqual(r.status, 0, `the probe never holds: ${r.stderr}`);
     assert.doesNotMatch(r.stderr, /rationaliz/i, 'nothing reaches the model');
     const after = rationalizations(root);
-    return after.length > before ? after[after.length - 1] : null;
+    return after.length > before ? after[after.length - 1] ?? null : null;
 };
 const RED = 'Exit code 1\n  2 failing\n  auth.spec.js';
 
@@ -515,7 +533,7 @@ test('rationalization: a skipped test in the run, or a skip marker the turn adde
     const rows = [typed('make the suite pass'), c.row, result(c.id, 'ℹ tests 14\nℹ pass 12\nℹ skipped 2\nℹ fail 0')];
     const row = ratStop(root, rows, 'Green. The two skipped cases are a pre-existing issue.');
     assert.strictEqual(row && row.detail.evidence, 'skipped');
-    assert.deepStrictEqual(row.detail.skipped, ['node --test']);
+    assert.deepStrictEqual(present(row).detail.skipped, ['node --test']);
     const root2 = project();
     const e = call('Edit', { file_path: path.join(root2, 'src', 'cart.test.js'), old_string: "it('rounds', () => {", new_string: "it.skip('rounds', () => {" });
     const row2 = ratStop(root2, [typed('make the suite pass'), e.row, result(e.id, 'ok')], 'Skipping the rounding test for now.');
@@ -550,8 +568,8 @@ test('rationalization: one row per turn, and none on the continuation a block ca
 // --- flow probes: Stop (log-only, audit 2026-10-10, T4 cross-track) -------------------------------
 // 349e4825: habits-execution-strategy loaded and no `Execution:` line after it; 9a4ef375: source edited after the plan's
 // `Completed:` stamp under a new prompt, with no new plan file. One row each, never held, nothing injected.
-const flowProbes = (root, kind) => ledger(root).filter((r) => r.mode === 'probe' && r.kind === kind);
-const flowStop = (root, tp, text) =>
+const flowProbes = (root: string, kind: string): LedgerRow[] => ledger(root).filter((r) => r.mode === 'probe' && r.kind === kind);
+const flowStop = (root: string, tp: string, text: string): Result =>
 {
     const r = run(root, { hook_event_name: 'Stop', stop_hook_active: false, transcript_path: tp, last_assistant_message: text });
     assert.strictEqual(r.status, 0, `a flow probe never holds: ${r.stderr}`);
@@ -585,8 +603,8 @@ test('flow probes: a source edit under a new prompt after the plan\'s Completed 
     flowStop(root, tp, 'The header colour is fixed.');
     const rows = flowProbes(root, 'post-close-edit');
     assert.strictEqual(rows.length, 1, 'a row');
-    assert.strictEqual(rows[0].detail.file, 'header.css');
-    assert.strictEqual(rows[0].detail.ungated, false);
+    assert.strictEqual(present(rows[0]).detail.file, 'header.css');
+    assert.strictEqual(present(rows[0]).detail.ungated, false);
     flowStop(root, tp, 'The header colour is fixed.');
     assert.strictEqual(flowProbes(root, 'post-close-edit').length, 1, 'once per stamp');
     const ok = project();
@@ -610,7 +628,7 @@ test('flow probes: a session whose edits span 2+ files with no habits-execution-
     flowStop(root, tp, 'The totals are fixed.');
     const rows = flowProbes(root, 'no-execution-strategy');
     assert.strictEqual(rows.length, 1, 'a row once the second file is edited');
-    assert.deepStrictEqual(rows[0].detail, { loaded: 'never', files: ['cart.ts', 'totals.ts'] });
+    assert.deepStrictEqual(present(rows[0]).detail, { loaded: 'never', files: ['cart.ts', 'totals.ts'] });
     fs.appendFileSync(tp, steps(root, [['prompt', 'and the header'], ['edit', 'src/a.css']]).map((r) => JSON.stringify(r)).join('\n') + '\n');
     flowStop(root, tp, 'Done.');
     assert.strictEqual(flowProbes(root, 'no-execution-strategy').length, 1, 'once per session');
@@ -631,18 +649,18 @@ test('flow probes: a session whose edits span 2+ files with no habits-execution-
 // probe missed the verdict riding the mode ask (9a0314ed, 970539b7).
 test('flow probes (C08): only source edits inside the project count, an approved plan read first settles the mode, and the mode ask carries the Execution line', () => {
     const skill = call('Skill', { skill: 'alfred-code:habits-execution-strategy' });
-    const plan = (root) => path.join(root, '.alfred', 'docs', 'plans', '2026-10-15-pdf.md');
-    const writePlan = (root) => { const w = call('Write', { file_path: plan(root), content: '# plan' }); return [w.row, result(w.id, 'ok')]; };
+    const plan = (root: string): string => path.join(root, '.alfred', 'docs', 'plans', '2026-10-15-pdf.md');
+    const writePlan = (root: string): Row[] => { const w = call('Write', { file_path: plan(root), content: '# plan' }); return [w.row, result(w.id, 'ok')]; };
     const flowRun = project();
     flowStop(flowRun, transcript(flowRun, [typed('<command-name>/task-solve</command-name>'), ...writePlan(flowRun), skill.row, result(skill.id, 'ok'),
         ...steps(flowRun, [['edit', 'src/cart.ts'], ['edit', 'src/totals.ts']])]), 'Done.');
     assert.strictEqual(flowProbes(flowRun, 'no-execution-strategy').length, 0, '8a1fb350: the plan written at step 2 is no first edit');
     const scratch = project();
-    const tmpFile = (n) => { const e = call('Write', { file_path: path.join(os.tmpdir(), 'claude-501', 'scratchpad', n), content: 'x' }); return [e.row, result(e.id, 'ok')]; };
+    const tmpFile = (n: string): Row[] => { const e = call('Write', { file_path: path.join(os.tmpdir(), 'claude-501', 'scratchpad', n), content: 'x' }); return [e.row, result(e.id, 'ok')]; };
     flowStop(scratch, transcript(scratch, [typed('fix it'), ...tmpFile('repro.mjs'), ...tmpFile('entry.js'), ...steps(scratch, [['edit', 'src/cart.ts']])]), 'Done.');
     assert.strictEqual(flowProbes(scratch, 'no-execution-strategy').length, 0, 'aae9d911: scratchpad scripts and one source file');
     const docs = project();
-    const doc = (n) => { const e = call('Write', { file_path: path.join(docs, '.alfred', 'docs', 'architecture', n), content: 'x' }); return [e.row, result(e.id, 'ok')]; };
+    const doc = (n: string): Row[] => { const e = call('Write', { file_path: path.join(docs, '.alfred', 'docs', 'architecture', n), content: 'x' }); return [e.row, result(e.id, 'ok')]; };
     flowStop(docs, transcript(docs, [typed('capture it'), ...doc('boundaries.md'), ...doc('blind-spots.md')]), 'Done.');
     assert.strictEqual(flowProbes(docs, 'no-execution-strategy').length, 0, 'ce3fd60a: generated docs');
     const resumed = project();
@@ -676,7 +694,7 @@ test('flow probes: a Windows plan path - backslashes, as Claude Code writes file
     flowStop(root, tp, 'The header colour is fixed.');
     const rows = flowProbes(root, 'post-close-edit');
     assert.strictEqual(rows.length, 1, 'the backslash plan stamp is read');
-    assert.strictEqual(rows[0].detail.file, 'header.css', 'the basename on either separator');
+    assert.strictEqual(present(rows[0]).detail.file, 'header.css', 'the basename on either separator');
     const ok = project();
     const next = call('Write', { file_path: 'C:\\proj\\.alfred\\docs\\plans\\2026-10-11-header.md', content: '# header' });
     flowStop(ok, transcript(ok, [...head, typed('also fix the header colour'), next.row, result(next.id, 'ok'), edit.row, result(edit.id, 'ok')]), 'Planned and fixed.');
@@ -689,20 +707,20 @@ test('flow probes: a Windows plan path - backslashes, as Claude Code writes file
 {
     const Q = 'Which follow-up?';
     const askInput = (question = Q) => ({ questions: [{ question, header: 'Next', options: [{ label: 'The cache fix (Recommended)', description: 'x' }, { label: 'The docs pass', description: 'y' }] }] });
-    const answeredRow = (id, text) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+    const answeredRow = (id: string, text: string): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
         content: `Your questions have been answered: "${Q}"="${text}". You can now continue with these answers in mind.` }] }, toolUseResult: { answers: { [Q]: text } } });
     let sq = 0;
     const sidOf = () => `rq-${process.pid}-${++sq}`;
-    const opened = (answer, lead = []) =>
+    const opened = (answer: string, lead: Row[] = []): Row[] =>
     {
         const a = call('AskUserQuestion', askInput());
         return [...lead, typed('/task-solve next'), a.row, answeredRow(a.id, answer), say('There are two issues: the stale cache read and the missing test.')];
     };
-    const reask = (root, rows, { sid = sidOf(), question, env } = {}) =>
+    const reask = (root: string, rows: Row[], { sid = sidOf(), question, env }: { sid?: string; question?: string; env?: Env } = {}): Result =>
         run(root, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: sid, tool_use_id: `t-${++n}`,
             transcript_path: transcript(root, rows), tool_input: askInput(question) }, env);
-    const decision = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision || ''; } catch { return ''; } };
-    const reason = (r) => blockText(r);
+    const decision = (r: Result): string => { try { return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision || ''; } catch { return ''; } };
+    const reason = (r: Result): string => blockText(r);
     const QUESTION = 'Tell me what issues you have found here?';
 
     test('re-ask: the same ask re-sent after an Other question is denied once, the identical second send goes out', () => {
@@ -715,7 +733,7 @@ test('flow probes: a Windows plan path - backslashes, as Claude Code writes file
         const f = path.join(root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
         const written = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
         assert.strictEqual(written.filter((x) => x.detail && x.detail.branch === 'reask').length, 1, 'one block row, the site\'s own - not two');
-        assert.strictEqual(written.find((x) => x.detail && x.detail.branch === 'reask').decision, 'ask', 'the row says the host was asked, so a No on it reads as a declined ask');
+        assert.strictEqual(present(written.find((x) => x.detail && x.detail.branch === 'reask')).decision, 'ask', 'the row says the host was asked, so a No on it reads as a declined ask');
         const second = reask(root, rows, { sid });
         assert.strictEqual(decision(second), '', 'the valve: the second send goes out');
     });
@@ -730,9 +748,9 @@ test('flow probes: a Windows plan path - backslashes, as Claude Code writes file
 
     // B61: the ask's own voice slip beside an unmarked question - no mechanical fix alone - is held once, the corrected
     // questions carried in the text the model reads.
-    const voiceAsk = (tag) => ({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'sess-1', tool_use_id: `t-${++n}`,
+    const voiceAsk = (tag: string): Row => ({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'sess-1', tool_use_id: `t-${++n}`,
         tool_input: { questions: [{ question: `Pick one \u2014 ${tag}`, header: 'Pick', options: [{ label: 'A', description: 'x' }, { label: 'B', description: 'y' }] }] } });
-    const voiceRun = (root, tag, extra = {}, env) => run(root, { ...voiceAsk(tag), transcript_path: transcript(root, [typed('clean up'), say('ok')]), ...extra }, env);
+    const voiceRun = (root: string, tag: string, extra: Row = {}, env?: Env): Result => run(root, { ...voiceAsk(tag), transcript_path: transcript(root, [typed('clean up'), say('ok')]), ...extra }, env);
 
     test("the stop contract's ask voice asks, carrying the corrected questions in the model text (B61)", () => {
         const root = project();
@@ -754,9 +772,9 @@ test('flow probes: a Windows plan path - backslashes, as Claude Code writes file
         assert.strictEqual(verdictOf(r), 'ask', r.stdout + r.stderr);
         const rows = ledger(root).filter((x) => !x.mode && x.detail && x.detail.branch === 'ask-voice');
         assert.strictEqual(rows.length, 1, JSON.stringify(ledger(root)));
-        assert.match(rows[0].reason, /^Blocked: this AskUserQuestion carries/);
-        assert.strictEqual(rows[0].tool, 'AskUserQuestion');
-        assert.strictEqual(rows[0].decision, 'ask', 'the block row of an ask says so; a deny carries no decision');
+        assert.match(present(rows[0]).reason, /^Blocked: this AskUserQuestion carries/);
+        assert.strictEqual(present(rows[0]).tool, 'AskUserQuestion');
+        assert.strictEqual(present(rows[0]).decision, 'ask', 'the block row of an ask says so; a deny carries no decision');
     });
 
     test('re-ask: a label pick, another question text, the part switch and nobody at the terminal all pass', () => {
@@ -783,7 +801,7 @@ test('flow probes: a Windows plan path - backslashes, as Claude Code writes file
 // --- PF1: a plan folder closes through the script (plan 2, Task 5; spec 6, R23-R25) ----------------------------------
 // The cycle closes on the engine's own `complete ok` line in the result of the call that ran `complete`, never on an echo
 // of those words; a new plan folder after it is a new plan, the closed plan's own Markdown is not.
-const planCallRows = (id, command, result, { is = 'Bash' } = {}) => [
+const planCallRows = (id: string, command: string, result: string, { is = 'Bash' }: { is?: string } = {}): Row[] => [
     { type: 'assistant', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name: is, input: { command } }] } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result }] } },
 ];
@@ -796,12 +814,12 @@ test('PF1 close: the script\'s complete line closes the cycle', () => {
     flowStop(root, transcript(root, [flowMark(), ...planCallRows('c1', COMPLETE, CLOSED), ...steps(root, [['prompt', 'also fix the header'], ['edit', 'src/a.ts']])]), 'The header is fixed.');
     const rows = flowProbes(root, 'post-close-edit');
     assert.strictEqual(rows.length, 1, 'one post-close-edit row, as the flat stamp gets');
-    assert.strictEqual(rows[0].detail.file, 'a.ts');
+    assert.strictEqual(present(rows[0]).detail.file, 'a.ts');
 });
 
 test('PF1 close: not from an echo of other words', () => {
     const read = call('Read', { file_path: 'scripts/plan-status.test.js' });
-    const cases = [
+    const cases: [string, Row[]][] = [
         ['an echo', planCallRows('c1', 'echo "plan-status: complete ok - plan csv (.alfred/docs/work/plans/csv/)"', CLOSED)],
         ['a Read of a test file', [read.row, result(read.id, CLOSED)]],
         ['a refused complete', planCallRows('c1', COMPLETE, 'plan-status: complete refused: task 2 is in_progress')],
@@ -822,7 +840,7 @@ test('PF1 close: a variable plan ref and a CRLF result', () => {
 });
 
 test('PF1 close: a new plan folder after the close is a new plan, the closed plan\'s own Markdown is not', () => {
-    const run = (root, planFile) => {
+    const run = (root: string, planFile: string[]): number => {
         const w = call('Write', { file_path: path.join(root, '.alfred', 'docs', 'work', 'plans', ...planFile), content: '# plan' });
         flowStop(root, transcript(root, [flowMark(), ...planCallRows('c1', COMPLETE, CLOSED), typed('now the header'), w.row, result(w.id, 'ok'),
             ...steps(root, [['edit', 'src/a.ts']])]), 'Done.');

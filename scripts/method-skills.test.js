@@ -1,7 +1,7 @@
 'use strict';
 // R106: the five method skills the superpowers pack used to carry are each loaded by a FIXED
 // trigger - a one-line baseline pointer, a seat's `skills:` preload, a flow's Skill call, or a hook
-// (guard-stop-method.test.js pins the two hook branches) - never by a description alone. This pins
+// (guard-stop-method.test.mts pins the two hook branches) - never by a description alone. This pins
 // every trigger that lives in shipped text, and that the method left the baselines for the skills.
 const test = require('node:test');
 const assert = require('node:assert');
