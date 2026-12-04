@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// `npm test`: node's test runner over the repo's own test files, `scripts/**/*.test.js`.
+// `npm test`: node's test runner over the repo's own test files: `scripts/**/*.test.js` and, for the TypeScript
+// conversion, `scripts/**/*.test.mts` and `tests/**/*.test.mts`.
 //
 // Why a script and not the pattern in package.json: a bare `node --test` walks every `*.test.js` under the repo,
 // the git-ignored plan copies in docs/superpowers/sdd/ included - 2,113 files, 84 of them failing, about 15 minutes
@@ -11,7 +12,7 @@
 //
 //   npm test [-- <node --test flags, as --flag=value>] [<test file or glob> ...]
 //
-// A test path given replaces the default pattern. No test file under scripts/ fails the run.
+// A test path given replaces the default patterns. No test file under scripts/ or tests/ fails the run.
 //
 // The run gets a temp dir of its own (TMPDIR, TEMP and TMP), removed when it ends, pass or fail: a full run left 330
 // folders and files in the machine's temp dir (measured 2026-11-03 - mkdtemp folders a suite never removed, hook
@@ -23,22 +24,25 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const PATTERN = 'scripts/**/*.test.js';
+const PATTERNS = ['scripts/**/*.test.js', 'scripts/**/*.test.mts', 'tests/**/*.test.mts'];
+const TEST_ROOTS = ['scripts', 'tests'];
+const TEST_FILE = /\.test\.(js|mts)$/;
 
-const isTarget = (arg) => !arg.startsWith('-') && (/\.[cm]?js$/.test(arg) || arg.includes('*'));
+const isTarget = (arg) => !arg.startsWith('-') && (/\.[cm]?[jt]s$/.test(arg) || arg.includes('*'));
 
 function hasTestFile(dir) {
+    if (!fs.existsSync(dir)) return false;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (entry.isDirectory() && entry.name !== 'node_modules' && hasTestFile(path.join(dir, entry.name))) return true;
-        if (entry.isFile() && entry.name.endsWith('.test.js')) return true;
+        if (entry.isFile() && TEST_FILE.test(entry.name)) return true;
     }
     return false;
 }
 
 require('../stack/hooks/hook-prelude.js').blockingStdio();
 const args = process.argv.slice(2);
-if (!args.some(isTarget) && !hasTestFile(path.join(ROOT, 'scripts'))) {
-    process.stderr.write(`run-tests: no test file matches ${PATTERN} under ${ROOT} - a run of zero tests is not a pass\n`);
+if (!args.some(isTarget) && !TEST_ROOTS.some((name) => hasTestFile(path.join(ROOT, name)))) {
+    process.stderr.write(`run-tests: no test file matches ${PATTERNS.join(' ')} under ${ROOT} - a run of zero tests is not a pass\n`);
     process.exit(1);
 }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'at-'));
@@ -48,7 +52,7 @@ const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp };
 const { checkoutLedgers, ledgerSnapshot, ledgerGrowth } = require('./hook-test-env.js');
 const ledgersBefore = ledgerSnapshot(checkoutLedgers(ROOT));
 let r;
-try { r = spawnSync(process.execPath, ['--test', ...args, ...(args.some(isTarget) ? [] : [PATTERN])], { cwd: ROOT, stdio: 'inherit', env }); }
+try { r = spawnSync(process.execPath, ['--test', ...args, ...(args.some(isTarget) ? [] : PATTERNS)], { cwd: ROOT, stdio: 'inherit', env }); }
 finally { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { process.stderr.write(`run-tests: the run's temp dir ${tmp} was not removed: ${e.message}\n`); } }
 if (r.error) { process.stderr.write(`run-tests: ${r.error.message}\n`); process.exit(1); }
 const grown = ledgerGrowth(ledgersBefore, ledgerSnapshot(checkoutLedgers(ROOT)));

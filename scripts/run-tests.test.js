@@ -11,7 +11,7 @@ test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, for
 
 // A repo stand-in: the runner, the ledger helpers it requires (hook-test-env.js) and the prelude copied in, four passing test files under scripts/ (one
 // nested), and a failing one outside it, as a plan's repo copy under docs/ holds one.
-function fixture({ tests = ['a', 'b', 'c', 'nested/d'] } = {}) {
+function fixture({ tests = ['a', 'b', 'c', 'nested/d'], mtsTests = [] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-'));
   made.push(root);
   fs.mkdirSync(path.join(root, 'scripts'));
@@ -22,6 +22,12 @@ function fixture({ tests = ['a', 'b', 'c', 'nested/d'] } = {}) {
     const file = path.join(root, 'scripts', `${name}.test.js`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `require('node:test')('${path.basename(name)} ran', () => {});\n`);
+  }
+  // An `.mts` test: under scripts/ or under the top-level tests/ folder.
+  for (const name of mtsTests) {
+    const file = path.join(root, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `import test from 'node:test';\ntest('${path.basename(name).split('.')[0]} ran', () => {});\n`);
   }
   fs.mkdirSync(path.join(root, 'docs', 'copy'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs', 'copy', 'old.test.js'), "require('node:test')('old ran', () => { throw new Error('a copy'); });\n");
@@ -42,6 +48,33 @@ test('runs every test file under scripts/, nested ones included, and none outsid
   const r = run(fixture());
   assert.equal(r.status, 0, r.out);
   assert.deepEqual(r.ran, ['a', 'b', 'c', 'd']);
+});
+
+test('selects an .mts test file under tests/ and under scripts/, beside the .js ones, and none outside them', () => {
+  const root = fixture({ mtsTests: ['tests/m.test.mts', 'tests/nested/n.test.mts', 'scripts/o.test.mts', 'docs/copy/stray.test.mts'] });
+  const r = run(root);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.ran, ['a', 'b', 'c', 'd', 'm', 'n', 'o']);
+});
+
+test('an .mts file is a test target, and a target replaces the default pattern', () => {
+  const root = fixture({ mtsTests: ['tests/m.test.mts'] });
+  assert.deepEqual(run(root, 'tests/m.test.mts').ran, ['m']);
+  assert.deepEqual(run(root, path.join(root, 'tests', 'm.test.mts')).ran, ['m']);
+  assert.deepEqual(run(root, 'tests/*.test.mts').ran, ['m']);
+});
+
+test('a run with only .mts tests is a run, not a run of zero tests', () => {
+  const r = run(fixture({ tests: [], mtsTests: ['tests/m.test.mts'] }));
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.ran, ['m']);
+});
+
+test('a failing .mts test fails the run', () => {
+  const root = fixture({ tests: [] });
+  fs.mkdirSync(path.join(root, 'tests'));
+  fs.writeFileSync(path.join(root, 'tests', 'bad.test.mts'), "import test from 'node:test';\ntest('bad ran', () => { throw new Error('red'); });\n");
+  assert.equal(run(root).status, 1);
 });
 
 test('a shard flag splits the files - it reaches node before the pattern, where node reads it', () => {
