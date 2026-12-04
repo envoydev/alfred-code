@@ -1,4 +1,3 @@
-'use strict';
 // THE FLAG SURFACE - the shell twin's `usage()` block, in Node.
 //
 // Phase 7 is a rewrite, never a behaviour change, so every flag keeps its spelling, its enum, its
@@ -14,7 +13,9 @@
 // versioning from the absent-only seed. Collapsing that into a default here would silently overwrite a project's own
 // answer on every update.
 
-const ENUMS = {
+interface EnumSpec { values: string[]; text: string }
+
+export const ENUMS = {
     scope: { values: ['', 'project', 'user', 'local'], text: "--scope must be 'project', 'user' or 'local'" },
     docsVersioning: { values: ['', 'git', 'local'], text: "--docs-versioning must be 'git' or 'local'" },
     // The answer to update's docs-move ask (docs.docsMovePlan `handSet`, 2.8.0): a docs root the user set by hand moves
@@ -41,9 +42,23 @@ const ENUMS = {
     // Where the seats come from - the switch: 'plugin' (the core carries them) or 'copy' (copies in .claude/agents). The
     // run writes ALFRED_CODE_SKILLS_VIA_PLUGIN into the project's settings.local.json. Not given, the route stands.
     seatsRoute: { values: ['', 'plugin', 'copy'], text: "--seats-route must be 'plugin' or 'copy'" },
-};
+} satisfies Record<string, EnumSpec>;
 
-const VALUED = new Map([
+type EnumKey = keyof typeof ENUMS;
+type StringFlag = EnumKey | 'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
+type BooleanFlag = 'forgeCli' | 'keepPins' | 'installedOnly' | 'printPlan' | 'skillsOnly' | 'memoryCopy';
+export interface ParsedArgs extends Record<StringFlag, string>, Record<BooleanFlag, boolean>
+{
+    action: string;
+    add: string[];
+    drop: string[];
+    scopeOf: Record<string, string>;
+    ignored: string[];
+    notes: string[];
+    docsRootLeave: string[];
+}
+
+const VALUED = new Map<string, StringFlag>([
     ['--scope', 'scope'],
     ['--docs-versioning', 'docsVersioning'],
     ['--docs-root-move', 'docsRootMove'], ['--docs-root-leave', 'docsRootLeaveRaw'], ['--auto-compact', 'autoCompact'], ['--memory', 'memory'],
@@ -51,7 +66,7 @@ const VALUED = new Map([
     ['--selection', 'selection'], ['--source', 'source'], ['--plan-out', 'planOut'], ['--parent-plan', 'parentPlan'],
 ]);
 
-const BOOLEAN = new Map([
+const BOOLEAN = new Map<string, BooleanFlag>([
     ['--forge-cli', 'forgeCli'], ['--github-cli', 'forgeCli'], ['--keep-pins', 'keepPins'],
     ['--installed-only', 'installedOnly'], ['--print-plan', 'printPlan'], ['--skills-only', 'skillsOnly'],
     ['--memory-copy', 'memoryCopy'],
@@ -84,7 +99,7 @@ const RETIRED_FLAGS = new Map([
 // 2.2.0: the OPTIONAL items, each installed at its own scope - global (the CLI's `user`, every project on the
 // account), this project (the run's own scope; `project` when the run is a user-scope one) or local (this checkout
 // alone). Never managed: no run installs there. The core follows --scope.
-const SCOPED_ITEMS = ['typescript-lsp', 'csharp-lsp', 'claude-hud'];
+export const SCOPED_ITEMS = ['typescript-lsp', 'csharp-lsp', 'claude-hud'];
 // The servers that took a scope of their own until 2.10.1 (and the three that followed --scope): an older walk still passes
 // `--scope-of <server>=...`, so the line is ignored like a retired flag, never refused.
 const RETIRED_SCOPED = new Set(['browser', 'chrome-control', 'msedge-control', 'firefox-control', 'webkit-control',
@@ -96,21 +111,21 @@ const SCOPE_OF = /^([a-z0-9-]+)=(global|user|project|local)$/;
 const ALIASES = new Map([['--github-cli', '--forge-cli']]);
 const NOTED_ALIASES = new Set(['--github-cli']);
 
-const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --forge-cli, --keep-pins, --selection, --installed-only, --add, --drop, --scope-of, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
+export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --forge-cli, --keep-pins, --selection, --installed-only, --add, --drop, --scope-of, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
 
 // One selection line, the shape the walks write: `<category> <name>`.
 const ADD_LINE = /^(skill|agent|rule|hook|mcp|plugin) [A-Za-z0-9._-]+$/;
 
-function fail(message)
+function fail(message: string): never
 {
-    const err = new Error(message);
+    const err: Error & { usage?: boolean } = new Error(message);
     err.usage = true;
     throw err;
 }
 
-const lower = (v) => String(v ?? '').toLowerCase();
+const lower = (v: unknown): string => String(v ?? '').toLowerCase();
 
-function parseArgs(argv)
+export function parseArgs(argv: string[]): ParsedArgs
 {
     const out = {
         action: '', scope: '',
@@ -118,12 +133,12 @@ function parseArgs(argv)
         selection: '', source: '', planOut: '', parentPlan: '',
         forgeCli: false, keepPins: false, installedOnly: false, printPlan: false, skillsOnly: false, memoryCopy: false,
         add: [], drop: [], scopeOf: {}, ignored: [], notes: [],
-    };
+    } as unknown as ParsedArgs;
 
-    const given = new Set();
+    const given = new Set<string>();
     for (let i = 0; i < argv.length; i++)
     {
-        const arg = argv[i];
+        const arg = argv[i] as string;
         const eq = arg.indexOf('=');
         const name = arg.startsWith('--') && eq > -1 ? arg.slice(0, eq) : arg;
 
@@ -136,7 +151,7 @@ function parseArgs(argv)
             if (twin && given.has(twin)) fail(`${flag} and ${old} are one flag - pass ${flag} alone`);
             given.add(name);
             if (NOTED_ALIASES.has(name)) out.notes.push(`${name} is the old spelling of ${flag} - read as ${flag}`);
-            out[BOOLEAN.get(name)] = true;
+            out[BOOLEAN.get(name) as BooleanFlag] = true;
             continue;
         }
         if (RETIRED_FLAGS.has(name))
@@ -152,7 +167,7 @@ function parseArgs(argv)
         {
             const value = eq > -1 && name !== arg ? arg.slice(eq + 1) : argv[++i];
             if (!value || !ADD_LINE.test(value.trim())) fail(`${name} takes '<skill|agent|rule|hook|mcp|plugin> <name>' (got '${value || ''}')`);
-            out[name.slice(2)].push(value.trim());
+            out[name.slice(2) as 'add' | 'drop'].push(value.trim());
             continue;
         }
 
@@ -160,7 +175,7 @@ function parseArgs(argv)
         if (name === '--scope-of')
         {
             const value = lower(eq > -1 && name !== arg ? arg.slice(eq + 1) : argv[++i]).trim();
-            const m = SCOPE_OF.exec(value);
+            const m = SCOPE_OF.exec(value) as [string, string, string] | null;
             if (!m) fail(`--scope-of takes '<item>=<global|project|local>' (got '${value}')`);
             if (RETIRED_SCOPED.has(m[1])) { out.ignored.push(`--scope-of ${m[1]} ignored - the server left the stack in 2.10.1`); continue; }
             if (!SCOPED_ITEMS.includes(m[1]))
@@ -181,7 +196,7 @@ function parseArgs(argv)
             const twin = name === flag ? old : flag;
             if (twin && given.has(twin)) fail(`${flag} and ${old} are one flag - pass ${flag} alone`);
             given.add(name);
-            out[VALUED.get(name)] = value;
+            out[VALUED.get(name) as StringFlag] = value;
             continue;
         }
 
@@ -192,7 +207,7 @@ function parseArgs(argv)
 
     if (!out.action) fail(`an action is required, positional: install, update or uninstall (named flags: ${FLAG_LIST})`);
     if (!['install', 'update', 'uninstall'].includes(out.action)) fail(`the action must be 'install', 'update' or 'uninstall' (got '${out.action}')`);
-    for (const flag of ['add', 'drop'])
+    for (const flag of ['add', 'drop'] as const)
         if (out[flag].length && !out.installedOnly) fail(`--${flag} needs --installed-only - a walk writes its picks into the --selection file`);
     if (out.planOut && !out.printPlan) fail('--plan-out needs --print-plan - it writes the inventory the plan prints');
 
@@ -218,7 +233,7 @@ function parseArgs(argv)
     if (out.instructionsSeed && out.action !== 'uninstall') fail('--instructions-seed is uninstall\'s answer - install and update never remove the seed');
 
     for (const [key, { values, text }] of Object.entries(ENUMS))
-        if (!values.includes(out[key])) fail(`${text} (got '${out[key]}')`);
+        if (!values.includes(out[key as EnumKey])) fail(`${text} (got '${out[key as EnumKey]}')`);
     if (out.memoryCopy && !out.memory) fail('--memory-copy goes with --memory - it copies the old memory files into the place that answer picks');
     // The entries update's docs-root ask named as the team's own (docs.docsMovePlan `leave`): top-level names, a folder's
     // trailing slash dropped, left where they are while the rest move - so only beside a move.
@@ -229,5 +244,3 @@ function parseArgs(argv)
 
     return out;
 }
-
-module.exports = { parseArgs, FLAG_LIST, ENUMS, SCOPED_ITEMS };

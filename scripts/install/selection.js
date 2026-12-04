@@ -910,7 +910,7 @@ function planInventory({ lists, listing = [], answered, pluginCatalog = [], left
 // several reads its narrowest: that row is the one this project loads.
 function itemScopes(listing = [])
 {
-    const { SCOPED_ITEMS } = require('./args.js');
+    const { SCOPED_ITEMS } = require('./args.mts');
     const { scopeRank } = require('./plugins.js');
     const label = (scope) => (scope === 'user' ? 'global' : scope === 'local' || scope === 'managed' ? scope : 'project');
     const rank = (scope) => scopeRank(scope === 'global' ? 'user' : scope);

@@ -3151,7 +3151,7 @@ const REALPATH_PINS = {
     'scripts/hook-prelude.test.js': 10,
     'scripts/hooks-entry.test.js': 1,
     'scripts/init-plan.test.js': 1,
-    'scripts/install-args.test.js': 1,
+    'scripts/install-args.test.mts': 1,
     'scripts/install-mcp-migrate.test.js': 3,
     'scripts/install-renames.test.js': 2,
     'scripts/install-runtime.test.js': 1,

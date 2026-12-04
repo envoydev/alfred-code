@@ -29,7 +29,7 @@ const toolIgnores = require('./tool-ignores.js');
 const guarding = require('./nested-guard.js');
 const { OUTSIDE_WHY } = require('./nested-constants.js');
 const workspace = require('./workspace.js');
-const { ENUMS } = require('./args.js');
+const { ENUMS } = require('./args.mts');
 
 const PREFIX = 'remove-nested';
 const STACK_FOLDERS = Object.freeze(['skills', 'agents', 'hooks', 'rules']);

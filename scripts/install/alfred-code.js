@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 
-const { parseArgs, FLAG_LIST, ENUMS } = require('./args.js');
+const { parseArgs, FLAG_LIST, ENUMS } = require('./args.mts');
 const { createSource, compareVersions } = require('./source.js');
 const { loadManifest, stackNames, stackOwnName } = require('./manifest.js');
 const selection = require('./selection.js');
@@ -67,7 +67,7 @@ const modes = require('./modes.js');
 const memoryDir = require('./memory-dir.js');
 const { effectiveVersioning, chainValueOf, ownVersioningLine } = require('./versioning/effects.js');
 const { normaliseValue } = require('./versioning/rank.js');
-const agentFolders = require('./agent-folders/effects.js');
+const agentFolders = require('./agent-folders/effects.mts');
 const { isStackText } = require('./agent-folders/plan.mts');
 const { KEY: DOCS_VERSIONING_KEY, staleSeedNotice } = require('./versioning/constants.js');
 const runtime = require('./runtime.js');

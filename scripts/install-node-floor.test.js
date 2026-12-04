@@ -120,5 +120,5 @@ test('the entry spawned on a Node on the floor loads past the floor module', () 
 {
     const { r, requests } = spawnEntry('', []);
     assert.ok(!r.stderr.includes('needs Node 26.13.1'), r.stderr);
-    assert.ok(requests.includes('./args.js'), 'the installer layers load');
+    assert.ok(requests.includes('./args.mts'), 'the installer layers load');
 });

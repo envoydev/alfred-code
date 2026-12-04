@@ -356,7 +356,7 @@ function itemScope(spec, installScope, scopes = {})
 
 // The optional items that carry a scope of their own (args.js SCOPED_ITEMS): the LSP pair and claude-hud. The
 // core follows the run.
-const scopedItem = (spec) => require('./args.js').SCOPED_ITEMS.includes(bareName(spec));
+const scopedItem = (spec) => require('./args.mts').SCOPED_ITEMS.includes(bareName(spec));
 
 // Install scope for one plugin: where the LISTING says it lives (an existing install is kept where it is - only
 // configure's choice moves it, `moveScoped`), else the user's choice for it, else the run's scope - an optional

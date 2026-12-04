@@ -16,7 +16,7 @@ sibling `update` command is the shorter path - this command is for CHOOSING what
 
 **The one argument, checked before any call.** The only text this command reads after its name is the docs
 versioning flag, spelled `--docs-versioning <value>` or `--docs-versioning=<value>`, its value `git` or `local` in any
-letter case - lower-case it, as the installer does (`scripts/install/args.js`); step 11 passes it on. A bare
+letter case - lower-case it, as the installer does (`scripts/install/args.mts`); step 11 passes it on. A bare
 `--docs-versioning` with no value passes nothing, as before. Any other value, another flag or any other word stops the
 run before the first tool call, so nothing is read or written. Print this line:
 `usage: /alfred-code:configure [--docs-versioning git|local]`

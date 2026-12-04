@@ -39,7 +39,7 @@ const nestedMod = () => require('./install/nested.js');
 const includeFx = () => require('./workspace-include/effects.js');
 const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-include/constants.js');
 const rt = require('./install/runtime.js');
-const { parseArgs } = require('./install/args.js');
+const { parseArgs } = require('./install/args.mts');
 const { REPORT_LINE_AT_TOP } = require('./install/report-constants.js');
 const { BRAND } = require('./install/brand.js');
 
