@@ -1,29 +1,28 @@
-'use strict';
 // No shipped bash block trips Claude Code's 'brace with quote character (expansion obfuscation)' check: a block that
 // does asks the user to approve it in every mode but auto (the live /alfred-code:update walk stopped at the resolve
 // block, 2026-11-19). The check, read from Claude Code 2.1.329: every '{' inside quotes or backticks is blanked, a
 // comment is kept as written, then /\{[^}]*['"]/ - an unquoted '{' with a quote before the next '}' - asks. It reads a
 // heredoc body as plain text, so JSON fed through `<<'EOF'` trips it; a single-quoted argument does not.
-const test = require('node:test');
-const assert = require('node:assert');
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const ASKS = /\{[^}]*['"]/g;
 const SHELL_FENCES = new Set(['', 'bash', 'sh', 'shell', 'zsh', 'console']);
 const WORD_END = new Set([' ', '\t', '\n', ';', '|', '&', '(', ')', '<', '>']);
 
-function blankQuotedBraces(command)
+function blankQuotedBraces(command: string): string
 {
     if (!command.includes('{')) return command;
-    const out = [];
+    const out: string[] = [];
     let single = false, double = false, backtick = false, wordStart = true, at = 0;
     while (at < command.length)
     {
-        const char = command[at];
-        const next = command[at + 1];
+        const char = command[at] ?? '';
+        const next = command[at + 1] ?? '';
         if (backtick)
         {
             if (char === '\\' && ['`', '\\', '$'].includes(next)) { out.push(char, next); at += 2; continue; }
@@ -43,7 +42,7 @@ function blankQuotedBraces(command)
             out.push(char === '{' ? ' ' : char); at += 1;
         }
         else if (char === '\\' && at + 1 < command.length) { out.push(char, next); if (next !== '\n') wordStart = false; at += 2; }
-        else if (char === '#' && wordStart) { while (at < command.length && command[at] !== '\n') out.push(command[at++]); wordStart = true; }
+        else if (char === '#' && wordStart) { while (at < command.length && command[at] !== '\n') out.push(command[at++] ?? ''); wordStart = true; }
         else if (char === '`') { backtick = true; wordStart = false; out.push(char); at += 1; }
         else
         {
@@ -66,10 +65,10 @@ const LOOKUP_NAMES = new Set(['path', 'home', 'dirstack', 'tmpprefix', 'bash_env
     'textdomaindir']);
 const LOOKUP_PREFIXES = ['ld_', 'dyld_', 'bash_func_'];
 const ASSIGNMENT = /(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)\+?=/gm;
-const changesLookup = (name) => LOOKUP_NAMES.has(name.toLowerCase()) || LOOKUP_PREFIXES.some((p) => name.toLowerCase().startsWith(p));
+const changesLookup = (name: string) => LOOKUP_NAMES.has(name.toLowerCase()) || LOOKUP_PREFIXES.some((p) => name.toLowerCase().startsWith(p));
 
 // The command with every quoted character blanked, so only words the shell reads as words are left.
-function unquoted(command)
+function unquoted(command: string): string
 {
     let quote = '';
     return [...command].map((char) =>
@@ -79,28 +78,28 @@ function unquoted(command)
         return char;
     }).join('');
 }
-const lookupAssignments = (command) => [...unquoted(command).matchAll(ASSIGNMENT)].filter((m) => changesLookup(m[1])).map((m) => m[1]);
+const lookupAssignments = (command: string) => [...unquoted(command).matchAll(ASSIGNMENT)].filter((m) => changesLookup(m[1] ?? '')).map((m) => m[1]);
 
-const askingAt = (command) => [...blankQuotedBraces(command).matchAll(ASKS)].map((m) => m.index);
+const askingAt = (command: string) => [...blankQuotedBraces(command).matchAll(ASKS)].map((m) => m.index);
 
-function bashBlocks(file)
+function bashBlocks(file: string): { body: string; firstLine: number }[]
 {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
     // Every fence pairs with its own closer whatever its language, so a closer is never read as a bare opener.
     const fence = /^([ \t]*)```([^`\n]*)\n([\s\S]*?)^\1```[ \t]*$/gm;
-    return [...text.matchAll(fence)].filter((m) => SHELL_FENCES.has(m[2].trim())).map((m) =>
+    return [...text.matchAll(fence)].filter((m) => SHELL_FENCES.has((m[2] ?? '').trim())).map((m) =>
     {
-        const body = m[3].split('\n').map((line) => line.slice(m[1].length)).join('\n');
+        const body = (m[3] ?? '').split('\n').map((line) => line.slice((m[1] ?? '').length)).join('\n');
         const firstLine = text.slice(0, m.index).split('\n').length + 1;
         return { body, firstLine };
     });
 }
 
 // A command file's `!` line runs before the model reads the body: `!` then a backticked command.
-function bangCommands(file)
+function bangCommands(file: string): { body: string; firstLine: number }[]
 {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
-    return [...text.matchAll(/!`([^`\n]+)`/g)].map((m) => ({ body: m[1], firstLine: text.slice(0, m.index).split('\n').length }));
+    return [...text.matchAll(/!`([^`\n]+)`/g)].map((m) => ({ body: m[1] ?? '', firstLine: text.slice(0, m.index).split('\n').length }));
 }
 
 test('the ported check asks where Claude Code asks, and only there', () =>

@@ -1,26 +1,29 @@
-'use strict';
 // Audit 2026-10-30, Tier 4 candidates: each test pins one A/B-only candidate's text. The A/B that decides whether it
 // helps runs later; a red A/B reverts that id's commit alone, together with its test here.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
 
-const ROOT = path.resolve(__dirname, '..');
-const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
-const description = (skill) =>
+const require = createRequire(import.meta.url);
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+type Home = { file: string; marker: string };
+const read = (...p: string[]) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+const description = (skill: string): string =>
 {
     const m = /^description: "(.*)"$/m.exec(read('stack', 'skills', skill, 'SKILL.md'));
     assert.ok(m, `${skill} has a one-line quoted description`);
-    return m[1];
+    return m[1] ?? '';
 };
 
 test('RU-09: all ten FIRST-action rules carry the compaction clause once, pinned beside the receipt; csharp keeps no own copy', () =>
 {
-    const squash = (s) => s.replace(/\s+/g, ' ');
+    const squash = (s: string) => s.replace(/\s+/g, ' ');
     const CLAUSE = 'the receipt is what makes the load happen. A compaction ends the already-in-context skip - a loaded skill outlives one only within a shared budget.';
     const pins = JSON.parse(read('meta', 'shared-rules.json')).rules;
-    const homes = (pin) => [pin.owner, ...pin.sites];
+    const homes = (pin: { owner: Home; sites: Home[] }): Home[] => [pin.owner, ...pin.sites];
     const files = homes(pins['convention-rule-first-action']).map((h) => h.file).sort();
     assert.strictEqual(files.length, 10);
     assert.deepStrictEqual(homes(pins['convention-rule-load-receipt']).map((h) => h.file).sort(), files);
@@ -51,7 +54,7 @@ test('RU-05: the always-on docs-root rule names .alfred and no move', () =>
 // F11b's awareness list). The structural-doc route stays: F11b's billed probe saw the list send sessions past the capture.
 test('RU-05: alfred-docs-root:7 lists the capture domains by name and the ad-hoc homes, the skills keep their own paths', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.mts');
+    const { injectedRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const line = injectedRuleText(read('stack', 'rules', 'alfred-docs-root.md')).split('\n').find((l) => /EVERY doc the assistant creates/.test(l));
     assert.ok(line, 'the domain line stays');
     assert.ok(line.includes('lives under ONE root, each capture in the domain folder its skill names (`preferences/`, `awareness/`, `quality/`; '
@@ -74,7 +77,7 @@ test('RU-05: alfred-docs-root:7 lists the capture domains by name and the ad-hoc
 
 test('RU-10: the DB / external-service test clause lives in habits-test-first, not the always-on quality gates', () =>
 {
-    const squash = (s) => s.replace(/\s+/g, ' ');
+    const squash = (s: string) => s.replace(/\s+/g, ' ');
     assert.doesNotMatch(read('stack', 'rules', 'alfred-quality-gates.md'), /integration tests for DB \/ external service/);
     assert.doesNotMatch(read('stack', 'rules', 'alfred-quality-gates.md'), /Unit tests for new code/);
     const skill = squash(read('stack', 'skills', 'habits-test-first', 'SKILL.md'));
@@ -93,8 +96,8 @@ test('RU-20: alfred-interaction drops the two style lines no answer can be check
 
 test('RU-06: the always-on set keeps caps only on the FIRST-action shape, the security invariants and pinned text', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.mts');
-    const inj = (name) => injectedRuleText(read('stack', 'rules', `${name}.md`));
+    const { injectedRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
+    const inj = (name: string) => injectedRuleText(read('stack', 'rules', `${name}.md`));
     const lowered = {
         'alfred-docs-root': ['Creating a doc outside this root', 'Editing an existing repo doc'],
         'alfred-interaction': ['**Answer budget - a hard rule that no hook enforces'],
@@ -138,7 +141,7 @@ test('RU-06: the always-on set keeps caps only on the FIRST-action shape, the se
 // to the texts that print them - the guard's denials and the session's `Sensitive data:` line.
 test('RU-13: alfred-security keeps the secret invariants and points at the guard texts for the commands', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.mts');
+    const { injectedRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const line = injectedRuleText(read('stack', 'rules', 'alfred-security.md')).split('\n').find((l) => l.startsWith('- A credential is read for PRESENCE, never value'));
     assert.ok(line, 'the presence line stays');
     for (const kept of ["(the secret guard's `--presence` view - its denial prints the command)", 'a generated artifact is checked by grepping the prefix and reporting the count',
