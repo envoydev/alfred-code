@@ -1,23 +1,27 @@
-'use strict';
 // Bug 4 of the complexity audit (2026-11-10): the installer wrote a person's JSON files two ways. Four writers kept the
 // file's shape (its BOM, line ends and indent), the other 17 rewrote it as two spaces and LF - so a Windows user's
 // CRLF settings.json, or a 4-space one, was re-laid out by an update. One helper in json-file.js now holds the shape
 // rule, every installer write goes through it, and the sweep below fails a new write that does not.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import jsonFile from './install/json-file.js';
+import settings from './install/settings.js';
+import workspace from './install/workspace.js';
 
-const { parseJson, formatOf, stringifyLike } = require('./install/json-file.js');
-const { writeSettings } = require('./install/settings.js');
-const { writeLike } = require('./install/workspace.js');
+const { parseJson, formatOf, stringifyLike } = jsonFile;
+const { writeSettings } = settings;
+const { writeLike } = workspace;
+const require = createRequire(import.meta.url);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'json-shape-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let seq = 0;
-const dirOf = () => { const d = path.join(TMP, `c-${seq++}`); fs.mkdirSync(d, { recursive: true }); return d; };
-const loneLf = (t) => /(^|[^\r])\n/.test(t);
+const dirOf = (): string => { const d = path.join(TMP, `c-${seq++}`); fs.mkdirSync(d, { recursive: true }); return d; };
+const loneLf = (t: string): boolean => /(^|[^\r])\n/.test(t);
 
 test('a file written back through formatOf and stringifyLike is byte-identical', () =>
 {
@@ -47,7 +51,7 @@ test('the settings writer keeps a BOM, CRLF and 4-space settings.json', () =>
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, 'settings.json');
     fs.writeFileSync(file, '\uFEFF{\r\n    "env": {\r\n        "MY_KEY": "1"\r\n    }\r\n}\r\n');
-    writeSettings({ file, catalog: require('../meta/environment.json').env, migrations: {}, log: () => {}, note: () => {} });
+    writeSettings({ file, catalog: JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env, migrations: {}, log: () => {}, note: () => {} });
     const text = fs.readFileSync(file, 'utf8');
     assert.ok(text.startsWith('\uFEFF'), 'BOM kept');
     assert.match(text, /\r\n {4}"env"/);
@@ -57,7 +61,7 @@ test('the settings writer keeps a BOM, CRLF and 4-space settings.json', () =>
 
 test('the init writers (plugin-settings, and hud-statusline through its reader) keep a BOM, CRLF and 4-space settings file', () =>
 {
-    const { applyTargets } = require('./plugin-settings.js');
+    const { applyTargets } = require('./plugin-settings-command.mts') as typeof import('./plugin-settings-command.mts');
     const file = path.join(dirOf(), 'settings.local.json');
     fs.writeFileSync(file, '\uFEFF{\r\n    "env": {\r\n        "MY_KEY": "1"\r\n    }\r\n}\r\n');
     applyTargets([{ file: 'settings.local.json', absolute: file, rows: [{ status: 'missing', key: 'env.NEW_KEY', want: '2' }] }], false);
@@ -78,15 +82,15 @@ test('the account writer writes through a link and keeps the target\'s CRLF and 
 });
 
 // The installer, plus the two init scripts that write a person's settings file (the account settings.json among them).
-const PERSON_FILE_WRITERS = ['hud-statusline.js', 'plugin-settings.js'];
+const PERSON_FILE_WRITERS = ['hud-statusline.js', 'plugin-settings.js', 'plugin-settings-command.mts'];
 test('every indented JSON write in the installer and the init settings writers goes through stringifyLike', () =>
 {
-    const dir = path.join(__dirname, 'install');
-    const files = [...fs.readdirSync(dir).filter((n) => (n.endsWith('.js') || n.endsWith('.mts'))).map((n) => [n, path.join(dir, n)]),
-        ...PERSON_FILE_WRITERS.map((n) => [n, path.join(__dirname, n)]),
-        ['json-file.js', path.join(__dirname, '..', 'stack', 'hooks', 'json-file.js')]].sort(([a], [b]) => a.localeCompare(b));
-    const counts = {};
-    const lines = [];
+    const dir = path.join(import.meta.dirname, 'install');
+    const files: [string, string][] = [...fs.readdirSync(dir).filter((n) => (n.endsWith('.js') || n.endsWith('.mts'))).map((n): [string, string] => [n, path.join(dir, n)]),
+        ...PERSON_FILE_WRITERS.map((n): [string, string] => [n, path.join(import.meta.dirname, n)]),
+        ['json-file.js', path.join(import.meta.dirname, '..', 'stack', 'hooks', 'json-file.js')] as [string, string]].sort(([a], [b]) => a.localeCompare(b));
+    const counts: Record<string, number> = {};
+    const lines: string[] = [];
     for (const [name, file] of files)
     {
         fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) =>

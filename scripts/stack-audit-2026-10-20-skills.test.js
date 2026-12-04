@@ -38,7 +38,7 @@ test('S1: only the two solve flows hand-write an AUTO stamp, and they say it the
     ]);
     const waiver = (rel) => /\*\*Autonomy waiver \(AUTO\)\.\*\* (.*?AUTO starts after its answer\.)/.exec(flat(read(rel)))[1];
     // task-solve-cross's SKILL.md sits at its 18,000-char cap, so its copy lives in the reference read before the first stop.
-    // Both name the root `<project root>`, which every host's model fills in (project-root-placeholder.test.js).
+    // Both name the root `<project root>`, which every host's model fills in (project-root-placeholder.test.mts).
     assert.strictEqual(waiver('stack/skills/task-solve-cross/references/execution-modes.md'), waiver('stack/skills/task-solve/SKILL.md'));
     const cross = flat(read('stack/skills/task-solve-cross/SKILL.md'));
     assert.doesNotMatch(cross, /'run without plan review', 'no stops'/, 'no stops is the full waiver, not a plan-review-only one');

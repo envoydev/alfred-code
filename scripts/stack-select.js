@@ -16,8 +16,8 @@ const path = require('path');
 const { USER_OFF_WINS } = require('./install/plugins.js');
 const { parseJson } = require('./install/json-file.js');
 const { probeTsServer } = require('./ts-server/effects.js');
-const { IGNORED_IN_FLAG } = require('./redundant-ignored/constants.js');
-const { dropIgnoredRows } = require('./redundant-ignored/drop-ignored.js');
+const { IGNORED_IN_FLAG } = require('./redundant-ignored/constants.mts');
+const { dropIgnoredRows } = require('./redundant-ignored/drop-ignored.mts');
 const { readIgnoresOf } = require('./redundant-ignored/effects.js');
 // Expand raw = { skills?, agents?, rules?, mcps?, plugins?, hooks? } into the
 // dependency-complete set. Edges (skills never pull skills): rule -> skill/agent,

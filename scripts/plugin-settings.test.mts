@@ -1,24 +1,56 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { planFor, applyTargets, report, leaves, atPath, setLeaf, main } from './plugin-settings-command.mts';
 
-const { planFor, applyTargets, report, leaves, atPath, setLeaf, main } = require('./plugin-settings.js');
-const CATALOG = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'plugin-settings.json'), 'utf8'));
+interface HudTarget
+{
+    file: string;
+    requires_path?: string;
+    settings: Record<string, unknown>;
+    on_platform?: Record<string, Record<string, unknown>>;
+    chosen_by?: Record<string, string>;
+    why: Record<string, string>;
+}
+interface HudRow
+{
+    verified: string;
+    scope: string;
+    targets: HudTarget[];
+}
+type Planned = ReturnType<typeof planFor>[number];
+
+const require = createRequire(import.meta.url);
+const CATALOG = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-settings.json'), 'utf8')) as { plugins: Record<string, HudRow> };
+
+// A looked-up item that must be there: the test fails at the lookup, never on a value read from nothing.
+function present<T>(value: T | undefined, what = 'the item'): T
+{
+    assert.ok(value !== undefined, `${what} exists`);
+    return value;
+}
+const skipReason = (target: Planned): string =>
+{
+    assert.ok(target.skipped !== null, 'the target was skipped');
+    return target.skipped;
+};
+const hudRow = (): HudRow => present(CATALOG.plugins['claude-hud'], 'the claude-hud row');
 
 // Every case's dir lives under ONE root, removed when the file's tests end.
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-settings-'));
 test.after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 let seq = 0;
-function tmp()
+function tmp(): string
 {
     const dir = path.join(ROOT, `case-${seq++}`);
     fs.mkdirSync(dir);
     return dir;
 }
-const baks = (dir) => fs.readdirSync(dir).filter((n) => n.startsWith('settings.json.bak.')).sort();
+const baks = (dir: string): string[] => fs.readdirSync(dir).filter((n) => n.startsWith('settings.json.bak.')).sort();
 
 const ENTRY = {
     targets: [
@@ -39,10 +71,10 @@ test('leaves flattens to dotted keys; atPath/setLeaf address them', () => {
 test('a missing target file is planned as create-and-add; requires_path gates the other', () => {
     const dir = tmp();
     const plan = planFor(ENTRY, dir);
-    assert.strictEqual(plan[0].exists, false);
-    assert.deepStrictEqual(plan[0].rows.map(r => r.status), ['missing', 'missing', 'missing']);
+    assert.strictEqual(present(plan[0]).exists, false);
+    assert.deepStrictEqual(present(plan[0]).rows.map(r => r.status), ['missing', 'missing', 'missing']);
     // the statusLine block belongs to the plugin's own setup - never invented here
-    assert.match(plan[1].skipped, /no `statusLine`/);
+    assert.match(skipReason(present(plan[1])), /no `statusLine`/);
     assert.strictEqual(applyTargets(plan, false).written, 1, 'only the un-gated target is written');
     assert.ok(!fs.existsSync(path.join(dir, 'settings.json')), 'the gated file is not created');
 });
@@ -75,8 +107,8 @@ test('a gated target with the block present is patched in place', () => {
 });
 
 test('the claude-hud row carries the compact single-line layout: lineLayout compact, showSeparators false, each with a why', () => {
-    const hud = CATALOG.plugins['claude-hud'];
-    const config = hud.targets[0];
+    const hud = hudRow();
+    const config = present(hud.targets[0]);
     // claude-hud 0.15.0 src/schema.ts: lineLayout "compact" is the single line, showSeparators its rule (0.8.0-0.14's
     // commands/configure.md called the pair the Compact preset).
     assert.strictEqual(config.settings.lineLayout, 'compact');
@@ -89,14 +121,14 @@ test('the claude-hud row carries the compact single-line layout: lineLayout comp
 });
 
 test('a layout the user already chose is kept: an expanded lineLayout, or the legacy layout key', () => {
-    const hud = CATALOG.plugins['claude-hud'];
-    const onlyConfig = { targets: [hud.targets[0]] };
-    const file = (dir) => path.join(dir, 'plugins', 'claude-hud', 'config.json');
-    const seed = (doc) => { const dir = tmp(); fs.mkdirSync(path.dirname(file(dir)), { recursive: true }); fs.writeFileSync(file(dir), JSON.stringify(doc)); return dir; };
+    const hud = hudRow();
+    const onlyConfig = { targets: [present(hud.targets[0])] };
+    const file = (dir: string): string => path.join(dir, 'plugins', 'claude-hud', 'config.json');
+    const seed = (doc: unknown): string => { const dir = tmp(); fs.mkdirSync(path.dirname(file(dir)), { recursive: true }); fs.writeFileSync(file(dir), JSON.stringify(doc)); return dir; };
 
     const expanded = seed({ lineLayout: 'expanded' });
-    const rows = planFor(onlyConfig, expanded)[0].rows;
-    assert.strictEqual(rows.find((r) => r.key === 'lineLayout').status, 'differs');
+    const rows = present(planFor(onlyConfig, expanded)[0]).rows;
+    assert.strictEqual(present(rows.find((r) => r.key === 'lineLayout')).status, 'differs');
     applyTargets(planFor(onlyConfig, expanded), false);
     assert.strictEqual(JSON.parse(fs.readFileSync(file(expanded), 'utf8')).lineLayout, 'expanded');
 
@@ -104,7 +136,7 @@ test('a layout the user already chose is kept: an expanded lineLayout, or the le
     const plan = planFor(onlyConfig, legacy);
     for (const key of ['lineLayout', 'showSeparators'])
     {
-        const row = plan[0].rows.find((r) => r.key === key);
+        const row = present(present(plan[0]).rows.find((r) => r.key === key));
         assert.strictEqual(row.status, 'differs', `${key}: the legacy layout counts as chosen`);
         assert.strictEqual(row.via, 'layout');
     }
@@ -121,7 +153,7 @@ test('an unreadable target file is skipped and left as it is, never overwritten'
     fs.mkdirSync(path.join(dir, 'plugins', 'x'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'plugins', 'x', 'config.json'), '{ broken');
     const plan = planFor(ENTRY, dir);
-    assert.match(plan[0].skipped, /plugins\/x\/config\.json is not valid JSON - left as it is/);
+    assert.match(skipReason(present(plan[0])), /plugins\/x\/config\.json is not valid JSON - left as it is/);
     applyTargets(plan, true);
     assert.strictEqual(fs.readFileSync(path.join(dir, 'plugins', 'x', 'config.json'), 'utf8'), '{ broken');
 });
@@ -129,13 +161,13 @@ test('an unreadable target file is skipped and left as it is, never overwritten'
 test('the shipped catalog only recommends keys the plugin actually reads', () => {
     // Not a guess: every row names the version and file its keys were read from, and the guided
     // substep offers exactly these - a key the plugin does not read is a silent no-op.
-    const hud = CATALOG.plugins['claude-hud'];
+    const hud = hudRow();
     assert.ok(hud, 'claude-hud has a row');
     assert.match(hud.verified, /claude-hud \d+\.\d+\.\d+/, 'the row names the verified version');
     assert.strictEqual(hud.scope, 'account');
     const files = hud.targets.map(t => t.file);
     assert.deepStrictEqual(files, ['plugins/claude-hud/config.json', 'settings.json']);
-    assert.strictEqual(hud.targets[1].requires_path, 'statusLine', 'the settings.json patch is gated');
+    assert.strictEqual(present(hud.targets[1]).requires_path, 'statusLine', 'the settings.json patch is gated');
     for (const t of hud.targets)
     {
         for (const group of Object.keys(t.settings)) assert.ok(t.why[group], `${t.file}: the '${group}' group carries a why`);
@@ -148,7 +180,8 @@ test('a file that breaks between plan and apply is left as it is', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ display: { a: false } }));
     const plan = planFor(ENTRY, dir);
-    assert.ok(!plan[0].skipped && plan[0].rows.some((r) => r.status === 'missing'), 'planned while the file was fine');
+    const first = present(plan[0]);
+    assert.ok(!first.skipped && first.rows.some((r) => r.status === 'missing'), 'planned while the file was fine');
     fs.writeFileSync(file, '{ broken');
     assert.strictEqual(applyTargets(plan, true).written, 0);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ broken');
@@ -160,9 +193,10 @@ test('the account settings.json is copied to settings.json.bak.<time> before it 
     const before = JSON.stringify({ statusLine: { type: 'command', command: 'hud' } });
     fs.writeFileSync(file, before);
     const applied = applyTargets(planFor(ENTRY, dir), false, { now: new Date(2026, 0, 2, 3, 4, 5) });
-    assert.strictEqual(applied.backup, `${file}.bak.20260102-030405`);
-    assert.strictEqual(fs.readFileSync(applied.backup, 'utf8'), before);
-    assert.match(report(['x'], { x: planFor(ENTRY, dir) }, { applied }).text, new RegExp(`\\nbackup: ${applied.backup.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    const backupFile = `${file}.bak.20260102-030405`;
+    assert.strictEqual(applied.backup, backupFile);
+    assert.strictEqual(fs.readFileSync(backupFile, 'utf8'), before);
+    assert.match(report(['x'], { x: planFor(ENTRY, dir) }, { applied }).text, new RegExp(`\\nbackup: ${backupFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
     // A re-run: nothing to write, nothing copied.
     assert.strictEqual(applyTargets(planFor(ENTRY, dir), false, { now: new Date(2026, 0, 2, 3, 9, 0) }).backup, null);
     assert.deepStrictEqual(baks(dir), ['settings.json.bak.20260102-030405']);
@@ -177,7 +211,7 @@ test('a backup that cannot be made throws before ANY target is written', () => {
     const file = path.join(dir, 'settings.json');
     fs.writeFileSync(file, JSON.stringify({ statusLine: { type: 'command', command: 'hud' } }));
     const copy = () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); };
-    assert.throws(() => applyTargets(planFor(ENTRY, dir), false, { copy }), (e) => e.backup === true && /could not back up .*settings\.json \(EACCES\)/.test(e.message));
+    assert.throws(() => applyTargets(planFor(ENTRY, dir), false, { copy }), (e: unknown) => (e as { backup?: boolean }).backup === true && /could not back up .*settings\.json \(EACCES\)/.test((e as Error).message));
     assert.ok(!fs.existsSync(path.join(dir, 'plugins', 'x', 'config.json')), 'the earlier target is not written either');
     assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).statusLine.refreshInterval, undefined);
 });
@@ -185,10 +219,10 @@ test('a backup that cannot be made throws before ANY target is written', () => {
 test('CLI --apply: the account settings.json is backed up before the patch and the report names the copy', () => {
     const dir = tmp();
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'hud' } }));
-    const lines = [];
+    const lines: string[] = [];
     const log = console.log;
-    console.log = (s) => lines.push(String(s));
-    let code;
+    console.log = (s: unknown) => lines.push(String(s));
+    let code: number;
     try { code = main(['--config-dir', dir, '--plugin', 'claude-hud', '--apply']); }
     finally { console.log = log; }
     assert.strictEqual(code, 0);
@@ -198,19 +232,20 @@ test('CLI --apply: the account settings.json is backed up before the patch and t
 
 // R134, the I-4 class: a --config-dir that names no directory exits 2 - never a fallback to ~/.claude,
 // never a relative dir made of the next flag.
-const SCRIPT = path.join(__dirname, 'plugin-settings.js');
-for (const [name, args] of [
+const SCRIPT = path.join(import.meta.dirname, 'plugin-settings.js');
+const NO_DIRECTORY_CASES: [string, (dir: string) => string[]][] = [
     ['--config-dir with no value', () => ['--plugin', 'claude-hud', '--apply', '--config-dir']],
     ['--config-dir with an empty value', () => ['--config-dir', '', '--plugin', 'claude-hud', '--apply']],
     ['the --config-dir=<dir> form', (dir) => [`--config-dir=${dir}`, '--plugin', 'claude-hud', '--apply']],
     ['--config-dir followed by another flag', () => ['--config-dir', '--apply', '--plugin', 'claude-hud']],
-])
+];
+for (const [name, args] of NO_DIRECTORY_CASES)
 {
     test(`CLI: ${name} exits 2 and writes nothing`, () => {
         const home = tmp();
         const cwd = tmp();
         const target = tmp();
-        const r = require('node:child_process').spawnSync(process.execPath, [SCRIPT, ...args(target)], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } });
+        const r = spawnSync(process.execPath, [SCRIPT, ...args(target)], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } });
         assert.strictEqual(r.status, 2, r.stdout + r.stderr);
         assert.match(r.stderr, /^plugin-settings: --config-dir needs a directory, as --config-dir <dir> - nothing written$/m);
         for (const dir of [home, cwd, target]) assert.deepStrictEqual(fs.readdirSync(dir), [], `${dir} stays empty`);
@@ -220,20 +255,21 @@ for (const [name, args] of [
 // C16 (R135 N-3): an argument the script does not know, a value flag with no value, or a flag given
 // twice is refused with ONE line and exit 2 - never read as absent, which applies to ~/.claude or to
 // every catalog row.
-for (const [name, args, msg] of [
+const BAD_ARGUMENT_CASES: [string, (dir: string) => string[], string][] = [
     ['a misspelt --configdir', (dir) => ['--configdir', dir, '--plugin', 'claude-hud', '--apply'], "unknown argument '--configdir'"],
     ['a stray positional', (dir) => ['--config-dir', dir, 'claude-hud', '--apply'], "unknown argument 'claude-hud'"],
     ['the --plugin=<name> form', (dir) => ['--config-dir', dir, '--plugin=claude-hud', '--apply'], "unknown argument '--plugin=claude-hud'"],
     ['--plugin with no value', (dir) => ['--config-dir', dir, '--apply', '--plugin'], '--plugin needs a value'],
     ['--installed followed by another flag', (dir) => ['--config-dir', dir, '--installed', '--apply'], '--installed needs a value'],
     ['--config-dir given twice', (dir) => ['--config-dir', dir, '--config-dir', dir, '--apply'], '--config-dir is given twice'],
-])
+];
+for (const [name, args, msg] of BAD_ARGUMENT_CASES)
 {
     test(`CLI: ${name} exits 2 with one line and writes nothing`, () => {
         const home = tmp();
         const cwd = tmp();
         const target = tmp();
-        const r = require('node:child_process').spawnSync(process.execPath, [SCRIPT, ...args(target)], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } });
+        const r = spawnSync(process.execPath, [SCRIPT, ...args(target)], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } });
         assert.strictEqual(r.status, 2, r.stdout + r.stderr);
         assert.strictEqual(r.stderr, `plugin-settings: ${msg} - nothing written\n`);
         assert.strictEqual(r.stdout, '');
@@ -243,11 +279,11 @@ for (const [name, args, msg] of [
 
 test('CLI: every flag the walks pass still parses', () => {
     const dir = tmp();
-    const lines = [];
+    const lines: string[] = [];
     const log = console.log;
-    console.log = (s) => lines.push(String(s));
-    let code;
-    try { code = main(['--catalog', path.join(__dirname, '..', 'meta', 'plugin-settings.json'), '--config-dir', dir, '--installed', 'claude-hud', '--check', '--replace']); }
+    console.log = (s: unknown) => lines.push(String(s));
+    let code: number;
+    try { code = main(['--catalog', path.join(import.meta.dirname, '..', 'meta', 'plugin-settings.json'), '--config-dir', dir, '--installed', 'claude-hud', '--check', '--replace']); }
     finally { console.log = log; }
     assert.strictEqual(code, 0, lines.join('\n'));
     assert.deepStrictEqual(fs.readdirSync(dir), [], 'no --apply, nothing written');
@@ -256,11 +292,11 @@ test('CLI: every flag the walks pass still parses', () => {
 // Matrix F-BOM follow-up (2.1.6, V1): the target-file and catalog readers go through the shared BOM-stripping reader,
 // keeping their answers for a missing, blank and garbage file.
 test('readDoc / readJson: a BOM\'d file reads like one without, and a BOM plus garbage stays bad (V1)', () => {
-    const { readDoc: readDocWithText, readJson } = require('./plugin-settings.js');
+    const { readDoc: readDocWithText, readJson } = require('./plugin-settings-command.mts') as typeof import('./plugin-settings-command.mts');
     // readDoc also hands back the text it read, so its writer keeps that file's shape (bug 4); the answer alone is pinned here.
-    const readDoc = (f) => { const { text, ...rest } = readDocWithText(f); return rest; };
+    const readDoc = (f: string) => { const { text, ...rest } = readDocWithText(f); return rest; };
     const dir = fs.mkdtempSync(path.join(ROOT, 'bom-'));
-    const put = (name, text) => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
+    const put = (name: string, text: string): string => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
     assert.strictEqual(readDocWithText(put('shape.json', '{\r\n    "a": 1\r\n}\r\n')).text, '{\r\n    "a": 1\r\n}\r\n');
     assert.deepStrictEqual(readDoc(put('ok.json', '\uFEFF{"a": 1}')), { exists: true, doc: { a: 1 } });
     assert.deepStrictEqual(readDoc(put('plain.json', '{"a": 1}')), { exists: true, doc: { a: 1 } });
@@ -277,11 +313,11 @@ test('readDoc / readJson: a BOM\'d file reads like one without, and a BOM plus g
 // already match') and the walk asked about nothing. The summary says there is nothing to offer.
 test('all rows match: nothing to offer', () =>
 {
-    const rows = ['a', 'b', 'c'].map((key) => ({ key, status: 'match', want: 1, have: 1 }));
+    const rows = ['a', 'b', 'c'].map((key) => ({ key, status: 'match' as const, want: 1, have: 1 }));
     const out = report(['x'], { x: [{ file: 'settings.json', exists: true, rows }] }, {});
     assert.strictEqual(out.text.split('\n').pop(), 'plugin-settings: nothing to offer - 3 already match');
-    const one = report(['x'], { x: [{ file: 'settings.json', exists: true, rows: [...rows, { key: 'd', status: 'missing', want: 1 }] }] }, {});
-    assert.match(one.text.split('\n').pop(), /^plugin-settings: 1 to add, 0 already set differently/);
+    const one = report(['x'], { x: [{ file: 'settings.json', exists: true, rows: [...rows, { key: 'd', status: 'missing' as const, want: 1 }] }] }, {});
+    assert.match(present(one.text.split('\n').pop()), /^plugin-settings: 1 to add, 0 already set differently/);
 });
 
 // PL-06 of the 2026-11-03 plugins audit: claude-hud 0.15.0's own refresh note (src/schema.ts NOTES, 'refresh') says short
@@ -293,27 +329,28 @@ test('on_platform: a value is merged over the settings on that platform only', (
     const entry = { targets: [{ file: 'settings.json', requires_path: 'statusLine', settings: { statusLine: { refreshInterval: 5 } }, on_platform: { win32: { statusLine: { refreshInterval: 30 } } } }] };
     const dir = tmp();
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'hud' } }));
-    const want = (platform) => planFor(entry, dir, {}, platform)[0].rows.map((r) => [r.key, r.want, r.status]);
+    const want = (platform: string) => present(planFor(entry, dir, {}, platform)[0]).rows.map((r) => [r.key, r.want, r.status]);
     assert.deepStrictEqual(want('win32'), [['statusLine.refreshInterval', 30, 'missing']]);
     assert.deepStrictEqual(want('darwin'), [['statusLine.refreshInterval', 5, 'missing']]);
     assert.deepStrictEqual(want('linux'), [['statusLine.refreshInterval', 5, 'missing']]);
-    assert.deepStrictEqual(planFor(entry, dir)[0].rows[0].want, process.platform === 'win32' ? 30 : 5, 'the default is the machine the plan runs on');
+    assert.deepStrictEqual(present(present(planFor(entry, dir)[0]).rows[0]).want, process.platform === 'win32' ? 30 : 5, 'the default is the machine the plan runs on');
     // Applied on win32: 30 lands; a user's own value is still theirs (add-only), reported as a difference.
     applyTargets(planFor(entry, dir, {}, 'win32'), false);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).statusLine.refreshInterval, 30);
     assert.deepStrictEqual(want('darwin'), [['statusLine.refreshInterval', 5, 'differs']], 'a 30 already there is kept off Windows too');
     assert.deepStrictEqual(want('win32'), [['statusLine.refreshInterval', 30, 'match']], 'a re-run on Windows changes nothing');
     // The settings object itself is never changed by a plan - the next platform reads the plain value.
-    assert.deepStrictEqual(entry.targets[0].settings, { statusLine: { refreshInterval: 5 } });
+    assert.deepStrictEqual(present(entry.targets[0]).settings, { statusLine: { refreshInterval: 5 } });
 });
 
 test('the shipped claude-hud row: refreshInterval 30 on win32, 5 elsewhere, its why citing 0.15.0 src/schema.ts', () =>
 {
-    const t = CATALOG.plugins['claude-hud'].targets.find((x) => x.file === 'settings.json');
+    const t = present(hudRow().targets.find((x) => x.file === 'settings.json'), 'the settings.json target');
+    const statusLineWhy = present(t.why.statusLine, 'the statusLine why');
     assert.deepStrictEqual(t.settings, { statusLine: { refreshInterval: 5 } });
     assert.deepStrictEqual(t.on_platform, { win32: { statusLine: { refreshInterval: 30 } } });
-    assert.match(t.why.statusLine, /0\.15\.0/);
-    assert.match(t.why.statusLine, /src\/schema\.ts/);
-    assert.match(t.why.statusLine, /Git Bash/);
-    assert.doesNotMatch(t.why.statusLine, /README/, 'the README Auto-Refresh section is gone in 0.15.0');
+    assert.match(statusLineWhy, /0\.15\.0/);
+    assert.match(statusLineWhy, /src\/schema\.ts/);
+    assert.match(statusLineWhy, /Git Bash/);
+    assert.doesNotMatch(statusLineWhy, /README/, 'the README Auto-Refresh section is gone in 0.15.0');
 });

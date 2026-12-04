@@ -426,7 +426,7 @@ function lintPluginSettings(catalog, pluginRoster)
             // covers it; a misspelt platform would silently never apply, a new key would carry no why.
             if (t.on_platform === undefined) continue;
             if (!t.on_platform || typeof t.on_platform !== 'object' || Array.isArray(t.on_platform)) { out.push(`plugin-settings.json '${name}' target '${t.file}' on_platform must be an object of platform -> settings`); continue; }
-            const { leaves } = require('./plugin-settings.js');
+            const { leaves } = require('./plugin-settings-command.mts');
             const own = new Set(leaves(t.settings).map(([k]) => k));
             for (const [platform, over] of Object.entries(t.on_platform))
             {

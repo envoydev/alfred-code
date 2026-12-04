@@ -1,15 +1,32 @@
-'use strict';
 // meta/probes/hook-delivery.mts is never installed, but it is what re-measures host behaviour on a new Claude Code
 // release: these tests run it against a fake `claude` (a .js the probe starts through node), so the suite notices it
 // breaking. No real session, no request past 127.0.0.1.
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { test } = require('node:test');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
 
-const PROBE = path.join(__dirname, '..', 'meta', 'probes', 'hook-delivery.mts');
+interface Seen
+{
+    url: string;
+    apiKeySet: boolean;
+    bearer: string | undefined;
+    home: string;
+    config: string;
+    argv: string[];
+    calls: string[];
+}
+
+// A looked-up item that must be there: the test fails at the lookup, never on a value read from nothing.
+function present<T>(value: T | undefined, what = 'the item'): T
+{
+    assert.ok(value !== undefined, `${what} exists`);
+    return value;
+}
+
+const PROBE = path.join(import.meta.dirname, '..', 'meta', 'probes', 'hook-delivery.mts');
 
 // A fake binary: posts one main request holding MARK-A, then leaves its env and argv where the test reads them.
 const FAKE = `'use strict';
@@ -53,10 +70,10 @@ function setup()
     fs.mkdirSync(project);
     const fake = path.join(root, 'fake.js');
     fs.writeFileSync(fake, FAKE);
-    const run = (label, ...flags) => spawnSync(process.execPath, [PROBE, project, label, '--claude', fake, '--runs', runs, ...flags, '--', 'MARK-A', 'MARK-B'],
+    const run = (label: string, ...flags: string[]) => spawnSync(process.execPath, [PROBE, project, label, '--claude', fake, '--runs', runs, ...flags, '--', 'MARK-A', 'MARK-B'],
         { encoding: 'utf8', env: { ...process.env, ANTHROPIC_API_KEY: 'set-by-the-test' } });
     // what the fake saw, oldest first
-    const saw = () => fs.readdirSync(project).filter((n) => n.startsWith('fake-')).sort().map((n) => JSON.parse(fs.readFileSync(path.join(project, n), 'utf8')));
+    const saw = (): Seen[] => fs.readdirSync(project).filter((n) => n.startsWith('fake-')).sort().map((n) => JSON.parse(fs.readFileSync(path.join(project, n), 'utf8')));
     return { root, project, runs, run, saw, done: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -81,7 +98,7 @@ test('hook-delivery probe: the child env holds the stand-in URL, a dummy bearer 
     try
     {
         assert.strictEqual(s.run('canary').status, 0);
-        const [seen] = s.saw();
+        const seen = present(s.saw()[0], 'the first request record');
         assert.match(seen.url, /^http:\/\/127\.0\.0\.1:\d+$/);
         assert.strictEqual(seen.apiKeySet, false, 'the caller\'s key is not handed on');
         assert.strictEqual(seen.bearer, 'stand-in-local-only');
@@ -98,7 +115,8 @@ test('hook-delivery probe: --state reuses the first run\'s home and config dir',
     {
         assert.strictEqual(s.run('canary').status, 0);
         assert.strictEqual(s.run('resume', '--state', path.join(s.runs, 'canary')).status, 0);
-        const [first, second] = s.saw();
+        const first = present(s.saw()[0], 'the first request record');
+        const second = present(s.saw()[1], 'the second request record');
         assert.strictEqual(second.home, first.home);
         assert.strictEqual(second.config, first.config);
         assert.ok(fs.existsSync(path.join(s.runs, 'resume', 'requests', 'main-1.json')), 'the second run keeps its own requests');
@@ -112,8 +130,8 @@ test('hook-delivery probe: --ask builds a plugin folder and passes --plugin-dir'
     try
     {
         assert.strictEqual(s.run('ask', '--ask', '.alfred/stack/rules').status, 0);
-        const { argv } = s.saw()[0];
-        const dir = argv[argv.indexOf('--plugin-dir') + 1];
+        const { argv } = present(s.saw()[0], 'the first request record');
+        const dir = present(argv[argv.indexOf('--plugin-dir') + 1], 'the plugin folder argument');
         assert.ok(argv.includes('--plugin-dir') && dir.startsWith(path.join(s.runs, 'ask') + path.sep), argv.join(' '));
         assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8')).name, 'probe-ask');
         const rows = JSON.parse(fs.readFileSync(path.join(dir, 'hooks', 'hooks.json'), 'utf8')).hooks.PreToolUse;
@@ -151,7 +169,7 @@ test('hook-delivery probe: --inject-size pads the session text to n characters',
         assert.strictEqual(text.length, 9999);
         assert.ok(text.endsWith('SESSION-INJECT-MARK'));
         const rows = JSON.parse(fs.readFileSync(path.join(s.runs, 'cap', 'hooks.json'), 'utf8')).hooks.SessionStart;
-        assert.ok(rows.some((row) => row.hooks[0].command.includes('inject.txt')), 'the session hook reads that file');
+        assert.ok(rows.some((row: { hooks: [{ command: string }] }) => row.hooks[0].command.includes('inject.txt')), 'the session hook reads that file');
     }
     finally { s.done(); }
 });
@@ -166,7 +184,7 @@ test('hook-delivery probe: a step marked sub is given to the subagent\'s request
         fs.writeFileSync(path.join(s.project, 'second-actor'), '');
         const r = s.run('actors', '--step', JSON.stringify({ name: 'Read', input: { file_path: 'for-the-subagent' }, sub: true }), '--read', 'for-the-session');
         assert.strictEqual(r.status, 0, r.stderr);
-        assert.deepStrictEqual(s.saw()[0].calls, ['Read:for-the-session', 'Read:for-the-subagent']);
+        assert.deepStrictEqual(present(s.saw()[0], 'the first request record').calls, ['Read:for-the-session', 'Read:for-the-subagent']);
         assert.match(r.stdout, /^requests=2 main=2 exit=0$/m);
         assert.strictEqual(fs.readFileSync(path.join(s.runs, 'actors', 'requests', 'order.txt'), 'utf8'), 'main-1 session\nmain-2 subagent\n');
     }

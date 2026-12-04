@@ -1,4 +1,3 @@
-'use strict';
 // The project root in shipped skill text (the user's ruling of 2026-11-03, the D8 fix pass and its follow-up). Claude Code
 // substitutes `${CLAUDE_PROJECT_DIR}` in a skill's SKILL.md only (code.claude.com/docs/en/skills, 'Available string
 // substitutions'); a reference file is read as literal text, and Cursor or Codex substitute nothing anywhere. So skill
@@ -6,13 +5,13 @@
 // command also passes `${CLAUDE_SESSION_ID}`, so it is bound to Claude Code until the multi-host adapter (D5) rewrites it.
 // The installer writes a SKILL.md's approval stamp path back as `${CLAUDE_PROJECT_DIR}` in the Claude Code copy
 // (install/library.js renderSkillFile, pinned in install-library.test.js), so an install holds the text 3.7.1 shipped.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const SKILLS = path.join(__dirname, '..', 'stack', 'skills');
-function walk(dir, out = []) {
+const SKILLS = path.join(import.meta.dirname, '..', 'stack', 'skills');
+function walk(dir: string, out: string[] = []): string[] {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name);
         if (e.isDirectory()) walk(p, out);
@@ -21,7 +20,7 @@ function walk(dir, out = []) {
     return out;
 }
 
-function prose(text) { return text.replace(/^```[\s\S]*?^```/gm, ''); }
+function prose(text: string): string { return text.replace(/^```[\s\S]*?^```/gm, ''); }
 test('no skill file names ${CLAUDE_PROJECT_DIR} in its prose; it says <project root>', () => {
     const files = walk(SKILLS);
     assert.ok(files.length > 100, `${files.length} skill files`);
@@ -45,9 +44,9 @@ test('the cross flow points at its own waiver, not a SKILL.md that has none', ()
 
 // I1 (the D8 fix pass, kept when D8 was reverted): task-solve's waiver writes the AUTO root stamp at its absolute path,
 // and step-mechanics points back to it.
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 test('the AUTO waiver writes the root stamp at its absolute path', () => {
     const waiver = /\*\*Autonomy waiver \(AUTO\)\.\*\*[^\n]*(?:\n(?!\n)[^\n]*)*/.exec(read('stack/skills/task-solve/SKILL.md'));
     assert.ok(waiver, 'the waiver paragraph');
