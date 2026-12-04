@@ -6,6 +6,8 @@ const test = require('node:test');
 // The hook writes its block row under CLAUDE_PROJECT_DIR || cwd: every spawn runs in the suite's own project, or the
 // rows land in the checkout's real ledger (audit 2026-10-08: 494 nosession.jsonl rows were this suite's).
 const { project } = require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 const { verdictResult, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env');
 const inProject = (env = {}) => ({ cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: project, ...env } });
 const assert = require('node:assert');
@@ -215,12 +217,14 @@ test('a No to the hold\'s ask is not held forever: the re-send passes', () => {
   } finally { fs.rmSync(markerOf(session, 't1'), { force: true }); }
 });
 
+// The gate's blocks are route blocks (guard prompt classes, 2026-12-03): a deny opens with the route lead line, which `afterLead` cuts.
+const afterLead = (text) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
 test('a hold where nobody can answer is a deny and sets no printed marker', () => {
   const own = [say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];
   const session = freshSession();
   const r = runPre([...UNPASTED(), ...own], 'a9', ask, {}, session, { permission_mode: 'dontAsk' });
   assert.strictEqual(r.out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.match(r.out.hookSpecificOutput.permissionDecisionReason, /^alfred-code layer-table gate: the agents table ran but its output is not in your message - this ask was held before the user saw it/);
+  assert.match(afterLead(r.out.hookSpecificOutput.permissionDecisionReason), /^alfred-code layer-table gate: the agents table ran but its output is not in your message - this ask was held before the user saw it/);
   assert.ok(!fs.existsSync(markerOf(session, 't1')), 'a deny prints nothing the user answers over');
 });
 
@@ -232,6 +236,24 @@ test('a deny-path hold, then the re-send passes - one hold per layer where nobod
   const reason = held.out.hookSpecificOutput.permissionDecisionReason;
   const again = runPre([...UNPASTED(), ...own, result('a9', reason, true), call('a10', 'AskUserQuestion', ask)], 'a10', ask, {}, session, { permission_mode: 'dontAsk' });
   assert.strictEqual(again.out, null, 'the re-send after a denied hold reaches the ask');
+});
+
+// At the default guard level (medium) the hold is a route block where a person can answer too: a deny with the route lead and the table
+// printed beside it, and the re-send passes - the print is the marker.
+test('at the default level the hold is a route deny that prints the table, and the re-send passes', () => {
+  const own = [say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];
+  const session = freshSession();
+  const medium = { ALFRED_CODE_GUARD_LEVEL: 'medium' };
+  try {
+    const held = runPre([...UNPASTED(), ...own], 'a9', ask, medium, session);
+    assert.strictEqual(held.out.hookSpecificOutput.permissionDecision, 'deny');
+    const reason = held.out.hookSpecificOutput.permissionDecisionReason;
+    assert.match(reason, /^Not asked - take this route instead: send this same ask again, unchanged - do not re-run or paste the table\n/);
+    assert.match(held.out.systemMessage, /^Alfred - the agents table:\n 1 {2}x/, 'the table is printed for the user');
+    assert.ok(fs.existsSync(markerOf(session, 't1')), 'the print is the printed-table marker');
+    const again = runPre([...UNPASTED(), ...own, result('a9', reason, true), call('a10', 'AskUserQuestion', ask)], 'a10', ask, medium, session);
+    assert.strictEqual(again.out, null, 'the re-send reaches the ask');
+  } finally { fs.rmSync(markerOf(session, 't1'), { force: true }); }
 });
 
 // L1, 656: the hold keeps the table's systemMessage beside the ask - one JSON object, never two.
@@ -565,7 +587,7 @@ test('a layer ask names the guard once: the prompt drops the text\'s own label, 
   assert.ok(!/layer-table gate/.test(prompt(inventoryAsk)));
   // where nobody can answer the deny keeps its lead: a later run counts it in the result (the valve of three)
   const denied = run(rows, layerAsk('Agents: install the marked rows?'), { ALFRED_CODE_GUARD_ASK: '0' });
-  assert.match(blockText(denied), /^alfred-code layer-table gate: the agents table never ran - /, blockText(denied));
+  assert.match(afterLead(blockText(denied)), /^alfred-code layer-table gate: the agents table never ran - /, blockText(denied));
 });
 
 test('the DELTA add / drop ask names its layer too', () => {
@@ -1092,7 +1114,7 @@ test('printed: the answer to a printed table writes one probe row - an option la
 });
 
 // The block row names the call and says `ask` only for a prompt: the stop contract reads a No on it as a refusal (limit H), and a
-// deny - nobody to answer - writes no `decision`.
+// deny - nobody to answer - says `deny` (guard prompt classes, 2026-12-03: every block row carries its decision, class and run).
 test('the block row carries the call id, and `decision: ask` only where the gate asked', () => {
   const rowsFor = (extra) => {
     const proj = fs.mkdtempSync(path.join(TMP, 'rows-ask-'));
@@ -1105,5 +1127,5 @@ test('the block row carries the call id, and `decision: ask` only where the gate
     return fs.readFileSync(path.join(proj, '.alfred', 'statistics', 'hook-blocks', 'lt.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   };
   assert.deepStrictEqual(rowsFor({}).map((r) => [r.tool_use_id, r.decision, r.detail.branch]), [['a9', 'ask', 'agents table']], 'the never-ran ask');
-  assert.deepStrictEqual(rowsFor({ permission_mode: 'dontAsk' }).map((r) => [r.tool_use_id, r.decision]), [['a9', undefined]], 'a deny names the call and says no ask');
+  assert.deepStrictEqual(rowsFor({ permission_mode: 'dontAsk' }).map((r) => [r.tool_use_id, r.decision]), [['a9', 'deny']], 'a deny names the call and says deny, never ask');
 });

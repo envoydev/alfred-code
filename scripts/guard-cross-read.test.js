@@ -69,6 +69,14 @@ function asks(fx, payload, env, why) {
   return r;
 }
 // Runs `body` with a fresh fixture and removes it after.
+// Guard prompt classes (2026-12-03): a seat is never asked, and an unreadable script is a route block - both deny at the default level.
+// Guard level 'high' keeps today's ask, which the cases that read the prompt's text run under.
+const HIGH = { ALFRED_CODE_GUARD_LEVEL: 'high' };
+function denies(fx, payload, env, why) {
+  const r = run(fx, payload, env);
+  assert.strictEqual(verdictOf(r), 'deny', `${why}: ${r.stdout}${r.stderr}`);
+  return r;
+}
 const withFixture = (body) => () => { const fx = fixture(); try { body(fx); } finally { fx.rm(); } };
 
 test('read of another project asks, naming the workspace end', withFixture((fx) => {
@@ -101,7 +109,9 @@ test('go/src holds projects', withFixture((fx) => {
 }));
 
 test('a seat\'s read asks and tells the seat to stop', withFixture((fx) => {
-  const r = asks(fx, read(fx.other, { agent_id: 'a1', agent_type: 'related-project-analyzer' }), {}, 'a seat past the workspace');
+  const seatRead = read(fx.other, { agent_id: 'a1', agent_type: 'related-project-analyzer' });
+  assert.match(blockText(denies(fx, seatRead, {}, 'a seat past the workspace, default level: never asked')), /A subagent does not read outside/);
+  const r = asks(fx, seatRead, HIGH, 'a seat past the workspace');
   assert.match(blockText(r), /A subagent does not read outside/);
   assert.match(askText(r), /outside this workspace/, 'the user sees the same verdict');
 }));
@@ -363,14 +373,18 @@ test('system paths and missing paths pass', withFixture((fx) => {
 test('an unread script beside a zone read names the read', withFixture((fx) => {
   const { SCAN_LIMITS } = require('../stack/hooks/hook-prelude.js');
   const huge = fx.put('scratch/huge.sh', `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
-  const r = asks(fx, bash(`sqlite3 ${fx.put('other-proj/mem.db')} 'select 1'; bash ${huge}`), {}, 'an unreadable script and a zone read');
+  const command = bash(`sqlite3 ${fx.put('other-proj/mem.db')} 'select 1'; bash ${huge}`);
+  assert.match(reasonOf(denies(fx, command, {}, 'an unreadable script and a zone read, default level')), /^Not asked - take this route instead: run a smaller piece of the command that the guard can read\n/);
+  const r = asks(fx, command, HIGH, 'an unreadable script and a zone read');
   assert.match(reasonOf(r), /also reads outside this workspace/);
   assert.match(contextOf(r), /could not read/);
 }));
 
 test('a seat\'s write beside a zone read names the read', withFixture((fx) => {
   fx.put('other-proj/a');
-  const r = asks(fx, bash(`cat ${fx.at('other-proj', 'a')} > ${fx.at('other-proj', 'b')}`, { agent_id: 'a1', agent_type: 'related-project-analyzer' }), {}, 'a seat');
+  const seatWrite = bash(`cat ${fx.at('other-proj', 'a')} > ${fx.at('other-proj', 'b')}`, { agent_id: 'a1', agent_type: 'related-project-analyzer' });
+  denies(fx, seatWrite, {}, 'a seat, default level: never asked');
+  const r = asks(fx, seatWrite, HIGH, 'a seat');
   assert.match(reasonOf(r), /also reads outside this workspace/);
   assert.match(contextOf(r), /A subagent never writes outside/);
 }));
@@ -719,7 +733,11 @@ test('L1-15 (r1): a flag value that is the filesystem root alone is no path word
 // L1-16 runs on POSIX here with the Windows variables set by the test; the Windows leg itself is NOT RUN on a Windows host.
 test('L1-16: a script under a Windows system folder named by ProgramFiles, ProgramFiles(x86), SystemRoot or windir is exempt', withFixture((fx) => {
   const folders = { ProgramFiles: 'Program Files', 'ProgramFiles(x86)': 'Program Files (x86)', SystemRoot: 'Windows', windir: 'WinDir' };
+  // CI Windows leg, 2026-12-01: node 26.14.0 aborts at start ('Assertion failed: ncrypto::CSPRNG(nullptr, 0)') when its
+  // SystemRoot names no real Windows folder, so on Windows the two system-root rows run no hook; POSIX keeps all four.
+  const OS_ROOT = new Set(['SystemRoot', 'windir']);
   for (const [name, folder] of Object.entries(folders)) {
+    if (process.platform === 'win32' && OS_ROOT.has(name)) continue;
     const dir = path.join(fx.outer, folder);
     fs.mkdirSync(dir, { recursive: true });
     const tool = path.join(dir, 'tool.py');

@@ -812,24 +812,28 @@ const asks = (r, why, file) => {
 };
 const quiet = (r, why) => { assert.equal(r.status, 0, `${why}\n${r.stderr}`); assert.equal(r.stdout, '', `${why}: no output`); };
 const RULE = '.alfred/stack/rules/x.md';
+// The store ask goes through askOrBlock since guard prompt classes (2026-12-03, Task 4) and carries model text like every guard's, so these cases read its verdict raw, not as an exit 2.
+const rawWrite = (p, file, content, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: file, content } }, opts);
+const rawEdit = (p, file, old_string, new_string, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Edit', tool_input: { file_path: file, old_string, new_string } }, opts);
+const rawShell = (p, command, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Bash', tool_input: { command } }, opts);
 
 test('4c store: a file-tool write to a store rule, the store folders or the workspace file asks, naming the file', () => {
   const p = project('store-files').write([typed('go')]);
   p.file(RULE, '# x\n');
   const f = path.join(p.root, RULE);
-  asks(configWrite(p, f, '# y\n'), 'Write', RULE);
-  asks(configEdit(p, f, '# x', '# y'), 'Edit');
+  asks(rawWrite(p, f, '# y\n'), 'Write', RULE);
+  asks(rawEdit(p, f, '# x', '# y'), 'Edit');
   asks(hook(p, 'guard-config-protection.js', { tool_name: 'MultiEdit', tool_input: { file_path: f, edits: [{ old_string: '# x', new_string: '# y' }] } }), 'MultiEdit');
   asks(hook(p, 'guard-config-protection.js', { tool_name: 'NotebookEdit', tool_input: { notebook_path: path.join(p.root, '.alfred/stack/rules/n.ipynb'), new_source: 'x' } }), 'NotebookEdit');
-  asks(configWrite(p, path.join(p.root, '.alfred', 'workspace.json'), '{}'), 'the workspace file', '.alfred/workspace.json');
+  asks(rawWrite(p, path.join(p.root, '.alfred', 'workspace.json'), '{}'), 'the workspace file', '.alfred/workspace.json');
   const parent = path.dirname(p.root);
-  asks(configWrite(p, path.join(parent, '.alfred', 'workspace.json'), '{}'), 'a parent folder\'s workspace file');
-  asks(configWrite(p, path.join(TMP, 'elsewhere', '.alfred', 'workspace.json'), '{}'), 'an unrelated folder\'s workspace file');
-  asks(configWrite(p, path.join(p.root, 'sub', '..', RULE), '# y\n'), 'a .. spelling');
+  asks(rawWrite(p, path.join(parent, '.alfred', 'workspace.json'), '{}'), 'a parent folder\'s workspace file');
+  asks(rawWrite(p, path.join(TMP, 'elsewhere', '.alfred', 'workspace.json'), '{}'), 'an unrelated folder\'s workspace file');
+  asks(rawWrite(p, path.join(p.root, 'sub', '..', RULE), '# y\n'), 'a .. spelling');
   fs.symlinkSync(path.join(p.root, '.alfred', 'stack', 'rules'), path.join(p.root, 'linked'));
-  asks(configWrite(p, path.join(p.root, 'linked', 'x.md'), '# y\n'), 'through a symlinked folder');
-  asks(configWrite(p, `${p.root}\\.alfred\\stack\\rules\\x.md`.replace(/\//g, '\\'), '# y\n'), 'a backslash spelling');
-  asks(configWrite(p, 'C:\\proj\\.alfred\\stack\\rules\\x.md', '# y\n'), 'a drive-letter path');
+  asks(rawWrite(p, path.join(p.root, 'linked', 'x.md'), '# y\n'), 'through a symlinked folder');
+  asks(rawWrite(p, `${p.root}\\.alfred\\stack\\rules\\x.md`.replace(/\//g, '\\'), '# y\n'), 'a backslash spelling');
+  asks(rawWrite(p, 'C:\\proj\\.alfred\\stack\\rules\\x.md', '# y\n'), 'a drive-letter path');
   for (const other of ['.alfred/docs/x.md', 'src/rules/x.md', '.alfred/agents.json', '.alfred/stack/skills/s/SKILL.md'])
     quiet(configWrite(p, path.join(p.root, other), 'x\n'), other);
 });
@@ -837,13 +841,13 @@ test('4c store: a file-tool write to a store rule, the store folders or the work
 test('4c store: a write to the data-class guard list asks with its own reason; another .alfred file does not', () => {
   const p = project('store-sensitive').write([typed('go')]);
   const list = '.alfred/.sensitive-paths';
-  const r = configWrite(p, path.join(p.root, list), '!docs/ok.pdf\n');
+  const r = rawWrite(p, path.join(p.root, list), '!docs/ok.pdf\n');
   asks(r, 'Write to the list', list);
   const why = JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
   assert.ok(why.includes('your list of sensitive and cleared paths for the data-class guard'), `own reason\n${why}`);
   assert.ok(why.includes("a '!' line lets a dump or document be read without asking"), why);
   assert.ok(!why.includes('project rule source'), `not the rule-store reason\n${why}`);
-  asks(configShell(p, `echo '!x' >> ${list}`), 'a shell redirect onto the list', list);
+  asks(rawShell(p, `echo '!x' >> ${list}`), 'a shell redirect onto the list', list);
   quiet(configWrite(p, path.join(p.root, '.alfred', 'other.txt'), 'x\n'), '.alfred/other.txt');
 });
 
@@ -853,7 +857,7 @@ test('4c store: the shell routes - a redirect, sed, tee, cp, mv, rm, a folder re
   p.file('a.md', '# a\n');
   for (const cmd of [`echo x > ${RULE}`, `sed -i.bak 's/x/y/' ${RULE}`, `echo x | tee ${RULE}`, `cp a.md ${RULE}`, `mv a.md ${RULE}`, `rm ${RULE}`,
     'rm -r .alfred/stack/rules', 'mv .alfred/stack/rules old', 'rm -r .alfred/stack'])
-    asks(configShell(p, cmd), cmd);
+    asks(rawShell(p, cmd), cmd);
   asks(hook(p, 'guard-config-protection.js', { tool_name: 'PowerShell', tool_input: { command: 'Set-Content .alfred\\stack\\rules\\x.md x' } }), 'PowerShell');
   for (const cmd of [`cat ${RULE}`, `grep -n a ${RULE}`, 'rm -r .alfred', 'echo x > .alfred/docs/x.md']) quiet(configShell(p, cmd), cmd);
 });
@@ -866,11 +870,14 @@ test('4c store: a filesystem server write and move ask; every stand-down still a
   asks(hook(p, 'guard-config-protection.js', { tool_name: 'mcp__files__write_file', tool_input: { path: f, content: '# y\n' } }), 'write_file');
   asks(hook(p, 'guard-config-protection.js', { tool_name: 'mcp__files__move_file', tool_input: { source: src, destination: f } }), 'move_file');
   for (const env of [{ ALFRED_CODE_HOOKS_OFF: 'guard-config-protection' }, { CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }])
-    asks(configWrite(p, f, '# y\n', { env }), JSON.stringify(env));
-  asks(hook(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: f, content: '# y\n' }, agent_id: 'a1', agent_type: 'general-purpose' }), 'a subagent');
+    asks(rawWrite(p, f, '# y\n', { env }), JSON.stringify(env));
+  // a seat never prompts (guard prompt classes, 2026-12-03): the store write is a routine block, which a subagent gets as a deny
+  const seat = hook(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: f, content: '# y\n' }, agent_id: 'a1', agent_type: 'general-purpose' });
+  assert.equal(verdictOf(seat), 'deny', `a subagent: a deny\n${seat.stdout}`);
+  assert.ok(JSON.parse(seat.stdout).hookSpecificOutput.permissionDecisionReason.includes(RULE), 'a subagent: the deny names the file');
   const bare = project('store-bare').write([typed('go')]);
   fs.rmSync(path.join(bare.root, '.claude', 'alfred-code.stamp'));
-  asks(configWrite(bare, path.join(bare.root, RULE), '# y\n'), 'a repo never set up');
+  asks(rawWrite(bare, path.join(bare.root, RULE), '# y\n'), 'a repo never set up');
   const cursor = hook(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: f, content: '# y\n' }, cursor_version: '1.7.0' });
   assert.equal(cursor.status, 2, 'a Cursor payload keeps exit 2');
   assert.match(cursor.stderr, /hand this edit to the user: .*\.alfred\/stack\/rules\/x\.md is a project rule source/);

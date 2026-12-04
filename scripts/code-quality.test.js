@@ -411,6 +411,7 @@ test('a code-quality capture started past the fresh-session trigger is offered a
     {
         const env = { ...process.env };
         for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
+        env.ALFRED_CODE_GUARD_LEVEL = 'high'; // guard prompt classes (2026-12-03): the fresh-session block is a route block, a deny at the default level; 'high' keeps the ask this case reads
         for (const [k, dir] of [['CLAUDE_CONFIG_DIR', 'acct'], ['CLAUDE_PROJECT_DIR', 'root'], ['ALFRED_CODE_HOOK_LOG_DIR', 'log']])
         {
             env[k] = path.join(tmp, dir);

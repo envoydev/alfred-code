@@ -4,6 +4,8 @@
 // ask fixed in place, a seat's stop, garbage stdin - and pin that a run leaves this process as it found it.
 const test = require('node:test');
 require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 const assert = require('node:assert');
 const fs = require('node:fs');

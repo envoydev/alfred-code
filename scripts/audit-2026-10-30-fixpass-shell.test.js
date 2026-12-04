@@ -29,6 +29,8 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 for (const k of Object.keys(process.env))
   if (/^ALFRED_CODE_/.test(k) || k === 'CLAUDE_PLUGIN_ROOT' || k === 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE') delete process.env[k];
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 // The runner cases name this repo's guard file by path; the plugin root is the hooks folder, as a loaded plugin's is, so the
 // cross-project guard's read half leaves it open.
 process.env.CLAUDE_PLUGIN_ROOT = HOOKS;

@@ -92,6 +92,8 @@ if (cursorOff) process.exit(0);
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
+          // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
+          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -100,9 +102,9 @@ if (cursorOff) process.exit(0);
 })();
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -606,7 +608,7 @@ function rangeCap(abs, shown, lineCount, a, b) {
   const state = treeState(fileKey);
   if (state === 'new') return;
   global.BLOCK_DETAIL = { branch: 'range-cap', covered: Math.round((100 * covered) / lineCount) };
-  blockCall(payload,
+  blockCall(payload, 'route',
     `Blocked: ranged reads of ${shown} now cover ${Math.round((100 * covered) / lineCount)}% of its ${lineCount} lines in this ${actorKey === 'main' ? 'session' : 'seat'} -\n` +
       `ranges of one file may cover at most ${Math.round(CAP * 100)}% of it, on the Read tool and the shell's sed -n / head / tail / awk NR\n` +
       `alike: reconstructing a large file from splits is the whole-file read the guard exists to stop\n` +
@@ -618,6 +620,7 @@ function rangeCap(abs, shown, lineCount, a, b) {
       (state === 'changed' ? `Reviewing this change? Its diff is the review route: git diff HEAD -- '${shown}'\n` : '') +
       `A file with nothing to locate (a data table, a message map): grep -n '<the key you need>' '${shown}', then that range.\n` +
       `For the remainder:\n` + navHint(shown),
+    `read the located symbol's range with offset and limit - grep -n '<symbol>' '${shown}' gives its start`,
   );
 }
 
@@ -1373,22 +1376,24 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     const bigNamed = namedOne && !counted ? namedFindOverCap(sweepM[0], namedFind[3], namedFind[1] === 'i') : null;
     if (bigNamed) {
       global.BLOCK_DETAIL = { branch: 'named-find-dump', file: pathMod.basename(bigNamed.file) };
-      blockCall(payload,
+      blockCall(payload, 'route',
         `Blocked: ${sweep} prints ${bigNamed.file} whole - ${bigNamed.why}.\n` +
         `The find names the file, but the cat after it prints every line, which is the whole-file read the Read gate\n` +
         `blocks. Locate what you need first (the navigation tools - LSP documentSymbol / goToDefinition - or grep -n for a\n` +
         `pattern), then read only the ranges that matter. Where the navigation tools are deferred, load them first with\n` + LOAD_NAV,
+        `locate what you need first with grep -n '<pattern>', then read only that range`,
       );
     }
     if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test(sweepM[0]))) {
       global.BLOCK_DETAIL = loop ? { branch: 'sweep', var: loop.var, operand: loop.operand } : { branch: 'sweep', shape: sweep };
-      blockCall(payload,
+      blockCall(payload, 'route',
         `Blocked: whole-file sweep of source files via ${sweep}.\n` +
         `Every file in the sweep is dumped unchecked - the per-file size gate cannot see a loop\n` +
         `variable or a find placeholder. Per alfred-navigation.md, locate what you need first\n` +
         `(the navigation tools - LSP documentSymbol / goToDefinition - or grep -n for a pattern), then read only the\n` +
         `ranges that matter. If you genuinely need one whole small file, cat it by name. Where the navigation\n` +
         `tools are deferred, load them first with\n` + LOAD_NAV,
+        `locate what you need first with grep -n '<pattern>', then read only that range`,
       );
     }
   }
@@ -1423,10 +1428,11 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
       || unquotedMatch(seg, hseg, /\b(?:less|more)\s+((?:-\S+\s+)*\S+)/)
       || unquotedMatch(seg, hseg, /\bawk\s+(?:['"])1(?:['"])\s+((?:-\S+\s+)*\S+)/);
     if (unb && gatedIn(unb[1])) {
-      blockCall(payload,
+      blockCall(payload, 'route',
         'Blocked: unbounded whole-file dump (head -n <huge> / tail -n +1 / less / awk \'1\').\n' +
         'Per alfred-navigation.md, read the located range - the navigation tools\' goToDefinition, or a bounded\n' +
         'sed -n \'<start>,<end>p\' once you know where to look. Where the navigation tools are deferred, load them first with\n' + LOAD_NAV,
+        "read the located range with sed -n '<start>,<end>p' '<file>'",
       );
     }
 
@@ -1470,9 +1476,10 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     const subSweep = unquotedMatch(seg, hseg, SUBST_SWEEP);
     if (subSweep && SWEEP_EXT_ANY.test(subSweep[0])) {
       global.BLOCK_DETAIL = { branch: 'sweep', shape: 'substitution' };
-      blockCall(payload,
+      blockCall(payload, 'route',
         `Blocked: a listing substitution (${subSweep[0].slice(0, 120)}) hands every file it names to the dump verb - a whole-file sweep.\n` +
         `Name the one file and read a range, or grep -n across them for what you need first:\n` + LOAD_NAV,
+        `name the one file and read a range, or grep -n across them for what you need first`,
       );
     }
     const entries = files.map((f) => ({ f, printed: (lc) => lc })).concat(spanFiles(seg, fseg), gcSpans);
@@ -1495,9 +1502,10 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     if (/[*?[]/.test(f) && (GATED_EXT.test(f) || SWEEP_EXT_ANY.test(f))) {
       const matched = unfollowedCd ? null : globFiles(nativePath(f));
       if (matched && smallFiles(matched)) continue;
-      blockCall(payload,
+      blockCall(payload, 'route',
         `Blocked: a glob (${f}) hands every matching file to cat - a whole-file sweep, whatever each one weighs.\n` +
         `Name the one file and read a range, or locate the symbol first:\n` + navHint(f),
+        `name the one file and read a range, or grep -n '<pattern>' '${f}' first`,
       );
     }
     if (!GATED_EXT.test(f)) {
@@ -1507,12 +1515,13 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
       const size = sizeOf(f);
       if (size > BIG_BYTES) {
         global.BLOCK_DETAIL = { branch: 'size', bytes: size };
-        blockCall(payload,
+        blockCall(payload, 'route',
           `Blocked: whole-file print of ${f} (${Math.round(size / 1024)}KB) via ${payload.tool_name}.\n` +
           `A file this large does not fit a tool result - printing it whole spends its entire size on context, the\n` +
           `whole-file Read the Read gate blocks routed through the shell. Take what you came for instead:\n` +
           `  grep -n '<pattern>' '${f}'   ->  then a bounded sed -n '<start>,<end>p' on the lines it names\n` +
           `  head -c 2000 '${f}'          ->  the first bytes, when it has no lines\n`,
+          `grep -n '<pattern>' '${f}', then a bounded sed -n '<start>,<end>p' on the lines it names`,
         );
       }
       continue;
@@ -1524,7 +1533,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     // Read half's own 'half the file or less per range'.
     const n = shown(lc);
     if (lc > THRESHOLD && n > THRESHOLD && (n === lc || n > lc / 2)) {
-      blockCall(payload,
+      blockCall(payload, 'route',
         `Blocked: ${n === lc ? 'whole-file dump' : `a ${n}-line span`} of ${f} (${lc} lines) via ${payload.tool_name}.\n` +
         `Per alfred-navigation.md, a bare cat/sed of a large source file is the same\n` +
         `whole-file read the Read gate blocks - routed through the shell.\n` +
@@ -1532,6 +1541,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
           ? `It is a git object, so bound the print: git show '${f}' | grep -n '<pattern>', then\n` +
             `git show '${f}' | sed -n '<start>,<end>p' on the lines it names (git diff <rev> -- <path> for what changed).\n`
           : navHint(f)),
+        `locate what you need first with grep -n '<pattern>' '${f}', then read that range`,
       );
     }
     }
@@ -1546,10 +1556,11 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   } catch (err) {
     if (!(err instanceof JudgeBudget)) throw err;
     global.BLOCK_DETAIL = { branch: 'budget', matched: err.message };
-    blockCall(payload, `Blocked: this command is too large or too deeply nested for the read guard to judge inside its\n` +
+    blockCall(payload, 'route', `Blocked: this command is too large or too deeply nested for the read guard to judge inside its\n` +
       `budget (${JUDGE_WORK.max} characters of judging) - nothing ran, and a command it cannot judge is read as the whole-file dump it may be.\n` +
       `Split it into smaller commands, or locate what you need first and read that range. Where the navigation tools\n` +
-      `are deferred, load them first with\n` + LOAD_NAV);
+      `are deferred, load them first with\n` + LOAD_NAV,
+      'split the command into smaller commands, or locate what you need first and read that range');
   }
   process.exit(0);
 }
@@ -1607,8 +1618,9 @@ if (!GATED_EXT.test(path)) {
       pages = (buf.toString('latin1').match(/\/Type\s*\/Page(?![A-Za-z])/g) || []).length;
     } catch { pages = 0; }
     if (pages > 0 && pages <= 10) process.exit(0);
-    blockCall(payload, `Blocked: whole-file Read of ${path} (${Math.round(size / 1024)}KB, ${pages ? `${pages} pages` : 'page count unknown'}).\n`
-      + 'Read a PDF by page: Read with `pages: "1-5"` (at most 20 pages a call), then the next range only if the first did not answer.\n');
+    blockCall(payload, 'route', `Blocked: whole-file Read of ${path} (${Math.round(size / 1024)}KB, ${pages ? `${pages} pages` : 'page count unknown'}).\n`
+      + 'Read a PDF by page: Read with `pages: "1-5"` (at most 20 pages a call), then the next range only if the first did not answer.\n',
+      `Read ${path} with pages: "1-5" (at most 20 pages a call)`);
   }
   if (size > BIG_BYTES && whole && !planFile) {
     // A grep remedy needs LINES. This branch judges size, not language, so it also catches the 93KB
@@ -1623,7 +1635,7 @@ if (!GATED_EXT.test(path)) {
       head = buf.subarray(0, n);
     } catch { /* unreadable - fall back to the line-based remedy */ }
     const unlined = !!head && (head.includes(0) || head.toString('latin1').split('\n').some((l) => l.length > 1000));
-    blockCall(payload,
+    blockCall(payload, 'route',
       `Blocked: whole-file Read of ${path} (${Math.round(size / 1024)}KB).\n` +
       `A file this large does not fit a tool result - reading it whole spends its entire size on\n` +
       `context, and every message after it re-sends that. Take what you came for instead:\n` +
@@ -1634,6 +1646,7 @@ if (!GATED_EXT.test(path)) {
           + `  file '${path}'              ->  what it is, when the bytes say nothing`
         : `  grep -n '<pattern>' '${path}'   ->  then Read with offset+limit on the lines it names\n`
           + `A persisted/spilled output is the common case here: grep or tail it, never Read it whole.`),
+      `grep -n '<pattern>' '${path}', then Read with offset and limit on the lines it names`,
     );
   }
   process.exit(0);
@@ -1648,12 +1661,13 @@ const wholeShape = (input.offset ?? 0) <= 1 && (input.limit == null || input.lim
 // the whole file (limit: 2000 from the top) is a whole-file Read wearing a range.
 if (wholeShape) {
   const state = treeState(pathMod.resolve(anchorDirs[0] || process.cwd(), path));
-  blockCall(payload,
+  blockCall(payload, 'route',
     `Blocked: whole-file Read of ${path} (${lineCount} lines). Read is for code you've ALREADY located: locate the\n` +
       `symbol, then Read its range with offset+limit. A limit covering the whole file is still a whole read, and ranges\n` +
       `of one file may cover at most ${Math.round(CAP * 100)}% of it per session - never read it in halves.\n` +
       (state === 'changed' ? `Reviewing this change? Its diff is the review route: git diff HEAD -- '${path}'\n` : '') +
       navHint(path),
+    `locate the symbol, then Read its range with offset and limit`,
   );
 }
 

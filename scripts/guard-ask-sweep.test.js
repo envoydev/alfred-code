@@ -52,7 +52,7 @@ const MARKER = Object.freeze({
 });
 // The marker count each file carries today, by marker. A site added to a Stop branch or a CLI usage exit changes one on purpose.
 const EXPECTED_MARKERS = Object.freeze({
-  'stack/hooks/guard-stop-contract.js': { [MARKER.stop]: 11, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-stop-contract.js': { [MARKER.stop]: 12, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
   'stack/hooks/shell-guards.js': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
   'stack/hooks/guard-secret-value.js': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
   'stack/hooks/secrets-run.js': { [MARKER.cli]: 1 },
@@ -143,7 +143,10 @@ test('B62: a docs-session hold on a hand-back is a deny in default, auto and don
       r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
       const out = r.hook({ hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message: 'status: DONE\ncontract_version: 3' }, permission_mode: mode, ...seat }, GIT);
       assert.strictEqual(verdictOf(out), 'deny', `${mode}: ${out.stdout}`);
-      assert.match(blockText(out), /^Docs check: you changed src\/Api\/Program\.cs/, mode);
+      // the hold is a route site (guard prompt classes, 2026-12-03): its text follows the route lead
+      const [lead, ...held] = blockText(out).split('\n');
+      assert.match(lead, /^Not asked - take this route instead: \S/, mode);
+      assert.match(held.join('\n'), /^Docs check: you changed src\/Api\/Program\.cs/, mode);
     } finally { r.rm(); }
   }
 });

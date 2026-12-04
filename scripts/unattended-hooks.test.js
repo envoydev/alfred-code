@@ -18,6 +18,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 // C19: the session's own stack env never decides a case
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_PLUGIN_ROOT;
 // The runner's own entrypoint (cli in an interactive session, sdk-cli under claude -p) never decides a case.
 delete process.env.CLAUDE_CODE_ENTRYPOINT;

@@ -870,6 +870,8 @@ function main()
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
+          // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
+          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }
@@ -888,7 +890,7 @@ function main()
     }
     global.BLOCK_DETAIL = { branch: route };
 
-    blockCall(payload,
+    blockCall(payload, 'critical',
         'Blocked: rewriting or deleting a shared branch (main/master/develop, or the remote\'s default branch) is forbidden - a house rule enforced here, no prose copy to consult - ' +
         'no force-push, branch deletion, or --mirror. Push to a feature branch and open a PR; ' +
         'use --force-with-lease only on your own feature branch. If the user wants this push, it is theirs to run: ' +
@@ -896,9 +898,9 @@ function main()
 }
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-protected-force-push' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-protected-force-push', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }

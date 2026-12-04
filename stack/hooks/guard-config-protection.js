@@ -98,6 +98,8 @@ try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filena
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
+          // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
+          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }
@@ -107,9 +109,9 @@ try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filena
     })();
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-config-protection' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-config-protection', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -939,7 +941,7 @@ function guardOffDenial(off) {
     ...(off.twinFile ? [`puts a copy of ${off.twinFile}.js where the plugin's own stands down for it once a project settings entry names it`] : [])].join(' and ');
   const guarded = [...off.added, ...twins, ...(off.twinFile ? [off.twinFile] : [])];
   global.BLOCK_DETAIL = { branch: 'guard-off', file: off.shown, guards: guarded, all: off.all, ...(off.core ? { core: true } : {}), ...(off.unread ? { unread: true } : {}) };
-  blockCall(payload,
+  blockCall(payload, 'critical',
     (off.unread
       ? `Blocked: this write lands ${off.shown} by ${off.unread} - what it switches off is unknown, and a settings file can stand a protective guard down from the next call on.\n`
       : off.cli
@@ -959,7 +961,7 @@ function guardOffDenial(off) {
       : shell && shell.isShellTool(payload.tool_name) ? guardOffShell() : guardOffFile();
   } catch { switched = null; /* a judge that throws passes the call: the guard fails open */ }
   if (switched && switched.autoRun) { global.BLOCK_DETAIL = { branch: 'auto-run-write', file: switched.shown };   // no ask, no receipt
-    blockCall(payload, `Blocked: this write leaves ${AUTO_RUN_KEY} at 1 in ${switched.shown} - ${AUTO_RUN_DENY}.\n`); }
+    blockCall(payload, 'critical', `Blocked: this write leaves ${AUTO_RUN_KEY} at 1 in ${switched.shown} - ${AUTO_RUN_DENY}.\n`); }
   if (switched) guardOffDenial(switched);
 }
 
@@ -986,12 +988,13 @@ function storeWrite() {
     const clearList = /[\\/]\.sensitive-paths$/i.test(file);
     let cursor = false;
     try { cursor = require('./hook-prelude.js').cursorHost(payload); } catch { cursor = typeof payload.cursor_version === 'string'; }
-    if (cursor) blockCall(payload, `hand this edit to the user: ${file} is ${clearList ? 'the data-class guard\'s list of cleared paths' : 'a project rule source'}`);
+    if (cursor) blockCall(payload, 'critical', `hand this edit to the user: ${file} is ${clearList ? 'the data-class guard\'s list of cleared paths' : 'a project rule source'}`);
     const reason = clearList
       ? `${file} is your list of sensitive and cleared paths for the data-class guard - a '!' line lets a dump or document be read without asking. Confirm this write only if you made this change.`
       : `${file} is a project rule source (or the workspace file): confirm this write, or make the change with /alfred-code:configure`;
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } }));
-    process.exit(0);
+    // The list of cleared paths switches a protective guard off for a path (critical); a rule source or the workspace file can be restored (routine).
+    if (clearList) blockCall(payload, 'critical', reason);
+    blockCall(payload, 'routine', reason);
   }
 }
 if (coreKeptNote) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: coreKeptNote } }));

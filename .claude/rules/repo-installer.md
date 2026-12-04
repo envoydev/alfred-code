@@ -26,8 +26,8 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
   `mdl` pin badge and row 'Pinned <model>/<effort>' to its frontmatter - 2.1.5 M57 - and a row's ', max <n> turns'
   to its `maxTurns`, 2.1.6 M59).
 
-- `setup-plugin/` - the Alfred Code plugin: nine COMMANDS - the six guided ones below and the three mode switches under
-  `commands/mode/` (`/alfred-code:mode:auto-run`, `:scoring`, `:auto-compact`; the manifest lists the commands FOLDER, so
+- `setup-plugin/` - the Alfred Code plugin: ten COMMANDS - the six guided ones below and the four mode switches under
+  `commands/mode/` (`/alfred-code:mode:auto-run`, `:scoring`, `:auto-compact`, `:guard-level`; the manifest lists the commands FOLDER, so
   the sub-folder becomes the name's `mode:` segment; their mechanics are the auto-run passage of `repo-hooks.md`) - and one router SKILL.
   - `/alfred-code:init` is ONE command in two phases (setup merged into it, the user's ruling of 2026-10-17): its first
     call (`stamp.js state`) routes. `not-installed` runs the INSTALL phase (`references/init-install.md` - the selection
@@ -153,7 +153,7 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     core's prelude gates from the plugin root (2.1.5 M4: the csv, `hook_profile: minimal`, the alias and a Cursor payload
     stand them down; GATE 4 is skipped, `setUp: false`, since the gate serves init's install phase), and a layer-table denial writes a
     block row where the repo is set up; the Cursor-gate test takes its file list from the commands the core launches.
-  - None of the nine carries `allowed-tools` - settled: it is a per-turn permission pre-approval, not a
+  - None of the ten carries `allowed-tools` - settled: it is a per-turn permission pre-approval, not a
     restriction or a context saving.
 
 ## The stack's delivery surfaces
@@ -193,7 +193,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   the one call that scope takes) and never installed beside, uninstalled, disabled, moved or named with a
   `--scope managed` command (`plugins.leftAt`).
 - **The mode block (mode commands v2 stage 3, 3.11.0; before it the auto-compact window per model of 2026-10-14).**
-  The five mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`) in the
+  The six mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_GUARD_LEVEL`) in the
   env of the checkout's own settings file (`layout.modeFile`: `<root>/.claude/settings.local.json`; a same-repository
   child and a worktree resolve to the top's) are the user's typed modes, and ONE writer holds them, `stack/hooks/
   mode-settings.js writeModes(root, updates, env)`, which also writes Claude Code's `autoCompactEnabled` and
@@ -204,7 +204,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   still at the stack's own ledger hash taking its reseed row), and seeds no mode key into a local file with no
   `.variables`; after the pass one `refresh` call runs `writeModes` - `--auto-compact on` writes `1`, `off` removes the
   key, else a team's `1` (`.variables`, a chain member's included) is copied once into a file without the key; a
-  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the five keys out (an emptied file
+  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the six keys out (an emptied file
   goes). `ALFRED_CODE_AUTO_COMPACT` is never seeded since 3.11.0 (`seed: false`, its `flag` the installer's own), and
   the `auto-compact-seed-retired` migration takes a seeded `0` out of `settings.json` and `.variables`. The settings
   pass writes no window any more: rows an earlier release ledgered (`managed-settings: <file>:modelSettings.<id>.

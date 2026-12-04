@@ -71,6 +71,21 @@
       }
     },
     {
+      "key": "ALFRED_CODE_GUARD_LEVEL",
+      "default": "medium",
+      "ask": false,
+      "seed": false,
+      "what": "how much a guard asks (guard prompt classes, 2026-12-03): `medium` (the seed) asks a person only for a critical act - one that cannot be undone - and, under auto-run with the user away, parks it; a routine block is parked under auto-run and a route block is never asked. `high` asks wherever a person can answer, as before the classes; `low` parks a critical act under auto-run at once. Never seeded. `/alfred-code:mode:guard-level high|medium|low`, typed on its own line, saves it to the checkout's own settings.local.json (`medium` removes the key), new sessions included.",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "high",
+          "medium",
+          "low"
+        ]
+      }
+    },
+    {
       "key": "ALFRED_CODE_SCORING_LEVEL",
       "default": "80",
       "renamed_from": "ALFRED_CODE_SCORER_LEVEL",

@@ -282,10 +282,12 @@ test('an older file with no autoCompact key is rewritten once', () =>
 
 test('modesLine: the ON line\'s words, in its order', () =>
 {
-    assert.strictEqual(S().modesLine({ autoRun: true, scorer: { on: true, level: 80, rounds: 3 }, autoCompact: { on: true, at: 400000 } }), 'Modes ON: auto-run, scoring (level 80), auto-compact (at 400k)');
+    assert.strictEqual(S().modesLine({ autoRun: true, scorer: { on: true, level: 80, rounds: 3 }, autoCompact: { on: true, at: 400000 } }), 'Modes ON: auto-run, scoring (level 80 rounds 3), auto-compact (at 400k)');
     assert.strictEqual(S().modesLine({ autoRun: false, scorer: { on: false, level: 80, rounds: 3 }, autoCompact: { on: true, at: null } }), 'Modes ON: auto-compact');
     assert.strictEqual(S().modesLine({ autoRun: false, scorer: null, autoCompact: null }), '');
     assert.strictEqual(S().modesLine(null), '');
+    assert.strictEqual(S().modesLine({ autoRun: false, scorer: { on: true, level: 80 }, autoCompact: null }), 'Modes ON: scoring (level 80)', 'an old status with no rounds');
+    for (const rounds of [0, -1, 2.5, '3', null]) assert.strictEqual(S().modesLine({ autoRun: false, scorer: { on: true, level: 80, rounds }, autoCompact: null }), 'Modes ON: scoring (level 80)', `rounds ${JSON.stringify(rounds)}`);
 });
 
 test('auto-run reads compact without the fresh engine', () =>
@@ -1894,4 +1896,14 @@ test('readerOn: with no plugin key set the answer is false, whatever the machine
     assert.strictEqual(S().readerOn(g.root, { CLAUDE_CONFIG_DIR: g.account }, { layout: { ...LAYOUT, managedSettingsFile: () => g.managed } }), false, `the stubbed managed path, a real one ${real ? 'exists' : 'is absent'} on this machine`);
     g.managedFile({ enabledPlugins: { 'some-other-plugin@market': true } });
     assert.strictEqual(g.on(), false, 'a managed file with another plugin only');
+});
+
+test('modesLine: a guard level other than medium is listed last', () =>
+{
+    assert.ok(S().modesLine({ autoRun: true, guardLevel: 'low' }).endsWith('guard level low'));
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'low' }), 'Modes ON: auto-run, guard level low');
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'high', scorer: { on: true, level: 80, rounds: 3 } }), 'Modes ON: auto-run, scoring (level 80 rounds 3), guard level high');
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'medium' }), 'Modes ON: auto-run');
+    assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'loud' }), 'Modes ON: auto-run');
+    assert.strictEqual(S().modesLine({ autoRun: false, guardLevel: 'medium' }), '');
 });

@@ -66,9 +66,9 @@ test('modeFile: the root file for a project at its top, the top file for a child
     assert.strictEqual(layout.modeFile(child, { platform: 'win32' }), path.join(child, '.claude', 'settings.local.json'));
     assert.strictEqual(layout.modeFile(loose), path.join(loose, '.claude', 'settings.local.json'));
 });
-test('MODE_KEYS: the five, AUTO_RUN outside VARIABLE_KEYS, the other four inside', () =>
+test('MODE_KEYS: the six, AUTO_RUN outside VARIABLE_KEYS, the other five inside', () =>
 {
-    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS')]);
+    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('GUARD_LEVEL')]);
     assert.ok(!layout.VARIABLE_KEYS.includes(K('AUTO_RUN')));
     for (const k of layout.MODE_KEYS.slice(1)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
 });
@@ -492,6 +492,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
         FRESH_SESSION_PAYBACK: (e) => fresh.paybackOf(e),
         WORKSPACE: (e) => layout.workspaceOn({ env: e, projectRoot: empty }),
         ROOT_SKILLS: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_ROOT_SKILLS || 'own',
+        GUARD_LEVEL: (e) => prelude.guardLevel(e),
         GUARD_ASK: (e) => require('../stack/hooks/hook-prelude.js').canAsk({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, e),
     };
     // The user's ruling of 2026-10-21: an unset tier takes the DEFAULT trigger, never its own seed - so two tiers read

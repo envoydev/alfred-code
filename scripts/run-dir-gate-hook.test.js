@@ -13,6 +13,8 @@ const { writeTable, readRunDir, findMarker } = require('./run-dir-gate/effects.j
 const { RESOLVE_LINE, OFF_SWITCH } = require('./run-dir-gate/constants.js');
 const { realLong } = require('./test-paths.js');
 const SUITE = require('./hook-test-env').isolateHookSuite({ ownTmp: true });
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
 const ROOT = path.join(__dirname, '..');
 const HOOK = path.join(ROOT, 'setup-plugin', 'hooks', 'run-dir-gate.js');

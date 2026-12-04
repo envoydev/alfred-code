@@ -466,7 +466,7 @@ test('scoring: env on injects the on line with the level, the run cap and every 
 test('scoring: all four keys unset read the catalog defaults - on, level 80, rounds 3, plan files only (B1)', () => {
     assert.ok(prompt('a1b', 'plan it').endsWith(` scoring: on (level 80, rounds 3, env)${PLAN_LINE}`));
     assert.ok(prompt('a1b', 'plan it', { ALFRED_CODE_SCORING_OUTPUTS: '' }).endsWith(` scoring: on (level 80, rounds 3, env)${PLAN_LINE}`), 'set empty: unset, plan files only');
-    assert.strictEqual(msgOf('a1b', 'plan it'), 'Modes ON: scoring (level 80)');
+    assert.strictEqual(msgOf('a1b', 'plan it'), 'Modes ON: scoring (level 80 rounds 3)');
     assert.strictEqual(stateOf(), null, 'the default writes no mode file');
 });
 test('mode command: scoring on writes the mode file and says the [mode] line; off writes 0 (AC7)', () => {
@@ -475,7 +475,7 @@ test('mode command: scoring on writes the mode file and says the [mode] line; of
     assert.ok(ctx.startsWith('[mode] scoring is ON (level 80, rounds 3)\n'), ctx.slice(0, 80));
     assert.strictEqual(ctx.split('\n').filter((l) => l.startsWith('[mode]')).length, 1, 'one [mode] line, a line of its own');
     assert.match(ctx, /scoring: on \(level 80, rounds 3, env\)/);
-    assert.strictEqual(on.systemMessage, 'Modes ON: scoring (level 80)');
+    assert.strictEqual(on.systemMessage, 'Modes ON: scoring (level 80 rounds 3)');
     assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING, '1');
     assert.match(prompt('a2', 'next', OFF), /scoring: on \(level 80, rounds 3, env\)/, 'the file outranks the launch env');
     assert.doesNotMatch(prompt('a2', 'next', OFF), /\[mode\]/, 'only the command\'s own prompt carries the line');
@@ -610,15 +610,16 @@ test('ON line: lists exactly the modes on, on the prompt that turns one on or of
     assert.strictEqual(msgOf('e1', 'plain', OFF), undefined, 'nothing on - no message');
     assert.strictEqual(msgOf('e1', `${AUTO_CMD} on`, OFF), 'Modes ON: auto-run, auto-compact');
     assert.strictEqual(msgOf('e2', '/mode-auto-run fix X', OFF), 'Modes ON: auto-run, auto-compact');
-    assert.strictEqual(msgOf('e3', `${SCORING} on`, OFF), 'Modes ON: scoring (level 80)');
-    assert.strictEqual(msgOf('e3', 'next', OFF), 'Modes ON: scoring (level 80)');
+    assert.strictEqual(msgOf('e3', `${SCORING} on`, OFF), 'Modes ON: scoring (level 80 rounds 3)');
+    assert.strictEqual(msgOf('e3', 'next', OFF), 'Modes ON: scoring (level 80 rounds 3)');
     clearMode();   // the scoring command wrote the mode file, which outranks the env the lines below set
-    assert.strictEqual(msgOf('e4', `${AUTO_CMD} on`, { ALFRED_CODE_SCORING_LEVEL: '90' }), 'Modes ON: auto-run, scoring (level 90), auto-compact');
+    assert.strictEqual(msgOf('e4', `${AUTO_CMD} on`, { ALFRED_CODE_SCORING_LEVEL: '90' }), 'Modes ON: auto-run, scoring (level 90 rounds 3), auto-compact');
     autoStamp('e5');
-    assert.strictEqual(msgOf('e5', 'next', ON), 'Modes ON: auto-run, scoring (level 80), auto-compact');
+    assert.strictEqual(msgOf('e5', 'next', ON), 'Modes ON: auto-run, scoring (level 80 rounds 3), auto-compact');
     assert.ok(prompt('e5', 'next', OFF).endsWith(` ${AUTO_LINE}`));
-    assert.strictEqual(msgOf('e5', `${AUTO_CMD} off`, ON), 'Modes ON: scoring (level 80)');
+    assert.strictEqual(msgOf('e5', `${AUTO_CMD} off`, ON), 'Modes ON: scoring (level 80 rounds 3)');
     assert.strictEqual(msgOf('e5', `${AUTO_CMD} off`, OFF), undefined);
+    assert.strictEqual(msgOf('e6', 'next', { ALFRED_CODE_SCORING_ROUNDS: '5' }), 'Modes ON: scoring (level 80 rounds 5)', 'the rounds the scorer holds');
     clearStamp();
     assert.doesNotMatch(prompt('e6', 'next', OFF), /auto-run: on/);
 });
@@ -678,7 +679,7 @@ test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists a
 test('ON line: a refused start (another session running, empty /mode-auto-run) does not list auto-run; the mode command is never refused there (AC8, D4)', () => {
     clearStamp();
     assert.strictEqual(msgOf('f1', '/mode-auto-run', OFF), undefined, 'an empty /mode-auto-run');
-    assert.strictEqual(msgOf('f1', '/mode-auto-run', ON), 'Modes ON: scoring (level 80)');
+    assert.strictEqual(msgOf('f1', '/mode-auto-run', ON), 'Modes ON: scoring (level 80 rounds 3)');
     // another session's stamp, its transcript beside this one written just now
     const tdir = fs.mkdtempSync(path.join(TMP, 'tr-'));
     fs.writeFileSync(path.join(tdir, 'other-sid.jsonl'), '{}\n');
@@ -807,7 +808,7 @@ test('T5 scoring at the prompt', () => {
 // ---------------------------------------------------------------------------------------------
 test('v2 scoring on 75: both keys stored, the line and the ON line say the level', () => { seedSkillCopy(); const m = outOf('s1', '/alfred-code:mode:scoring on 75');
     assert.deepStrictEqual(pick(modeOf(ROOT).env, ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL']), { ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '75' });
-    assert.match(lineOf(m), /^\[mode\] scoring is ON \(level 75, rounds 3\)$/); assert.match(m.systemMessage, /Modes ON: .*scoring \(level 75\)/); });
+    assert.match(lineOf(m), /^\[mode\] scoring is ON \(level 75, rounds 3\)$/); assert.match(m.systemMessage, /Modes ON: .*scoring \(level 75 rounds 3\)/); });
 test('v2 scoring off 85, then on: off at 85 kept, then on at 85', () => { assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring off 85')), /^\[mode\] scoring is OFF \(level 85, rounds 3 kept\)$/);
     assert.match(lineOf(outOf('s2', '/alfred-code:mode:scoring on')), /^\[mode\] scoring is ON \(level 85, rounds 3\)$/); });
 for (const n of ['59', '101']) test(`v2 scoring on ${n}: nothing changes`, () => { const before = rawMode(ROOT);
@@ -838,7 +839,7 @@ test('v2 scoring off 90 3: both stored and scoring off', () => { const m = outOf
 for (const text of ['scoring on 90 3 4', 'scoring on 90 x', 'scoring on x 3', 'auto-run on 3']) test(`v2 ${text} is extra: nothing written, no [mode] line from the scoring hook`, () => { const before = rawMode();
     assert.strictEqual(lineOf(outOf('s1', `/alfred-code:mode:${text}`)), ''); assert.strictEqual(rawMode(), before); });
 test('v2 a new session reads the mode with no command typed in it', () => { outOf('s1', '/alfred-code:mode:scoring off'); assert.doesNotMatch(outOf('s9', 'hello').systemMessage || '', /scoring/);
-    outOf('s1', '/alfred-code:mode:scoring on'); assert.match(outOf('s9', 'hello').systemMessage, /scoring \(level \d+\)/); });
+    outOf('s1', '/alfred-code:mode:scoring on'); assert.match(outOf('s9', 'hello').systemMessage, /scoring \(level \d+ rounds \d+\)/); });
 test('v2 no switch file is written, and one left by v1 is not read', () => { outOf('s1', '/alfred-code:mode:scoring off'); assert.ok(!fs.existsSync(switchFileOf('s1')));
     outOf('s1', '/alfred-code:mode:scoring on'); fs.mkdirSync(path.dirname(switchFileOf('s3')), { recursive: true }); fs.writeFileSync(switchFileOf('s3'), 'off\n');
     assert.match(outOf('s3', 'hello').systemMessage, /scoring/); });
@@ -848,3 +849,39 @@ test('v2 a failed save says why', () => { putRawMode(ROOT, '{ bad'); assert.stri
 test('v2 the ON line: auto-compact for either cause, with the window when it is known', () => { putMode(ROOT, { env: { ALFRED_CODE_AUTO_COMPACT: '1' }, modelSettings: { [MODEL]: { autoCompactWindow: 400000 } } });
     assert.match(outOf('s1', 'hello', {}, { transcript_path: transcriptFor(MODEL) }).systemMessage, /^Modes ON: .*auto-compact \(at 400k\)$/);
     putMode(ROOT, { env: { ALFRED_CODE_AUTO_COMPACT: '1' } }); assert.match(outOf('s1', 'hello').systemMessage, /auto-compact$/); });
+
+// the guard level (guard prompt classes, 2026-12-03): /alfred-code:mode:guard-level high|medium|low saves ALFRED_CODE_GUARD_LEVEL
+const GUARD_LEVEL = '/alfred-code:mode:guard-level';
+const GUARD_KEY = 'ALFRED_CODE_GUARD_LEVEL';
+test('guard level: low and high write the key and say the [mode] line', () => {
+    assert.strictEqual(lineOf(outOf('gl1', `${GUARD_LEVEL} low`)), '[mode] guard level is LOW');
+    assert.strictEqual(modeOf().env[GUARD_KEY], 'low');
+    assert.strictEqual(lineOf(outOf('gl1', `${GUARD_LEVEL} HIGH`)), '[mode] guard level is HIGH');
+    assert.strictEqual(modeOf().env[GUARD_KEY], 'high');
+});
+test('guard level: medium removes the key, the default, and keeps the user\'s other env key', () => {
+    putMode(ROOT, { env: { [GUARD_KEY]: 'low', MY_KEY: 'keep' } });
+    assert.strictEqual(lineOf(outOf('gl2', `${GUARD_LEVEL} medium`)), '[mode] guard level is MEDIUM');
+    assert.deepStrictEqual(modeOf().env, { MY_KEY: 'keep' });
+});
+test('guard level: a word other than the three changes nothing', () => {
+    putMode(ROOT, { env: { [GUARD_KEY]: 'low' } });
+    const before = rawMode();
+    assert.strictEqual(lineOf(outOf('gl3', `${GUARD_LEVEL} loud`)), '[mode] the guard level is high, medium or low - nothing changed');
+    assert.strictEqual(lineOf(outOf('gl3', `${GUARD_LEVEL} on`)), '[mode] the guard level is high, medium or low - nothing changed');
+    assert.strictEqual(rawMode(), before);
+});
+test('guard level: the loader carries the saved key into a hook env', () => {
+    outOf('gl4', `${GUARD_LEVEL} low`);
+    const env = { CLAUDE_PROJECT_DIR: ROOT };
+    require('../stack/hooks/layout.js').applyVariables(ROOT, env);
+    assert.strictEqual(env[GUARD_KEY], 'low');
+});
+test('guard level: the next prompt reads the saved level, and the Modes ON line lists it unless medium', () => {
+    outOf('gl5', `${GUARD_LEVEL} low`);
+    autoStamp('gl5');
+    assert.match(msgOf('gl5', `${AUTO_CMD} on`, OFF), /^Modes ON: auto-run, .*guard level low$/);
+    assert.match(msgOf('gl5', 'next', OFF), /guard level low$/);
+    outOf('gl5', `${GUARD_LEVEL} medium`);
+    assert.doesNotMatch(msgOf('gl5', 'next', OFF), /guard level/);
+});

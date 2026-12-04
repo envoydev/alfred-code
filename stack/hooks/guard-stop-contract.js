@@ -161,10 +161,16 @@ if (cursorOff) process.exit(0);
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
-          // An ask says so: a user's No on it reads like their own rejection of the AskUserQuestion, and this field tells the two apart (hookAskedCall).
-          ...(global.BLOCK_VERDICT && global.BLOCK_VERDICT.decision === 'ask' ? { decision: 'ask' } : {}),
+          // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
+          // An ask says so there: a user's No on it reads like their own rejection of the AskUserQuestion, and `decision` tells the two apart (hookAskedCall).
+          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
+    }
+    // A main-session Stop hold that is a close also asks for the run's parked acts (parkedHoldText); written past the ledger row
+    // and by the pipe's own writer, so the row's reason stays the hold's first line. The list hold wrote its own text already.
+    if (code === 2 && payload.hook_event_name === 'Stop' && !global.PARKED_WRITTEN) {
+      try { const extra = parkedHoldText(payload, payload.last_assistant_message); if (extra) w(`\n${extra}\n`); } catch { /* the list waits for the next Stop */ }
     }
     exit(code);
   };
@@ -192,7 +198,7 @@ function autoAnswerRowsSince(sinceMs) {
   });
 }
 // Whether a hook asked the user about this call: a block row of the hook-blocks ledger that carries the call's id and says `ask`
-// (`decision: 'ask'` on a guard's block row, `mode: 'ask'` on the secret guard's own row). The ledger is a file the model can write:
+// (`decision: 'ask'` on a guard's block row, `mode: 'ask'` on the secret guard's own row of an older release). The ledger is a file the model can write:
 // a forged row makes one declined ask count as a hook's refusal and nothing more.
 function hookAskedCall(id) {
   if (!id || typeof id !== 'string') return false;
@@ -272,9 +278,9 @@ function ledgerRow(row) {
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2. Not a Stop
 // hold: those stay exit 2 (Claude Code gives Stop and SubagentStop no ask).
-function blockCall(input, text) {
+function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-stop-contract' })); }
+  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-stop-contract', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -1929,7 +1935,7 @@ const secretExposure = () => credentialScan().user;
 const secretInSession = () => secretExposure() !== null;
 
 // The CONSENT to a value being in this transcript is the secret guard's own ask (swap 1, ruling 10): its hook-blocks
-// row with `mode: 'ask'` and the exposure's call id says the host was asked about that Read, and the tool result in the
+// row with `decision: 'ask'` (an older release wrote `mode: 'ask'`) and the exposure's call id says the host was asked about that Read, and the tool result in the
 // transcript says the user allowed it - such a shape is not re-asked for rotation every turn. The ledger is a file the
 // model can write: a forged row skips one rotation ask and nothing more. No receipt is read any more.
 function askedExposure(row) {
@@ -1941,7 +1947,7 @@ function askedExposure(row) {
     const rows = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8').split('\n');
     return rows.some((line) => {
       if (!line.includes(row.id)) return false;
-      try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && r.mode === 'ask' && r.tool_use_id === row.id; } catch { return false; }
+      try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && r.tool === 'Read' && (r.decision === 'ask' || r.mode === 'ask') && r.tool_use_id === row.id; } catch { return false; }
     });
   } catch {
     return false; // no ledger - no consent recorded
@@ -2004,6 +2010,72 @@ function closesRun(text) {
   const progress = progressOf(t);
   if (progress && progress.n < progress.m) return false;
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
+}
+// The parked list (guard prompt classes, 2026-12-03; hook-prelude.js parkedRows / clearParked / parkedHeldFile). A park is a guard's
+// act held for the user under auto-run; the close must print each under 'Left for you'. A row counts as printed when its `act`'s first
+// PARKED_NAME_CHARS characters stand in the text. Only the main session acts, and with a live run marker only on the run's close
+// (a mid-run Stop keeps the list for it).
+const PARKED_LEAD = "Parked for you this run - print each under 'Left for you':";
+const PARKED_NAME_CHARS = 80;
+// An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
+const listedAct = (row) => require('./hook-prelude.js').redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
+// A run marker counts only while this session's AUTO stamp is live: a marker left by a run whose stamp lapsed hides nothing.
+const runLive = (input) => {
+  const marker = runMarkerOf(input);
+  if (!marker || !fs.existsSync(marker)) return false;
+  const stamp = stampOf(input);
+  return Boolean(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first));
+};
+function parkedState(input, text) {
+  const none = { acts: false, unnamed: [] };
+  try {
+    if (input.agent_id) return none;
+    if (runLive(input) && !closesRun(text)) return none;
+    const rows = require('./hook-prelude.js').parkedRows(input);
+    const body = String(text || '');
+    return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(listedAct(row).slice(0, PARKED_NAME_CHARS))) };
+  } catch { return none; }
+}
+// The text that asks the close for its unnamed parked acts, one `- <act> (<guard>)` line each, and the mark that the hold asked
+// for them; '' where nothing is owed.
+function parkedHoldText(input, text) {
+  const { unnamed } = parkedState(input, text);
+  if (!unnamed.length) return '';
+  try { const mark = require('./hook-prelude.js').parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
+  return `${PARKED_LEAD}\n${unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`).join('\n')}`;
+}
+// Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at
+// or before that time go, so an act parked after the hold stays for the next close.
+function parkedClear(input, untilMs) {
+  try { require('./hook-prelude.js').clearParked(input, process.env, untilMs); } catch { /* an unremovable list is asked for again at the next Stop */ }
+}
+// The time a hold mark was written: its own text, else the file's time.
+function heldMarkTime(mark) {
+  const written = Date.parse(fs.readFileSync(mark, 'utf8').trim());
+  return Number.isFinite(written) ? written : fs.statSync(mark).mtimeMs;
+}
+// The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act. A mark clears the rows that
+// were listed when it was written; a row parked after it, a stale mark included, stays.
+function parkedOnHeldPass(input, text) {
+  if (input.agent_id) return;
+  try {
+    const mark = require('./hook-prelude.js').parkedHeldFile(input);
+    if (mark && fs.existsSync(mark)) return parkedClear(input, heldMarkTime(mark));
+  } catch { return; }
+  const state = parkedState(input, text);
+  if (state.acts && !state.unnamed.length) parkedClear(input);
+}
+// The list's own hold, the last of this hook's holds: holds the close once for the acts it leaves out, clears the list where it
+// names them all.
+function parkedHold(input, text) {
+  const state = parkedState(input, text);
+  if (!state.acts) return;
+  const owed = parkedHoldText(input, text);
+  if (!owed) return parkedClear(input);
+  blockDetail('parked-acts', String(state.unnamed.length));
+  global.PARKED_WRITTEN = true;
+  process.stderr.write(`${owed}\n`);
+  process.exit(2); // guard-ask: Stop hold
 }
 // Removes this session's run marker when `text` is a run close under its live AUTO stamp; true once the marker is gone.
 function endRunOnClose(input, text) {
@@ -2646,6 +2718,7 @@ if (payload.hook_event_name === 'Stop') {
   // the auto-fields hold - and ends the run in the AUTO-RUN section (review 2026-11-27, finding 2).
   if (stopHeld(payload)) {
     endRunOnClose(payload, payload.last_assistant_message);
+    parkedOnHeldPass(payload, payload.last_assistant_message);
     process.exit(0);
   }
   // The probes below count per TURN, and a continuation is the same turn - they read only the turn's own Stop.
@@ -2954,6 +3027,8 @@ if (payload.hook_event_name === 'Stop') {
   const autoMarker = autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first) ? runMarkerOf(payload) : null;
   let markerStat = null;
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
+  // The parked list's hold runs last among the holds: a close met every check above first, and a hold that fired carried the list itself.
+  parkedHold(payload, text);
   if (markerStat && endRunOnClose(payload, prose)) process.exit(0);
   if (markerStat && endRunOnTypedStop(payload, autoMarker)) process.exit(0);
   if (markerStat) {
@@ -3700,7 +3775,7 @@ if (payload.tool_name === 'AskUserQuestion') {
   } catch { userStepHit = null; }
   if (userStepHit) {
     global.BLOCK_DETAIL = { branch: 'user-step' };
-    blockCall(payload, userStepHit.reason);
+    blockCall(payload, 'route', userStepHit.reason, USER_STEP_REASON);
   }
 }
 let autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
@@ -3798,12 +3873,13 @@ function reAskDeny() {
     + 'so it is not answered yet: answer that question, put no ask in this turn, and end it. The ask comes back when their next '
     + 'message picks, approves or says go on - or re-send it unchanged if the answer itself needs their pick now.';
   breadcrumb(`block reask: ${open.kind}`);
-  // The ask (guards ask, D1): the prelude asks where a person can answer and denies otherwise. The row above is this site's
-  // own, so the verdict it leaves for the exit wrapper is dropped: the wrapper must not write a second row for this block.
+  // The ask (guards ask, D1): the prelude asks where a person can answer and denies otherwise. The row below is this site's
+  // own and carries the verdict's fields, so the verdict is dropped after it: the exit wrapper must not write a second row.
   let wrote = false;
-  let decision = '';
-  try { const p = require('./hook-prelude.js'); decision = p.askOrBlock(payload, why, { guard: 'guard-stop-contract' }); wrote = true; delete global.BLOCK_VERDICT; } catch { /* no prelude: today's deny */ }
-  ledgerRow({ agent: null, tool_use_id: payload.tool_use_id || null, reason: redactShapes(why.split('\n')[0]).slice(0, 200), detail: { branch: 'reask', kind: open.kind }, ...(decision === 'ask' ? { decision } : {}) });
+  let fields = {};
+  try { const p = require('./hook-prelude.js'); p.askOrBlock(payload, why, { guard: 'guard-stop-contract', cls: 'route', route: 'answer the user\'s question in prose and end the turn' }); wrote = true; fields = p.verdictFields(); } catch { /* no prelude: today's deny */ }
+  ledgerRow({ agent: null, tool_use_id: payload.tool_use_id || null, reason: redactShapes(why.split('\n')[0]).slice(0, 200), detail: { branch: 'reask', kind: open.kind }, ...fields });
+  delete global.BLOCK_VERDICT;
   if (!wrote) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })); // guard-ask fallback: no prelude
   reaskDenied = true;
   process.exit(0);
@@ -4055,7 +4131,7 @@ if (payload.tool_name === 'AskUserQuestion') {
         if (dropHandoff) reasons.push('a fresh-session hand-off where a fresh session does not pay back with the cache warm');
         global.BLOCK_DETAIL = { branch: 'ask-voice', voice: voice.map((v) => v.split(' (')[0]), numbers: !!numbers, other: typeIntoOther, unmarked, misMarked, newCycle: !!newCycle, blind: !!blind, noReview: !!noReview, compactFresh, pointsAbove, dropHandoff };
         denied = true;
-        blockCall(payload, `Blocked: this AskUserQuestion carries ${reasons.join('; ')}.${autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
+        blockCall(payload, 'route', `Blocked: this AskUserQuestion carries ${reasons.join('; ')}.${autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
           + (voice.length ? ` The house voice (alfred-interaction.md) covers an ask's question, header, labels and descriptions, and the user reads them as written.` : '')
           + (typeIntoOther ? ` A picked option returns only its LABEL - a value the user must type goes in plain prose that ends the turn, and the ask carries what they can PICK (${pickLabels}).` : '')
           + (unmarked ? ` Mark the recommended option '(Recommended)' and list it first. A question that must wait for the user - a hard stop, a rule every later session follows, privacy or another person's data or access, money, deleting data on the user's machine that the user did not name and this run did not make, an act that cannot be undone - still marks its safe option, and opens 'waits for you: <why>'; auto-run never answers it.` : '')
@@ -4065,7 +4141,8 @@ if (payload.tool_name === 'AskUserQuestion') {
           + (newCycle ? ` A finished cycle closed in this chat, so add a fresh-session option to this first ask of a new cycle - ${fresh.payText(newCycle.ctx, fresh.freshVerdict(newCycle.ctx))} Also state the new cycle's \`Size:\` line in the question - or, if this ask still belongs to the finished cycle, re-send it unchanged.` : '')
           + (compactFresh ? ` Here the session compacts past its window's trigger and the work goes on, so no ask offers a new session.${tooFew ? ' A question left with one option is no question: take that option and drop the question.' : ''}` : '')
           + (dropHandoff ? ` ${notPay}${leftAlone ? ` A question left with one option is no question: take that option${leftAlone.options[0] ? ` - '${String(leftAlone.options[0].label || '')}' -` : ''} and drop the question.` : ''}` : '')
-          + (mechanical && resend.length ? ` Re-send the ask with these questions - only ${[voice.length ? 'the dashes and quotes' : '', numbers ? 'the fresh option\'s numbers' : '', compactFresh ? 'the fresh-session option dropped' : '', pointsAbove ? 'the resume-block pointer' : '', dropHandoff ? 'the fresh-session hand-off dropped' : ''].filter(Boolean).join(' and ')} changed:\n${JSON.stringify(resend, null, 1)}\n` : '\n'));
+          + (mechanical && resend.length ? ` Re-send the ask with these questions - only ${[voice.length ? 'the dashes and quotes' : '', numbers ? 'the fresh option\'s numbers' : '', compactFresh ? 'the fresh-session option dropped' : '', pointsAbove ? 'the resume-block pointer' : '', dropHandoff ? 'the fresh-session hand-off dropped' : ''].filter(Boolean).join(' and ')} changed:\n${JSON.stringify(resend, null, 1)}\n` : '\n'),
+          'fix what the block names, then re-send the AskUserQuestion');
       }
       else if (voice.length) notes.push(`The ask just sent carried ${voice.join(' and ')} after its first denial. Keep the house voice `
         + `(alfred-interaction.md) in every later ask: single dashes, single quotes.`);

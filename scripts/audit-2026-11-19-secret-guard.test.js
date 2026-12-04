@@ -58,7 +58,7 @@ test('B6-S1: a YAML block of 130,000 lines is read on the Read route and by the 
   const dir = project();
   const read = call(dir, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(dir, 'big.yml') } });
   assert.strictEqual(read.status, 0, read.stderr.slice(0, 200));
-  assert.strictEqual(JSON.parse(read.stdout).hookSpecificOutput.permissionDecision, 'ask', 'the password under the block is found');
+  assert.strictEqual(JSON.parse(read.stdout).hookSpecificOutput.permissionDecision, 'deny', 'the password under the block is found (a route block since guard prompt classes, 2026-12-03: denied, with the redacted view as its route)');
   const masked = call(dir, posted('head -1 big.yml; cat .env', `doc: |\nAPI_TOKEN=${TOKEN}\n`));
   assert.strictEqual(masked.status, 0, masked.stderr.slice(0, 200));
   assert.strictEqual(JSON.parse(masked.stdout).hookSpecificOutput.updatedToolOutput.stdout, 'doc: |\nAPI_TOKEN=<set (36 chars)>\n');

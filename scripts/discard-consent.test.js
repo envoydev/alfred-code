@@ -88,7 +88,7 @@ test('the typed word clears a stash drop only after the model proposed that entr
   git('stash', 'push', '-qm', 'user work');
   const named = transcript(dir, [typed('what is left?'), said('`stash@{0}` holds a stale copy. Drop it?'), typed('then drop')]);
   assert.equal(runRm(dir, 'git stash drop stash@{0}', named).status, 0, 'the user typed the drop after seeing the proposal');
-  assert.equal(runRm(dir, 'git stash drop stash@{0}', named, { agent_id: 'seat-1' }).status, 'ask', 'review F14: a seat is not the main session');
+  assert.equal(runRm(dir, 'git stash drop stash@{0}', named, { agent_id: 'seat-1' }).status, 'deny', 'review F14: a seat is not the main session - and a seat is never asked (guard prompt classes), so the discard is a deny');
   const unnamed = transcript(dir, [typed('what is left?'), said('One old entry is left.'), typed('then drop')]);
   assert.equal(runRm(dir, 'git stash drop stash@{0}', unnamed).status, 'ask', 'the entry was never named');
   const kept = transcript(dir, [said('`stash@{0}` is your WIP - keep it.'), typed('drop it')]);

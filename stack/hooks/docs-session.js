@@ -1008,12 +1008,14 @@ function answerRow(root, input, a, key, reply) {
   log(root, input, { event: 'ask-answer', agent: key, via: a.via || 'stop', sections: asked, warned: a.warned || [], rewrote, outcome, saidDocsOk: saidDocsOk(reply) });
 }
 
-// The one write of a PreToolUse block (guards ask, D1): the prelude asks where a person can answer and denies otherwise, and
-// writes the hook's one JSON object itself. A SubagentHandback is denied in every mode (canAsk). With no prelude: today's deny.
-function blockWrite(input, reason) {
+const HOLD_ROUTE = 'repeat the change now; the docs it needed are in the reason';
+// The one write of a PreToolUse block (guards ask, D1): the prelude decides (a route block - this guard's - is a deny with the route
+// lead at the default level, an ask only at level high where a person can answer) and writes the hook's one JSON object itself.
+// A SubagentHandback is denied in every mode (canAsk). With no prelude: today's deny.
+function blockWrite(input, reason, route = HOLD_ROUTE) {
   let prelude = null;
   try { prelude = require('./hook-prelude.js'); } catch { /* an install without the prelude denies as before */ }
-  if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session' }); return; }
+  if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session', cls: 'route', route }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })); // guard-ask fallback: no prelude
 }
 
@@ -1026,7 +1028,8 @@ function handback(input, root, docs) {
   if (a.blocked) { if (!a.answered) answerRow(root, input, a, key, report); return; }
   const reason = seatAsk(input, root, docs, a, key, HANDBACK_LAST);
   if (!reason) return;
-  blockWrite(input, reason);
+  blockWrite(input, reason, 'update the docs the reason names, then send the hand-back again');
+  blockRow(root, input, reason);
 }
 
 function subagentStop(input, root, docs) {
@@ -1039,11 +1042,14 @@ function subagentStop(input, root, docs) {
     return;
   }
   const reason = seatAsk(input, root, docs, a, key, SEAT_REPORT_LAST);
-  if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason })); // guard-ask: Stop hold
+  if (!reason) return;
+  process.stdout.write(JSON.stringify({ decision: 'block', reason })); // guard-ask: Stop hold
+  blockRow(root, input, reason);
 }
 
 // The ask itself, shared by both routes: null when this agent owes none, else the reason - and the agent's state then
-// records it (blocked, the asked ids, the instant), so neither route asks it twice.
+// records it (blocked, the asked ids, the instant), so neither route asks it twice. Each route writes the block row after its
+// own verdict.
 function seatAsk(input, root, docs, a, key, closing) {
   // One block per agent, whatever it answered, and never one for an agent whose start was never seen: with no
   // snapshot there is nothing that says what this agent changed, and a guess would ask the wrong seat.
@@ -1108,7 +1114,6 @@ function seatAsk(input, root, docs, a, key, closing) {
   a.askedAt = new Date().toISOString();
   saveState(input.session_id, a, key);
   log(root, input, { event: 'ask-update', agent: key, agentType: input.agent_type || '', via: a.via, sections: asks.map((r) => r.id), warnings: warnings.map((r) => r.id), files: files.slice(0, 5), kinds: [...new Set(hits.map((h) => h.kind))] });
-  blockRow(root, input, reason);
   return reason;
 }
 
@@ -1337,12 +1342,17 @@ function unattendedRow(root, input, kind) {
   } catch {}
   blockRow(root, input, `${kind} skipped - nobody at the terminal`, { mode: 'unattended', kind });
 }
+function verdictFieldsOf() {
+  try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; }
+}
+// A block row written after its verdict carries the decision, the class and the run (verdictFields); a row naming a `mode` is a
+// measurement and carries none, and a Stop hold, which no ask or deny answers, finds none set.
 function blockRow(root, input, reason, extra = {}) {
   try {
     const home = HOME || root;
     const dir = layout ? layout.statsPath(home, ['hook-blocks']) : path.resolve(home, docsRootEnv(), 'hook-blocks');
     fs.mkdirSync(dir, { recursive: true });
-    const row = { ts: new Date().toISOString(), hook: 'docs-session.js', event: input.hook_event_name || '', tool: input.mcpTool || input.tool_name || '', ...extra };
+    const row = { ts: new Date().toISOString(), hook: 'docs-session.js', event: input.hook_event_name || '', tool: input.mcpTool || input.tool_name || '', ...(extra.mode ? {} : verdictFieldsOf()), ...extra };
     if (MEMBER_REL) row.member = MEMBER_REL;
     const file = path.join(dir, `${String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
     fs.appendFileSync(file, `${JSON.stringify({ ...row, reason: String(reason).split('\n')[0].slice(0, 200) })}\n`);
@@ -1438,8 +1448,8 @@ function stampAfterTimeoutWrite(input, root) {
     + "was closed by Claude Code's idle timeout ('No response after ...'), so nobody answered it. Re-ask through ONE\n"
     + 'AskUserQuestion when the user is back and write the stamp from their answer.';
   log(root, input, { event: 'stamp-after-timeout', target: rel });
+  blockWrite(input, reason, 're-ask through ONE AskUserQuestion when the user is back, and write the stamp from their answer');
   blockRow(root, input, reason);
-  blockWrite(input, reason);
   return true;
 }
 // PF1 (spec 6, D12): a plan folder's status.json and scoring.json are written by their scripts only, and its approved
@@ -1499,8 +1509,8 @@ function planFolderWrite(input, root) {
         event = 'approved-plan-write';
       } else continue;
       log(root, input, { event, target: rel });
+      blockWrite(input, reason, 'record the change through node .claude/hooks/plan-status.js (decide, deviate or add-task), or start the new scope in a new plan folder');
       blockRow(root, input, reason);
-      blockWrite(input, reason);
       return true;
     }
   } catch { /* fail-open */ }
@@ -1551,8 +1561,8 @@ function stampedPlanWrite(input, root) {
     + 'the cycle in one `ungated: <why>` line. Only a stamp line (Gated, Approved, Conformance, Completed, Status, Deviations,\n'
     + 'Result) may change in this file, through Edit, MultiEdit or Write - never a shell write.';
   log(root, input, { event: 'stamped-plan', target: rel });
+  blockWrite(input, reason, 'start the new scope in a new plan file (task-solve from step 1), or state the work as one `ungated: <why>` line');
   blockRow(root, input, reason);
-  blockWrite(input, reason);
   return true;
 }
 
@@ -1698,17 +1708,17 @@ function seatHold(input, root, docs) {
     'notification wakes this session, so no polling - fold its digest in, then write. This hold is made once per dispatch.',
   ].join('\n');
   log(root, input, { event: 'seat-hold', target, seats: out.map(([, s]) => s.type) });
+  deny(input, reason, 'wait for the analyzer seats to hand back, fold their digest in, then write');
   blockRow(root, input, reason);
-  deny(input, reason);
   return true;
 }
-const deny = (input, reason) => {
+const deny = (input, reason, route) => {
   // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
   let text = PATH_LINE ? require('./preferences-session.js').withPathLine(reason, PATH_LINE) : reason;
   if (ENTRY && text.length + 2 + ENTRY.text.length <= 7000 && claimed()) text += `\n\n${ENTRY.text}`;
   WROTE = true;
-  blockWrite(input, text);
+  blockWrite(input, text, route);
 };
 
 // Before this call runs, the tree is still the one the session found when the main session has written nothing and run
@@ -1856,8 +1866,8 @@ function preToolUse(input, root, docs, state) {
     ].join('\n');
   }
   log(root, input, { event: 'hold', target: targets[0], offered: hits.map((h) => h.id), via: first ? 'cover' : hits.length ? 'words' : 'none' });
-  blockRow(root, input, reason);
   deny(input, reason);
+  blockRow(root, input, reason);
 }
 
 // The one ask this hook makes - a finished agent's SubagentStop and the main session's Stop send the same shape, so

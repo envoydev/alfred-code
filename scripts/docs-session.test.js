@@ -3,6 +3,8 @@
 const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 require('./hook-test-env').isolateHookSuite({ ownTmp: true }); // its per-session state files left 138 per run in the machine's temp dir (2026-10-16)
+// Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -681,6 +683,8 @@ test('one block per agent: the continuation stop and a later change are both sil
 const handBack = (s, id, message, extra = {}) => ({ hook_event_name: 'PreToolUse', session_id: s, tool_name: 'SubagentHandback', tool_input: { message }, agent_id: id, agent_type: 'dotnet-implementer', ...extra });
 const answers = (r) => r.read('.alfred/statistics/docs-log.jsonl').trim().split('\n').filter((l) => l.includes('"ask-answer"')).map((l) => JSON.parse(l));
 
+// A hand-back hold is a route block (guard prompt classes, 2026-12-03): its deny opens with the route lead line, which `afterLead` cuts.
+const afterLead = (text) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
 test('deep review: a seat is asked at its first hand-back, the retry passes with the answer, and SubagentStop stays quiet', () => {
   const r = watched();
   try {
@@ -690,7 +694,8 @@ test('deep review: a seat is asked at its first hand-back, the retry passes with
     const first = r.hook(handBack(s, 'h1', 'status: DONE\ncontract_version: 3'), GIT);
     assert.ok(refused(first), first.stdout);
     const reason = blockReason(first);
-    assert.match(reason, /^Docs check: you changed src\/Api\/Program\.cs\n\nOne section documents this file - 'orders'/);
+    assert.match(reason, /^Not asked - take this route instead: update the docs the reason names, then send the hand-back again\n/, 'the route leads');
+    assert.match(afterLead(reason), /^Docs check: you changed src\/Api\/Program\.cs\n\nOne section documents this file - 'orders'/);
     assert.match(reason, /Your report was NOT delivered\. Answer this first, then call SubagentHandback again: the docs line first\n\(docs ok, or the section you rewrote\), then your report unchanged/);
     assert.doesNotMatch(reason, /This reply is what your caller receives/, 'the SubagentStop closing is not this route\'s');
     assert.match(r.read(`.alfred/statistics/hook-blocks/${s}.jsonl`), /"event":"PreToolUse","tool":"SubagentHandback"/);
@@ -3135,7 +3140,7 @@ test('B62: a SubagentHandback hold denies in every mode, with no additionalConte
       const out = r.hook({ ...handBack(s, 'h1', 'status: DONE\ncontract_version: 3'), permission_mode: mode }, GIT);
       assert.strictEqual(verdictOf(out), 'deny', `${mode}: ${out.stdout}`);
       assert.strictEqual(JSON.parse(out.stdout).hookSpecificOutput.additionalContext, undefined, mode);
-      assert.match(blockText(out), /^Docs check: you changed src\/Api\/Program\.cs/, mode);
+      assert.match(afterLead(blockText(out)), /^Docs check: you changed src\/Api\/Program\.cs/, mode);
     } finally { r.rm(); }
   }
 });

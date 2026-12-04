@@ -655,14 +655,20 @@ function releaseRecord() {
   heldLock = null;
   try { if (fs.readFileSync(lock, 'utf8') === id) fs.rmSync(lock, { force: true }); } catch { /* gone already */ }
 }
+// A hold's row is written after its verdict and carries the decision, the class and the run (verdictFields); a row naming a
+// `mode` (a context hand-over, a probe) is a measurement and carries none.
 function blockRow(ctx, input, kind, reason, extra = {}) {
   try {
     const home = ctx.ledger || ctx.home;
     if (ctx.member) extra = { member: ctx.member, ...extra };
     const dir = layout ? layout.statsPath(home, ['hook-blocks']) : path.resolve(home, dataRootRel(), 'statistics', 'hook-blocks');
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, `${safe(input.session_id)}.jsonl`), `${JSON.stringify({ ts: new Date().toISOString(), hook: 'preferences-session.js', event: input.hook_event_name || '', tool: input.tool_name || '', ...extra, kind, reason: String(reason).split('\n')[0].slice(0, 200) })}\n`);
+    const fields = extra.mode ? {} : verdictFieldsOf();
+    fs.appendFileSync(path.join(dir, `${safe(input.session_id)}.jsonl`), `${JSON.stringify({ ts: new Date().toISOString(), hook: 'preferences-session.js', event: input.hook_event_name || '', tool: input.tool_name || '', ...extra, kind, reason: String(reason).split('\n')[0].slice(0, 200), ...fields })}\n`);
   } catch {}
+}
+function verdictFieldsOf() {
+  try { return prelude().verdictFields(); } catch { return {}; }
 }
 
 // ---- what a call does ---------------------------------------------------------------------------------------------
@@ -1253,7 +1259,7 @@ let PUSH = null, WROTE = false; const ENTRY_ROOM = 3600;
 const DENY_ONLY_ENV = Object.freeze({ ALFRED_CODE_GUARD_ASK: '0' });
 function holdCall(input, text) {
   const p = prelude();
-  if (p && p.askOrBlock) { p.askOrBlock(input, text, { guard: 'preferences-session', env: { ...process.env, ...DENY_ONLY_ENV } }); return; }
+  if (p && p.askOrBlock) { p.askOrBlock(input, text, { guard: 'preferences-session', cls: 'route', route: 'read the preferences this reason hands over, then repeat the call', env: { ...process.env, ...DENY_ONLY_ENV } }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: text } })); // guard-ask fallback: no prelude
 }
 function emit(event, extra, input) {
@@ -1540,8 +1546,8 @@ function main() {
     emit('PreToolUse', { additionalContext: `preferences-session could not keep its read record, so it holds nothing - read ${docsNamed.join(', ')} before this change.` });
     return;
   }
-  blockRow(ctx, input, kinds.join('+'), reasons.join('\n\n'));
   emit('PreToolUse', { block: true, permissionDecisionReason: reasons.join('\n\n') }, input);
+  blockRow(ctx, input, kinds.join('+'), reasons.join('\n\n'));
 }
 
 module.exports = { seatGetsPush, hostLines, parseDoc, scopeOf, clean, codeNeeds, codeReason, gitReason, gitWrites, exempt, contextOf, relOf, personalPush, seatPush, seatDocs, shellMarks, shellReads, memoryLine, CODE_DOCS, GIT_DOC, PERSONAL_DOC, INLINE_CAP, PUSH_CAP, MEMORY_ROOM };

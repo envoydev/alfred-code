@@ -482,6 +482,9 @@ test('SG1 D2: the key file is guarded by name - a Read, a Grep, a copy of it and
     for (const extra of [floor, {}]) assert.equal(call('Bash', { command: c }, extra).status, 2, c);
   const msg = call('Bash', { command: `cp .alfred/${KEY} copy.txt` }, floor).stderr;
   assert.match(msg, /key file/); assert.match(msg, /--presence/); assert.doesNotMatch(msg, /--with-sensitive/);
+  const leadOf = (text) => text.split('\n').find((line) => line.startsWith('Not asked - take this route instead:')) || '';
+  assert.match(leadOf(msg), /--presence/, 'the key file\'s route lead names the presence read');
+  assert.doesNotMatch(leadOf(msg), /--with-sensitive/);
   // a read of it - a find handing it to a reader included - runs above the floor, and the masker reads what it printed:
   // a key file's credential verdicts only (card item 4: its slugs, hosts and org names were masked inside ordinary words)
   for (const c of [`cat .alfred/${KEY}`, `source .alfred/${KEY}`, `find ~/.companion -name ${KEY} -exec cat {} +`, `find . -name ${KEY} | xargs cat`, `cat $(find . -name ${KEY})`]) {
@@ -504,3 +507,10 @@ test('SG1 D2: the key file is guarded by name - a Read, a Grep, a copy of it and
     for (const extra of [floor, {}]) assert.equal(call('Bash', { command: c }, extra).status, 0, c);
 });
 
+
+test('a copy of the store: the route lead names the runner that reaches a command needing the values, not the file views', () =>
+{
+  const { dir } = project('lead');
+  const lead = (run({ tool_name: 'Bash', tool_input: { command: 'cp .alfred/.sensitive-data /tmp/out' }, cwd: dir, session_id: 'suite' }).stderr.split('\n')).find((line) => line.startsWith('Not asked - take this route instead:')) || '';
+  assert.match(lead, /--with-sensitive -- "<command line>"/, lead);
+});

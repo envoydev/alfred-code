@@ -155,17 +155,24 @@ const dataRootOf = (env) =>
 };
 
 // One block row in the hook-blocks ledger, in the shape guard-layer-table.js writes. Best-effort: telemetry never breaks the gate.
-function appendBlockRow(payload, reason, env)
+function appendBlockRow(payload, reason, env, fields = {})
 {
     try
     {
         const project = path.resolve(env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), dataRootOf(env), EFFECTS.statisticsDir, EFFECTS.blocksDir);
         const session = String(payload.session_id || EFFECTS.noSession).replace(EFFECTS.unsafeSessionChar, '_');
         fs.mkdirSync(project, { recursive: true });
-        const row = { ts: new Date().toISOString(), hook: HOOK_FILE, event: EVENT, tool: payload.tool_name || TOOL, reason: reason.slice(0, BLOCK_REASON_MAX), detail: { branch: BLOCK_BRANCH } };
+        const row = { ts: new Date().toISOString(), hook: HOOK_FILE, event: EVENT, tool: payload.tool_name || TOOL, reason: reason.slice(0, BLOCK_REASON_MAX), detail: { branch: BLOCK_BRANCH }, ...fields };
         fs.appendFileSync(path.join(project, `${session}.jsonl`), `${JSON.stringify(row)}\n`);
     }
     catch { /* telemetry never breaks the gate */ }
+}
+
+// The decision, class and run of the verdict the prelude just wrote; {} where it holds none.
+function verdictFieldsOf(prelude)
+{
+    try { return typeof prelude.verdictFields === 'function' ? prelude.verdictFields() : {}; }
+    catch { return {}; }
 }
 
 // Answers on stdout for a verdict; a deny also leaves its block row where the repo is set up (`record`). A deny goes through
@@ -175,12 +182,13 @@ function emit(verdict, payload, { record, env, prelude })
 {
     const output = hookOutput(verdict);
     if (!output) return;
-    if (verdict.decision === VERDICT.deny && record) appendBlockRow(payload, verdict.reason, env); // guard-ask: run-dir verdict, asked below
     if (verdict.decision === VERDICT.deny && prelude && typeof prelude.askOrBlock === 'function') // guard-ask: run-dir verdict, asked below
     {
-        prelude.askOrBlock(payload, verdict.reason, { env, guard: 'run-dir-gate' });
+        prelude.askOrBlock(payload, verdict.reason, { env, guard: 'run-dir-gate', cls: 'route', route: 'run the resolve block again and use the run dir its newest RESOLVED or REUSING line prints' });
+        if (record) appendBlockRow(payload, verdict.reason, env, verdictFieldsOf(prelude));
         return;
     }
+    if (verdict.decision === VERDICT.deny && record) appendBlockRow(payload, verdict.reason, env); // guard-ask: run-dir verdict, asked below
     process.stdout.write(JSON.stringify(output)); // no prelude handed over: the verdict as it stands
 }
 

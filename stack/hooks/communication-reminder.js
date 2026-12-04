@@ -458,6 +458,22 @@ function scoringNow(flags, root, sid) {
     return { ...s, on: flag === 'on', level: level || s.level, rounds: rounds || s.rounds, flag, saved: ms.said(r), source: 'env' };   // this prompt wrote the child's own value
   } catch { return null; }
 }
+// The guard level for this prompt: the saved ALFRED_CODE_GUARD_LEVEL the loader gave, then the typed word saved to the mode
+// file (`medium` is the default, so it removes the key). `said` is the [mode] line of a typed guard-level command, else ''.
+function guardLevelNow(flags, root) {
+  const read = () => (typeof pre.guardLevel === 'function' ? pre.guardLevel(process.env) : 'medium');
+  try {
+    if (!flags || flags.mode !== 'guard-level') return { level: read(), said: '' };
+    if (flags.extra) return { level: read(), said: '[mode] the guard level is high, medium or low - nothing changed' };
+    const word = flags.guardLevel;
+    if (!word) return { level: read(), said: `[mode] guard level is ${read().toUpperCase()}` };
+    const ms = require('./mode-settings.js');
+    const r = ms.writeModes(root, { ALFRED_CODE_GUARD_LEVEL: word === 'medium' ? null : word });
+    if (r.why) return { level: read(), said: `[mode] guard level could not be saved: ${ms.WHY[r.why]} - nothing changed` };
+    if (r.changed) ledgerRow({ mode: 'probe', kind: 'guard-level-flag', reason: `probe: guard level ${word} saved to the mode file`, detail: { level: word } });
+    return { level: word, said: `[mode] guard level is ${word.toUpperCase()}${ms.said(r)}` };
+  } catch { return { level: 'medium', said: '' }; }
+}
 // ' (at 400k)' when a settings file names this session's model's compaction window (the engine's own reader), else ''.
 function compactAt() {
   try { const fresh = require('./fresh-session.js'); fresh.use(payload); const n = fresh.autoCompactWindow();
@@ -479,6 +495,7 @@ function modesText(prompt) {
     const flags = parsed && parsed.family ? parsed : null;   // a mode command line, or a `/mode-auto-run <request>`
     const auto = autoRunNow(flags);
     const s = scoringNow(flags, root, sid);
+    const guard = guardLevelNow(flags, root);
     const lines = [];
     if (s && s.usable) {
       if (s.flag === 'off') lines.push('scoring: off');
@@ -497,8 +514,9 @@ function modesText(prompt) {
     // auto-compact: auto-run, or the variable - this prompt's typed on or off first, while the hook that saves it runs
     const typed = flags && flags.compact && !pre.hookDisabled('guard-fresh-session-start', process.env) ? flags.compact : '';
     const compact = auto || (typed ? typed === 'on' : Boolean(typeof pre.compactCause === 'function' && pre.compactCause(payload, process.env, flags)));
-    const on = [auto ? 'auto-run' : '', scoring ? `scoring (level ${s.level})` : '', compact ? `auto-compact${compactAt()}` : ''].filter(Boolean);
-    const line = !(parsed && parsed.mode === 'scoring') || parsed.extra || !s ? ''
+    const on = [auto ? 'auto-run' : '', scoring ? `scoring (level ${s.level}${Number.isInteger(s.rounds) && s.rounds > 0 ? ` rounds ${s.rounds}` : ''})` : '', compact ? `auto-compact${compactAt()}` : '', guard.level !== 'medium' ? `guard level ${guard.level}` : ''].filter(Boolean);
+    const line = parsed && parsed.mode === 'guard-level' ? guard.said
+      : !(parsed && parsed.mode === 'scoring') || parsed.extra || !s ? ''
       : !s.usable || s.copy === 'user-invocable-only' ? `[mode] scoring is not available here: ${SCORING_UNUSABLE[s.copy] || (s.usable ? 'the scoring skill is user-invocable-only here' : 'a scoring hook is switched off')}`
         : s.said || `[mode] scoring is ${scoring ? `ON${s.flag ? '' : scoringFrom(root, true)} (level ${s.level}, rounds ${s.rounds})` : `OFF${s.flag ? '' : scoringFrom(root, false)}${s.flag === 'off' ? ` (level ${s.level}, rounds ${s.rounds} kept)` : ''}`}${s.saved || ''}`;
     return { context: lines.map((l) => ` ${l}`).join('') + cap, message: prompt !== null && on.length ? `Modes ON: ${on.join(', ')}` : '', line, autoRun: auto, scoring: s };

@@ -113,25 +113,29 @@ const appendRow = (row) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), hook: path.basename(__filename), event: EVENT, tool: payload.tool_name || '', ...row }) + '\n');
 };
-// The row names the call (`tool_use_id`) and, for an ask, says `ask`: the stop contract joins a hook's ask to the user's No on it
+// The row names the call (`tool_use_id`) and carries the verdict's `decision`: the stop contract joins a hook's ask to the user's No on it
 // by those two fields (`hookAskedCall`), so a No on this gate's prompt is read as a refusal, not as an answer.
-function blockRow(reason, table, decision) {
+function blockRow(reason, table) {
   if (unsetRepo) return;
-  try { appendRow({ reason: reason.slice(0, 200), detail: { branch: table }, ...(payload.tool_use_id ? { tool_use_id: String(payload.tool_use_id) } : {}), ...(decision === 'ask' ? { decision: 'ask' } : {}) }); } catch { /* telemetry is never allowed to break the gate */ }
+  try { appendRow({ reason: reason.slice(0, 200), detail: { branch: table }, ...(payload.tool_use_id ? { tool_use_id: String(payload.tool_use_id) } : {}), ...verdictFieldsOf() }); } catch { /* telemetry is never allowed to break the gate */ }
+}
+// The decision, the class and the run of the verdict the gate just wrote (the prelude's verdictFields); {} for a void, which no ask or deny answers.
+function verdictFieldsOf() {
+  try { return (prelude || require(PRELUDE)).verdictFields(); } catch { return {}; }
 }
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks where a person can answer and denies otherwise; with no
 // prelude, today's exit 2. `blockCall` writes the row itself, after the verdict, so an ask row carries the call id and `decision: 'ask'`. A deny keeps the text's own `MARKER: ` lead, which the
 // readers below count in a tool result (the valve of three); a prompt names the guard itself, so its text drops the lead.
-function blockCall(input, text, branch) {
+function blockCall(input, cls, text, route, branch) {
   let code = 2;
   try {
     const p = prelude || require(PRELUDE);
     const lead = `${MARKER}: `;
-    const said = text.startsWith(lead) && p.canAsk(input) ? text.slice(lead.length) : text;
-    code = p.blockExitCode(input, p.askOrBlock(input, said, { guard: 'guard-layer-table' }));
+    const said = text.startsWith(lead) && p.guardMode(input, process.env, cls) === 'ask' ? text.slice(lead.length) : text;
+    code = p.blockExitCode(input, p.askOrBlock(input, said, { guard: 'guard-layer-table', cls, route }));
   }
   catch { process.stderr.write(text); }
-  blockRow(text.split('\n')[0], branch, global.BLOCK_VERDICT && global.BLOCK_VERDICT.decision);
+  blockRow(text.split('\n')[0], branch);
   process.exit(code); // guard-ask: blockCall exit
 }
 // One probe row per kind and id: a later gate run reads the same transcript again and writes none.
@@ -410,8 +414,8 @@ function judgeStep(rs, cmd) {
     if (m) { last = { layer: m[1].toLowerCase(), at }; ran.add(last.layer); }
   });
   const denials = (kind) => uses.slice(answeredAt + 1).filter((b) => b.id in results && results[b.id].includes(`${MARKER}: ${kind}`)).length;
-  const deny = (text, branch) => {
-    blockCall(payload, text, branch);
+  const deny = (text, route, branch) => {
+    blockCall(payload, 'route', text, route, branch);
   };
   const next = TABLE_RE.exec(cmd);
   const nextLayer = next && next[1].toLowerCase();
@@ -421,7 +425,8 @@ function judgeStep(rs, cmd) {
       `followed it, and the user decides every layer (auto mode included). Do not move on: send ONE message - the step ` +
       `banner, the table output byte-for-byte inside a fenced code block (it is already in your context; do not re-run ` +
       `it), then the layer's selection ask from walk.md ('${Layer}: ...' fresh, 'Add to / Drop from the installed ` +
-      `${last.layer}?' in configure). Only after the answer, run this step.\n`, `${last.layer} ask`);
+      `${last.layer}?' in configure). Only after the answer, run this step.\n`,
+      'send ONE message - the step banner, the table output byte-for-byte in a fenced code block, then the layer\'s selection ask from walk.md', `${last.layer} ask`);
   }
   if (w.walk !== 'init' || w.compacted) return;
   const upTo = nextLayer ? ORDER.indexOf(nextLayer) : (EMIT_RE.test(cmd) || INSTALL_RE.test(cmd)) ? ORDER.length : -1;
@@ -431,7 +436,8 @@ function judgeStep(rs, cmd) {
       `plugins), and the ${missing.join(', ')} table${missing.length > 1 ? 's' : ''} never ran. Walk each missing layer ` +
       `first (walk.md, its three beats): \`node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ` +
       `${missing[0]} ...\` with the walk's other flags, never redirected and never a table of your own (a \`node -e\` ` +
-      `script or a hand-written list is no table), its output pasted in a fenced code block, then the layer's ask.\n`, 'layers never walked');
+      `script or a hand-written list is no table), its output pasted in a fenced code block, then the layer's ask.\n`,
+      `walk each missing layer first (walk.md): node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${missing[0]} - with the walk's other flags, never redirected`, 'layers never walked');
   }
 }
 
@@ -697,22 +703,24 @@ function holdUnpasted() {
   const line = `${MARKER}: the ${name} ran but its output is not in your message - this ask was held before the user saw it; ` + (found.shown
     ? `${PRINTED}; send this same ask again, unchanged - do not re-run or paste the table.`
     : 'send ONE message: the step banner, the output byte-for-byte in a fenced block, then this same ask - your thinking is never on screen. Do not re-run the table - its output is already in your context.');
-  // The ask (guards ask, D1) keeps the table's systemMessage beside it: one JSON object, the verdict inside. It asks only
-  // where it prints the table: that print is the marker the void and the re-send read. A hold with no table to print, or one
-  // whose marker cannot be written, stays a deny - nothing on screen would make a Yes count, and the void would throw it away.
+  // The hold keeps the table's systemMessage beside the verdict: one JSON object. It prints the table only where it can write the
+  // marker, and that print is what the void and the re-send read. The hold is a route block: at the default level a deny that leads
+  // with the route (the print and the marker stand), at level high, where a person can answer, an ask. A hold with no table to
+  // print, or one whose marker cannot be written, is a deny at every level - nothing on screen would make a Yes count, and the
+  // void would throw it away.
   let verdict = null;
   let asked = false;
   try {
     const p = prelude || require(PRELUDE);
     asked = Boolean(found.shown && found.tableId && p.canAsk(payload) && markPrinted(payload.session_id, found.tableId));
     verdict = asked
-      ? p.blockVerdict(payload, `the ${name} ran but its output is not in the message above - ${PRINTED}. Send this same ask again, unchanged - do not re-run or paste the table.`, { guard: 'guard-layer-table' })
-      : p.blockVerdict(payload, line, { guard: 'guard-layer-table', env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } });
+      ? p.blockVerdict(payload, `the ${name} ran but its output is not in the message above - ${PRINTED}. Send this same ask again, unchanged - do not re-run or paste the table.`, { guard: 'guard-layer-table', cls: 'route', route: 'send this same ask again, unchanged - do not re-run or paste the table' })
+      : p.blockVerdict(payload, line, { guard: 'guard-layer-table', cls: 'route', route: found.shown ? 'send this same ask again, unchanged - do not re-run or paste the table' : 'send ONE message: the step banner, the output byte-for-byte in a fenced code block, then this same ask', env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } });
   } catch { /* no prelude: today's deny */ }
   const output = verdict ? verdict.hookSpecificOutput : { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: line }; // guard-ask fallback: no prelude
   process.stdout.write(JSON.stringify({ ...(found.shown ? { systemMessage: `Alfred - the ${name}:\n${found.shown}` } : {}), hookSpecificOutput: output }));
-  blockRow(line, found.branch, verdict && verdict.decision);
-  if (verdict) global.BLOCK_VERDICT = { decision: verdict.decision, reason: verdict.hookSpecificOutput.permissionDecisionReason };
+  blockRow(line, found.branch);
+  if (verdict) global.BLOCK_VERDICT = { ...global.BLOCK_VERDICT, decision: verdict.decision, reason: verdict.hookSpecificOutput.permissionDecisionReason };
   process.exit(verdict ? (prelude || require(PRELUDE)).blockExitCode(payload, verdict.decision) : 0);
 }
 try { holdUnpasted(); } catch { /* fail-open: the PostToolUse void is the net */ }
@@ -728,7 +736,7 @@ try {
       `from the layer's WHOLE catalog. Run \`node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${missing}\` ` +
       `with the walk's other flags (walk.md, per layer beat 2), never redirected, then send ONE message: the step banner, ` +
       `its output byte-for-byte inside a fenced code block, then this same ask.\n`;
-    blockCall(payload, denial, `${missing} table`);
+    blockCall(payload, 'route', denial, `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${missing}, with the walk's other flags, never redirected`, `${missing} table`);
   }
   if (asksStep1(payload.tool_input)) {
     const s = span(rows, 'the install inventory never ran');
@@ -738,7 +746,7 @@ try {
         `inventory table. Run \`node "$TMP/repo/scripts/update-preflight.js" --inventory "$TMP/installed.json"\` (after the ` +
         `step-1 read-back), then send ONE message: the step banner, its output byte-for-byte inside a fenced code block, ` +
         `the update-preview line, then this same ask.\n`;
-      blockCall(payload, denial, 'install inventory');
+      blockCall(payload, 'route', denial, 'node "$TMP/repo/scripts/update-preflight.js" --inventory "$TMP/installed.json", then send the step banner, its output in a fenced code block and this same ask', 'install inventory');
     }
   }
 } catch { /* fail-open */ }

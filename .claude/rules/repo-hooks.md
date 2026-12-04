@@ -95,7 +95,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   **auto-run** (the mode commands, the owner's request of 2026-11-12; before them the stack-modes spec of 2026-10-27 and
   its four `--mode-*` flags, and auto-mode's per-run flag from the rulings of 2026-10-14 to 2026-10-17): three plugin
   commands under `setup-plugin/commands/mode/`, each typed ALONE on its line with `on` or `off` -
-  `/alfred-code:mode:auto-run`, `/alfred-code:mode:scoring`, `/alfred-code:mode:auto-compact`. `hook-prelude.js modeFlags`
+  `/alfred-code:mode:auto-run`, `/alfred-code:mode:scoring`, `/alfred-code:mode:auto-compact`; a fourth, `/alfred-code:mode:guard-level high|medium|low` (guard prompt classes, 2026-12-03), takes a level word instead of on or off, saves `ALFRED_CODE_GUARD_LEVEL` (`medium` removes the key) and is said by `communication-reminder.js`. `hook-prelude.js modeFlags`
   is the ONE parser every reader calls - the start hook, the scoring switch, the ON line, the banner, the dispatch guard
   and the stop contract's solve-flow mark. A mode command line gives `mode`, `flagOnly` and the field it switches
   (`autoRun`, `scoring`, `compact`); anything but one `on` / `off` after it sets `extra`, which switches nothing and is
@@ -302,8 +302,10 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   user's shell profile (`export NVM_SYMLINK_CURRENT=true`, `nvm alias default <version>`, `nvm use default`).
   A GUARD ASKS BEFORE IT BLOCKS (guards ask instead of block, 2026-11-25): every PreToolUse block goes through
   `askOrBlock(input, reason, { env, guard })` in `hook-prelude.js`, the one place a block decides - with `canAsk(input, env)`,
-  `blockVerdict` and `blockExitCode` beside it - and each guard's own `blockCall` is one call to it. Where a person can answer, the hook
-  writes `permissionDecision: 'ask'`: Claude Code's prompt shows the user text (`alfred-code <guard>: <first sentence of the
+  `blockVerdict` and `blockExitCode` beside it - and each guard's own `blockCall` is one call to it. A block that names a safe route is a deny with the route, never an ask;
+  an act with no route asks without auto-run, and under auto-run is parked (`guardMode`: a routine act always, a critical one
+  when the user is away or the level is `low`); a subagent never prompts. Guard level `high` aside, which asks wherever a
+  person can answer, route sites and seats included. Where the hook asks it writes `permissionDecision: 'ask'`: Claude Code's prompt shows the user text (`alfred-code <guard>: <first sentence of the
   reason>` and a fixed line that recommends No unless the call was meant), Yes runs that one call, and No refuses it and ends the turn:
   the model writes nothing until the user does (measured live 2026-11-27, Claude Code 2.1.332, auto mode - the prompt shown,
   Yes ran the call, No refused it). The guard's full reason rides in `additionalContext`, after a line saying the user was
@@ -316,14 +318,20 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   once (`refusedCalls`: `toolResultOf` plus `declinedByUser`; a call that ran or a hook's deny is dropped, one with no
   result kept for an hour). Limit: the prompt hook stands down in a repo never set up, where only the three protective
   guards ask, so there the model still gets no reason. The prompt
-  comes every time: a yes in chat opens nothing. Where nobody can answer, it writes the same reason as a plain `deny`. `canAsk` is false for
+  comes every time: a yes in chat opens nothing. Where nobody can answer, it writes the same reason as a `deny` - a route site with its route lead; under auto-run a critical or routine act there is parked (level `high` aside, where nothing parks), a deny with the park lead plus a row in the parked list. `canAsk` is false for
   `dontAsk`, `bypassPermissions`, print mode (`claude -p`), `ALFRED_CODE_UNATTENDED=1` and a Cursor payload (whose deny also writes the
   reason to stderr and exits 2, `blockExitCode`), and for a `SubagentHandback` call in EVERY mode: the hooks page says no prompt
-  appears for it and the call runs, so an ask there would let a hand-back through (B62). The model's `Skill` call of a `disable-model-invocation` skill (B38) is a deny in every mode, set by the guard itself and not by `canAsk`: Claude Code refuses that call whatever the hook says, so a Yes could run nothing. The preferences hold (`preferences-session.js holdCall`) is a deny in every mode too, set the same way: it hands the docs over in its reason and marks them handed before it answers, so a Yes would run the change before the docs reach the model and a No would drop them (hooks audit 2026-11-29 B12-PS1). An idle user under auto-run is asked all the
-  same - `canAsk` never reads the auto-run stamp. `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `.variables`;
-  any other value asks) brings the plain block back everywhere. The helper never answers `allow`: a call no guard judged harmful gets
+  appears for it and the call runs, so an ask there would let a hand-back through (B62). The model's `Skill` call of a
+  `disable-model-invocation` skill (B38) is a deny in every mode, set by the guard itself and not by `canAsk`: Claude
+  Code refuses that call whatever the hook says, so a Yes could run nothing. The preferences hold
+  (`preferences-session.js holdCall`) is a deny in every mode too, set the same way: it hands the docs over in its
+  reason and marks them handed before it answers, so a Yes would run the change before the docs reach the model and a No
+  would drop them (hooks audit 2026-11-29 B12-PS1). `canAsk` never reads the auto-run stamp, so the park decision sits
+  in `guardMode` (at level `high` nothing parks): under auto-run a routine act parks always,
+  and a critical act parks when the user is away (10 minutes with no typed message) or at level `low`. `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `.variables`;
+  any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets
   no output, as before, and a failure inside it writes a `deny`, never nothing. It sets `global.BLOCK_VERDICT`, so the block row each
-  guard writes is as before and `analyze-usage.js --hook-blocks` still counts each fired block. The dispatchers collect each guard's
+  guard writes is as before and `analyze-usage.js --hook-blocks` still counts each fired block. Since guard prompt classes (2026-12-03) each block row also carries `decision` (`ask`, `deny` or `park`), `cls` (`route`, `critical` or `routine`) and `run` (the run marker's `at:` value, else `session:<id>`), from `hook-prelude.js verdictFields`: the row is written AFTER the verdict, ONE row per block, and a row naming a `mode` (a probe or a hand-over) or a Stop or PostToolUse hold, which no ask or deny answers, carries none. The dispatchers collect each guard's
   answer (`shell-guards.js` `combine`): two asks join into ONE prompt, their user texts a blank line apart, and a deny beside an ask
   keeps the ask's full reason after it as `Also:`; they end the run early on a PROTECTIVE guard's deny alone (`isDenied`), so a
   protective ask lets every later guard judge and the one prompt names every harm. The dispatcher's own blocks (a read-only seat's
@@ -449,7 +457,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   release left under `<data root>/state/approvals/`, and none deletes it: delete it by hand if you like. The receipts that stay are PROOF, not consent -
   COMMIT-GATE and PUSH-GATE (the commit guard's own `readReceipt`: under 8h, written after the session began) and the dispatch
   guard's APPROVAL stamp - and where their block fires it asks. The stop contract's rotation read takes no receipt since swap 1: an exposure is consented when
-  the session's hook-blocks ledger holds the secret guard's `mode: 'ask'` row with that call's `tool_use_id` (`askedExposure`; a forged row skips one rotation ask, nothing more).
+  the session's hook-blocks ledger holds the secret guard's block row with `decision: 'ask'` (an older release wrote `mode: 'ask'`) and that call's `tool_use_id` (`askedExposure`; a forged row skips one rotation ask, nothing more).
   A HOOK-WRITTEN AUTO stamp carries `transcript-size: <bytes>` (the start hook's writer) and is live only
   when a whole typed row turning auto-run on (`typedAutoEvent`: the mode command's row or a `/mode-auto-run <request>` row, raw or tagged - a retired-flag row proves nothing, R5) of this
   session sits within 5MB either side of that offset, read by position (64KB first; 5ms on a 200MB transcript), AND no
@@ -767,7 +775,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     private key count as credentials whatever the key. `--presence <file> [KEY ...]` is the sanctioned
     one-key read (a KEY spelled `A.B.C`, `A:B:C` or `A__B__C` reads a nested JSON key; with no KEY it lists at
     most 200 string leaves plus a count, a credential-shaped key name masked); the guard ships only
-    in the plugin, so every denial and view names it by its absolute path. A Read of a credential file is the HOST'S ask (`askOrDeny`, swap 1 ruling 5): `permissionDecision: 'ask'` with the file, the key and 'Allowing it puts the value in this transcript permanently', one `ask` ledger row per call (the stop contract's rotation consent), where `canAsk` says a person can answer (`hook-prelude.js`); refused with the same reason where nobody can (`dontAsk`, `bypassPermissions`, print mode, `ALFRED_CODE_UNATTENDED=1`, a Cursor payload, `ALFRED_CODE_GUARD_ASK=0`). Since 2026-11-25 every other block of this guard asks the same way (the credential literal, the store named or copied, a Grep or an MCP read of the store, the shell route's refusals), and denies where nobody can answer. No receipt opens anything. No rewrite
+    in the plugin, so every denial and view names it by its absolute path. A Read of a credential file is the HOST'S ask (`askOrDeny`, swap 1 ruling 5): `permissionDecision: 'ask'` with the file, the key and 'Allowing it puts the value in this transcript permanently', ONE block row per call, which says `decision: 'ask'` where the Read is asked (the stop contract's rotation consent; a route deny of the same Read, the default, says `deny`), where `canAsk` says a person can answer (`hook-prelude.js`); refused with the same reason where nobody can (`dontAsk`, `bypassPermissions`, print mode, `ALFRED_CODE_UNATTENDED=1`, a Cursor payload, `ALFRED_CODE_GUARD_ASK=0`). Since 2026-11-25 every other block of this guard asks the same way (the credential literal, the store named or copied, a Grep or an MCP read of the store, the shell route's refusals), and denies where nobody can answer. No receipt opens anything. No rewrite
     row is written any more: the masker's `mask` row and the probe rows are the measurements the block rate skips
     (2.1.5 M17), each carrying the payload's `permissionMode` when it has one (audit 2026-10-10 C09: an auto-mode
     classifier gave one rewritten call no verdict and stalled it 80s); the dispatcher's `zsh-quote` row does too.
@@ -1200,8 +1208,8 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     an answer nor the user's rejection) stands with one `prose-after-refused-ask` probe row - one refusal is a fixable ask
     and still holds (U06; the C15 offer shapes stay stops). The user's No on a hook's own `ask` counts as a refusal and is no answer
     (limit H, `answersAsk` / `declinedHookAsk`): its result carries Claude Code's rejection text (`declinedByUser`, `hook-prelude.js`),
-    so it is joined to the call's block row in the hook-blocks ledger - `decision: 'ask'` on the stop contract's block rows (a
-    deny writes none; the secret guard's own ask row says `mode: 'ask'`) - and the user's own rejection of an AskUserQuestion,
+    so it is joined to the call's block row in the hook-blocks ledger - `decision: 'ask'` on every guard's block row (a
+    deny or a park says `deny` or `park`; an older secret-guard row said `mode: 'ask'`) - and the user's own rejection of an AskUserQuestion,
     which has no such row, keeps its old reading. The
     ask branch's typed-turn count follows the live `parentUuid` chain, and its stale-scope note counts `push` only in a
     git shape. Audit 2026-10-11 SD10: a line opening `Deferred by you:` is nothing owed when an ask answered THIS turn
@@ -1777,7 +1785,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     line is injected, so nothing is graded and the backstop owes nothing (AC1-AC6, AC13, AC19, AC20, AC23-AC25;
     `communication-reminder.test.js`). A line carrying only a `--mode-*` token is no stack. While auto-run is on, the context also carries `auto-run: on
     - each ask takes its (Recommended) option; only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
-    user-visible `systemMessage`, `Modes ON: auto-run, scoring (level N), auto-compact`, listing only the modes on (`auto-compact` for the causes
+    user-visible `systemMessage`, `Modes ON: auto-run, scoring (level N rounds M), auto-compact`, listing only the modes on (`auto-compact` for the causes
     `auto-run` and `mode`, never for the project's variable alone) - each computed
     from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read
     back after the start hook's write, since the two run in parallel; a compaction's start re-emits both context lines and

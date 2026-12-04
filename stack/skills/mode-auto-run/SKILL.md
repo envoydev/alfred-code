@@ -12,7 +12,18 @@ with it - except one whose question opens 'waits for you:', which waits for the 
 never auto-run's: they go to the user. Auto-run outlives the run: it stays on for the session until the user
 types `/alfred-code:mode:auto-run off`. The limits stay where they are - nothing outward, nothing paid. A guard's
 security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is
-never auto-run's to allow: take its safe option and list the act for the user in the close.
+never auto-run's to allow: take its safe option and list the act for the user in the close. A guard block goes by its class:
+
+- A block that leads 'Not asked - take this route instead: <route>' is a deny: take the route.
+- A critical act (a credential shown, work discarded, a write outside the project, a protective guard switched off, a
+  force-push to a protected branch) asks the user while they are present. It is parked when they are away (10 minutes
+  with no typed message) or the guard level is `low`. A routine act is parked.
+- A block that opens '<guard>: parked for the user - ...' is a parked act: do the work that does not need it, never
+  reach it by another command, and list its command under 'Left for you' in the close. The turn's end prints the list.
+- At the first parked act of a run, send one push notification (PushNotification, where this session has it):
+  'Auto-run parked: <act>'. When a seat's report names a parked act and no push was sent this run, send one.
+- A seat never prompts (level `high` aside): its blocks deny or park, and its report says 'Parked for the user: <act>'.
+- `/alfred-code:mode:guard-level high|medium|low` sets how much a guard asks; `high` asks wherever a person can answer.
 
 **Availability** - the flows this skill names are user-typed commands, installed only where the install picked them. The
 `Solve flow:` line in context says whether the solve flow is installed here; any other flow named below is never run
