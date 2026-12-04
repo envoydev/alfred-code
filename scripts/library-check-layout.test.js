@@ -11,8 +11,8 @@ const { hashItem } = require('./install/library.js');
 const stampLib = require('./install/stamp.js');
 const workspace = require('./install/workspace.js');
 const nativeRules = require('./install/native-rules.js');
-const { layoutRows } = require('./library-check/layout-rows.js');
-const { ROW } = require('./library-check/constants.js');
+const { layoutRows } = require('./library-check/layout-rows.mts');
+const { ROW } = require('./library-check/constants.mts');
 
 const REPO = path.join(__dirname, '..');
 const SCRIPT = path.join(__dirname, 'library-check.js');

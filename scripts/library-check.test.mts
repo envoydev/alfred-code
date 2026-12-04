@@ -1,24 +1,74 @@
-'use strict';
 // library-check.js: what a project's library copies look like against the stamp that wrote them and
 // the stack running now - drift, missing, behind, a stale stamp, and each skill's skillOverrides.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { copyLibrary } = require('./install/library.js');
-const { renderStamp } = require('./install/stamp.js');
-const { withMarker } = require('./install/native-rules.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import libraryLib from './install/library.js';
+import stampLib from './install/stamp.js';
+import nativeRulesLib from './install/native-rules.js';
 
-const SCRIPT = path.join(__dirname, 'library-check.js');
-const roots = [];
+const require = createRequire(import.meta.url);
+const { copyLibrary } = libraryLib as unknown as {
+    copyLibrary(options: { sourceDir: string; skillsDir: string; agentsDir: string; rulesDir: string; skills: string[]; agents: string[]; rules: string[]; stamped: null }):
+        { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string> };
+};
+const { renderStamp } = stampLib as unknown as { renderStamp(fields: Record<string, unknown>): string };
+const { withMarker } = nativeRulesLib as unknown as { withMarker(text: string): string };
+
+const SCRIPT = path.join(import.meta.dirname, 'library-check.js');
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
+
+interface FixtureOptions
+{
+    sourceVersion?: string;
+    sourceEdit?: boolean;
+    settings?: unknown;
+    local?: unknown;
+    rawSettings?: string;
+    noStamp?: boolean;
+    ruleEdit?: boolean;
+    docsRoot?: string;
+    gitRule?: string;
+    skillBody?: string;
+}
+interface Fixture
+{
+    root: string;
+    src: string;
+    project: string;
+    config: string;
+    skills: string;
+    agents: string;
+    rules: string;
+}
+interface JsonRow
+{
+    kind: string;
+    name: string;
+    mode?: string;
+}
+interface JsonReport
+{
+    rows: JsonRow[];
+    invalid: number;
+    blocked: unknown[];
+    unrecorded: string[];
+}
+interface RunResult
+{
+    out: string;
+    code: number | null;
+}
 
 function fx({
     sourceVersion = '1.3.0', sourceEdit = false, settings, local, rawSettings, noStamp = false,
     ruleEdit = false, docsRoot, gitRule = '# git\n', skillBody = 'body\n',
-} = {})
+}: FixtureOptions = {}): Fixture
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'libcheck-'));
     roots.push(root);
@@ -54,7 +104,7 @@ function fx({
     // rewrite - exactly what alfred-code.js must do for the recorded hash to mean anything.
     const docsRootFile = path.join(rules, 'alfred-docs-root.md');
     fs.writeFileSync(docsRootFile, fs.readFileSync(docsRootFile, 'utf8').replace('__DOCS_ROOT__', docsRoot || '.alfred/docs'));
-    library.rules['alfred-docs-root'] = require('./install/library.js').hashItem(docsRootFile);
+    library.rules['alfred-docs-root'] = (require('./install/library.js') as { hashItem(item: string): string }).hashItem(docsRootFile);
     if (!noStamp)
     {
         fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({
@@ -68,10 +118,10 @@ function fx({
     return { root, src, project, config, skills, agents, rules };
 }
 
-function run(f, extra = [])
+function run(f: Fixture, extra: string[] = []): RunResult
 {
     try { return { out: execFileSync(process.execPath, [SCRIPT, '--project', f.project, '--source', f.src, ...extra], { encoding: 'utf8' }), code: 0 }; }
-    catch (e) { return { out: String(e.stdout || ''), code: e.status }; }
+    catch (e) { const failure = e as { stdout?: unknown; status: number | null }; return { out: String(failure.stdout || ''), code: failure.status }; }
 }
 
 test('clean install reads clean', () =>
@@ -189,7 +239,7 @@ test('a stamp with no library-rules line reports no rule rows - never false drif
     const text = fs.readFileSync(stamp, 'utf8').replace(/^library-rules: .*$/m, 'library-rules: ');
     // Simulate the pre-R29 shape exactly: the line is ABSENT, not merely empty.
     fs.writeFileSync(stamp, text.split('\n').filter((l) => !l.startsWith('library-rules:')).join('\n'));
-    const got = JSON.parse(run(f, ['--json']).out);
+    const got: JsonReport = JSON.parse(run(f, ['--json']).out);
     assert.ok(!got.rows.some((r) => r.kind === 'rule'), 'no rule rows at all when the stamp never recorded any');
     assert.ok(got.rows.some((r) => r.kind === 'skill'), 'skills/agents are still checked normally');
 });
@@ -197,9 +247,13 @@ test('a stamp with no library-rules line reports no rule rows - never false drif
 test('skillOverrides is reported per skill, local over project', () =>
 {
     const f = fx({ settings: { skillOverrides: { demo: 'off' } }, local: { skillOverrides: { demo: 'name-only' } } });
-    const got = JSON.parse(run(f, ['--json']).out);
-    assert.equal(got.rows.find((r) => r.name === 'demo').mode, 'name-only');
-    assert.equal(got.rows.find((r) => r.name === 'seat').mode, undefined, 'an agent has no skillOverrides');
+    const got: JsonReport = JSON.parse(run(f, ['--json']).out);
+    const demo = got.rows.find((r) => r.name === 'demo');
+    const seat = got.rows.find((r) => r.name === 'seat');
+    assert.ok(demo, 'the skill has a row');
+    assert.ok(seat, 'the agent has a row');
+    assert.equal(demo.mode, 'name-only');
+    assert.equal(seat.mode, undefined, 'an agent has no skillOverrides');
     assert.match(run(fx({ settings: { skillOverrides: { demo: 'off' } } })).out, /switched: skill demo is 'off' in skillOverrides/);
 });
 
@@ -284,7 +338,7 @@ test('a traversal name in the drift/missing rows is never joined, hashed or echo
     assert.doesNotMatch(r.out, /outside/, r.out);
     assert.match(r.out, /^invalid: 2 stamp name\(s\) are not valid item names - skipped, never read$/m, r.out);
     assert.strictEqual(r.code, 1, 'a corrupted stamp is a finding');
-    const json = JSON.parse(run(f, ['--json']).out);
+    const json: JsonReport = JSON.parse(run(f, ['--json']).out);
     assert.ok(json.rows.every((row) => !row.name.includes('outside')), JSON.stringify(json.rows));
     assert.strictEqual(json.invalid, 2);
 });
@@ -344,7 +398,7 @@ test('name-only, a local on over a shared off, an unnamed skill and a malformed 
         ['no rule names it', fx({ settings: { skillOverrides: { demo: 'off' } } })],
         ['a bare word is no pointer', fx({ gitRule: '# git\n\nrun the demo first\n', settings: { skillOverrides: { demo: 'off' } } })],
         ['malformed settings', fx({ gitRule: POINTER, rawSettings: '{ not json' })],
-    ])
+    ] as [string, Fixture][])
     {
         const r = run(f);
         assert.doesNotMatch(r.out, /blocked:/, `${label}: ${r.out}`);
@@ -358,15 +412,17 @@ test('name-only, a local on over a shared off, an unnamed skill and a malformed 
 // of its own, a name the stack never shipped and a recorded copy are not.
 test('an unrecorded copy under a heading the stack shipped is reported unrecorded; the project\'s own is not', () =>
 {
-    const { headingOf, headingHash } = require('./install/skill-headings.mts');
+    const { headingOf, headingHash } = require('./install/skill-headings.mts') as typeof import('./install/skill-headings.mts');
     const f = fx();
     const older = '---\nname: langy\ndescription: an older, much longer description\n---\nold body\n';
     fs.mkdirSync(path.join(f.src, 'stack/skills/langy'), { recursive: true });
     fs.writeFileSync(path.join(f.src, 'stack/skills/langy/SKILL.md'), '---\nname: langy\ndescription: short\n---\nbody\n');
     fs.mkdirSync(path.join(f.src, 'meta'));
+    const olderHeading = headingOf(older);
+    assert.ok(olderHeading, 'the older copy has a heading');
     fs.writeFileSync(path.join(f.src, 'meta/skill-headings.json'), JSON.stringify({ skills: {
-        langy: [headingHash(headingOf(older))], other: [headingHash('other\nx')], demo: [headingHash('demo\nd')] } }));
-    const put = (name, text) => { fs.mkdirSync(path.join(f.skills, name), { recursive: true }); fs.writeFileSync(path.join(f.skills, name, 'SKILL.md'), text); };
+        langy: [headingHash(olderHeading)], other: [headingHash('other\nx')], demo: [headingHash('demo\nd')] } }));
+    const put = (name: string, text: string): void => { fs.mkdirSync(path.join(f.skills, name), { recursive: true }); fs.writeFileSync(path.join(f.skills, name, 'SKILL.md'), text); };
     put('langy', older);
     put('other', '---\nname: other\ndescription: our own words\n---\n');
     put('never-shipped', '---\nname: never-shipped\ndescription: x\n---\n');

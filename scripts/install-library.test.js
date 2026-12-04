@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { hashItem, hashBuffer, copyLibrary, renderSkillFile } = require('./install/library.js');
-const { check } = require('./library-check.js');
+const { check } = require('./library-check-command.mts');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 
 function fixture()
