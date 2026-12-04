@@ -1,8 +1,8 @@
 'use strict';
 const fs = require('node:fs');
 const rt = require('../install/runtime.js');
-const { tsServerState } = require('./find.js');
-const { SERVER_PACKAGE } = require('./constants.js');
+const { tsServerState } = require('./find.mts');
+const { SERVER_PACKAGE } = require('./constants.mts');
 
 const fileSeams = {
     realpath: (p) => { try { return fs.realpathSync(p); } catch { return ''; } },

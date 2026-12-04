@@ -1,10 +1,17 @@
-'use strict';
-const path = require('node:path');
-const { SERVER_PACKAGE, TYPESCRIPT_PACKAGE, TSSERVER_FILE, PACKAGE_FILE, SHIM_PACKAGES, STATE } = require('./constants.js');
+import path from 'node:path';
+import { SERVER_PACKAGE, TYPESCRIPT_PACKAGE, TSSERVER_FILE, PACKAGE_FILE, SHIM_PACKAGES, STATE } from './constants.mts';
+
+interface TsServerSeams
+{
+    realpath: (file: string) => string;
+    readName: (file: string) => string;
+    exists: (file: string) => boolean;
+    resolveFrom: (name: string, dir: string) => string;
+}
 
 // The server's package folder from its bin: up from the file the bin resolves to, else below npm's Windows shim.
 // '' when neither holds it.
-function serverPackageDir(bin, { realpath, readName })
+export function serverPackageDir(bin: string, { realpath, readName }: Pick<TsServerSeams, 'realpath' | 'readName'>): string
 {
     const start = realpath(bin) || bin;
     for (let dir = path.dirname(start); ; dir = path.dirname(dir))
@@ -18,7 +25,7 @@ function serverPackageDir(bin, { realpath, readName })
 
 // Whether the server can start: the TypeScript it resolves from its own package holds tsserver.js. 'unknown' when the
 // package cannot be found, so an unusual install is never reported broken.
-function tsServerState(bin, seams)
+export function tsServerState(bin: string, seams: TsServerSeams): string
 {
     if (!bin) return STATE.unknown;
     const pkg = serverPackageDir(bin, seams);
@@ -27,5 +34,3 @@ function tsServerState(bin, seams)
     if (!entry) return STATE.missing;
     return seams.exists(path.join(path.dirname(entry), TSSERVER_FILE)) ? STATE.ok : STATE.missing;
 }
-
-module.exports = { tsServerState, serverPackageDir };

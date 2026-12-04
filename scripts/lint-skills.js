@@ -3174,9 +3174,9 @@ const REALPATH_PINS = {
     'scripts/shell-writes.test.mts': 1,
     'scripts/source-cache.test.js': 2,
     'scripts/tools-doc.test.mts': 1,
-    'scripts/tools-inventory.test.js': 1,
+    'scripts/tools-inventory.test.mts': 1,
     'scripts/tools-order.test.js': 1,
-    'scripts/tools-refresh.test.js': 1,
+    'scripts/tools-refresh.test.mts': 1,
     'scripts/workspace.test.js': 1,
 };
 function nonNativeRealpathCalls(text)

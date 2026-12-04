@@ -1,25 +1,32 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const { tsServerState } = require('./ts-server/find.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import { tsServerState } from './ts-server/find.mts';
+
+interface Layout
+{
+    names?: Record<string, string>;
+    files?: string[];
+    links?: Record<string, string>;
+    typescript?: Record<string, string>;
+}
 
 // A fake file system: `names` maps a package.json path to its package name, `files` lists the files that exist,
 // `links` maps a bin to the file it points at, `typescript` maps a package dir to the typescript entry it resolves.
-function seams({ names = {}, files = [], links = {}, typescript = {} })
+function seams({ names = {}, files = [], links = {}, typescript = {} }: Layout)
 {
     return {
-        realpath: (p) => links[p] || p,
-        readName: (p) => names[p] || '',
-        exists: (p) => files.includes(p),
-        resolveFrom: (name, dir) => (name === 'typescript' ? typescript[dir] || '' : ''),
+        realpath: (p: string) => links[p] || p,
+        readName: (p: string) => names[p] || '',
+        exists: (p: string) => files.includes(p),
+        resolveFrom: (name: string, dir: string) => (name === 'typescript' ? typescript[dir] || '' : ''),
     };
 }
 
 const prefix = path.join('/', 'u', 'nvm', 'v26', 'lib', 'node_modules');
 const server = path.join(prefix, 'typescript-language-server');
 const bin = path.join('/', 'u', 'nvm', 'v26', 'bin', 'typescript-language-server');
-const macLayout = (tsserver) => seams({
+const macLayout = (tsserver: boolean) => seams({
     names: { [path.join(server, 'package.json')]: 'typescript-language-server' },
     links: { [bin]: path.join(server, 'lib', 'cli.mjs') },
     typescript: { [server]: path.join(prefix, 'typescript', 'lib', 'typescript.js') },

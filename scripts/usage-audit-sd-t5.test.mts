@@ -1,21 +1,24 @@
-'use strict';
 // The usage audit of 2026-10-11 (31 Windows sessions of one consuming project) - apply seat T5: the rules, the AGENTS.md
 // template and check, and the capabilities, usage-report and adjust-agents-md skills. Each block names its cluster and
 // the finding ids it holds (`<session8>#<n>`), so a later edit that brings the defect back goes red here. The scripts'
 // own behaviour is pinned by their own tests (agents-md-check, awareness-state).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const skill = (name) => flat(read(`stack/skills/${name}/SKILL.md`));
+interface Ask { question: string; options: string[] }
+
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');
+const skill = (name: string) => flat(read(`stack/skills/${name}/SKILL.md`));
 // Every `ask` block of a text, as { question, options: [label] }.
-const asks = (text) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0], options: lines.filter((l) => /^- '/.test(l)).map((l) => (l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))[1]) };
+const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
+    const lines = (m[1] as string).split('\n').map((l) => l.trim()).filter(Boolean);
+    return { question: lines[0] as string, options: lines.filter((l) => /^- '/.test(l)).map((l) => ((l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/)) as RegExpMatchArray)[1] as string) };
 });
 
 // ---- SD04: the AGENTS.md improve pass -------------------------------------------------------------------------------
@@ -27,7 +30,7 @@ test('SD04 5b9ce9c5#3 6288ad94#8 bca100bd#5: check rows alone still get the ask,
     assert.strictEqual(checkOnly.options[0], 'Skip (Recommended)');
     assert.ok(checkOnly.options.some((o) => /^Keep the lines as written for good$/.test(o)), 'the keep marker is one of its options');
     assert.match(t, /With only check fixes drafted, the ask still runs - its keep option is the one route to the keep marker, so a row is never ruled correct by the run itself/);
-    assert.ok(mixed.options.some((o) => /^Apply some/.test(o)));
+    assert.ok((mixed as Ask).options.some((o) => /^Apply some/.test(o)));
     assert.match(t, /a check row named 'keep' gets the keep marker/);
     assert.match(t, /again as the `preview` of each option that writes \(the AskUserQuestion option field, single-select only\), so the ask cannot go out without its diffs/);
     assert.match(t, /node "<stack>\/scripts\/agents-md-check\.js" --root \. --outline/);
@@ -40,7 +43,7 @@ const policyBlock = () => {
     const lines = read('stack/skills/capture-awareness/references/agents.md').split('\n');
     const at = lines.findIndex((l) => l.startsWith('## Usage policy (fixed'));
     let end = at + 2;
-    while (end < lines.length && !lines[end].startsWith('## ')) end += 1;
+    while (end < lines.length && !(lines[end] as string).startsWith('## ')) end += 1;
     return flat(lines.slice(at + 2, end).join('\n'));
 };
 // ---- SD10: the offer route ------------------------------------------------------------------------------------------
@@ -59,7 +62,7 @@ test('SD09 d9035363#5: a docs cleanup keeps the hook ledgers and state/, or its 
 // ---- SD16: a run of unknown length is watched on its failure lines, not only for its exit ---------------------------
 test('SD16 7f8803eb#5: a suite of unknown length arms Monitor on its failure lines plus a quiet alert; exit-only is for a run whose end is all that matters', () => {
     // audit 2026-10-14 RU04: the text rides the first background call's note (shell-guards.js BACKGROUND_NOTE), not the always-on rule
-    const t = flat(require('../stack/hooks/shell-guards.js').BACKGROUND_NOTE);
+    const t = flat((require('../stack/hooks/shell-guards.js') as typeof import('../stack/hooks/shell-guards.js')).BACKGROUND_NOTE);
     assert.match(t, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. A suite of unknown length \(failures show long before its end\), a condition inside a run or across several arms takes the `Monitor` tool when you start it - on the failure lines plus an alert when the output goes quiet/);
     assert.match(flat(read('stack/rules/alfred-quality-gates.md')), /the first background call's note says how to watch it\./);
 });
@@ -76,12 +79,12 @@ test('SD13 177c5743#3 e90a1845#2 42951e5b#7 7f8803eb#9: JSON through node -e, re
     const nav = flat(read('stack/rules/alfred-navigation.md'));
     assert.match(nav, /queried \(a `node -e` projection - Git for Windows ships no `jq` - or `grep -n`, then a ranged Read\)/);
     // audit 2026-10-14 RU13: the Windows line rides preferences-session.js on win32 only, never the always-on rule
-    const win = require('../stack/hooks/preferences-session.js').hostLines('win32', '/usr/bin/bash').join('\n');
+    const win = (require('../stack/hooks/preferences-session.js') as typeof import('../stack/hooks/preferences-session.js')).hostLines('win32', '/usr/bin/bash').join('\n');
     assert.match(win, /prefix a `git show <rev>:<path>` with `MSYS2_ARG_CONV_EXCL='\*'`, or path conversion rewrites it/);
     assert.match(win, /run PowerShell as a quoted-heredoc \(`<<'EOF'`\) `\.ps1` via `-File "\$\(cygpath -w <file>\)"`, never a double-quoted `-Command` \(Bash expands its `\$_`\)/);
     for (const rel of ['stack/rules', 'stack/skills/capture-usage-report', 'stack/skills/capture-awareness', 'stack/skills/habits-adjust-agents-md'])
     {
-        const walk = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : e.name.endsWith('.md') ? [`${dir}/${e.name}`] : []));
+        const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : e.name.endsWith('.md') ? [`${dir}/${e.name}`] : []));
         for (const f of walk(rel)) assert.doesNotMatch(read(f), /\bjq\s+(-[a-z]+\s+)?'/, `${f} prescribes a jq command`);
     }
     assert.match(flat(read('stack/skills/capture-usage-report/references/run-mechanics.md')), /node, never `jq` - Git for Windows ships none/);

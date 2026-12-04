@@ -1,15 +1,57 @@
-'use strict';
 // The inventory's refresh on update: each recorded server whose registration changed is listed again (in parallel,
 // each capped), a known type at its pin is re-read from the table and never started, an unchanged one is never started,
 // a gone one leaves, and a ranked tool the new listing lacks is named. Nothing is written when nothing changed.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const TOOLS = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
-const tools = require(TOOLS);
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+interface ToolRow { readOnly: boolean | null; destructive: boolean | null; target: string | null }
+interface Entry
+{
+    name: string;
+    prefix: string;
+    scope: string;
+    plugin?: string;
+    type: string;
+    version: string | null;
+    registration: string;
+    listed: string;
+    why?: string;
+    tools: Record<string, ToolRow>;
+}
+interface Inventory { version: number; captured: string; servers: Record<string, Entry> }
+interface Adapters { types: { serena: { tools: string[] } } }
+interface Def { command?: string; args?: string[]; type?: string; url?: string; [key: string]: unknown }
+interface ListOpts { timeoutMs?: number; pluginRoot?: string }
+interface ListedTool { name: string; readOnly: boolean | null; destructive: boolean | null; target: string | null }
+type ListAnswer = { ok: true; tools: ListedTool[] } | { ok: false; why: string };
+type ListFn = (def: Def, opts: ListOpts) => Promise<ListAnswer>;
+interface Call { def: Def; opts: ListOpts }
+type RefreshState = { state: string; lines: string[] };
+interface RefreshOptions
+{
+    projectRoot: string;
+    env: NodeJS.ProcessEnv;
+    adapters: Adapters;
+    listPlugins: () => Promise<{ ok: boolean; out?: string }>;
+    list?: ListFn;
+}
+interface ToolsApi
+{
+    readAdapters: () => Adapters;
+    registrationHash: (def: Def) => string;
+    takeInventory: (options: RefreshOptions & { now: () => string }) => Promise<{ inventory: Inventory }>;
+    writeInventory: (root: string, inventory: Inventory) => void;
+    refreshInventory: (options: RefreshOptions) => Promise<RefreshState>;
+}
+
+const require = createRequire(import.meta.url);
+const TOOLS = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
+const tools = require(TOOLS) as ToolsApi;
 
 delete process.env.ALFRED_CODE_DATA_PATH;
 delete process.env.ALFRED_CODE_DOCS_PATH;
@@ -17,7 +59,7 @@ delete process.env.ALFRED_CODE_DOCS_PATH;
 const adapters = tools.readAdapters();
 const NAV = 'mcp__plugin_alfred-navigation_alfred-navigation__'; // mcp-fixture
 const JIRA = { command: 'npx', args: ['-y', 'jira-mcp@1.0.0'] };
-const jiraTools = (names) => ({ ok: true, tools: names.map((name) => ({ name, readOnly: true, destructive: null, target: 'query' })) });
+const jiraTools = (names: string[]): ListAnswer => ({ ok: true, tools: names.map((name) => ({ name, readOnly: true, destructive: null, target: 'query' })) });
 const TWELVE = Array.from({ length: 12 }, (_, i) => (i === 0 ? 'search' : `tool_${i}`));
 
 function sandbox()
@@ -28,30 +70,30 @@ function sandbox()
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
     fs.mkdirSync(config);
     const env = { ...process.env, CLAUDE_CONFIG_DIR: config };
-    const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+    const write = (file: string, value: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
     const inventoryFile = path.join(root, '.alfred', 'state', 'tools-inventory.json');
     return {
         work, root, config, env, write, inventoryFile,
-        mcpJson: (servers) => write(path.join(root, '.mcp.json'), { mcpServers: servers }),
+        mcpJson: (servers: Record<string, unknown>) => write(path.join(root, '.mcp.json'), { mcpServers: servers }),
         bytes: () => fs.readFileSync(inventoryFile, 'utf8'),
         inventory: () => JSON.parse(fs.readFileSync(inventoryFile, 'utf8')),
         done: () => fs.rmSync(work, { recursive: true, force: true }),
     };
 }
-const spy = (answer) =>
+const spy = (answer: ListAnswer | ((def: Def) => ListAnswer)) =>
 {
-    const calls = [];
-    return { calls, list: async (def, opts) => { calls.push({ def, opts }); return typeof answer === 'function' ? answer(def) : answer; } };
+    const calls: Call[] = [];
+    return { calls, list: (async (def, opts) => { calls.push({ def, opts }); return typeof answer === 'function' ? answer(def) : answer; }) as ListFn };
 };
 const noPlugins = async () => ({ ok: true, out: '[]' });
 // The capture once: the project's jira registration listed with twelve tools.
-async function captured(s)
+async function captured(s: ReturnType<typeof sandbox>)
 {
     s.mcpJson({ jira: JIRA });
     const { inventory } = await tools.takeInventory({ projectRoot: s.root, env: s.env, adapters, listPlugins: noPlugins, list: spy(jiraTools(TWELVE)).list, now: () => '2026-10-24' });
     tools.writeInventory(s.root, inventory);
 }
-const refresh = (s, extra = {}) => tools.refreshInventory({ projectRoot: s.root, env: s.env, adapters, listPlugins: noPlugins, ...extra });
+const refresh = (s: ReturnType<typeof sandbox>, extra: Partial<RefreshOptions> = {}) => tools.refreshInventory({ projectRoot: s.root, env: s.env, adapters, listPlugins: noPlugins, ...extra });
 
 test('no inventory: nothing runs', async () =>
 {
@@ -95,7 +137,7 @@ test('a changed registration is re-listed and replaced', async () =>
         assert.strictEqual(r.state, 'refreshed');
         assert.deepStrictEqual(r.lines, ['tools: mcp__jira__ re-listed - 12 tools']); // mcp-fixture
         assert.strictEqual(l.calls.length, 1);
-        assert.strictEqual(l.calls[0].opts.timeoutMs, 30000);
+        assert.strictEqual((l.calls[0] as Call).opts.timeoutMs, 30000);
         const entry = s.inventory().servers.mcp__jira__;
         assert.strictEqual(entry.registration, tools.registrationHash(next));
         assert.strictEqual(entry.type, 'own:jira', 'the own label is kept');
@@ -231,7 +273,7 @@ test('the plugin listing is read once for every plugin entry', async () =>
     const s = sandbox();
     try
     {
-        const entry = (n) => ({ name: n, prefix: `mcp__plugin_${n}_${n}__`, scope: 'plugin', plugin: n, type: `own:${n}`, version: null, registration: 'x', listed: 'exchange', tools: {} });
+        const entry = (n: string): Entry => ({ name: n, prefix: `mcp__plugin_${n}_${n}__`, scope: 'plugin', plugin: n, type: `own:${n}`, version: null, registration: 'x', listed: 'exchange', tools: {} });
         tools.writeInventory(s.root, { version: 1, captured: '2026-10-01', servers: Object.fromEntries(['a', 'b', 'c'].map((n) => [`mcp__plugin_${n}_${n}__`, entry(n)])) });
         let calls = 0;
         const listPlugins = async () => { calls++; await new Promise((r) => setTimeout(r, 20)); return { ok: false }; };
