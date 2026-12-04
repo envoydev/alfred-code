@@ -1,26 +1,29 @@
-'use strict';
 // AC22: every hook, engine and script reads the stack's variables through the one loader (`layout.variablesOf` /
 // `applyVariables`), never a moved key straight out of a settings env. This is the inventory: a hit outside ALLOWED
 // and PENDING fails, and so does a PENDING row that no longer hits, so the list only shrinks - each task that converts
 // a reader deletes its rows, and the last one leaves PENDING empty.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import environment from '../meta/environment.json' with { type: 'json' };
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
 // The keys that move into `.variables`: the catalog minus the one that stays in the settings (spec D3).
-const MOVED = require('../meta/environment.json').env.map((r) => r.key)
+const MOVED = environment.env.map((r) => r.key)
     .filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF' && k !== 'ALFRED_CODE_AUTO_RUN')   // auto-run is a mode, never a variable
     .map((k) => k.slice('ALFRED_CODE_'.length));
 
 // Readers still to convert, as `<file>:<key suffix | env-lookup>` - none since T12c: every reader goes through the loader.
-const PENDING = [];
+const PENDING: string[] = [];
 
 // No read of a moved key in a settings file. Only the loader and the writer are allowed whole.
 const WHOLE = new Set(['stack/hooks/layout.js', 'scripts/install/variables.js', 'scripts/variables.js']);
-const ALLOWED = {
+const ALLOWED: Record<string, string> = {
     'scripts/install/alfred-code.js:MEMORY': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
     'scripts/install/alfred-code.js:AUTO_COMPACT': 'variablesStep compares a flag with the loader\'s value (layout.variablesOf) - no settings read',
     'scripts/install/alfred-code.js:DOCS_VERSIONING': 'variablesStep compares a flag with the loader\'s value (layout.variablesOf) - no settings read',
@@ -65,7 +68,7 @@ const ALLOWED = {
 const SETTINGS_FILE = /(['"`])[^'"`\n]*settings(\.local)?\.json/;
 const SETTINGS_READER = /\b(settingFrom|readBackSettings|readSettings)\(/;
 
-function scanned()
+function scanned(): string[]
 {
     return execFileSync('git', ['ls-files', '*.js', '*.mts'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
         // the release matrices are test harnesses: they write 2.12.0-shaped settings on purpose, to update over them
@@ -75,12 +78,12 @@ function scanned()
 
 // The rows one line hits. A process env read is no hit: the loader fills the process env, so those see the winner. A
 // read of the loader's own values (`envOf(variablesOf(...).values, 'K')`) is no hit either: it is the loader.
-function rowsOn(line)
+function rowsOn(line: string): Set<string>
 {
     const rest = line.replace(/process\.env\.ALFRED_CODE_\w+/g, '').replace(/process\.env\[[^\]]*\]/g, '')
         .replace(/envOf\((?:[\w.]+\s*\|\|\s*)?process\.env\s*,[^)]*\)/g, '')
         .replace(/envOf\(\s*[\w.]*variablesOf\([^)]*\)\.values\s*,\s*(['"`])\w+\1\s*\)/g, '');
-    const found = new Set();
+    const found = new Set<string>();
     for (const s of MOVED)
     {
         // (a) `.env.ALFRED_CODE_<K>`, or a literal that is exactly the key (`[...]`, `Object.hasOwn(x, ...)` included);
@@ -91,15 +94,20 @@ function rowsOn(line)
         if (from && from[2] === s) found.add(s);
     }
     // (b) a template literal whose head is a moved suffix's start, up to an underscore (`SCORING_${x}`)
-    for (const m of rest.matchAll(/`([A-Z0-9_]+_)\$\{/g)) for (const s of MOVED) if (s.startsWith(m[1])) found.add(s);
+    for (const m of rest.matchAll(/`([A-Z0-9_]+_)\$\{/g))
+    {
+        const head = m[1];
+        if (head === undefined) continue;
+        for (const s of MOVED) if (s.startsWith(head)) found.add(s);
+    }
     // (c) a lookup into some object's env by a computed key
     if (/envOf\((?!process\.env)[^,()]*\.env\b/.test(rest) || /[\w)\]]\.env\[(?!['"`])/.test(rest)) found.add('env-lookup');
     return found;
 }
 
-function hits()
+function hits(): Map<string, number[]>
 {
-    const out = new Map();
+    const out = new Map<string, number[]>();
     for (const f of scanned())
     {
         fs.readFileSync(path.join(ROOT, f), 'utf8').split(/\r?\n/).forEach((line, i) =>
@@ -109,7 +117,7 @@ function hits()
             {
                 const row = `${f}:${k}`;
                 if (!out.has(row)) out.set(row, []);
-                out.get(row).push(i + 1);
+                out.get(row)?.push(i + 1);
             }
         });
     }
@@ -132,7 +140,7 @@ test('PENDING is empty: no reader of a moved key is left to convert (AC22)', () 
 
 test('the scan sees each access shape and passes over a process env read, a message and a comment', () =>
 {
-    const rows = (line) => [...rowsOn(line)].sort();
+    const rows = (line: string) => [...rowsOn(line)].sort();
     assert.deepStrictEqual(rows('const v = data.env.ALFRED_CODE_MEMORY;'), ['MEMORY']);
     assert.deepStrictEqual(rows('if (Object.hasOwn(own, \'ALFRED_CODE_SCORING\')) x();'), ['SCORING']);
     assert.deepStrictEqual(rows('const v = envOf(view, \'DOCS_VERSIONING\');'), ['DOCS_VERSIONING']);
@@ -151,10 +159,10 @@ test('the scan sees each access shape and passes over a process env read, a mess
 });
 
 // Workspace versioning D10: `recommend --child` names the workspace root's value, so the walk shows it as the default.
-function linkedChild(rootText)
+function linkedChild(rootText: string | null)
 {
-    const { putWorkspace } = require('./workspace-fixture.mts');
-    const top = fs.realpathSync.native(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'recommend-ws-')));
+    const { putWorkspace } = require('./workspace-fixture.mts') as typeof import('./workspace-fixture.mts');
+    const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'recommend-ws-')));
     const root = path.join(top, 'ws');
     const child = path.join(root, 'api');
     for (const dir of [child, root]) fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
@@ -164,7 +172,7 @@ function linkedChild(rootText)
     putWorkspace(child, { parent: '..' });
     const variables = path.join(root, '.alfred', '.variables');
     if (rootText !== null) fs.writeFileSync(variables, rootText);
-    const recommend = (env, ...flags) => execFileSync('node', [path.join(ROOT, 'scripts', 'variables.js'), 'recommend', '--root', child, '--child', ...flags],
+    const recommend = (env: Record<string, string>, ...flags: string[]) => execFileSync('node', [path.join(ROOT, 'scripts', 'variables.js'), 'recommend', '--root', child, '--child', ...flags],
         { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(top, 'acct'), ...env } }).trim();
     return { top, variables, recommend };
 }

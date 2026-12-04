@@ -1,21 +1,20 @@
-'use strict';
 // The cascade counts a listed child that sits in the top's own git repository as nested, not as an unfinished skip.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 
-const CLI = path.join(__dirname, 'workspace.js');
+const CLI = path.join(import.meta.dirname, 'workspace.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-cascade-nested-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ENV = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct'), ALFRED_CODE_WORKSPACE: '1' };
 
 const SAME_REPO_LINE = 'cascade: api is part of this repository now - not updated; /alfred-code:update offers to remove its install';
 
-function makeFolder(top, rel, { git = false, record } = {})
+function makeFolder(top: string, rel: string, { git = false, record }: { git?: boolean; record?: Partial<WorkspaceRecord> } = {}): string
 {
     const dir = path.join(top, ...rel.split('/'));
     fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
@@ -35,7 +34,7 @@ function fakeSource()
     fs.writeFileSync(path.join(src, 'scripts', 'install', 'alfred-code.js'), [
         "const fs = require('node:fs');",
         "const path = require('node:path');",
-        `const ws = require(${JSON.stringify(path.join(__dirname, 'install', 'workspace.js'))});`,
+        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.js'))});`,
         'const a = process.argv.slice(2);',
         `fs.appendFileSync(${JSON.stringify(path.join(src, 'runs.log'))}, fs.realpathSync.native(process.cwd()) + '\\n');`,
         "if (a.includes('--print-plan'))",
@@ -50,13 +49,13 @@ function fakeSource()
     return { src, ran };
 }
 
-const cascade = (top, src) =>
+const cascade = (top: string, src: string) =>
 {
     const r = spawnSync(process.execPath, [CLI, 'cascade', '--root', top, '--source', src], { encoding: 'utf8', env: ENV });
     return { out: String(r.stdout || ''), code: r.status };
 };
 
-function sameRepoTree({ withWeb = true } = {})
+function sameRepoTree({ withWeb = true }: { withWeb?: boolean } = {}): string
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     const children = withWeb ? ['api', 'web'] : ['api'];
@@ -101,7 +100,7 @@ test('the summary has no nested suffix when no child is nested', () =>
 });
 
 // ws includes web only and was asked about api and web; api has a child tool. A parent's record sets a child aside.
-function asideTree({ webAside = false } = {})
+function asideTree({ webAside = false }: { webAside?: boolean } = {}): string
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     const ws = makeFolder(top, 'ws', { git: true, record: { children: ['api', 'web'], includedChildren: webAside ? [] : ['web'], includeAsked: ['api', 'web'] } });
@@ -110,12 +109,12 @@ function asideTree({ webAside = false } = {})
     makeFolder(top, 'ws/web', { git: true, record: { parent: '..' } });
     return ws;
 }
-const plan = (top, src, ...more) =>
+const plan = (top: string, src: string, ...more: string[]) =>
 {
     const r = spawnSync(process.execPath, [CLI, 'plan', '--root', top, '--source', src, ...more], { encoding: 'utf8', env: ENV });
     return { out: String(r.stdout || ''), code: r.status };
 };
-const inApi = (ran) => ran().filter((l) => l.includes(`${path.sep}api`));
+const inApi = (ran: () => string[]) => ran().filter((l) => l.includes(`${path.sep}api`));
 
 test('cascade runs nothing in a set-aside child or below it, and the summary names them', () =>
 {

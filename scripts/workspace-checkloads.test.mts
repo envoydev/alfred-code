@@ -1,19 +1,37 @@
-'use strict';
 // The exclude check (plan Task 13): checkLoads runs a logged-out `claude -p` in a child and names every ancestor file
 // that loaded a second time. The `claude` here is a stand-in written in Node: it writes the debug log the probes
 // recorded (docs/workspace-layering-evidence.md), runs each InstructionsLoaded hook from --settings with a payload per
 // file the case names, and dumps its env and its --settings file for the case to read.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
-const ws = require('./install/workspace.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const { hashItem } = require('./install/library.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import ws from './install/workspace.js';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+import library from './install/library.js';
 
-const CLI = path.join(__dirname, 'workspace.js');
+const { hashItem } = library;
+
+interface CheckLoadsOptions
+{
+    projectRoot: string;
+    env: Record<string, string | undefined>;
+    configDir: string;
+    claudeBin?: string;
+    managedFile: string;
+    now?: () => Date;
+}
+interface LoadsCheck
+{
+    state: string;
+    misses: string[];
+    why?: string;
+}
+const checkLoads = ws.checkLoads as (options: CheckLoadsOptions) => LoadsCheck;
+
+const CLI = path.join(import.meta.dirname, 'workspace.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'checkloads-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -49,7 +67,21 @@ process.exit(1);
 `;
 
 // ws (stamped, one library rule copy and a seeded AGENTS.md) with the git child ws/api joined below it.
-function setup({ events = () => [], agents = null, noCreds = true, found = null } = {})
+interface RealPaths
+{
+    root: string;
+    child: string;
+}
+interface SetupOptions
+{
+    events?: (real: RealPaths) => string[];
+    agents?: ((real: RealPaths) => string) | null;
+    noCreds?: boolean;
+    found?: number | null;
+}
+type Setup = ReturnType<typeof setup>;
+
+function setup({ events = () => [], agents = null, noCreds = true, found = null }: SetupOptions = {})
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     const root = path.join(top, 'ws');
@@ -66,7 +98,8 @@ function setup({ events = () => [], agents = null, noCreds = true, found = null 
     // The child holds its own alfred-security in its store, so the root's native copy is one it must not load (4c, Section 4).
     fs.mkdirSync(path.join(child, '.alfred', 'stack', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(child, '.alfred', 'stack', 'rules', 'alfred-security.md'), '# security, the child\'s\n');
-    for (const [dir, record] of [[root, { children: ['api'] }], [child, { parent: '..' }]])
+    const records: [string, Partial<WorkspaceRecord>][] = [[root, { children: ['api'] }], [child, { parent: '..' }]];
+    for (const [dir, record] of records)
     {
         putWorkspace(dir, record);
     }
@@ -82,14 +115,14 @@ function setup({ events = () => [], agents = null, noCreds = true, found = null 
     const configDir = path.join(top, 'acct');
     const managedFile = path.join(top, 'managed', 'managed-settings.json');
     const env = { PATH: process.env.PATH, HOME: path.join(top, 'caller-home'), CLAUDE_CONFIG_DIR: configDir, TMPDIR: process.env.TMPDIR };
-    const check = (extra = {}) => ws.checkLoads({ projectRoot: child, env: { ...env, ...extra }, configDir, claudeBin: bin, managedFile, now: () => new Date('2026-10-26T12:00:00Z') });
+    const check = (extra: Record<string, string> = {}) => checkLoads({ projectRoot: child, env: { ...env, ...extra }, configDir, claudeBin: bin, managedFile, now: () => new Date('2026-10-26T12:00:00Z') });
     const ran = () => fs.existsSync(path.join(dump, 'env.json'));
-    const dumped = (name) => JSON.parse(fs.readFileSync(path.join(dump, name), 'utf8'));
-    const record = () => JSON.parse(fs.readFileSync(path.join(child, '.alfred', 'state', 'workspace-check.json'), 'utf8'));
+    const dumped = <T,>(name: string): T => JSON.parse(fs.readFileSync(path.join(dump, name), 'utf8'));
+    const record = (): { at: string; state: string; misses: string[] } => JSON.parse(fs.readFileSync(path.join(child, '.alfred', 'state', 'workspace-check.json'), 'utf8'));
     const cli = () => spawnSync(process.execPath, [CLI, 'check-loads', '--root', child, '--claude', bin, '--managed-file', managedFile], { encoding: 'utf8', env: { ...process.env, ...env } }).stdout;
     return { top, root, child, real, bin, configDir, managedFile, check, ran, dumped, record, cli };
 }
-const put = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
+const put = (file: string, data: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
 
 test('clean when nothing excluded fires', () =>
 {
@@ -156,7 +189,7 @@ test('with the instructionFiles key the log names no file: a found count past th
 {
     // On disk: the child's own AGENTS.md, the root's filled AGENTS.md, the root's seed (excluded) - two load when clean.
     const key = { pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'claude-md-and-agents-md' } } } };
-    const lay = (s) => { put(path.join(s.child, 'AGENTS.md'), '# own\n'); put(path.join(s.root, 'AGENTS.md'), '# the team\n'); put(path.join(s.configDir, 'settings.json'), key); return s; };
+    const lay = (s: Setup) => { put(path.join(s.child, 'AGENTS.md'), '# own\n'); put(path.join(s.root, 'AGENTS.md'), '# the team\n'); put(path.join(s.configDir, 'settings.json'), key); return s; };
     assert.deepStrictEqual(lay(setup({ found: 2 })).check(), { state: 'clean', misses: [] });
     const twice = lay(setup({ found: 3 }));
     assert.deepStrictEqual(twice.check(), { state: 'misses', misses: [path.join(twice.real.root, '.claude', 'AGENTS.md')] });
@@ -180,11 +213,11 @@ test('the probe\'s environment is the allow-list: ANTHROPIC_API_KEY, ANTHROPIC_A
 {
     const s = setup();
     s.check({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 'o', CLAUDE_CODE_USE_BEDROCK: '1', AWS_PROFILE: 'p', SOMETHING_ELSE: 'x' });
-    const env = s.dumped('env.json');
+    const env = s.dumped<Record<string, string>>('env.json');
     for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'AWS_PROFILE', 'SOMETHING_ELSE']) assert.ok(!(k in env), `${k} reached the probe`);
     assert.strictEqual(env.PATH, process.env.PATH);
     assert.notStrictEqual(env.CLAUDE_CONFIG_DIR, s.configDir, 'the probe runs in a throwaway account, never the caller\'s');
-    assert.match(s.dumped('argv.json').join(' '), /^-p hi --debug --debug-file \S+ --settings \S+$/);
+    assert.match(s.dumped<string[]>('argv.json').join(' '), /^-p hi --debug --debug-file \S+ --settings \S+$/);
 });
 
 test('a project apiKeyHelper is skipped without a run (AC30)', () =>
@@ -210,7 +243,9 @@ test('a child settings.local.json env with ANTHROPIC_API_KEY, or CLAUDE_CODE_USE
     assert.deepStrictEqual(managed.check(), { state: 'skipped', misses: [], why: `${managed.managedFile} sets awsAuthRefresh` });
     const dropIn = setup();
     put(path.join(path.dirname(dropIn.managedFile), 'managed-settings.d', '10-team.json'), { env: { GOOGLE_APPLICATION_CREDENTIALS: '/k.json' } });
-    assert.match(dropIn.check().why, /managed-settings\.d.10-team\.json sets env\.GOOGLE_APPLICATION_CREDENTIALS$/);
+    const { why } = dropIn.check();
+    assert.ok(why !== undefined, 'the managed drop-in names a skip');
+    assert.match(why, /managed-settings\.d.10-team\.json sets env\.GOOGLE_APPLICATION_CREDENTIALS$/);
     for (const s of [bedrock, managed, dropIn]) assert.ok(!s.ran());
     const fine = setup();
     put(path.join(fine.child, '.claude', 'settings.json'), { env: { ALFRED_CODE_SCORING: '1', ANTHROPIC_MODEL: 'x' } });
@@ -221,7 +256,7 @@ test('HOME and USERPROFILE point at a throwaway folder, never the caller\'s', ()
 {
     const s = setup();
     s.check({ USERPROFILE: path.join(s.top, 'caller-profile') });
-    const env = s.dumped('env.json');
+    const env = s.dumped<Record<string, string>>('env.json');
     assert.ok(env.HOME && env.HOME === env.USERPROFILE, JSON.stringify(env));
     assert.ok(![path.join(s.top, 'caller-home'), path.join(s.top, 'caller-profile'), os.homedir()].includes(env.HOME));
     assert.ok(!fs.existsSync(env.HOME), 'the throwaway home is removed after the run');
@@ -232,12 +267,12 @@ test('the account\'s pluginConfigs agents-md entry is carried into --settings, a
     const s = setup();
     put(path.join(s.configDir, 'settings.json'), { model: 'opus', apiKeyHelper: '/bin/false', pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'claude-md-and-agents-md' } }, 'other@x': { options: { a: 1 } } } });
     s.check();
-    const settings = s.dumped('settings.json');
+    const settings = s.dumped<Record<string, unknown>>('settings.json');
     assert.deepStrictEqual(Object.keys(settings).sort(), ['hooks', 'pluginConfigs']);
     assert.deepStrictEqual(settings.pluginConfigs, { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'claude-md-and-agents-md' } } });
     const bare = setup();
     bare.check();
-    assert.deepStrictEqual(Object.keys(bare.dumped('settings.json')), ['hooks']);
+    assert.deepStrictEqual(Object.keys(bare.dumped<Record<string, unknown>>('settings.json')), ['hooks']);
 });
 
 test('a project with no installed folder above it, or no claude, is not probed', () =>
@@ -245,10 +280,10 @@ test('a project with no installed folder above it, or no claude, is not probed',
     const alone = fs.mkdtempSync(path.join(TMP, 'alone-'));
     fs.mkdirSync(path.join(alone, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(alone, '.claude', 'alfred-code.stamp'), 'sha: x\n');
-    assert.deepStrictEqual(ws.checkLoads({ projectRoot: alone, env: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: path.join(alone, 'acct') }, configDir: path.join(alone, 'acct'), managedFile: path.join(alone, 'none.json') }),
+    assert.deepStrictEqual(checkLoads({ projectRoot: alone, env: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: path.join(alone, 'acct') }, configDir: path.join(alone, 'acct'), managedFile: path.join(alone, 'none.json') }),
         { state: 'skipped', misses: [], why: 'no installed folder above this project' });
     const s = setup();
-    const got = ws.checkLoads({ projectRoot: s.child, env: { PATH: '/nowhere', CLAUDE_CONFIG_DIR: s.configDir }, configDir: s.configDir, claudeBin: path.join(s.top, 'no-claude'), managedFile: s.managedFile });
+    const got = checkLoads({ projectRoot: s.child, env: { PATH: '/nowhere', CLAUDE_CONFIG_DIR: s.configDir }, configDir: s.configDir, claudeBin: path.join(s.top, 'no-claude'), managedFile: s.managedFile });
     assert.strictEqual(got.state, 'error', JSON.stringify(got));
     assert.strictEqual(s.record().state, 'error');
 });
