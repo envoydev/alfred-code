@@ -1,7 +1,7 @@
 // THE MANIFEST LOADER - Phase 7, T4b; twin comparison removed in Phase 7b (R33).
 //
 // Until Phase 7b, one assertion here proved the loader rendered character-for-character what the sh
-// twin declared. The twins are deleted now (`scripts/stack-manifest.test.js` covers that), so
+// twin declared. The twins are deleted now (`scripts/stack-manifest.test.mts` covers that), so
 // `meta/stack-manifest.json` is the only copy of the six lists left - there is nothing left to drift
 // FROM. What remains here is the loader's own contract: the rendered spellings every later layer of
 // the install depends on, active-vs-parked filtering, and the retired-block defaults.

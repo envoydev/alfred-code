@@ -1,4 +1,3 @@
-'use strict';
 // THE MANIFEST IS ONE FILE - and, since Phase 7b deleted the frozen shell twins, the ONLY file.
 //
 // Until Phase 7 the six lists the installers work from - skills, agents, rules, hooks, plugins and
@@ -8,25 +7,45 @@
 // extract from or check agreement against, so `meta/stack-manifest.json` is now hand-edited
 // directly, and this file stops being a twin-parity gate and becomes a plain SHAPE validator plus a
 // sweep that keeps a deleted path from creeping back into a test or a script.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { loadManifest } from './install/manifest.mts';
 
-const ROOT = path.resolve(__dirname, '..');
+interface Floor { version: string; advisories: string[]; why: string }
+interface PlanRow { id: string; active?: boolean; note?: string; marketplace?: string; floor?: Floor }
+type FlooredRow = PlanRow & { floor: Floor };
+interface ListedFile { [list: string]: unknown; retired?: Record<string, unknown> }
+interface ManifestFile
+{
+    skills: { repo: unknown; name: unknown }[];
+    agents: { file: unknown }[];
+    rules: { file: unknown }[];
+    hooks: { file: unknown; matcher: unknown }[];
+    plugins: PlanRow[];
+    mcps: { name: unknown; args: unknown }[];
+    retired?: Record<string, unknown>;
+}
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(import.meta.dirname, '..');
 const MANIFEST = path.join(ROOT, 'meta', 'stack-manifest.json');
-const { loadManifest } = require('./install/manifest.mts');
 
-const SIX_LISTS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'mcps'];
+const SIX_LISTS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'mcps'] as const;
 // The stack ships no MCP server since 2.10.1: the list is kept, and empty (lint check 53 holds it there).
-const mayBeEmpty = (key) => key === 'mcps';
+const mayBeEmpty = (key: string): boolean => key === 'mcps';
 
 test('stack-manifest: the file exists and carries the six lists', () =>
 {
     assert.ok(fs.existsSync(MANIFEST), 'meta/stack-manifest.json is missing');
-    const parsed = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+    const parsed: ListedFile = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     for (const key of SIX_LISTS)
-        assert.ok(Array.isArray(parsed[key]) && (parsed[key].length > 0 || mayBeEmpty(key)), `stack-manifest: the '${key}' list is missing or empty`);
+    {
+        const list = parsed[key];
+        assert.ok(Array.isArray(list) && (list.length > 0 || mayBeEmpty(key)), `stack-manifest: the '${key}' list is missing or empty`);
+    }
     assert.deepStrictEqual(parsed.mcps, [], 'no shipped server');
     assert.ok(parsed.retired && typeof parsed.retired === 'object', 'stack-manifest: no `retired` block');
     for (const key of SIX_LISTS)
@@ -35,7 +54,7 @@ test('stack-manifest: the file exists and carries the six lists', () =>
 
 test('stack-manifest: every row a list carries has the fields its own block needs', () =>
 {
-    const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+    const m: ManifestFile = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     for (const row of m.skills) { assert.strictEqual(typeof row.repo, 'string'); assert.strictEqual(typeof row.name, 'string'); }
     for (const row of m.agents) assert.strictEqual(typeof row.file, 'string');
     for (const row of m.rules) assert.strictEqual(typeof row.file, 'string');
@@ -52,9 +71,9 @@ test('stack-manifest: every row a list carries has the fields its own block need
 // losing the note, and a parked plugin row is exactly a companion the seed installs, nothing else.
 test('stack-manifest: a parked row keeps its note, and the parked plugins are exactly the core companions', () =>
 {
-    const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+    const m: ManifestFile = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     const parked = m.plugins.filter((r) => r.active === false);
-    const { CORE_DEP_PLUGINS } = require('./install/plugins.js');
+    const { CORE_DEP_PLUGINS } = require('./install/plugins.js') as { CORE_DEP_PLUGINS: string[] };
     assert.deepStrictEqual(parked.map((r) => r.id).sort(), [...CORE_DEP_PLUGINS].sort(),
         'a parked plugin row is a companion the seed installs on every run - an optional pick is an ordinary row');
     for (const row of parked)
@@ -68,10 +87,10 @@ test('stack-manifest: a parked row keeps its note, and the parked plugins are ex
 // uninstalls, disables or refreshes an installed copy - that copy is the user's own now.
 test('stack-manifest: superpowers has no row, and the installer knows it as a former pick', () =>
 {
-    const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+    const m: ManifestFile = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     assert.ok(!m.plugins.some((r) => /^superpowers@/.test(r.id)), 'no manifest row - it is no stack pick');
     assert.ok(!(m.retired && JSON.stringify(m.retired).includes('superpowers')), 'and no retirement - an installed copy is never pruned');
-    const { FORMER_PLUGINS } = require('./install/selection.js');
+    const { FORMER_PLUGINS } = require('./install/selection.js') as typeof import('./install/selection.js');
     assert.strictEqual(FORMER_PLUGINS.superpowers, '2.0.0', 'the release it left in');
 });
 
@@ -81,17 +100,18 @@ test('stack-manifest: superpowers has no row, and the installer knows it as a fo
 // 'not found in marketplace'.
 test('stack-manifest: a plugin from a third-party marketplace names the source it is registered from', () =>
 {
-    const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+    const m: ManifestFile = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     const claudeHud = m.plugins.find((r) => r.id === 'claude-hud@claude-hud');
     assert.ok(claudeHud, 'the claude-hud plugin row is missing');
     assert.strictEqual(claudeHud.marketplace, 'jarrodwatts/claude-hud');
     // 2.2.0: an optional pick (the user's ruling of 2026-10-06), so an active catalog row - no longer parked.
     assert.notStrictEqual(claudeHud.active, false, 'claude-hud is a pick, not a parked core companion');
     // PL-04 of the 2026-11-03 plugins audit: the safe floor is data on the row - status and update flag a row under it.
+    assert.ok(claudeHud.floor, 'the claude-hud row carries a floor');
     assert.deepStrictEqual(claudeHud.floor && claudeHud.floor.version, '0.15.0');
     assert.deepStrictEqual(claudeHud.floor.advisories, ['GHSA-f7gq-pcm8-rxr4', 'GHSA-25hg-g83m-4w35']);
     assert.ok(typeof claudeHud.floor.why === 'string' && claudeHud.floor.why.length > 20, 'the floor says why');
-    for (const r of m.plugins.filter((x) => x.floor))
+    for (const r of m.plugins.filter((x): x is FlooredRow => Boolean(x.floor)))
     {
         assert.match(r.floor.version, /^\d+\.\d+\.\d+$/, `${r.id}: a floor is an x.y.z version`);
         assert.ok(Array.isArray(r.floor.advisories) && r.floor.advisories.every((a) => /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/.test(a)), `${r.id}: each advisory is a GHSA id`);
@@ -122,15 +142,15 @@ test('stack-manifest: the twins folder is gone, and no script or test names it',
     // The repo root is never walked (only its named directories are), so a root file - the instruction file's
     // own installer-layout prose named the deleted twins unmarked and the sweep missed it - is
     // checked explicitly by name instead.
-    const SCAN_FILES = [...require('./claude-docs.mts').claudeDocFiles(), 'README.md', 'docs/install-footprint.md'];
+    const SCAN_FILES = [...(require('./claude-docs.mts') as typeof import('./claude-docs.mts')).claudeDocFiles(), 'README.md', 'docs/install-footprint.md'];
     const TWIN_PATTERN = /scripts\/os\//;
-    const offenders = [];
-    const check = (full) =>
+    const offenders: string[] = [];
+    const check = (full: string): void =>
     {
         const text = fs.readFileSync(full, 'utf8');
         if (TWIN_PATTERN.test(text)) offenders.push(path.relative(ROOT, full));
     };
-    const walk = (dir) =>
+    const walk = (dir: string): void =>
     {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true }))
         {

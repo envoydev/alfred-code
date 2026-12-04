@@ -1,25 +1,27 @@
-'use strict';
 // stack-select.js --redundant --only <file>: the audit limited to the items a file names.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const CLI = path.join(__dirname, 'stack-select.js');
-const RECS = path.join(__dirname, '..', 'meta', 'recommendations.json');
-const GRAPH = path.join(__dirname, '..', 'meta', 'stack-graph.json');
+interface RunResult { out: string; err: string; code: number | null }
+type Run = (...extra: string[]) => RunResult;
+
+const CLI = path.join(import.meta.dirname, 'stack-select.js');
+const RECS = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
+const GRAPH = path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');
 const INVENTORY = { rules: ['wpf-conventions'], agents: ['wpf-implementer'], skills: ['dotnet-wpf', 'csharp'], mcps: [], plugins: [], hooks: [] };
 
-function withInventory(body)
+function withInventory(body: (run: Run, dir: string) => void): void
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-only-'));
     try
     {
         const inventory = path.join(dir, 'installed.json');
         fs.writeFileSync(inventory, JSON.stringify(INVENTORY));
-        const run = (...extra) =>
+        const run: Run = (...extra) =>
         {
             const r = spawnSync(process.execPath, [CLI, '--redundant', '--installed', inventory, '--recs', RECS, '--graph', GRAPH, '--stacks', 'aspnet', ...extra], { encoding: 'utf8' });
             return { out: r.stdout, err: r.stderr, code: r.status };
@@ -39,7 +41,7 @@ test('--only prints only the redundant lines the file names', () =>
         assert.match(all.out, /^redundant: rule wpf-conventions /m, 'without --only the whole list prints');
         const got = run('--only', only);
         assert.strictEqual(got.code, 0, got.err);
-        assert.deepStrictEqual(got.out.split('\n').filter(Boolean).map((l) => l.split(' - ')[0]), ['redundant: skill dotnet-wpf']);
+        assert.deepStrictEqual(got.out.split('\n').filter(Boolean).map((l: string) => l.split(' - ')[0]), ['redundant: skill dotnet-wpf']);
     });
 });
 
