@@ -1,59 +1,70 @@
 // The guided walks' layer turn must carry the pasted table before its selection ask. The prose
 // mandate failed in a real setup run: the agents ask named rows 3-5, 11-19, 32-34 and the user
 // answered 'I do not see any table'. The plugin hook denies that ask - both directions pinned here.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { isolateHookSuite, verdictResult, verdictOf, blockText, askText, legacyBlock } from './hook-test-env.mts';
+
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // The hook writes its block row under CLAUDE_PROJECT_DIR || cwd: every spawn runs in the suite's own project, or the
 // rows land in the checkout's real ledger (audit 2026-10-08: 494 nosession.jsonl rows were this suite's).
-const { project } = require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+const { project } = isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictResult, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env.mts');
-const inProject = (env = {}) => ({ cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: project, ...env } });
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+type Env = NodeJS.ProcessEnv;
+type Row = Record<string, unknown>;
+// verdictResult reads the spawn result of a hook: `status` is the one-word decision, `stderr` the guard's own reason.
+interface Verdicted { status: 0 | 2 | 'ask' | 'deny'; stdout: string; stderr: string }
+const verdicted = (r: SpawnSyncReturns<string>): Verdicted => verdictResult({ status: r.status, stdout: r.stdout, stderr: r.stderr }) as Verdicted;
+const asRun = (r: Verdicted) => r as Parameters<typeof askText>[0];
+interface AskOption { label: string; description: string; preview?: string }
+interface AskQuestion { question: string; header?: string; multiSelect?: boolean; options?: AskOption[] }
+interface AskInput { questions: [AskQuestion, ...AskQuestion[]] }
+interface AskResponse { questions: AskInput['questions']; answers?: Record<string, string> | string[]; annotations?: Record<string, unknown> }
+const inProject = (env: Env = {}) => ({ cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: project, ...env } });
 
-const HOOK = path.join(__dirname, '..', 'setup-plugin', 'hooks', 'guard-layer-table.js');
+const HOOK = path.join(import.meta.dirname, '..', 'setup-plugin', 'hooks', 'guard-layer-table.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'layer-table-'));
 
-const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const say = (text) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
-const call = (id, name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
-const result = (id, content, is_error = false) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] } });
-const table = (layer) => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${layer} --recs r.json` });
-const ask = { questions: [{ question: 'Keep as shown?', header: 'Agents', multiSelect: false, options: [{ label: 'Recommended', description: 'x' }, { label: 'All', description: 'y' }] }] };
+const typed = (text: string): Row => ({ type: 'user', message: { role: 'user', content: text } });
+const say = (text: string): Row => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+const call = (id: string, name: string, input: unknown): Row => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+const result = (id: string, content: string | Row[], is_error = false): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] } });
+const table = (layer: string): Row => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${layer} --recs r.json` });
+const ask: AskInput = { questions: [{ question: 'Keep as shown?', header: 'Agents', multiSelect: false, options: [{ label: 'Recommended', description: 'x' }, { label: 'All', description: 'y' }] }] };
 
 // The same ask worded as the walk's layer template: an earlier one of these is the table's own decision (B2).
-const layerWorded = { questions: [{ ...ask.questions[0], question: 'Agents: keep the marked rows?' }] };
+const layerWorded: AskInput = { questions: [{ ...ask.questions[0], question: 'Agents: keep the marked rows?' }] };
 
-function run(rows, input = ask, env = {}) {
+function run(rows: Row[], input: AskInput = ask, env: Env = {}) {
   const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'AskUserQuestion', tool_input: input, transcript_path: p }), encoding: 'utf8', ...inProject(env) });
-  return verdictResult({ status: r.status, stdout: r.stdout, stderr: r.stderr });
+  return verdicted(r);
 }
 
 // F4 (the 2026-10-28 workspace run): the ask's own message reaches the transcript only after the PreToolUse hooks finish
 // (docs/workspace-layering-evidence.md, 'Fix run'), so the paste and banner checks run at PostToolUse, where it is on
 // disk, and a failed check replaces the answers through `updatedToolOutput`: the stored result carries the marker every
 // reader below already counts. runPost writes the ask's own call row, as Claude Code has by then.
-const ANS = { questions: ask.questions, answers: { 'Keep as shown?': 'Recommended' }, annotations: {} };
+const ANS: AskResponse = { questions: ask.questions, answers: { 'Keep as shown?': 'Recommended' }, annotations: {} };
 // Every call gets a session of its own unless the case names one: the hold's printed-table marker is keyed on the session and the
 // table call's id, so a shared id would carry one case's marker into the next. A case that spans a hold and its answer names it.
 const freshSession = () => `lt-${Math.random().toString(36).slice(2)}`;
-const markerOf = (session, id) => path.join(os.tmpdir(), `alfred-layer-printed-${session}-${id}`);
-function runPost(rows, toolResponse = ANS, env = {}, input = ask, session = freshSession()) {
+const markerOf = (session: string, id: string) => path.join(os.tmpdir(), `alfred-layer-printed-${session}-${id}`);
+function runPost(rows: Row[], toolResponse: AskResponse = ANS, env: Env = {}, input: AskInput = ask, session: string = freshSession()) {
   const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(p, [...rows, call('a9', 'AskUserQuestion', input)].map((r) => JSON.stringify(r)).join('\n') + '\n');
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: input,
     session_id: session, tool_use_id: 'a9', tool_response: toolResponse, transcript_path: p }), encoding: 'utf8', ...inProject(env) });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: r.stdout.trim() ? JSON.parse(r.stdout) : null };
 }
-const voided = (r) => r.status === 0 && !!r.out && r.out.decision === 'block';
-const UNPASTED = () => [typed('/alfred-code:init'), say('[step 5/12 - agents] adjust the agent roster · next: skills'), table('agents'), result('t1', ' 1  x\ntotal: 43 agents - if fewer')];
+const voided = (r: { status: number | null; out: { decision?: string } | null }) => r.status === 0 && !!r.out && r.out.decision === 'block';
+const UNPASTED = (): Row[] => [typed('/alfred-code:init'), say('[step 5/12 - agents] adjust the agent roster · next: skills'), table('agents'), result('t1', ' 1  x\ntotal: 43 agents - if fewer')];
 
 test('PostToolUse voids an unpasted ask', () => {
   const r = runPost(UNPASTED());
@@ -73,8 +84,8 @@ test('PostToolUse voids an unpasted ask', () => {
 // F27 (the 2026-10-28 fix run, live): Sonnet answered six voids with thinking and the ask, no text block - the table
 // written in thinking, which is never on screen - whatever the void line said. So the gate prints the table itself: in
 // the block reason, which the user sees in full, and the replaced answer says so. The re-ask then passes unpasted.
-const printedOf = (reason) => reason.split('\n').slice(1, -1).join('\n');
-const thought = () => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking: '```\n 1  x\ntotal: 43 agents - if fewer\n```', signature: 's' }] } });
+const printedOf = (reason: string) => reason.split('\n').slice(1, -1).join('\n');
+const thought = (): Row => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking: '```\n 1  x\ntotal: 43 agents - if fewer\n```', signature: 's' }] } });
 test('a table written only in thinking is void, the reason prints the table and says the message held no text', () => {
   const r = runPost([...UNPASTED(), thought()]);
   assert.ok(voided(r));
@@ -127,7 +138,7 @@ test('M5: an ask the idle timeout closed does not end the walk-back', () => {
 // E-batch ws-2: the Bash next-step denial reads 'the agents table ran, but no answered question' - it named the table, so
 // three of them spent the void valve before any ask was voided. Only the asks' own voids count.
 test('ws-2: Bash denials naming the table do not spend the void valve', () => {
-  const next = (n) => [call(`n${n}`, 'Bash', { command: 'node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table skills --recs r.json' }),
+  const next = (n: number) => [call(`n${n}`, 'Bash', { command: 'node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table skills --recs r.json' }),
     result(`n${n}`, 'alfred-code layer-table gate: the agents ask never happened - the agents table ran, but no answered question followed it', true)];
   const r = runPost([...UNPASTED(), ...next(1), ...next(2), ...next(3)]);
   assert.ok(voided(r), r.stdout);
@@ -167,7 +178,7 @@ test('PreToolUse with no tool_use id never waits, and judges no paste', () => {
 // but lands 444-539 ms into it - F4's 'only after the PreToolUse hooks finish' no longer holds. So the paste check runs
 // before the ask is shown: the hook waits for the ask's own row, and an unpasted table holds the ask (the table printed
 // for the user) instead of voiding an answer.
-function runPre(rows, id = 'a9', input = ask, env = {}, session = freshSession(), extra = {}) {
+function runPre(rows: Row[], id = 'a9', input: AskInput = ask, env: Env = {}, session: string = freshSession(), extra: Row = {}) {
   const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: input, session_id: session, tool_use_id: id, transcript_path: p, ...extra }), encoding: 'utf8', ...inProject(env) });
@@ -218,7 +229,7 @@ test('a No to the hold\'s ask is not held forever: the re-send passes', () => {
 });
 
 // The gate's blocks are route blocks (guard prompt classes, 2026-12-03): a deny opens with the route lead line, which `afterLead` cuts.
-const afterLead = (text) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
+const afterLead = (text: string) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
 test('a hold where nobody can answer is a deny and sets no printed marker', () => {
   const own = [say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];
   const session = freshSession();
@@ -262,7 +273,7 @@ test('holdUnpasted keeps its systemMessage beside the ask', () => {
   const session = freshSession();
   const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(p, [...UNPASTED(), ...own].map((r) => JSON.stringify(r)).join('\n') + '\n');
-  const go = (extra) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: session, tool_input: ask, tool_use_id: 'a9', transcript_path: p, ...extra }), encoding: 'utf8', ...inProject() });
+  const go = (extra: Row) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: session, tool_input: ask, tool_use_id: 'a9', transcript_path: p, ...extra }), encoding: 'utf8', ...inProject() });
   try {
     const denied = go({ permission_mode: 'dontAsk' });
     assert.strictEqual(verdictOf(denied), 'deny', 'nobody to ask: the hold denies');
@@ -284,10 +295,10 @@ test('no answers object, or an empty one, passes (Review Focus 1)', () => {
 
 // A void Claude Code did not apply (an output it judged off-schema) still leaves its `hook_blocking_error` row carrying
 // the marker: the readers take that row as the void, and the next gate run writes one `void-not-applied` probe row.
-const blocking = (id, top = false) => (top
+const blocking = (id: string, top = false): Row => (top
   ? { type: 'attachment', toolUseID: id, attachment: { type: 'hook_blocking_error', blockingError: 'alfred-code layer-table gate: the agents table ran but its output is not in your message - void' } }
   : { type: 'attachment', attachment: { type: 'hook_blocking_error', toolUseID: id, blockingError: 'alfred-code layer-table gate: the agents table ran but its output is not in your message - void' } });
-const rawAnswer = (id) => [call(id, 'AskUserQuestion', layerAsk('Agents: keep the marked rows?')), result(id, 'User has answered your questions: "Keep as shown?"="Recommended"')];
+const rawAnswer = (id: string): Row[] => [call(id, 'AskUserQuestion', layerAsk('Agents: keep the marked rows?')), result(id, 'User has answered your questions: "Keep as shown?"="Recommended"')];
 
 test('an unapplied void still holds the walk, and writes one probe row', () => {
   for (const top of [false, true]) {
@@ -299,7 +310,7 @@ test('an unapplied void still holds the walk, and writes one probe row', () => {
       .map((r) => JSON.stringify(r)).join('\n') + '\n');
     const go = () => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: 'pv', tool_name: 'Bash', tool_input: { command: EMIT }, transcript_path: p, tool_use_id: 'own' }),
       encoding: 'utf8', cwd: proj, env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
-    const r = verdictResult(go());
+    const r = verdicted(go());
     assert.strictEqual(r.status, 'ask', r.stderr);
     assert.match(r.stderr, /agents ask never happened/);
     go();
@@ -330,7 +341,7 @@ test('a table before a compaction summary is not judged (Review Focus 2)', () =>
 // 2.8.0: the block row goes to the data root's statistics/ (stack/hooks/layout.js's home, read here by its pinned
 // data-root reader - setup-plugin/hooks/ ships apart from the stack's copy); a relative key is not read.
 test('2.8.0: the block row lands in <data root>/statistics/hook-blocks/', () => {
-  for (const [data, env] of [['.alfred', {}], ['.alfred', { ALFRED_CODE_DATA_PATH: '.data' }]]) {
+  for (const [data, env] of [['.alfred', {}], ['.alfred', { ALFRED_CODE_DATA_PATH: '.data' }]] as Array<[string, Env]>) {
     const proj = fs.mkdtempSync(path.join(TMP, 'rows-'));
     fs.mkdirSync(path.join(proj, '.claude'));
     fs.writeFileSync(path.join(proj, '.claude', 'alfred-code.stamp'), 'version: 2.8.0\n');
@@ -355,14 +366,14 @@ test('a footer for a DIFFERENT layer does not satisfy the gate', () => {
   assert.ok(voided(runPost([say('```\ntotal: 18 rules\n```'), table('agents'), result('t1', 'total: 43 agents')])));
 });
 
-const denied = (n, layer = 'skills') => [call(`a${n}`, 'AskUserQuestion', ask), result(`a${n}`, `alfred-code layer-table gate: the ${layer} table ran but its output is not in your message`, true)];
+const denied = (n: number, layer = 'skills'): Row[] => [call(`a${n}`, 'AskUserQuestion', ask), result(`a${n}`, `alfred-code layer-table gate: the ${layer} table ran but its output is not in your message`, true)];
 
 test('keeps denying a retry that only CLAIMS the paste - the measured skills turn did it three times', () => {
   assert.ok(voided(runPost([table('skills'), result('t1', 'total: 78 skills'), ...denied(1), say('[step 6/12 - skills] full 78-row catalog, pasted below'), ...denied(2)])));
 });
 
 test('the table only in the ask preview panel does not count', () => {
-  const withPreview = { questions: [{ ...ask.questions[0], options: [{ label: 'Recommended', description: 'x', preview: 'total: 78 skills' }, { label: 'All', description: 'y' }] }] };
+  const withPreview: AskInput = { questions: [{ ...ask.questions[0], options: [{ label: 'Recommended', description: 'x', preview: 'total: 78 skills' }, { label: 'All', description: 'y' }] }] };
   assert.ok(voided(runPost([table('skills'), result('t1', 'total: 78 skills')], ANS, {}, withPreview)));
 });
 
@@ -424,7 +435,7 @@ test('a result given as content blocks is read the same way', () => {
 // validate's own audit battery (--redundant/--missing/--evidence-gaps/--judgment) redirects to a
 // file and prints no `total: N <layer>` footer, so its proof is the rendered table's own state
 // word instead - and, its result being always empty, an empty result never excuses it (the B2 tests below).
-const audit = (flag) => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --${flag} --installed i.json --recs r.json > "$TMP/${flag}.out"` });
+const audit = (flag: string): Row => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --${flag} --installed i.json --recs r.json > "$TMP/${flag}.out"` });
 
 test('validate audit flags gate their own ask too - denied with no state word pasted', () => {
   for (const flag of ['redundant', 'missing', 'evidence-gaps', 'judgment']) {
@@ -445,11 +456,11 @@ test('the judgment audit passes on its own JUDGMENT-DROP/ADD words, not REDUNDAN
 // B2 (session audit R2, R3): an audit that printed nothing to its result has no table to paste, an ask that names its own
 // rows shows them, and the paste check ends at an earlier ask about something else. A REDIRECTED audit (validate's
 // `> "$TMP/x.out"` battery) always reads back empty, so its empty result proves nothing and it keeps the state-word proof.
-const oneAsk = (question) => ({ questions: [{ question, header: 'Apply', multiSelect: false, options: [{ label: 'Yes (Recommended)', description: 'x' }, { label: 'No', description: 'y' }] }] });
+const oneAsk = (question: string): AskInput => ({ questions: [{ question, header: 'Apply', multiSelect: false, options: [{ label: 'Yes (Recommended)', description: 'x' }, { label: 'No', description: 'y' }] }] });
 const PLACEHOLDER = '(Bash completed with no output)';
-const appliedAnswer = (q) => ({ questions: oneAsk(q).questions, answers: { [q]: 'Yes (Recommended)' }, annotations: {} });
-const auditPrinted = (flag) => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --${flag} --ignored-in x --installed i.json --recs r.json 2>/dev/null` });
-const redirected = (command) => call('t1', 'Bash', { command });
+const appliedAnswer = (q: string): AskResponse => ({ questions: oneAsk(q).questions, answers: { [q]: 'Yes (Recommended)' }, annotations: {} });
+const auditPrinted = (flag: string): Row => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --${flag} --ignored-in x --installed i.json --recs r.json 2>/dev/null` });
+const redirected = (command: string): Row => call('t1', 'Bash', { command });
 const validateAsk = 'Rules: 2 MISSING, 0 REDUNDANT - apply the reconcile?';
 
 test('B2 R2: an empty, unredirected --redundant output needs no table, so the AGENTS.md apply ask is not voided', () => {
@@ -469,13 +480,13 @@ test('B2 R2: an unredirected audit that printed rows is still held to its state 
 });
 
 test('B2: a redirected audit reads back empty whatever it holds, so its count-only ask with no table pasted is void', () => {
-  const rows = (command, empty) => [typed('/alfred-code:validate'), redirected(command), result('t1', empty)];
+  const rows = (command: string, empty: string) => [typed('/alfred-code:validate'), redirected(command), result('t1', empty)];
   const cmds = [
     'node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json > "$TMP/redundant.out"',
     'node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json >> "$TMP/missing.out" 2>&1',
     'node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json 2>&1 | tee "$TMP/missing.out"',
     'node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json &> "$TMP/r.out"',
-  ];
+  ] as const;
   for (const cmd of cmds) {
     for (const empty of ['', PLACEHOLDER]) {
       assert.ok(voided(runPost(rows(cmd, empty), appliedAnswer(validateAsk), {}, oneAsk(validateAsk))), `${cmd} / ${JSON.stringify(empty)}`);
@@ -531,7 +542,7 @@ test('fail-open on a missing transcript or garbage payload', () => {
 // paste in it counts there.
 const footer = '```\n 1  x\ntotal: 20 rules\n```';
 const base = () => [typed('/alfred-code:init'), table('rules'), result('t1', ' 1  x\ntotal: 20 rules')];
-const own = (text) => [{ type: 'assistant', message: { id: 'm9', role: 'assistant', content: [{ type: 'text', text }] } }];
+const own = (text: string): Row[] => [{ type: 'assistant', message: { id: 'm9', role: 'assistant', content: [{ type: 'text', text }] } }];
 
 test('own message on disk and no paste anywhere voids', () => {
   assert.ok(voided(runPost([...base(), ...own('Here is the roster.')])));
@@ -566,7 +577,7 @@ test('the denial tells the model not to re-run the table', () => {
 
 // 2026-10-06: 'No tables with hooks, skills, agents, rules are shown' - a walk that never RAN a layer's table
 // asked that layer's selection with nothing on screen; the gate above judges only a table that ran.
-const layerAsk = (q) => ({ questions: [{ question: q, header: 'Layer', multiSelect: false, options: [{ label: 'Keep the marked rows (Recommended)', description: 'x' }, { label: 'Pick', description: 'y' }] }] });
+const layerAsk = (q: string): AskInput => ({ questions: [{ question: q, header: 'Layer', multiSelect: false, options: [{ label: 'Keep the marked rows (Recommended)', description: 'x' }, { label: 'Pick', description: 'y' }] }] });
 const recompute = call('r1', 'Bash', { command: 'node "$TMP/repo/scripts/stack-select.js" --selection raw.json > "$TMP/select.out"' });
 
 test('a layer ask inside a walk whose table never ran is denied, naming the --table call', () => {
@@ -578,7 +589,7 @@ test('a layer ask inside a walk whose table never ran is denied, naming the --ta
 
 test('a layer ask names the guard once: the prompt drops the text\'s own label, the deny keeps it for the valve (final review, Minor 1)', () => {
   const rows = [typed('/alfred-code:configure'), recompute, result('r1', ''), say('[step 4/13 - agents]')];
-  const prompt = (r) => askText(r);
+  const prompt = (r: Verdicted) => askText(asRun(r));
   const never = run(rows, layerAsk('Agents: install the marked rows?'));
   assert.match(prompt(never), /^alfred-code guard-layer-table: the agents table never ran - /, prompt(never));
   assert.ok(!/layer-table gate/.test(prompt(never)), 'one label, not two');
@@ -587,7 +598,7 @@ test('a layer ask names the guard once: the prompt drops the text\'s own label, 
   assert.ok(!/layer-table gate/.test(prompt(inventoryAsk)));
   // where nobody can answer the deny keeps its lead: a later run counts it in the result (the valve of three)
   const denied = run(rows, layerAsk('Agents: install the marked rows?'), { ALFRED_CODE_GUARD_ASK: '0' });
-  assert.match(afterLead(blockText(denied)), /^alfred-code layer-table gate: the agents table never ran - /, blockText(denied));
+  assert.match(afterLead(blockText(asRun(denied))), /^alfred-code layer-table gate: the agents table never ran - /, blockText(asRun(denied)));
 });
 
 test('the DELTA add / drop ask names its layer too', () => {
@@ -606,7 +617,7 @@ test('a layer-shaped ask outside a walk (no stack-select call) is untouched', ()
 });
 
 test('the never-ran denial has its own valve of three', () => {
-  const nr = (n) => [call(`n${n}`, 'AskUserQuestion', layerAsk('Rules: install?')), result(`n${n}`, 'alfred-code layer-table gate: the rules table never ran - x', true)];
+  const nr = (n: number) => [call(`n${n}`, 'AskUserQuestion', layerAsk('Rules: install?')), result(`n${n}`, 'alfred-code layer-table gate: the rules table never ran - x', true)];
   const rows = [typed('/alfred-code:init'), recompute, result('r1', ''), ...nr(1), ...nr(2)];
   assert.strictEqual(run(rows, layerAsk('Rules: install?')).status, 'ask');
   assert.strictEqual(run([...rows, ...nr(3)], layerAsk('Rules: install?')).status, 0);
@@ -635,7 +646,7 @@ test('configure step 1: the closing ask is denied until the inventory ran, then 
 });
 
 test('configure step 1: the never-ran denial has its own valve of three, and another ask is not step 1', () => {
-  const nd = (n) => [call(`s${n}`, 'AskUserQuestion', step1Ask), result(`s${n}`, 'alfred-code layer-table gate: the install inventory never ran - x', true)];
+  const nd = (n: number) => [call(`s${n}`, 'AskUserQuestion', step1Ask), result(`s${n}`, 'alfred-code layer-table gate: the install inventory never ran - x', true)];
   const rows = [typed('/alfred-code:configure'), readBack, result('p1', ''), ...nd(1), ...nd(2)];
   assert.strictEqual(run(rows, step1Ask).status, 'ask');
   assert.strictEqual(run([...rows, ...nd(3)], step1Ask).status, 0);
@@ -660,7 +671,7 @@ test('the inventory gate asks on every ask past MAX_DENIALS reads', () => {
 
 // 5f9fec85 printed 6 of configure's 13 banners, 6288ad94 2 of validate's 12. Inside a guided run that has printed a
 // banner, every step from the first banner seen to the highest must have printed one.
-const b = (n, of = 13, name = 'x') => say(`[step ${n}/${of} - ${name}] something · next: y`);
+const b = (n: number, of = 13, name = 'x'): Row => say(`[step ${n}/${of} - ${name}] something · next: y`);
 const areas = layerAsk('Which areas to adjust?');
 
 // 2026-11-10 (the user's report on 3.9.2): an init run's agents answer was voided for a banner gap with configure's
@@ -685,7 +696,7 @@ test('banners: no banner yet, another command, or a typed prompt mid-walk is not
 });
 
 test('banners: the gap denial has its own valve of three', () => {
-  const gd = (n) => [call(`g${n}`, 'AskUserQuestion', areas), result(`g${n}`, 'alfred-code layer-table gate: step banner missing - step 3 of 13 printed none', true)];
+  const gd = (n: number) => [call(`g${n}`, 'AskUserQuestion', areas), result(`g${n}`, 'alfred-code layer-table gate: step banner missing - step 3 of 13 printed none', true)];
   const rows = [typed('/alfred-code:configure'), b(1), b(2), b(4), ...gd(1), ...gd(2)];
   const noted = runPost(rows, ANS, {}, areas);
   assert.ok(!voided(noted) && /printed no banner/.test(noted.out.hookSpecificOutput.additionalContext), noted.stdout);
@@ -706,17 +717,17 @@ test('banners: the ask\'s own message is on disk, so a gap it opens is seen and 
 // prerequisite check. No ask followed either table, so the ask-time gate above never fired. The same hook now also
 // judges the walk's next Bash step: inside a typed init / configure walk, the latest layer table needs an answered ask
 // before the walk moves on, and init (which walks all six layers) needs every earlier layer's table to have run.
-function runBash(rows, command, id = 'own') {
+function runBash(rows: Row[], command: string, id = 'own') {
   const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const t0 = Date.now();
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, transcript_path: p, tool_use_id: id }), encoding: 'utf8', ...inProject() });
-  return { ...verdictResult({ status: r.status, stdout: r.stdout, stderr: r.stderr }), ms: Date.now() - t0 };
+  return { ...verdicted(r), ms: Date.now() - t0 };
 }
-const tbl = (layer, id = `t-${layer}`) => call(id, 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${layer} --recs r.json` });
-const paste = (layer, n = 9) => say('```\n 1 | x\ntotal: ' + n + ' ' + layer + '\n```');
-const answered = (layer, q) => [call(`q-${layer}`, 'AskUserQuestion', layerAsk(q || `${layer[0].toUpperCase()}${layer.slice(1)}: keep the marked rows?`)), result(`q-${layer}`, 'User has answered your questions: "x"="Keep the marked rows (Recommended)"')];
-const walked = (layer) => [tbl(layer), result(`t-${layer}`, `total: 9 ${layer}`), paste(layer), ...answered(layer)];
+const tbl = (layer: string, id = `t-${layer}`): Row => call(id, 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${layer} --recs r.json` });
+const paste = (layer: string, n = 9): Row => say('```\n 1 | x\ntotal: ' + n + ' ' + layer + '\n```');
+const answered = (layer: string, q?: string): Row[] => [call(`q-${layer}`, 'AskUserQuestion', layerAsk(q || `${layer.charAt(0).toUpperCase()}${layer.slice(1)}: keep the marked rows?`)), result(`q-${layer}`, 'User has answered your questions: "x"="Keep the marked rows (Recommended)"')];
+const walked = (layer: string): Row[] => [tbl(layer), result(`t-${layer}`, `total: 9 ${layer}`), paste(layer), ...answered(layer)];
 const NEXT_RECOMPUTE = 'node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" > "$TMP/select.out"';
 const EMIT = 'node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --emit "$TMP/selection.txt" --hooks-answered --check --defer-init > "$TMP/select.out"';
 const INSTALL = 'node "$TMP/repo/scripts/install/alfred-code.js" install --source "$TMP/repo" --scope project --selection "$TMP/selection.txt"';
@@ -762,7 +773,7 @@ test('skipped ask: configure is judged the same way', () => {
 });
 
 test('skipped ask: the pending-ask denial has its own valve of three', () => {
-  const pd = (n) => [call(`p${n}`, 'Bash', { command: NEXT_RECOMPUTE }), result(`p${n}`, 'alfred-code layer-table gate: the hooks ask never happened - x', true)];
+  const pd = (n: number) => [call(`p${n}`, 'Bash', { command: NEXT_RECOMPUTE }), result(`p${n}`, 'alfred-code layer-table gate: the hooks ask never happened - x', true)];
   const rows = [typed('/alfred-code:init'), ...FIRST4, tbl('hooks'), result('t-hooks', 'total: 18 hooks'), ...pd(1), ...pd(2)];
   assert.strictEqual(runBash(rows, NEXT_RECOMPUTE).status, 'ask');
   assert.strictEqual(runBash([...rows, ...pd(3)], NEXT_RECOMPUTE).status, 0);
@@ -790,7 +801,7 @@ test('skipped layer: init denies a later layer table while an earlier layer neve
 });
 
 test('skipped layer: the never-walked denial has its own valve of three', () => {
-  const nw = (n) => [call(`w${n}`, 'Bash', { command: EMIT }), result(`w${n}`, 'alfred-code layer-table gate: layers never walked - plugins', true)];
+  const nw = (n: number) => [call(`w${n}`, 'Bash', { command: EMIT }), result(`w${n}`, 'alfred-code layer-table gate: layers never walked - plugins', true)];
   const rows = [typed('/alfred-code:init'), ...FIRST4, ...walked('hooks'), ...nw(1), ...nw(2)];
   assert.strictEqual(runBash(rows, EMIT).status, 'ask');
   assert.strictEqual(runBash([...rows, ...nw(3)], EMIT).status, 0);
@@ -863,8 +874,8 @@ test('6.5: an ask the idle timeout closed is no answer', () => {
 });
 
 test('6.5: the Bash path finds the walk command 1.5MB back, and fails open past its 2MB tail', () => {
-  const filler = (kb) => [call('f1', 'Bash', { command: 'cat big.log' }), result('f1', 'x'.repeat(kb * 1024))];
-  const at = (kb) => runBash([TYPED_INIT, ...filler(kb), ...FIRST4, ...UNASKED_HOOKS], NEXT_RECOMPUTE);
+  const filler = (kb: number) => [call('f1', 'Bash', { command: 'cat big.log' }), result('f1', 'x'.repeat(kb * 1024))];
+  const at = (kb: number) => runBash([TYPED_INIT, ...filler(kb), ...FIRST4, ...UNASKED_HOOKS], NEXT_RECOMPUTE);
   const near = at(1536);
   assert.strictEqual(near.status, 'ask', near.stderr);
   assert.match(near.stderr, /the hooks ask never happened/);
@@ -892,7 +903,7 @@ test('T2-01: the never-ran denial names the selection file under $TMP', () => {
 });
 
 test('6.5: a compaction summary restarts the walk only when it names it', () => {
-  const summary = (text) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: text } });
+  const summary = (text: string): Row => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: text } });
   const named = summary('This session is being continued from a previous conversation. The user ran /alfred-code:init; rules to skills are walked.');
   const r = runBash([TYPED_INIT, ...FIRST4, named, ...UNASKED_HOOKS], NEXT_RECOMPUTE);
   assert.strictEqual(r.status, 'ask', r.stderr);
@@ -917,7 +928,7 @@ test('H2: an errored ask result is no answer', () => {
     assert.match(r.stderr, /the hooks ask never happened/);
   }
   const deniedLayerAsk = [call('n1', 'AskUserQuestion', layerAsk('Agents: install?')), result('n1', 'PreToolUse:AskUserQuestion hook error: denied', true)];
-  const nr = (n) => [call(`n${n + 1}`, 'AskUserQuestion', layerAsk('Agents: install?')), result(`n${n + 1}`, 'alfred-code layer-table gate: the agents table never ran - x', true)];
+  const nr = (n: number) => [call(`n${n + 1}`, 'AskUserQuestion', layerAsk('Agents: install?')), result(`n${n + 1}`, 'alfred-code layer-table gate: the agents table never ran - x', true)];
   // the never-ran valve is not reset by an errored ask between its denials
   assert.strictEqual(run([typed('/alfred-code:configure'), recompute, result('r1', ''), ...nr(1), ...deniedLayerAsk, ...nr(2), ...nr(3)], layerAsk('Agents: install?')).status, 0);
 });
@@ -982,7 +993,7 @@ test('F27: a layer table void prints through its total line, and a table with no
 // table at PostToolUse Bash, under the call that made it (systemMessage - on screen with the ask's dialog open, the
 // render check of 2026-11-10), and tells the model it is shown. TMPDIR, TEMP and TMP are one fresh dir per call
 // (Windows reads TEMP / TMP), so no two cases share the printed marker.
-function runPrint(command, stdout, { env = {}, tmp = fs.mkdtempSync(path.join(TMP, 'print-')), session = 's1', response } = {}) {
+function runPrint(command: string, stdout: string, { env = {}, tmp = fs.mkdtempSync(path.join(TMP, 'print-')), session = 's1', response }: { env?: Env; tmp?: string; session?: string; response?: unknown } = {}) {
   const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(p, `${JSON.stringify(typed('/alfred-code:init'))}\n`);
   const tool_response = response !== undefined ? response : { stdout, stderr: '' };
@@ -992,7 +1003,7 @@ function runPrint(command, stdout, { env = {}, tmp = fs.mkdtempSync(path.join(TM
   try { out = r.stdout.trim() ? JSON.parse(r.stdout) : null; } catch { /* asserted below */ }
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out, tmp };
 }
-const TABLE_CMD = (layer) => `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${layer} --recs r.json`;
+const TABLE_CMD = (layer: string) => `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${layer} --recs r.json`;
 const RULES_OUT = ' # | rule | state\n 1 | alfred-x | on\ntotal: 9 rules - 3 marked\n';
 
 test('print: a layer table is printed for the user under its own call, and the model is told it is shown', () => {
@@ -1008,7 +1019,7 @@ test('print: a layer table is printed for the user under its own call, and the m
 });
 
 test('print: the missing audit, the install inventory, the install audit and the workspace plan print too', () => {
-  const cases = [
+  const cases: Array<[string, string, string, RegExp]> = [
     ['node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --missing', 'stack | state\nsqlite | MISSING\n', 'missing audit', /MISSING/],
     ['node "$TMP/repo/scripts/update-preflight.js" --inventory "$TMP/installed.json"', ' 1 | x\ntotal: 12 installed\n', 'install inventory', /total: 12 installed$/],
     ['node "$TMP/repo/scripts/audit-install.js" --root .', 'row | finding\n1 | wide grant\n2 findings\n', 'install audit', /2 findings$/],
@@ -1023,8 +1034,8 @@ test('print: the missing audit, the install inventory, the install audit and the
 });
 
 test('print: nothing for a non-table call, a table with no proof, an over-long table, a failed run or a repeat', () => {
-  const big = (n) => `${'a'.repeat(n - '\ntotal: 9 rules'.length)}\ntotal: 9 rules`;
-  const none = [
+  const big = (n: number) => `${'a'.repeat(n - '\ntotal: 9 rules'.length)}\ntotal: 9 rules`;
+  const none: Array<[string, string]> = [
     ['node x.js', RULES_OUT],
     [TABLE_CMD('rules'), 'no footer here\n'],
     [TABLE_CMD('rules'), big(9001)],
@@ -1071,7 +1082,7 @@ test('print: a PostToolUse Bash payload never runs the next-step judge', () => {
 // 2026-11-10: a table the gate printed under its own call was on screen, so its ask is never voided for a missing
 // paste; a print's answer is measured (an option label, or Other text - a rejected ask fires no PostToolUse hook,
 // measured on Claude Code 2.1.321, so it records nothing).
-function runAnswered(rows, { tmp = fs.mkdtempSync(path.join(TMP, 'ans-')), session = 's1', response = ANS, input = ask, cwd } = {}) {
+function runAnswered(rows: Row[], { tmp = fs.mkdtempSync(path.join(TMP, 'ans-')), session = 's1', response = ANS, input = ask, cwd }: { tmp?: string; session?: string; response?: AskResponse; input?: AskInput; cwd?: string } = {}) {
   const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(p, [...rows, call('a9', 'AskUserQuestion', input)].map((r) => JSON.stringify(r)).join('\n') + '\n');
   const where = cwd ? { cwd, env: { ...process.env, CLAUDE_PROJECT_DIR: cwd, TMPDIR: tmp, TEMP: tmp, TMP: tmp } } : inProject({ TMPDIR: tmp, TEMP: tmp, TMP: tmp });
@@ -1079,7 +1090,7 @@ function runAnswered(rows, { tmp = fs.mkdtempSync(path.join(TMP, 'ans-')), sessi
     tool_use_id: 'a9', session_id: session, tool_response: response, transcript_path: p }), encoding: 'utf8', ...where });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: r.stdout.trim() ? JSON.parse(r.stdout) : null };
 }
-const printedIn = (tmp, session, id) => fs.writeFileSync(path.join(tmp, `alfred-layer-printed-${session}-${id}`), '');
+const printedIn = (tmp: string, session: string, id: string) => fs.writeFileSync(path.join(tmp, `alfred-layer-printed-${session}-${id}`), '');
 
 test('printed: an ask after a table the gate printed is never voided; the same table unprinted still is', () => {
   const tmp = fs.mkdtempSync(path.join(TMP, 'ans-'));
@@ -1107,7 +1118,7 @@ test('printed: the answer to a printed table writes one probe row - an option la
   runAnswered(UNPASTED(), { tmp, session: 'pa', cwd: proj });
   runAnswered(UNPASTED(), { tmp, session: 'pa', cwd: proj });
   runAnswered(UNPASTED(), { tmp, session: 'pb', cwd: proj, response: { ...ANS, answers: { 'Keep as shown?': 'which rows are new?' } } });
-  const rows = (s) => fs.readFileSync(path.join(proj, '.alfred', 'statistics', 'hook-blocks', `${s}.jsonl`), 'utf8').trim().split('\n')
+  const rows = (s: string) => fs.readFileSync(path.join(proj, '.alfred', 'statistics', 'hook-blocks', `${s}.jsonl`), 'utf8').trim().split('\n')
     .map((l) => JSON.parse(l)).filter((x) => x.mode === 'probe' && x.kind === 'layer-table-print-answer');
   assert.deepStrictEqual(rows('pa').map((x) => [x.detail.id, x.detail.answer]), [['a9', 'label']], 'a label answer, written once');
   assert.deepStrictEqual(rows('pb').map((x) => [x.detail.id, x.detail.answer]), [['a9', 'other']], 'an Other answer');
@@ -1116,7 +1127,7 @@ test('printed: the answer to a printed table writes one probe row - an option la
 // The block row names the call and says `ask` only for a prompt: the stop contract reads a No on it as a refusal (limit H), and a
 // deny - nobody to answer - says `deny` (guard prompt classes, 2026-12-03: every block row carries its decision, class and run).
 test('the block row carries the call id, and `decision: ask` only where the gate asked', () => {
-  const rowsFor = (extra) => {
+  const rowsFor = (extra: Row) => {
     const proj = fs.mkdtempSync(path.join(TMP, 'rows-ask-'));
     fs.mkdirSync(path.join(proj, '.claude'));
     fs.writeFileSync(path.join(proj, '.claude', 'alfred-code.stamp'), 'version: 3.19.2\n');
