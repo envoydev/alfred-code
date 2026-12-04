@@ -2,32 +2,51 @@
 // turn, and the tool result carries only Claude Code's rejection text - the hook's additionalContext is dropped, so the model
 // could not say why the call was refused). Every ask blockVerdict builds is recorded; the next UserPromptSubmit hands the
 // model the reason of each call the user declined.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
+
+isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const asked = require(path.join(HOOKS, 'asked-calls.js'));
-const prelude = require(path.join(HOOKS, 'hook-prelude.js'));
+const require = createRequire(import.meta.url);
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const asked = require(path.join(HOOKS, 'asked-calls.js')) as typeof import('../stack/hooks/asked-calls.js');
+interface Prelude
+{
+    askOrBlock: (payload: Payload, reason: string, options: { env: NodeJS.ProcessEnv; guard: string }) => unknown;
+    blockVerdict: (payload: Payload, reason: string, options: { env: NodeJS.ProcessEnv; guard: string }) => unknown;
+}
+const prelude = require(path.join(HOOKS, 'hook-prelude.js')) as Prelude;
 const DECLINED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
 const REASON = 'rewriting or deleting a shared branch (main/master/develop) is forbidden - run it yourself if you meant it.';
 
-function scratch()
+interface Scratch
+{
+    dir: string;
+    env: NodeJS.ProcessEnv;
+    transcript: string;
+    result: (id: string, text: string, isError: boolean) => void;
+    rm: () => void;
+}
+interface Payload { session_id: string; tool_use_id: string; transcript_path: string; permission_mode: string; hook_event_name: string; tool_name: string }
+
+function scratch(): Scratch
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asked-'));
     const env = { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: dir };
     const transcript = path.join(dir, 't.jsonl');
-    const result = (id, text, isError) => fs.appendFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: text }] } })}\n`);
+    const result = (id: string, text: string, isError: boolean): void => fs.appendFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: text }] } })}\n`);
     fs.writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: 'go' } })}\n`);
     return { dir, env, transcript, result, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
-const payload = (s, id) => ({ session_id: 's1', tool_use_id: id, transcript_path: s.transcript, permission_mode: 'default', hook_event_name: 'PreToolUse', tool_name: 'Bash' });
+const payload = (s: Scratch, id: string): Payload => ({ session_id: 's1', tool_use_id: id, transcript_path: s.transcript, permission_mode: 'default', hook_event_name: 'PreToolUse', tool_name: 'Bash' });
 
 test('an ask records the call, and a declined call hands back its guard and reason once', () =>
 {
@@ -112,7 +131,7 @@ test('askOrBlock records an ask, and a deny records nothing', () =>
     const s = scratch();
     try
     {
-        const out = (fn) => { const write = process.stdout.write; process.stdout.write = () => true; try { return fn(); } finally { process.stdout.write = write; } };
+        const out = (fn: () => unknown): unknown => { const write = process.stdout.write; process.stdout.write = () => true; try { return fn(); } finally { process.stdout.write = write; } };
         out(() => prelude.askOrBlock(payload(s, 'toolu_ask'), REASON, { env: s.env, guard: 'guard-protected-force-push' }));
         out(() => prelude.askOrBlock({ ...payload(s, 'toolu_deny'), permission_mode: 'dontAsk' }, REASON, { env: s.env, guard: 'guard-protected-force-push' }));
         const rows = fs.readFileSync(asked.askedFile('s1', s.env), 'utf8').trim().split('\n').map((l) => JSON.parse(l));

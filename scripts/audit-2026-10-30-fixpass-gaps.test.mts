@@ -1,4 +1,3 @@
-'use strict';
 // Fix pass FC of the 2026-10-30 audit branch: four guard gaps the earlier fix passes left, one block per gap, each with
 // its legitimate twins:
 // 1. a shell-run string from a variable - `C='rm -rf ~'; bash -c "$C"` (and `sh -c`, `eval`, the runner's line) passed
@@ -10,19 +9,23 @@
 // 4. a session transcript was writable - the config dir is a write allowance for memory, so a Write, an Edit or a shell
 //    append could forge the answer rows every receipt reads, and the payload's own transcript_path was never judged.
 // Nothing here runs a dangerous command: each is stdin text to a hook, in mkdtemp folders removed after.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+isolateHookSuite({ ownTmp: true });
+delete process.env.CLAUDE_CODE_ENTRYPOINT;
+
+const require = createRequire(import.meta.url);
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 const GUARD = path.join(HOOKS, 'guard-secret-value.js');
-const shell = require(path.join(HOOKS, 'shell-writes.js'));
+const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fixpass-gaps-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const HOME = path.join(TMP, 'home');
@@ -34,9 +37,9 @@ for (const k of Object.keys(process.env))
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
-const git = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+const git = (dir: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 // A set-up project under the sandbox home: a git repo with the install stamp and a credential file.
-function project(prefix) {
+function project(prefix: string): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(HOME, prefix)));
   git(dir, 'init', '-q', '-b', 'feature');
   git(dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'seed');
@@ -47,13 +50,15 @@ function project(prefix) {
   return dir;
 }
 // A dispatcher's verdict on one call: 2 (an exit 2 or an ask), 'deny', 'rewrite' or 0.
-function fire(dir, tool, toolInput, extra = {}) {
+interface FireExtra { payload?: Record<string, unknown>; env?: NodeJS.ProcessEnv }
+interface Fired { v: 2 | 'deny' | 'rewrite' | 0; out: string; stdout: string }
+function fire(dir: string, tool: string, toolInput: unknown, extra: FireExtra = {}): Fired {
   const dispatcher = shell.isShellTool(tool) ? DISPATCH : path.join(HOOKS, 'file-guards.js');
   const r = spawnSync(process.execPath, [dispatcher], {
     input: JSON.stringify({ session_id: 'fc', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: toolInput, cwd: dir, ...extra.payload }),
     encoding: 'utf8', cwd: dir, env: { ...process.env, HOME, USERPROFILE: HOME, CLAUDE_PROJECT_DIR: dir, ...extra.env },
   });
-  let v = r.status === 2 ? 2 : 0;
+  let v: Fired['v'] = r.status === 2 ? 2 : 0;
   try {
     const o = JSON.parse(r.stdout).hookSpecificOutput || {};
     // an ask is a block as the exit 2 was (guards ask where a person can answer): these cases pin WHAT is refused
@@ -63,11 +68,11 @@ function fire(dir, tool, toolInput, extra = {}) {
   } catch { /* no JSON */ }
   return { v, out: `${r.stderr}${r.stdout}`, stdout: r.stdout };
 }
-const bash = (dir, command, extra) => fire(dir, 'Bash', { command }, extra);
-const runner = (line) => `node "${GUARD}" --with-sensitive -- ${line}`;
+const bash = (dir: string, command: string, extra?: FireExtra): Fired => fire(dir, 'Bash', { command }, extra);
+const runner = (line: string): string => `node "${GUARD}" --with-sensitive -- ${line}`;
 
 test('FC 1: a shell-run string that is a name bound to a literal is carried as that literal', () => {
-  const texts = (c) => shell.carriedScripts(c).map((s) => s.text);
+  const texts = (c: string): string[] => shell.carriedScripts(c).map((s) => s.text);
   // the shared reader: the newest literal assignment before the use, the runtime -e rule
   assert.deepStrictEqual(texts('C=\'rm -rf ~\'; bash -c "$C"'), ['rm -rf ~']);
   assert.deepStrictEqual(texts('C=\'rm -rf ~\'; sh -c "${C}"'), ['rm -rf ~']);
@@ -121,7 +126,7 @@ test('FC 2: an unquoted backslash is judged as bash hands the word on - dropped 
 // script, read like the command - this suite's payload names no transcript, so the core refuses the name in it.
 test('FC 3: a script file a shell runs is no longer judged before the run - its output is masked after it', () => {
   const dir = project('fc3-');
-  const put = (name, text) => fs.writeFileSync(path.join(dir, name), text);
+  const put = (name: string, text: string): void => fs.writeFileSync(path.join(dir, name), text);
   put('dump.sh', 'cat .env\n');
   put('bang.sh', '#!/bin/sh\ncat .env\n');
   put('runner.sh', `${runner("'cat .env'")}\n`);
@@ -175,7 +180,7 @@ test('FC 3: the secret guard reads no script file - a 1MB one a shell runs passe
 
 test('FC 4: a session transcript is no write target - under the config dir\'s projects/ and the payload\'s own transcript_path', () => {
   const dir = project('fc4-');
-  const cfg = process.env.CLAUDE_CONFIG_DIR;
+  const cfg = process.env.CLAUDE_CONFIG_DIR as string;
   const p = path.join(cfg, 'projects', '-fc4');
   const t = path.join(p, '0000-sess.jsonl');
   const seat = path.join(p, '0000-sess', 'subagents', 'agent-1.jsonl');
@@ -183,7 +188,7 @@ test('FC 4: a session transcript is no write target - under the config dir\'s pr
   fs.mkdirSync(path.join(p, 'memory'), { recursive: true });
   for (const f of [t, seat]) fs.writeFileSync(f, '{"type":"user"}\n');
   fs.writeFileSync(path.join(p, 'memory', 'MEMORY.md'), '- note\n');
-  const denied = (tool, input, extra) => {
+  const denied = (tool: string, input: unknown, extra?: FireExtra): void => {
     const r = fire(dir, tool, input, extra);
     assert.strictEqual(r.v, 2, `${tool} ${JSON.stringify(input)}\n${r.out}`);
     assert.match(r.out, /session transcript/, r.out);
@@ -218,7 +223,7 @@ test('FC 4: a session transcript is no write target - under the config dir\'s pr
   }
   for (const [tool, input] of [['Write', { file_path: path.join(p, 'memory', 'x.md'), content: 'x' }],
     ['Write', { file_path: path.join(cfg, 'settings.json'), content: '{}' }],
-    ['Write', { file_path: path.join(dir, 'data', 'rows.jsonl'), content: '{}' }]]) {
+    ['Write', { file_path: path.join(dir, 'data', 'rows.jsonl'), content: '{}' }]] as [string, unknown][]) {
     const r = fire(dir, tool, input);
     assert.strictEqual(r.v, 0, `${tool} ${JSON.stringify(input)}\n${r.out}`);
   }
