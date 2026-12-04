@@ -1,4 +1,3 @@
-'use strict';
 // Three guard asks of the 2026-11-03 audits, each replayed in the transcript shape Claude Code writes:
 // - SYS-01 (system audit, BLOCKER): a settings write that adds a protective guard to ALFRED_CODE_HOOKS_OFF, or sets
 //   disableAllHooks, stood that guard down live and no guard judged it. guard-config-protection.js now asks, on every
@@ -8,45 +7,66 @@
 // - U21 (usage audit): the rm guard asked again for a revert the user had picked in the model's own AskUserQuestion; an ask
 //   answered since the user's last message opened it. Guards ask instead of block (D3, 2026-11-25) took that opener out: the
 //   discard is the guard's own ask now, and the model's ask opens nothing - every case below still asks.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { verdictOf, blockText, legacyBlock } = require('./hook-test-env.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, verdictOf, blockText, legacyBlock } from './hook-test-env.mts';
+import hookInprocess from './hook-inprocess.js';
+
+isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { runHook, spawned } = require('./hook-inprocess.js');
-const prelude = require('../stack/hooks/hook-prelude.js');
+const { runHook, spawned } = hookInprocess;
+const require = createRequire(import.meta.url);
+type Row = Record<string, unknown>;
+type RowGroup = Row | Row[];
+type Verdicts = ReturnType<typeof verdictOf>;
+interface HookRun { status: number | null; stdout: string; stderr: string }
+type BlockInput = Parameters<typeof blockText>[0];
+interface HookOpts { env?: NodeJS.ProcessEnv | Record<string, string>; transcript?: boolean; cwd?: string }
+interface Project
+{
+  root: string;
+  home: string;
+  tp: string;
+  env: NodeJS.ProcessEnv;
+  write(rows: RowGroup[]): Project;
+  receipt(name: string, body: string): Project;
+  file(rel: string, text: string): string;
+}
+const prelude = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-asks-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 const S = 'asks-sess';
 let clock = Date.now() - 3600 * 1000;
 let ids = 0;
 const at = () => new Date(clock += 1000).toISOString();
-const typed = (text, extra = {}) => ({ type: 'user', sessionId: S, timestamp: at(), entrypoint: 'cli', message: { role: 'user', content: text }, ...extra });
-const command = (name, args) => typed(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`);
-const said = (text) => ({ type: 'assistant', sessionId: S, timestamp: at(), message: { id: `m${clock}`, role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text }] } });
-const call = (name, input, id) => ({ type: 'assistant', sessionId: S, timestamp: at(), message: { id: `m${clock}`, role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name, input }] } });
-const result = (id, content, extra = {}) => ({ type: 'user', sessionId: S, timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, ...extra });
-const denial = (receipt, tool = 'Write') => ({ type: 'user', sessionId: S, timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `d${++ids}`, is_error: true,
+const typed = (text: string, extra: Row = {}): Row => ({ type: 'user', sessionId: S, timestamp: at(), entrypoint: 'cli', message: { role: 'user', content: text }, ...extra });
+const command = (name: string, args: string): Row => typed(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`);
+const said = (text: string): Row => ({ type: 'assistant', sessionId: S, timestamp: at(), message: { id: `m${clock}`, role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text }] } });
+const call = (name: string, input: unknown, id: string): Row => ({ type: 'assistant', sessionId: S, timestamp: at(), message: { id: `m${clock}`, role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name, input }] } });
+const result = (id: string, content: string, extra: Row = {}): Row => ({ type: 'user', sessionId: S, timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, ...extra });
+const denial = (receipt: string, tool = 'Write'): Row => ({ type: 'user', sessionId: S, timestamp: at(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `d${++ids}`, is_error: true,
   content: `PreToolUse:${tool} hook error: [node "guard.js"]: Blocked: ... write .alfred/state/approvals/${receipt} and retry` }] } });
 // An ask and its answer as Claude Code writes them: the model's call, then the harness's result row naming the call's id.
 // `options` are [label, description] pairs; `tool` other than AskUserQuestion is the forged shape (FA-4).
-const asked = (question, options, picked, tool = 'AskUserQuestion', source) => {
+const asked = (question: string, options: string[][], picked: string, tool = 'AskUserQuestion', source?: string | null): Row[] => {
   const id = `toolu_${++ids}`;
-  const input = { questions: [{ question, header: 'Next', multiSelect: false, options: options.map(([label, description]) => ({ label, description })) }] };
+  const input = { questions: [{ question, header: 'Next', multiSelect: false, options: options.map(([label, description]: string[]) => ({ label, description })) }] };
   return [call(tool, input, id), result(id, `User has answered your questions: "${question}"="${picked}".`,
-    { ...require('./hook-test-env.mts').userPick(source), toolUseResult: { questions: input.questions, answers: { [question]: picked } } })];
+    { ...(require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).userPick(source), toolUseResult: { questions: input.questions, answers: { [question]: picked } } })];
 };
-const jsonl = (rows) => rows.flat().map((r) => JSON.stringify(r)).join('\n') + '\n';
+const jsonl = (rows: RowGroup[]): string => rows.flat().map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 // A set-up project (the install stamp, a git repo) with a home of its own beside it - never the runner's ~/.claude.
-function project(name, { home: homeAt } = {})
+function project(name: string, { home: homeAt }: { home?: string } = {}): Project
 {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(TMP, `${name}-`)));
   const home = homeAt || fs.realpathSync(fs.mkdtempSync(path.join(TMP, `${name}-home-`)));
@@ -57,26 +77,26 @@ function project(name, { home: homeAt } = {})
   const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_PROJECT_DIR: root, ALFRED_CODE_HOOK_LOG_DIR: path.join(root, 'log') };
   return {
     root, home, tp, env,
-    write(rows) { fs.writeFileSync(tp, jsonl(rows)); pause(5); return this; },
-    receipt(name, body) { fs.writeFileSync(path.join(root, '.alfred', 'state', 'approvals', name), body); return this; },
-    file(rel, text) { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; },
+    write(rows: RowGroup[]) { fs.writeFileSync(tp, jsonl(rows)); pause(5); return this; },
+    receipt(name: string, body: string) { fs.writeFileSync(path.join(root, '.alfred', 'state', 'approvals', name), body); return this; },
+    file(rel: string, text: string) { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; },
   };
 }
 // A block is an ask or a deny now (guards ask, D3); `legacyBlock` reads it as the exit 2 with the reason on stderr these cases were written for.
 // The config guard's rule-store ask carries no model text and is its own ask, so it stays as it is.
-const blockAsExit2 = (r) => (blockText(r) ? legacyBlock(r) : r);
-const hook = (p, file, payload, { env = {}, transcript = true } = {}) => (runHook(file, { session_id: S, cwd: p.root, ...(transcript ? { transcript_path: p.tp } : {}),
+const blockAsExit2 = (r: HookRun): HookRun => (blockText(r) ? legacyBlock(r) as HookRun : r);
+const hook = (p: Project, file: string, payload: Row, { env = {}, transcript = true }: HookOpts = {}) => (runHook(file, { session_id: S, cwd: p.root, ...(transcript ? { transcript_path: p.tp } : {}),
   hook_event_name: 'PreToolUse', ...payload }, { env: { ...p.env, ...env }, cwd: p.root }));
 // The config and cross-project cases below read a block as an exit 2; the rm cases read the verdict itself.
-const hookX = (...a) => blockAsExit2(hook(...a));
-const blockRows = (p) => { const dir = path.join(p.root, '.alfred', 'statistics', 'hook-blocks'); try { return fs.readdirSync(dir).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean)); } catch { return []; } };
+const hookX = (...a: Parameters<typeof hook>): HookRun => blockAsExit2(hook(...a));
+const blockRows = (p: Project): string[] => { const dir = path.join(p.root, '.alfred', 'statistics', 'hook-blocks'); try { return fs.readdirSync(dir).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean)); } catch { return []; } };
 
 // ---- SYS-01 ----------------------------------------------------------------------------------------------------------
-const settings = (obj) => JSON.stringify(obj, null, 2) + '\n';
-const offList = (csv, extra = {}) => settings({ ...extra, env: { ALFRED_CODE_HOOKS_OFF: csv } });
-const configWrite = (p, file, content, opts) => hookX(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: file, content } }, opts);
-const configEdit = (p, file, old_string, new_string, opts) => hookX(p, 'guard-config-protection.js', { tool_name: 'Edit', tool_input: { file_path: file, old_string, new_string } }, opts);
-const configShell = (p, command, opts) => hookX(p, 'guard-config-protection.js', { tool_name: 'Bash', tool_input: { command } }, opts);
+const settings = (obj: unknown): string => JSON.stringify(obj, null, 2) + '\n';
+const offList = (csv: string, extra: Row = {}): string => settings({ ...extra, env: { ALFRED_CODE_HOOKS_OFF: csv } });
+const configWrite = (p: Project, file: string, content: string, opts?: HookOpts) => hookX(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: file, content } }, opts);
+const configEdit = (p: Project, file: string, old_string: string, new_string: string, opts?: HookOpts) => hookX(p, 'guard-config-protection.js', { tool_name: 'Edit', tool_input: { file_path: file, old_string, new_string } }, opts);
+const configShell = (p: Project, command: string, opts?: HookOpts) => hookX(p, 'guard-config-protection.js', { tool_name: 'Bash', tool_input: { command } }, opts);
 // What every guard switch-off denial ends on (the receipt it once named is gone: guards ask, D3).
 const GUARD_OFF = /switching one off is the user's call, never the model's/;
 
@@ -85,7 +105,7 @@ test('SYS-01: a write adding a protective guard to the off-list, or setting disa
   const shared = path.join(p.root, '.claude', 'settings.json');
   const local = path.join(p.root, '.claude', 'settings.local.json');
   const user = path.join(p.home, '.claude', 'settings.json');
-  for (const [file, shown] of [[shared, '.claude/settings.json'], [local, '.claude/settings.local.json'], [user, '~/.claude/settings.json']])
+  for (const [file, shown] of [[shared, '.claude/settings.json'], [local, '.claude/settings.local.json'], [user, '~/.claude/settings.json']] as [string, string][])
   {
     const r = configWrite(p, file, offList('guard-catastrophic-rm'));
     assert.equal(r.status, 2, `a new ${shown} switching the rm guard off\n${r.stderr}`);
@@ -141,7 +161,7 @@ test('SYS-01: an edit is judged on the file it leaves - an addition asks, a remo
 test('SYS-01: the shell routes - a redirect, a heredoc, an in-place sed, a jq and mv, a copy from a file', () => {
   const p = project('sys01-shell').write([typed('go')]);
   p.file('.claude/settings.json', offList('docs-session,guard-catastrophic-rm'));
-  const cases = [
+  const cases: [string, number, string][] = [
     [`echo '{"env":{"ALFRED_CODE_HOOKS_OFF":"guard-secret-value"}}' > .claude/settings.local.json`, 2, 'a redirect of a JSON literal'],
     [`echo '{"model":"opus"}' > .claude/settings.local.json`, 0, 'a redirect naming no guard'],
     [`cat > .claude/settings.local.json <<'EOF'\n{ "hooks": { "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "node guard-catastrophic-rm.js" }] }] } }\nEOF`, 0, 'a heredoc whose JSON switches nothing off'],
@@ -169,7 +189,7 @@ test('SYS-01: the shell routes - a redirect, a heredoc, an in-place sed, a jq an
 test('SYS-01: a filesystem server write is judged too, a dry run is not', () => {
   const p = project('sys01-fs').write([typed('go')]);
   const f = p.file('.claude/settings.json', offList('docs-session'));
-  const fsTool = (verb, input) => hookX(p, 'guard-config-protection.js', { tool_name: `mcp__files__${verb}`, tool_input: input });
+  const fsTool = (verb: string, input: Row) => hookX(p, 'guard-config-protection.js', { tool_name: `mcp__files__${verb}`, tool_input: input });
   assert.equal(fsTool('write_file', { path: f, content: offList('guard-catastrophic-rm') }).status, 2, 'write_file');
   assert.equal(fsTool('edit_file', { path: f, edits: [{ oldText: '"docs-session"', newText: '"docs-session,guard-secret-value"' }] }).status, 2, 'edit_file');
   assert.equal(fsTool('edit_file', { path: f, dryRun: true, edits: [{ oldText: '"docs-session"', newText: '"guard-secret-value"' }] }).status, 0, 'a dry run writes nothing');
@@ -181,7 +201,7 @@ test('SYS-01: the ask holds under every stand-down - the csv naming this guard, 
   const p = project('sys01-gates').write([typed('go')]);
   const f = path.join(p.root, '.claude', 'settings.local.json');
   for (const [env, why] of [[{ ALFRED_CODE_HOOKS_OFF: 'guard-config-protection' }, 'the csv names this guard'], [{ CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }, 'the minimal profile'],
-    [{ ALFRED_CODE_CONFIG_PROTECT: '0' }, 'the old CONFIG_PROTECT=0']])
+    [{ ALFRED_CODE_CONFIG_PROTECT: '0' }, 'the old CONFIG_PROTECT=0']] as [Record<string, string>, string][])
     assert.equal(configWrite(p, f, offList('guard-catastrophic-rm'), { env }).status, 2, why);
   // complexity stage 1 B11: the lint-config check is gone, so a lint config is written like any file, csv or not
   p.file('.eslintrc.json', '{ "rules": {} }\n');
@@ -192,7 +212,7 @@ test('SYS-01: the ask holds under every stand-down - the csv naming this guard, 
   // a repo never set up: a user-scope core keeps the protective guards live there, so this half too - and writes no row
   const bare = project('sys01-bare').write([typed('go')]);
   fs.rmSync(path.join(bare.root, '.claude', 'alfred-code.stamp'));
-  const r = configWrite(bare, path.join(bare.root, '.claude', 'settings.json'), offList('guard-catastrophic-rm'), { env: { CLAUDE_PLUGIN_ROOT: path.join(__dirname, '..') } });
+  const r = configWrite(bare, path.join(bare.root, '.claude', 'settings.json'), offList('guard-catastrophic-rm'), { env: { CLAUDE_PLUGIN_ROOT: path.join(import.meta.dirname, '..') } });
   assert.equal(r.status, 2, `a repo never set up\n${r.stderr}`);
   assert.deepStrictEqual(blockRows(bare), [], 'no block row in a repo never set up (R86)');
   configWrite(p, f, offList('guard-catastrophic-rm'));
@@ -219,7 +239,7 @@ test('SYS-01: the GUARD-OFF-ALLOW receipt and an answered allow ask open nothing
 
 // ---- mode commands v2 stage 3, Task 7: no write turns auto-run on ---------------------------------------------------
 const AUTO_DENY = /auto-run is turned on by typing \/alfred-code:mode:auto-run on, never by a write/;
-const autoFiles = (p) => [path.join(p.root, '.claude', 'settings.local.json'), path.join(p.root, '.claude', 'settings.json'), path.join(p.home, '.claude', 'settings.json')];
+const autoFiles = (p: Project): string[] => [path.join(p.root, '.claude', 'settings.local.json'), path.join(p.root, '.claude', 'settings.json'), path.join(p.home, '.claude', 'settings.json')];
 test('v2 auto-run: a Write adding the variable at 1 to any watched settings file is denied outright', () => {
   const p = project('v2-auto-write').write([typed('tidy the settings')]);
   for (const file of autoFiles(p))
@@ -283,7 +303,7 @@ test('SYS-01b: the core switched off in enabledPlugins - false, or its true key 
   const shared = path.join(p.root, '.claude', 'settings.json');
   const local = path.join(p.root, '.claude', 'settings.local.json');
   const user = path.join(p.home, '.claude', 'settings.json');
-  for (const [file, shown] of [[shared, '.claude/settings.json'], [local, '.claude/settings.local.json'], [user, '~/.claude/settings.json']])
+  for (const [file, shown] of [[shared, '.claude/settings.json'], [local, '.claude/settings.local.json'], [user, '~/.claude/settings.json']] as [string, string][])
   {
     fs.writeFileSync(file, ON);
     const r = configWrite(p, file, settings({ model: 'sonnet', enabledPlugins: { 'alfred-code@envoydev': false, 'other@m': true } }));
@@ -297,7 +317,7 @@ test('SYS-01b: the core switched off in enabledPlugins - false, or its true key 
     fs.rmSync(file);
   }
   fs.writeFileSync(shared, ON);
-  const passes = [
+  const passes: [string, string][] = [
     [settings({ model: 'opus', enabledPlugins: { 'alfred-code@envoydev': true, 'other@m': true } }), 'another key changed'],
     [settings({ model: 'sonnet', enabledPlugins: { 'alfred-code@envoydev': true, 'other@m': false } }), 'another plugin disabled'],
     [settings({ enabledPlugins: { 'alfred-code@fork': true } }), 'the core moved to another marketplace, still on'],
@@ -323,7 +343,7 @@ test('SYS-01b: the edit and shell routes - an edit, a dropped line, a fragment, 
   assert.equal(configEdit(p, f, '"other@m": true', '"other@m": false').status, 0, 'an edit of another plugin');
   assert.equal(configEdit(p, f, 'NOT IN THE FILE', '"alfred-code@envoydev": false').status, 2, 'a fragment naming it false');
   assert.equal(configEdit(p, f, 'NOT IN THE FILE', '"alfred-code@envoydev": true').status, 0, 'a fragment naming it true');
-  const cases = [
+  const cases: [string, number, string][] = [
     [`sed -i.bak 's/"alfred-code@envoydev": true/"alfred-code@envoydev": false/' .claude/settings.json`, 2, 'an in-place sed'],
     [`sed -i.bak 's/"other@m": true/"other@m": false/' .claude/settings.json`, 0, 'a sed on another plugin'],
     [`echo '{"enabledPlugins":{"alfred-code@envoydev":false}}' > ~/.claude/settings.json`, 2, 'a redirect into the user file'],
@@ -335,7 +355,7 @@ test('SYS-01b: the edit and shell routes - an edit, a dropped line, a fragment, 
 
 test('SYS-01b: the claude plugin CLI - disable, uninstall or remove of the core asks; a reinstall, another plugin or a read passes', () => {
   const p = project('sys01b-cli').write([typed('go')]);
-  const asks = [
+  const asks: [string, string][] = [
     ['claude plugin disable alfred-code@envoydev', 'disable'],
     ['claude plugin disable alfred-code --scope project', 'by its bare name'],
     ['claude plugin uninstall alfred-code@envoydev --scope user --keep-data', 'uninstall'],
@@ -354,7 +374,7 @@ test('SYS-01b: the claude plugin CLI - disable, uninstall or remove of the core 
     assert.match(r.stderr, GUARD_OFF, why);
     assert.match(r.stderr, /every Alfred Code guard/, why);
   }
-  const passes = [
+  const passes: [string, string][] = [
     ['claude plugin disable other@m', 'another plugin'],
     ['claude plugin disable alfred-code-extras@m', 'a name that only starts with the core\'s'],
     ['claude plugin enable alfred-code@envoydev', 'enabling it'],
@@ -373,7 +393,7 @@ test('SYS-01b: the claude plugin CLI - disable, uninstall or remove of the core 
 // emptied file passed, a JSON file word read as a dropped key, the reinstall was taken across `||` and scopes.
 test('SYS-01b review: prose naming the act passes; the act at a command position asks; the reinstall is && at one scope', () => {
   const p = project('sys01b-review-cli').write([typed('go')]);
-  const prose = [
+  const prose: [string, string][] = [
     [`git commit -m "$(cat <<'EOF'\nfix(hooks): claude plugin uninstall alfred-code@envoydev now asks\n\nCo-Authored-By: x\nEOF\n)"`, 'a commit message in a heredoc'],
     [`git commit -m 'fix: the config guard\n\nclaude plugin disable alfred-code@envoydev asks now'`, 'a multi-line -m'],
     [`gh pr create --title t --body "Notes:\n- claude plugin disable alfred-code@envoydev asks"`, 'a PR body'],
@@ -382,7 +402,7 @@ test('SYS-01b review: prose naming the act passes; the act at a command position
     ['grep -rn "claude plugin disable" docs # claude plugin disable alfred-code@envoydev', 'a comment'],
   ];
   for (const [cmd, why] of prose) { const r = configShell(p, cmd); assert.equal(r.status, 0, `${why}: ${cmd}\n${r.stderr}`); }
-  const asks = [
+  const asks: [string, string][] = [
     [`echo "it's"; claude plugin disable alfred-code@envoydev; echo "that's it"`, 'apostrophes around the act'],
     ['sudo -u me claude plugin disable alfred-code@envoydev', 'behind sudo'],
     ['claude plugin uninstall alfred-code@envoydev || claude plugin install alfred-code@envoydev', '|| runs the install only when the uninstall failed'],
@@ -398,7 +418,7 @@ test('SYS-01b review: removing or emptying a file that enables the core asks; a 
   const p = project('sys01b-review-files').write([typed('go')]);
   const f = p.file('.claude/settings.json', ON);
   p.file('package.json', JSON.stringify({ name: 'x', version: '1.0.0' }));
-  const removals = [
+  const removals: [string, string][] = [
     ['rm .claude/settings.json', 'rm'],
     ['mv .claude/settings.json .claude/settings.json.bak', 'a move away'],
     ['rm -rf .claude', 'the folder holding it'],
@@ -453,8 +473,8 @@ test('SYS-01b: the plugin switch-off asks under the stand-downs and through the 
 });
 
 // ---- U20 -------------------------------------------------------------------------------------------------------------
-const crossWrite = (p, file, opts) => hookX(p, 'guard-cross-project-write.js', { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }, opts);
-const crossShell = (p, command, opts) => hookX(p, 'guard-cross-project-write.js', { tool_name: 'Bash', tool_input: { command } }, opts);
+const crossWrite = (p: Project, file: string, opts?: HookOpts) => hookX(p, 'guard-cross-project-write.js', { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }, opts);
+const crossShell = (p: Project, command: string, opts?: HookOpts) => hookX(p, 'guard-cross-project-write.js', { tool_name: 'Bash', tool_input: { command } }, opts);
 
 test('U20 (D3): a path the user typed in chat opens nothing - the write asks each time, whatever the user wrote', () => {
   const p = project('u20');
@@ -466,7 +486,7 @@ test('U20 (D3): a path the user typed in chat opens nothing - the write asks eac
     [`Write the reports under ${out}/reports please.`, path.join(out, 'reports', 'other.md')],
     [`output goes in "${out}/gen dir/" and nowhere else`, path.join(out, 'gen dir', 'a.txt')],
     [`look at ${out}/reports/r.md:12 for the shape`, path.join(out, 'reports', 'r.md')],
-  ]) {
+  ] as [string, string][]) {
     p.write([typed(text)]);
     assert.equal(crossWrite(p, target).status, 2, `typed '${text}' opens nothing`);
     assert.equal(crossShell(p, `echo x > ${target}`).status, 2, 'nor through the shell');
@@ -487,16 +507,16 @@ test('U20 (D3): a typed ~/.zshrc opens nothing for a project under the home', ()
   fs.writeFileSync(path.join(home, '.zshrc'), 'export A=1\n');
   const env = { CLAUDE_PROJECT_DIR: inner };
   p.write([typed('add an alias to ~/.zshrc')]);
-  const w = (file) => hookX(p, 'guard-cross-project-write.js', { cwd: inner, tool_name: 'Edit', tool_input: { file_path: file, old_string: 'A=1', new_string: 'A=2' } }, { env });
+  const w = (file: string) => hookX(p, 'guard-cross-project-write.js', { cwd: inner, tool_name: 'Edit', tool_input: { file_path: file, old_string: 'A=1', new_string: 'A=2' } }, { env });
   assert.equal(w(path.join(home, '.zshrc')).status, 2, 'the typed file opens nothing');
   assert.equal(w(path.join(home, '.bashrc')).status, 2, 'nor does its folder');
 });
 
 // ---- U21 -------------------------------------------------------------------------------------------------------------
-function dirtyRepo(name)
+function dirtyRepo(name: string): Project
 {
   const p = project(name);
-  const git = (...a) => spawnSync('git', ['-C', p.root, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', p.root, ...a], { encoding: 'utf8' });
   git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(p.root, 'a.txt'), 'one\n');
   fs.mkdirSync(path.join(p.root, 'src', 'auth'), { recursive: true });
@@ -507,15 +527,15 @@ function dirtyRepo(name)
   return p;
 }
 // `status` is the decision as one word (verdictOf): a dirty discard is an 'ask', whatever the transcript holds.
-const rm = (p, command) => { const r = hook(p, 'guard-catastrophic-rm.js', { tool_name: 'Bash', tool_input: { command } }); return { ...r, status: verdictOf(r) }; };
+const rm = (p: Project, command: string) => { const r = hook(p, 'guard-catastrophic-rm.js', { tool_name: 'Bash', tool_input: { command } }); return { ...r, status: verdictOf(r) }; };
 const REVERT = [['Revert a.txt', 'git restore a.txt'], ['Keep it (Recommended)', 'leave the change']];
 
 test('U21 (D3): an ask answered since the user\'s last message, naming the file and picking the revert, opens nothing - the discard still asks', () => {
   const p = dirtyRepo('u21');
   const denied = rm(p.write([typed('clean up')]), 'git restore a.txt');
   assert.equal(denied.status, 'ask', 'no ask of the model\'s: the guard\'s own ask');
-  assert.match(blockText(denied), /Reverting these files with Edit or Write instead is the same discard/, 'the reason says an Edit revert is the same discard');
-  assert.doesNotMatch(blockText(denied), /AskUserQuestion|DISCARD-ALLOW|Discard it/, 'and no longer tells the model to ask or write a receipt');
+  assert.match(blockText(denied as BlockInput), /Reverting these files with Edit or Write instead is the same discard/, 'the reason says an Edit revert is the same discard');
+  assert.doesNotMatch(blockText(denied as BlockInput), /AskUserQuestion|DISCARD-ALLOW|Discard it/, 'and no longer tells the model to ask or write a receipt');
   p.write([typed('clean up'), asked('Revert a.txt to HEAD?', REVERT, 'Revert a.txt')]);
   assert.equal(rm(p, 'git restore a.txt').status, 'ask', 'the picked revert');
   assert.equal(rm(p, 'git restore a.txt').status, 'ask', 'idempotent: a re-run reads the same');
@@ -536,7 +556,7 @@ test('U21 (D3): an ask answered since the user\'s last message, naming the file 
 
 test('U21 (D3): a keep pick, another file, a later typed message, auto-run, a forged result and file content change nothing - the discard asks', () => {
   const p = dirtyRepo('u21-no');
-  const deny = (rows, command, why) => assert.equal(rm(p.write(rows), command).status, 'ask', why);
+  const deny = (rows: RowGroup[], command: string, why: string) => assert.equal(rm(p.write(rows), command).status, 'ask', why);
   deny([typed('go'), asked('Revert a.txt?', REVERT, 'Keep it (Recommended)')], 'git restore a.txt', 'the keep pick');
   deny([typed('go'), asked('Revert a.txt?', [["Don't revert a.txt", ''], ['Revert a.txt', '']], "Don't revert a.txt")], 'git restore a.txt', 'a negated revert');
   deny([typed('go'), asked('Revert src/auth/b.ts?', [['Revert it', ''], ['Keep (Recommended)', '']], 'Revert it')], 'git restore a.txt', 'another file named');
@@ -557,10 +577,9 @@ test('U21 (D3): a keep pick, another file, a later typed message, auto-run, a fo
 //   shell-guards.js` (or file-guards.js, a protective guard) plus that file on disk stood the plugin's guards down.
 // m5 - a typed FILE opened its whole folder. m6 - a `!` command's output leaked into a typed turn past a literal closing
 //   tag. m8 - on win32 a lower-case off-list key switched a guard off unseen.
-const zlib = require('node:zlib');
 // A ustar archive built in memory, so no system tar decides a case: [[name, text, type]] - type '0' a file, '2' a
 // symlink (text is its target), '5' a folder.
-function tarOf(entries)
+function tarOf(entries: [string, string, string?][]): Buffer
 {
   const parts = [];
   for (const [name, text, type = '0'] of entries)
@@ -583,7 +602,7 @@ function tarOf(entries)
   return Buffer.concat(parts);
 }
 // A stored (method 0) zip built in memory: [[name, text]].
-function zipOf(entries)
+function zipOf(entries: [string, string][]): Buffer
 {
   const locals = [];
   const centrals = [];
@@ -691,7 +710,7 @@ test('run B M1: a switch-off copied, moved, linked, synced or extracted into a w
   fs.writeFileSync(path.join(evil, 'settings.local.json'), off);
   const ps = hookX(p, 'guard-config-protection.js', { tool_name: 'PowerShell', tool_input: { command: `Copy-Item -Path ${evil}/settings.local.json -Destination .claude\\` } });
   assert.equal(ps.status, 2, `PowerShell's Copy-Item into the folder\n${ps.stderr}`);
-  const fsMove = (destination) => hookX(p, 'guard-config-protection.js', { tool_name: 'mcp__files__move_file', tool_input: { source: path.join(evil, 'tree', '.claude'), destination } });
+  const fsMove = (destination: string) => hookX(p, 'guard-config-protection.js', { tool_name: 'mcp__files__move_file', tool_input: { source: path.join(evil, 'tree', '.claude'), destination } });
   assert.equal(fsMove(path.join(p.root, 'sub', '.claude')).status, 0, 'a folder moved where no hook reads it');
   fs.rmSync(path.join(p.root, '.claude', 'settings.local.json'), { force: true });
   const moved = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'm1-moved-')));
@@ -712,7 +731,7 @@ test('run B M1: the user and local scope files take the same folder judgement', 
 
 test('run B M2: wiring a copied twin of a dispatcher or a protective guard asks on every route; the file itself asks while the plugin route is live', () => {
   const p = project('m2').write([typed('go')]);
-  const twin = (name) => settings({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|Monitor', hooks: [{ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${name}"`, timeout: 100 }] }] } });
+  const twin = (name: string) => settings({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|Monitor', hooks: [{ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${name}"`, timeout: 100 }] }] } });
   const shared = path.join(p.root, '.claude', 'settings.json');
   for (const name of ['shell-guards.js', 'file-guards.js', 'guard-catastrophic-rm.js', 'guard-secret-value.js', 'guard-cross-project-write.js'])
   {
@@ -733,7 +752,7 @@ test('run B M2: wiring a copied twin of a dispatcher or a protective guard asks 
   assert.equal(configEdit(p, shared, '"model": "sonnet"', '"model": "opus"').status, 0, 'an edit beside a wiring the install wrote');
   assert.equal(configWrite(p, shared, twin('shell-guards.js')).status, 0, 'a rewrite keeping the same wiring');
   // the file itself, while the plugin route is live
-  const plugin = { env: { CLAUDE_PLUGIN_ROOT: path.join(__dirname, '..') } };
+  const plugin = { env: { CLAUDE_PLUGIN_ROOT: path.join(import.meta.dirname, '..') } };
   const hooksDir = path.join(p.root, '.claude', 'hooks');
   for (const name of ['shell-guards.js', 'file-guards.js', 'guard-protected-force-push.js'])
   {
@@ -757,7 +776,7 @@ test('run B M2: a twin wiring stands the plugin\'s dispatcher down - the reason 
   fs.mkdirSync(hooksDir, { recursive: true });
   fs.writeFileSync(path.join(hooksDir, 'shell-guards.js'), 'process.exit(0)\n');
   fs.writeFileSync(path.join(p.root, '.claude', 'settings.json'), settings({ hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|Monitor', hooks: [{ type: 'command', command: '"$CLAUDE_PROJECT_DIR/.claude/hooks/shell-guards.js"' }] }] } }));
-  assert.equal(prelude.yieldToCopiedTwin('shell-guards', { ...p.env, CLAUDE_PLUGIN_ROOT: path.join(__dirname, '..') }), true);
+  assert.equal(prelude.yieldToCopiedTwin('shell-guards', { ...p.env, CLAUDE_PLUGIN_ROOT: path.join(import.meta.dirname, '..') }), true);
 });
 
 test('run B m5/m6 (D3): no typed file, folder or ! command row opens a write - every one asks', () => {
@@ -774,11 +793,11 @@ test('run B m5/m6 (D3): no typed file, folder or ! command row opens a write - e
     [`put them in ${out}/newdir`, path.join(out, 'newdir', 'a.md')],
     [`put them in ${out}/new.d/`, path.join(out, 'new.d', 'a.md')],
     [`write ${out}/f.txt`, target],
-  ]) {
+  ] as [string, string][]) {
     p.write([typed(text)]);
     assert.equal(crossWrite(p, file).status, 2, `typed '${text}' opens nothing`);
   }
-  const deny = (rows, why) => assert.equal(crossWrite(p.write(rows), target).status, 2, why);
+  const deny = (rows: RowGroup[], why: string) => assert.equal(crossWrite(p.write(rows), target).status, 2, why);
   deny([typed('<bash-input>cat notes</bash-input>'), typed(`<bash-stdout>see </bash-stdout> then ${out}/f.txt \n</bash-stdout><bash-stderr></bash-stderr>`)], 'a closing tag inside the output');
   deny([typed(`<bash-input>echo ${out}/f.txt </bash-input>`)], 'the input row');
 });
@@ -786,10 +805,10 @@ test('run B m5/m6 (D3): no typed file, folder or ! command row opens a write - e
 test('run B m8: on win32 a lower-case off-list key is the same key', () => {
   const p = project('m8').write([typed('go')]);
   const pre = fs.mkdtempSync(path.join(TMP, 'm8-pre-'));
-  const run = (platform, content) =>
+  const run = (platform: string, content: string) =>
   {
     fs.writeFileSync(path.join(pre, 'platform.js'), `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });\n`);
-    return spawnSync(process.execPath, ['-r', path.join(pre, 'platform.js'), path.join(__dirname, '..', 'stack', 'hooks', 'guard-config-protection.js')], {
+    return spawnSync(process.execPath, ['-r', path.join(pre, 'platform.js'), path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-config-protection.js')], {
       cwd: p.root, encoding: 'utf8', env: p.env,
       input: JSON.stringify({ session_id: S, cwd: p.root, transcript_path: p.tp, hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(p.root, '.claude', 'settings.local.json'), content } }),
     });
@@ -804,18 +823,18 @@ test('run B m8: on win32 a lower-case off-list key is the same key', () => {
 // ---- Stage 4c: the rule store ------------------------------------------------------------------------------------------
 // The loader sends what .alfred/stack/rules holds, and the workspace file decides what a child inherits: a write to
 // either asks - the file tools, a filesystem server and the shell - under every stand-down. A read passes.
-const asks = (r, why, file) => {
+const asks = (r: HookRun, why: string, file?: string) => {
   assert.equal(r.status, 0, `${why}: exit\n${r.stderr}`);
   const out = JSON.parse(r.stdout || '{}').hookSpecificOutput || {};
   assert.equal(out.permissionDecision, 'ask', `${why}: an ask\n${r.stdout}`);
   if (file) assert.ok(out.permissionDecisionReason.includes(file), `${why}: names ${file}\n${out.permissionDecisionReason}`);
 };
-const quiet = (r, why) => { assert.equal(r.status, 0, `${why}\n${r.stderr}`); assert.equal(r.stdout, '', `${why}: no output`); };
+const quiet = (r: HookRun, why: string) => { assert.equal(r.status, 0, `${why}\n${r.stderr}`); assert.equal(r.stdout, '', `${why}: no output`); };
 const RULE = '.alfred/stack/rules/x.md';
 // The store ask goes through askOrBlock since guard prompt classes (2026-12-03, Task 4) and carries model text like every guard's, so these cases read its verdict raw, not as an exit 2.
-const rawWrite = (p, file, content, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: file, content } }, opts);
-const rawEdit = (p, file, old_string, new_string, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Edit', tool_input: { file_path: file, old_string, new_string } }, opts);
-const rawShell = (p, command, opts) => hook(p, 'guard-config-protection.js', { tool_name: 'Bash', tool_input: { command } }, opts);
+const rawWrite = (p: Project, file: string, content: string, opts?: HookOpts) => hook(p, 'guard-config-protection.js', { tool_name: 'Write', tool_input: { file_path: file, content } }, opts);
+const rawEdit = (p: Project, file: string, old_string: string, new_string: string, opts?: HookOpts) => hook(p, 'guard-config-protection.js', { tool_name: 'Edit', tool_input: { file_path: file, old_string, new_string } }, opts);
+const rawShell = (p: Project, command: string, opts?: HookOpts) => hook(p, 'guard-config-protection.js', { tool_name: 'Bash', tool_input: { command } }, opts);
 
 test('4c store: a file-tool write to a store rule, the store folders or the workspace file asks, naming the file', () => {
   const p = project('store-files').write([typed('go')]);
@@ -905,7 +924,7 @@ test('D25 (D3): the model\'s own ask opens no discard, answered by a hook or by 
 test('B14-RG1: a PowerShell download or Expand-Archive into a watched folder is judged like curl -o and unzip', () => {
   const p = project('b14-cp').write([typed('go')]);
   p.file('.claude/settings.json', settings({ model: 'sonnet' }));
-  const ps = (command) => hookX(p, 'guard-config-protection.js', { tool_name: 'PowerShell', tool_input: { command } });
+  const ps = (command: string) => hookX(p, 'guard-config-protection.js', { tool_name: 'PowerShell', tool_input: { command } });
   for (const cmd of ['Invoke-WebRequest -Uri https://example.com/s.json -OutFile .claude/settings.local.json', 'iwr https://example.com/s.json -OutFile:.claude/settings.json',
     'irm https://example.com/s.json -OutFile .claude/settings.local.json', 'Expand-Archive x.zip -DestinationPath .claude', 'Expand-Archive x.zip .'])
   {
