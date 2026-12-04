@@ -3,20 +3,22 @@
 // pins one of them: a precheck that could never print empty, an inventory layer that was never
 // listed, a count tallied by hand, a compare verdict the model improvised, an MCP row with no
 // 'first call:', a frontmatter check that died on a missing PyYAML and reported green anyway.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const SKILL_DIR = path.join(__dirname, '..', 'stack', 'skills', 'capture-awareness');
+const require = createRequire(import.meta.url);
+const SKILL_DIR = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-awareness');
 const SCRIPT = path.join(SKILL_DIR, 'scripts', 'awareness-state.js');
 const SKILL_MD = path.join(SKILL_DIR, 'SKILL.md');
 // The doc's copy target and the stamped usage policy live in the agents reference.
 const AGENTS_REF = path.join(SKILL_DIR, 'references', 'agents.md');
 // The script writes the inventory doc under the docs root - the default one unless a case sets its own.
-const DOC = (root, docs = '.alfred/docs') => path.join(root, docs, 'awareness', 'AGENTS-AWARENESS.md');
+const DOC = (root: string, docs = '.alfred/docs') => path.join(root, docs, 'awareness', 'AGENTS-AWARENESS.md');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'awareness-state-'));
 // The CLI stubs are POSIX shell: a Windows run has no way to put a fake `claude` on PATH that
 // `spawnSync(..., {shell:true})` would resolve, so those cases say so instead of passing blind.
@@ -25,9 +27,9 @@ const posixOnly = process.platform === 'win32' ? 'the CLI stub is a POSIX shell 
 // Every file's mtime is pinned relative to this epoch: the precheck is a strictly-newer compare,
 // and a suite that let the filesystem clock decide would pass or fail by scheduling.
 const BASE = Math.floor(Date.now() / 1000) - 10_000;
-const touch = (p, offset) => fs.utimesSync(p, BASE + offset, BASE + offset);
+const touch = (p: string, offset: number) => fs.utimesSync(p, BASE + offset, BASE + offset);
 
-function write(p, text, offset)
+function write(p: string, text: string, offset?: number): string
 {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, text);
@@ -38,7 +40,7 @@ function write(p, text, offset)
 // A stub `claude` on PATH - and PATH holds nothing else, so a real CLI on the machine can never
 // answer instead (`claude mcp list` runs a health check; a suite must not pay it). The stub uses
 // only shell builtins for the same reason: PATH carries no /bin either.
-function stubCli(dir, { mcp = '', plugins = '[]' } = {})
+function stubCli(dir: string, { mcp = '', plugins = '[]' }: { mcp?: string; plugins?: string } = {}): string
 {
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin, { recursive: true });
@@ -48,7 +50,7 @@ function stubCli(dir, { mcp = '', plugins = '[]' } = {})
     return bin;
 }
 
-function run(args, { cwd, bin } = {})
+function run(args: string[], { cwd, bin }: { cwd?: string; bin?: string } = {})
 {
     const env = { PATH: bin || path.join(TMP, 'empty-bin'), HOME: TMP };
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env });
@@ -56,12 +58,19 @@ function run(args, { cwd, bin } = {})
 }
 fs.mkdirSync(path.join(TMP, 'empty-bin'), { recursive: true });
 
-const skillFile = (name, { slashOnly = false, description = 'Does a thing. And then some more prose nobody needs in a router row.' } = {}) =>
+const skillFile = (name: string, { slashOnly = false, description = 'Does a thing. And then some more prose nobody needs in a router row.' }: { slashOnly?: boolean; description?: string } = {}) =>
     `---\nname: ${name}\ndescription: "${description}"\n${slashOnly ? 'disable-model-invocation: true\n' : ''}---\n\n# ${name}\n`;
 
 // A project the way an installer leaves one: skills, seats, rules, .mcp.json, the stamp - and the
 // inventory doc written LAST, which is the state the precheck has to read as 'nothing to do'.
-function project(name, opts = {})
+interface ProjectOptions
+{
+    skills?: Record<string, { slashOnly?: boolean; description?: string }>;
+    seats?: string[];
+    rule?: string | false;
+}
+
+function project(name: string, opts: ProjectOptions = {}): string
 {
     const root = path.join(TMP, name);
     for (const [dir, s] of Object.entries(opts.skills || { 'capture-awareness': { slashOnly: true }, 'markdown-author': {} }))
@@ -425,17 +434,18 @@ test('compare: no rule yet is a write, and trailing-newline drift alone is not',
 
 // The written rule has to carry the policy block VERBATIM, so the fixtures build it from the
 // skill's own copy - a policy edit moves both sides at once and never silently rots this suite.
-function policyFrom(skillText, docsRoot)
+function policyFrom(skillText: string, docsRoot: string)
 {
     const lines = skillText.split('\n');
     const at = lines.findIndex((l) => /<!--\s*policy-rev:/.test(l));
-    const body = [];
+    const body: string[] = [];
     for (let i = at + 1; i < lines.length; i++)
     {
-        if (/^#{1,6} /.test(lines[i]) || /^```/.test(lines[i])) break;
-        body.push(lines[i]);
+        const line = lines[i] ?? '';
+        if (/^#{1,6} /.test(line) || /^```/.test(line)) break;
+        body.push(line);
     }
-    return [lines[at], ...body].join('\n').split('<docs-path>').join(docsRoot);
+    return [lines[at] ?? '', ...body].join('\n').split('<docs-path>').join(docsRoot);
 }
 
 // The doc is imported whole, so it carries no frontmatter.
@@ -573,7 +583,7 @@ test('report: an unreadable skill frontmatter is reported as unreadable, never f
 // empty, the rule said 'None registered in .mcp.json', and the model made 0 MCP calls in 12 cells.
 // A plugin-provided server reaches the session under `mcp__plugin_<plugin>_<server>__` - it gets the
 // same row a registration gets, in that spelling.
-const routingRows = (out) => out.split('\n').filter((l) => /^\s+- `/.test(l)).map((l) => l.trim());
+const routingRows = (out: string) => out.split('\n').filter((l) => /^\s+- `/.test(l)).map((l) => l.trim());
 const PLUGIN_LIST = JSON.stringify([
     { id: 'alfred-code@envoydev', enabled: true },
     { id: 'serena@acme', enabled: true, mcpServers: { serena: {} } },
@@ -600,10 +610,10 @@ test('inventory: every server an enabled plugin provides gets its routing row in
     assert.match(out, /context7\s+plugin\s+live: not in the live list/);
     assert.doesNotMatch(out, /plugin:serena:serena.*reaches the session from the account or the harness/, 'a plugin server is not an account connector');
     const rows = routingRows(out);
-    assert.deepStrictEqual(rows.map((r) => /^- `([^`]+)` - /.exec(r)[1]), ['context7', 'memory', 'playwright', 'serena'],
+    assert.deepStrictEqual(rows.map((r) => /^- `([^`]+)` - /.exec(r)?.[1]), ['context7', 'memory', 'playwright', 'serena'],
         'one row per enabled plugin server - never a disabled one, another project\'s, or a plugin with no server');
-    assert.match(rows[2], /first call: `ToolSearch select:mcp__plugin_playwright_playwright__browser_snapshot/, 'plugin spelling'); // mcp-fixture
-    assert.match(rows[3], /^- `serena` - routing: see project docs\. first call: `ToolSearch select:` plus the `mcp__plugin_serena_serena__\*` names/, 'a server the map does not key'); // mcp-fixture
+    assert.match(rows[2] ?? '', /first call: `ToolSearch select:mcp__plugin_playwright_playwright__browser_snapshot/, 'plugin spelling'); // mcp-fixture
+    assert.match(rows[3] ?? '', /^- `serena` - routing: see project docs\. first call: `ToolSearch select:` plus the `mcp__plugin_serena_serena__\*` names/, 'a server the map does not key'); // mcp-fixture
 });
 
 test('inventory: with no CLI, the project settings enabledPlugins name the plugin servers', { skip: posixOnly }, () =>
@@ -614,8 +624,8 @@ test('inventory: with no CLI, the project settings enabledPlugins name the plugi
     write(path.join(root, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'windows-desktop@acme': false } }), -100);
     const { out } = run([], { cwd: root });
     assert.match(out, /live list unavailable - CLI absent/);
-    assert.deepStrictEqual(routingRows(out).map((r) => /^- ((?:`[^`]+`(?:, )?)+) - /.exec(r)[1]), ['`playwright`'], 'settings.local.json switches the desktop one off; the core, the LSP and a name the map does not key carry no server');
-    assert.match(routingRows(out)[0], /first call: `ToolSearch select:mcp__plugin_playwright_playwright__browser_snapshot/); // mcp-fixture
+    assert.deepStrictEqual(routingRows(out).map((r) => /^- ((?:`[^`]+`(?:, )?)+) - /.exec(r)?.[1]), ['`playwright`'], 'settings.local.json switches the desktop one off; the core, the LSP and a name the map does not key carry no server');
+    assert.match(routingRows(out)[0] ?? '', /first call: `ToolSearch select:mcp__plugin_playwright_playwright__browser_snapshot/); // mcp-fixture
 });
 
 test('inventory: a registered server keeps its own row, and a third-party plugin server is spelled by its plugin', { skip: posixOnly }, () =>
@@ -629,9 +639,9 @@ test('inventory: a registered server keeps its own row, and a third-party plugin
         ]),
     });
     const rows = routingRows(run([], { cwd: root, bin }).out);
-    assert.deepStrictEqual(rows.map((r) => /^- `([^`]+)`/.exec(r)[1]), ['playwright', 'tracker'], 'one row per server name');
-    assert.doesNotMatch(rows[0], /mcp__plugin_/, 'the registration wins its name and keeps its own spelling');
-    assert.match(rows[1], /routing: see project docs\. first call: `ToolSearch select:` plus the `mcp__plugin_acme-tools_tracker__\*` names/); // mcp-fixture
+    assert.deepStrictEqual(rows.map((r) => /^- `([^`]+)`/.exec(r)?.[1]), ['playwright', 'tracker'], 'one row per server name');
+    assert.doesNotMatch(rows[0] ?? '', /mcp__plugin_/, 'the registration wins its name and keeps its own spelling');
+    assert.match(rows[1] ?? '', /routing: see project docs\. first call: `ToolSearch select:` plus the `mcp__plugin_acme-tools_tracker__\*` names/); // mcp-fixture
 });
 
 test('--verify: a rule built from plugin-provided rows passes', { skip: posixOnly }, () =>
@@ -667,8 +677,8 @@ test('report: the plain inventory writes nothing and points at --write; the skil
     assert.doesNotMatch(skill, /delete it in the same run\./, 'the legacy rule is the script\'s to remove');
 });
 
-const RULE = (root) => DOC(root);
-const reportLines = (out) => Object.fromEntries(out.split('\n').filter((l) => /^(Doc|Verify|Inventory|Drift): {2,}/.test(l)).map((l) => [l.split(':')[0], l.replace(/^\w+:\s+/, '')]));
+const RULE = (root: string) => DOC(root);
+const reportLines = (out: string) => Object.fromEntries(out.split('\n').filter((l) => /^(Doc|Verify|Inventory|Drift): {2,}/.test(l)).map((l) => [l.split(':')[0], l.replace(/^\w+:\s+/, '')]));
 
 test('--write: a first capture composes the rule from the copy target, verifies it and prints the report lines', { skip: posixOnly }, () =>
 {
@@ -796,7 +806,7 @@ test('policy: a skill is not loaded only for a question the code or the conversa
 // (a case-exact projectPath compare) and stamped another `enabled` while the CLI listed it disabled (the first row that
 // passed the filter decided) - both into the always-on rule, both through --verify. These run on EVERY OS: the input is
 // the Windows shape itself, never a POSIX stand-in.
-const CI = require(SCRIPT);
+const CI = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
 
 test('SD07 7be545ce#1: a Windows projectPath is this project whatever its drive or folder case and separators', () =>
 {
@@ -834,15 +844,15 @@ test('SD07 7be545ce#1 ce9d4811#2: the settings cross-check states a disagreement
         { name: 'csharp-lsp', state: 'disabled', enabled: false },
         { name: 'odd', state: 'unclear', enabled: 'yes' },
     ], settings);
-    assert.deepStrictEqual(rows.map((r) => `${r.name} (${r.state})`), [
+    assert.deepStrictEqual(rows.map((r: { name: string; state: string }) => `${r.name} (${r.state})`), [
         'claude-hud (enabled)',
         'csharp-lsp (state unclear: CLI disabled / settings enabled in settings.json)',
         'odd (state unclear: CLI enabled="yes" / settings none)',
         'typescript-lsp (enabled in .claude/settings.local.json - no CLI row for this path)',
     ]);
     assert.strictEqual(flags.length, 3);
-    assert.match(flags[2], /^typescript-lsp: \.claude\/settings\.local\.json enables it, and `claude plugin list` has no row for this path/);
-    const line = rows.map((r) => `${r.name} (${r.state})`).join(', ');
+    assert.match(flags[2] ?? '', /^typescript-lsp: \.claude\/settings\.local\.json enables it, and `claude plugin list` has no row for this path/);
+    const line = rows.map((r: { name: string; state: string }) => `${r.name} (${r.state})`).join(', ');
     assert.deepStrictEqual([...CI.pluginEntries(line).keys()], ['claude-hud', 'csharp-lsp', 'odd', 'typescript-lsp'], 'the line splits back into its entries');
 });
 
@@ -878,12 +888,12 @@ test('SD07 ce9d4811#2: --verify fails a Plugins line a fresh probe contradicts, 
 // ---------------------------------------------------------------- --rule: the one generated rule of @ imports
 
 // The user's ruling of 2026-10-16: one rule, `.claude/rules/alfred-awareness.md`, imports the three awareness docs.
-const AWARE = (root, docs = '.alfred/docs') => path.join(root, docs, 'awareness');
-const AWARE_RULE = (root) => path.join(root, '.claude', 'rules', 'alfred-awareness.md');
-const importsOf = (text) => text.split('\n').filter((l) => l.startsWith('@'));
+const AWARE = (root: string, docs = '.alfred/docs') => path.join(root, docs, 'awareness');
+const AWARE_RULE = (root: string) => path.join(root, '.claude', 'rules', 'alfred-awareness.md');
+const importsOf = (text: string) => text.split('\n').filter((l) => l.startsWith('@'));
 // An old generated rule's description named the capture that wrote it; the name is assembled so the rename sweep
 // (install-renames.test.js) reads it as the shipped text it is, not a cite.
-const generatedBy = (part, body = 'body') => `---\ndescription: Project ${part} - generated by /${['capture', part, 'awareness'].join('-')}; edit via a re-run, not by hand.\n---\n\n${body}\n`;
+const generatedBy = (part: string, body = 'body') => `---\ndescription: Project ${part} - generated by /${['capture', part, 'awareness'].join('-')}; edit via a re-run, not by hand.\n---\n\n${body}\n`;
 // The run-book pointer as each release wrote it: the 2.3.0 - 2.5.0 line, and the 2026-10-15 line with its import.
 const POINTERS = [
     'Run book: `.alfred/docs/project-capabilities/PROJECT-CAPABILITIES.md` - read it before you build, start, log into or hand-check the app.',
@@ -971,7 +981,7 @@ test('--rule: a run-book pointer goes in each release\'s shape, and is kept once
 
 test('--rule: an absolute docs root is imported as it stands, a space escaped; a malformed watch.json is said and left', { skip: posixOnly }, () =>
 {
-    const CI2 = require(SCRIPT);
+    const CI2 = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
     assert.strictEqual(CI2.awarenessImport('/srv/my docs', 'PROJECT-AWARENESS.md'), '@/srv/my\\ docs/awareness/PROJECT-AWARENESS.md');
     assert.strictEqual(CI2.awarenessImport('C:\\work\\docs\\', 'AGENTS-AWARENESS.md'), '@C:/work/docs/awareness/AGENTS-AWARENESS.md');
     assert.strictEqual(CI2.awarenessImport('.alfred/docs/', 'AGENTS-AWARENESS.md'), '@../../.alfred/docs/awareness/AGENTS-AWARENESS.md');
