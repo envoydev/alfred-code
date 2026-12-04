@@ -343,7 +343,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   session, a hook `ask` under `bypassPermissions`, and how a subagent's prompt surfaces.
   A MISSING HELPER never blocks (the user's ruling, 2026-11-19, on the hooks audit's Q6): without `shell-writes.js` the
   rm, force-push and commit guards and the secret guard's shell route read the raw words one segment at a time
-  (`askUnread`, one copy per guard, held identical by `guard-seam.test.js`), and only a command that can break something
+  (`askUnread`, one copy per guard, held identical by `guard-seam.test.mts`), and only a command that can break something
   it cannot undo goes to the user's prompt (`permissionDecision: 'ask'`) with the harm named and an honest
   recommendation: a recursive delete of the root, home, current or parent dir; a discard of uncommitted work or a stash;
   a force push or delete of `main`, `master` or `develop`, or a force push naming no branch; a forge merge or release
