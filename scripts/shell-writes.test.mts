@@ -1,4 +1,3 @@
-'use strict';
 // shell-writes.js is the parser every shell guard reads a command through - the cross-project guard, the commit guard,
 // the done gate. It reads script files from disk and expands git aliases, so the text it parses is as large as a
 // script a repo carries. 2.1.6 re-verify 3 (review-216-hooks.md): R3-M3 - the parsers grew quadratically on shapes real
@@ -7,18 +6,21 @@
 // call, uncached. Every worst-case shape the review measured is read whole or left unread by a WORK cap - the
 // scan budget (hook-prelude.js, the one home) counts characters and depth, never time - and what is unread is judged
 // conservatively, never let through.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { verdictOf } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const shell = require(path.join(HOOKS, 'shell-writes.js'));
-const prelude = require(path.join(HOOKS, 'hook-prelude.js'));
+isolateHookSuite();
+const require = createRequire(import.meta.url);
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
+const prelude = require(path.join(HOOKS, 'hook-prelude.js')) as typeof import('../stack/hooks/hook-prelude.js');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shell-writes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -28,7 +30,9 @@ const G = 'g' + 'it'; // the running session's own commit guard reads this file'
 // three warm runs): a quadratic parser takes seconds to minutes on these shapes, a linear one a few hundred ms even at
 // a load average of 130.
 const SANITY_MS = 2000;
-const cpuMs = (f) => {
+// carriedScripts returns an array that also carries the `unread` list the reader left.
+type CarriedScripts = Array<{ text: string; runner?: unknown }> & { unread: Array<{ force?: boolean }> };
+const cpuMs = <T,>(f: () => T) => {
   let r = f();
   let best = Infinity;
   for (let i = 0; i < 3; i++) {
@@ -39,31 +43,33 @@ const cpuMs = (f) => {
   }
   return { r, ms: best };
 };
-const repo = (aliases = {}) => {
+const repo = (aliases: Record<string, string> = {}) => {
   const dir = fs.mkdtempSync(path.join(TMP, 'repo-'));
   spawnSync(G, ['init', '-q', dir], { encoding: 'utf8' });
   for (const [k, v] of Object.entries(aliases)) spawnSync(G, ['-C', dir, 'config', `alias.${k}`, v], { encoding: 'utf8' });
   return dir;
 };
 // A script of `size` bytes built from `lines` taken in turn.
-const script = (lines, size) => {
-  const out = [];
+const script = (lines: string[], size: number) => {
+  const out: string[] = [];
   let n = 0;
   for (let i = 0; n < size; i++) {
-    const l = `${lines[i % lines.length].replace(/N/g, String(i))}\n`;
+    const line = lines[i % lines.length];
+    if (line === undefined) throw new Error('script: no lines given');
+    const l = `${line.replace(/N/g, String(i))}\n`;
     out.push(l);
     n += l.length;
   }
   return out.join('');
 };
-const scriptIn = (name, text) => {
+const scriptIn = (name: string, text: string) => {
   const dir = fs.mkdtempSync(path.join(TMP, 'scripts-'));
   fs.writeFileSync(path.join(dir, name), text);
   return dir;
 };
 
 test('R3-M3: every worst-case script shape the review measured is read whole, or unread by a work cap - never slow', () => {
-  const shapes = {
+  const shapes: Record<string, [string, RegExp | null]> = {
     // the five line kinds of the review's table, a comment with an apostrophe among them - 0.5MB timed out through the hook
     'comment-heavy, 1MB': [script(["# the model's note N", 'echo x >> log', 'cd pkgN && npm run build', 'cd ..', 'cp a bN'], 1024 * 1024), null],
     // `<<shift` inside arithmetic read as a heredoc opener - 0.5MB timed out
@@ -77,7 +83,7 @@ test('R3-M3: every worst-case script shape the review measured is read whole, or
   for (const [name, [text, unread]] of Object.entries(shapes)) {
     const dir = scriptIn('big.sh', text);
     const { r, ms: took } = cpuMs(() => shell.scanShell('bash big.sh', { cwd: dir, aliases: true }));
-    const why = r.unread.map((u) => u.why).join('; ');
+    const why = r.unread.map((u: { why: string }) => u.why).join('; ');
     if (unread ? !unread.test(why) : why) wrong.push(`${name}: unread '${why}'`);
     if (took >= SANITY_MS) wrong.push(`${name}: ${took.toFixed(0)}ms`);
   }
@@ -94,7 +100,7 @@ test('R3-M3: every worst-case command shape the review measured is read whole, o
   const wrong = [];
   for (const [name, text] of Object.entries(shapes)) {
     const { r, ms: took } = cpuMs(() => shell.scanShell(text, { cwd: TMP, aliases: true }));
-    const why = r.unread.map((u) => u.why).join('; ');
+    const why = r.unread.map((u: { why: string }) => u.why).join('; ');
     if (/nested cd/.test(name) ? !/a directory past 4096 characters/.test(why) : why) wrong.push(`${name}: unread '${why}'`);
     if (took >= SANITY_MS) wrong.push(`${name}: ${took.toFixed(0)}ms`);
   }
@@ -143,7 +149,7 @@ test('the scan budget lives in hook-prelude.js: characters scanned and depth, ne
   // a script past the byte budget is not read and is named unread, with its path
   const dir = scriptIn('big.sh', script(['echo N'], prelude.SCAN_LIMITS.bytes + 1024));
   const r = shell.scanShell('bash big.sh', { cwd: dir });
-  assert.ok(r.unread.some((u) => u.path === path.join(dir, 'big.sh')), 'the script past the budget is unread');
+  assert.ok(r.unread.some((u: { path: string | null }) => u.path === path.join(dir, 'big.sh')), 'the script past the budget is unread');
 });
 
 test('the parsers are linear: no nested quantifier left in a regex shell-writes.js owns', () => {
@@ -156,12 +162,12 @@ test('the parsers are linear: no nested quantifier left in a regex shell-writes.
   const nested = literals.filter((re) => starHeight(re) > 1).map((re) => re.slice(0, 80));
   assert.deepStrictEqual(nested, []);
 });
-function regexLiterals(src) {
-  const out = [];
+function regexLiterals(src: string) {
+  const out: string[] = [];
   let prev = ''; // the last significant character outside strings and comments
   let word = ''; // the last identifier, for `return /x/`
   for (let i = 0; i < src.length; i++) {
-    const c = src[i];
+    const c = src.charAt(i);
     if (c === '/' && src[i + 1] === '/') { i = src.indexOf('\n', i); if (i < 0) break; continue; }
     if (c === '/' && src[i + 1] === '*') { i = src.indexOf('*/', i + 2) + 1; continue; }
     if (c === "'" || c === '"' || c === '`') {
@@ -187,8 +193,13 @@ function regexLiterals(src) {
   }
   return out;
 }
-function starHeight(re) {
+function starHeight(re: string): number {
   const stack = [{ inner: 0 }];
+  const top = () => {
+    const frame = stack[stack.length - 1];
+    if (frame === undefined) throw new Error('the group stack is empty');
+    return frame;
+  };
   let height = 0;
   for (let i = 0; i < re.length; i++) {
     const c = re[i];
@@ -198,16 +209,17 @@ function starHeight(re) {
     if (c === ')') {
       if (stack.length < 2) return Infinity; // unbalanced: not a regex this check can read - named, never skipped
       const g = stack.pop();
+      if (g === undefined) return Infinity;
       const q = re[i + 1];
       const unbounded = q === '*' || q === '+' || (q === '{' && /^\{\d+,\}/.test(re.slice(i + 1)));
       const h = g.inner + (unbounded ? 1 : 0);
-      stack[stack.length - 1].inner = Math.max(stack[stack.length - 1].inner, h);
+      top().inner = Math.max(top().inner, h);
       height = Math.max(height, h);
       continue;
     }
-    if ((c === '*' || c === '+') && re[i - 1] !== ')') stack[stack.length - 1].inner = Math.max(stack[stack.length - 1].inner, 1);
+    if ((c === '*' || c === '+') && re[i - 1] !== ')') top().inner = Math.max(top().inner, 1);
   }
-  return Math.max(height, stack[0].inner);
+  return Math.max(height, top().inner);
 }
 
 // 2.1.6 re-verify 4 R4-m2: a script was charged to the scan budget by readScript (its size) and again by scanShell (its
@@ -241,7 +253,7 @@ test('R4-m2: a self-extracting installer is read up to its first NUL byte and ch
   const r = shell.scanShell('sh setup.run', { cwd: dir, run });
   assert.deepStrictEqual(r.unread, [], 'the payload is no script text and costs no budget');
   assert.ok(run.budget.bytes < 64 * 1024, `${run.budget.bytes} bytes charged for a ${head.length}-byte head`);
-  assert.ok(r.targets.some((t) => /elsewhere\.txt$/.test(t.raw)), 'the head is read: its write is seen');
+  assert.ok(r.targets.some((t: { raw: string }) => /elsewhere\.txt$/.test(t.raw)), 'the head is read: its write is seen');
 });
 
 // Seam delta 1: a subshell or group's parens are cuts, a substitution's, an array's, an escape's and a quote's are text.
@@ -258,7 +270,7 @@ test('groupsAsCuts reads a group\'s parens as cuts and leaves a substitution, an
   for (const n of [10, 1000]) assert.strictEqual(g('('.repeat(n) + 'x' + ')'.repeat(n)).length, 2 * n + 1, 'width kept');
 });
 test('commandIndex walks past a body keyword, a group opener, ! and setsid', () => {
-  const at = (line) => { const w = line.split(' '); return w[shell.commandIndex(w)]; };
+  const at = (line: string) => { const w = line.split(' '); return w[shell.commandIndex(w)]; };
   assert.strictEqual(at('! rm -rf x'), 'rm');
   assert.strictEqual(at('{ rm -rf x'), 'rm');
   assert.strictEqual(at('( rm -rf x'), 'rm');
@@ -269,7 +281,7 @@ test('commandIndex walks past a body keyword, a group opener, ! and setsid', () 
   assert.strictEqual(at('echo rm'), 'echo');
 });
 test('gitText: ANSI-C quoting, a `$((` bash runs as a substitution and a quoted or commented heredoc opener hide no command (the eighth R015 review, 2026-11-05)', () => {
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   assert.deepStrictEqual(subs("echo $'a\\'b' ; git push"), ['push'], "$'a\\'b' is one word");
   assert.deepStrictEqual(subs("echo $$'\\' ; git push"), ['push'], "$$ then a plain '\\'");
   assert.deepStrictEqual(subs("echo \\$'a\\' ; git push"), ['push'], 'an escaped $ opens no ANSI-C quote');
@@ -284,7 +296,7 @@ test('gitText: ANSI-C quoting, a `$((` bash runs as a substitution and a quoted 
   assert.strictEqual(shell.heredocsOf('echo ${#x} <<EOF\nbody\nEOF').length, 1, '${#x} starts no comment');
 });
 test('lexShell: one pass reads quotes, comments and heredocs as bash does - the shapes the three scanners disagreed on (the eighth R015 review, retry)', () => {
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   assert.deepStrictEqual(subs('echo "`echo "\'"`" ; git push'), ['push'], 'a backtick holding a quote inside double quotes');
   assert.deepStrictEqual(subs('echo "`git push`"'), ['push'], 'a backtick inside double quotes runs');
   assert.deepStrictEqual(subs('echo $(echo a)#x ; git push'), ['push'], '# after a substitution\'s ) is word text');
@@ -304,14 +316,14 @@ test('lexShell: one pass reads quotes, comments and heredocs as bash does - the 
   assert.strictEqual(shell.blankComments('echo a # x\necho "#" #y'), 'echo a    \necho "#"   ');
 });
 test('lexShell: the fuzzer\'s second pass - blanked text opens no body to the end, eval reads the parser\'s words, a pipe into a shell looks past a wrapper', () => {
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   for (const c of [
     "bash <<'E'\necho ${#x}; git push\nE", 'cat <<E\n$(echo ${#x}; git push)\nE', "cat <<E\nfoo\nE\n# it's\ngit push",
     "echo `eval 'git push'`", 'eval "echo "$((1))"; git push"', 'eval "echo "`echo \'`"; git push"',
     "time echo 'git push' | bash", "env A=1 echo 'git push' | bash", "nohup echo 'git push' | bash",
   ]) assert.ok(subs(c).includes('push'), `${JSON.stringify(c)} -> ${JSON.stringify(subs(c))}`);
   // a double-quoted span resumes after a substitution on any character: the word holds it, nothing in it runs
-  assert.deepStrictEqual(shell.parseShell('echo "$(date) is; now"').cmds.map((k) => k.words.map((w) => w.raw)), [['echo', '"$(date) is; now"'], ['date']]);
+  assert.deepStrictEqual(shell.parseShell('echo "$(date) is; now"').cmds.map((k: { words: Array<{ raw: string }> }) => k.words.map((w) => w.raw)), [['echo', '"$(date) is; now"'], ['date']]);
   for (const c of ['echo "$(date)#x; git push"', 'x="`date` a; git push"']) assert.deepStrictEqual(subs(c), [], c);
   assert.ok(subs('sh -c "bash -c \'echo `echo a`#b; git push\'"').includes('push'), 'a carried script built round a substitution');
   // bash 5 reads a `$((` holding a `case` as a substitution; a `;` is never arithmetic either
@@ -336,7 +348,7 @@ test('gitText: a backtick that ends at the first backtick leaves the rest of the
 test('lexShell: the tenth review - a heredoc opened in a backtick or in a `$((` read as a substitution ends with it, any shell word is a delimiter, and past the re-read budget the text is unread', () => {
   // bash and zsh read a backtick, and a `$((` that is not arithmetic, as a string first: a heredoc opened in it has no
   // body past its end, so the lines after it run (the tenth R015 review, 2026-11-05: each hid a `git push`).
-  const seen = (c) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push' || x.opaque); };
+  const seen = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push' || x.opaque); };
   for (const c of [
     'a=1; b=2; echo $((a) + (b) << 2)\ngit push\n2', 'a=1; echo $(( (a) << 2 ) )\ngit push\n2',
     'x=$(( `case a in a) echo 1;; esac` << 2 ))\ngit push\n2', 'x=$(( "$(case a in a) echo 1;; esac)" << 2 ))\ngit push\n2',
@@ -366,7 +378,7 @@ test('lexShell: a heredoc opened in a `$( )` that closes on its line - zsh and b
 });
 
 test('carriedScripts: what echo, printf or a cat of a heredoc prints is read wherever it reaches a shell - a group or a subshell piped in, /dev/stdin, <( ), a substitution as the whole script word, env -S, busybox (the tenth review)', () => {
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   for (const c of [
     '{ echo git push; } | sh', '(echo git push) | sh', 'cat <<EOF | (sh)\ngit push\nEOF', '{ echo git push; echo true; } | bash',
     '(cat <<EOF\ngit push\nEOF\n) | sh', 'printf "git push\\n" | (cd . && sh)', 'source /dev/stdin <<EOF\ngit push\nEOF',
@@ -384,7 +396,7 @@ test('lexShell: a quote in an arithmetic scan whose text holds a paren, a backti
   // zsh scans `$((` and `((` as it scans a double-quoted string, so a `'` or `"` is a character; bash reads a quote. A
   // quote holding a paren or a line ends the scan in two places: `x=$(( (a) <<'E'` + `it's` + `E` + `) ); git push`
   // pushes in zsh and is a syntax error in bash (173 fuzz cases, 2026-11-05).
-  const seen = (c) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
+  const seen = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
   for (const c of [
     "x=$(( (a) <<'E'\nit's\nE\n) ); git push", 'x=$(( (a) <<E\nit"s\nE\n) ); git push', "(( (a) <<'E'\nit's\nE\n) ); git push",
     "echo \"$(( (a) <<'E'\nit's\nE\n) )\"; git push", "echo $(( 1 ' ) )\ngit push",
@@ -398,7 +410,7 @@ test('lexShell: a quote in an arithmetic scan whose text holds a paren, a backti
 
 test('carriedScripts: a group piped into a shell after then, do or time, a word mixing text with what a substitution prints, and env -S with a backslash-newline are read (the seventh fuzz pass)', () => {
   // each pushed in bash 3.2, zsh and bash 5.2 and was read by no guard (2026-11-05)
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   for (const c of [
     "if true; then { echo 'git push'; } | sh; fi", "time { echo 'git push'; } | sh", "for i in 1; do { echo 'git push'; } | sh; done",
     "while true; do { { echo 'git push'; }; } | sh; break; done",
@@ -412,7 +424,7 @@ test('carriedScripts: a group piped into a shell after then, do or time, a word 
 
 test('carriedScripts: an unquoted substitution is word-split, a heredoc left open ends at its script, echo keeps a quoted substitution whole, and a `$[` holding a separator is unread (the eighth fuzz pass)', () => {
   // each pushed in bash 3.2, zsh and bash 5.2 or in dash, and was read by no guard (2026-11-05)
-  const seen = (c) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
+  const seen = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
   for (const c of [
     // eval joins the split words with blanks: a line break the substitution prints is one
     "eval \"x=1; \"$(echo ': <<E\nE; git push')", "eval \"x=1; \"$(echo 'cat <<E\nfoo; git push')",
@@ -431,7 +443,7 @@ test('carriedScripts: an unquoted substitution is word-split, a heredoc left ope
 });
 
 test('carriedScripts: echo prints a word with each substitution\'s output in place, and a heredoc body leaving a substitution open is unread (the ninth fuzz pass)', () => {
-  const seen = (c) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
+  const seen = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
   for (const c of [
     // every shell: the inner `$(echo 'a\nb')` is printed, so its quotes are no quotes to the next shell
     "echo \"a $(echo \"b\") ; echo ': $(echo 'a\nb'); git push' | bash\" | sh",
@@ -448,7 +460,7 @@ test('carriedScripts: echo prints a word with each substitution\'s output in pla
 
 test('carriedScripts: a print substitution inside a parameter expansion of a carried word is unread - the variable decides where its output lands (the tenth fuzz pass)', () => {
   // the outer shell expands `${y:=...}` around the output, so sh runs `x=a; git push` (every shell, 2026-11-05)
-  const seen = (c) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
+  const seen = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
   for (const c of ['sh -c "x=${y:=$(echo a\\; git push)}"', 'eval "x=${y:-$(echo a\\; git push)}"', 'echo "x=${y:-$(echo a\\; git push)}" | sh']) {
     assert.ok(seen(c), JSON.stringify(c));
   }
@@ -465,7 +477,8 @@ test('gitText: a long word run and arithmetic closing on a non-`)` read in linea
   // here runs under 1 s now and near 25 s on the quadratic path; 8 s leaves room for a slow CI runner.
   // The tenth review's shapes: arithmetic open in arithmetic, each read again to its close; arithmetic in `${ }` in
   // arithmetic; and plain nesting, which every word's own re-lex made quadratic.
-  for (const [unit, times, tail] of [['case ', 160000], ['$((1)', 80000], ['$((x ', 12800, ') '.repeat(25600)], ['$(( ${x:-', 3200, '} ) ) '.repeat(3200)], ['$(', 16000, ')'.repeat(16000)]]) {
+  const cases: Array<[string, number, string?]> = [['case ', 160000], ['$((1)', 80000], ['$((x ', 12800, ') '.repeat(25600)], ['$(( ${x:-', 3200, '} ) ) '.repeat(3200)], ['$(', 16000, ')'.repeat(16000)]];
+  for (const [unit, times, tail] of cases) {
     const t0 = Date.now();
     const g = shell.gitText('echo ' + unit.repeat(times) + (tail || '') + '\ngit push', process.cwd());
     const calls = g.unreadAt >= 0 ? [{ sub: 'unread' }] : g.calls;
@@ -476,7 +489,7 @@ test('gitText: a long word run and arithmetic closing on a non-`)` read in linea
 });
 
 test('lexShell: the fuzzer\'s first pass - a heredoc with no terminator line runs to the end of the text, a # after an escaped blank is word text', () => {
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   for (const c of [
     'echo a\\ #b; git push', 'echo a\\ #b\ngit push', "cat <<E\n$(echo a)'\nE; x=$(git push)", "cat <<-E\n\t'\n\tE; echo `git push`",
     "cat <<E-1\n'\nE-1; echo \"$(git push)\"",
@@ -494,7 +507,7 @@ test('lexShell: the fuzzer\'s first pass - a heredoc with no terminator line run
 });
 
 test('carriedScripts: an unquoted heredoc body runs each substitution in it, as bash expands the body first (the fuzzer against bash and zsh)', () => {
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   for (const c of [
     'cat <<E\n$(git push)\nE', 'cat <<E\n`git push`\nE', 'cat <<E\n${x:-$(git push)}\nE', 'cat <<E\na $(echo "$(git push)") b\nE',
     "cat <<E\n'$(git push)'\nE", 'cat <<E\n$(( $(git push) ))\nE', 'cat <<E\n$((1+2)) $(git push)\nE', 'cat <<-E\n\t$(git push)\n\tE',
@@ -506,12 +519,12 @@ test('carriedScripts: an unquoted heredoc body runs each substitution in it, as 
     assert.deepStrictEqual(subs(c), [], `a quoted delimiter or an escaped $ expands nothing: ${c}`);
   }
   // the other guards read it too: a write inside a body's substitution is a write
-  const t = shell.scanShell('cat <<E\n$(touch /tmp/x-doc-write)\nE').targets.map((x) => x.raw);
+  const t = shell.scanShell('cat <<E\n$(touch /tmp/x-doc-write)\nE').targets.map((x: { raw: string }) => x.raw);
   assert.ok(t.includes('/tmp/x-doc-write'), JSON.stringify(t));
 });
 
 test('lexShell and parseShell: review 9 - quotes in arithmetic, esac after ) or in, a backtick ends at the first backtick, quotes in ${ }, any heredoc word, $[ ], a substitution in arithmetic', () => {
-  const subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
+  const subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
   for (const c of [
     "n=$(( $(grep -c '(' a.txt) + 1 )); git push", 'echo $(( "(" )); git push',
     'echo "$(case a in a) esac)" \'#\'; git push', 'echo $(case a in esac)#x; git push', 'echo $(case=1; echo a)#x; git push',
@@ -530,7 +543,7 @@ test('lexShell and parseShell: review 9 - quotes in arithmetic, esac after ) or 
   }
 });
 test('commandWords: `time` takes a whole pipeline, a body keyword included (the seventh R015 review, 2026-11-05)', () => {
-  const names = (c) => { const g = shell.gitText(c, process.cwd()); return shell.commandWords(g.command, g.parsed).map((w) => w.name); };
+  const names = (c: string) => { const g = shell.gitText(c, process.cwd()); return shell.commandWords(g.command, g.parsed).map((w) => w.name); };
   assert.ok(names('time until gh pr merge --squash; do :; done').includes('gh'), 'time until');
   assert.ok(names('time ! gh pr merge --squash').includes('gh'), 'time !');
 });
@@ -548,7 +561,7 @@ test('dequote: a bare Windows path on win32 keeps its backslashes - bash escapes
 
 // audit 2026-10-10 C13: what a shell write names, read the way the shell and the runtime run it
 test('audit 2026-10-10 C13: an interpreter write through a bound name, a computed path and the shell spellings that are no path', () => {
-  const targets = (c, cwd) => shell.scanShell(c, cwd ? { cwd } : {}).targets.map((t) => (t.unknown ? '<unknown>' : t.raw));
+  const targets = (c: string, cwd?: string) => shell.scanShell(c, cwd ? { cwd } : {}).targets.map((t: { raw: string; unknown?: boolean }) => (t.unknown ? '<unknown>' : t.raw));
   // python's `p = '<literal>'` then `open(p, 'w')`, node's `const f = '...'` then writeFileSync(f): the literal
   assert.deepStrictEqual(targets("python3 - <<'EOF'\np='libs/ui/src/lib/x.ts'\ns=open(p).read()\nopen(p,'w').write(s.replace('a','b'))\nEOF"), ['libs/ui/src/lib/x.ts']);
   assert.deepStrictEqual(targets("node -e \"const f='src/a.js'; require('fs').writeFileSync(f, 'x')\""), ['src/a.js']);
@@ -583,7 +596,7 @@ test('audit 2026-10-10 C13: an interpreter write through a bound name, a compute
 // audit 2026-10-20 C31 (970539b7): a write verb inside a string literal is text the script writes, never a write it makes;
 // C25 (4d71a1b3): a `$NAME` the shell expands in a runtime's script takes the literal the same command assigned it.
 test('audit 2026-10-20 C31 / C25: a write verb in a string is text; a shell-expanded $NAME in a runtime script resolves', () => {
-  const targets = (c) => shell.scanShell(c, {}).targets.map((t) => (t.unknown ? '<unknown>' : t.raw));
+  const targets = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string; unknown?: boolean }) => (t.unknown ? '<unknown>' : t.raw));
   // the audited shape: python edits a scratch .mjs, the node call it inserts is a string argument
   assert.deepStrictEqual(targets("python3 - <<'EOF'\ns=open('scratch/r.mjs').read()\ns=s.replace(\"const a=1\", \"fs.mkdirSync('/work/out/dumps', {recursive:true})\")\nopen('scratch/r.mjs','w').write(s)\nEOF"), ['scratch/r.mjs']);
   assert.deepStrictEqual(targets("python3 - <<'EOF'\n\"\"\"doc: open('/a/b','w')\"\"\"\nopen('/real/x','w').write('y')\nEOF"), ['/real/x'], 'a docstring is text, the call after it is code');
@@ -608,7 +621,7 @@ test('audit 2026-10-20 C31 / C25: a write verb in a string is text; a shell-expa
 });
 
 test('audit 2026-10-10 C13: a git tag listing reads; a new or deleted tag writes', () => {
-  const writes = (c) => shell.scanShell(c, {}).gitWrites.length;
+  const writes = (c: string) => shell.scanShell(c, {}).gitWrites.length;
   for (const c of [`${G} tag --contains abc123`, `${G} tag -l 'v*'`, `${G} tag --points-at HEAD`, `${G} tag --merged main`, `${G} tag -n5`, `${G} tag`, `${G} tag --sort=-creatordate`])
     assert.equal(writes(c), 0, c);
   for (const c of [`${G} tag v1.2.3`, `${G} tag -a v1 -m x`, `${G} tag -d v1`, `${G} tag --delete v1 --contains x`]) assert.equal(writes(c), 1, c);
@@ -617,7 +630,7 @@ test('audit 2026-10-10 C13: a git tag listing reads; a new or deleted tag writes
 // Hooks review 2026-10-16: the in-place targets come from sed's own argument grammar, not the script's shape - 27 of 47
 // cross-project blocks were a sed script read as an out-of-project path (`/a/d;/b/d`, `/x/s/a/b/`).
 test('sed: the script is the first operand unless -e / -f name it, and every other operand is an in-place target', () => {
-  const targets = (c) => shell.scanShell(c, {}).targets.map((t) => t.raw);
+  const targets = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string }) => t.raw);
   assert.deepStrictEqual(targets("sed -i '/a/d;/b/d' f"), ['f'], 'two commands joined by ;');
   assert.deepStrictEqual(targets(`sed -i "" -E '/x/s/a/b/' f`), ['f'], 'an address then a substitution');
   assert.deepStrictEqual(targets("sed -i '' -e '/a/d' -e '/b/d' f g"), ['f', 'g'], 'every -e value is a script, every operand a file');
@@ -644,8 +657,8 @@ test('sed: the script is the first operand unless -e / -f name it, and every oth
 test('audit 2026-10-30 a0: shellVars expands $NAME / ${NAME} / $HOME / $PWD / ~ the way the shell will at that word', () => {
   const home = path.join(TMP, 'home-a0');
   const cwd = path.join(home, 'code', 'proj');
-  const at = (cmd, word, n = 0) => { let i = -1; for (let k = 0; k <= n; k++) i = cmd.indexOf(word, i + 1); return i; };
-  const ex = (cmd, word, opts = {}, n = 0) => {
+  const at = (cmd: string, word: string, n = 0) => { let i = -1; for (let k = 0; k <= n; k++) i = cmd.indexOf(word, i + 1); return i; };
+  const ex = (cmd: string, word: string, opts = {}, n = 0) => {
     const P = shell.parseShell(cmd);
     return shell.shellVars(P, { cwd, home, ...opts }).expand(shell.dequote(word), at(cmd, word, n));
   };
@@ -685,7 +698,7 @@ test('audit 2026-10-30 a0: shellVars expands $NAME / ${NAME} / $HOME / $PWD / ~ 
 });
 
 test('audit 2026-10-30 a0: printedFiles - the ONE whole-file print verb table (HK-06, HK-19)', () => {
-  const pf = (cmd) => { const [verb, ...argv] = cmd.split(' '); const r = shell.printedFiles(verb, argv); return r && (r.bounded ? ['bounded', ...r.files] : r.files); };
+  const pf = (cmd: string) => { const [verb, ...argv] = cmd.split(' '); const r = shell.printedFiles(verb, argv); return r && (r.bounded ? ['bounded', ...r.files] : r.files); };
   for (const v of ['cat', 'tac', 'nl', 'rev', 'shuf', 'vis', 'sort', 'uniq', 'od', 'xxd', 'hexdump', 'base64', 'strings', 'paste', 'fold', 'fmt',
     'expand', 'unexpand', 'pr', 'column', 'zcat', 'gzcat', 'bzcat', 'xzcat', 'zstdcat'])
     assert.deepStrictEqual(pf(`${v} .env`), ['.env'], `${v} prints its operand whole`);
@@ -710,7 +723,7 @@ test('audit 2026-10-30 a0: printedFiles - the ONE whole-file print verb table (H
 
 test('audit 2026-10-30 HK-01: the --with-sensitive runner is a carrier - its line is shell text like sh -c', () => {
   const g = '/x/stack/hooks/guard-secret-value.js';
-  const texts = (c) => shell.carriedScripts(c).filter((s) => s.runner).map((s) => s.text);
+  const texts = (c: string) => shell.carriedScripts(c).filter((s) => s.runner).map((s) => s.text);
   assert.deepStrictEqual(texts(`node "${g}" --with-sensitive -- "rm -rf ~"`), ['rm -rf ~'], 'one word after -- is the line');
   assert.deepStrictEqual(texts(`node ${g} --with-sensitive -- 'cat .env'`), ['cat .env']);
   assert.deepStrictEqual(texts(`node ${g} --with-sensitive -- rm -rf "a b"`), ["rm -rf 'a b'"], 'several words are one argv line, quoted');
@@ -725,7 +738,7 @@ test('audit 2026-10-30 HK-01: the --with-sensitive runner is a carrier - its lin
   assert.deepStrictEqual(texts(`echo node ${g} --with-sensitive -- "rm -rf ~"`), [], 'a printed runner runs nothing');
   // the shared readers see the line
   assert.match(shell.gitText(`node ${g} --with-sensitive -- "git push --force origin main"`, TMP).command, /git push --force origin main/);
-  assert.deepStrictEqual(shell.scanShell(`node ${g} --with-sensitive -- "echo x > /elsewhere/f"`, {}).targets.map((t) => t.raw), ['/elsewhere/f']);
+  assert.deepStrictEqual(shell.scanShell(`node ${g} --with-sensitive -- "echo x > /elsewhere/f"`, {}).targets.map((t: { raw: string }) => t.raw), ['/elsewhere/f']);
   assert.deepStrictEqual(shell.sensitiveRuns(`bash -c 'node ${g} --with-sensitive -- "cat .env"'`).map((s) => s.text), ['cat .env'], 'nested in a carried script');
 });
 
@@ -742,7 +755,7 @@ test('runtimeScripts: a double-quoted script keeps each backslash bash keeps, an
 // E1-2c (inventory A): unlink, shred, trash and trash-put remove files like rm, so each operand is a write target;
 // shred's -n / -s values are counts, never paths.
 test('E1-2c: unlink, shred and trash name their operands as writes', () => {
-  const targets = (c) => shell.scanShell(c, {}).targets.map((t) => t.raw);
+  const targets = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string }) => t.raw);
   for (const cmd of ['unlink a/f', 'shred -u a/f', 'trash a/f', 'trash-put a/f'])
     assert.deepStrictEqual(targets(cmd), ['a/f'], cmd);
   assert.deepStrictEqual(targets('shred -n 3 -u a/f'), ['a/f'], "shred's -n value is no path");
@@ -751,9 +764,9 @@ test('E1-2c: unlink, shred and trash name their operands as writes', () => {
 
 // The eleventh review of the one-shell reader (2026-11-05) and the probes beside it: each shape below runs the push (or
 // the rm) in bash 3.2, zsh and dash, and was read as running nothing.
-const r11Subs = (c) => shell.gitText(c, process.cwd()).calls.map((x) => x.sub);
-const r11Carried = (c) => shell.carriedScripts(c).map((s) => s.text);
-const r11Read = (c) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
+const r11Subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
+const r11Carried = (c: string) => shell.carriedScripts(c).map((s) => s.text);
+const r11Read = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
 
 test('carriedScripts: a print counts at its own substitution\'s level only - a nested one is already in place (review 11, 1)', () => {
   // the inner echo's `"` was read as a quote opening over the push; nesting doubled the text at each level
@@ -917,7 +930,7 @@ test('carriedScripts: an echo with no -e or -E is read both ways - bash prints i
     assert.ok(texts.some((t) => t.includes('C:\x07lfred\temp')), `${c}: the escaped reading stays`);
   }
   // -e reads the escapes in every shell; -E prints them in bash and zsh only; the last of the two decides bash's reading
-  const only = (c) => shell.carriedScripts(c).map((s) => s.text.trim());
+  const only = (c: string) => shell.carriedScripts(c).map((s) => s.text.trim());
   assert.deepStrictEqual(only("echo -e 'gi\\x74 push' | sh"), ['git push']);
   assert.deepStrictEqual(only("echo -E 'gi\\x74 push' | sh").sort(), ['gi\\x74 push', 'git push']); // sh and dash print -E and read the escapes (review 13)
   assert.deepStrictEqual(only("echo -E -e 'gi\\x74 push' | sh"), ['git push']);
@@ -943,15 +956,16 @@ test('carriedScripts: printf \\c, stderr routed into the pipe, zsh multios, echo
 });
 
 test('carriedScripts: a backslash run, a bound literal or an expansion repeated past the scan budget stays linear and bounded (review 13, 7-9)', () => {
-  const total = (c) => { const t0 = Date.now(); const out = shell.carriedScripts(c); return { ms: Date.now() - t0, len: out.reduce((n, s) => n + s.text.length, 0), unread: out.unread.length }; };
+  const total = (c: string) => { const t0 = Date.now(); const out = shell.carriedScripts(c) as CarriedScripts; return { ms: Date.now() - t0, len: out.reduce((n, s) => n + s.text.length, 0), unread: out.unread.length }; };
   const t0 = Date.now();
   const g = shell.gitText(`sh <<E\n$\n${'\\'.repeat(100000)}\nE\ngit push`, process.cwd());
   assert.ok(Date.now() - t0 < 2000, `a backslash run took ${Date.now() - t0} ms`);
   assert.ok(g.calls.some((x) => x.sub === 'push'));
   const big = 'y'.repeat(4000);
-  for (const [name, c] of [['heredoc', `x="${big}"; sh <<E\n${'$x\n'.repeat(3000)}E`],
+  const bursts: Array<[string, string]> = [['heredoc', `x="${big}"; sh <<E\n${'$x\n'.repeat(3000)}E`],
     ['positional', `set -- ${'xxxxxxxxx '.repeat(1000)}; ${'"$@"; '.repeat(1000)}`],
-    ['array', `a=(${'xxxxxxxxx '.repeat(1000)}); ${'"${a[@]}"; '.repeat(1000)}`]]) {
+    ['array', `a=(${'xxxxxxxxx '.repeat(1000)}); ${'"${a[@]}"; '.repeat(1000)}`]];
+  for (const [name, c] of bursts) {
     const r = total(c);
     assert.ok(r.len < 9e6, `${name}: ${r.len} chars carried`);
     assert.ok(r.unread > 0, `${name}: the rest is unread`);
@@ -978,10 +992,10 @@ test('scanShell: a write that only bash\'s reading of an echo carries is a targe
     fs.mkdirSync(path.join(dir, 'd'));
     for (const c of ["echo 'true\\c; touch /elsewhere/f' | bash", "echo 'true\\c; touch /elsewhere/f' | tee d/t.sh >/dev/null && bash d/t.sh",
       "echo 'true\\c; touch /elsewhere/f' > d/t2.sh && bash d/t2.sh", "bash -c \"$(echo 'true\\c; touch /elsewhere/f')\""]) {
-      const t = shell.scanShell(c, { cwd: dir }).targets.map((x) => x.raw);
+      const t = shell.scanShell(c, { cwd: dir }).targets.map((x: { raw: string }) => x.raw);
       assert.ok(t.includes('/elsewhere/f'), `${c}: ${JSON.stringify(t)}`);
     }
-    const once = shell.scanShell("echo 'touch /elsewhere/f' | bash", { cwd: dir }).targets.filter((x) => x.raw === '/elsewhere/f');
+    const once = shell.scanShell("echo 'touch /elsewhere/f' | bash", { cwd: dir }).targets.filter((x: { raw: string }) => x.raw === '/elsewhere/f');
     assert.strictEqual(once.length, 1, 'a script both readings agree on is scanned once');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -1001,10 +1015,11 @@ test('gitText: command -v and -V look a name up and run nothing, a loop name inc
 
 // Review 14 (fresh Opus review of 010935fa..2c0a6743), each shape checked against bash 3.2, zsh 5.9, sh and dash with a
 // fake git that logs what ran. `ran(c, sub)`: gitText reads the sub, or marks the command unread (the gates' push).
-const ran = (c, sub) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === sub); };
+const ran = (c: string, sub: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === sub); };
 test('review 14, 1: a git resolved through command -v, which, echo or a nested default is a git command word', () => {
-  for (const [c, sub] of [['G=$(command -v git); "$G" push origin main', 'push'], ['GIT_BIN=$(command -v git); "$GIT_BIN" commit -am wip', 'commit'],
-    ['g=$(which git); $g checkout -- a.txt', 'checkout'], ['${x:-${y:-git}} reset --hard', 'reset'], ['${x:-$(echo git)} push', 'push']])
+  const calls: Array<[string, string]> = [['G=$(command -v git); "$G" push origin main', 'push'], ['GIT_BIN=$(command -v git); "$GIT_BIN" commit -am wip', 'commit'],
+    ['g=$(which git); $g checkout -- a.txt', 'checkout'], ['${x:-${y:-git}} reset --hard', 'reset'], ['${x:-$(echo git)} push', 'push']];
+  for (const [c, sub] of calls)
     assert.ok(ran(c, sub), c);
 });
 test('review 14, 2: a chain of set -- "$@" sets is read without recursing per set, and a reader that throws fails closed', () => {
@@ -1012,7 +1027,7 @@ test('review 14, 2: a chain of set -- "$@" sets is read without recursing per se
   const t0 = Date.now();
   assert.ok(ran(`${chain}git push --force origin main`, 'push'));
   const s = shell.scanShell(`${chain}touch /elsewhere/f`, { cwd: process.cwd() });
-  assert.ok(s.targets.some((x) => x.raw === '/elsewhere/f') || s.unread.length > 0);
+  assert.ok(s.targets.some((x: { raw: string }) => x.raw === '/elsewhere/f') || s.unread.length > 0);
   assert.ok(Date.now() - t0 < 8000, `${Date.now() - t0} ms`);
   const bad = { toString() { throw new RangeError('the reader broke'); } };
   assert.strictEqual(shell.gitText(bad, process.cwd()).unreadAt, 0, 'gitText fails closed');
@@ -1021,7 +1036,7 @@ test('review 14, 2: a chain of set -- "$@" sets is read without recursing per se
 test('review 14, 3: command read as a wrapper flag\'s value is no lookup (env -u command -v ...)', () => {
   assert.ok(ran('env -u command -v git push --force origin main', 'push'));
   assert.ok(ran("env -u command -v sh -c 'git push'", 'push'));
-  assert.ok(shell.scanShell('env -u command -v touch /elsewhere/f', { cwd: process.cwd() }).targets.some((x) => x.raw === '/elsewhere/f'));
+  assert.ok(shell.scanShell('env -u command -v touch /elsewhere/f', { cwd: process.cwd() }).targets.some((x: { raw: string }) => x.raw === '/elsewhere/f'));
 });
 test('review 14, 4: an unquoted here-string is read whole (zsh, bash 5) as well as split (bash 3.2)', () => {
   assert.ok(ran('x="true\ngit push --force origin main"; bash <<< $x', 'push'));
@@ -1085,13 +1100,13 @@ test('review 15, 6: loop names cost the scan budget once', () => {
 });
 test('review 15, 7: a reader failure reaches every consumer as unread', () => {
   const bad = { get cwd() { throw new RangeError('the reader broke'); } };
-  const out = shell.carriedScripts('bash -c "git push"', bad);
+  const out = shell.carriedScripts('bash -c "git push"', bad) as CarriedScripts;
   assert.ok(out.unread.length && out.unread.every((u) => u.force), 'the carried entry is forced');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r15-'));
   const stub = path.join(dir, 'stub.js');
   fs.writeFileSync(stub, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.js'))}); sw.gitText = (raw, cwd) => sw.failedRead(raw, cwd, new RangeError('x'));\n`);
   // run in a project of its own, so a block row lands in the temp dir, never the checkout's ledger
-  const guard = (command) => verdictOf(spawnSync(process.execPath, ['-r', stub, path.join(HOOKS, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
+  const guard = (command: string) => verdictOf(spawnSync(process.execPath, ['-r', stub, path.join(HOOKS, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
   try {
     assert.strictEqual(guard('git push --force origin main'), 'ask', 'a failed read of a push blocks');
     assert.strictEqual(guard('npm test'), 0, 'a failed read naming no push passes');
@@ -1133,6 +1148,6 @@ test('review 16, 3: repeated same-name loops cost linear work', () => {
   assert.ok(g.calls.length <= 1000, `${g.calls.length} calls`);
 });
 test('stage 1 A4: the dead exports are gone', () => {
-  const sw = require('../stack/hooks/shell-writes.js');
+  const sw = require('../stack/hooks/shell-writes.js') as typeof import('../stack/hooks/shell-writes.js');
   assert.deepEqual(['anchorer', 'joinContinuations', 'RUNNER_FILE', 'COPY_VERBS'].filter((n) => n in sw), []);
 });

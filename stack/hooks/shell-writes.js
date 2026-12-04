@@ -8,7 +8,7 @@
 //
 // EVERY PARSER HERE IS LINEAR (2.1.6 re-verify 3 R3-M3, R3-M4). The text is walked ONCE into words and operators
 // (parseShell), and each rule reads the words of the command it belongs to - no regex scans from a command position,
-// and no regex holds a quantified group with another unbounded quantifier inside it (scripts/shell-writes.test.js
+// and no regex holds a quantified group with another unbounded quantifier inside it (scripts/shell-writes.test.mts
 // checks every literal). The regexes this replaced were quadratic on shapes real scripts carry - a comment block, a
 // `$((y<<shift))`, a heredoc opener with no terminator, nested `cd`s, a run of redirects - and the git option regexes
 // backtracked exponentially: 36 x ' -c' before a push took 67s, 24 x ' --git-dir' timed out, and on a hook timeout
