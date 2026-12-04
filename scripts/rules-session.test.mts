@@ -1,21 +1,62 @@
-'use strict';
-const test = require('node:test');
-// No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, scrubbed } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import LAYOUT from '../stack/hooks/layout.js';
+import { MARKER as NATIVE_MARKER } from './install/native-rules-constants.mts';
 
-const ROOT = path.join(__dirname, '..');
+// No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
+isolateHookSuite();
+
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
 const ENTRIES = path.join(ROOT, 'meta', 'plugin-entries.json');
 const LOADER = path.join(ROOT, 'stack', 'hooks', 'rules-session.js');
+
+type Env = Record<string, string>;
+type Payload = Record<string, unknown>;
+// An element a test reads by position: the test fails here, with its index, when the list is shorter.
+function nth<T>(list: readonly T[], index: number): T
+{
+    const item = list[index];
+    assert.ok(item !== undefined, `no item at index ${index}`);
+    return item;
+}
+interface RuleText { name: string; rel: string; text: string }
+interface ScopedRule extends RuleText { globs: string[] }
+interface FoundRules { project: string | null; hasStore: boolean; always: RuleText[]; scoped: ScopedRule[]; notes: string[]; natives: string[] }
+interface PartsResult { parts: string[]; unsent: string[] }
+interface PartsOptions { natives?: string[]; index?: string; limit?: number }
+interface RulesForOptions { host?: string; prelude?: { checkoutsOf: () => string[]; INSTALL_RECORDS: string[] } }
+interface PluginEntry { name: string; hooks: Record<string, { matcher?: string; hooks: { args?: string[] }[] }[]> }
+interface WorkspaceOptions { apiIgnore?: string[]; libIgnore?: string[]; web?: boolean; lib2?: boolean }
+interface MemberOptions { ignored?: string[]; as?: Record<string, string>; rules?: Record<string, string>; unlinked?: string[]; elsewhere?: string[] }
+// rules-session.js infers its option objects from their defaults and its results from its bodies, which drops the keys this suite
+// passes and reads; this states the parts of its API the suite calls.
+interface RulesLoader
+{
+    PART_ROOM: number;
+    LOCKED_RULES: string[];
+    render(text: string): string;
+    pathsOf(text: string): string[];
+    pathGlob(glob: string): RegExp | null;
+    keyLine(text: string): string;
+    parts(rules: RuleText[], options?: PartsOptions): PartsResult;
+    memberIndex(project: string, env: Env): string;
+    rulesFor(start: string, env: Env, options?: RulesForOptions): FoundRules;
+}
 
 // Layered native rules, Task 3: one --part 1 row per start event, no PostToolUse row.
 test('rows: the plugin entry carries --part 1 for both start events, parts 2-5 for SessionStart only (Cursor), no PostToolUse row', () =>
 {
-    const core = JSON.parse(fs.readFileSync(ENTRIES, 'utf8')).entries.find((p) => p.name === 'alfred-code');
-    const mine = (event) => (core.hooks[event] || []).flatMap((b) => b.hooks.map((h) => ({ matcher: b.matcher, args: h.args || [] })))
+    const plugin: { entries: PluginEntry[] } = JSON.parse(fs.readFileSync(ENTRIES, 'utf8'));
+    const core = plugin.entries.find((p) => p.name === 'alfred-code');
+    assert.ok(core);
+    const mine = (event: string) => (core.hooks[event] || []).flatMap((b) => b.hooks.map((h) => ({ matcher: b.matcher, args: h.args || [] })))
         .filter((r) => r.args[0] === '${CLAUDE_PLUGIN_ROOT}/stack/hooks/rules-session.js');
     assert.deepStrictEqual(mine('SessionStart').map((r) => r.args.slice(1)), [1, 2, 3, 4, 5].map((k) => ['--part', String(k)]));
     assert.deepStrictEqual(mine('SubagentStart').map((r) => r.args.slice(1)), [['--part', '1']]);
@@ -23,7 +64,7 @@ test('rows: the plugin entry carries --part 1 for both start events, parts 2-5 f
 });
 
 test('rows: the copy route carries the third slot in the command', () =>
-    assert.strictEqual(require('./install/settings.js').hookCommand('rules-session.js', '--part 3').command,
+    assert.strictEqual((require('./install/settings.js') as typeof import('./install/settings.js')).hookCommand('rules-session.js', '--part 3').command,
         '"$CLAUDE_PROJECT_DIR/.claude/hooks/rules-session.js" --part 3'));
 
 test('requiring the loader loads no prelude and no layout', () =>
@@ -36,18 +77,18 @@ test('requiring the loader loads no prelude and no layout', () =>
 
 // Task 2: render, pathsOf, pathGlob, parts.
 const RULES_DIR = path.join(ROOT, 'stack', 'rules');
-const loader = () => require(LOADER);
-const OPEN = (k, n) => `Project rules, part ${k} of ${n} - binding instructions for this project`;
-const CLOSE = (k, n) => `End of project rules, part ${k} of ${n}`;
+const loader = (): RulesLoader => require(LOADER);
+const OPEN = (k: number, n: number) => `Project rules, part ${k} of ${n} - binding instructions for this project`;
+const CLOSE = (k: number, n: number) => `End of project rules, part ${k} of ${n}`;
 // A rule of `chars` characters in 80-character lines, never ending on a line break.
-function rule(name, chars)
+function rule(name: string, chars: number): RuleText
 {
     const text = 'x'.repeat(79).concat('\n').repeat(Math.ceil(chars / 80) + 1).slice(0, chars).replace(/\n$/, 'x');
     return { name, rel: `.alfred/stack/rules/${name}.md`, text };
 }
-const heading = (r) => `## ${r.name} (${r.rel})`;
+const heading = (r: RuleText) => `## ${r.name} (${r.rel})`;
 // The room a part leaves for the texts of n blocks named as the given rules.
-const ROOM = (rules) => 9900 - OPEN(1, 1).length - CLOSE(1, 1).length - 2 * (rules.length + 1) - rules.reduce((s, r) => s + heading(r).length + 1, 0);
+const ROOM = (rules: RuleText[]) => 9900 - OPEN(1, 1).length - CLOSE(1, 1).length - 2 * (rules.length + 1) - rules.reduce((s, r) => s + heading(r).length + 1, 0);
 const shippedFiles = () => fs.readdirSync(RULES_DIR).filter((f) => f.endsWith('.md')).sort();
 const shippedPathless = () => shippedFiles().map((f) => ({ f, text: fs.readFileSync(path.join(RULES_DIR, f), 'utf8') }))
     .filter(({ text }) => !loader().pathsOf(text).length)
@@ -55,7 +96,7 @@ const shippedPathless = () => shippedFiles().map((f) => ({ f, text: fs.readFileS
 
 test('render: equal to what check 33 counts', () =>
 {
-    const surface = require('./always-on-surface.mts');
+    const surface = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     for (const f of shippedFiles())
     {
         const text = fs.readFileSync(path.join(RULES_DIR, f), 'utf8');
@@ -78,7 +119,12 @@ test('pathsOf: inline list, scalar, dash list, none', () =>
 test('pathGlob: root-level, nested, zero folders in the middle', () =>
 {
     const { pathGlob } = loader();
-    const m = (glob, file) => pathGlob(glob).test(file);
+    const m = (glob: string, file: string) =>
+    {
+        const re = pathGlob(glob);
+        assert.ok(re, glob);
+        return re.test(file);
+    };
     assert.ok(m('**/*.cs', 'a.cs') && m('**/*.cs', 'x/y/a.cs') && !m('**/*.cs', 'a.csx'));
     assert.ok(m('**/Migrations/**/*.cs', 'Migrations/a.cs') && m('**/Migrations/**/*.cs', 'p/Migrations/q/a.cs'));
     assert.ok(m('**/docker-compose*.yml', 'docker-compose.prod.yml') && !m('**/docker-compose*.yml', 'x/docker-compose/a.yml'));
@@ -103,7 +149,12 @@ test('pathGlob: every shipped rule\'s globs compile and match their own example'
 test('pathGlob: braces, a leading slash, ? and a class match; a negation gives null', () =>
 {
     const { pathGlob } = loader();
-    const m = (glob, file) => pathGlob(glob).test(file);
+    const m = (glob: string, file: string) =>
+    {
+        const re = pathGlob(glob);
+        assert.ok(re, glob);
+        return re.test(file);
+    };
     assert.ok(m('**/*.{ts,tsx}', 'a/b.ts') && m('**/*.{ts,tsx}', 'b.tsx') && !m('**/*.{ts,tsx}', 'b.tsxx'));
     assert.ok(m('src/{api,web}/**', 'src/web/x/y.ts') && !m('src/{api,web}/**', 'src/cli/y.ts'));
     assert.ok(m('/src/*.cs', 'src/a.cs') && !m('/src/*.cs', 'x/src/a.cs'), 'a leading slash anchors at the rule\'s folder');
@@ -135,11 +186,11 @@ test('parts: at PART_ROOM, one under, one over', () =>
     assert.strictEqual(PART_ROOM, 9900);
     const r = rule('r1', ROOM([rule('r1', 1)]));
     assert.strictEqual(parts([r]).parts.length, 1);
-    assert.strictEqual(parts([r]).parts[0].length, 9900);
-    assert.strictEqual(parts([rule('r1', r.text.length - 1)]).parts[0].length, 9899);
+    assert.strictEqual(nth(parts([r]).parts, 0).length, 9900);
+    assert.strictEqual(nth(parts([rule('r1', r.text.length - 1)]).parts, 0).length, 9899);
     const over = parts([rule('r1', r.text.length + 1)]).parts;
     assert.strictEqual(over.length, 2);
-    assert.ok(over[1].startsWith(`${OPEN(2, 2)}\n\n## r1 (.alfred/stack/rules/r1.md) - continued\n`), over[1].slice(0, 120));
+    assert.ok(nth(over, 1).startsWith(`${OPEN(2, 2)}\n\n## r1 (.alfred/stack/rules/r1.md) - continued\n`), nth(over, 1).slice(0, 120));
     for (const p of over) assert.ok(p.length <= 9900, String(p.length));
 });
 
@@ -168,8 +219,8 @@ test('parts: largest first, ties by name, first part with room', () =>
 {
     const out = loader().parts([rule('b', 5000), rule('a', 5000), rule('c', 3000)]).parts;
     assert.strictEqual(out.length, 2);
-    assert.ok(out[0].indexOf('## a (') > 0 && out[0].indexOf('## c (') > out[0].indexOf('## a ('), 'part 1: a then c');
-    assert.ok(out[1].includes('## b ('), 'part 2: b');
+    assert.ok(nth(out, 0).indexOf('## a (') > 0 && nth(out, 0).indexOf('## c (') > nth(out, 0).indexOf('## a ('), 'part 1: a then c');
+    assert.ok(nth(out, 1).includes('## b ('), 'part 2: b');
 });
 
 test('parts: a rule longer than one part is cut at line ends across parts of its own', () =>
@@ -190,12 +241,12 @@ test('parts: a cut rule\'s last chunk shares its part with a rule that fits besi
     const small = rule('small', 3000);
     const out = loader().parts([big, small]).parts;
     assert.strictEqual(out.length, 2, 'the tail and the small rule share part 2');
-    assert.ok(out[1].includes('## big (') && out[1].includes(' - continued\n') && out[1].includes('## small ('), out[1].slice(0, 300));
+    assert.ok(nth(out, 1).includes('## big (') && nth(out, 1).includes(' - continued\n') && nth(out, 1).includes('## small ('), nth(out, 1).slice(0, 300));
     for (const p of out) assert.ok(p.length <= 9900, String(p.length));
     const full = rule('full', 9000);
     const three = loader().parts([big, full]).parts;
     assert.strictEqual(three.length, 3, 'a rule with no room beside the tail opens its own part');
-    assert.ok(!three[0].includes('## full (') && !three[1].includes('## full ('), 'the first chunk\'s part stays the chunk\'s alone');
+    assert.ok(!nth(three, 0).includes('## full (') && !nth(three, 1).includes('## full ('), 'the first chunk\'s part stays the chunk\'s alone');
 });
 
 test('parts: cut applies the lead room to the first chunk only', () =>
@@ -205,8 +256,8 @@ test('parts: cut applies the lead room to the first chunk only', () =>
     const out = loader().parts([r], { index: lead }).parts;
     assert.strictEqual(out.length, 3);
     for (const p of out) assert.ok(p.length <= 9900, String(p.length));
-    assert.ok(out[0].length >= 9900 - 600 - 160 && out[0].length <= 9900, `part 1 holds the lead: ${out[0].length}`);
-    assert.ok(out[1].length > 9900 - 200, `part 2 is a full chunk, no lead taken from it: ${out[1].length}`);
+    assert.ok(nth(out, 0).length >= 9900 - 600 - 160 && nth(out, 0).length <= 9900, `part 1 holds the lead: ${nth(out, 0).length}`);
+    assert.ok(nth(out, 1).length > 9900 - 200, `part 2 is a full chunk, no lead taken from it: ${nth(out, 1).length}`);
     const chunks = out.map((p) => p.split('\n\n').filter((b) => !b.startsWith('Project rules') && !b.startsWith('End of') && b !== lead).join('\n\n').replace(/^## big \([^)]*\)( - continued)?\n/, ''));
     assert.strictEqual(chunks.join('\n'), r.text);
 });
@@ -216,19 +267,19 @@ test('parts: five full parts and a sixth rule - two unsent', () =>
     const rs = [1, 2, 3, 4, 5, 6].map((k) => rule(`r${k}`, ROOM([rule(`r${k}`, 1)])));
     const { parts: out, unsent } = loader().parts(rs);
     assert.strictEqual(out.length, 5);
-    assert.deepStrictEqual(unsent, [rs[4].rel, rs[5].rel]);
-    assert.strictEqual(out[4], [OPEN(5, 5), `Not sent - past part 5: ${rs[4].rel}, ${rs[5].rel}`, CLOSE(5, 5)].join('\n\n'));
+    assert.deepStrictEqual(unsent, [nth(rs, 4).rel, nth(rs, 5).rel]);
+    assert.strictEqual(nth(out, 4), [OPEN(5, 5), `Not sent - past part 5: ${nth(rs, 4).rel}, ${nth(rs, 5).rel}`, CLOSE(5, 5)].join('\n\n'));
 });
 
 test('parts: five parts with room and a sixth rule - one unsent', () =>
 {
-    const size = (n) => ROOM([rule(n, 1)]);
+    const size = (n: string) => ROOM([rule(n, 1)]);
     const rs = [rule('a', size('a')), ...['b', 'c', 'd', 'e', 'f'].map((n) => rule(n, size(n) - 200))];
     const { parts: out, unsent } = loader().parts(rs);
     assert.strictEqual(out.length, 5);
-    assert.deepStrictEqual(unsent, [rs[5].rel]);
-    assert.ok(out[4].includes('## e (') && out[4].endsWith(`Not sent - past part 5: ${rs[5].rel}\n\n${CLOSE(5, 5)}`), out[4].slice(-160));
-    assert.ok(out[4].length <= 9900);
+    assert.deepStrictEqual(unsent, [nth(rs, 5).rel]);
+    assert.ok(nth(out, 4).includes('## e (') && nth(out, 4).endsWith(`Not sent - past part 5: ${nth(rs, 5).rel}\n\n${CLOSE(5, 5)}`), nth(out, 4).slice(-160));
+    assert.ok(nth(out, 4).length <= 9900);
 });
 
 test('parts: no rule', () =>
@@ -240,12 +291,11 @@ test('parts: no rule', () =>
 test('parts: the same input gives the same output', () =>
 {
     const rs = [rule('b', 5000), rule('a', 5000), rule('c', 3000), rule('d', 7000), rule('e', 1200)];
-    assert.deepStrictEqual(loader().parts(rs), loader().parts([rs[3], rs[0], rs[4], rs[2], rs[1]]));
+    assert.deepStrictEqual(loader().parts(rs), loader().parts([nth(rs, 3), nth(rs, 0), nth(rs, 4), nth(rs, 2), nth(rs, 1)]));
 });
 
 // Task 3: rulesFor.
-const os = require('node:os');
-function tree(spec = {})
+function tree(spec: Record<string, string | null> = {})
 {
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-')));
     for (const [rel, text] of Object.entries(spec))
@@ -256,16 +306,16 @@ function tree(spec = {})
     }
     return top;
 }
-const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-const ws = (dir, record) => put(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(record));
-const stamp = (dir, lines = []) => put(path.join(dir, '.claude', 'alfred-code.stamp'), ['source: test', ...lines].join('\n') + '\n');
-const store = (dir, name, text = `body of ${name}`) => put(path.join(dir, '.alfred', 'stack', 'rules', `${name}.md`), text);
-const native = (dir, name, text = `native ${name}`) => put(path.join(dir, '.claude', 'rules', `${name}.md`), text);
-const names = (list) => list.map((r) => r.name);
-const ENV = { HOME: os.tmpdir() };
+const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const ws = (dir: string, record: Record<string, unknown>) => put(path.join(dir, '.alfred', 'workspace.json'), JSON.stringify(record));
+const stamp = (dir: string, lines: string[] = []) => put(path.join(dir, '.claude', 'alfred-code.stamp'), ['source: test', ...lines].join('\n') + '\n');
+const store = (dir: string, name: string, text: string = `body of ${name}`) => put(path.join(dir, '.alfred', 'stack', 'rules', `${name}.md`), text);
+const native = (dir: string, name: string, text: string = `native ${name}`) => put(path.join(dir, '.claude', 'rules', `${name}.md`), text);
+const names = (list: { name: string }[]) => list.map((r) => r.name);
+const ENV: Env = { HOME: os.tmpdir() };
 // The standard tree: a stamped root `ws`, a joined child `ws/api`, a joined leaf `ws/api/lib`, each a repository.
 // `web` adds a second child `ws/web`, `lib2` a second grandchild `ws/api/lib2` (stage 5).
-function W({ apiIgnore, libIgnore, web: withWeb, lib2: withLib2 } = {})
+function W({ apiIgnore, libIgnore, web: withWeb, lib2: withLib2 }: WorkspaceOptions = {})
 {
     const top = tree({ 'ws/.git/HEAD': 'x', 'ws/api/.git/HEAD': 'x', 'ws/api/lib/.git/HEAD': 'x' });
     const root = path.join(top, 'ws');
@@ -281,7 +331,7 @@ function W({ apiIgnore, libIgnore, web: withWeb, lib2: withLib2 } = {})
     if (withLib2) ws(lib2, { parent: '..' });
     return { top, root, api, lib, web, lib2 };
 }
-const at = (dir, opts = {}) => loader().rulesFor(dir, opts.env || ENV, { host: opts.host || 'claude' });
+const at = (dir: string, opts: { env?: Env; host?: string } = {}) => loader().rulesFor(dir, opts.env || ENV, { host: opts.host || 'claude' });
 
 test('rulesFor: a project in no workspace reads its own folder alone', () =>
 {
@@ -294,8 +344,8 @@ test('rulesFor: a project in no workspace reads its own folder alone', () =>
     assert.strictEqual(r.project, p);
     assert.strictEqual(r.hasStore, true);
     assert.deepStrictEqual(names(r.always), ['a', 'b']);
-    assert.strictEqual(r.always[0].rel, '.alfred/stack/rules/a.md');
-    assert.strictEqual(r.always[0].text, 'aye');
+    assert.strictEqual(nth(r.always, 0).rel, '.alfred/stack/rules/a.md');
+    assert.strictEqual(nth(r.always, 0).text, 'aye');
 });
 
 test('rulesFor: no store folder anywhere', () =>
@@ -316,9 +366,9 @@ test('rulesFor: the chain, root first, a child\'s rule replacing the root\'s', (
         for (const d of [root, api]) store(d, f.replace(/\.md$/, ''), fs.readFileSync(path.join(RULES_DIR, f), 'utf8') + (d === api ? '\nCHILD' : ''));
     const r = at(api);
     assert.deepStrictEqual(names(r.always), ['a', 'alfred-docs-root', 'alfred-preferences', 'b']);
-    assert.strictEqual(r.always[0].rel, '../.alfred/stack/rules/a.md');
-    assert.strictEqual(r.always.find((x) => x.name === 'b').text, 'child b');
-    for (const n of ['alfred-docs-root', 'alfred-preferences']) assert.ok(r.always.find((x) => x.name === n).text.endsWith('CHILD'), n);
+    assert.strictEqual(nth(r.always, 0).rel, '../.alfred/stack/rules/a.md');
+    assert.strictEqual(r.always.find((x) => x.name === 'b')?.text, 'child b');
+    for (const n of ['alfred-docs-root', 'alfred-preferences']) assert.ok(r.always.find((x) => x.name === n)?.text.endsWith('CHILD'), n);
 });
 
 test('rulesFor: ignore rule in the start project and in a middle project above a leaf', () =>
@@ -336,7 +386,7 @@ test('rulesFor: ignore rule in the start project and in a middle project above a
 
 test('rulesFor: an ignore of a locked rule is refused and named', () =>
 {
-    const name = loader().LOCKED_RULES[0];
+    const name = nth(loader().LOCKED_RULES, 0);
     const t = W({ apiIgnore: [name] });
     store(t.root, name);
     const r = at(t.api);
@@ -443,7 +493,7 @@ test('rulesFor: the nearest holder, two levels, Claude Code', () =>
     native(u.root, 'a');
     store(u.api, 'a', 'child a');
     r = at(u.api);
-    assert.deepStrictEqual([names(r.always), r.natives, r.always[0].text], [['a'], [], 'child a']);
+    assert.deepStrictEqual([names(r.always), r.natives, nth(r.always, 0).text], [['a'], [], 'child a']);
     const v = W();
     native(v.root, 'a');
     store(v.root, 'a');
@@ -494,7 +544,7 @@ test('rulesFor: a start in a sub-folder and in a linked worktree', () =>
     fs.mkdirSync(deep, { recursive: true });
     const r = at(deep);
     assert.strictEqual(r.project, t.api);
-    assert.strictEqual(r.always[0].rel, '../../.alfred/stack/rules/x.md');
+    assert.strictEqual(nth(r.always, 0).rel, '../../.alfred/stack/rules/x.md');
     const wt = path.join(t.top, 'wt');
     const gitdir = path.join(t.api, '.git', 'worktrees', 'wt');
     fs.mkdirSync(gitdir, { recursive: true });
@@ -551,38 +601,35 @@ test('rulesFor: an unsupported glob is named and the rule\'s other globs still m
     store(p, 'g', '---\npaths: ["!**/*.a", "**/*.c"]\n---\nglob rule');
     const r = at(p);
     assert.deepStrictEqual([names(r.always), names(r.scoped)], [[], ['g']]);
-    assert.deepStrictEqual(r.scoped[0].globs, ['!**/*.a', '**/*.c']);
+    assert.deepStrictEqual(nth(r.scoped, 0).globs, ['!**/*.a', '**/*.c']);
     assert.ok(r.notes.includes('glob not matched: !**/*.a in .alfred/stack/rules/g.md'), r.notes.join('|'));
 });
 
 // Task 4: the row handlers, the record and the probe row.
-const { spawnSync, spawn } = require('node:child_process');
-const { scrubbed } = require('./hook-test-env.mts');
-const LAYOUT = require('../stack/hooks/layout.js');
 const SID = 'sess-1';
 // A home of the suite's own: never a folder of a test tree, which the project walk stops at.
 const HOME_DIR = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-home-')));
-const envFor = (dir, extra = {}) => ({ ...scrubbed(), HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, '.claude'), CLAUDE_PROJECT_DIR: dir, ...extra });
-function run(dir, args, payload, extra)
+const envFor = (dir: string, extra: Env = {}) => ({ ...scrubbed(), HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, '.claude'), CLAUDE_PROJECT_DIR: dir, ...extra });
+function run(dir: string, args: string[], payload: string | Payload, extra?: Env)
 {
     const input = typeof payload === 'string' ? payload : JSON.stringify({ session_id: SID, cwd: dir, ...payload });
     return spawnSync(process.execPath, [LOADER, ...args], { input, encoding: 'utf8', env: envFor(dir, extra) });
 }
-function ctx(res)
+function ctx(res: SpawnSyncReturns<string>): string
 {
     assert.strictEqual(res.status, 0, res.stderr);
     if (!res.stdout) return '';
     const j = JSON.parse(res.stdout);
     return j.hookSpecificOutput ? j.hookSpecificOutput.additionalContext : j.additional_context;
 }
-const START = (source = 'startup') => ({ hook_event_name: 'SessionStart', source });
-const SEAT = (type = 'general-purpose', id = 'agent-a1') => ({ hook_event_name: 'SubagentStart', agent_type: type, agent_id: id });
-const READ = (file, extra = {}) => ({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: file }, ...extra });
-const part = (dir, k, payload = START(), extra) => ctx(run(dir, ['--part', String(k)], payload, extra));
-const touch = (dir, file, extra = {}, env) => ctx(run(dir, [], READ(file, extra), env));
-const count = (text, s) => text.split(s).length - 1;
+const START = (source: string = 'startup') => ({ hook_event_name: 'SessionStart', source });
+const SEAT = (type: string = 'general-purpose', id: string = 'agent-a1') => ({ hook_event_name: 'SubagentStart', agent_type: type, agent_id: id });
+const READ = (file: string, extra: Payload = {}) => ({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: file }, ...extra });
+const part = (dir: string, k: number, payload: Payload = START(), extra?: Env) => ctx(run(dir, ['--part', String(k)], payload, extra));
+const touch = (dir: string, file: string, extra: Payload = {}, env?: Env) => ctx(run(dir, [], READ(file, extra), env));
+const count = (text: string, s: string) => text.split(s).length - 1;
 // A stamped repository holding the given store rules.
-function project(rules = {})
+function project(rules: Record<string, string> = {}): string
 {
     const p = path.join(tree({ 'p/.git/HEAD': 'x' }), 'p');
     stamp(p);
@@ -591,7 +638,7 @@ function project(rules = {})
     return p;
 }
 const TS = '---\npaths: ["**/*.ts"]\n---\nM-TS';
-const listing = (dir) => fs.readdirSync(dir, { recursive: true }).sort();
+const listing = (dir: string) => fs.readdirSync(dir, { recursive: true }).sort();
 
 test('start: no .alfred/stack/rules folder in the chain', () =>
 {
@@ -654,11 +701,11 @@ test('start: the probe row of a resume push names its source', () =>
 const MEMBERS_HEAD = 'Workspace members - before you plan or edit inside one, Read its instructions. Its rule files load natively when the session works in that folder; a Cursor start sends them here.';
 const MEMBERS_API = '- api: instructions api/AGENTS.md; rules 1 file under api/.claude/rules';
 const MEMBERS_WEB = '- web: instructions none; rules none';
-const MEMBERS_MORE = (k) => `- and ${k} more (the workspace record lists them)`;
+const MEMBERS_MORE = (k: number) => `- and ${k} more (the workspace record lists them)`;
 // A stamped root `ws` holding one store rule and the given children (a folder each, unless `as` says otherwise).
 // A child folder holds its own record pointing back at the root (hop rule N1) unless `unlinked` names it, or `elsewhere`
 // gives it a parent that is not this root.
-function members(children, { ignored, as = {}, rules = { a: 'M-A' }, unlinked = [], elsewhere = [] } = {})
+function members(children: string[], { ignored, as = {}, rules = { a: 'M-A' }, unlinked = [], elsewhere = [] }: MemberOptions = {})
 {
     const top = tree({ 'ws/.git/HEAD': 'x' });
     const root = path.join(top, 'ws');
@@ -677,7 +724,7 @@ function members(children, { ignored, as = {}, rules = { a: 'M-A' }, unlinked = 
     ws(root, { parent: 'root', children, ...(ignored ? { ignoredChildren: ignored } : {}) });
     return root;
 }
-const manyChildren = (n, size = 3) => Array.from({ length: n }, (_, i) => `c${String(i + 1).padStart(size, '0')}`);
+const manyChildren = (n: number, size: number = 3) => Array.from({ length: n }, (_, i) => `c${String(i + 1).padStart(size, '0')}`);
 const apiAndWeb = () =>
 {
     const root = members(['api', 'web']);
@@ -685,7 +732,7 @@ const apiAndWeb = () =>
     put(path.join(root, 'api', '.claude', 'rules', 'r.md'), 'x');
     return root;
 };
-const indexLines = (text) => text.split('\n').filter((l) => l.startsWith('- '));
+const indexLines = (text: string) => text.split('\n').filter((l) => l.startsWith('- '));
 
 test('members: part 1 of a root opens with the index, after the natives line and before the first rule', () =>
 {
@@ -791,7 +838,7 @@ test('members: a garbage child record is skipped, the other children still liste
 {
     const root = members(['api', 'bad', 'web']);
     put(path.join(root, 'bad', '.alfred', 'workspace.json'), '{ not json');
-    let got;
+    let got = '';
     assert.doesNotThrow(() => { got = loader().memberIndex(root, ENV); });
     assert.deepStrictEqual(indexLines(got), ['- api: instructions none; rules none', '- web: instructions none; rules none']);
 });
@@ -812,20 +859,20 @@ test('members: the shipped rules and a thirteen-child index leave nothing unsent
     const index = loader().memberIndex(root, ENV);
     const { parts: out, unsent } = loader().parts(shippedPathless(), { index });
     assert.deepStrictEqual(unsent, []);
-    assert.ok(out[0].includes(index), 'the index is whole in part 1');
+    assert.ok(nth(out, 0).includes(index), 'the index is whole in part 1');
     for (const p of out) assert.ok(p.length <= 9900, String(p.length));
 });
 
 test('members: an overflowing rule set keeps the index whole in part 1 and names what it cuts', () =>
 {
     const index = loader().memberIndex(members(manyChildren(13)), ENV);
-    const size = (n) => ROOM([rule(n, 1)]);
+    const size = (n: string) => ROOM([rule(n, 1)]);
     const rs = [1, 2, 3, 4, 5, 6].map((k) => rule(`r${k}`, size(`r${k}`)));
     const { parts: out, unsent } = loader().parts(rs, { index });
     assert.strictEqual(out.length, 5);
-    assert.ok(out[0].includes(index));
+    assert.ok(nth(out, 0).includes(index));
     assert.ok(unsent.length > 0);
-    assert.ok(out[4].includes(`Not sent - past part 5: ${unsent.join(', ')}`), out[4].slice(-200));
+    assert.ok(nth(out, 4).includes(`Not sent - past part 5: ${unsent.join(', ')}`), nth(out, 4).slice(-200));
     for (const p of out) assert.ok(p.length <= 9900, String(p.length));
 });
 
@@ -955,11 +1002,11 @@ test('pathsOf: a block list written at column 0', () =>
 
 // Task 4 of stage 4c: workspace.js status prints the loader's notes, its unsent rules and what stops it, one rules: line each.
 const WS_CLI = path.join(ROOT, 'scripts', 'workspace.js');
-const status = (dir, extra) => spawnSync(process.execPath, [WS_CLI, 'status', '--root', dir], { encoding: 'utf8', env: envFor(dir, extra) }).stdout;
+const status = (dir: string, extra?: Env) => spawnSync(process.execPath, [WS_CLI, 'status', '--root', dir], { encoding: 'utf8', env: envFor(dir, extra) }).stdout;
 
 test('status: a refused ignore of a locked rule, an unmatched glob, a skipped link and an unsent rule each print one rules: line', () =>
 {
-    const name = loader().LOCKED_RULES[0];
+    const name = nth(loader().LOCKED_RULES, 0);
     const t = W({ apiIgnore: [name] });
     store(t.root, name);
     assert.match(status(t.api), new RegExp(`^rules: ignore rule ${name} not honoured: the rule is locked$`, 'm'));
@@ -1041,7 +1088,8 @@ test('start: a marked folder with no install prints nothing, on a Claude Code an
     fs.mkdirSync(path.join(tool, '.git'), { recursive: true });
     put(path.join(tool, 'f.ts'), 'x');
     ws(t.root, { parent: 'root', children: ['api'], ignoredChildren: ['tool'] });
-    for (const [args, payload] of [[['--part', '1'], START()], [['--part', '1'], { hook_event_name: 'sessionStart', cursor_version: '1.7.0' }], [[], READ(path.join(tool, 'f.ts'))]])
+    const calls: [string[], Payload][] = [[['--part', '1'], START()], [['--part', '1'], { hook_event_name: 'sessionStart', cursor_version: '1.7.0' }], [[], READ(path.join(tool, 'f.ts'))]];
+    for (const [args, payload] of calls)
     {
         const r = run(tool, args, payload);
         assert.strictEqual(r.status, 0, JSON.stringify(payload));
@@ -1052,20 +1100,18 @@ test('start: a marked folder with no install prints nothing, on a Claude Code an
 // W3 Task 6 [F12]: the installer hands the loader a stub prelude, so it walks with that and loads no hook-prelude.js.
 test('rulesFor: a prelude handed in is the one it walks with', () =>
 {
-    const os = require('node:os');
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-prelude-')));
     const [a, b] = [path.join(top, 'a'), path.join(top, 'b')];
     for (const d of [path.join(a, '.alfred'), b]) fs.mkdirSync(d, { recursive: true });
-    const loader = require(LOADER);
+    const loader: RulesLoader = require(LOADER);
     const got = loader.rulesFor(b, {}, { prelude: { checkoutsOf: () => [a], INSTALL_RECORDS: [] } });
     assert.strictEqual(got.project, a);
 });
 
 // Layered native rules, Task 3: part 1 alone, the fallback for a rule not yet written natively, no rule text on a touch.
-const { MARKER: NATIVE_MARKER } = require('./install/native-rules-constants.mts');
 const UPDATE_HINT = 'Rules not yet in .claude/rules - run /alfred-code:update so Claude Code loads them itself.';
 const SEATS_MOVED = 'The stack\'s agents moved out of the plugin - run /alfred-code:update to link this project\'s picks; until then no alfred-code seat dispatches here.';
-const markedNative = (dir, name, text) => native(dir, name, `---\n---\n${NATIVE_MARKER}\n${text}`);
+const markedNative = (dir: string, name: string, text: string) => native(dir, name, `---\n---\n${NATIVE_MARKER}\n${text}`);
 
 test('a store rule with no native file is still sent, with the update hint', () =>
 {
@@ -1093,12 +1139,12 @@ test('part 1 past its room names what it left out', () =>
     const p = project(Object.fromEntries(rs.map((r) => [r.name, r.text])));
     const text = part(p, 1);
     assert.ok(text.length <= 9900, String(text.length));
-    assert.ok(text.includes(`Not sent - past part 1: ${rs[2].rel}`), text.slice(-300));
-    assert.strictEqual(count(text, heading(rs[2])), 0, 'the third rule is left out whole');
+    assert.ok(text.includes(`Not sent - past part 1: ${nth(rs, 2).rel}`), text.slice(-300));
+    assert.strictEqual(count(text, heading(nth(rs, 2))), 0, 'the third rule is left out whole');
     assert.strictEqual(part(p, 2), '');
     const out = status(p);
-    assert.match(out, new RegExp(`^rules: not sent - ${rs[2].rel.replace(/\./g, '\\.')}$`, 'm'));
-    assert.doesNotMatch(out, new RegExp(`^rules: not sent - ${rs[0].rel.replace(/\./g, '\\.')}$`, 'm'));
+    assert.match(out, new RegExp(`^rules: not sent - ${nth(rs, 2).rel.replace(/\./g, '\\.')}$`, 'm'));
+    assert.doesNotMatch(out, new RegExp(`^rules: not sent - ${nth(rs, 0).rel.replace(/\./g, '\\.')}$`, 'm'));
 });
 
 test('PostToolUse and --part 2 print nothing', () =>
@@ -1161,8 +1207,8 @@ test('parts: with a limit of one part a rule too long for it is left out whole, 
     const out = loader().parts([long, rule('a', 3000), rule('b', 3000)], { limit: 1 });
     assert.strictEqual(out.parts.length, 1);
     assert.deepStrictEqual(out.unsent, [long.rel]);
-    assert.ok(out.parts[0].includes(`Not sent - past part 1: ${long.rel}`) && !out.parts[0].includes(heading(long)), out.parts[0].slice(-200));
-    assert.ok(out.parts[0].includes(heading(rule('a', 1))) && out.parts[0].includes(heading(rule('b', 1))));
+    assert.ok(nth(out.parts, 0).includes(`Not sent - past part 1: ${long.rel}`) && !nth(out.parts, 0).includes(heading(long)), nth(out.parts, 0).slice(-200));
+    assert.ok(nth(out.parts, 0).includes(heading(rule('a', 1))) && nth(out.parts, 0).includes(heading(rule('b', 1))));
     assert.deepStrictEqual(loader().parts([long], { limit: 5 }).unsent, [], 'five parts still cut it across parts');
 });
 
@@ -1175,11 +1221,11 @@ test('a Cursor payload gets the rest of its rules on part 2, a Claude Code paylo
     const p = project(Object.fromEntries(rs.map((r) => [r.name, r.text])));
     const one = part(p, 1, CURSOR_START);
     const two = part(p, 2, CURSOR_START);
-    assert.ok(one.startsWith(OPEN(1, 2)) && one.includes(heading(rs[0])) && !one.includes(heading(rs[1])), one.slice(0, 200));
-    assert.ok(two.startsWith(OPEN(2, 2)) && two.includes(heading(rs[1])) && two.endsWith(CLOSE(2, 2)), two.slice(0, 200));
+    assert.ok(one.startsWith(OPEN(1, 2)) && one.includes(heading(nth(rs, 0))) && !one.includes(heading(nth(rs, 1))), one.slice(0, 200));
+    assert.ok(two.startsWith(OPEN(2, 2)) && two.includes(heading(nth(rs, 1))) && two.endsWith(CLOSE(2, 2)), two.slice(0, 200));
     assert.strictEqual(part(p, 3, CURSOR_START), '');
     for (const k of [2, 3, 5]) assert.strictEqual(part(p, k, START()), '', `Claude Code part ${k}`);
-    assert.ok(part(p, 1, START()).includes(`Not sent - past part 1: ${rs[1].rel}`), 'Claude Code part 1 is one part');
+    assert.ok(part(p, 1, START()).includes(`Not sent - past part 1: ${nth(rs, 1).rel}`), 'Claude Code part 1 is one part');
 });
 
 test('a Cursor payload\'s path rule names its globs, and a member block opens with the binding line and the replaces note', () =>
@@ -1200,7 +1246,7 @@ test('a Cursor payload\'s path rule names its globs, and a member block opens wi
 
 test('the members index no longer promises a block on a touch', () =>
 {
-    const head = loader().memberIndex(apiAndWeb(), ENV).split('\n')[0];
+    const head = nth(loader().memberIndex(apiAndWeb(), ENV).split('\n'), 0);
     assert.doesNotMatch(head, /touch|sends its block/);
     assert.match(head, /load natively when the session works in that folder/);
     assert.match(head, /Cursor start sends them/);
@@ -1208,9 +1254,10 @@ test('the members index no longer promises a block on a touch', () =>
 
 test('part 1 at its room: at the room it fits, one over leaves the rule out whole, one under fits', () =>
 {
-    const block = (n) => [OPEN(1, 1), UPDATE_HINT, `## a (.alfred/stack/rules/a.md)\n${'x'.repeat(n)}`, CLOSE(1, 1)].join('\n\n');
+    const block = (n: number) => [OPEN(1, 1), UPDATE_HINT, `## a (.alfred/stack/rules/a.md)\n${'x'.repeat(n)}`, CLOSE(1, 1)].join('\n\n');
     const fit = 9900 - block(0).length;
-    for (const [n, fits] of [[fit - 1, true], [fit, true], [fit + 1, false]])
+    const sizes: [number, boolean][] = [[fit - 1, true], [fit, true], [fit + 1, false]];
+    for (const [n, fits] of sizes)
     {
         const text = part(project({ a: 'x'.repeat(n) }), 1);
         if (fits) assert.strictEqual(text, block(n), `${n} characters`);
