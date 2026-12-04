@@ -1,12 +1,33 @@
-'use strict';
 // The release workflow ships the two alfred-code archives - the workflow TEXT itself, the one place
 // the asset list is declared.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync, execFileSync } from 'node:child_process';
+// @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
+import yaml from 'js-yaml';
 
-const WORKFLOW = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+interface WorkflowStep
+{
+    name?: string;
+    env: Record<string, string>;
+    run: string;
+    with: Record<string, unknown>;
+}
+interface WorkflowDoc
+{
+    on: {
+        push: unknown;
+        workflow_dispatch: { inputs: { replace_tag: { type: string; default: boolean } } };
+    };
+    permissions: { actions: string };
+    jobs: { release: { if: string; steps: WorkflowStep[] } };
+}
+const loadWorkflow = (text: string): WorkflowDoc => yaml.load(text);
+
+const WORKFLOW = fs.readFileSync(path.join(import.meta.dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
 
 test('release workflow: gh release create names exactly the two archives, tar.gz and zip', () => {
     const start = WORKFLOW.indexOf('gh release create');
@@ -28,17 +49,13 @@ test('release workflow: one git archive per format, no copy under a second name'
 // tag, while an install already on that version never updates (a plugin version keeps users on it until it changes).
 // A guard step before it fails the job when the tag exists at ANOTHER commit; the same commit (a re-run) passes, and
 // only a manual run with replace_tag set moves it. The step's own shell runs here against a scratch origin.
-const yaml = require('js-yaml');
-const os = require('node:os');
-const { spawnSync, execFileSync } = require('node:child_process');
-
 function guardStep()
 {
-    const doc = yaml.load(WORKFLOW);
+    const doc = loadWorkflow(WORKFLOW);
     const steps = doc.jobs.release.steps;
     const at = steps.findIndex((s) => s && /Refuse a same-version re-release/.test(s.name || ''));
     const recreate = steps.findIndex((s) => s && /Recreate the release/.test(s.name || ''));
-    return { doc, step: steps[at], at, recreate };
+    return { doc, step: steps[at] as WorkflowStep, at, recreate };
 }
 
 test('M27 release workflow: a guard step before the recreate refuses a tag that already names another commit', () => {
@@ -58,7 +75,7 @@ test('M27 release workflow: the guard step itself - another commit fails, the sa
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-guard-'));
     try
     {
-        const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
+        const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' }).trim();
         const origin = path.join(dir, 'origin.git');
         const work = path.join(dir, 'work');
         git(dir, 'init', '-q', '--bare', origin);
@@ -70,7 +87,7 @@ test('M27 release workflow: the guard step itself - another commit fails, the sa
         git(work, 'push', '-q', 'origin', 'HEAD:main', '--tags');
         git(work, 'commit', '-q', '--allow-empty', '-m', 'b');
         const second = git(work, 'rev-parse', 'HEAD');
-        const run = (version, sha, replace = 'false') => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
+        const run = (version: string, sha: string, replace = 'false') => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
             cwd: work, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, VERSION: version, GITHUB_SHA: sha, REPLACE_TAG: replace },
         });
         const moved = run('9.9.9', second);
@@ -90,21 +107,21 @@ test('M27 release workflow: the guard step itself - another commit fails, the sa
 // One tree, one test run: ci.yml and lint.yml no longer run on a push to main (the merge carries the tree develop
 // already ran them on - 2.4.0 ran the same tree twice, 14 minutes each, and released before the second ended), so
 // the release itself requires a green run of each on the tree it ships.
-const workflowDoc = (name) => yaml.load(fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', name), 'utf8'));
+const workflowDoc = (name: string): WorkflowDoc => loadWorkflow(fs.readFileSync(path.join(import.meta.dirname, '..', '.github', 'workflows', name), 'utf8'));
 
 function treeStep()
 {
-    const steps = yaml.load(WORKFLOW).jobs.release.steps;
+    const steps = loadWorkflow(WORKFLOW).jobs.release.steps;
     const at = steps.findIndex((s) => s && /Require a green test and lint run/.test(s.name || ''));
-    return { steps, at, step: steps[at] };
+    return { steps, at, step: steps[at] as WorkflowStep };
 }
 
 test('release workflow: it requires a green test and lint run of its tree before it builds, and CI skips main for it', () => {
-    const doc = yaml.load(WORKFLOW);
+    const doc = loadWorkflow(WORKFLOW);
     const { steps, at, step } = treeStep();
     assert.ok(step, 'a tested-tree step exists');
     assert.ok(at < steps.findIndex((s) => s && /Build the source archives/.test(s.name || '')), 'it runs before the archives are built');
-    assert.strictEqual(steps[0].with['fetch-depth'], 2, 'the parents are fetched, so their trees compare');
+    assert.strictEqual(steps[0]?.with['fetch-depth'], 2, 'the parents are fetched, so their trees compare');
     assert.strictEqual(doc.permissions.actions, 'read', 'the step reads the runs of this tree');
     for (const wf of ['ci.yml', 'lint.yml'])
     {
@@ -120,7 +137,7 @@ test('release workflow: the tested-tree step - the merged tip\'s green runs pass
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-tree-'));
     try
     {
-        const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', ...args], { cwd: work, encoding: 'utf8' }).trim();
+        const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', ...args], { cwd: work, encoding: 'utf8' }).trim();
         const work = path.join(dir, 'work');
         fs.mkdirSync(work);
         git('init', '-q');
@@ -149,7 +166,7 @@ fs.writeFileSync(seen, String(n + 1));
 const states = JSON.parse(process.env.RUNS)[key] || [];
 if (states.length) console.log(states[Math.min(n, states.length - 1)]);
 `, { mode: 0o755 });
-        const run = (runs, extra = {}) =>
+        const run = (runs: Record<string, string[]>, extra: Record<string, string> = {}) =>
         {
             const calls = fs.mkdtempSync(path.join(dir, 'calls-'));
             const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
@@ -158,7 +175,7 @@ if (states.length) console.log(states[Math.min(n, states.length - 1)]);
             });
             return { status: r.status, out: r.stdout + r.stderr };
         };
-        const green = (sha) => ({ [`${sha} ci.yml`]: ['green'], [`${sha} lint.yml`]: ['green'] });
+        const green = (sha: string): Record<string, string[]> => ({ [`${sha} ci.yml`]: ['green'], [`${sha} lint.yml`]: ['green'] });
 
         let r = run(green(b));
         assert.strictEqual(r.status, 0, r.out);
