@@ -20,6 +20,7 @@ const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 
 const { parseArgs, FLAG_LIST, ENUMS } = require('./args.js');
+const { nodeFloorLine } = require('./node-floor.js');
 const { createSource, compareVersions } = require('./source.js');
 const { loadManifest, stackNames, stackOwnName } = require('./manifest.js');
 const selection = require('./selection.js');
@@ -162,6 +163,12 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
     let args;
     try { args = parseArgs(argv); }
     catch (e) { err(`${USAGE}\nerror: ${e.message}\n`); return 1; }
+    // The stack's TypeScript needs a Node on the floor: init and update stop here, before they read the source or write a file, so an install stays as it was.
+    if (args.action === 'install' || args.action === 'update')
+    {
+        const floorLine = nodeFloorLine(io.nodeVersion || process.versions.node);
+        if (floorLine) { err(`${floorLine}\n`); return 1; }
+    }
     // A flag 2.10.1 retired with its server, passed by a command body an older session still runs.
     for (const line of [...args.ignored, ...(args.notes || [])]) log(line);
     if (args.source)

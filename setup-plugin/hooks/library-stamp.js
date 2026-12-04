@@ -21,6 +21,7 @@ const path = require('node:path');
 const PRELUDE = path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.js');
 
 const NODE_PATH_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-path.js');
+const NODE_FLOOR_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-floor.js');
 const SESSION_START_SOURCE = Object.freeze({ startup: 'startup' });
 
 function main()
@@ -36,6 +37,8 @@ function main()
     const lines = [];
     const nvmLine = nvmWarning(input);
     if (nvmLine) lines.push(nvmLine);
+    const floorLine = floorWarning(input);
+    if (floorLine) lines.push(floorLine);
     const root = process.env.CLAUDE_PLUGIN_ROOT;
     const libraryLine = root ? libraryWarning(input, root) : '';
     if (libraryLine) lines.push(libraryLine);
@@ -53,6 +56,19 @@ function nvmWarning(input)
     {
         const { nvmPathWarning } = require(NODE_PATH_MODULE);
         return nvmPathWarning({ execPath: process.execPath, pathEnv: process.env.PATH, home: os.homedir(), platform: process.platform, exists: fs.existsSync }) || '';
+    }
+    catch { return ''; }
+}
+
+// The Node floor for the stack's TypeScript: a Node under it cannot load the stack's code. Said once per session, on a
+// startup only, from the same module init and update use; a layout without it gives no line.
+function floorWarning(input)
+{
+    if (input.source !== SESSION_START_SOURCE.startup) return '';
+    try
+    {
+        const { nodeFloorLine } = require(NODE_FLOOR_MODULE);
+        return nodeFloorLine(process.versions.node) || '';
     }
     catch { return ''; }
 }

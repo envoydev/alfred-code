@@ -87,7 +87,7 @@ The user has removed the credentials they know of. Files can still hold one, so 
 7. When a rule blocks a step, stop and ask the user. Never find a way around it.
 
 === STEP 0 - Preflight (read-only) ===
-a. `node --version` (22.12 or newer), `git --version`, `claude --version`. On windows also
+a. `node --version` (22.18 or newer, 23.6 on 23.x), `git --version`, `claude --version`. On windows also
    `& "C:\Program Files\Git\bin\bash.exe" -lc "node --version"` must print a version. Missing: stop, say what.
 b. Find the installed projects:
    macos:   find "$WORKSPACE_ROOT" -path '*/node_modules' -prune -o -path '*/.git' -prune -o -type f -path '*/.claude/alfred-code.stamp' -print

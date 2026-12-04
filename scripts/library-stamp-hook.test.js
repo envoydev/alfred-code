@@ -281,3 +281,69 @@ test('a hook copy with no node-path module beside it fails open: no line, no thr
     fs.copyFileSync(HOOK, copy);
     assert.equal(runNvm(fx({}), { home: '/Users/x', hook: copy }), '');
 });
+
+// The Node floor line (D4 of the TypeScript prep): beside the nvm line, on a startup only. A preload hands the child
+// the Node version the test names, so the real node is never touched.
+const VERSION_PRELOAD = path.join(PRELOAD_DIR, 'node-version.js');
+fs.writeFileSync(VERSION_PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.FAKE_NODE_VERSION } });\n");
+const FLOOR_LINE_PATTERN = /alfred-code needs Node 22\.18 or newer \(23\.6 or newer on 23\.x\) to load its TypeScript; this is Node 22\.12\.0\. Update Node, then run this again\./;
+
+function runFloor(f, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK } = {})
+{
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: f.config, FAKE_NODE_VERSION: version };
+    if (plugin) env.CLAUDE_PLUGIN_ROOT = f.plugin; else delete env.CLAUDE_PLUGIN_ROOT;
+    delete env.CLAUDE_PROJECT_DIR;
+    const payload = { cwd: f.project, hook_event_name: 'SessionStart' };
+    if (source) payload.source = source;
+    const r = spawnSync(process.execPath, ['--require', VERSION_PRELOAD, hook], { input: JSON.stringify(payload), env, encoding: 'utf8' });
+    assert.equal(r.status, 0, `the hook exited ${r.status}: ${r.stderr}`);
+    return r.stdout;
+}
+
+test('a startup on a Node under the floor says so, to the user and the model', () =>
+{
+    const out = JSON.parse(runFloor(fx({})));
+    assert.match(out.systemMessage, FLOOR_LINE_PATTERN);
+    assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
+    assert.equal(out.hookSpecificOutput.additionalContext, out.systemMessage);
+});
+
+test('a Node on the floor carries no floor line, at the boundary and above it', () =>
+{
+    for (const version of ['22.18.0', '23.6.0', '24.0.0', '26.13.1']) assert.equal(runFloor(fx({}), { version }), '', version);
+    assert.match(JSON.parse(runFloor(fx({}), { version: '22.17.9' })).systemMessage, /this is Node 22\.17\.9\./);
+    assert.match(JSON.parse(runFloor(fx({}), { version: '23.5.9' })).systemMessage, /this is Node 23\.5\.9\./);
+});
+
+test('a resume, a compact and a clear carry no floor line', () =>
+{
+    for (const source of ['resume', 'compact', 'clear', '']) assert.equal(runFloor(fx({}), { source }), '', `source ${source || '(none)'}`);
+});
+
+test('the floor line shows with no plugin root and no stamp, and joins a stale-stamp line', () =>
+{
+    assert.match(JSON.parse(runFloor(fx({ noStamp: true }), { plugin: false })).systemMessage, FLOOR_LINE_PATTERN);
+    const both = JSON.parse(runFloor(fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' }))).systemMessage;
+    assert.match(both, FLOOR_LINE_PATTERN);
+    assert.match(both, /library copies are from 1\.3\.0, the stack is 1\.4\.0/);
+});
+
+test('the floor line sits beside the nvm line when both apply', { skip: nvmSkip }, () =>
+{
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: fx({}).config, HOME: '/Users/x', USERPROFILE: '/Users/x', FAKE_EXEC_PATH: NVM_NODE, FAKE_NODE_VERSION: '22.12.0', PATH: '/Users/x/.nvm/versions/node/v24.11.0/bin:/usr/bin' };
+    delete env.CLAUDE_PLUGIN_ROOT;
+    delete env.CLAUDE_PROJECT_DIR;
+    const r = spawnSync(process.execPath, ['--require', PRELOAD, '--require', VERSION_PRELOAD, HOOK], { input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const line = JSON.parse(r.stdout).systemMessage;
+    assert.match(line, /one nvm version folder/);
+    assert.match(line, FLOOR_LINE_PATTERN);
+});
+
+test('a hook copy with no node-floor module beside it fails open: no line, no throw', () =>
+{
+    const copy = path.join(PRELOAD_DIR, 'older-layout-floor', 'setup-plugin', 'hooks', 'library-stamp.js');
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.copyFileSync(HOOK, copy);
+    assert.equal(runFloor(fx({}), { hook: copy }), '');
+});
