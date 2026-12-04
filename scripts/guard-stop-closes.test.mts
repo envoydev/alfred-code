@@ -1,45 +1,51 @@
-'use strict';
 // guard-stop-contract.js, the Stop branch's two halves widened from the audit 2026-10-10 C15 measured misses - each
 // close below is the measured one (or its load-bearing clause, names replaced), with the stall or the false block it
 // cost - and the ask branch's typed-turn count and stale-scope read.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, spawn } from 'node:child_process';
+import { isolateHookSuite, foreignWords } from './hook-test-env.mts'; // foreignWords: another script's text, generated from code points
+import hookInprocess from './hook-inprocess.js';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { foreignWords } = require('./hook-test-env.mts'); // another script's text, generated from code points
+isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, spawn } = require('node:child_process');
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
+// The hook-prelude.js load stays at the place that reads it: it applies the project's variables to process.env on load.
+const require = createRequire(import.meta.url);
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-closes-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
-process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
+const PROJECT_DIR = process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 
+type Row = Record<string, unknown>;
+type Env = NodeJS.ProcessEnv;
 let seq = 0;
 const logEnv = () => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')) });
 // The remote-state note needs a git work tree (session audit B5): the asks that expect it run in one.
 const GIT_PROJECT = fs.mkdtempSync(path.join(TMP, 'git-root-'));
 spawnSync('git', ['init', '-q'], { cwd: GIT_PROJECT });
 // In-process (hook-inprocess.js); the ask runs below stay spawned, so the process boundary stays tested here too.
-const { runHook } = require('./hook-inprocess');
-const run = (payload) => runHook(path.basename(HOOK), { session_id: `s${++seq}`, ...payload }, { env: logEnv() });
-const transcript = (rows) => {
+const { runHook } = hookInprocess;
+const run = (payload: Row) => runHook(path.basename(HOOK), { session_id: `s${++seq}`, ...payload }, { env: logEnv() });
+const transcript = (rows: Row[]): string => {
   const p = path.join(TMP, `t${++seq}.jsonl`);
   fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   return p;
 };
-const say = (id, text) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }], usage: { cache_read_input_tokens: 10 } } });
-const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const call = (id, name, input) => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } });
-const result = (id, content, toolUseResult) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, toolUseResult });
-const work = (n) => Array.from({ length: n }, (_, i) => [call(`w${seq}-${i}`, 'Read', { file_path: `f${i}.md` }), result(`w${seq}-${i}`, 'ok')]).flat();
-const close = (text, extra) => run({ hook_event_name: 'Stop', last_assistant_message: text, ...(extra || {}) });
-const over = (rows, text, extra) => close(text, { transcript_path: transcript([...rows, say(`c${seq}`, text)]), ...(extra || {}) });
+const say = (id: string, text: string): Row => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }], usage: { cache_read_input_tokens: 10 } } });
+const typed = (text: string): Row => ({ type: 'user', message: { role: 'user', content: text } });
+const call = (id: string, name: string, input: Row): Row => ({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } });
+const result = (id: string, content: string, toolUseResult?: Row): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, toolUseResult });
+const work = (n: number): Row[] => Array.from({ length: n }, (_, i) => [call(`w${seq}-${i}`, 'Read', { file_path: `f${i}.md` }), result(`w${seq}-${i}`, 'ok')]).flat();
+const close = (text: string, extra?: Row) => run({ hook_event_name: 'Stop', last_assistant_message: text, ...(extra || {}) });
+const over = (rows: Row[], text: string, extra?: Row) => close(text, { transcript_path: transcript([...rows, say(`c${seq}`, text)]), ...(extra || {}) });
 const running = [{ id: 't1', type: 'subagent', status: 'running', description: 'build', agent_type: 'implementer' }];
 
 test('C15: the offer shapes the audit measured unheld are stops', () => {
@@ -51,7 +57,7 @@ test('C15: the offer shapes the audit measured unheld are stops', () => {
     ['Full list in the ledger. I can start the M2 plan for the minor gaps whenever you want.', '7491ab75'],
     ["I can draft a plan for #9 and #10 next, or go through the 'DIFFERENT' rows and pick the ones worth matching.", '6ed392a5 L1578'],
     ['My recommendation is to skip a full triage and do one quick pass over the behaviour rows. Otherwise this parity scope can stop here.', "6ed392a5 L1585: the user typed 'Do recommendation' 2 minutes later"],
-  ]) assert.strictEqual(close(text).status, 2, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 2, why);
 });
 
 test('C15: the done half reads a push, the pending half reads a check never run and an open item', () => {
@@ -120,7 +126,7 @@ test("C15: an answer to the user's own question listing others' or deferred item
 });
 
 test('resume block (the user\'s ruling, 2026-10-15): a fresh-session pick closes with the paste text in a fenced block, held once without it', () => {
-  const picked = (label, id) => [typed('continue'), call(id, 'AskUserQuestion', { questions: [{ question: 'Resume?', options: [{ label }, { label: 'Continue here' }] }] }),
+  const picked = (label: string, id: string): Row[] => [typed('continue'), call(id, 'AskUserQuestion', { questions: [{ question: 'Resume?', options: [{ label }, { label: 'Continue here' }] }] }),
     result(id, `Your questions have been answered: "Resume?"="${label}"`), ...work(2)];
   const pointer = 'Result: the plan file now holds the punch list.\nProgress: 4 of 6 steps\nLeftovers: punch list P1-P9 for the fresh session.\n\nStopping here: type /clear, then paste the resume block above.';
   const held = over(picked('Resume in a fresh session (Recommended)', 'r1'), pointer);
@@ -146,13 +152,13 @@ test('resume block (the 2026-10-17 usage audit): a pointer at a block above is h
   assert.strictEqual(over(earlier, 'Stopping here - paste the resume block above after /clear.').status, 0, 'a block this turn already printed is above');
   assert.strictEqual(over([typed('go'), ...work(2)], 'Fixed the paste handler; the command above now trims input. Nothing pending.').status, 0, 'a code pointer is no resume pointer');
   // the ask half: task-solve's compaction ask promised 'the paste-ready block above' with no block on screen
-  const askRun = (rows, label, description) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `ask${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
+  const askRun = (rows: Row[], label: string, description: string) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `ask${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
     transcript_path: transcript(rows), tool_input: { questions: [{ question: 'Context compacted during task 3. Fresh: ~40k, here: ~90k.', header: 'Resume',
       options: [{ label, description }, { label: 'Continue the build here', description: 'on the compacted summary' }] }] } }), encoding: 'utf8', env: logEnv() });
-  const upd = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
+  const upd = (r: { stdout: string }) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
   // a 40k first message and a 90k carry: a fresh session pays back here (check 15 keeps the hand-off), so the rewording is what is judged
   const floor = { type: 'assistant', message: { id: 'f0', content: [{ type: 'text', text: 'first' }], usage: { cache_creation_input_tokens: 40000 } } };
-  const at90k = (id, text) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }], usage: { cache_read_input_tokens: 90000 } } });
+  const at90k = (id: string, text: string): Row => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }], usage: { cache_read_input_tokens: 90000 } } });
   const plain = [floor, typed('continue'), at90k('p1', 'Build goes on.')];
   const fixedAsk = askRun(plain, 'Resume in a fresh session (Recommended)', 'the paste-ready block above; this chat stops here');
   assert.strictEqual(fixedAsk.status, 0, fixedAsk.stderr);
@@ -162,7 +168,7 @@ test('resume block (the 2026-10-17 usage audit): a pointer at a block above is h
   const shown = [floor, typed('continue'), at90k('p2', 'Resume block:\n\n```text\n/task-solve plans/x.md\n```')];
   assert.strictEqual(upd(askRun(shown, 'Resume in a fresh session (Recommended)', 'the paste-ready block above; this chat stops here')), null, 'a block on screen is above');
   assert.strictEqual(upd(askRun(plain, 'Resume in a fresh session (Recommended)', 'the resume block ends this turn; this chat stops here')), null, 'the template wording passes untouched');
-  const skill = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'task-solve', 'SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve', 'SKILL.md'), 'utf8');
   assert.doesNotMatch(skill, /block above/, 'task-solve\'s own asks point at no block above');
 });
 
@@ -176,7 +182,7 @@ test('C15: the corpus replay neighbours stay clean', () => {
 });
 
 test("C15: the done-close row names the hand-back, never 'undefined'", () => {
-  const root = process.env.CLAUDE_PROJECT_DIR;
+  const root = PROJECT_DIR;
   const sid = 'ledger-c15';
   spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: sid, hook_event_name: 'Stop',
     // Retune 3.7.1: a diff held for review alone is the tree's state and releases (the judge's rule; this session's own close
@@ -199,7 +205,7 @@ test('C15: a close not yet on disk at the first read is judged on the retry', as
 
 test('C15: the ask branch counts typed turns on the live branch, and push as git state only in a git shape', () => {
   const q = [{ question: 'Run it?', options: [{ label: 'Run (Recommended)', description: 'x' }, { label: 'Hold', description: 'y' }] }];
-  const ask = (rows, questions) => {
+  const ask = (rows: Row[], questions: Row[]) => {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
       transcript_path: transcript(rows), tool_input: { questions } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
     return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
@@ -217,14 +223,14 @@ test('C15: the ask branch counts typed turns on the live branch, and push as git
   assert.match(ask([typed('a'), typed('b'), say('r3', 'ok')], q), /more than one message/, 'a transcript with no uuids is read in order');
   // hooks review 2026-10-16: 42 notes in two weeks, none over two typed messages - harness rows, interrupts and built-in
   // local commands (their output row follows them) are no message
-  const stdout = (t) => typed(`<local-command-stdout>${t}</local-command-stdout>`);
+  const stdout = (t: string): Row => typed(`<local-command-stdout>${t}</local-command-stdout>`);
   for (const [rows, why] of [
     [[typed('[Request interrupted by user]'), typed('fix the header too')], 'an interrupt and one message'],
     [[typed('<command-name>/exit</command-name>'), stdout('Goodbye!'), typed('carry on with task 4')], '/exit and its output, then one message'],
     [[typed('<command-name>/reload-plugins</command-name>'), { type: 'system', subtype: 'local_command', content: '<local-command-stdout>Reloaded: 7 plugins</local-command-stdout>' },
       typed('<command-name>/alfred-code:update</command-name>')], '/reload-plugins (a system output row), then a command'],
     [[typed('<task-notification><task-id>a1</task-id></task-notification>'), typed('<task-notification><task-id>a2</task-id></task-notification>')], 'two task notices'],
-  ]) assert.doesNotMatch(ask([...rows, say(`h${seq}`, 'ok')], q), /more than one message/, why);
+  ] as [Row[], string][]) assert.doesNotMatch(ask([...rows, say(`h${seq}`, 'ok')], q), /more than one message/, why);
   assert.match(ask([typed('<command-name>/task-solve</command-name> the view'), typed('and the admin view'), say('h9', 'ok')], q), /more than one message/,
     'a command with no output row of its own is a typed message');
   // ecea6d56: a push NOTIFICATION check is not git state
@@ -246,12 +252,12 @@ test('C18: the done-close denial sends a commit or publish choice to the checkpo
 // Audit 2026-10-11 SD10 - the pinned 'Deferred by you:' contract (validate's close, T3): an item the user deferred through
 // an ask answered this turn sits on a line opening 'Deferred by you:' and is nothing owed (sessions 6288ad94 / 757a4ac0:
 // 'Acknowledge and defer' answered, the close listed the rotation as owed, the block forced a 142k restate).
-const asked = (id, answer) => [call(id, 'AskUserQuestion', { questions: [{ question: 'How do you want to handle the exposure?', options: [] }] }),
+const asked = (id: string, answer: string): Row[] => [call(id, 'AskUserQuestion', { questions: [{ question: 'How do you want to handle the exposure?', options: [] }] }),
   result(id, `Your questions have been answered: "How do you want to handle the exposure?"="${answer}". You can now continue with these answers in mind.`)];
 test('SD10: a Deferred by you line is nothing owed only after an ask answered this turn deferred it', () => {
   const done = 'The validate run is finished and the AGENTS.md fix is applied.\n\n';
   const line = 'Deferred by you: the credential cleanup - delete the two keys from the project settings when you choose.';
-  const turn = (answer) => [typed('/validate'), ...asked(`d${seq}`, answer), ...work(4)];
+  const turn = (answer: string) => [typed('/validate'), ...asked(`d${seq}`, answer), ...work(4)];
   assert.strictEqual(over(turn('Acknowledge and defer (Recommended)'), done + line).status, 0, 'the contract: the deferred item is on its line');
   assert.strictEqual(over(turn('Acknowledge and defer (Recommended)'), done + `- **${line.replace(':', ':**')}`).status, 0, 'a bulleted, bold spelling too');
   assert.strictEqual(over(turn('Later'), done + line).status, 0, "'Later' defers");
@@ -281,7 +287,7 @@ test("SD10: an answer just given does not exempt a close handing the user a new 
 // 2ca8e8ee: 'Show me the merge order as sentences' - a read-only survey and a list opening on a user-owned state.
 test('SD10: an answer to a request for information from a read-only turn is no done-close stall', () => {
   const answer = 'Tickets 1 and 2 are already merged, and ticket 3 is committed on `tasks/t3` waiting for its PR.\n\n1. Merge the ticket 3 PR.\n2. Apply ticket 4 on a new branch, commit it and merge it.';
-  const survey = (prompt, extra) => { const id = `g${seq}`; return [typed(prompt), call(id, 'Bash', { command: 'git branch --show-current; git log --oneline -4 | cat; git stash list 2>/dev/null' }), result(id, 'tasks/t3'), ...(extra || [])]; };
+  const survey = (prompt: string, extra?: Row[]) => { const id = `g${seq}`; return [typed(prompt), call(id, 'Bash', { command: 'git branch --show-current; git log --oneline -4 | cat; git stash list 2>/dev/null' }), result(id, 'tasks/t3'), ...(extra || [])]; };
   assert.strictEqual(over(survey('Show me order of stashed to merge as sentences not table'), answer).status, 0, 'the measured answer');
   assert.strictEqual(over(survey('what is left to merge?'), answer).status, 0, 'a question prompt too');
   assert.strictEqual(over(survey('merge them in order'), answer).status, 2, 'an instruction is no request for information');
@@ -300,12 +306,12 @@ test('SD10: an answer to a request for information from a read-only turn is no d
 
 // 2ca8e8ee: 'wait until the earlier ticket is merged' rested on a day-old read and one `git status --short`.
 test('SD10: a merge, PR or remote ask is backed only by a remote-aware read', () => {
-  const ask = (rows, question) => {
+  const ask = (rows: Row[], question: string) => {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
       transcript_path: transcript(rows), tool_input: { questions: [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }] } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
     return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
   };
-  const ran = (command) => { const id = `r${seq}`; return [typed('go'), call(id, 'Bash', { command }), result(id, 'ok')]; };
+  const ran = (command: string): Row[] => { const id = `r${seq}`; return [typed('go'), call(id, 'Bash', { command }), result(id, 'ok')]; };
   const merged = 'The check needs the new services. Recommended: wait until ticket 3 is merged and install that build.';
   assert.match(ask(ran('git status --short'), merged), /no remote-aware read in this turn/, 'the measured ask: git status cannot see a merge');
   for (const command of ['git fetch -q && git log origin/develop --oneline -5', 'git branch -r --merged origin/develop', 'gh pr view 42'])
@@ -320,14 +326,14 @@ test('a pipeline watch and a forge read count on every transport', () => {
   const ci = "I'm waiting for the pipeline on the branch head. Once it goes green I merge; a background watch tells me when it finishes.";
   for (const command of ['glab ci status --live', 'glab pipeline status --wait'])
     assert.strictEqual(over([typed('go')], ci, { background_tasks: [{ id: 'b9', type: 'shell', status: 'running', command }] }).status, 0, command);
-  const ask = (rows, question) => {
+  const ask = (rows: Row[], question: string) => {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
       transcript_path: transcript(rows), tool_input: { questions: [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }] } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
     return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
   };
-  const used = (name, input) => { const id = `r${seq}`; return [typed('go'), call(id, name, input), result(id, 'ok')]; };
+  const used = (name: string, input: Row): Row[] => { const id = `r${seq}`; return [typed('go'), call(id, name, input), result(id, 'ok')]; };
   const merged = 'The check needs the new services. Recommended: wait until ticket 3 is merged and install that build.';
-  for (const [name, input] of [['Bash', { command: 'glab mr view 4' }], ['Bash', { command: 'tea pr 5' }], ['mcp__gitlab__get_merge_request', { merge_request_iid: 4 }], ['mcp__github__pull_request_read', { method: 'get_status' }]])
+  for (const [name, input] of [['Bash', { command: 'glab mr view 4' }], ['Bash', { command: 'tea pr 5' }], ['mcp__gitlab__get_merge_request', { merge_request_iid: 4 }], ['mcp__github__pull_request_read', { method: 'get_status' }]] as [string, Row][])
     assert.doesNotMatch(ask(used(name, input), merged), /This ask named (?:remote or job|git) state/, `a remote-aware read: ${name} ${JSON.stringify(input)}`);
   const note = ask(used('Bash', { command: 'npm run build' }), merged);
   assert.match(note, /no remote-aware read in this turn/, 'a build reads no remote');
@@ -341,9 +347,9 @@ test('SD10: a continuation that made a tool call after this hook\'s block is jud
   const env = logEnv();
   const session = `w${++seq}`;
   const tp = transcript([typed('go'), say('c1', 'The audit has 4 rows. Do you want me to draft fixes for them?')]);
-  const stop = (text, active) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: session, hook_event_name: 'Stop', stop_hook_active: active,
+  const stop = (text: string, active?: boolean) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: session, hook_event_name: 'Stop', stop_hook_active: active,
     transcript_path: tp, last_assistant_message: text }), encoding: 'utf8', env });
-  const now = (row) => fs.appendFileSync(tp, JSON.stringify({ ...row, timestamp: new Date().toISOString() }) + '\n');
+  const now = (row: Row) => fs.appendFileSync(tp, JSON.stringify({ ...row, timestamp: new Date().toISOString() }) + '\n');
   const ask1 = 'The audit has 4 rows. Do you want me to draft fixes for them?';
   const ask2 = 'Fixed row 1. Do you want me to draft fixes for the other 3 rows?';
   assert.strictEqual(stop(ask1, false).status, 2, 'the first prose ask blocks');
@@ -366,25 +372,25 @@ test('hooks review: a negated done word reports nothing done, and a negated unpu
     ['Nothing is left to implement, and nothing is unpushed or uncommitted. Develop CI is green.', 'row 3: the pending side'],
     [`${foreignWords(4, 11)}, ${foreignWords(3, 12)}. ${foreignWords(5, 13)}.`, 'a close in another language with no close label is not judged (English only, 2026-10-16)'],
     [`${foreignWords(1, 14)}. ${foreignWords(3, 15)} - ${foreignWords(4, 16)}.`, '... whatever its words say'],
-  ]) assert.strictEqual(close(text).status, 0, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 0, why);
   for (const [text, why] of [
     ['Committed on develop, 1 ahead of origin, not pushed. Next: /clear, then paste the block.', 'row 2: right, and stays'],
     ['I pushed the fix. The optional tidy-up is still waiting for your yes or no.', 'row 8: right, and stays'],
     ['Nothing broke and everything is committed. Push when you approve.', 'a negation that is not about the done word'],
     ['Tests are not failing anymore, all green. Waiting for your review.', 'a negated failure is still a green report'],
-  ]) assert.strictEqual(close(text).status, 2, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 2, why);
 });
 
 test('hooks review: a read-only answer to a question that names nothing pending is no done-close stall, whatever hand-back phrase it carries', () => {
-  const asked = (prompt, extra) => [typed(prompt), ...(extra || [])];
-  const fetched = (prompt) => { const id = `f${seq}`; return asked(prompt, [call(id, 'WebFetch', { url: 'https://example.com/docs', prompt: 'x' }), result(id, 'ok')]); };
+  const asked = (prompt: string, extra?: Row[]): Row[] => [typed(prompt), ...(extra || [])];
+  const fetched = (prompt: string) => { const id = `f${seq}`; return asked(prompt, [call(id, 'WebFetch', { url: 'https://example.com/docs', prompt: 'x' }), result(id, 'ok')]); };
   for (const [rows, text, why] of [
     [asked('I enabled it, what is next?'), "Reconnect the connector: open its settings and sign in again. Tell me when that's done and I'll read the ticket.", 'row 4'],
     [asked('can we consider the task as finished?'), 'Yes - finished and verified.\n\nOpen:\n- The diff is uncommitted, because I commit only on your explicit word.', 'row 5: the mandated hold line'],
     [fetched('can the token reach the private repos?'), 'Yes. The token is tied to your own login, so anything done through it is done as you.', 'row 13: a WebFetch turn'],
     [asked('how do I add the key to GitHub?'), "Add it in the repository settings, or run the gh command below. Either way, tell me when it's done. I'll confirm the next run picks it up.", 'row 16'],
     [asked('you want me to start the invoker?'), "Yes - it needs to come from you. Run the start command in a terminal.\n\nReady when the terminal shows 'listening'. Then: /clear and paste the block.", 'row 18'],
-  ]) assert.strictEqual(over(rows, text).status, 0, why);
+  ] as [Row[], string, string][]) assert.strictEqual(over(rows, text).status, 0, why);
   const edited = () => { const id = `e${seq}`; return [call(id, 'Edit', { file_path: 'a.ts', old_string: 'a', new_string: 'b' }), result(id, 'ok')]; };
   // Retune 3.7.1: 'when that's done' is the user's future step, no done report, so the judged form leads with a step the
   // turn did finish - the veto under test is the edit's, not the done half's.
@@ -407,23 +413,23 @@ test("hooks review: a wait on running seats' fixes and checks is status; a recor
   assert.strictEqual(over([typed('go')], `${foreignWords(4, 21)}. ${foreignWords(6, 22)}.`, { background_tasks: running }).status, 0, 'a wait in another language is not judged');
   assert.strictEqual(over([typed('go')], 'The fixes landed. Still waiting for your check of the login page.', { background_tasks: running }).status, 2,
     "'your check' is the user's, whatever runs");
-  const record = (heading, items) => `I finished the conformance check and committed the fixes. All checks passed.\n\n${heading}\n${items}`;
+  const record = (heading: string, items: string) => `I finished the conformance check and committed the fixes. All checks passed.\n\n${heading}\n${items}`;
   for (const [text, why] of [
     [record('Decisions auto-mode made for you:', '- Scope: re-audit, then build the gaps.\n- Commit: commit now.\n- Leftover services: shut down.'), 'row 19'],
     [record('**Choices taken:**', '1. Commit: commit now.\n2. Push: push later.'), 'a numbered record'],
     [record(`${foreignWords(3, 31)} auto-mode ${foreignWords(2, 32)}:`, `- ${foreignWords(1, 33)}: ${foreignWords(2, 34)}.`), 'a record in another language is not judged'],
-  ]) assert.strictEqual(close(text).status, 0, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 0, why);
   for (const [text, why] of [
     [record('Decisions to be made:', '- Push: push it when you approve.'), 'decisions still owed'],
     [record('Decisions auto-mode made for you:', '- Commit: commit now.') + '\n\nPush it when you are ready.', 'a hand-off after the record'],
-  ]) assert.strictEqual(close(text).status, 2, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 2, why);
 });
 
 // Audit 2026-10-20 C03 (8a1fb350 L2223): a typed question answered from survey loops - `for f in $(find ...); do
 // s=$(grep ...); echo ...; done | sort` - read as a changing turn, so the answer was held as a done-close. A substitution
 // is judged as the command it runs, the shell's grammar words change nothing; a write anywhere keeps the turn judged.
 test('C03: an answer to a typed question is no done-close stall, read-only or not; a show-request that wrote stays judged', () => {
-  const bash = (command) => { const id = `b${++seq}`; return [call(id, 'Bash', { command }), result(id, 'ok')]; };
+  const bash = (command: string): Row[] => { const id = `b${++seq}`; return [call(id, 'Bash', { command }), result(id, 'ok')]; };
   const answer = 'No open work for the app right now.\n\n- Probably done, but not marked: the parity card has no status line.\n- Not app work: the two cards still open belong to this backend.\n- Every other card is marked done.';
   const prompt = typed('is there any unfinished tasks left for the app?');
   for (const command of [
@@ -481,7 +487,7 @@ test("C45: 'tell me the <value>' after a user-only step is no prose ask; 'Next I
 // blocked (a09fc7d6); a set of checker seats ('Still waiting on 5 of the 9 checkers', a2920886) named no work word; and a
 // 'Not run:' item held behind the running wait ('Not run: the suite, waiting on the Docker daemon') read as a step.
 test("C02: a '/dev/null' poll is finite live work, checkers and a daemon are work, an item behind a wait is that wait", () => {
-  const poll = (command) => [{ id: 'b1', type: 'shell', status: 'running', command }];
+  const poll = (command: string) => [{ id: 'b1', type: 'shell', status: 'running', command }];
   const dockerWait = 'Green so far: build and unit tests 1677/1677. Not run: the integration suite, waiting on the Docker daemon (the wait is still going).';
   assert.strictEqual(over([typed('go')], dockerWait, { background_tasks: poll('for i in $(seq 1 36); do v=$(docker info 2>/dev/null); [ -n "$v" ] && break; sleep 5; done') }).status, 0,
     'a09fc7d6 L896: the poll ends, and its notice wakes the session');
@@ -510,7 +516,7 @@ test('H9: quoted output is no pending item, a real one still holds, and an exemp
   const sid = `h9-${process.pid}`;
   const r = run({ hook_event_name: 'Stop', session_id: sid, last_assistant_message: 'Pushed the fix. Nothing is pending on this run - these are yours to run when you choose.' });
   assert.strictEqual(r.status, 0, 'the pinned nothing-pending close passes');
-  const ledger = path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
+  const ledger = path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
   const rows = fs.readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'done-close-exempt');
   assert.deepStrictEqual(rows.map((x) => [x.mode, x.exempt]), [['probe', 'nothing-pending']]);
 });
@@ -525,12 +531,12 @@ test('retune 3.7.1: the done half reads no future, earlier or quoted done word, 
     ["I'll mark the card done after the review. Next step: the review.", 'a done stamp announced for later'],
     ['The schema change was committed yesterday; the next step is the client update.', 'a step done in an earlier session'],
     ["The card is marked 'done on the server'. The only open item is the device check.", 'a done word quoted from the card'],
-  ]) assert.strictEqual(close(text).status, 0, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 0, why);
   for (const [text, why] of [
     ['The schema change is committed; the next step is the client update.', 'the same step done this turn'],
     ["I've written the fix. Approve the checks and I'll run the suite.", 'a first-person perfect is a done report'],
     ['I added the audit line to each plan. The only open item is the rate-limit check.', '... and so is a first-person past'],
-  ]) assert.strictEqual(close(text).status, 2, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 2, why);
 });
 
 test('retune 3.7.1: the pending half reads records, items owned elsewhere and the held diff as status, and two owed items more', () => {
@@ -548,7 +554,7 @@ test('retune 3.7.1: the pending half reads records, items owned elsewhere and th
     ['Completed: the three pages are updated.\nResult: review: task-verify-code not run - no code changed.\nNothing is owed on any of the three pages.', "habits-done-gate's 'not run - <why>' line with a need-not reason (2026-11-17)"],
     ['I fixed the parser. Nothing is committed - the diff is waiting for your review.', 'the diff held for review is the tree, not a hand-back'],
     ["I fixed all six findings. Round 1 is with a fresh reviewer now. Once the plan passes, I'll stop for your approval.", 'a stop announced for when the work in flight reports'],
-  ]) assert.strictEqual(close(text).status, 0, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 0, why);
   for (const [text, why] of [
     ['Done. Review: one minor issue, not fixed.', "a found issue left 'not fixed'"],
     ['Committed. One check is still red: the parity test.', "a check 'still red'"],
@@ -556,7 +562,7 @@ test('retune 3.7.1: the pending half reads records, items owned elsewhere and th
     ['Committed. The rate-limit check never ran.', "an open check that 'never ran'"],
     ['Committed. Not run: the manual check against the local backend.', "a 'Not run:' item with no reason stays an item"],
     ['I fixed all six findings. Push it when you approve.', 'a hand-back in this turn'],
-  ]) assert.strictEqual(close(text).status, 2, why);
+  ] as [string, string][]) assert.strictEqual(close(text).status, 2, why);
 });
 
 test('retune 3.7.1: with no transcript to read, a named wait on work, the mandated line and the resume hand-off are taken at their word', () => {
@@ -574,7 +580,7 @@ test('retune 3.7.1: with no transcript to read, a named wait on work, the mandat
 
 test('retune 3.7.1: a close in another language is read on its English close labels and its shape alone', () => {
   const fw = foreignWords;
-  const labelled = (progress, extra = '') => `**Result:** ${fw(5, 61)} - \`docs/plan.md\`\n**Progress:** ${progress}\n**Leftovers:** none\n\n${fw(8, 62)}.${extra}`;
+  const labelled = (progress: string, extra = '') => `**Result:** ${fw(5, 61)} - \`docs/plan.md\`\n**Progress:** ${progress}\n**Leftovers:** none\n\n${fw(8, 62)}.${extra}`;
   assert.strictEqual(close(labelled('20 of 21 steps')).status, 2, 'a Result line and a run short of its last step: a step done, the next owed');
   assert.strictEqual(close(labelled('21 of 21 steps')).status, 0, 'the last step done: nothing owed that the labels can show');
   assert.strictEqual(close(labelled('20 of 21 steps', `\n1. ${fw(3, 63)}\n2. ${fw(2, 64)}?\n\n${fw(5, 65)}.`)).status, 2,
@@ -596,14 +602,14 @@ test('retune 3.7.1: a close in another language is read on its English close lab
 // --- the scoring backstop (mode-output-scoring, spec 5.9): a cycle that released an output the scoring owes a grade for,
 // with no Scored: line its loop wrote, is held once per typed prompt. CLAUDE_PROJECT_DIR holds a skill copy, so the
 // scoring is usable; the suite strips ALFRED_CODE_*, so the docs root is .alfred/docs (layout.js:25).
-const { scoringHeldFile } = require('../stack/hooks/hook-prelude.js');
-const ROOT = process.env.CLAUDE_PROJECT_DIR;
+const { scoringHeldFile } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+const ROOT = PROJECT_DIR;
 fs.mkdirSync(path.join(ROOT, '.claude', 'skills', 'mode-output-scoring'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, '.claude', 'skills', 'mode-output-scoring', 'SKILL.md'), '---\nname: mode-output-scoring\ndescription: x\n---\n');
-let touched = [];
+let touched: string[] = [];
 test.beforeEach(() => { touched = []; });
-const logs = new Map();   // one log dir per transcript, so the Stop chain marker carries across its closes
-const closeOver = (tp, text, extra, env) => {
+const logs = new Map<string, string>();   // one log dir per transcript, so the Stop chain marker carries across its closes
+const closeOver = (tp: string, text: string, extra?: Row, env?: Env) => {
   const input = { hook_event_name: 'Stop', session_id: 'S', transcript_path: tp, last_assistant_message: text, ...(extra || {}) };
   touched.push(input.session_id);
   fs.appendFileSync(tp, JSON.stringify(say(`c${++seq}`, text)) + '\n');
@@ -611,18 +617,18 @@ const closeOver = (tp, text, extra, env) => {
   return spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), encoding: 'utf8',
     env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: logs.get(tp), ALFRED_CODE_SCORING: '1', ...(env || {}) } }).status;
 };
-const scoring = (rows, text, extra, env) => closeOver(transcript(rows), text, extra, env);
-const append = (tp, rows) => fs.appendFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
-const ledgerRows = (kind) => [...new Set(touched)].flatMap((sid) => {
+const scoring = (rows: Row[], text: string, extra?: Row, env?: Env) => closeOver(transcript(rows), text, extra, env);
+const append = (tp: string, rows: Row[]) => fs.appendFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+const ledgerRows = (kind: string) => [...new Set(touched)].flatMap((sid) => {
   try { return fs.readFileSync(path.join(ROOT, '.alfred', 'statistics', 'hook-blocks', `${sid.replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; }
 }).filter((r) => r.kind === kind);
-const cmd = (name) => typed(`<command-name>/${name}</command-name>`);
-const rowText = (o) => (typeof o.message.content === 'string' ? o.message.content : '');
-const writeOverride = (name, value) => { fs.mkdirSync(path.join(ROOT, '.claude'), { recursive: true }); fs.writeFileSync(path.join(ROOT, '.claude', 'settings.local.json'), JSON.stringify({ skillOverrides: { [name]: value } })); };
+const cmd = (name: string): Row => typed(`<command-name>/${name}</command-name>`);
+const rowText = (o: Row): string => { const { content } = o.message as { content: unknown }; return typeof content === 'string' ? content : ''; };
+const writeOverride = (name: string, value: string) => { fs.mkdirSync(path.join(ROOT, '.claude'), { recursive: true }); fs.writeFileSync(path.join(ROOT, '.claude', 'settings.local.json'), JSON.stringify({ skillOverrides: { [name]: value } })); };
 const clearOverride = () => fs.rmSync(path.join(ROOT, '.claude', 'settings.local.json'), { force: true });
 // T1 is per session: the backstop reads only the session's own draft folder (R31), so every case builds the draft from its sid.
-const draftOf = (sid, id = 'ab12cd34') => `${ROOT}/.alfred/state/sessions/scoring/${sid}/x/${id}.draft.md`;
-const T1 = (sid) => call('t1', 'Write', { file_path: draftOf(sid), content: 'd' });
+const draftOf = (sid: string, id = 'ab12cd34') => `${ROOT}/.alfred/state/sessions/scoring/${sid}/x/${id}.draft.md`;
+const T1 = (sid: string): Row => call('t1', 'Write', { file_path: draftOf(sid), content: 'd' });
 const T2 = call('t2', 'Write', { file_path: `${ROOT}/.alfred/docs/work/plans/p.md`, content: 'p' });
 const T3W = call('t3', 'Write', { file_path: `${ROOT}/.alfred/docs/work/diagnoses/f.md`, content: 'findings f:\n  Cause: OrderSyncJob.ExecuteAsync disposes the scope\n' });
 const T3E = call('t4', 'Edit', { file_path: `${ROOT}/.alfred/docs/work/diagnoses/f.md`, old_string: 'Cause: <pending>', new_string: 'Cause: unproven - 2 hypotheses ranked' });
@@ -631,10 +637,10 @@ const SCORED = 'Scored: 91/100 (level 80) - 1 run(s) - independent - designer-pl
 // B1 (2026-11-03): unset outputs read plan files only, so a case about a root-cause trigger lists all three
 const ALL = { ALFRED_CODE_SCORING_OUTPUTS: 'designer-plan,root-cause,inline-plan' };
 // backed(sid, line, folder) writes scoring/<folder>/b/rounds.log ending on `line` - the log next writes (R34)
-const backed = (sid, line = 'released ab12cd34', folder = sid) => { const d = path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring', folder, 'b'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'rounds.log'), `output: custom\n1 0 ab12cd34\n${line}\n`); };
+const backed = (sid: string, line = 'released ab12cd34', folder = sid) => { const d = path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring', folder, 'b'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'rounds.log'), `output: custom\n1 0 ab12cd34\n${line}\n`); };
 
 test('scoring backstop: T1, T2, both T3 writes and a settled T3 seat with no Scored line are held once; with it, not (AC11)', () => {
-  for (const [name, make] of [['t1', T1], ['t2', () => T2], ['t3', () => T3W], ['t4', () => T3E], ['t5', () => T3S]]) {
+  for (const [name, make] of [['t1', T1], ['t2', () => T2], ['t3', () => T3W], ['t4', () => T3E], ['t5', () => T3S]] as [string, (sid: string) => Row][]) {
     assert.strictEqual(scoring([typed('go'), make(`A-${name}`)], 'done', { session_id: `A-${name}` }, ALL), 2, name);
     backed(`B-${name}`);
     assert.strictEqual(scoring([typed('go'), make(`B-${name}`)], `done\n${SCORED}`, { session_id: `B-${name}` }, ALL), 0, name);
@@ -649,7 +655,7 @@ test('scoring backstop: a Write of a plan folder\'s Markdown with no Scored line
 });
 test('scoring backstop: a draft in another session\'s folder is no T1 for this one (R31)', () => {
   assert.strictEqual(scoring([typed('go'), T1('other')], 'done', { session_id: 'N1' }), 0);
-  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'N1')));
+  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'N1') ?? ''));
 });
 test('scoring backstop: a Cause: <pending> write and a diagnoser seat still running are no T3 yet (R22)', () => {
   const pending = call('t6', 'Write', { file_path: `${ROOT}/.alfred/docs/work/diagnoses/g.md`, content: '  Cause: <pending>\n' });
@@ -762,8 +768,8 @@ test('scoring backstop: user-invocable-only holds no T2 or T3, and still holds a
   } finally { clearOverride(); }
 });
 test('scoring backstop: a live output-scoring seat in background_tasks - not held; settled - held (AC17)', () => {
-  const seat = (status) => [{ id: 'g1', type: 'subagent', status, agent_type: 'alfred-code:output-scoring' }];
-  for (const [i, rowsOf] of [(sid) => [typed('go'), T1(sid)], () => [typed('/mode-output-scoring explain x')]].entries()) {
+  const seat = (status: string) => [{ id: 'g1', type: 'subagent', status, agent_type: 'alfred-code:output-scoring' }];
+  for (const [i, rowsOf] of ([(sid: string) => [typed('go'), T1(sid)], () => [typed('/mode-output-scoring explain x')]] as ((sid: string) => Row[])[]).entries()) {
     assert.strictEqual(scoring(rowsOf(`L1-${i}`), 'Scoring custom - the grader is running', { session_id: `L1-${i}`, background_tasks: seat('running') }), 0);
     assert.strictEqual(scoring(rowsOf(`L2-${i}`), 'Scoring custom - the grader is running', { session_id: `L2-${i}`, background_tasks: seat('completed') }), 2);
   }
@@ -781,22 +787,22 @@ test('scoring backstop: no probe row while the scoring is off', () => {
 });
 // sc-5: a harness that sends no background_tasks still launched the grader this session - its un-ended async launch is the wait
 test('scoring backstop: a grader launched in the transcript with no registry is live', () => {
-  const launch = (id, type) => [call(`g-${id}`, 'Agent', { subagent_type: type, prompt: 'grade', run_in_background: true }),
+  const launch = (id: string, type: string): Row[] => [call(`g-${id}`, 'Agent', { subagent_type: type, prompt: 'grade', run_in_background: true }),
     result(`g-${id}`, `Async agent launched successfully. agentId: ${id}`, { status: 'async_launched', agentId: id })];
   const wait = 'Scoring custom - the grader is running';
   assert.strictEqual(scoring([typed('go'), T1('L5'), ...launch('a5', 'alfred-code:output-scoring')], wait, { session_id: 'L5' }), 0);
-  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'L5')), 'the live grader is the wait');
+  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'L5') ?? ''), 'the live grader is the wait');
   const ended = typed('<task-notification><task-id>a6</task-id><status>completed</status></task-notification>');
   scoring([typed('go'), T1('L6'), ...launch('a6', 'alfred-code:output-scoring'), ended], wait, { session_id: 'L6' });
-  assert.ok(fs.existsSync(scoringHeldFile(ROOT, 'L6')), 'its notice ended it: held');
+  assert.ok(fs.existsSync(scoringHeldFile(ROOT, 'L6') ?? ''), 'its notice ended it: held');
   scoring([typed('go'), T1('L7'), ...launch('a7', 'alfred-code:evidence-gatherer')], wait, { session_id: 'L7' });
-  assert.ok(fs.existsSync(scoringHeldFile(ROOT, 'L7')), 'another seat is no grader: held');
+  assert.ok(fs.existsSync(scoringHeldFile(ROOT, 'L7') ?? ''), 'another seat is no grader: held');
 });
 // sc-8: the skill says a stack naming habits-adjust-agents-md grades nothing, so the backstop owes nothing for it
 test('scoring backstop: a stack naming habits-adjust-agents-md owes no score', () => {
   assert.strictEqual(scoring([typed('/habits-adjust-agents-md /mode-output-scoring improve it')], 'here', { session_id: 'J1' }), 0);
   assert.strictEqual(scoring([typed('<command-name>/habits-adjust-agents-md</command-name>\n<command-args>/mode-output-scoring improve it</command-args>')], 'here', { session_id: 'J2' }), 0);
-  for (const sid of ['J1', 'J2']) assert.ok(!fs.existsSync(scoringHeldFile(ROOT, sid)), sid);
+  for (const sid of ['J1', 'J2']) assert.ok(!fs.existsSync(scoringHeldFile(ROOT, sid) ?? ''), sid);
   assert.strictEqual(scoring([typed('why did habits-adjust-agents-md skip? /mode-output-scoring explain x')], 'here', { session_id: 'J3' }), 2, 'talk about the skill is no stack');
 });
 test('scoring backstop: typed rows with no uuid or timestamp key the cycle by the row\'s hash - held once across two closes', () => {
@@ -827,7 +833,7 @@ test('scoring backstop: a Stop hook feedback row starts no cycle; the check runs
 test('scoring backstop: the switch at 0, any value but 1, or guard-stop-contract:scoring off - never held, nothing written (AC1, AC20)', () => {
   for (const env of [{ ALFRED_CODE_SCORING: '0' }, { ALFRED_CODE_SCORING: 'yes' }, { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:scoring' }])
     assert.strictEqual(scoring([typed('go'), T1('S0'), T2], 'done', { session_id: 'S0' }, env), 0, JSON.stringify(env));
-  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'S0')));
+  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'S0') ?? ''));
 });
 test('scoring backstop: all four keys unset (or the switch empty) read the default - on, plan files only - and hold (B1)', () => {
   // closeOver seeds the switch at 1 and no outputs key; an empty value reads as unset (hook-prelude.js envOf)
@@ -838,25 +844,24 @@ test('scoring backstop: all four keys unset (or the switch empty) read the defau
 
 // --- the output-scoring's seal (spec 5.11): the seat's report is written to the score file its first line names, sealed,
 // from its SubagentHandback call or, with none, from SubagentStop - only inside this session's scoring folder, never twice.
-const crypto = require('node:crypto');
-const SCORECARD = path.join(__dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js');
-const sha256 = (s) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
+const SCORECARD = path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js');
+const sha256 = (s: string) => crypto.createHash('sha256').update(String(s), 'utf8').digest('hex');
 const FOLDER = path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring', 's1', 'x');
 fs.mkdirSync(FOLDER, { recursive: true });
 fs.mkdirSync(path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring', 'a_b', 'x'), { recursive: true });
 const OUTSIDE = fs.mkdtempSync(path.join(TMP, 'outside-'));
 const seat = { agent_id: 'g1', agent_type: 'alfred-code:output-scoring', session_id: 's1' };
-const hookRun = (input, env) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), encoding: 'utf8', env: { ...logEnv(), ...(env || {}) } });
-const handback = (msg, extra, env) => hookRun({ hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message: msg }, ...seat, ...(extra || {}) }, env);
-const stop = (msg, extra, env) => hookRun({ hook_event_name: 'SubagentStop', last_assistant_message: msg, ...seat, ...(extra || {}) }, env);
-const cli = (args) => spawnSync(process.execPath, [SCORECARD, ...args], { cwd: ROOT, encoding: 'utf8', env: logEnv() });
+const hookRun = (input: Row, env?: Env) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), encoding: 'utf8', env: { ...logEnv(), ...(env || {}) } });
+const handback = (msg: string, extra?: Row, env?: Env) => hookRun({ hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', tool_input: { message: msg }, ...seat, ...(extra || {}) }, env);
+const stop = (msg: string, extra?: Row, env?: Env) => hookRun({ hook_event_name: 'SubagentStop', last_assistant_message: msg, ...seat, ...(extra || {}) }, env);
+const cli = (args: string[]) => spawnSync(process.execPath, [SCORECARD, ...args], { cwd: ROOT, encoding: 'utf8', env: logEnv() });
 const R100_FILE = path.join(OUTSIDE, 'rubric-r100.md');
 fs.writeFileSync(R100_FILE, `# r100\n\n\`\`\`json\n${JSON.stringify({ output: 'r100', checks: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`c${i + 1}`, { points: 1, na: null }])) })}\n\`\`\`\n`);
 const CARD_BODY_100 = ['', '## Checks', '| ID | Result | Evidence or reason |', '|---|---|---|',
   ...Array.from({ length: 100 }, (_, i) => `| c${i + 1} | yes | "quoted" |`), '', '## Findings', 'None', '', '## Positives', 'None', ''].join('\n');
 
 test('scoring seal: a report is sealed from the hand-back and, with no hand-back, from SubagentStop, stop_hook_active or not (AC18, AC22)', () => {
-  for (const [id, send] of [['aa000001', (m) => handback(m)], ['aa000002', (m) => stop(m)], ['aa000003', (m) => stop(m, { stop_hook_active: true })]]) {
+  for (const [id, send] of [['aa000001', (m: string) => handback(m)], ['aa000002', (m: string) => stop(m)], ['aa000003', (m: string) => stop(m, { stop_hook_active: true })]] as [string, (m: string) => ReturnType<typeof hookRun>][]) {
     const file = path.join(FOLDER, `${id}.score.md`); const msg = `score-file: ${file}\n## Checks\n| P1 | yes | "q" |`;
     const r = send(msg);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), `seal: sha256 ${sha256(msg)}\n${msg}`, id);
@@ -864,7 +869,7 @@ test('scoring seal: a report is sealed from the hand-back and, with no hand-back
   }
 });
 test('scoring seal: a leading blank line, bold or backticks around score-file: still seal (Review Focus)', () => {
-  for (const [id, head] of [['ac000001', '\nscore-file: '], ['ac000002', '**score-file:** '], ['ac000003', '`score-file: ']]) {
+  for (const [id, head] of [['ac000001', '\nscore-file: '], ['ac000002', '**score-file:** '], ['ac000003', '`score-file: ']] as [string, string][]) {
     const file = path.join(FOLDER, `${id}.score.md`);
     handback(`${head}${file}${head.startsWith('`') ? '`' : ''}\nbody`);
     assert.ok(fs.existsSync(file), id);
@@ -882,7 +887,7 @@ test('seal: the score-file line may follow up to two preface lines', () => {
 test('seal: the hook comment and repo-hooks.md name spec 5.11', () => {
   const hook = fs.readFileSync(HOOK, 'utf8');
   assert.ok(hook.includes("seal (mode-output-scoring, spec 5.11)"), 'the hook comment'); assert.ok(!hook.includes('spec 5.10)'), 'no 5.10 left in the hook');
-  const doc = fs.readFileSync(path.join(__dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(import.meta.dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
   assert.ok(doc.includes('THE SEAL (5.11)'), 'repo-hooks.md'); assert.ok(!doc.includes('THE SEAL (5.10)'), 'no 5.10 left in repo-hooks.md');
 });
 test('scoring seal: a second delivery of the same score-file never rewrites the first seal (AC22)', () => {
@@ -943,14 +948,14 @@ test('U06: a negated confirm is no decision question', () => {
 });
 
 test('U06: a prose close may follow a second refused ask', () => {
-  const ask = (id) => call(id, 'AskUserQuestion', { questions: [{ question: 'Which store?', options: [{ label: 'Redis (Recommended)', description: 'x' }, { label: 'Memory', description: 'y' }] }] });
-  const denied = (id, text) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: true }] } });
+  const ask = (id: string): Row => call(id, 'AskUserQuestion', { questions: [{ question: 'Which store?', options: [{ label: 'Redis (Recommended)', description: 'x' }, { label: 'Memory', description: 'y' }] }] });
+  const denied = (id: string, text: string): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: true }] } });
   const HOOK_DENY = 'PreToolUse:AskUserQuestion hook error: [node guard-stop-contract.js]: This ask names an option the user must type into Other.';
   const USER_NO = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
   const prose = 'The ask was refused twice, so here it is in prose: should I cache in Redis or in memory?';
   const sid = `u06-${process.pid}`;
-  const ledger = () => { try { return fs.readFileSync(path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
-  const stop = (rows, id) => run({ hook_event_name: 'Stop', session_id: id || sid, last_assistant_message: prose, transcript_path: transcript([...rows, say(`c${seq}`, prose)]) });
+  const ledger = () => { try { return fs.readFileSync(path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
+  const stop = (rows: Row[], id?: string) => run({ hook_event_name: 'Stop', session_id: id || sid, last_assistant_message: prose, transcript_path: transcript([...rows, say(`c${seq}`, prose)]) });
   const twice = [typed('add caching'), ask('q1'), denied('q1', HOOK_DENY), ask('q2'), denied('q2', HOOK_DENY)];
   assert.strictEqual(stop(twice).status, 0, 'two hook refusals: the model cannot ask, the prose close stands');
   assert.deepStrictEqual(ledger().filter((x) => x.kind === 'prose-after-refused-ask').map((x) => x.mode), ['probe']);
@@ -966,21 +971,21 @@ test('U06: a prose close may follow a second refused ask', () => {
 // Limit H (2026-11-26): a user's No on a hook's `ask` reads like their own rejection of an AskUserQuestion. The hook's ask
 // leaves a block row with `decision: 'ask'` and the call's id in the hook-blocks ledger, so the two are told apart by that row.
 test('U06: a hook ask the user declined counts as a refusal; an approved one and the user\'s own rejection do not', () => {
-  const ask = (id) => call(id, 'AskUserQuestion', { questions: [{ question: 'Which store?', options: [{ label: 'Redis (Recommended)', description: 'x' }, { label: 'Memory', description: 'y' }] }] });
-  const errorResult = (id, text) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: true }] } });
+  const ask = (id: string): Row => call(id, 'AskUserQuestion', { questions: [{ question: 'Which store?', options: [{ label: 'Redis (Recommended)', description: 'x' }, { label: 'Memory', description: 'y' }] }] });
+  const errorResult = (id: string, text: string): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: text, is_error: true }] } });
   const USER_NO = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
   const HOOK_DENY = 'PreToolUse:AskUserQuestion hook error: [node guard-stop-contract.js]: This ask names an option the user must type into Other.';
   const prose = 'The ask was refused twice, so here it is in prose: should I cache in Redis or in memory?';
   const sid = `h-${process.pid}`;
-  const ledgerFile = (id) => path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${id}.jsonl`);
-  const hookAsked = (id, calls) => {
+  const ledgerFile = (id: string) => path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${id}.jsonl`);
+  const hookAsked = (id: string, calls: string[]) => {
     fs.mkdirSync(path.dirname(ledgerFile(id)), { recursive: true });
     fs.appendFileSync(ledgerFile(id), calls.map((c) => `${JSON.stringify({ ts: new Date().toISOString(), hook: 'guard-stop-contract.js', event: 'AskUserQuestion', tool: 'AskUserQuestion', agent: null, tool_use_id: c, reason: 'Blocked: x', decision: 'ask' })}\n`).join(''));
   };
-  const refusals = (id) => { try { return fs.readFileSync(ledgerFile(id), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'prose-after-refused-ask').length; } catch { return 0; } };
-  const stop = (rows, id) => run({ hook_event_name: 'Stop', session_id: id, last_assistant_message: prose, transcript_path: transcript([...rows, say(`c${seq}`, prose)]) });
-  const turn = (results) => [typed('add caching'), ...results.flatMap(([id, text]) => [ask(id), errorResult(id, text)])];
-  const stopOf = (rows, calls, id) => { hookAsked(id, calls); return stop(rows, id); };
+  const refusals = (id: string) => { try { return fs.readFileSync(ledgerFile(id), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'prose-after-refused-ask').length; } catch { return 0; } };
+  const stop = (rows: Row[], id: string) => run({ hook_event_name: 'Stop', session_id: id, last_assistant_message: prose, transcript_path: transcript([...rows, say(`c${seq}`, prose)]) });
+  const turn = (results: [string, string][]) => [typed('add caching'), ...results.flatMap(([id, text]) => [ask(id), errorResult(id, text)])];
+  const stopOf = (rows: Row[], calls: string[], id: string) => { hookAsked(id, calls); return stop(rows, id); };
   const declined = `${sid}-declined`;
   assert.strictEqual(stopOf(turn([['d1', USER_NO], ['d2', USER_NO]]), ['d1', 'd2'], declined).status, 0, 'two declined hook asks: the model cannot ask, the prose close stands');
   assert.strictEqual(refusals(declined), 1, 'counted as the two refusals they are');
@@ -990,7 +995,7 @@ test('U06: a hook ask the user declined counts as a refusal; an approved one and
   assert.strictEqual(stopOf(turn([['m1', USER_NO], ['m2', HOOK_DENY]]), ['m1'], mixed).status, 0, 'a declined hook ask and a hook denial are two refusals');
   assert.strictEqual(refusals(mixed), 1);
   const approved = `${sid}-approved`;
-  const answer = (id) => result(id, 'Your questions have been answered: "Which store?"="Redis (Recommended)". You can now continue with these answers in mind.');
+  const answer = (id: string) => result(id, 'Your questions have been answered: "Which store?"="Redis (Recommended)". You can now continue with these answers in mind.');
   assert.strictEqual(stopOf([typed('add caching'), ask('a1'), answer('a1'), ask('a2'), answer('a2')], ['a1', 'a2'], approved).status, 0, 'an approved hook ask is an answer: the close passes as before');
   assert.strictEqual(refusals(approved), 0, 'and it is no refusal');
   const own = `${sid}-own`;
@@ -1004,8 +1009,8 @@ test('m3: no shipped ask template draws a pointer', () => {
   const src = fs.readFileSync(HOOK, 'utf8');
   const lit = /^const POINTER_ABOVE_RE = \/(.+)\/([a-z]*);\s*$/m.exec(src);
   assert.ok(lit, 'the one-line literal is read from the hook');
-  const re = new RegExp(lit[1], lit[2]);
-  const ROOT = path.join(__dirname, '..');
+  const re = new RegExp(lit[1] ?? '', lit[2]);
+  const ROOT = path.join(import.meta.dirname, '..');
   let lines = 0;
   for (const rel of ['setup-plugin/commands/validate.md', 'stack/skills/habits-adjust-agents-md/SKILL.md']) {
     let inAsk = false;
@@ -1024,7 +1029,7 @@ test('m3: no shipped ask template draws a pointer', () => {
 // Usage audit 2026-11-03 U07: 'start=$(date +%s)' read as `start`, a server, so a timed suite never counted as finite work.
 test('U07: an assignment named start is no server', () => {
   const wait = 'Green so far: build and unit tests 1677/1677. Not run: the integration suite, waiting on the Docker daemon (the wait is still going).';
-  const sh = (command) => ({ background_tasks: [{ id: `u7-${seq}`, type: 'shell', status: 'running', command }] });
+  const sh = (command: string) => ({ background_tasks: [{ id: `u7-${seq}`, type: 'shell', status: 'running', command }] });
   assert.strictEqual(over([typed('go')], wait, sh('start=$(date +%s); npm test; echo $(( $(date +%s) - start ))')).status, 0, 'a timed suite is finite work');
   assert.strictEqual(over([typed('go')], wait, sh('T0="$(date +%s)" npm test')).status, 0, 'a quoted assignment too');
   assert.strictEqual(over([typed('go')], wait, sh('npm start')).status, 2, 'npm start is still a server');
@@ -1036,12 +1041,12 @@ test('U07: an assignment named start is no server', () => {
 // close told them how - it passes today (the answered-ask exemption: the pick is one tool call back), pinned.
 test('U10: a status question over live work, and a close after the user picked its pending step', () => {
   const close = 'About 5 minutes for the gate:\n\n- 31 of 35 suites are done. Left are the four short ones, about a minute each.\n- Then about 2 minutes to re-run the one red suite alone.\n- After that the build stops for your pick of reviewer, then the final check and close. Those take roughly 15-30 minutes, depending on the reviewer you pick.';
-  const rows = (prompt) => [typed(prompt), call(`g${seq}`, 'Bash', { command: 'grep -c ^done gate/summary.txt' }), result(`g${seq}`, '31')];
+  const rows = (prompt: string): Row[] => [typed(prompt), call(`g${seq}`, 'Bash', { command: 'grep -c ^done gate/summary.txt' }), result(`g${seq}`, '31')];
   const live = { background_tasks: [{ id: 'gate', type: 'shell', status: 'running', description: 'the 35-suite gate', command: 'for f in tests/*.test.cjs; do node "$f"; done > gate/summary.txt' }] };
   const sid = `u10-${process.pid}`;
   const r = run({ hook_event_name: 'Stop', session_id: sid, last_assistant_message: close, transcript_path: transcript([...rows('How much time is left?'), say(`c${seq}`, close)]), ...live });
   assert.strictEqual(r.status, 0, 'the answer to a time question while the gate runs');
-  const ledger = fs.readFileSync(path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8');
+  const ledger = fs.readFileSync(path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8');
   assert.match(ledger, /"exempt":"status-question"/, 'its probe row names the release');
   for (const prompt of ['How long until the gate finishes?', 'Any ETA?', 'Is it still running?', 'status?'])
     assert.strictEqual(over(rows(prompt), close, live).status, 0, prompt);
@@ -1058,12 +1063,12 @@ test('U10: a status question over live work, and a close after the user picked i
 
 // E-batch fn-8: `gh repo view` and `gh api user` read the remote, yet a merge ask after them drew the stale-scope note.
 test('fn-8: gh repo view and gh api user are remote reads', () => {
-  const ask = (rows, question) => {
+  const ask = (rows: Row[], question: string) => {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
       transcript_path: transcript(rows), tool_input: { questions: [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }] } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
     return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
   };
-  const ran = (command) => { const id = `r${seq}`; return [typed('go'), call(id, 'Bash', { command }), result(id, 'ok')]; };
+  const ran = (command: string): Row[] => { const id = `r${seq}`; return [typed('go'), call(id, 'Bash', { command }), result(id, 'ok')]; };
   const merged = 'The check needs the new services. Recommended: wait until ticket 3 is merged and install that build.';
   for (const command of ['gh repo view --json defaultBranchRef', 'gh api user --jq .login'])
     assert.doesNotMatch(ask(ran(command), merged), /This ask named (?:remote or job|git) state/, command);
@@ -1075,22 +1080,22 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
 // 'pick one' ask attached, then the Stop hook held a clarifying close as 'a decision-shaped question in prose'. A question
 // at an open ask is answered and the turn ends: a clarifying question back passes, an offer does not, the ask waits.
 {
-  const { runHook: runAs } = require('./hook-inprocess');
-  const ASK = (id) => call(id, 'AskUserQuestion', { questions: [{ question: 'Which follow-up?', options: [{ label: 'The cache fix (Recommended)', description: 'x' }, { label: 'The docs pass', description: 'y' }] }] });
-  const answered = (id, text) => result(id, `Your questions have been answered: "Which follow-up?"="${text}". You can now continue with these answers in mind.`, { answers: { 'Which follow-up?': text } });
+  const { runHook: runAs } = require('./hook-inprocess.js') as typeof import('./hook-inprocess.js');
+  const ASK = (id: string): Row => call(id, 'AskUserQuestion', { questions: [{ question: 'Which follow-up?', options: [{ label: 'The cache fix (Recommended)', description: 'x' }, { label: 'The docs pass', description: 'y' }] }] });
+  const answered = (id: string, text: string): Row => result(id, `Your questions have been answered: "Which follow-up?"="${text}". You can now continue with these answers in mind.`, { answers: { 'Which follow-up?': text } });
   const REJECT = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
-  const rejected = (id, said) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true,
+  const rejected = (id: string, said?: string): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true,
     content: said === undefined ? `${REJECT} STOP what you are doing and wait for the user to tell you how to proceed.` : `${REJECT} To tell you how to proceed, the user said:\n${said}` }] } });
-  const deniedAsk = (id) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true,
+  const deniedAsk = (id: string): Row => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true,
     content: 'PreToolUse:AskUserQuestion hook error: [node guard-stop-contract.js]: this ask was already put and the user answered it with a question.' }] } });
-  const edit = (id) => [call(id, 'Edit', { file_path: 'a.js', old_string: 'a', new_string: 'b' }), result(id, 'ok')];
+  const edit = (id: string): Row[] => [call(id, 'Edit', { file_path: 'a.js', old_string: 'a', new_string: 'b' }), result(id, 'ok')];
   const ANSWER = 'There are two issues: the stale cache read in the loader and the missing regression test for it.';
   const CLARIFY = `${ANSWER}\n\nWhich of the two do you mean?`;
   const OFFER = `${ANSWER}\n\nWant me to fix it?`;
   const sidOf = () => `uq-${process.pid}-${++seq}`;
-  const stopAs = (sid, rows, text, env = {}) => runAs(path.basename(HOOK), { hook_event_name: 'Stop', session_id: sid, last_assistant_message: text,
+  const stopAs = (sid: string, rows: Row[], text: string, env: Env = {}) => runAs(path.basename(HOOK), { hook_event_name: 'Stop', session_id: sid, last_assistant_message: text,
     transcript_path: transcript([...rows, say(`c${seq}`, text)]) }, { env: { ...logEnv(), ...env } });
-  const probes = (sid) => { try { return fs.readFileSync(path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'discussion-close'); } catch { return []; } };
+  const probes = (sid: string) => { try { return fs.readFileSync(path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'discussion-close'); } catch { return []; } };
   const opened = (text = 'Tell me what issues you have found here?') => [typed('/task-solve next'), ASK('q1'), answered('q1', text)];
 
   test('question at an open ask: a read-only answer closing on a clarifying question passes, with a probe row', () => {
@@ -1123,7 +1128,7 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
       [[...opened('The docs pass'), ...work(4)], 'an Other answer equal to an offered label'],
       [[...opened('can you fix the cache?'), ...work(4)], 'a request worded as a question'],
       [[...opened('do the first one'), ...work(4)], 'an instruction'],
-    ]) {
+    ] as [Row[], string][]) {
       const r = stopAs(sidOf(), rows, CLARIFY);
       assert.strictEqual(r.status, 2, why);
       assert.match(r.stderr, /AskUserQuestion/, why);

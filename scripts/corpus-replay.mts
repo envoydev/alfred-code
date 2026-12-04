@@ -152,9 +152,9 @@ export const UNEXERCISED: Record<string, string> = {
   'guard-unapproved-dispatch.js::SubagentStop':
     'marks the started agent\'s cap file and prints nothing - no verdict to replay; pinned in agent-cap.test.mts',
   // Wired 2026-10-25 (mode-output-scoring). The seal acts only on an output-scoring seat's hand-back, a seat the corpus
-  // predates; what it writes is pinned in guard-stop-closes.test.js ('scoring seal').
+  // predates; what it writes is pinned in guard-stop-closes.test.mts ('scoring seal').
   'guard-stop-contract.js::PreToolUse:SubagentHandback':
-    'the corpus predates the output-scoring seat; the seal is pinned in guard-stop-closes.test.js',
+    'the corpus predates the output-scoring seat; the seal is pinned in guard-stop-closes.test.mts',
   // The config guard judges one thing since complexity stage 1 B11: a write that switches a protective guard off
   // (SYS-01, 2026-11-03), which the corpus predates. The lint-config judge these routes were measured on (2026-09-23, 820
   // transcripts: 29,058 Bash and 1,523 Write payloads, no fire) left with B11. The gate fires on both routes in

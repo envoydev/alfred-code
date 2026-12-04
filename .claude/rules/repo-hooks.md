@@ -1252,7 +1252,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     the newest typed prompt is a status or time question ('How much time is left?', 'Any ETA?') and the Stop registry
     holds live work this session launched - the answer they asked for. Any typed question (a wh-word opener, or '?' after is/are/do/does/did/have/has - never 'can/could/would/will you', 'please' or 'do it') is exempt too, `typed-question` (B12, 2026-11-27), unless the reply hands a decision over ('up to you', 'your call'); a close of numbered or bulleted steps for the user that ends on exactly 'then tell me', 'let me know when' or 'tell me when it is done' (a short tail after when/once/after, never 'which one', 'if I should', 'when you want' or 'when to') is instructions, no prose ask (B13). The
     audit's second U10 close (68541f68: the user picked the login route, the close told them how) already passes through
-    the answered-ask exemption and is pinned in `guard-stop-closes.test.js`.
+    the answered-ask exemption and is pinned in `guard-stop-closes.test.mts`.
     THE RETUNE (3.7.1; the user's ruling of 2026-11-03: hold the judge, keep the regex, cover more): a labelled corpus of
     real closes, read on the judge's own criteria (94 labelled - the 18 replayed plus 76 sampled from 3,482), set every
     change, each citing its corpus pattern in a code comment; `docs/stop-done-regex-v2-evidence.md` holds the method and the
@@ -1430,7 +1430,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     transcript holds with no notice that ended it is (sc-5, the launch scan `liveBackgroundWork` reads); a seat's Stop and
     a transcript-less Stop judge nothing; no opening row writes one `scoring-cycle-unread` row while the scoring is on, none
     while it is off (sc-11). The hold's block row names `branch: scoring` (AC11, AC14, AC16, AC17,
-    AC19, AC24, AC25; `guard-stop-closes.test.js`, 'scoring backstop'). THE SEAL (5.11): an `output-scoring` seat's report
+    AC19, AC24, AC25; `guard-stop-closes.test.mts`, 'scoring backstop'). THE SEAL (5.11): an `output-scoring` seat's report
     names its score file on one of its first three non-empty lines (`*` and backticks dropped; a line or two of preface,
     sc-10); PreToolUse `SubagentHandback` - or SubagentStop's
     `last_assistant_message` for a run with no hand-back, before that route's `stop_hook_active` exit - writes it as
