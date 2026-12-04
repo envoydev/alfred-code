@@ -630,7 +630,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     one-folder glob is sized per file (no sweep while all of them print at most THRESHOLD lines and BIG_BYTES); a
     relative target with no file at any anchor prints nothing, after a `cd` the guard cannot follow too (it failed
     CLOSED there until complexity stage 1 A5, and never fired); a
-    `.md` under the docs root's `work/plans/` (or the pre-2.8.0 `plans/`) reads whole, and so does one under `<data root>/state/sessions/scoring/` - the output scoring's draft, the grader's mandated input (`guard-read-write.test.js`); a markup template's denial names `grep -n`, never the symbol
+    `.md` under the docs root's `work/plans/` (or the pre-2.8.0 `plans/`) reads whole, and so does one under `<data root>/state/sessions/scoring/` - the output scoring's draft, the grader's mandated input (`guard-read-write.test.mts`); a markup template's denial names `grep -n`, never the symbol
     overview; and the convention-rule notice reads no `>` inside quotes and no write target outside the project. Audit
     2026-10-20 H7: a `find <dirs> -name <one literal name> -exec cat` (or `| xargs cat`) is a sweep of whatever files that
     name matches - a bounded walk from the find's start points (`NAMED_FIND_CAP`, 20,000 entries) sizes each match, and
@@ -646,7 +646,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     of the file's lines the cap still leaves; audit 2026-10-11 SD16, 5984019e). Its convention-rule announcement
     names only a rule in the project's own `.claude/rules` - a plugin-launched hook's sibling `rules/` is
     the whole catalog (it named `winforms-conventions.md` to a project without it, the 2026-09-26 pilot); with no rules
-    directory anywhere it cannot tell and names the rule (a recorded choice, pinned in `guard-read-write.test.js`); a
+    directory anywhere it cannot tell and names the rule (a recorded choice, pinned in `guard-read-write.test.mts`); a
     target is resolved where the shell stands after a `cd` (`cd /tmp && cat > x.ts` names no rule - audit 2026-10-10).
   - `guard-secret-value.js` (PostToolUse and PostToolUseFailure on `Bash` - THE OUTPUT MASKER, below; PreToolUse `Read` + `Grep` + the shell route + a filesystem server's `read_text_file` /
     `read_file` / `read_media_file` / `read_multiple_files` under any registration name, whose `path` (a `head` judged as

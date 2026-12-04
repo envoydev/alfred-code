@@ -4,19 +4,22 @@
 // so each pins a real regression - a false positive that blocked honest work and taught the model a
 // bypass, or a remedy that could not be run. Both directions carry equal weight: the shape that was
 // wrongly blocked passes now, and the dump or the out-of-tree write the gate exists for still blocks.
-'use strict';
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite, legacyBlock, verdictOf } from './hook-test-env.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+// The shell-writes.js loads stay lazy, at the cases that read it.
+const require = createRequire(import.meta.url);
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const READ = path.join(HOOKS, 'guard-read-whole-file.js');
 const XWRITE = path.join(HOOKS, 'guard-cross-project-write.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-rw-'));
@@ -28,16 +31,18 @@ process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 process.env.ALFRED_CODE_DOCS_PATH = path.join(TMP, 'ledger');
 const ROOT = process.env.CLAUDE_PROJECT_DIR;
 
-const { legacyBlock, verdictOf } = require('./hook-test-env.mts');
-const run = (hook, payload, opts) => legacyBlock(spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
-const bash = (hook, command, opts) => run(hook, { tool_name: 'Bash', tool_input: { command } }, opts);
-const ctxOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
+interface RunResult { status: number | null; stdout: string; stderr: string }
+interface RunOptions { cwd?: string; env?: NodeJS.ProcessEnv }
+type Payload = Record<string, unknown>;
+const run = (hook: string, payload: Payload, opts?: RunOptions): RunResult => legacyBlock(spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) as RunResult;
+const bash = (hook: string, command: string, opts?: RunOptions): RunResult => run(hook, { tool_name: 'Bash', tool_input: { command } }, opts);
+const ctxOf = (r: RunResult): string => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
 const sid = () => `rw-${Math.random().toString(36).slice(2)}`;
 // The announcement is once per rule per SESSION, so every case names the session it spends.
 // Run in the scratch root unless a case anchors elsewhere: the hook reads what is installed from the CWD's
 // `.claude/rules` too, and this checkout's holds only the repo's own rules since 2.1.6 (no convention rule),
 // so a run left at the checkout's cwd announced nothing - red here and in CI.
-const announce = (command, session_id, hook = READ, opts = { cwd: ROOT }) => ctxOf(run(hook, { tool_name: 'Bash', tool_input: { command }, session_id }, opts));
+const announce = (command: string, session_id: string, hook = READ, opts: RunOptions = { cwd: ROOT }): string => ctxOf(run(hook, { tool_name: 'Bash', tool_input: { command }, session_id }, opts));
 const LONG_JS = 'const a = 1;\n'.repeat(500); // over the 400-line threshold
 
 test('guard-read-whole-file: the convention rule is announced for the WRITE TARGET, never for an executed script or a 2>/dev/null', () => {
@@ -162,7 +167,7 @@ test('guard-read-whole-file: no navigation remedy for a tree no symbol lookup in
   assert.doesNotMatch(run(READ, { tool_name: 'Read', tool_input: { file_path: inSerena } }).stderr, /navigation line of your session-start tool order - its ToolSearch select: loads them/,
     "the old .serena tree either");
   // The data root (.alfred) holds the docs, the state and an old server's data: no navigation remedy there either.
-  for (const [root, env] of [['.alfred', {}]])
+  for (const [root, env] of [['.alfred', {}]] satisfies [string, NodeJS.ProcessEnv][])
   {
     const inData = path.join(ROOT, root, 'serena', 'home', 'big.ts');
     fs.mkdirSync(path.dirname(inData), { recursive: true });
@@ -212,7 +217,7 @@ test('audit 2026-10-08: a screenshot Read and a PDF Read naming its pages pass; 
   // The issue-diagnoser reads a screenshot, and a rendered image costs its pixels (at most 4,784 visual tokens,
   // platform.claude.com/docs/en/build-with-claude/vision) - every PNG over 60KB was blocked, and so was a paged PDF.
   const dir = fs.mkdtempSync(path.join(TMP, 'shots-'));
-  const read = (file_path, extra = {}) => run(READ, { tool_name: 'Read', tool_input: { file_path, ...extra } }).status;
+  const read = (file_path: string, extra: Payload = {}) => run(READ, { tool_name: 'Read', tool_input: { file_path, ...extra } }).status;
   for (const name of ['shot.png', 'photo.JPG', 'anim.gif', 'pic.webp']) {
     fs.writeFileSync(path.join(dir, name), Buffer.alloc(100 * 1024, 1));
     assert.equal(read(path.join(dir, name)), 0, `${name}: a rendered image`);
@@ -222,7 +227,7 @@ test('audit 2026-10-08: a screenshot Read and a PDF Read naming its pages pass; 
   assert.equal(read(path.join(dir, 'doc.pdf')), 2, 'a whole one is still its whole size');
   // hooks review 2026-10-16: the Read tool pages a PDF itself - one of 10 pages or fewer reads whole, a longer one is
   // sent to `pages`, never to the binary remedy
-  const pdf = (n) => Buffer.concat([Buffer.from('%PDF-1.4\n'), ...Array.from({ length: n }, (_, i) => Buffer.from(`${i + 3} 0 obj << /Type /Page /Parent 2 0 R >> endobj\n`)),
+  const pdf = (n: number) => Buffer.concat([Buffer.from('%PDF-1.4\n'), ...Array.from({ length: n }, (_, i) => Buffer.from(`${i + 3} 0 obj << /Type /Page /Parent 2 0 R >> endobj\n`)),
     Buffer.from('2 0 obj << /Type /Pages /Count 1 >> endobj\n'), Buffer.alloc(100 * 1024, 32)]);
   fs.writeFileSync(path.join(dir, 'short.pdf'), pdf(3));
   assert.equal(read(path.join(dir, 'short.pdf')), 0, 'a 3-page PDF reads whole');
@@ -241,7 +246,7 @@ test('audit 2026-10-08: a span, an identity filter, a glob or a listing past the
   // audit 2026-10-20 C28: a glob is sized by what it expands to, so the skills sweep needs files past THRESHOLD in all
   fs.mkdirSync(path.join(dir, 'skills', 'b'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'skills', 'b', 'SKILL.md'), 'line\n'.repeat(450));
-  const sh = (command, tool_name = 'Bash') => run(READ, { tool_name, tool_input: { command }, session_id: sid(), cwd: dir },
+  const sh = (command: string, tool_name = 'Bash') => run(READ, { tool_name, tool_input: { command }, session_id: sid(), cwd: dir },
     { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }).status;
   for (const c of ['head -n 9999 big.ts', 'sed -n 1,99999p big.ts', 'tail -n +2 big.ts', 'cat big.ts | grep ""', 'cat big.ts | awk 1',
     'cat big.ts | head -n 9999', 'cat skills/*/SKILL.md', "cat $(find src -name '*.ts')", 'cat big.md'])
@@ -257,8 +262,7 @@ test('audit 2026-10-08: parallel ranged Reads cannot each pass the cumulative ca
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'par-')));
   const file = path.join(dir, 'big.ts');
   fs.writeFileSync(file, 'const a = 1;\n'.repeat(500));
-  const { spawn } = require('node:child_process');
-  const ranged = (session_id, file_path, offset) => new Promise((resolve) => {
+  const ranged = (session_id: string, file_path: string, offset: number) => new Promise<ReturnType<typeof verdictOf>>((resolve) => {
     const p = spawn(process.execPath, [READ], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
     let stdout = '';
     p.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -284,7 +288,7 @@ test('guard-cross-project-write: a quote inside a $( ) substitution does not clo
   // closed the outer double-quote span, so every span after it flipped and the later
   // `sed 's/<OutputType>//'` read as a redirection to `//`. ~112k tokens re-sent on the retry.
   const other = fs.mkdtempSync(path.join(TMP, 'projB-'));
-  const xp = (command) => run(XWRITE, { tool_name: 'Bash', tool_input: { command } },
+  const xp = (command: string) => run(XWRITE, { tool_name: 'Bash', tool_input: { command } },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '' } }).status;
   assert.equal(xp(`echo "$(grep -o 'Sdk="[^"]*"' app.csproj)" && sed 's/<OutputType>//' app.csproj`), 0, 'the replayed command');
   assert.equal(xp(`sed 's/<OutputType>//' app.csproj`), 0, 'the sed alone always passed');
@@ -303,10 +307,10 @@ test('guard-cross-project-write: a comment is not shell - an apostrophe in one n
   // program read as a redirection to `/@`. Bash ignores a word that starts with `#`, so nothing in one
   // can write - but a real redirect on the next line is still judged.
   const other = fs.mkdtempSync(path.join(TMP, 'projC-'));
-  const xp = (command) => run(XWRITE, { tool_name: 'Bash', tool_input: { command } },
+  const xp = (command: string) => run(XWRITE, { tool_name: 'Bash', tool_input: { command } },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '' } }).status;
-  const md = fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', 'references', 'source-protocol.md'), 'utf8');
-  const snippet = [...md.matchAll(/```bash\n([\s\S]*?)```/g)][0][1];
+  const md = fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'references', 'source-protocol.md'), 'utf8');
+  const snippet = [...md.matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
   assert.match(snippet, /#[^\n]*'/, 'the shipped snippet still has a comment carrying an apostrophe');
   assert.equal(xp(snippet), 0, 'the shipped source-protocol snippet');
   assert.equal(xp(`true   # it's a note\nnode -e 'a.filter(x=>/@(y)$/.test(x))'`), 0, 'the minimal shape');
@@ -322,14 +326,14 @@ test('guard-cross-project-write: a PowerShell <# #> block comment ends at #>, an
   // PowerShell route (denied at base). A block comment is blanked as its own span; a `#` after `<` starts no line comment.
   const other = fs.mkdtempSync(path.join(TMP, 'projD-'));
   const target = path.join(other, 'f.txt');
-  const ps = (command) => run(XWRITE, { tool_name: 'PowerShell', tool_input: { command } },
+  const ps = (command: string) => run(XWRITE, { tool_name: 'PowerShell', tool_input: { command } },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '' } }).status;
   assert.equal(ps(`<# note #> echo x > ${target}`), 2, 'the redirect after an inline block comment is judged');
   assert.equal(ps(`<# a note\n   over two lines #>\necho x > ${target}`), 2, 'a block comment over several lines ends at #>');
   assert.equal(ps(`<# it's a note > ${target} #>\necho ok`), 0, 'a redirect INSIDE the block comment writes nothing');
   // Bash ANSI-C quoting: `$'it\'s # x'` is ONE quoted word, so the `#` in it starts no comment - the command
   // reaches the quote parse exactly as it did at base, nothing blanked.
-  const { scanShell } = require('../stack/hooks/shell-writes.js');
+  const { scanShell } = require('../stack/hooks/shell-writes.js') as typeof import('../stack/hooks/shell-writes.js');
   const ansi = `echo $'it\\'s # x' > ${target}`;
   assert.strictEqual(scanShell(ansi).command, ansi, 'an ANSI-C string blanks nothing');
 });
@@ -347,7 +351,7 @@ test('guard-read-whole-file: a shell write to any delivery surface devops-conven
 test('the Git Bash mount-path translation has ONE home, shell-writes.js, which every path-resolving guard requires (2.1.5 M8)', () => {
   // It was inlined in five guards and pinned as a shared rule on the premise that 'each hook is a standalone
   // file with no shared module' - shell-writes.js, hook-prelude.js and hidden-chars.js are exactly such modules.
-  const sw = require(path.join(HOOKS, 'shell-writes.js'));
+  const sw = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/c/Users/a/x.ts', 'win32')), 'C:\\Users\\a\\x.ts', 'a drive mount');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/cygdrive/d/work', 'win32')), 'D:\\work', 'a Cygwin mount');
   assert.strictEqual(sw.nativePath('/c/Users/a', 'darwin'), '/c/Users/a', 'off Windows the spelling is a real POSIX path');
@@ -360,13 +364,13 @@ test('the Git Bash mount-path translation has ONE home, shell-writes.js, which e
     assert.match(src, /nativePath \} = (?:require\([^)]*shell-writes\.js'\)\)|shellWrites\))/, `${f} requires it`);
     if (/nativePath \} = shellWrites\)/.test(src)) assert.match(src, /shellWrites = require\([^)]*shell-writes\.js'\)\)/, `${f} binds shellWrites to shell-writes.js`);
   }
-  const rules = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'shared-rules.json'), 'utf8'));
+  const rules = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'shared-rules.json'), 'utf8'));
   assert.ok(!JSON.stringify(rules).includes('"gitbash-mount-path"'), 'the pin that held the copies together is retired');
 });
 
 // A letter-case flip of every letter in a path (`/Users/a` -> `/uSERS/A`), the spelling a case-insensitive
 // filesystem accepts for the same directory.
-const flipCase = (p) => p.replace(/[a-z]/gi, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
+const flipCase = (p: string) => p.replace(/[a-z]/gi, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
 
 test('guard-cross-project-write: a path spelled in another letter case is still inside the project (2.1.5 M9)', (t) => {
   // The JS realpathSync keeps the case it is given, so `c:\...\proj\x.ts` against a root spelled `C:\...` read as
@@ -377,7 +381,7 @@ test('guard-cross-project-write: a path spelled in another letter case is still 
   const flipped = flipCase(path.join(proj, 'src'));
   // A case-sensitive filesystem has nothing to fold: reported as a skip, never as a pass that judged nothing.
   if (!fs.existsSync(flipped)) { t.skip('case-sensitive filesystem - the flipped spelling is another path'); return; }
-  const write = (file, env = {}) => run(XWRITE, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } },
+  const write = (file: string, env: NodeJS.ProcessEnv = {}) => run(XWRITE, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '', ...env } }).status;
   assert.equal(write(path.join(flipped, 'a.ts')), 0, 'an existing folder in another case is the same folder');
   assert.equal(write(path.join(flipped, 'new', 'b.ts')), 0, 'and so is a new file below it');
@@ -390,7 +394,7 @@ test('guard-cross-project-write: on Windows an allowance and a target compare wi
   // A folder that does not exist yet has no on-disk case to read back, so the compare itself folds case on win32.
   const proj = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'WinProj-')));
   const other = path.join(fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'WinOther-'))), 'Not', 'Yet');
-  const write = (file, env = {}) => run(XWRITE, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } },
+  const write = (file: string, env: NodeJS.ProcessEnv = {}) => run(XWRITE, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, ...env } }).status;
   assert.equal(write(path.join(other, 'a.ts'), { ALFRED_CODE_ALLOW_WRITE_OUTSIDE: flipCase(other) }), 0, 'an allowance spelled in another case covers the tree');
   assert.equal(write(path.join(flipCase(proj), 'Deep', 'New', 'b.ts'), { ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '' }), 0, 'the project in another drive and folder case');
@@ -406,7 +410,7 @@ test('guard-cross-project-write: an allowance for a tree not created yet resolve
   const link = path.join(TMP, 'AllowLink');
   fs.symlinkSync(base, link, 'junction');
   const tree = path.join(link, 'Not', 'Yet');
-  const write = (file) => run(XWRITE, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } },
+  const write = (file: string) => run(XWRITE, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: proj, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: tree } }).status;
   assert.equal(write(path.join(tree, 'a.ts')), 0, 'the allowance covers its own tree before it exists');
   assert.equal(write(path.join(base, 'Not', 'Yet', 'b.ts')), 0, 'spelled through the link or not');
@@ -416,10 +420,10 @@ test('guard-cross-project-write: an allowance for a tree not created yet resolve
 // ---------------------------------------------------------------------------------------------
 // audit 2026-10-10 C11: the range cap is one rule per actor and file version on both routes
 // ---------------------------------------------------------------------------------------------
-const linesOf = (n, ext = 'ts') => Array.from({ length: n }, (_, i) => (ext === 'html' ? `<div>${i}</div>` : `const v${i} = ${i};`)).join('\n') + '\n';
+const linesOf = (n: number, ext = 'ts') => Array.from({ length: n }, (_, i) => (ext === 'html' ? `<div>${i}</div>` : `const v${i} = ${i};`)).join('\n') + '\n';
 const capDir = () => fs.mkdtempSync(path.join(TMP, 'cap-'));
-const readAt = (file, offset, limit, session_id, agent_id) => run(READ, { tool_name: 'Read', tool_input: { file_path: file, offset, limit }, session_id, ...(agent_id ? { agent_id } : {}) }, { cwd: path.dirname(file) });
-const shellAt = (dir, command, session_id, agent_id) => run(READ, { tool_name: 'Bash', tool_input: { command }, session_id, cwd: dir, ...(agent_id ? { agent_id } : {}) }, { cwd: dir });
+const readAt = (file: string, offset: number | undefined, limit: number | undefined, session_id: string, agent_id?: string) => run(READ, { tool_name: 'Read', tool_input: { file_path: file, offset, limit }, session_id, ...(agent_id ? { agent_id } : {}) }, { cwd: path.dirname(file) });
+const shellAt = (dir: string, command: string, session_id: string, agent_id?: string) => run(READ, { tool_name: 'Bash', tool_input: { command }, session_id, cwd: dir, ...(agent_id ? { agent_id } : {}) }, { cwd: dir });
 
 test('audit 2026-10-10 C11: a seat\'s ranges are its own - the parent\'s rows never block its first read', () => {
   const dir = capDir(); const f = path.join(dir, 'InviteHandlers.ts'); fs.writeFileSync(f, linesOf(738));
@@ -435,7 +439,7 @@ test('audit 2026-10-10 C11: a seat\'s ranges are its own - the parent\'s rows ne
 test('audit 2026-10-14 HK16: code-quality-analyzer reads past the range cap; other seats and the size gate still bind', () => {
   const dir = capDir(); const f = path.join(dir, 'OrderService.ts'); fs.writeFileSync(f, linesOf(738));
   const s = sid();
-  const seatRead = (offset, limit, agent_id, agent_type) => run(READ, { tool_name: 'Read', tool_input: { file_path: f, ...(offset ? { offset, limit } : {}) }, session_id: s, agent_id, agent_type }, { cwd: dir });
+  const seatRead = (offset: number | undefined, limit: number | undefined, agent_id: string, agent_type: string) => run(READ, { tool_name: 'Read', tool_input: { file_path: f, ...(offset ? { offset, limit } : {}) }, session_id: s, agent_id, agent_type }, { cwd: dir });
   assert.equal(seatRead(1, 400, 'cqa1', 'alfred-code:code-quality-analyzer').status, 0);
   assert.equal(seatRead(399, 340, 'cqa1', 'alfred-code:code-quality-analyzer').status, 0, 'the house seat reads the rest past 60%');
   assert.equal(seatRead(1, 400, 'cqa2', 'code-quality-analyzer').status, 0);
@@ -539,8 +543,8 @@ test('audit 2026-10-20 C28: a glob is sized by what it expands to, and a sweep p
   fs.writeFileSync(path.join(dir, 'Req', 'ReorderCategoriesA.cs'), linesOf(2)); fs.writeFileSync(path.join(dir, 'Req', 'ReorderCategoriesB.cs'), linesOf(2));
   fs.writeFileSync(path.join(dir, 'Mig', '2026_AddOrdersIndex.cs'), linesOf(30));
   for (const s of ['One', 'Two']) { fs.mkdirSync(path.join(dir, 'Services', s), { recursive: true }); fs.writeFileSync(path.join(dir, 'Services', s, 'Program.cs'), linesOf(40)); }
-  const ok = (c, why) => assert.equal(shellAt(dir, c, sid()).status, 0, why || c);
-  const no = (c, why) => assert.equal(shellAt(dir, c, sid()).status, 2, why || c);
+  const ok = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 0, why || c);
+  const no = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 2, why || c);
   ok('cat A.cs Req/ReorderCategories*.cs', 'two 2-line files by glob (3a8a1ee3)');
   ok('cat Mig/*AddOrdersIndex.cs', 'a glob matching one small file (56ca25cb)');
   ok('cat Mig/*NoSuchName.cs', 'a glob matching nothing prints nothing');
@@ -563,7 +567,7 @@ test('audit 2026-10-20 C28: a glob is sized by what it expands to, and a sweep p
 
 test('audit 2026-10-10 C11: a file the working tree adds completes past the cap; a changed one names its diff', () => {
   const dir = capDir();
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 't');
   fs.writeFileSync(path.join(dir, 'Old.cs'), linesOf(600)); git('add', '-A'); git('commit', '-qm', 'seed');
   fs.writeFileSync(path.join(dir, 'AdminPlanLimitsTests.cs'), linesOf(502));
@@ -583,7 +587,7 @@ test('audit 2026-10-10 C11: a plan under the docs root reads whole; a missing re
   fs.writeFileSync(path.join(plans, 'plan.md'), '# plan\n' + 'x'.repeat(70 * 1024) + '\n');
   fs.writeFileSync(path.join(dir, 'notes.md'), '# notes\n' + 'x'.repeat(70 * 1024) + '\n');
   const envd = { ...process.env, ALFRED_CODE_DOCS_PATH: '.alfred/docs', CLAUDE_PROJECT_DIR: dir };
-  const rd = (p) => run(READ, { tool_name: 'Read', tool_input: { file_path: p }, session_id: sid() }, { cwd: dir, env: envd }).status;
+  const rd = (p: string) => run(READ, { tool_name: 'Read', tool_input: { file_path: p }, session_id: sid() }, { cwd: dir, env: envd }).status;
   assert.equal(rd('.alfred/docs/plans/plan.md'), 0, 'the plan, 70KB, is the seat\'s mandated input');
   assert.equal(rd('notes.md'), 2, 'any other 70KB file still blocks');
   assert.equal(shellAt(dir, 'cat -n src/PlanLimits/AdminPlanLimitsEndpoints.cs 2>/dev/null || find src -name x', sid()).status, 0, 'a wrong path has nothing to dump (f24eb967)');
@@ -596,7 +600,7 @@ test('2.8.0: a plan under the docs root\'s work/plans/ reads whole, as one under
   fs.mkdirSync(path.join(dir, 'work', 'plans'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'work', 'plans', 'other.md'), '# other\n' + 'x'.repeat(70 * 1024) + '\n');
   const envd = { ...process.env, ALFRED_CODE_DOCS_PATH: '.alfred/docs', CLAUDE_PROJECT_DIR: dir };
-  const rd = (p) => run(READ, { tool_name: 'Read', tool_input: { file_path: p }, session_id: sid() }, { cwd: dir, env: envd }).status;
+  const rd = (p: string) => run(READ, { tool_name: 'Read', tool_input: { file_path: p }, session_id: sid() }, { cwd: dir, env: envd }).status;
   assert.equal(rd('.alfred/docs/work/plans/plan.md'), 0, 'the plan under work/plans/');
   assert.equal(rd('work/plans/other.md'), 2, 'a work/plans/ folder outside the docs root is no plan');
   fs.mkdirSync(path.join(plans, 'csv'), { recursive: true });
@@ -613,7 +617,7 @@ test('a 61KB draft under state/sessions/scoring/ reads whole; a 61KB .md elsewhe
   fs.writeFileSync(path.join(slug, 'ab12cd34.draft.md'), '# draft\n' + 'x'.repeat(61 * 1024) + '\n');
   fs.writeFileSync(path.join(dir, '.alfred', 'state', 'sessions', 'other.md'), '# other\n' + 'x'.repeat(61 * 1024) + '\n');
   const envd = { ...process.env, CLAUDE_PROJECT_DIR: dir };
-  const rd = (p) => run(READ, { tool_name: 'Read', tool_input: { file_path: p }, session_id: sid() }, { cwd: dir, env: envd }).status;
+  const rd = (p: string) => run(READ, { tool_name: 'Read', tool_input: { file_path: p }, session_id: sid() }, { cwd: dir, env: envd }).status;
   assert.equal(rd('.alfred/state/sessions/scoring/s1/x/ab12cd34.draft.md'), 0, 'the draft is the grader\'s mandated input');
   assert.equal(rd('.alfred/state/sessions/other.md'), 2, 'any other 61KB file under state/ still blocks');
 });
@@ -641,7 +645,7 @@ test('audit 2026-10-10 C11/C13: the rule notice reads no redirect inside quotes 
 test('deep review: the whole-file threshold is 400 lines, and the range cap binds only above it', () => {
   const dir = capDir();
   for (const n of [399, 400, 401]) fs.writeFileSync(path.join(dir, `f${n}.ts`), linesOf(n));
-  const whole = (n) => readAt(path.join(dir, `f${n}.ts`), undefined, undefined, sid()).status;
+  const whole = (n: number) => readAt(path.join(dir, `f${n}.ts`), undefined, undefined, sid()).status;
   assert.equal(whole(399), 0, 'one under');
   assert.equal(whole(400), 0, 'at the line');
   assert.equal(whole(401), 2, 'one over');
@@ -664,7 +668,7 @@ test('H7: a find naming one file is sized like a cat of it; -iname is the same i
   fs.mkdirSync(path.join(dir, 'src', 'deep'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'src', 'deep', 'big.ts'), 'const a = 1;\n'.repeat(900));
   fs.writeFileSync(path.join(dir, 'src', 'small.ts'), 'export const a = 1;\n');
-  const at = (command) => run(READ, { tool_name: 'Bash', tool_input: { command }, cwd: dir }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+  const at = (command: string) => run(READ, { tool_name: 'Bash', tool_input: { command }, cwd: dir }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   for (const c of ['find src -name big.ts -exec cat {} \\;', 'find . -name big.ts | xargs cat', 'find src -iname BIG.ts | xargs cat', 'find src -name big.ts -exec cat {} +']) {
     const r = at(c);
     assert.equal(r.status, 2, `${c} prints a 900-line file`);
@@ -682,7 +686,7 @@ test('H7: a find naming one file is sized like a cat of it; -iname is the same i
 test('U25: a redirected group or subshell is a copy', () => {
   const dir = capDir();
   fs.writeFileSync(path.join(dir, 'big.html'), linesOf(60000, 'html'));
-  const sh = (command) => run(READ, { tool_name: 'Bash', tool_input: { command }, session_id: sid(), cwd: dir },
+  const sh = (command: string) => run(READ, { tool_name: 'Bash', tool_input: { command }, session_id: sid(), cwd: dir },
     { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }).status;
   for (const c of ['{ echo a; cat big.html; } > out.txt', '( echo a; cat big.html ) > out.txt', '{ echo a; cat big.html; } >> out.txt',
     '( echo a; cat big.html ) >> out.txt', '{ echo a; cat big.html; } 1> out.txt', '{ echo a; cat big.html; } &> out.txt',
@@ -699,12 +703,12 @@ test('U25: a redirected group or subshell is a copy', () => {
 // .alfred/stack/rules (a root's in a joined child too) is named by that path, a native one by .claude/rules, and a rule
 // in neither gives no reminder.
 test('4c read guard: a store rule, a native rule, neither, and a root\'s store rule in a joined child', () => {
-  const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
   const JS = '---\npaths:\n  - "**/*.js"\n---\n# js\n';
-  const repo = (dir) => { put(path.join(dir, '.git', 'HEAD'), 'x'); put(path.join(dir, '.claude', 'alfred-code.stamp'), 'source: test\n'); return dir; };
+  const repo = (dir: string) => { put(path.join(dir, '.git', 'HEAD'), 'x'); put(path.join(dir, '.claude', 'alfred-code.stamp'), 'source: test\n'); return dir; };
   const top = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, 'store4c-')));
-  const at = (d) => ({ cwd: d, env: { ...process.env, CLAUDE_PROJECT_DIR: d } });
-  const said = (d) => announce('cp x.js dist/app.js', sid(), READ, at(d));
+  const at = (d: string) => ({ cwd: d, env: { ...process.env, CLAUDE_PROJECT_DIR: d } });
+  const said = (d: string) => announce('cp x.js dist/app.js', sid(), READ, at(d));
   const inStore = repo(path.join(top, 'a'));
   put(path.join(inStore, '.alfred', 'stack', 'rules', 'javascript-conventions.md'), JS);
   assert.match(said(inStore), /`\.alfred\/stack\/rules\/javascript-conventions\.md`/, 'a store rule by its store path');
@@ -730,7 +734,7 @@ test('guard-cross-project-write: sqlite3 and interpreter calls ask on a path pas
   fs.writeFileSync(path.join(proj, 'a'), 'x');
   fs.writeFileSync(path.join(proj, 'erase.py'), 'x');
   fs.writeFileSync(path.join(other, 'db'), 'x');
-  const at = (command) => run(XWRITE, { tool_name: 'Bash', tool_input: { command }, cwd: proj },
+  const at = (command: string) => run(XWRITE, { tool_name: 'Bash', tool_input: { command }, cwd: proj },
     { cwd: proj, env: { ...process.env, CLAUDE_PROJECT_DIR: proj, ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '' } }).status;
   const db = path.join(other, 'db');
   assert.equal(at(`cp a ${other}/b`), 2, 'a copy past the workspace asks');
