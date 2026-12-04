@@ -22,7 +22,7 @@
     "mcp"
   ],
   "engines": {
-    "node": "^22.18.0 || >=24.3.0"
+    "node": ">=26.13.1"
   },
   "scripts": {
     "lint": "node scripts/lint-skills.js",

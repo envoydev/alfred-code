@@ -26,7 +26,7 @@ Alfred Code reads your project, picks what it needs from a catalog of skills, ag
 
 ## Quick start
 
-You need Node 26 (update to it - the release is tested on 26; 22.18 or newer on 22.x, or 24.3 or newer, still runs), Claude Code 2.1.296
+You need Node 26.13.1 or newer (the release is tested on 26; an older Node stops init, update and each hook with a line that says so), Claude Code 2.1.296
 or newer, the `claude` CLI and git.
 
 **1. Install the plugin** - in your project folder:
@@ -183,7 +183,7 @@ you set one by hand:
 
 Outside the project:
 
-- **Node 26.** Node 22.18 or newer on 22.x, or 24.3 or newer, still runs, untested.
+- **Node 26.13.1 or newer.** An older Node stops with a line that names the floor.
 - **Claude Code 2.1.296 or newer.** Older clients record no 'a person answered' mark, so under auto-run no answer to a
   guard's question opens it.
 - **Cursor.** Keep Cursor Settings -> Agents -> Third-Party Imports ('Include Third-Party Plugins, Skills, and Other

@@ -17,7 +17,7 @@ const { realLong } = require('./test-paths.js');
 const SUITE_TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'node-floor-')));
 test.after(() => fs.rmSync(SUITE_TMP, { recursive: true, force: true }));
 
-const UNDER_FLOOR = '22.17.9';
+const UNDER_FLOOR = '26.13.0';
 
 // A project holding one old file, and an account folder that does not exist yet: both are listed after the run.
 function layout(name)
@@ -59,17 +59,17 @@ for (const argv of [['install'], ['update'], ['update', '--installed-only', '--p
 test('on the floor the run goes past it: the next refusal is the installer\'s own', () =>
 {
     const dirs = layout('on-floor');
-    const result = run(['install'], { project: dirs.project, env: {} }, '22.18.0');
+    const result = run(['install'], { project: dirs.project, env: {} }, '26.13.1');
     assert.equal(result.code, 1);
     assert.match(result.err, /no account directory/);
-    assert.ok(!result.err.includes('needs Node 22.18'), result.err);
+    assert.ok(!result.err.includes('needs Node 26.13.1'), result.err);
 });
 
 test('the running Node is read when no version is handed in', () =>
 {
     const dirs = layout('real-node');
     const result = run(['install'], { project: dirs.project, env: {} });
-    assert.ok(!result.err.includes('needs Node 22.18'), 'this suite runs on a Node on the floor');
+    assert.ok(!result.err.includes('needs Node 26.13.1'), 'this suite runs on a Node on the floor');
     assert.match(result.err, /no account directory/);
 });
 
@@ -77,7 +77,7 @@ test('an unparseable version goes on, as the floor check fails open', () =>
 {
     const dirs = layout('garbage');
     const result = run(['install'], { project: dirs.project, env: {} }, 'not-a-version');
-    assert.ok(!result.err.includes('needs Node 22.18'), result.err);
+    assert.ok(!result.err.includes('needs Node 26.13.1'), result.err);
 });
 
 const INSTALLER = path.join(__dirname, 'install', 'alfred-code.js');
@@ -119,6 +119,6 @@ for (const argv of [['install'], ['update'], ['uninstall']])
 test('the entry spawned on a Node on the floor loads past the floor module', () =>
 {
     const { r, requests } = spawnEntry('', []);
-    assert.ok(!r.stderr.includes('needs Node 22.18'), r.stderr);
+    assert.ok(!r.stderr.includes('needs Node 26.13.1'), r.stderr);
     assert.ok(requests.includes('./args.js'), 'the installer layers load');
 });
