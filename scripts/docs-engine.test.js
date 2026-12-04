@@ -243,7 +243,7 @@ test('a committed docs root holding no domain at all is no fact to disagree with
   } finally { r.rm(); }
 });
 
-// Every install made before the key existed carries no value: the fallback is the one rule (docs-versioning-rule.test.js
+// Every install made before the key existed carries no value: the fallback is the one rule (docs-versioning-rule.test.mts
 // runs all four homes of it), and nothing is called a mismatch until someone declares a mode.
 test('absent, empty or unknown versioning falls back to the kept-out-of-git rule, and nothing is called a mismatch', () => {
   const ignored = repo({ docs: { 'references/patterns.md': PATTERNS } });

@@ -1,15 +1,34 @@
 // The shared block helper (guards ask instead of block, 2026-11-25): canAsk says whether a person can answer a prompt for
 // a call, blockVerdict builds the ask or the deny, askOrBlock writes it, and the test helpers read it back.
-'use strict';
-require('./hook-test-env.mts').isolateHookSuite();
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { verdictOf, blockText, askText } = require('./hook-test-env.mts');
-const { canAsk, blockVerdict, askOrBlock, blockExitCode, unattended, ASKED_PREFIX } = require('../stack/hooks/hook-prelude.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, verdictOf, blockText, askText } from './hook-test-env.mts';
+isolateHookSuite();
+// The prelude applies the stack's variables to process.env at load: it stays a call after isolateHookSuite().
+const require = createRequire(import.meta.url);
+type Payload = Record<string, unknown>;
+interface BlockOptions { env?: NodeJS.ProcessEnv; guard?: string; updatedInput?: unknown }
+interface Verdict
+{
+    decision: string;
+    hookSpecificOutput: { hookEventName: string; permissionDecision: string; permissionDecisionReason: string; additionalContext: string; updatedInput?: unknown };
+}
+interface Prelude
+{
+    canAsk: (payload: unknown, env: NodeJS.ProcessEnv) => boolean;
+    blockVerdict: (payload: Payload, reason: unknown, options: BlockOptions | null) => Verdict;
+    askOrBlock: (payload: Payload, reason: string, options: BlockOptions | null) => string;
+    blockExitCode: (payload: Payload, decision: string) => number;
+    unattended: (payload: Payload, env: NodeJS.ProcessEnv) => boolean;
+    ASKED_PREFIX: string;
+}
+const { canAsk, blockVerdict, askOrBlock, blockExitCode, unattended, ASKED_PREFIX } = require('../stack/hooks/hook-prelude.js') as Prelude;
+const hostGlobal = global as typeof global & { BLOCK_VERDICT?: unknown };
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-ask-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -17,10 +36,10 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const REASON = 'Blocked: a recursive rm of ~ - nothing ran.\nDelete a subdirectory by name.';
 const GUARD = 'guard-catastrophic-rm';
 const RECOMMENDED = "Recommended: No, unless you meant this call - after a No, Claude stops until you write.";
-const bash = (extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', ...extra });
+const bash = (extra: Payload = {}): Payload => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', ...extra });
 
 let rows = 0;
-function transcript(entrypoint, extra = [])
+function transcript(entrypoint: string, extra: Payload[] = []): string
 {
     const file = path.join(TMP, `t-${++rows}.jsonl`);
     const lines = [{ type: 'user', entrypoint, message: { role: 'user', content: [{ type: 'text', text: 'run it overnight, take every recommendation' }] } }, ...extra];
@@ -46,7 +65,7 @@ test('canAsk: a person can answer', () =>
 
 test('canAsk: nobody can answer', () =>
 {
-    const no = (label, p, env = {}) => assert.strictEqual(canAsk(p, env), false, label);
+    const no = (label: string, p: unknown, env: NodeJS.ProcessEnv = {}) => assert.strictEqual(canAsk(p, env), false, label);
     no('dontAsk', { permission_mode: 'dontAsk' });
     no('bypassPermissions', { permission_mode: 'bypassPermissions' });
     no('unattended', {}, { ALFRED_CODE_UNATTENDED: '1' });
@@ -94,7 +113,7 @@ test('blockVerdict: Held once is dropped too, and a long first sentence is cappe
     assert.strictEqual(held.hookSpecificOutput.permissionDecisionReason.split('\n')[0], 'alfred-code guard-x: read the file first.');
     const long = `${'word '.repeat(180)}end.`;
     const v = blockVerdict(bash(), long, { env: {}, guard: 'guard-x' });
-    const line = v.hookSpecificOutput.permissionDecisionReason.split('\n')[0];
+    const line = v.hookSpecificOutput.permissionDecisionReason.split('\n')[0] ?? '';
     const sentence = line.slice('alfred-code guard-x: '.length);
     assert.ok(sentence.length <= 400, `${sentence.length}`);
     assert.ok(sentence.endsWith('...'));
@@ -115,26 +134,26 @@ test('blockVerdict and askOrBlock: a null options argument still answers', () =>
     assert.strictEqual(v.decision, 'ask');
     assert.ok(v.hookSpecificOutput.permissionDecisionReason.startsWith('alfred-code: a recursive rm'));
     const realWrite = process.stdout.write;
-    const out = [];
+    const out: string[] = [];
     process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
     try { assert.strictEqual(askOrBlock(bash({ permission_mode: 'dontAsk' }), REASON, null), 'deny'); }
     finally { process.stdout.write = realWrite; }
     assert.strictEqual(out.length, 1, 'one write');
-    assert.strictEqual(JSON.parse(out[0]).hookSpecificOutput.permissionDecisionReason, REASON);
+    assert.strictEqual(JSON.parse(out[0] ?? '').hookSpecificOutput.permissionDecisionReason, REASON);
 });
 
 test('askOrBlock: a throw inside it writes a fixed deny, never nothing', () =>
 {
     const realWrite = process.stdout.write;
-    const out = [];
+    const out: string[] = [];
     process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
     Object.defineProperty(global, 'BLOCK_VERDICT', { configurable: true, set() { throw new Error('hostile global'); } });
-    let decision;
+    let decision: string | undefined;
     try { decision = askOrBlock(bash(), REASON, { env: {}, guard: GUARD }); }
-    finally { process.stdout.write = realWrite; delete global.BLOCK_VERDICT; }
+    finally { process.stdout.write = realWrite; delete hostGlobal.BLOCK_VERDICT; }
     assert.strictEqual(decision, 'deny');
     assert.strictEqual(out.length, 1, 'one write');
-    const output = JSON.parse(out[0]).hookSpecificOutput;
+    const output = JSON.parse(out[0] ?? '').hookSpecificOutput;
     assert.strictEqual(output.permissionDecision, 'deny');
     assert.strictEqual(output.permissionDecisionReason, REASON);
 });
@@ -160,19 +179,19 @@ test('askOrBlock: writes one JSON object, sets the verdict, returns it', () =>
 {
     const realWrite = process.stdout.write;
     const realErr = process.stderr.write;
-    const run = (payload) =>
+    const run = (payload: Payload) =>
     {
-        const out = [];
-        const err = [];
+        const out: string[] = [];
+        const err: string[] = [];
         process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
         process.stderr.write = (chunk) => { err.push(String(chunk)); return true; };
-        try { return { decision: askOrBlock(payload, REASON, { env: {}, guard: GUARD }), out, err, verdict: global.BLOCK_VERDICT }; }
+        try { return { decision: askOrBlock(payload, REASON, { env: {}, guard: GUARD }), out, err, verdict: hostGlobal.BLOCK_VERDICT }; }
         finally { process.stdout.write = realWrite; process.stderr.write = realErr; }
     };
     const asked = run(bash());
     assert.strictEqual(asked.decision, 'ask');
     assert.strictEqual(asked.out.length, 1, 'one write');
-    assert.strictEqual(JSON.parse(asked.out[0]).hookSpecificOutput.permissionDecision, 'ask');
+    assert.strictEqual(JSON.parse(asked.out[0] ?? '').hookSpecificOutput.permissionDecision, 'ask');
     assert.deepStrictEqual(asked.verdict, { decision: 'ask', reason: REASON, cls: 'routine', route: '', run: 'session:nosession' });
     assert.deepStrictEqual(asked.err, []);
     assert.strictEqual(blockExitCode(bash(), asked.decision), 0);
@@ -180,7 +199,7 @@ test('askOrBlock: writes one JSON object, sets the verdict, returns it', () =>
     const cursor = { cursor_version: '1.7', hook_event_name: 'preToolUse' };
     const denied = run(cursor);
     assert.strictEqual(denied.decision, 'deny');
-    assert.strictEqual(JSON.parse(denied.out[0]).hookSpecificOutput.permissionDecisionReason, REASON);
+    assert.strictEqual(JSON.parse(denied.out[0] ?? '').hookSpecificOutput.permissionDecisionReason, REASON);
     assert.ok(denied.err.join('').includes(REASON), 'a Cursor deny names the reason on stderr');
     assert.deepStrictEqual(denied.verdict, { decision: 'deny', reason: REASON, cls: 'routine', route: '', run: 'session:nosession' });
     assert.strictEqual(blockExitCode(cursor, denied.decision), 2);
@@ -190,9 +209,9 @@ test('askOrBlock: writes one JSON object, sets the verdict, returns it', () =>
 test('askOrBlock and blockVerdict: updatedInput rides an ask only, and nothing else changes without it', () =>
 {
     const realWrite = process.stdout.write;
-    const write = (payload, opts) =>
+    const write = (payload: Payload, opts: BlockOptions | null): string =>
     {
-        const out = [];
+        const out: string[] = [];
         process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
         try { askOrBlock(payload, REASON, opts); }
         finally { process.stdout.write = realWrite; }
@@ -238,7 +257,7 @@ test('a runner env with the switch at 0 is scrubbed', () =>
     const script = "require('./scripts/hook-test-env.mts').isolateHookSuite();"
         + 'console.log(JSON.stringify([process.env.ALFRED_CODE_GUARD_ASK, process.env.CLAUDE_CODE_ENTRYPOINT]));';
     const r = spawnSync(process.execPath, ['-e', script], {
-        cwd: path.join(__dirname, '..'), encoding: 'utf8',
+        cwd: path.join(import.meta.dirname, '..'), encoding: 'utf8',
         env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' },
     });
     assert.strictEqual(r.status, 0, r.stderr);

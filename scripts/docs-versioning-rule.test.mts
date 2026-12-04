@@ -1,4 +1,3 @@
-'use strict';
 // ONE rule, THREE homes (Phase 7b, R33, dropped the two frozen shell twin homes, which are
 // deleted). When ALFRED_CODE_DOCS_VERSIONING is absent, the docs are versioned 'local' only when they are kept OUT
 // of git - no domain is tracked AND either (a) a domain exists or (b) git ignores the docs root - and 'git'
@@ -7,22 +6,40 @@
 // seed's own (scripts/install/docs.js, composed with the settings writer that stores it). Nothing but this table
 // makes them one rule: every scenario is built from scratch for every home, run through it end to end, and the value
 // each home lands on is READ back - from the engine's own resolver, and from settings.json for the other two.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite } from './hook-test-env.mts';
+import installDocs from './install/docs.js';
+import ENV_CATALOG from '../meta/environment.json' with { type: 'json' };
+import MIGRATIONS from '../meta/migrations.json' with { type: 'json' };
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const { execFileSync, spawnSync } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+isolateHookSuite();
+const require = createRequire(import.meta.url);
+// settings.js loads the hook modules, whose prelude applies the stack's variables to process.env at load: it stays a call after isolateHookSuite().
+const { applyEnv } = require('./install/settings.js') as typeof import('./install/settings.js');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const DOCS_JS = path.join(ROOT, 'stack', 'hooks', 'docs.js');
 const STAMP = path.join(ROOT, 'scripts', 'stamp-docs-root.js');
-const installDocs = require('./install/docs.js');
-const { applyEnv } = require('./install/settings.js');
-const ENV_CATALOG = require('../meta/environment.json');
-const MIGRATIONS = require('../meta/migrations.json');
+
+interface Scenario
+{
+    name: string;
+    want: string;
+    ignore?: string;
+    docsPath?: string;
+    committed?: Record<string, string>;
+    untracked?: Record<string, string>;
+    declared?: string;
+}
+type Home = 'engine' | 'stamp' | 'seed';
+type SetOptions = Parameters<typeof import('./install/variables.js').set>[2];
+interface Held { value: string | undefined; rows: Record<string, string> | null }
 
 const ARCH = { 'architecture/ARCHITECTURE.md': '# Map\n' };
 const STYLE = { 'code-style/CODE-STYLE.md': '# Style\n', 'code-style/watch.json': '{}\n' };
@@ -31,7 +48,7 @@ const QUALITY = { 'quality/ARCHITECTURE-ASSESSMENT.md': '# Findings\n' };   // n
 const RQUALITY = { 'quality/ARCHITECTURE-ASSESSMENT.md': '# Findings\n', 'quality/watch.json': '{ "recomputed": true, "watch": [] }\n' };
 
 // committed / untracked are paths UNDER the docs root. `declared` is a value already in settings.json.
-const SCENARIOS = [
+const SCENARIOS: Scenario[] = [
     { name: 'fresh project, docs root not ignored', want: 'git' },
     { name: 'fresh project, docs root ignored by its parent (.claude/)', ignore: '.claude/\n', want: 'local' },
     { name: 'fresh project, docs root ignored by a directory-only pattern', ignore: '.claude/docs/\n', want: 'local' },
@@ -64,10 +81,10 @@ const SCENARIOS = [
 const WORK = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'versioning-rule-')));
 test.after(() => fs.rmSync(WORK, { recursive: true, force: true }));
 
-const git = (repo, ...args) => execFileSync('git', ['-c', 'user.email=t@e.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
+const git = (repo: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@e.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
 
 // A fresh repo per (scenario, home): every home writes, so no two may share one.
-function build(sc, home)
+function build(sc: Scenario, home: string): { repo: string; docsPath: string }
 {
     const repo = path.join(WORK, `${SCENARIOS.indexOf(sc)}-${home}`);
     const docsPath = sc.docsPath || '.claude/docs';
@@ -77,7 +94,7 @@ function build(sc, home)
     if (sc.ignore) fs.writeFileSync(path.join(repo, '.gitignore'), sc.ignore);
     git(repo, 'add', '-A');
     git(repo, 'commit', '-qm', 'seed');
-    const put = (files) => Object.entries(files || {}).forEach(([rel, text]) => {
+    const put = (files?: Record<string, string>): void => Object.entries(files || {}).forEach(([rel, text]) => {
         const p = path.join(repo, docsPath, rel);
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, text);
@@ -87,15 +104,15 @@ function build(sc, home)
     put(sc.untracked);
     return { repo, docsPath };
 }
-const settingsFile = (repo) => path.join(repo, '.claude', 'settings.json');
-const writeEnv = (repo, env) => { fs.mkdirSync(path.join(repo, '.claude'), { recursive: true }); fs.writeFileSync(settingsFile(repo), `${JSON.stringify({ env }, null, 2)}\n`); };
+const settingsFile = (repo: string): string => path.join(repo, '.claude', 'settings.json');
+const writeEnv = (repo: string, env: Record<string, string>): void => { fs.mkdirSync(path.join(repo, '.claude'), { recursive: true }); fs.writeFileSync(settingsFile(repo), `${JSON.stringify({ env }, null, 2)}\n`); };
 // Since 3.0.0 the decision lives in the data root's .variables (the variables writer picks the file); the stamp reads it
 // through the team layers, so the test writes and reads it the same way.
-const writeHeld = (repo, value) => require('./install/variables.js').set(repo, [`ALFRED_CODE_DOCS_VERSIONING=${value}`], { scope: 'project', team: true, log: () => {} });
-const readValue = (repo) => require('../stack/hooks/layout.js').variablesOf(repo, { env: {}, layers: 'team' }).values.ALFRED_CODE_DOCS_VERSIONING;
+const writeHeld = (repo: string, value: string) => (require('./install/variables.js') as typeof import('./install/variables.js')).set(repo, [`ALFRED_CODE_DOCS_VERSIONING=${value}`], { scope: 'project', team: true, log: () => {} } as SetOptions);
+const readValue = (repo: string) => ((require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).variablesOf(repo, { env: {}, layers: 'team' }).values as Record<string, string | undefined>).ALFRED_CODE_DOCS_VERSIONING;
 
 // The engine: its own resolver, the declared value (if any) handed in the environment exactly as the hook gets it.
-function viaEngine(sc)
+function viaEngine(sc: Scenario): string
 {
     const { repo, docsPath } = build(sc, 'engine');
     const env = { ...process.env, CLAUDE_PROJECT_DIR: repo, ALFRED_CODE_DOCS_PATH: docsPath, ALFRED_CODE_DOCS_VERSIONING: sc.declared || '' };
@@ -106,7 +123,7 @@ function viaEngine(sc)
 // The re-probe: it only ever re-reads a value its own run SEEDED. Undeclared, the file holds that seed ('git' here,
 // either answer would do) and the re-probe replaces it with the rule's answer; declared, the file holds the decision and
 // the run claims to have seeded the other value - which the script must refuse, leaving the decision in place.
-function viaStamp(sc)
+function viaStamp(sc: Scenario): string | undefined
 {
     const { repo, docsPath } = build(sc, 'stamp');
     const held = sc.declared || 'git';
@@ -119,22 +136,22 @@ function viaStamp(sc)
 
 // The NODE SEED: its own probe, composed with the settings writer that stores the answer - which is
 // the only way the seed value ever reaches a project, and the place a declared value wins over it.
-function viaSeed(sc)
+function viaSeed(sc: Scenario): string | undefined
 {
     const { repo, docsPath } = build(sc, 'seed');
     const env = { ALFRED_CODE_DOCS_PATH: docsPath, ...(sc.declared ? { ALFRED_CODE_DOCS_VERSIONING: sc.declared } : {}) };
     applyEnv(env, {
-        catalog: ENV_CATALOG.env, migrations: MIGRATIONS.env || {},
+        catalog: ENV_CATALOG.env, migrations: (MIGRATIONS as { env?: Record<string, unknown> }).env || {},
         docsVersioning: { value: '', seed: installDocs.docsVersioningSeed({ projectRoot: repo, docsPath }) },
         hooksOff: [], hooksAnswered: false, log: () => {},
-    });
+    } as Parameters<typeof applyEnv>[1]);
     return env.ALFRED_CODE_DOCS_VERSIONING;
 }
 
 test('the docs-versioning rule: one table, three homes, one answer', async (t) => {
-    const homes = { engine: SCENARIOS.map(viaEngine), stamp: SCENARIOS.map(viaStamp), seed: SCENARIOS.map(viaSeed) };
-    const table = SCENARIOS.map((sc, i) => `${sc.want.padEnd(6)} | ${Object.keys(homes).map((h) => `${h}=${homes[h][i]}`).join(' ')} | ${sc.name}`).join('\n');
-    for (const home of ['engine', 'stamp', 'seed'])
+    const homes: Record<Home, (string | undefined)[]> = { engine: SCENARIOS.map(viaEngine), stamp: SCENARIOS.map(viaStamp), seed: SCENARIOS.map(viaSeed) };
+    const table = SCENARIOS.map((sc, i) => `${sc.want.padEnd(6)} | ${(Object.keys(homes) as Home[]).map((h) => `${h}=${homes[h][i]}`).join(' ')} | ${sc.name}`).join('\n');
+    for (const home of ['engine', 'stamp', 'seed'] as const)
     {
         await t.test(home, () => {
             SCENARIOS.forEach((sc, i) => assert.strictEqual(homes[home][i], sc.want, `${home}: ${sc.name}\n${table}`));
@@ -150,10 +167,10 @@ test('docsVersioningOnLeavingLocal: the stack\'s local seed takes git past the s
     {
         execFileSync('git', ['init', '-q'], { cwd: root });
         fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
-        const { DATA_IGNORE_HEAD } = require('../stack/mcp/data-root.js');
+        const { DATA_IGNORE_HEAD } = require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js');
         fs.writeFileSync(path.join(root, '.alfred', '.gitignore'), `${DATA_IGNORE_HEAD}; the docs under it are too (ALFRED_CODE_DOCS_VERSIONING=local)\n/*\n`);
-        const seedRow = require('./install/stamp.js').valueHash('local');
-        const ask = (held, more = {}) => installDocs.docsVersioningOnLeavingLocal({ projectRoot: root, dataRoot: '.alfred', docsPath: '.alfred/docs', held, ...more });
+        const seedRow = (require('./install/stamp.js') as typeof import('./install/stamp.js')).valueHash('local');
+        const ask = (held: Held[], more: { git?: { inRepo: () => boolean } } = {}) => installDocs.docsVersioningOnLeavingLocal({ projectRoot: root, dataRoot: '.alfred', docsPath: '.alfred/docs', held, ...more } as Parameters<typeof installDocs.docsVersioningOnLeavingLocal>[0]);
         const rows = { ALFRED_CODE_DOCS_VERSIONING: seedRow };
         assert.strictEqual(ask([{ value: 'local', rows }, { value: undefined, rows: {} }]), 'git');
         assert.strictEqual(ask([{ value: 'local', rows: null }]), 'git', 'no ledger: an install from before it, read as the seed');

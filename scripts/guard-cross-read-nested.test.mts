@@ -1,35 +1,45 @@
 // The read half of guard-cross-project-write.js, for the scripts a command runs down to the depth the shared reader reads
 // (hook-prelude.js SCAN_LIMITS.depth) and for `git commit -F<file>` with the file attached to the flag. Split from
 // guard-cross-read.test.js, which is past the file size limit. Every case runs the guard as its own process under a fake HOME.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { scrubbed, verdictOf } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, scrubbed, verdictOf } from './hook-test-env.mts';
+isolateHookSuite({ ownTmp: true });
 
-const GUARD = path.join(__dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
 const STRIPPED = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE'];
 const SCRIPTS_MAX = 8;
-const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' });
+interface Fixture
+{
+    outer: string;
+    home: string;
+    put: (rel: string, text?: string) => string;
+    proj: string;
+    other: string;
+    script: (name: string, text: string) => string;
+    rm: () => void;
+}
+const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' });
 
 // A fake home holding the project (work/proj) and a sibling project (other-proj) the project's scripts can reach.
-function fixture() {
+function fixture(): Fixture {
   const outer = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'xnest-')));
   const home = path.join(outer, 'home');
-  const put = (rel, text = 'x\n') => { const file = path.join(home, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
+  const put = (rel: string, text = 'x\n'): string => { const file = path.join(home, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
   const proj = path.join(home, 'work', 'proj');
   fs.mkdirSync(proj, { recursive: true });
   git(proj, 'init', '-q');
   put('work/proj/x');
   const other = put('other-proj/notes.md');
-  const script = (name, text) => put(`work/proj/${name}`, text);
+  const script = (name: string, text: string): string => put(`work/proj/${name}`, text);
   return { outer, home, put, proj, other, script, rm: () => fs.rmSync(outer, { recursive: true, force: true }) };
 }
-const withFixture = (body) => () => { const fx = fixture(); try { body(fx); } finally { fx.rm(); } };
-function run(fx, command, env = {}) {
+const withFixture = (body: (fx: Fixture) => void) => () => { const fx = fixture(); try { body(fx); } finally { fx.rm(); } };
+function run(fx: Fixture, command: string, env: NodeJS.ProcessEnv = {}) {
   const base = scrubbed();
   for (const key of STRIPPED) delete base[key];
   return spawnSync(process.execPath, [GUARD], {
@@ -38,18 +48,18 @@ function run(fx, command, env = {}) {
     input: JSON.stringify({ cwd: fx.proj, session_id: 'xn', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
   });
 }
-function asks(fx, command, why, env) {
+function asks(fx: Fixture, command: string, why: string, env?: NodeJS.ProcessEnv) {
   const r = run(fx, command, env);
   assert.strictEqual(verdictOf(r), 'ask', `${why}: ${r.stdout}${r.stderr}`);
   assert.match(r.stdout, /reads outside this workspace/, why);
 }
-function passes(fx, command, why, env) {
+function passes(fx: Fixture, command: string, why: string, env?: NodeJS.ProcessEnv) {
   const r = run(fx, command, env);
   assert.strictEqual(r.status, 0, `${why}: ${r.stderr}`);
   assert.strictEqual(r.stdout, '', `${why}: ${r.stdout}`);
 }
 // A chain of scripts, each running the next; the last one runs `last`.
-function chain(fx, names, last) {
+function chain(fx: Fixture, names: string[], last: string) {
   names.forEach((name, at) => fx.script(name, at + 1 < names.length ? `echo ${name}\nbash ${names[at + 1]}\n` : `${last}\n`));
 }
 
@@ -78,7 +88,7 @@ test('a script that runs itself is read once and the cycle ends', { skip: proces
 }));
 
 test('at most eight scripts are read for a command, whatever the levels', withFixture((fx) => {
-  const names = (count) => Array.from({ length: count }, (_, at) => `s${at + 1}.sh`);
+  const names = (count: number) => Array.from({ length: count }, (_, at) => `s${at + 1}.sh`);
   for (const name of names(SCRIPTS_MAX + 1)) fx.script(name, 'cat x\n');
   fx.script(`s${SCRIPTS_MAX}.sh`, `cat ${fx.other}\n`);
   asks(fx, names(SCRIPTS_MAX).map((name) => `bash ${name}`).join('; '), 'the eighth script of one command is read');
@@ -101,7 +111,7 @@ test('a script run again takes one of the eight, not each run', withFixture((fx)
 }));
 
 test('a runtime body a carried script is handed is read, as one in the command is', withFixture((fx) => {
-  const toSlash = (file) => file.replace(/\\/g, '/');
+  const toSlash = (file: string) => file.replace(/\\/g, '/');
   fx.script('rt.sh', `python3 - <<'X'\nopen('${toSlash(fx.other)}')\nX\n`);
   asks(fx, 'bash rt.sh', 'a python heredoc in a script file');
   fx.script('rt-ok.sh', "python3 - <<'X'\nopen('x')\nX\n");
@@ -110,7 +120,7 @@ test('a runtime body a carried script is handed is read, as one in the command i
 
 test('each script has its own word budget of 512: the word at the limit is read, one past it is not', withFixture((fx) => {
   const WORDS_MAX = 512;
-  const filler = (count) => `ls ${Array.from({ length: count }, () => 'x').join(' ')}\ncat ${fx.other}\n`;
+  const filler = (count: number) => `ls ${Array.from({ length: count }, () => 'x').join(' ')}\ncat ${fx.other}\n`;
   fx.script('outer.sh', 'bash inner.sh\n');
   fx.script('inner.sh', filler(WORDS_MAX - 1));
   asks(fx, 'bash outer.sh', 'the 512th word of a script two levels down');

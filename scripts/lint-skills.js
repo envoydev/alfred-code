@@ -3139,7 +3139,7 @@ const REALPATH_PINS = {
     'scripts/audit-2026-11-03-guard-asks.test.mts': 10,
     'scripts/code-quality.test.js': 1,
     'scripts/docs-engine.test.js': 2,
-    'scripts/docs-versioning-rule.test.js': 1,
+    'scripts/docs-versioning-rule.test.mts': 1,
     'scripts/guard-commit-gate.test.js': 1,
     'scripts/guard-hooks.test.js': 6,
     'scripts/guard-read-write.test.js': 7,
