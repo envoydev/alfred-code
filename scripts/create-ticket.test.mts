@@ -1,11 +1,11 @@
 // habits-create-ticket writes each ticket to a file as well as the chat block (item 5, 2026-10-25): the body names the
 // path, the slug rule, the header lines and the order - after the output scoring released it, before the chat block -
 // with the `Saved:` line outside the fenced block, so the 'Nothing session-local' rule holds.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const BODY = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'habits-create-ticket', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+const BODY = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-create-ticket', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
 
 test('habits-create-ticket: each ticket is also a file under the docs root, written after the scoring released it (item 5)', () => {
   assert.match(BODY, /`<docs root>\/tickets\/<slug>\.md`/);

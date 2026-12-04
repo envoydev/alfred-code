@@ -238,7 +238,7 @@ test('ab-HO5: DATA_PATH=\'./\' reads the same in docsRootEnv and layout.dataRoot
     }
 });
 
-// The fixed root (3.11.0): the env reader takes an absolute value alone - a harness's scratch (corpus-replay.js, the
+// The fixed root (3.11.0): the env reader takes an absolute value alone - a harness's scratch (corpus-replay.mts, the
 // hook suites). Every relative value reads as .alfred, the ones the installer's checkDataPath kept included.
 test('fixed root: the env reader keeps an absolute value and reads every relative one as .alfred', () =>
 {
@@ -284,7 +284,7 @@ test('fixed root: a hook ignores a relative ALFRED_CODE_DATA_PATH in its env', (
     assert.ok(!fs.existsSync(path.join(root, 'var')), 'nothing lands under the folder the key names');
 });
 
-// An absolute value is a harness's scratch (corpus-replay.js, the hook suites): the hooks' state and ledgers follow it,
+// An absolute value is a harness's scratch (corpus-replay.mts, the hook suites): the hooks' state and ledgers follow it,
 // while everything joined under a project root - the workspace record, .variables - stays in .alfred.
 test('fixed root: under an absolute key the state and ledgers follow it, the workspace record and .variables do not', () =>
 {

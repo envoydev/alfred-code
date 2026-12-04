@@ -14,18 +14,44 @@
 // The corpus is private session data and is never tracked. This script reads it, and everything it
 // writes carries payload HASHES, never payload text - so its output is safe in a public repo.
 //
-//   node scripts/corpus-replay.js --corpus docs/session-investigation [--out report.json]
+//   node scripts/corpus-replay.mts --corpus docs/session-investigation [--out report.json]
 //
 // Flags: --jobs N (default: cpus), --hook <substr> (limit), --stops-per-transcript N (default 10),
 //        --extract-only (count, do not replay), --limit N (cap replays per route, for a smoke run).
 
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs, { existsSync, realpathSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 
-const HOOKS_DIR = path.join(__dirname, '..', 'stack', 'hooks');
+const require = createRequire(import.meta.url);
+
+interface RouteBase { hook: string; deny: boolean; always?: boolean; probe?: string; needsTranscript?: boolean; noShell?: boolean }
+interface ToolRoute extends RouteBase { event: 'PreToolUse'; tools: string[]; pattern?: string }
+type LifecycleEvent = 'SubagentStart' | 'SubagentStop' | 'Stop' | 'UserPromptExpansion' | 'PreCompact' | 'PostModelSwitch'
+  | 'UserPromptSubmit' | 'PostToolUse' | 'PostToolUseFailure';
+interface LifecycleRoute extends RouteBase { event: LifecycleEvent; tools?: undefined; pattern?: undefined }
+type Route = ToolRoute | LifecycleRoute;
+type Payload = Record<string, unknown>;
+interface Prefix { file: string; upto: number }
+interface Job {
+  key: string; route: string; hook: string; deny: boolean; always?: boolean | undefined; probe?: string | undefined;
+  payload?: Payload; cwd: string; prefix?: Prefix | null;
+}
+interface Block { type?: string; text?: string; name: string; input?: Payload }
+interface TranscriptRow { type?: string; cwd?: string; message?: { content?: string | (Block | null)[] } }
+interface Result { key: string; route: string; status: number | null; fired: boolean; error: string }
+interface Counts { rows: number; toolUse: number; stops: number; prompts: number; files: number; subagentStops: number }
+interface ReplayArgs {
+  corpus: string; jobs: number; stops: number; limit: number;
+  out?: string | undefined; hook?: string | undefined; extractOnly?: boolean;
+}
+interface RouteStats { route: string; always: boolean; replayed: number; fired: number; errors: number; firedKeys: string[] }
+
+const HOOKS_DIR = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 
 // ---------------------------------------------------------------------------
 // The wiring. This is the SAME table the installers write into settings.json -
@@ -38,7 +64,8 @@ const HOOKS_DIR = path.join(__dirname, '..', 'stack', 'hooks');
 // the hook for (a regex: its characters are past the exact-list set). Unreadable: every command is replayed.
 const UPE_MATCHER = (() => {
   try {
-    const row = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
+    const manifest: { hooks: { file: string; matcher: string }[] } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+    const row = manifest.hooks
       .find((h) => h.file === 'guard-fresh-session-start.js' && /^@UserPromptExpansion:/.test(h.matcher || ''));
     return row ? new RegExp(row.matcher.slice('@UserPromptExpansion:'.length)) : null;
   } catch { return null; }
@@ -46,7 +73,7 @@ const UPE_MATCHER = (() => {
 const DOC_SERVER_NAMES = ['context7', 'plugin_context7_context7'];
 const DOC_TOOL_NAMES = ['query-docs', 'resolve-library-id'];
 const HOLD_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'Bash', 'PowerShell', 'Monitor'];
-const ROUTES = [
+export const ROUTES: Route[] = [
   { hook: 'guard-protected-force-push.js', event: 'PreToolUse', tools: ['Bash', 'PowerShell', 'Monitor'], deny: true },
   { hook: 'guard-catastrophic-rm.js', event: 'PreToolUse', tools: ['Bash', 'PowerShell', 'Monitor'], deny: true },
   { hook: 'guard-read-whole-file.js', event: 'PreToolUse', tools: ['Read', 'Bash', 'PowerShell', 'Monitor'], deny: true },
@@ -115,7 +142,7 @@ const ROUTES = [
 // thing it guards simply never happened. Only the second is acceptable, and declaring it here is
 // the point - it costs one line and a reason, and it keeps every UNDECLARED silence loud.
 // The evidence a declared route needs is proof the gate CAN fire: its own unit coverage.
-const UNEXERCISED = {
+export const UNEXERCISED: Record<string, string> = {
   // Wired 2026-10-27 (the agent cap). Each judges the session's own cap files - a resume of a stopped seat, a start taking
   // its pending file, a stop marking it - which a per-call replay never writes; all three are pinned in agent-cap.test.js.
   'guard-unapproved-dispatch.js::PreToolUse:SendMessage':
@@ -201,13 +228,13 @@ for (const tool of ['WebSearch', 'WebFetch'].concat(DOC_SERVER_NAMES.flatMap((s)
     'the corpus holds no outside query that carries project code; the gate fires in guard-data-class-main.test.js';
 }
 
-const routeId = (r, tool) => `${r.hook}::${r.event}${tool ? ':' + tool : ''}`;
+const routeId = (r: { hook: string; event: string }, tool?: string) => `${r.hook}::${r.event}${tool ? ':' + tool : ''}`;
 
-function parseArgs(argv) {
-  const a = { corpus: 'docs/session-investigation', jobs: os.cpus().length, stops: 10, limit: 0 };
+function parseArgs(argv: string[]): ReplayArgs {
+  const a: ReplayArgs = { corpus: 'docs/session-investigation', jobs: os.cpus().length, stops: 10, limit: 0 };
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
-    if (k === '--corpus') a.corpus = argv[++i];
+    if (k === '--corpus') a.corpus = argv[++i] as string;
     else if (k === '--out') a.out = argv[++i];
     else if (k === '--jobs') a.jobs = Number(argv[++i]) || 1;
     else if (k === '--hook') a.hook = argv[++i];
@@ -218,8 +245,8 @@ function parseArgs(argv) {
   return a;
 }
 
-function walk(dir, out = []) {
-  let entries;
+function walk(dir: string, out: string[] = []): string[] {
+  let entries: Dirent[];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
     const p = path.join(dir, e.name);
@@ -230,28 +257,32 @@ function walk(dir, out = []) {
   return out;
 }
 
-const sha = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
 
 // A subagent's final text: its last assistant row's text blocks (the answer rows above keep only long
 // ones, and a subagent's close - the one the SubagentStop gate judges - is often a single short line).
-function lastAssistantLine(lines) {
-  for (let i = lines.length - 1; i >= 0; i--) if (lines[i].includes('"type":"assistant"') && lines[i].includes('"text"')) return lines[i];
+function lastAssistantLine(lines: string[]): string {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] as string;
+    if (line.includes('"type":"assistant"') && line.includes('"text"')) return line;
+  }
   return '';
 }
-function lastAssistantText(line) {
+function lastAssistantText(line: string): string {
   try {
-    const c = JSON.parse(line).message.content;
-    return Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text || '').join('\n') : '';
+    const row: { message: { content: unknown } } = JSON.parse(line);
+    const c = row.message.content;
+    return Array.isArray(c) ? (c as (Block | null)[]).filter((b) => b && b.type === 'text').map((b) => b?.text || '').join('\n') : '';
   } catch { return ''; }
 }
 
 // Even spacing that always keeps the LAST point: the final assistant text of a transcript is the
 // turn that really ended, and it is the one a Stop gate exists to judge.
-function sample(arr, n) {
+function sample(arr: number[], n: number): number[] {
   if (!n || arr.length <= n) return arr;
   const step = (arr.length - 1) / (n - 1);
-  const out = [];
-  for (let i = 0; i < n; i++) out.push(arr[Math.round(i * step)]);
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(arr[Math.round(i * step)] as number);
   return [...new Set(out)];
 }
 
@@ -259,23 +290,23 @@ function sample(arr, n) {
 // Extraction. One pass per transcript; nothing but the extracted jobs is kept,
 // so a 500MB corpus never lands in memory at once.
 // ---------------------------------------------------------------------------
-function extract(files, opts) {
-  const jobs = new Map();          // dedupe key -> job
-  const counts = { rows: 0, toolUse: 0, stops: 0, prompts: 0, files: 0, subagentStops: 0 };
+export function extract(files: string[], opts: { stops: number }): { jobs: Job[]; counts: Counts } {
+  const jobs = new Map<string, Job>();          // dedupe key -> job
+  const counts: Counts = { rows: 0, toolUse: 0, stops: 0, prompts: 0, files: 0, subagentStops: 0 };
 
   for (const file of files) {
-    let txt;
+    let txt: string;
     try { txt = fs.readFileSync(file, 'utf8'); } catch { continue; }
     counts.files++;
     const lines = txt.split('\n');
-    const answerRows = [];   // every long assistant text
-    const typedUserRows = []; // where the user actually took the turn back
+    const answerRows: number[] = [];   // every long assistant text
+    const typedUserRows: number[] = []; // where the user actually took the turn back
     let cwd = '';
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+      const line = lines[i] as string;
       if (!line.trim()) continue;
-      let o;
+      let o: TranscriptRow;
       try { o = JSON.parse(line); } catch { continue; }
       counts.rows++;
       if (o.cwd) cwd = o.cwd;
@@ -298,7 +329,7 @@ function extract(files, opts) {
       }
 
       const slash = o.type === 'user' && typeof content === 'string' ? /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/.exec(content) : null;
-      if (slash && (!UPE_MATCHER || UPE_MATCHER.test(slash[1]))) {
+      if (slash && (!UPE_MATCHER || UPE_MATCHER.test(slash[1] as string))) {
         for (const r of ROUTES) {
           if (r.event !== 'UserPromptExpansion') continue;
           const payload = { hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: slash[1], command_args: '', prompt: `/${slash[1]}`, cwd };
@@ -323,7 +354,7 @@ function extract(files, opts) {
     // block as a stop point fed the gate mid-turn prose - prose that legitimately ends on a
     // question, with work still pending, which is precisely what the gate blocks. The first full
     // run read 45% on that definition; it was measuring the harness, not the hook.
-    const stopPoints = [];
+    const stopPoints: number[] = [];
     for (const u of typedUserRows) {
       const prev = answerRows.filter((a) => a < u).pop();
       if (prev !== undefined && !stopPoints.includes(prev)) stopPoints.push(prev);
@@ -334,12 +365,12 @@ function extract(files, opts) {
     const sub = /[\\/]subagents[\\/](agent-[^\\/]+)\.jsonl$/.exec(file);
     const lastText = lastAssistantText(lastAssistantLine(lines));
     if (sub && lastText) {
-      let agentType = '';
+      let agentType: string = '';
       try { agentType = JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')).agentType || ''; } catch {}
       counts.subagentStops++;
       for (const r of ROUTES) {
         if (r.event !== 'SubagentStop') continue;
-        const payload = { hook_event_name: 'SubagentStop', agent_id: sub[1].replace(/^agent-/, ''), agent_type: agentType, agent_transcript_path: file, last_assistant_message: lastText, cwd };
+        const payload = { hook_event_name: 'SubagentStop', agent_id: (sub[1] as string).replace(/^agent-/, ''), agent_type: agentType, agent_transcript_path: file, last_assistant_message: lastText, cwd };
         const key = routeId(r) + '|' + sha(file);
         if (!jobs.has(key)) jobs.set(key, { key, route: routeId(r), hook: r.hook, deny: r.deny, payload, cwd });
       }
@@ -363,7 +394,7 @@ function extract(files, opts) {
 // file or hook-block row lands in a real project, and CLAUDE_CONFIG_DIR is empty
 // so a real account settings.json model id cannot move a context threshold.
 // ---------------------------------------------------------------------------
-function makeEnv(scratch, cwd) {
+function makeEnv(scratch: string, cwd: string | undefined): NodeJS.ProcessEnv {
   return {
     ...process.env,
     CLAUDE_PROJECT_DIR: cwd || scratch,
@@ -378,7 +409,7 @@ function makeEnv(scratch, cwd) {
   };
 }
 
-function runOne(job, scratch) {
+function runOne(job: Job, scratch: string): Promise<Result> {
   return new Promise((resolve) => {
     let payload = job.payload;
     let prefixPath = '';
@@ -407,7 +438,7 @@ function runOne(job, scratch) {
       // silent exit 0 is the hook deciding there was nothing to say.
       const probed = () => {
         try {
-          return fs.readFileSync(path.join(scratch, 'statistics', 'hook-blocks', `${payload.session_id}.jsonl`), 'utf8').split('\n')
+          return fs.readFileSync(path.join(scratch, 'statistics', 'hook-blocks', `${payload?.session_id}.jsonl`), 'utf8').split('\n')
             .some((l) => { try { const o = JSON.parse(l); return o.mode === 'probe' && o.kind === job.probe; } catch { return false; } });
         } catch { return false; }
       };
@@ -418,12 +449,12 @@ function runOne(job, scratch) {
   });
 }
 
-async function pool(jobs, n, scratch, onTick) {
-  const results = [];
+async function pool(jobs: Job[], n: number, scratch: string, onTick?: (done: number, total: number) => void): Promise<Result[]> {
+  const results: Result[] = [];
   let i = 0;
   const workers = Array.from({ length: Math.max(1, n) }, async () => {
     while (i < jobs.length) {
-      const job = jobs[i++];
+      const job = jobs[i++] as Job;
       results.push(await runOne(job, scratch));
       if (onTick && results.length % 500 === 0) onTick(results.length, jobs.length);
     }
@@ -434,11 +465,11 @@ async function pool(jobs, n, scratch, onTick) {
 
 // The rows `<data root>/statistics/hook-blocks/<session>.jsonl` (`<docs-path>/hook-blocks/` before 2.8.0) accumulated in the field, collected with the
 // bundles. Small - the ledger shipped recently, so most bundles predate it - but it is ground truth.
-function fieldBlocks(corpus) {
-  const out = {};
-  const files = [];
-  (function find(dir) {
-    let entries;
+function fieldBlocks(corpus: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  const files: string[] = [];
+  (function find(dir: string): void {
+    let entries: Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       const p = path.join(dir, e.name);
@@ -447,11 +478,11 @@ function fieldBlocks(corpus) {
     }
   })(corpus);
   for (const f of files) {
-    let txt;
+    let txt: string;
     try { txt = fs.readFileSync(f, 'utf8'); } catch { continue; }
     for (const line of txt.split('\n')) {
       if (!line.trim()) continue;
-      let o;
+      let o: { hook?: string; event?: string; tool?: string };
       try { o = JSON.parse(line); } catch { continue; }
       const k = `${o.hook || '?'}::${o.event || o.tool || '?'}`;
       out[k] = (out[k] || 0) + 1;
@@ -460,7 +491,7 @@ function fieldBlocks(corpus) {
   return out;
 }
 
-async function main() {
+async function main(): Promise<void> {
   const a = parseArgs(process.argv);
   const corpus = path.resolve(a.corpus);
   if (!fs.existsSync(corpus)) { console.error(`corpus not found: ${corpus}`); process.exit(1); }
@@ -468,10 +499,11 @@ async function main() {
   const files = walk(corpus);
   process.stderr.write(`extracting from ${files.length} transcripts...\n`);
   const { jobs: all, counts } = extract(files, a);
-  let jobs = a.hook ? all.filter((j) => j.route.includes(a.hook)) : all;
+  const hook = a.hook;
+  let jobs = hook ? all.filter((j) => j.route.includes(hook)) : all;
 
   if (a.limit) {
-    const perRoute = new Map();
+    const perRoute = new Map<string, number>();
     jobs = jobs.filter((j) => {
       const n = (perRoute.get(j.route) || 0) + 1;
       perRoute.set(j.route, n);
@@ -482,7 +514,7 @@ async function main() {
   process.stderr.write(`rows ${counts.rows} | tool_use ${counts.toolUse} | stop points ${counts.stops} | prompts ${counts.prompts} | subagent stops ${counts.subagentStops}\n`);
   process.stderr.write(`unique replay jobs: ${jobs.length}\n`);
   if (a.extractOnly) {
-    const byRoute = {};
+    const byRoute: Record<string, number> = {};
     for (const j of jobs) byRoute[j.route] = (byRoute[j.route] || 0) + 1;
     for (const [r, n] of Object.entries(byRoute).sort((x, y) => y[1] - x[1])) console.log(String(n).padStart(7), r);
     return;
@@ -498,11 +530,11 @@ async function main() {
   const elapsed = Math.round((Date.now() - t0) / 1000);
 
   const ALWAYS = new Set(ROUTES.filter((r) => r.always).map((r) => routeId(r)));
-  const byRoute = new Map();
+  const byRoute = new Map<string, RouteStats>();
   for (const r of results) {
     const s = byRoute.get(r.route) || { route: r.route, always: ALWAYS.has(r.route), replayed: 0, fired: 0, errors: 0, firedKeys: [] };
     s.replayed++;
-    if (r.fired) { s.fired++; if (s.firedKeys.length < 25) s.firedKeys.push(r.key.split('|')[1]); }
+    if (r.fired) { s.fired++; if (s.firedKeys.length < 25) s.firedKeys.push(r.key.split('|')[1] as string); }
     if (r.error) s.errors++;
     byRoute.set(r.route, s);
   }
@@ -549,8 +581,7 @@ async function main() {
 }
 
 // The test pins ROUTES against the installer's wiring; running as a script still calls main().
-module.exports = { ROUTES, UNEXERCISED, extract };
-if (require.main === module) {
-  require('../stack/hooks/hook-prelude.js').blockingStdio();
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename) {
+  (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
   main();
 }

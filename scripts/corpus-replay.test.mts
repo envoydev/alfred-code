@@ -1,13 +1,16 @@
 // The replay harness has to be trustworthy before its verdicts mean anything: a bug here reports a
 // live gate as dead, or worse, a dead gate as live. These run it over a SYNTHETIC corpus with a
 // known answer, so they need no session data and run in CI.
-const test = require('node:test');
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const require = createRequire(import.meta.url);
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k]; // C19: the session's own stack env never decides a case
 // The hooks the replay spawns read the variables of the project the cwd sits in: run from a temp dir, so this checkout's
 // own mode switches (its local settings) never decide a case.
@@ -16,22 +19,25 @@ process.chdir(REPLAY_CWD);
 // Out of it before it goes: Windows refuses to remove the folder a process stands in (EBUSY).
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(REPLAY_CWD, { recursive: true, force: true }); });
 
-const SCRIPT = path.join(__dirname, 'corpus-replay.js');
+const SCRIPT = path.join(import.meta.dirname, 'corpus-replay.mts');
 
-function corpus(rows) {
+type Row = Record<string, unknown>;
+type ReplayJob = ReturnType<(typeof import('./corpus-replay.mts'))['extract']>['jobs'][number];
+
+function corpus(rows: Row[]): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-corpus-'));
   fs.writeFileSync(path.join(dir, 'session.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   return dir;
 }
-const toolRow = (name, input, cwd) => ({
+const toolRow = (name: string, input: Row, cwd?: string): Row => ({
   type: 'assistant', cwd: cwd || '/tmp/some-project',
   message: { content: [{ type: 'tool_use', name, input }] },
 });
-function run(dir, ...args) {
+function run(dir: string, ...args: string[]): { out: string; err: string; status: number | null } {
   const r = spawnSync(process.execPath, [SCRIPT, '--corpus', dir, '--jobs', '4', ...args], { encoding: 'utf8' });
   return { out: r.stdout, err: r.stderr, status: r.status };
 }
-const rowFor = (out, route) => (out.split('\n').find((l) => l.startsWith(`| ${route} |`)) || '');
+const rowFor = (out: string, route: string): string => (out.split('\n').find((l) => l.startsWith(`| ${route} |`)) || '');
 
 test('corpus-replay: one Bash payload fans out to every Bash-wired guard', () => {
   const dir = corpus([toolRow('Bash', { command: 'ls -la' })]);
@@ -98,7 +104,7 @@ test('corpus-replay: the ROUTES table matches what the installer actually wires'
   // is not updated, the new gate is simply never measured - and 'not measured' would read as silence,
   // not as a gap. Pin the two together against meta/stack-manifest.json's `hooks` list, the wiring's
   // one Node home (Phase 7b, R33, deleted the frozen shell/PowerShell twins that used to carry it).
-  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+  const manifest: { hooks: { file: string; matcher?: string; active?: boolean }[] } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
   const wired = new Set();
   for (const row of manifest.hooks) {
     if (row.active === false || !/^guard-[a-z-]+\.js$/.test(row.file)) continue;
@@ -113,7 +119,7 @@ test('corpus-replay: the ROUTES table matches what the installer actually wires'
     for (const tool of (event === 'PreToolUse' ? spec.split('|') : [null])) wired.add(`${row.file}::${event}${tool ? ':' + tool : ''}`);
   }
   const known = new Set();
-  for (const r of require('./corpus-replay.js').ROUTES) {
+  for (const r of (require('./corpus-replay.mts') as typeof import('./corpus-replay.mts')).ROUTES) {
     if (r.pattern) {
       known.add(`${r.hook}::${r.event}:/${r.pattern}/`);
       for (const tool of r.tools) assert.ok(new RegExp(r.pattern).test(tool), `${r.hook}: ${tool} is a name its pattern matches`);
@@ -149,7 +155,7 @@ test('corpus-replay: a transcript-reading guard is actually given its transcript
 });
 
 test('corpus-replay: no route replays a shell result since the stop contract\'s probe was dropped (deep review 2026-10-16)', () => {
-  const { ROUTES } = require('./corpus-replay.js');
+  const { ROUTES } = require('./corpus-replay.mts') as typeof import('./corpus-replay.mts');
   assert.deepStrictEqual(ROUTES.filter((r) => /^PostToolUse/.test(r.event) && !r.noShell).map((r) => r.hook), []);
 });
 
@@ -157,7 +163,7 @@ test('corpus-replay: a mid-turn answer is not a stop point', () => {
   // A Stop fires when the TURN ends. Counting every long assistant paragraph fed the gate mid-turn
   // prose - prose that legitimately ends on a question with work still pending, which is what the
   // gate blocks. That definition read 45% on the corpus: a measurement of the harness.
-  const answer = (t) => ({ type: 'assistant', cwd: '/tmp/p', message: { content: [{ type: 'text', text: t }] } });
+  const answer = (t: string): Row => ({ type: 'assistant', cwd: '/tmp/p', message: { content: [{ type: 'text', text: t }] } });
   const dir = corpus([
     answer('a'.repeat(300)),                                  // mid-turn: more work follows
     toolRow('Bash', { command: 'ls' }),
@@ -173,7 +179,7 @@ test('corpus-replay: a declared-unexercised route does not read as dead, an unde
   // Silence has two causes and they are not the same finding: the gate is broken, or the thing it
   // guards never happened. Declaring the second costs one line and a reason; leaving it undeclared
   // must stay loud, or the run trains its reader to skim past DEAD.
-  const { UNEXERCISED } = require('./corpus-replay.js');
+  const { UNEXERCISED } = require('./corpus-replay.mts') as typeof import('./corpus-replay.mts');
   assert.ok(UNEXERCISED['guard-protected-force-push.js::PreToolUse:Bash'], 'force-push is declared');
   const dir = corpus([toolRow('Bash', { command: 'echo hi' })]);
   const declared = run(dir, '--hook', 'protected-force-push');
@@ -188,14 +194,14 @@ test('corpus-replay: a subagent transcript is replayed as ONE SubagentStop, judg
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-sub-'));
   const sub = path.join(dir, 's1', 'subagents');
   fs.mkdirSync(sub, { recursive: true });
-  const tu = (id, name, input) => ({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'tool_use', id, name, input }] } });
-  const say = (text) => ({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'text', text }] } });
+  const tu = (id: string, name: string, input: Row): Row => ({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const say = (text: string): Row => ({ type: 'assistant', isSidechain: true, message: { content: [{ type: 'text', text }] } });
   const head = [
     { type: 'fork-context-ref' },
     tu('p1', 'Agent', { subagent_type: 'fork', prompt: 'write the files' }),
     { type: 'user', isSidechain: true, message: { content: [{ type: 'tool_result', tool_use_id: 'p1', content: 'ok' }, { type: 'text', text: '<fork-boilerplate>\nYou are a worker fork.\n</fork-boilerplate>' }] } },
   ];
-  const write = (name, rows) => {
+  const write = (name: string, rows: Row[]): void => {
     fs.writeFileSync(path.join(sub, `agent-${name}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     fs.writeFileSync(path.join(sub, `agent-${name}.meta.json`), JSON.stringify({ agentType: 'fork', isFork: true }));
   };
@@ -213,14 +219,14 @@ test('corpus-replay: a typed orchestration command is replayed on the UserPrompt
   // The slash route moved from UserPromptSubmit to UserPromptExpansion, which fires on a typed command and names it.
   // A replay builds that payload from the harness's `<command-name>` marker - only for a command the wired
   // matcher lets through, as Claude Code would - and hands it the transcript up to that row.
-  const { extract } = require('./corpus-replay.js');
+  const { extract } = require('./corpus-replay.mts') as typeof import('./corpus-replay.mts');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-upe-'));
-  const typedRow = (text) => ({ type: 'user', cwd: dir, message: { role: 'user', content: text } });
+  const typedRow = (text: string): Row => ({ type: 'user', cwd: dir, message: { role: 'user', content: text } });
   fs.writeFileSync(path.join(dir, 'session.jsonl'), [
     typedRow('<command-name>/loop-code-quality</command-name>'), typedRow('<command-name>/help</command-name>'),
     typedRow('<command-name>/alfred-code:init</command-name>'), typedRow('fix the cart'),
   ].map((r) => JSON.stringify(r)).join('\n') + '\n');
-  const jobs = extract([path.join(dir, 'session.jsonl')], { stops: 10 }).jobs.filter((j) => /UserPromptExpansion/.test(j.route));
+  const jobs = extract([path.join(dir, 'session.jsonl')], { stops: 10 }).jobs.filter((j): j is ReplayJob & { payload: Row } => /UserPromptExpansion/.test(j.route));
   assert.deepStrictEqual(jobs.map((j) => j.payload.command_name).sort(), ['alfred-code:init', 'loop-code-quality'], 'the matcher keeps /help out');
   for (const j of jobs) {
     assert.strictEqual(j.payload.hook_event_name, 'UserPromptExpansion');

@@ -15,7 +15,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const { parseJson } = require('./install/json-file.js');
 const path = require('node:path');
-const { SECRET_SHAPE, PEM_PRIVATE } = require('./credential-shapes.js');
+const { SECRET_SHAPE, PEM_PRIVATE } = require('./credential-shapes.mts');
 
 // Unpinned on purpose: it must match the ng the workspace itself resolves. The stack stopped
 // shipping it in 2.0.0, and the add-back line the retirement prints registers it unpinned.

@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { SECRET_SHAPE, PEM_PRIVATE } = require('./credential-shapes.js');
+const { SECRET_SHAPE, PEM_PRIVATE } = require('./credential-shapes.mts');
 const environment = require('../meta/environment.json');
 
 // meta/environment.json's pattern for credential-named variables, the one copy the secret guard and layout.js pin to.

@@ -1046,7 +1046,7 @@ test('collect-privacy.js and collect-fixture.js start git through runtime.js, ne
 // O2: the collector judged a doc by the hook's credential shapes, and the GitLab personal token was not one of them.
 test('SECRET_SHAPE matches a GitLab personal token', () =>
 {
-    const { SECRET_SHAPE } = require('./credential-shapes.js');
+    const { SECRET_SHAPE } = require('./credential-shapes.mts');
     assert.strictEqual(SECRET_SHAPE.test(`the token ${'glpat' + '-' + 'x'.repeat(20)} here`), true);
     assert.strictEqual(SECRET_SHAPE.test('glpat' + '-' + 'x'.repeat(19)), false, 'one under the shape');
 });
