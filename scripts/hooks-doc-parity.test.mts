@@ -1,30 +1,33 @@
-'use strict';
 // Content assertions for the 2.1.4 audit's hooks package (merged.md I1-I5, the hook half of I10 and I12).
 // Behaviour lives in each hook's own suite; these pin the prose and the single-home facts the fixes made true.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 // I1: the shell route is ONE list in shell-writes.js; the inline copies (four pinned, one unpinned) are gone.
 test('I1: every shell guard reads the shell route from shell-writes.js, and no hook keeps its own copy', () => {
-  const sw = require(path.join(HOOKS, 'shell-writes.js'));
+  const sw = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
   assert.deepStrictEqual(sw.SHELL_TOOLS, ['Bash', 'PowerShell', 'Monitor']);
   for (const f of fs.readdirSync(HOOKS).filter((n) => (n.endsWith('.js') || n.endsWith('.mts')) && n !== 'shell-writes.js'))
     assert.doesNotMatch(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /const isShellTool = \(n\) =>/, `${f} keeps an inline shell-route copy`);
   for (const f of ['guard-cross-project-write.js', 'guard-config-protection.js', 'guard-read-whole-file.js', 'guard-secret-value.js', 'docs-session.js'])
     assert.match(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /shell-writes\.js/, `${f} requires the shared module`);
-  assert.strictEqual(require(path.join(HOOKS, 'shell-guards.js')).MATCHER, sw.SHELL_TOOLS.join('|'), 'the dispatcher matches the same list');
+  assert.strictEqual((require(path.join(HOOKS, 'shell-guards.js')) as typeof import('../stack/hooks/shell-guards.js')).MATCHER, sw.SHELL_TOOLS.join('|'), 'the dispatcher matches the same list');
   const rules = JSON.parse(read('meta/shared-rules.json'));
   assert.ok(!('shell-tool-route' in (rules.rules || rules)), 'the pin on the inline copies is retired');
 });
 
-const claude = () => require('./claude-docs.mts').readClaudeDocs();
-const manifestRows = () => JSON.parse(read('meta/stack-manifest.json')).hooks;
+const claude = () => (require('./claude-docs.mts') as typeof import('./claude-docs.mts')).readClaudeDocs();
+interface ManifestRow { file: string; matcher: string; note: string }
+const manifestRows = (): ManifestRow[] => JSON.parse(read('meta/stack-manifest.json')).hooks;
 
 test('I1: CLAUDE.md names the Monitor route and the widened dispatcher matcher', () => {
   const text = claude();
@@ -44,20 +47,27 @@ test('swap 1: the hooks doc states the masker, its floor and the failure-path ce
   assert.match(text, /a COMPARISON naming a credential file[\s\S]*an ENCODER over one[\s\S]*a print that is NOT ALONE/);
   assert.doesNotMatch(text, /--redact-stdin/);
   assert.doesNotMatch(text, /are REWRITTEN via/);
-  const notes = Object.fromEntries(manifestRows().filter((r) => r.file === 'guard-secret-value.js').map((r) => [r.matcher, r.note]));
-  assert.match(notes['Bash|PowerShell|Monitor'], /the store check/);
-  assert.match(notes['Bash|PowerShell|Monitor'], /a comparison naming a credential file, an encoder over one, a print that is not alone/);
-  assert.match(notes['Bash|PowerShell|Monitor'], /the deny-on-name core/);
-  assert.match(notes['Bash|PowerShell|Monitor'], /Nothing is rewritten/);
-  assert.doesNotMatch(notes['@SessionStart'], /a dump masked and a source or copy refused/);
-  assert.match(notes['@SessionStart'], /a copy refused and what a shell read printed comes back masked/);
+  const notes: Record<string, string> = Object.fromEntries(manifestRows().filter((r) => r.file === 'guard-secret-value.js').map((r) => [r.matcher, r.note]));
+  const noteOf = (matcher: string): string => {
+    const note = notes[matcher];
+    if (note === undefined) throw new Error(`no manifest note under ${matcher}`);
+    return note;
+  };
+  assert.match(noteOf('Bash|PowerShell|Monitor'), /the store check/);
+  assert.match(noteOf('Bash|PowerShell|Monitor'), /a comparison naming a credential file, an encoder over one, a print that is not alone/);
+  assert.match(noteOf('Bash|PowerShell|Monitor'), /the deny-on-name core/);
+  assert.match(noteOf('Bash|PowerShell|Monitor'), /Nothing is rewritten/);
+  assert.doesNotMatch(noteOf('@SessionStart'), /a dump masked and a source or copy refused/);
+  assert.match(noteOf('@SessionStart'), /a copy refused and what a shell read printed comes back masked/);
 });
 
 test('I3: the ask wiring is no longer described as injection-only, never denying', () => {
   const text = claude();
   assert.doesNotMatch(text, /INJECTION-ONLY, never denying: PreToolUse `AskUserQuestion`/);
   assert.match(text, /the ask's own SHAPE is FIXED IN PLACE when every reason is\s+mechanical/);
-  const note = manifestRows().find((r) => r.file === 'guard-stop-contract.js' && r.matcher === 'AskUserQuestion').note;
+  const askRow = manifestRows().find((r) => r.file === 'guard-stop-contract.js' && r.matcher === 'AskUserQuestion');
+  if (askRow === undefined) throw new Error('no guard-stop-contract.js AskUserQuestion row');
+  const note = askRow.note;
   assert.doesNotMatch(note, /never denies|INJECT context into the ask being built/);
   assert.match(note, /FIX IN PLACE an ask whose own shape is mechanically wrong .* through updatedInput with no decision; DENY once per ask text/);
   assert.doesNotMatch(read('docs/alfred-code.html'), /AskUserQuestion wiring that remains never denies/);
@@ -101,9 +111,9 @@ test('I12: CLAUDE.md names the two navigation edit tools on docs-session and che
 // guards and 'seven' (then 'eight') shell guards, while the generated wiring stamped 90 / 60 over nine and six. The numbers
 // are read from the tables that produce them, so the prose moves with a guard added or dropped.
 test('HK08: the dispatcher timeouts and guard counts in the prose are the ones HOOK_TIMEOUTS and the GUARDS tables give', () => {
-  const { HOOK_TIMEOUTS } = require(path.join(ROOT, 'scripts', 'install', 'settings.js'));
-  const shellGuards = require(path.join(HOOKS, 'shell-guards.js'));
-  const fileGuards = require(path.join(HOOKS, 'file-guards.js'));
+  const { HOOK_TIMEOUTS } = require(path.join(ROOT, 'scripts', 'install', 'settings.js')) as typeof import('./install/settings.js');
+  const shellGuards = require(path.join(HOOKS, 'shell-guards.js')) as typeof import('../stack/hooks/shell-guards.js');
+  const fileGuards = require(path.join(HOOKS, 'file-guards.js')) as typeof import('../stack/hooks/file-guards.js');
   const shellSecs = HOOK_TIMEOUTS['shell-guards.js'].PreToolUse;
   const fileSecs = HOOK_TIMEOUTS['file-guards.js'].PreToolUse;
   const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];

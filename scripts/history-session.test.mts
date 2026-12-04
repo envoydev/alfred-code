@@ -1,22 +1,27 @@
-// scripts/history-session.test.js - the history hook (stack/hooks/history-session.js), driven through
+// scripts/history-session.test.mts - the history hook (stack/hooks/history-session.js), driven through
 // stdin payloads against throwaway git projects. Stop records the session; SessionStart records it too
 // and injects what the last sessions on this branch did and ruled. Fail-open in every direction.
-'use strict';
-const test = require('node:test');
-// 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-const { statusAccount } = require('./hook-test-env.mts');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { statusAccount, isolateHookSuite } from './hook-test-env.mts';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const require = createRequire(import.meta.url);
+// 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
+isolateHookSuite();
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const HOOK = path.join(HOOKS, 'history-session.js');
 
-const tmpDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-const rmDir = (dir) => fs.rmSync(dir, { recursive: true, force: true });
+type Env = NodeJS.ProcessEnv;
+type Payload = Record<string, unknown> | string;
+
+const tmpDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+const rmDir = (dir: string): void => fs.rmSync(dir, { recursive: true, force: true });
 
 // An empty global git config OUTSIDE every project: os.devNull is `\\.\nul` on Windows, which git for
 // Windows cannot open ('unable to access'), and a file inside the project would show as dirty.
@@ -26,28 +31,28 @@ fs.writeFileSync(EMPTY_GIT_CONFIG, '');
 test.after(() => rmDir(gitConfigDir));
 
 // A clean env: nothing the developer's own shell carries (a docs root, an off switch) leaks into a case.
-function env(root, extra = {}) {
+function env(root: string, extra: Env = {}): Env {
   return { PATH: process.env.PATH, HOME: root, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: statusAccount(), GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG, GIT_CONFIG_NOSYSTEM: '1', ...extra };
 }
-function project() {
+function project(): string {
   const root = tmpDir('history-session-');
-  const g = (...a) => execFileSync('git', a, { cwd: root, env: env(root), stdio: 'pipe' });
+  const g = (...a: string[]) => execFileSync('git', a, { cwd: root, env: env(root), stdio: 'pipe' });
   g('init', '-q', '-b', 'feat/x');
   g('-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-q', '--allow-empty', '-m', 'start');
   return root;
 }
-function transcript(root, name, answers) {
+function transcript(root: string, name: string, answers: [string, string][]): string {
   const p = path.join(root, `${name}.jsonl`);
   fs.writeFileSync(p, answers.map(([q, a]) => JSON.stringify({ type: 'user', timestamp: '2026-09-23T10:00:00Z', toolUseResult: { answers: { [q]: a } } })).join('\n') + '\n');
   return p;
 }
-function run(root, payload, extra, hook = HOOK) {
+function run(root: string, payload: Payload, extra?: Env, hook: string = HOOK) {
   const input = typeof payload === 'string' ? payload : JSON.stringify(payload);
   return spawnSync(process.execPath, [hook], { input, encoding: 'utf8', env: env(root, extra), cwd: root });
 }
 // 2.8.0 layout: one record per session in <data root>/state/history/; the pre-2.8.0 <docs-path>/history/ is still read
-const entryFile = (root, session) => path.join(root, '.alfred', 'state', 'history', `${session}.json`);
-const legacyEntryFile = (root, session) => path.join(root, '.alfred', 'docs', 'history', `${session}.json`);
+const entryFile = (root: string, session: string): string => path.join(root, '.alfred', 'state', 'history', `${session}.json`);
+const legacyEntryFile = (root: string, session: string): string => path.join(root, '.alfred', 'docs', 'history', `${session}.json`);
 
 test('Stop writes the session entry and prints nothing', () => {
   const root = project();
@@ -57,7 +62,7 @@ test('Stop writes the session entry and prints nothing', () => {
     assert.strictEqual(r.stdout, '');
     const e = JSON.parse(fs.readFileSync(entryFile(root, 's1'), 'utf8'));
     assert.strictEqual(e.branch, 'feat/x');
-    assert.deepStrictEqual(e.rulings.map((x) => x.answer), ['Yes']);
+    assert.deepStrictEqual(e.rulings.map((x: { answer: string }) => x.answer), ['Yes']);
   } finally { rmDir(root); }
 });
 
@@ -80,25 +85,26 @@ test('SessionStart after two sessions on the branch injects one framed block wit
 
 // Item 10 of 2026-10-21: the count of earlier sessions comes from ALFRED_CODE_HISTORY (seed 3, max 10), and the block's
 // cap is a 150-char frame plus 150 per session shown (600 at the seed, as before).
-function sessions(root, n) {
+function sessions(root: string, n: number): void {
   for (let i = 1; i <= n; i++) {
     run(root, { hook_event_name: 'Stop', session_id: `s${i}`, transcript_path: transcript(root, `s${i}`, [[`Step ${i}?`, `Answer${i}`]]) });
     const t = new Date(Date.now() - (n - i + 1) * 60000);
     fs.utimesSync(entryFile(root, `s${i}`), t, t);
   }
 }
-const startBlock = (root, extra) => {
+const startBlock = (root: string, extra?: Env): string => {
   const r = run(root, { hook_event_name: 'SessionStart', session_id: 'now', source: 'startup', transcript_path: path.join(root, 'absent.jsonl') }, extra);
   assert.strictEqual(r.status, 0);
   return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '';
 };
-const shown = (block) => [...block.matchAll(/Answer(\d+)/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+const shown = (block: string): number[] => [...block.matchAll(/Answer(\d+)/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
 
 test('ALFRED_CODE_HISTORY sets how many earlier sessions the start block shows, the cap growing with it', () => {
   const root = project();
   try {
     sessions(root, 12);
-    for (const [value, want] of [[undefined, [10, 11, 12]], ['1', [12]], ['5', [8, 9, 10, 11, 12]], ['10', [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], ['11', [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], ['garbage', [10, 11, 12]]]) {
+    const cases: [string | undefined, number[]][] = [[undefined, [10, 11, 12]], ['1', [12]], ['5', [8, 9, 10, 11, 12]], ['10', [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], ['11', [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], ['garbage', [10, 11, 12]]];
+    for (const [value, want] of cases) {
       const block = startBlock(root, value === undefined ? {} : { ALFRED_CODE_HISTORY: value });
       assert.deepStrictEqual(shown(block), want, `ALFRED_CODE_HISTORY=${value}: ${block}`);
       assert.ok(block.length <= 150 + 150 * want.length, `ALFRED_CODE_HISTORY=${value}: ${block.length} chars over ${150 + 150 * want.length}`);
@@ -109,9 +115,9 @@ test('ALFRED_CODE_HISTORY sets how many earlier sessions the start block shows, 
 
 // The plan's state (the user's run order, 2026-10-28): read when the block renders, never recorded at Stop - a task ticked
 // after the session ended shows at the next start.
-const planDoc = (done, all, resume) => ['# F - plan', '', `Resume: ${resume}`, '', '## Tasks', '',
+const planDoc = (done: number, all: number, resume: string): string => ['# F - plan', '', `Resume: ${resume}`, '', '## Tasks', '',
   ...Array.from({ length: all }, (_, i) => `### Task ${i + 1} - s${i + 1}\n\n- status: ${i < done ? 'DONE (ok)' : 'TODO'}\n`)].join('\n');
-function planSession(root, session, plan) {
+function planSession(root: string, session: string, plan: string) {
   const p = path.join(root, `${session}.jsonl`);
   fs.writeFileSync(p, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: path.join(root, plan) } }] } })}\n`);
   return run(root, { hook_event_name: 'Stop', session_id: session, transcript_path: p });
@@ -282,21 +288,21 @@ test('a seat\'s own compaction start writes no entry and injects nothing', () =>
 
 // --- the session status file (2026-10-29, plan task 4): written at SessionStart and on a change at Stop, pruned and
 // kept out of git. Each git case hands the hook a HOME outside the project (P3): gitTopOf stops at the home folder.
-const { EXCLUDE_COMMENT } = require(path.join(HOOKS, 'session-status.js'));
+const { EXCLUDE_COMMENT } = require(path.join(HOOKS, 'session-status.js')) as typeof import('../stack/hooks/session-status.js');
 // The status file lives in the data root (the later-items design, Part 1); an older release's folder is the sweep's alone.
-const statusOf = (base, id) => path.join(base, '.alfred', 'state', 'sessions', 'status', `${id}.json`);
-const legacyStatusOf = (base, id) => path.join(base, '.claude', 'session-inspector', 'status', `${id}.json`);
-const readStatus = (base, id) => JSON.parse(fs.readFileSync(statusOf(base, id), 'utf8'));
-const listOf = (root) => { try { return JSON.parse(fs.readFileSync(path.join(root, '.alfred', 'state', 'sessions', 'status-folders.json'), 'utf8')); } catch { return null; } };
-const posixOf = (p) => p.split(path.sep).join('/');
+const statusOf = (base: string, id: string): string => path.join(base, '.alfred', 'state', 'sessions', 'status', `${id}.json`);
+const legacyStatusOf = (base: string, id: string): string => path.join(base, '.claude', 'session-inspector', 'status', `${id}.json`);
+const readStatus = (base: string, id: string) => JSON.parse(fs.readFileSync(statusOf(base, id), 'utf8'));
+const listOf = (root: string) => { try { return JSON.parse(fs.readFileSync(path.join(root, '.alfred', 'state', 'sessions', 'status-folders.json'), 'utf8')); } catch { return null; } };
+const posixOf = (p: string): string => p.split(path.sep).join('/');
 const DAY = 86400000;
-const ageFile = (file, ms) => { const at = (Date.now() - ms) / 1000; fs.utimesSync(file, at, at); };
-const putStatus = (base, id, text = '{}', where = statusOf) => { const f = where(base, id); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
-const away = () => fs.realpathSync(tmpDir('history-session-home-'));
-const start = (root, id, extra = {}, cwd) => run(root, { hook_event_name: 'SessionStart', session_id: id, source: 'startup', ...(cwd ? { cwd } : {}) }, extra);
-const stop = (root, id, extra = {}, cwd) => run(root, { hook_event_name: 'Stop', session_id: id, transcript_path: '', ...(cwd ? { cwd } : {}) }, extra);
-const excludeOf = (root) => { try { return fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8'); } catch { return null; } };
-const gitIn = (root, ...a) => execFileSync('git', a, { cwd: root, env: env(root), stdio: 'pipe' }).toString();
+const ageFile = (file: string, ms: number): void => { const at = (Date.now() - ms) / 1000; fs.utimesSync(file, at, at); };
+const putStatus = (base: string, id: string, text = '{}', where: (base: string, id: string) => string = statusOf): string => { const f = where(base, id); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+const away = (): string => fs.realpathSync(tmpDir('history-session-home-'));
+const start = (root: string, id: string, extra: Env = {}, cwd?: string) => run(root, { hook_event_name: 'SessionStart', session_id: id, source: 'startup', ...(cwd ? { cwd } : {}) }, extra);
+const stop = (root: string, id: string, extra: Env = {}, cwd?: string) => run(root, { hook_event_name: 'Stop', session_id: id, transcript_path: '', ...(cwd ? { cwd } : {}) }, extra);
+const excludeOf = (root: string): string | null => { try { return fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8'); } catch { return null; } };
+const gitIn = (root: string, ...a: string[]): string => execFileSync('git', a, { cwd: root, env: env(root), stdio: 'pipe' }).toString();
 
 test('T7 a session writes, a new id writes anew, the prune keeps its edges', () => {
   const root = project();
@@ -426,8 +432,8 @@ test('T8 a start and a Stop write no exclude line, whatever the repository looks
   const fresh = () => { const r = project(); roots.push(r); return r; };
   try {
     const extra = { HOME: home };
-    const bytes = (root) => { try { return fs.readFileSync(path.join(root, '.git', 'info', 'exclude')); } catch { return null; } };
-    const clean = (root, why) => {
+    const bytes = (root: string): Buffer | null => { try { return fs.readFileSync(path.join(root, '.git', 'info', 'exclude')); } catch { return null; } };
+    const clean = (root: string, why: string): void => {
       const text = String(excludeOf(root));
       assert.ok(!text.includes(EXCLUDE_COMMENT) && !text.includes('session-inspector'), `${why}: no stack pair in the exclude file`);
     };
@@ -437,7 +443,8 @@ test('T8 a start and a Stop write no exclude line, whatever the repository looks
     stop(root, 's1', extra);
     start(root, 's2', extra);
     assert.ok(fs.existsSync(statusOf(root, 's1')) && fs.existsSync(statusOf(root, 's2')), 'the files are written in the data root');
-    assert.ok(bytes(root).equals(before), 'the exclude file is byte-identical');
+    const after = bytes(root);
+    assert.ok(before !== null && after !== null && after.equals(before), 'the exclude file is byte-identical');
 
     const dirRoot = fresh();
     fs.rmSync(path.join(dirRoot, '.git', 'info', 'exclude'), { force: true });
@@ -454,7 +461,8 @@ test('T8 a start and a Stop write no exclude line, whatever the repository looks
     const mainBefore = bytes(main);
     start(main, 'w1', { ...extra, CLAUDE_PROJECT_DIR: wt }, wt);
     assert.ok(fs.existsSync(statusOf(wt, 'w1')), 'a linked worktree writes under its own data root');
-    assert.ok(bytes(main).equals(mainBefore), 'and adds no line to the main checkout\'s exclude');
+    const mainAfter = bytes(main);
+    assert.ok(mainBefore !== null && mainAfter !== null && mainAfter.equals(mainBefore), 'and adds no line to the main checkout\'s exclude');
     gitIn(main, 'worktree', 'remove', '--force', wt);
 
     const subRoot = fresh();
@@ -482,15 +490,15 @@ test('T8 a start and a Stop write no exclude line, whatever the repository looks
 });
 
 // --- mode commands v2 stage 3, Task 7: the session-start line - the first prompt's ON line, said when the session opens
-const standingProject = ({ history: n = 0 } = {}) => {
+const standingProject = ({ history: n = 0 }: { history?: number } = {}): string => {
   const root = project();
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
   for (let i = 0; i < n; i++) run(root, { hook_event_name: 'Stop', session_id: `h${i}`, transcript_path: transcript(root, `h${i}`, [[`Ship ${i}?`, 'Yes']]) });
   return root;
 };
-const startOut = (root, extra = {}) => run(root, { hook_event_name: 'SessionStart', session_id: 'st1', cwd: root, transcript_path: path.join(root, 'absent.jsonl'), ...extra }).stdout;
-const promptOut = (root, prompt) => JSON.parse(run(root, { hook_event_name: 'UserPromptSubmit', session_id: 'st1', cwd: root, prompt, transcript_path: path.join(root, 'absent.jsonl') }, {}, path.join(HOOKS, 'communication-reminder.js')).stdout || '{}');
+const startOut = (root: string, extra: Record<string, unknown> = {}): string => run(root, { hook_event_name: 'SessionStart', session_id: 'st1', cwd: root, transcript_path: path.join(root, 'absent.jsonl'), ...extra }).stdout;
+const promptOut = (root: string, prompt: string) => JSON.parse(run(root, { hook_event_name: 'UserPromptSubmit', session_id: 'st1', cwd: root, prompt, transcript_path: path.join(root, 'absent.jsonl') }, {}, path.join(HOOKS, 'communication-reminder.js')).stdout || '{}');
 for (const source of ['startup', 'resume', 'clear']) test(`v2 SessionStart ${source}: one JSON object with the modes line`, () => {
   const root = standingProject();
   try {
