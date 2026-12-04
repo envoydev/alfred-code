@@ -1,17 +1,16 @@
-'use strict';
 // 2026-10-22, the user's ask: the code-explaining habit becomes habits-explain-topic - any topic, not only this project's
 // code - with the layered answer and the offline HTML diagram of the explain-any-topic research, the depth-only trigger
 // kept (the user's pick) and the diagram written under the docs root's tutorial/ folder (the user's words).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('fs');
-const path = require('path');
+import assert from 'node:assert';
+import fs from 'fs';
+import path from 'path';
+import test from 'node:test';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const SKILL = 'stack/skills/habits-explain-topic';
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
-const flat = (t) => t.replace(/\s+/g, ' ');
-const front = (t) => (t.match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
+const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const flat = (t: string) => t.replace(/\s+/g, ' ');
+const front = (t: string) => (t.match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1] as string;
 
 // The old names live only in the manifest's renamed map (install-renames: no surface names an old skill), so they are read
 // from it: the 2.9.0 name and its two earlier spellings.
@@ -20,7 +19,7 @@ test('explain-topic: renamed on disk, in the catalog, and every old name maps to
   const m = JSON.parse(read('meta/stack-manifest.json'));
   const olds = Object.keys(m.renamed.skills).filter((k) => m.renamed.skills[k] === 'habits-explain-topic');
   assert.strictEqual(olds.length, 3, `three old spellings map to it: ${olds.join(', ')}`);
-  const names = m.skills.map((e) => e.name);
+  const names = m.skills.map((e: { name: string }) => e.name);
   assert.ok(names.includes('habits-explain-topic'));
   for (const old of olds) {
     assert.ok(!names.includes(old), `${old} left the catalog`);
@@ -88,23 +87,24 @@ test('explain-topic: a child level, and every run saves its pair under explanati
 
 // The template's own claim, measured: every text colour reaches 4.5:1 on each fill it sits on, every line and shape
 // 3:1 on the page (WCAG 1.4.3 and 1.4.11), in light and dark mode.
-const paletteOf = (file) => [...read(`${SKILL}/references/${file}`).matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => Object.fromEntries(
-  [...m[1].matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})/gi)].map((v) => [v[1], v[2]])));
+type Palette = Record<string, string>;
+const paletteOf = (file: string): Palette[] => [...read(`${SKILL}/references/${file}`).matchAll(/:root\s*\{([^}]*)\}/g)].map((m) => Object.fromEntries(
+  [...(m[1] as string).matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})/gi)].map((v) => [v[1] as string, v[2] as string])));
 for (const file of ['diagram-template.md', 'page-template.md'])
 test(`explain-topic: the ${file} colours meet the contrast they promise, in both modes`, () => {
   const blocks = paletteOf(file);
   assert.strictEqual(blocks.length, 2, 'a light and a dark palette');
-  const lum = (hex) => {
+  const lum = (hex: string) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)) as [number, number, number];
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
-  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const ratio = (a: string | undefined, b: string | undefined) => { const [x, y] = [lum(a as string), lum(b as string)].sort((p, q) => q - p) as [number, number]; return (x + 0.05) / (y + 0.05); };
   for (const c of blocks) {
     for (const [fg, bg] of [['text', 'bg'], ['muted', 'bg'], ['text', 'box'], ['muted', 'box'], ['box-stroke', 'box'],
-      ['text', 'accent-bg'], ['muted', 'accent-bg'], ['box-stroke', 'accent-bg']])
+      ['text', 'accent-bg'], ['muted', 'accent-bg'], ['box-stroke', 'accent-bg']] as [string, string][])
       assert.ok(ratio(c[fg], c[bg]) >= 4.5, `${fg} on ${bg}: ${ratio(c[fg], c[bg]).toFixed(2)}`);
-    for (const [fg, bg] of [['line', 'bg'], ['box-stroke', 'bg'], ['accent', 'bg']])
+    for (const [fg, bg] of [['line', 'bg'], ['box-stroke', 'bg'], ['accent', 'bg']] as [string, string][])
       assert.ok(ratio(c[fg], c[bg]) >= 3, `${fg} on ${bg}: ${ratio(c[fg], c[bg]).toFixed(2)}`);
     // the page's answer feedback is text on the page
     if (file === 'page-template.md')
@@ -114,7 +114,7 @@ test(`explain-topic: the ${file} colours meet the contrast they promise, in both
 
 test('explain-topic: the page keeps the diagram template\'s palette, so a diagram pasted in looks the same (item 6)', () => {
   const [page, diagram] = [paletteOf('page-template.md'), paletteOf('diagram-template.md')];
-  for (const mode of [0, 1]) for (const [k, v] of Object.entries(diagram[mode])) assert.strictEqual(page[mode][k], v, `--${k} in mode ${mode}`);
+  for (const mode of [0, 1]) for (const [k, v] of Object.entries(diagram[mode] as Palette)) assert.strictEqual((page[mode] as Palette)[k], v, `--${k} in mode ${mode}`);
 });
 
 test('explain-topic page template: no script, link or URL; every radio has its label; one right answer per question (item 6)', () => {
@@ -124,7 +124,7 @@ test('explain-topic page template: no script, link or URL; every radio has its l
   assert.ok(radios.length >= 2);
   for (const [, , id] of radios) assert.ok(tpl.includes(`<label for="${id}"`), id);
   for (const q of new Set(radios.map((m) => m[1])))
-    assert.strictEqual(radios.filter((m) => m[1] === q && /\bdata-right\b/.test(m[3])).length, 1, q);
+    assert.strictEqual(radios.filter((m) => m[1] === q && /\bdata-right\b/.test(m[3] as string)).length, 1, q);
   assert.match(tpl, /<details>\s*<summary>/);
   assert.match(tpl, /input:checked \+ label/);
 });
@@ -133,7 +133,7 @@ test('explain-topic page template: no script, link or URL; every radio has its l
 // run can make one, else an animated page) - on a SECOND try only, when the first explanation did not land.
 test('explain-topic: the first explanation asks nothing and keeps the diagram near the end', () => {
   const t = read(`${SKILL}/SKILL.md`);
-  const before = t.split('## Before writing')[1].split('## The code track')[0];
+  const before = (t.split('## Before writing')[1] as string).split('## The code track')[0] as string;
   assert.match(before, /^\s*1\. \*\*Find the real question\.\*\*/, 'the first step before writing is the question, not an ask');
   assert.doesNotMatch(before, /```ask|Ask the format/);
   const b = flat(t);
@@ -145,7 +145,7 @@ test('explain-topic: the first explanation asks nothing and keeps the diagram ne
 
 test('explain-topic: a second try, after the first did not land, asks the format and leads with the picture', () => {
   const t = read(`${SKILL}/SKILL.md`);
-  const second = t.split('## When it did not land')[1].split('## Accuracy')[0];
+  const second = (t.split('## When it did not land')[1] as string).split('## Accuracy')[0] as string;
   const s = flat(second);
   assert.match(s, /The first explanation is the walkthrough above, in chat, with no ask\. The format ask, the picture-first order and a video are for a second try only/);
   assert.match(s, /when the user does not understand a topic explained to them - this walkthrough or a plain answer about it - in any words and any language: 'I don't get it', 'explain it simpler', 'explain it better', 'still unclear'\./);
@@ -153,9 +153,9 @@ test('explain-topic: a second try, after the first did not land, asks the format
   assert.match(second, /^\s*1\. \*\*Ask the format\*\*/m);
   const ask = (second.match(/```ask\n([\s\S]*?)```/) || [])[1] || '';
   assert.match(ask, /^\s*The first explanation of <topic> did not land\. How do you want the second\?/);
-  const opts = ask.split('\n').filter((l) => /^\s*- '/.test(l));
+  const opts = ask.split('\n').filter((l: string) => /^\s*- '/.test(l));
   assert.match(opts[0] || '', /'HTML page with diagrams \(Recommended\)'/, 'the page is the recommended option, listed first');
-  assert.ok(opts.some((o) => /'In chat'/.test(o)) && opts.some((o) => /'Video'/.test(o)), 'chat and video are offered');
+  assert.ok(opts.some((o: string) => /'In chat'/.test(o)) && opts.some((o: string) => /'Video'/.test(o)), 'chat and video are offered');
   assert.match(s, /Check the tools for a video route first/);
   assert.match(s, /With no video route, the third option is 'Animated page'/);
   assert.match(s, /Never offer a video the run cannot make/);
@@ -188,12 +188,12 @@ test('interaction rule: a topic explanation that did not land goes to the explai
 // 2026-11-19: the explainer names the house budget exactly and uses the three labels of the interaction rule.
 test('explain-topic: the budget is named exactly and the confidence labels match the rule', () => {
   const t = read(`${SKILL}/SKILL.md`);
-  const budget = t.split('## The answer budget')[1].split('## Before writing')[0];
+  const budget = (t.split('## The answer budget')[1] as string).split('## Before writing')[0] as string;
   assert.match(budget, /answer inside the house budget - 900 characters of prose, and bullets count - and offer the walkthrough in one line instead/);
-  const accuracy = t.split('## Accuracy')[1].split('## Last check before sending')[0];
+  const accuracy = (t.split('## Accuracy')[1] as string).split('## Last check before sending')[0] as string;
   assert.match(accuracy, /'\(high confidence\)', '\(medium confidence - <what is not verified>\)' or '\(low confidence - <why>\)'/);
   assert.match(accuracy, /A walkthrough that gives a cause or a verdict \(bug mode, compare mode\) carries the label in its first sentence\./);
-  const check = t.split('## Last check before sending')[1].split('## The diagram')[0];
+  const check = (t.split('## Last check before sending')[1] as string).split('## The diagram')[0] as string;
   assert.match(check, /a claim carries .*, and a cause or a verdict \(bug mode, compare mode\) carries its label in the first sentence/);
   assert.match(check, /The length is in proportion to the question/, 'no length cap on a lifted walkthrough');
   const rule = read('stack/rules/alfred-interaction.md');

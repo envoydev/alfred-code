@@ -1,8 +1,7 @@
-'use strict';
-const { WIN_NODE } = require('./constants.js');
+import { WIN_NODE } from './constants.mts';
 
 // The PowerShell the VM runs as SYSTEM to list every node.exe it holds, one `<path>|<version>` line each.
-function nodeProbeScript()
+export function nodeProbeScript(): string
 {
     const layouts = WIN_NODE.nvmLayouts.map((l) => `(Join-Path $h '${l}')`).join(', ');
     const homes = WIN_NODE.profileNvmHomes.map((d) => `'${d}'`).join(', ');
@@ -21,21 +20,21 @@ function nodeProbeScript()
     ].join('; ');
 }
 
-function versionParts(version)
+function versionParts(version: unknown): number[]
 {
     return String(version).trim().replace(/^v/, '').split('.').map(Number);
 }
 
-function newer(a, b)
+function newer(a: number[], b: number[]): boolean
 {
     for (let i = 0; i < 3; i += 1) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
     return false;
 }
 
 // The newest node.exe of `major` in the probe's output (any major when none is asked); null when none.
-function pickNode(output, major)
+export function pickNode(output: unknown, major?: number): string | null
 {
-    let best = null;
+    let best: { bin: string; parts: number[] } | null = null;
     for (const line of String(output).split(/\r?\n/))
     {
         const at = line.lastIndexOf(WIN_NODE.separator);
@@ -46,5 +45,3 @@ function pickNode(output, major)
     }
     return best ? best.bin : null;
 }
-
-module.exports = { nodeProbeScript, pickNode };

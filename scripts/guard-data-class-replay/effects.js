@@ -8,9 +8,9 @@ const judges = require('../../stack/hooks/guard-data-class.js');
 const {
   DEFAULT_ROOT_PARTS, DEFAULT_SAMPLE_LIMIT, TRANSCRIPT_EXT, TOOL_USE_MARK, GIT_TIMEOUT_MS, GIT_MAX_BUFFER, GIT_STATUS,
   GIT_SAFE_ARGS, TOOL, QUERY_GROUP, FOUND_STATE, SAMPLE_KIND,
-} = require('./constants');
-const { createTally, noteQuery, reportOf, denySampleLine, askSampleLine, evenlySpaced } = require('./tally');
-const { readVerdict, needsTrackedCheck, wantsHead, planQuery, queryFindings } = require('./judging');
+} = require('./constants.mts');
+const { createTally, noteQuery, reportOf, denySampleLine, askSampleLine, evenlySpaced } = require('./tally.mts');
+const { readVerdict, needsTrackedCheck, wantsHead, planQuery, queryFindings } = require('./judging.mts');
 
 function transcriptsUnder(root) {
   const found = [];

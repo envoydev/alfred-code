@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-'use strict';
 // THE UNDELIBERATE-DUPLICATION SCAN - advisory, run by hand before a release, never in lint or CI.
 //
 // meta/shared-rules.json pins every rule that lives in more than one home ON PURPOSE, and lint check 24
@@ -15,9 +14,22 @@
 // The call on a finding is a person's: pin a deliberate copy in meta/shared-rules.json, fold an
 // accidental one into one home.
 //
-//   node scripts/find-duplicate-rules.js [--threshold 0.5] [--min-words 8] [--limit 50] [--root <repo>]
-const fs = require('node:fs');
-const path = require('node:path');
+//   node scripts/find-duplicate-rules.mts [--threshold 0.5] [--min-words 8] [--limit 50] [--root <repo>]
+import fs, { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+
+interface Block { line: number; text: string }
+interface PinCopy { file: string; marker?: unknown }
+interface PinRule { owner?: PinCopy; sites?: PinCopy[] }
+interface Registry { rules?: Record<string, PinRule> }
+interface CorpusFile { path: string; text: string }
+interface Sentence { file: string; block: number; line: number; text: string; shingles: Set<string> }
+interface Home { file: string; line: number; text: string }
+interface Finding { score: number; pairs: number; homes: Home[] }
+interface Options { threshold: number; minWords: number; limit: number; root: string }
 
 const SHINGLE = 5;
 const DEFAULTS = { threshold: 0.5, minWords: 8 };
@@ -25,30 +37,30 @@ const DEFAULTS = { threshold: 0.5, minWords: 8 };
 // skipping it keeps the pair count linear in practice.
 const COMMON = 40;
 
-const squash = (s) => s.replace(/\s+/g, ' ');
+const squash = (s: string) => s.replace(/\s+/g, ' ');
 
 // The file cut into blocks, each with the line it starts on. Frontmatter and fenced code are skipped;
 // a bullet, a numbered step, a heading and a table row each open a block of their own, a blank line
 // closes one, and a wrapped line continues it.
-function blocksOf(text)
+export function blocksOf(text: string): Block[]
 {
     const lines = text.split(/\r?\n/);
-    const blocks = [];
+    const blocks: Block[] = [];
     let i = 0;
     if (/^---\s*$/.test(lines[0] || ''))
     {
         const end = lines.findIndex((l, k) => k > 0 && /^---\s*$/.test(l));
         if (end > 0) i = end + 1;
     }
-    let cur = null;
-    let fence = null;
+    let cur: Block | null = null;
+    let fence: string | null = null;
     const close = () => { if (cur) blocks.push(cur); cur = null; };
     for (; i < lines.length; i += 1)
     {
-        const line = lines[i];
+        const line = lines[i] as string;
         const f = /^\s*(```|~~~)/.exec(line);
         if (fence) { if (f && f[1] === fence) fence = null; continue; }
-        if (f) { close(); fence = f[1]; continue; }
+        if (f) { close(); fence = f[1] as string; continue; }
         if (!line.trim()) { close(); continue; }
         if (/^\s*([-*+]\s|\d+\.\s|#{1,6}\s|\|)/.test(line) || !cur) { close(); cur = { line: i + 1, text: line.trim() }; }
         else cur.text += ` ${line.trim()}`;
@@ -59,28 +71,28 @@ function blocksOf(text)
 }
 
 // A block's sentences - split after . ! or ? when the next word opens a new sentence, never after 'e.g.' or 'i.e.'.
-function sentencesOf(block)
+export function sentencesOf(block: Block): string[]
 {
     const body = block.text.replace(/^([-*+]|\d+\.)\s+/, '');
     return body.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e)\.)\s+(?=[A-Z`'*(_[])/).map((s) => s.trim()).filter(Boolean);
 }
 
-const wordsOf = (sentence) => sentence.toLowerCase().replace(/[^a-z0-9<>'\s-]/g, ' ').split(/\s+/).filter(Boolean);
+const wordsOf = (sentence: string) => sentence.toLowerCase().replace(/[^a-z0-9<>'\s-]/g, ' ').split(/\s+/).filter(Boolean);
 
-function shinglesOf(words)
+function shinglesOf(words: string[]): Set<string>
 {
-    const out = new Set();
+    const out = new Set<string>();
     for (let i = 0; i + SHINGLE <= words.length; i += 1) out.add(words.slice(i, i + SHINGLE).join(' '));
     return out;
 }
 
 // `${file}\0${blockIndex}` -> the pin names whose marker sits in that block.
-function pinnedBlocks(registry, blocksByFile)
+function pinnedBlocks(registry: Registry | null | undefined, blocksByFile: Map<string, Block[]>): Map<string, Set<string>>
 {
-    const pins = new Map();
+    const pins = new Map<string, Set<string>>();
     for (const [name, rule] of Object.entries((registry && registry.rules) || {}))
     {
-        for (const copy of [rule.owner, ...(rule.sites || [])].filter(Boolean))
+        for (const copy of [rule.owner, ...(rule.sites || [])].filter((copy): copy is PinCopy => Boolean(copy)))
         {
             const blocks = blocksByFile.get(copy.file);
             if (!blocks || typeof copy.marker !== 'string' || !copy.marker.trim()) continue;
@@ -90,7 +102,7 @@ function pinnedBlocks(registry, blocksByFile)
                 if (!squash(b.text).includes(marker)) return;
                 const key = `${copy.file}\0${k}`;
                 if (!pins.has(key)) pins.set(key, new Set());
-                pins.get(key).add(name);
+                (pins.get(key) as Set<string>).add(name);
             });
         }
     }
@@ -100,12 +112,12 @@ function pinnedBlocks(registry, blocksByFile)
 // files: [{ path, text }] with repo-relative paths; registry: the parsed meta/shared-rules.json.
 // Returns one finding per cluster, best score first: { score, pairs, homes }, each home
 // { file, line, text } - the block's line and its best-matching sentence.
-function findDuplicates({ files, registry, threshold = DEFAULTS.threshold, minWords = DEFAULTS.minWords })
+export function findDuplicates({ files, registry, threshold = DEFAULTS.threshold, minWords = DEFAULTS.minWords }: { files: CorpusFile[]; registry: Registry | null | undefined; threshold?: number; minWords?: number }): Finding[]
 {
     const blocksByFile = new Map(files.map((f) => [f.path, blocksOf(f.text)]));
     const pins = pinnedBlocks(registry, blocksByFile);
 
-    const sentences = [];
+    const sentences: Sentence[] = [];
     for (const [file, blocks] of blocksByFile)
         blocks.forEach((block, k) =>
         {
@@ -117,16 +129,16 @@ function findDuplicates({ files, registry, threshold = DEFAULTS.threshold, minWo
             }
         });
 
-    const index = new Map();
-    sentences.forEach((s, id) => { for (const sh of s.shingles) { if (!index.has(sh)) index.set(sh, []); index.get(sh).push(id); } });
-    const shared = new Map();
+    const index = new Map<string, number[]>();
+    sentences.forEach((s, id) => { for (const sh of s.shingles) { if (!index.has(sh)) index.set(sh, []); (index.get(sh) as number[]).push(id); } });
+    const shared = new Map<string, number>();
     for (const ids of index.values())
     {
         if (ids.length < 2 || ids.length > COMMON) continue;
         for (let x = 0; x < ids.length; x += 1)
             for (let y = x + 1; y < ids.length; y += 1)
             {
-                if (sentences[ids[x]].file === sentences[ids[y]].file) continue;
+                if ((sentences[ids[x] as number] as Sentence).file === (sentences[ids[y] as number] as Sentence).file) continue;
                 const key = `${ids[x]}:${ids[y]}`;
                 shared.set(key, (shared.get(key) || 0) + 1);
             }
@@ -137,12 +149,12 @@ function findDuplicates({ files, registry, threshold = DEFAULTS.threshold, minWo
     // sentences sharing a paragraph never chain; clusters landing in the same set of blocks (a
     // paragraph copied whole) then merge back into one finding.
     const parent = sentences.map((_, id) => id);
-    const root = (k) => { while (parent[k] !== k) k = parent[k]; return k; };
-    const edges = [];
+    const root = (k: number): number => { while (parent[k] !== k) k = parent[k] as number; return k; };
+    const edges: { x: number; y: number; score: number }[] = [];
     for (const [key, n] of shared)
     {
-        const [x, y] = key.split(':').map(Number);
-        const [a, b] = [sentences[x], sentences[y]];
+        const [x, y] = key.split(':').map(Number) as [number, number];
+        const [a, b] = [sentences[x], sentences[y]] as [Sentence, Sentence];
         const score = n / (a.shingles.size + b.shingles.size - n);
         if (score < threshold) continue;
         const pinsA = pins.get(`${a.file}\0${a.block}`);
@@ -152,24 +164,24 @@ function findDuplicates({ files, registry, threshold = DEFAULTS.threshold, minWo
         parent[root(x)] = root(y);
     }
 
-    const clusters = new Map();
+    const clusters = new Map<number, { score: number; pairs: number; members: Map<number, number> }>();
     for (const { x, y, score } of edges)
     {
         const id = root(x);
         if (!clusters.has(id)) clusters.set(id, { score: 0, pairs: 0, members: new Map() });
-        const c = clusters.get(id);
+        const c = clusters.get(id) as { score: number; pairs: number; members: Map<number, number> };
         c.pairs += 1;
         c.score = Math.max(c.score, score);
         for (const m of [x, y]) c.members.set(m, Math.max(c.members.get(m) || 0, score));
     }
 
-    const findings = new Map();
+    const findings = new Map<string, { score: number; pairs: number; homes: Map<string, Home & { score: number }> }>();
     for (const c of clusters.values())
     {
-        const homes = new Map();
+        const homes = new Map<string, Home & { score: number }>();
         for (const [m, score] of c.members)
         {
-            const s = sentences[m];
+            const s = sentences[m] as Sentence;
             const k = `${s.file}\0${s.block}`;
             const have = homes.get(k);
             if (!have || score > have.score) homes.set(k, { file: s.file, line: s.line, text: s.text, score });
@@ -190,14 +202,14 @@ function findDuplicates({ files, registry, threshold = DEFAULTS.threshold, minWo
             homes: [...f.homes.values()].map(({ file, line, text }) => ({ file, line, text }))
                 .sort((p, q) => p.file.localeCompare(q.file) || p.line - q.line),
         }))
-        .sort((p, q) => q.score - p.score || q.homes.length - p.homes.length || p.homes[0].file.localeCompare(q.homes[0].file));
+        .sort((p, q) => q.score - p.score || q.homes.length - p.homes.length || (p.homes[0] as Home).file.localeCompare((q.homes[0] as Home).file));
 }
 
 // The corpus: every rule and every skill body under a repo root, as repo-relative forward-slash paths
 // (the spelling meta/shared-rules.json uses).
-function readCorpus(root)
+export function readCorpus(root: string): CorpusFile[]
 {
-    const files = [];
+    const files: string[] = [];
     const rulesDir = path.join(root, 'stack', 'rules');
     for (const name of fs.existsSync(rulesDir) ? fs.readdirSync(rulesDir).sort() : [])
         if (name.endsWith('.md')) files.push(`stack/rules/${name}`);
@@ -207,9 +219,9 @@ function readCorpus(root)
     return files.map((rel) => ({ path: rel, text: fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8') }));
 }
 
-function main(argv)
+function main(argv: string[]): number
 {
-    const opt = { ...DEFAULTS, limit: 50, root: path.join(__dirname, '..') };
+    const opt: Options = { ...DEFAULTS, limit: 50, root: path.join(import.meta.dirname, '..') };
     for (let i = 0; i < argv.length; i += 1)
     {
         const flag = argv[i];
@@ -217,7 +229,7 @@ function main(argv)
         if (flag === '--threshold') opt.threshold = Number(value);
         else if (flag === '--min-words') opt.minWords = Number(value);
         else if (flag === '--limit') opt.limit = Number(value);
-        else if (flag === '--root') opt.root = path.resolve(value);
+        else if (flag === '--root') opt.root = path.resolve(value as string);
         else { process.stderr.write(`find-duplicate-rules: unknown flag ${flag}\n`); return 2; }
         i += 1;
     }
@@ -229,25 +241,23 @@ function main(argv)
     const files = readCorpus(opt.root);
     const registry = JSON.parse(fs.readFileSync(path.join(opt.root, 'meta', 'shared-rules.json'), 'utf8'));
     const found = findDuplicates({ files, registry, threshold: opt.threshold, minWords: opt.minWords });
-    const cut = (s) => (s.length > 160 ? `${s.slice(0, 157)}...` : s);
+    const cut = (s: string) => (s.length > 160 ? `${s.slice(0, 157)}...` : s);
     const lines = [`find-duplicate-rules: ${found.length} unpinned cluster(s) at >= ${opt.threshold} across ${files.length} file(s) - advisory: pin a deliberate copy in meta/shared-rules.json, fold an accidental one into one home`];
     for (const f of found.slice(0, opt.limit))
     {
         lines.push('', `${f.score.toFixed(2)}  ${f.homes.length} homes, ${f.pairs} matching sentence pair(s)`);
         // One shared wording prints once; differing wordings print beside each home.
-        const same = f.homes.every((h) => h.text === f.homes[0].text);
+        const same = f.homes.every((h) => h.text === (f.homes[0] as Home).text);
         for (const h of f.homes) lines.push(`      ${h.file}:${h.line}${same ? '' : `  ${cut(h.text)}`}`);
-        if (same) lines.push(`      text: ${cut(f.homes[0].text)}`);
+        if (same) lines.push(`      text: ${cut((f.homes[0] as Home).text)}`);
     }
     if (found.length > opt.limit) lines.push('', `... ${found.length - opt.limit} more - raise --limit to see them`);
     process.stdout.write(`${lines.join('\n')}\n`);
     return 0;
 }
 
-if (require.main === module)
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
     process.exitCode = main(process.argv.slice(2));
 }
-
-module.exports = { findDuplicates, blocksOf, sentencesOf, readCorpus };

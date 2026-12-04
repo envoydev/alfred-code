@@ -722,7 +722,7 @@ function coldFloor() { readFloor(); return _floor; }
 function firstUsage() { readFloor(); return _firstUsage; }
 
 // --- the cache-aware VERDICT: does a fresh session pay back with the prompt cache warm? ---------------------------------
-// Prices in thousandths of the model's input price, held equal to meta/model-prices.json by fresh-verdict.test.js: a
+// Prices in thousandths of the model's input price, held equal to meta/model-prices.json by fresh-verdict.test.mts: a
 // cached re-read per model, a new cache write per TTL. Continuing re-reads this session's carry every message; a fresh
 // session writes its floor new (a full write - sequential sessions rarely share a prefix) and re-reads what a resume
 // reads (RESUME_READ, an upper bound). Over P messages fresh is cheaper exactly when G * (w - r) < P * (ctx - G) * r,

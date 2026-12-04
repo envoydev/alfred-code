@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
 const leg = require('./gate-leg.js');
 const gate = require('./gate.js');
-const testsArg = require('./gate/tests-arg.js');
+const testsArg = require('./gate/tests-arg.mts');
 
 const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
@@ -375,7 +375,7 @@ test('gate: --tests runs only the named test files, never skips on a stamp and n
 
 // 2026-11-24: Node 26 in the VM sat in the signed-in user's nvm for Windows, off SYSTEM's PATH, so `prlctl exec <vm> node`
 // found none and the win leg 'printed no result'. The gate now lists the VM's node.exe files and picks CI's major.
-const winNode = require('./gate/win-node.js');
+const winNode = require('./gate/win-node.mts');
 
 test('pickNode takes the newest node.exe of the asked major from the VM probe', () =>
 {
@@ -419,7 +419,7 @@ test('the leg puts its own node folder first on a Windows PATH, so npm.cmd besid
 // 2026-11-24: Node 26 run from the share failed reading \\?\UNC\Mac\package.json - nothing runs from the share.
 test('the win leg stage script sweeps old runs, copies the share\'s files into the leg folder and fails when the copy is missing', () =>
 {
-    const stage = require('./gate/win-stage.js').stageScript({ sweep: 'C:\\G\\*', guestDir: '\\\\Mac\\Home\\x', leg: 'C:\\G\\id\\leg' });
+    const stage = require('./gate/win-stage.mts').stageScript({ sweep: 'C:\\G\\*', guestDir: '\\\\Mac\\Home\\x', leg: 'C:\\G\\id\\leg' });
     const at = (s) => stage.indexOf(s);
     assert.ok(at("Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'C:\\G\\*'") === 0, 'the sweep runs first');
     assert.ok(at("Copy-Item -Recurse -Force '\\\\Mac\\Home\\x\\*' 'C:\\G\\id\\leg'") > 0, stage);
@@ -470,7 +470,7 @@ test('the VM stop names the last exec error when the VM never stops', () =>
 
 test('the win leg runs no more test workers than the VM has CPUs less one, as node --test does on a runner', () =>
 {
-    const { guestWorkers } = require('./gate/workers.js');
+    const { guestWorkers } = require('./gate/workers.mts');
     assert.strictEqual(guestWorkers(11, 6), 5, 'win alone on a 12-core Mac: 11 workers on 6 vCPUs ran 6 hook-budget tests red');
     assert.strictEqual(guestWorkers(3, 6), 3, 'three legs: the host share is already lower');
     assert.strictEqual(guestWorkers(11, 1), 1, 'never under one');
@@ -480,7 +480,7 @@ test('the win leg runs no more test workers than the VM has CPUs less one, as no
 // 2026-11-26: with all three legs running, the win leg hit its 45-minute limit; alone it takes 36 minutes.
 test('the win run waits for the other legs and its timer starts only at its own run', async () =>
 {
-    const { runAfterOthers } = require('./gate/after-others.js');
+    const { runAfterOthers } = require('./gate/after-others.mts');
     const events = [];
     let clock = 0;
     let othersDone;
@@ -496,7 +496,7 @@ test('the win run waits for the other legs and its timer starts only at its own 
 
 test('the win run does not wait, and prints nothing extra, when no other leg is selected', async () =>
 {
-    const { runAfterOthers } = require('./gate/after-others.js');
+    const { runAfterOthers } = require('./gate/after-others.mts');
     const events = [];
     const run = runAfterOthers({ leg: 'win', others: [], finished: () => { throw new Error('nothing to wait for'); }, say: (line) => events.push(line), start: async () => { events.push('start'); return { code: 0 }; } });
     assert.deepStrictEqual(events, ['start'], 'start is called at once, before any await');
@@ -506,7 +506,7 @@ test('the win run does not wait, and prints nothing extra, when no other leg is 
 
 test('the other legs split the host cores between them and the win leg, run alone after them, has them all', () =>
 {
-    const { hostShares } = require('./gate/workers.js');
+    const { hostShares } = require('./gate/workers.mts');
     assert.deepStrictEqual(hostShares(12, ['mac', 'linux', 'win']), { others: 5, win: 11 });
     assert.deepStrictEqual(hostShares(12, ['mac', 'linux']), { others: 5, win: 11 });
     assert.deepStrictEqual(hostShares(12, ['win']), { others: 11, win: 11 }, 'win alone: nothing to share with');
@@ -542,7 +542,7 @@ test('a boot time read twice by the same VM counts as one boot when only its fra
 
 test('the win leg has 60 minutes, the other legs 45', () =>
 {
-    const { LEG_TIMEOUT_MS } = require('./gate/constants.js');
+    const { LEG_TIMEOUT_MS } = require('./gate/constants.mts');
     const minutes = leg => LEG_TIMEOUT_MS[leg] / 60000;
     assert.deepStrictEqual({ mac: minutes('mac'), linux: minutes('linux'), win: minutes('win') }, { mac: 45, linux: 45, win: 60 });
 });

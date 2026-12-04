@@ -1,0 +1,16 @@
+export const FLAG = Object.freeze({ root: '--root', samples: '--samples', sampleLimit: '--sample-limit' });
+export const DEFAULT_ROOT_PARTS = Object.freeze(['.claude', 'projects']);
+export const DEFAULT_SAMPLE_LIMIT = 20;
+export const SAMPLE_CHARS = 140;
+export const TRANSCRIPT_EXT = '.jsonl';
+export const TOOL_USE_MARK = '"tool_use"';
+export const GIT_TIMEOUT_MS = 4000;
+export const GIT_MAX_BUFFER = 16 * 1024 * 1024;
+export const GIT_STATUS = Object.freeze({ notARepo: 128 });
+export const GIT_SAFE_ARGS = Object.freeze(['-c', 'core.fsmonitor=false']);
+export const TOOL = Object.freeze({ read: 'Read', webSearch: 'WebSearch', webFetch: 'WebFetch' });
+export const QUERY_GROUP = Object.freeze({ webSearch: 'WebSearch', webFetch: 'WebFetch', mcp: 'mcp' });
+export const ASK_BRANCHES = Object.freeze(['dump-size', 'dump-name', 'dump-pii', 'document-untracked', 'document-listed']);
+export const TRACKED_BRANCHES = Object.freeze(['dump-size', 'document-untracked']);
+export const FOUND_STATE = Object.freeze({ repo: 'repo', none: 'none', failed: 'failed', noText: 'noText' });
+export const SAMPLE_KIND = Object.freeze({ deny: 'deny', ask: 'ask' });

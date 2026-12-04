@@ -1,43 +1,47 @@
-'use strict';
 // The cache-aware fresh-session verdict (fresh-session.js `freshVerdict`): a fresh session is offered only when it pays
 // back within P messages with the prompt cache warm - its floor priced as a full new write, this session's carry as a
 // cached re-read. The fresh-session cache design of 2026-10-28; its measurements are docs/fresh-session-cache-evidence.md.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
 
-const eng = require(path.join(__dirname, '..', 'stack', 'hooks', 'fresh-session.js'));
+const require = createRequire(import.meta.url);
+const eng = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'fresh-session.js')) as typeof import('../stack/hooks/fresh-session.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fresh-verdict-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const MODEL = 'claude-opus-5-5';
-const reply = (id, usage, { model = MODEL, top = {} } = {}) => ({
+type Json = Record<string, unknown>;
+interface FirstRowOptions { floor?: number; share?: number; ttl?: string; model?: string }
+
+const reply = (id: string, usage: Json, { model = MODEL, top = {} }: { model?: string; top?: Json } = {}) => ({
   type: 'assistant', version: '2.1.312', ...top, message: { id, model, role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage },
 });
 // The session's first reply: F tokens, `share` of them read from cache, the rest written under `ttl` ('1h', '5m' or none).
-function firstRow({ floor = 79000, share = 0, ttl = '1h', model = MODEL } = {}) {
+function firstRow({ floor = 79000, share = 0, ttl = '1h', model = MODEL }: FirstRowOptions = {}) {
   const read = Math.round(floor * share);
-  const usage = { cache_read_input_tokens: read, cache_creation_input_tokens: floor - read };
+  const usage: Json = { cache_read_input_tokens: read, cache_creation_input_tokens: floor - read };
   if (ttl === '1h') usage.cache_creation = { ephemeral_1h_input_tokens: floor - read, ephemeral_5m_input_tokens: 0 };
   if (ttl === '5m') usage.cache_creation = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: floor - read };
   return reply('r1', usage, { model });
 }
 let n = 0;
-function session(rows, extra = {}) {
+function session(rows: unknown[], extra: Json = {}) {
   const p = path.join(TMP, `s${++n}.jsonl`);
   fs.writeFileSync(p, rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n');
   eng.use({ transcript_path: p, cwd: TMP, session_id: `fv-${n}`, ...extra });
   return p;
 }
-const standard = (opts) => session([firstRow(opts), reply('r2', { cache_read_input_tokens: 150000 }, { model: (opts && opts.model) || MODEL })]);
-function withEnv(values, fn) {
-  const before = {};
+const standard = (opts?: FirstRowOptions) => session([firstRow(opts), reply('r2', { cache_read_input_tokens: 150000 }, { model: (opts && opts.model) || MODEL })]);
+function withEnv<T>(values: Record<string, string | undefined>, fn: () => T): T {
+  const before: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(values)) { before[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   try { return fn(); } finally { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 }
-const noPayback = (fn) => withEnv({ ALFRED_CODE_FRESH_SESSION_PAYBACK: undefined }, fn);
+const noPayback = <T,>(fn: () => T) => withEnv({ ALFRED_CODE_FRESH_SESSION_PAYBACK: undefined }, fn);
 
 test('freshVerdict: the measured points', () => noPayback(() => {
   standard();
@@ -61,7 +65,7 @@ test('freshVerdict: P', () => {
     assert.equal(eng.freshVerdict(400000).pays, false);
     assert.equal(eng.freshVerdict(900000).pays, false);
   });
-  const of = (v) => eng.paybackOf({ ALFRED_CODE_FRESH_SESSION_PAYBACK: v });
+  const of = (v: string) => eng.paybackOf({ ALFRED_CODE_FRESH_SESSION_PAYBACK: v });
   assert.equal(of('1000'), 1000);
   assert.equal(of('0'), 0);
   for (const v of ['-1', '1001', '2.5', '', 'abc']) assert.equal(of(v), 30, `'${v}' reads as 30`);
@@ -120,7 +124,7 @@ test('freshVerdict: TTL and rates', () => noPayback(() => {
 test('cacheTtl: a cut first line widens the read', () => {
   // the only split row sits so the 64KB tail's first byte lands 100 bytes before its end; the row after it writes no cache
   const split = JSON.stringify(firstRow());
-  const laterOf = (text) => JSON.stringify(reply('p1', { cache_read_input_tokens: 90000, cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 } }, { top: {} }))
+  const laterOf = (text: string) => JSON.stringify(reply('p1', { cache_read_input_tokens: 90000, cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 } }, { top: {} }))
     .replace('"text":"ok"', `"text":"${text}"`);
   const size = 64 * 1024 - 100 - 2;
   const later = laterOf('y'.repeat(size - laterOf('').length));
@@ -134,7 +138,7 @@ test('cacheTtl: a cut first line widens the read', () => {
 });
 
 test('prices: the rates equal meta/model-prices.json', () => {
-  const { models } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'model-prices.json'), 'utf8'));
+  const { models } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'model-prices.json'), 'utf8'));
   let checked = 0;
   for (const row of models) {
     for (const price of [row, ...Object.values(row).filter((v) => v && typeof v === 'object' && 'input' in v && 'cache_read' in v)]) {
@@ -193,7 +197,7 @@ test('verdictProbe: once per session per route per pays', () => noPayback(() => 
     assert.deepEqual(Object.keys(first.detail).sort(),
       ['breakEven', 'ctx', 'floor', 'payback', 'pays', 'readRate', 'readShare', 'resumeRead', 'route', 'share40', 'ttl', 'ttlFrom', 'unattended', 'version']);
     assert.equal(first.detail.unattended, false, 'somebody at the terminal');
-    withEnv({ ALFRED_CODE_UNATTENDED: '1' }, () => assert.equal(eng.verdictProbe('size', 250000, eng.freshVerdict(250000)).detail.unattended, true, 'nobody at it'));
+    withEnv({ ALFRED_CODE_UNATTENDED: '1' }, () => assert.equal((eng.verdictProbe('size', 250000, eng.freshVerdict(250000)) as { detail: { unattended: boolean } }).detail.unattended, true, 'nobody at it'));
     assert.equal(first.detail.share40, true, '(250k - 79k) >= 40% of 250k');
     assert.equal(no.detail.share40, false, '(100k - 79k) is 21% of 100k - the old rule said no too');
   });
@@ -206,9 +210,9 @@ test('verdictProbe: once per session per route per pays', () => noPayback(() => 
 // ---- the idle wait (usage audit 2026-11-03 U16): the offer waits the cache life the last reply wrote ------------------
 // A subscription's main conversation caches for 1h, an API key, credits or a cloud provider for 5m, and a subagent for 5m
 // (code.claude.com/docs/en/prompt-caching, 'Which TTL each request gets'); the knob seeded 2 waited past both.
-const split = (h1, m5) => ({ cache_read_input_tokens: 250000, cache_creation_input_tokens: h1 + m5, cache_creation: { ephemeral_1h_input_tokens: h1, ephemeral_5m_input_tokens: m5 } });
+const split = (h1: number, m5: number) => ({ cache_read_input_tokens: 250000, cache_creation_input_tokens: h1 + m5, cache_creation: { ephemeral_1h_input_tokens: h1, ephemeral_5m_input_tokens: m5 } });
 test('afterHoursOf: an hour count is the user\'s wait, anything else follows the cache', () => {
-  const of = (v) => eng.afterHoursOf(v === undefined ? {} : { ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: v });
+  const of = (v: string | undefined) => eng.afterHoursOf(v === undefined ? {} : { ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: v });
   assert.equal(of('2'), 2);
   assert.equal(of('0.5'), 0.5, 'decimals work');
   assert.equal(of('0'), 0, '0 is off - a real answer');
@@ -225,10 +229,11 @@ test('cacheLifeOf: the Claude Code reader takes the cache_creation split, a host
   assert.equal(eng.cacheLifeOf(split(500, 0), 'codex'), null, 'nor any host without a reader');
   assert.equal(eng.hostOf({ cursor_version: '1.7.0', hook_event_name: 'beforeShellExecution' }), 'cursor');
   assert.equal(eng.hostOf({ hook_event_name: 'UserPromptSubmit', transcript_path: '/x.jsonl' }), 'claude-code');
+  // @ts-expect-error - fresh-session.js infers hostOf's parameter as '{} | undefined' from its default; a JSDoc type there would remove this
   assert.equal(eng.hostOf(null), 'claude-code', 'garbage reads as Claude Code, whose reader finds no record');
 });
 test('idleWait: the setting overrides, else the cache life, else one hour', () => {
-  const at = (v) => (v === undefined ? {} : { ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: v });
+  const at = (v?: string) => (v === undefined ? {} : { ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: v });
   assert.deepEqual(eng.idleWait(split(0, 500), at(), 'claude-code'), { ms: 300000, from: 'cache' });
   assert.deepEqual(eng.idleWait(split(500, 0), at('cache'), 'claude-code'), { ms: 3600000, from: 'cache' });
   assert.deepEqual(eng.idleWait(split(0, 0), at(), 'claude-code'), { ms: 3600000, from: 'fallback' }, 'no record: one hour');

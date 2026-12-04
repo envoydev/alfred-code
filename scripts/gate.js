@@ -31,13 +31,13 @@ const os = require('node:os');
 const path = require('node:path');
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
 const { RESULT, STEP, runnerEnv } = require('./gate-leg.js');
-const { WIN_NODE, WIN_STAGE } = require('./gate/constants.js');
-const { stageScript } = require('./gate/win-stage.js');
-const { nodeProbeScript, pickNode } = require('./gate/win-node.js');
-const { unknownTestFiles } = require('./gate/tests-arg.js');
-const { guestWorkers, hostShares } = require('./gate/workers.js');
-const { runAfterOthers } = require('./gate/after-others.js');
-const { LEG_TIMEOUT_MS, BOOT_SECOND_LENGTH } = require('./gate/constants.js');
+const { WIN_NODE, WIN_STAGE } = require('./gate/constants.mts');
+const { stageScript } = require('./gate/win-stage.mts');
+const { nodeProbeScript, pickNode } = require('./gate/win-node.mts');
+const { unknownTestFiles } = require('./gate/tests-arg.mts');
+const { guestWorkers, hostShares } = require('./gate/workers.mts');
+const { runAfterOthers } = require('./gate/after-others.mts');
+const { LEG_TIMEOUT_MS, BOOT_SECOND_LENGTH } = require('./gate/constants.mts');
 
 const LEGS = ['mac', 'linux', 'win'];
 const HOOKS_PATH = 'scripts/git-hooks';
@@ -600,7 +600,7 @@ async function runGate({ root, sha, branch, label = branch, legs, force, keep, t
         bundle: path.join(runDir, 'repo.bundle'),
         log: leg => path.join(logDir, `${leg}.log`),
         // the mac and linux legs run together and split this machine's cores; the win leg's run waits for them and takes
-        // the host's whole share (scripts/gate/workers.js)
+        // the host's whole share (scripts/gate/workers.mts)
         legCfg: { gateRef, mainRef, branch, name: path.basename(root), keep, tests, concurrency: shares.others },
     };
     let cleaned = false;
