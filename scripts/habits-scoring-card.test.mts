@@ -1,15 +1,16 @@
-'use strict';
 // The mode-output-scoring card: the grader seat, and (later tasks) the skill, its rubrics, the outputs table and the
 // producers' one line - the files the scoring's behaviour is written in, held to the spec's text.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const REPO = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
-const split = (text) => { const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text); return m ? { front: m[1], body: m[2] } : { front: '', body: text }; };
-const squash = (s) => s.replace(/\s+/g, ' ');
+const require = createRequire(import.meta.url);
+const REPO = path.join(import.meta.dirname, '..');
+const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8');
+const split = (text: string): { front: string; body: string } => { const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text); return m ? { front: m[1] ?? '', body: m[2] ?? '' } : { front: '', body: text }; };
+const squash = (s: string) => s.replace(/\s+/g, ' ');
 
 // The reviewer rules 1-6 of this repo's own grading skill (.claude/skills/refining-plans/references/reviewer-prompt.md),
 // copied when the seat was written - never read from that repo-local file at run time: the gate and CI run the committed tree.
@@ -38,42 +39,44 @@ test('the output-scoring seat: read-only tools, sonnet/xhigh, one Scope, the att
 // `card(rows, findings)` a sealed score file over it; `R100` has 100 one-point checks and `card100(total, findings, opts)`
 // marks its first `total` yes with a quote and the rest no, each no tagged by `opts.tags[id]` - `findings: null` drops
 // the Findings section, `opts.drop` / `opts.extra` remove or add a row id, `opts.evidence` replaces every quote.
-const os = require('node:os');
-const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import os from 'node:os';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { putWorkspace } from './workspace-fixture.mts';
 const SCORECARD = path.join(REPO, 'stack', 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js');
-const { grade, parseRubric, sealOf } = require(SCORECARD);
+const { grade, parseRubric, sealOf } = require(SCORECARD) as typeof import('../stack/skills/mode-output-scoring/scripts/scorecard.js');
 // Every CLI run and score file sits in a throwaway project; the CLI env drops the stack's keys and the session's project
 // and session ids, so no setting of the machine running the suite reaches a case.
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'scoring-card-'));
 test.after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ALFRED_CODE_') && k !== 'CLAUDE_PROJECT_DIR' && k !== 'CLAUDE_CODE_SESSION_ID'));
-const cli = (args, env = {}, cwd = ROOT) => spawnSync(process.execPath, [SCORECARD, ...args], { cwd, env: { ...BASE_ENV, ...env }, encoding: 'utf8' });
+const cli = (args: string[], env: Record<string, string> = {}, cwd = ROOT) => spawnSync(process.execPath, [SCORECARD, ...args], { cwd, env: { ...BASE_ENV, ...env }, encoding: 'utf8' });
 
-const cardBody = (rows, findings) => [
+type Row = [string, string, string];
+const cardBody = (rows: Row[], findings: string[] | null) => [
     'score-file: /p/x.score.md', '', '## Checks', '| ID | Result | Evidence or reason |', '|---|---|---|',
-    ...rows.map(([id, result, evidence]) => `| ${id} | ${result} | ${evidence} |`), '',
+    ...rows.map(([id, result, evidence]: Row) => `| ${id} | ${result} | ${evidence} |`), '',
     ...(findings === null ? [] : ['## Findings', ...(findings.length ? findings : ['None']), '']),
     '## Positives', 'None', '',
 ].join('\n');
-const sealed = (body) => `seal: sha256 ${sealOf(body)}\n${body}`;
+const sealed = (body: string) => `seal: sha256 ${sealOf(body)}\n${body}`;
 const R = parseRubric('# fixture\n\n```json\n{"output": "fixture", "checks": {"a": {"points": 40, "na": null}, "b": {"points": 30, "na": null}, "c": {"points": 20, "na": null}, "d": {"points": 10, "na": "when no data is touched"}}}\n```\n');
-const ALL_YES = ['a', 'b', 'c', 'd'].map((id) => [id, 'yes', '"q"']);
-const card = (rows, findings = []) => sealed(cardBody(rows, findings));
+const ALL_YES = ['a', 'b', 'c', 'd'].map((id): Row => [id, 'yes', '"q"']);
+const card = (rows: Row[], findings: string[] = []) => sealed(cardBody(rows, findings));
 const R100_TEXT = `# r100\n\n\`\`\`json\n${JSON.stringify({ output: 'r100', checks: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`c${i + 1}`, { points: 1, na: null }])) })}\n\`\`\`\n`;
 const R100 = parseRubric(R100_TEXT);
 const R100_FILE = path.join(ROOT, 'rubric-r100.md');
 fs.writeFileSync(R100_FILE, R100_TEXT);
-function rows100(total, opts = {}) {
+interface Rows100Options { drop?: string; extra?: string; tags?: Record<string, string>; evidence?: string }
+function rows100(total: number, opts: Rows100Options = {}): Row[] {
     const ids = Array.from({ length: 100 }, (_, i) => `c${i + 1}`).filter((id) => id !== opts.drop);
     if (opts.extra) ids.push(opts.extra);
-    const tag = (id) => (opts.tags && opts.tags[id] ? ` ${opts.tags[id]}` : '');
+    const tag = (id: string) => (opts.tags && opts.tags[id] ? ` ${opts.tags[id]}` : '');
     return ids.map((id) => (!/^c\d+$/.test(id) || Number(id.slice(1)) <= total ? [id, 'yes', opts.evidence || '"quoted"'] : [id, 'no', `not met${tag(id)}`]));
 }
-const card100 = (total, findings = [], opts = {}) => sealed(cardBody(rows100(total, opts), findings));
-const selfCard = (total) => `self: test\n${cardBody(rows100(total), [])}`;
+const card100 = (total: number, findings: string[] | null = [], opts: Rows100Options = {}) => sealed(cardBody(rows100(total, opts), findings));
+const selfCard = (total: number) => `self: test\n${cardBody(rows100(total), [])}`;
 let scoreFiles = 0;
-const scoreFile = (text) => { const f = path.join(ROOT, `card-${++scoreFiles}.score.md`); fs.writeFileSync(f, text); return f; };
+const scoreFile = (text: string) => { const f = path.join(ROOT, `card-${++scoreFiles}.score.md`); fs.writeFileSync(f, text); return f; };
 
 test('grade: 79 fails and 80/81 pass at level 80 (AC7)', () => {
     assert.deepStrictEqual([79, 80, 81].map((n) => grade({ scoreText: card100(n), rubric: R100, level: 80 }).verdict), ['fail', 'pass', 'pass']);
@@ -113,7 +116,7 @@ test('grade: a BLOCKER or MATERIAL tag no item accounts for exits 2, so the retr
         'Finding: [MATERIAL] M1 Rollback unnamed. Failure: f Trigger: t Cost: c Evidence: e Fix: x']) {
         const r = grade({ scoreText: card100(100, [item]), rubric: R100, level: 80 });
         assert.strictEqual(r.exit, 2, item);
-        assert.match(r.why, /severity/, item);
+        assert.match('why' in r ? r.why : '', /severity/, item);
     }
     // Prose that names a severity with no tag, and a None section, still grade.
     assert.strictEqual(grade({ scoreText: card100(100, ['None - no blocker or material finding.']), rubric: R100, level: 80 }).exit, 0);
@@ -136,14 +139,15 @@ test('grade: a bad --level reads the env level, else 80 (spec 5.4: parsed per 5.
 test('the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child', () => {
     const ws = fs.mkdtempSync(path.join(ROOT, 'ws-'));
     const api = path.join(ws, 'api');
-    for (const [dir, record] of [[ws, { children: ['api'] }], [api, { parent: '..' }]]) {
+    const records: [string, Parameters<typeof putWorkspace>[1]][] = [[ws, { children: ['api'] }], [api, { parent: '..' }]];
+    for (const [dir, record] of records) {
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
         putWorkspace(dir, record);
     }
     fs.writeFileSync(path.join(ws, '.alfred', '.variables'), 'ALFRED_CODE_SCORING_LEVEL=90\n');
     const env = { CLAUDE_CONFIG_DIR: path.join(ws, 'acct'), ALFRED_CODE_WORKSPACE: '1' };
-    const { levelOf } = require(SCORECARD);
+    const { levelOf } = require(SCORECARD) as typeof import('../stack/skills/mode-output-scoring/scripts/scorecard.js');
     assert.strictEqual(levelOf(undefined, env, fs.realpathSync(api)), 90);
     const file = scoreFile(card100(85));
     assert.match(cli(['grade', file, '--rubric', R100_FILE, '--root', fs.realpathSync(api)], env).stdout, /^verdict: fail$/m, 'the CLI reads it too: 85 under 90');
@@ -171,18 +175,19 @@ test('grade: the ceiling adds the closable no rows, and stays at 60 under a BLOC
 // `key: value` lines; dir(slug) is ROOT's session-S folder for the slug, log(slug) / answers(slug) its rounds.log / answers.md;
 // gitRepo() a temp folder after `git init`; doc(rel) writes ROOT/.alfred/docs/<rel> (the CLI env strips ALFRED_CODE_*,
 // so the docs root is .alfred/docs).
-const kv = (r) => Object.fromEntries(r.stdout.split('\n').map((l) => /^([\w-]+): (.*)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
+interface KeyValues { id: string; draft: string; task: string; inputs: string; attempt: string; round: string; session: string; total: string; flipped: string; kind?: string; 'score-file': string; [key: string]: string | undefined }
+const kv = (r: SpawnSyncReturns<string>): KeyValues => Object.fromEntries(r.stdout.split('\n').map((l) => /^([\w-]+): (.*)$/.exec(l)).filter((m): m is RegExpExecArray => m !== null).map((m) => [m[1] ?? '', m[2]])) as KeyValues;
 // a score-file path names a file `start` never writes (the hand-back hook creates it with wx, R15), so its folder is resolved
 // native: the CLI and git name a Windows 8.3 temp dir in its long form, which the JS realpath would leave short
-const real = (p) => (fs.existsSync(p) ? fs.realpathSync.native(p) : path.join(fs.realpathSync.native(path.dirname(p)), path.basename(p)));
+const real = (p: string) => (fs.existsSync(p) ? fs.realpathSync.native(p) : path.join(fs.realpathSync.native(path.dirname(p)), path.basename(p)));
 const SCORING_DIR = path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring');
-const dir = (slug) => path.join(SCORING_DIR, 'S', slug);
-const log = (slug) => path.join(dir(slug), 'rounds.log');
-const answers = (slug) => path.join(dir(slug), 'answers.md');
-const at = (slug) => ['--root', ROOT, '--session', 'S', '--slug', slug];
-const start = (slug, extra = [], output = 'designer-plan') => kv(cli(['start', ...at(slug), '--output', output, ...extra]));
+const dir = (slug: string) => path.join(SCORING_DIR, 'S', slug);
+const log = (slug: string) => path.join(dir(slug), 'rounds.log');
+const answers = (slug: string) => path.join(dir(slug), 'answers.md');
+const at = (slug: string) => ['--root', ROOT, '--session', 'S', '--slug', slug];
+const start = (slug: string, extra: string[] = [], output = 'designer-plan') => kv(cli(['start', ...at(slug), '--output', output, ...extra]));
 const gitRepo = () => { const d = fs.mkdtempSync(path.join(ROOT, 'repo-')); spawnSync('git', ['init', '-q'], { cwd: d }); return d; };
-const doc = (rel) => { const f = path.join(ROOT, '.alfred', 'docs', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x\n'); };
+const doc = (rel: string) => { const f = path.join(ROOT, '.alfred', 'docs', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x\n'); };
 
 test('start: ids, the header lines, attempt 2 after answers.md, regrade and retry reuse the draft', () => {
     const a = start('s0', ['--target', '.alfred/docs/work/plans/p.md']);
@@ -212,8 +217,8 @@ test('start: inputs.md lists the row\'s docs that exist, a folder, the target an
 // map at its new home beside the old.
 test('start: the root-cause inputs take the run book by its new name, the old one only while it is alone', () => {
     const root = fs.mkdtempSync(path.join(ROOT, 'runbook-'));
-    const put = (rel) => { const f = path.join(root, '.alfred', 'docs', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x\n'); };
-    const inputs = (slug) => fs.readFileSync(kv(cli(['start', '--root', root, '--session', 'S', '--slug', slug, '--output', 'root-cause'], {}, root)).inputs, 'utf8').trim().split('\n');
+    const put = (rel: string) => { const f = path.join(root, '.alfred', 'docs', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x\n'); };
+    const inputs = (slug: string) => fs.readFileSync(kv(cli(['start', '--root', root, '--session', 'S', '--slug', slug, '--output', 'root-cause'], {}, root)).inputs, 'utf8').trim().split('\n');
     put('awareness/PROJECT-AWARENESS.md');
     assert.deepStrictEqual(inputs('rb1'), ['.alfred/docs/awareness/PROJECT-AWARENESS.md'], 'an install not yet updated');
     put('awareness/RUN-AND-DEBUG-AWARENESS.md'); put('awareness/ARCHITECTURE-AWARENESS.md');
@@ -248,7 +253,7 @@ test('start: from a subfolder cwd the folder lands under the project root, as th
     assert.strictEqual(real(path.dirname(s['score-file'])), real(path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring', 'S', 's5')));
 });
 test('start: --root wins over a git top that differs from it; a literal ${CLAUDE_PROJECT_DIR} --root is ignored', () => {
-    const repo = gitRepo(); const args = (r) => ['start', '--root', r, '--session', 'S', '--slug', 's7', '--output', 'designer-plan'];
+    const repo = gitRepo(); const args = (r: string) => ['start', '--root', r, '--session', 'S', '--slug', 's7', '--output', 'designer-plan'];
     assert.ok(real(kv(cli(args(ROOT), { CLAUDE_PROJECT_DIR: '' }, repo))['score-file']).startsWith(real(ROOT) + path.sep));
     assert.ok(real(kv(cli(args('${CLAUDE_PROJECT_DIR}'), { CLAUDE_PROJECT_DIR: '' }, repo))['score-file']).startsWith(real(repo) + path.sep));
 });
@@ -260,7 +265,7 @@ test('start: a literal ${CLAUDE_SESSION_ID} reads CLAUDE_CODE_SESSION_ID; with n
     assert.ok(!fs.existsSync(path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring', '${CLAUDE_SESSION_ID}')));
 });
 test('start: --session self allocates its own self-<hex> folder per call; a separator in a session id stays inside (R31)', () => {
-    const args = (sid) => ['start', '--root', ROOT, '--session', sid, '--slug', 's9', '--output', 'designer-plan'];
+    const args = (sid: string) => ['start', '--root', ROOT, '--session', sid, '--slug', 's9', '--output', 'designer-plan'];
     const a = kv(cli(args('self'))); const b = kv(cli(args('self')));
     assert.match(a.session, /^self-[0-9a-f]{8}$/); assert.notStrictEqual(a.session, b.session);
     assert.strictEqual(path.dirname(kv(cli(args(a.session)))['score-file']), path.dirname(a['score-file']));
@@ -272,9 +277,10 @@ test('start: --session self allocates its own self-<hex> folder per call; a sepa
 // [needs: the retention period] when ceiling < 100, `findings` (plus a BLOCKER or a MATERIAL) in its Findings, sealed
 // unless unsealed; it returns the id. next(slug, extra) returns the printed lines of `next ... --level 80 --rounds 3
 // --rubric R100_FILE ...extra`; decide(slug, choice) returns the spawn result.
-function graded(slug, { total, ceiling = 100, blocker, material, regradeOf, retryOf, unsealed, output = 'designer-plan', findings = [], target, at: when }) {
+interface GradedOptions { total: number; ceiling?: number; blocker?: boolean; material?: string; regradeOf?: string; retryOf?: string; unsealed?: boolean; output?: string; findings?: string[]; target?: string; at?: string }
+function graded(slug: string, { total, ceiling = 100, blocker, material, regradeOf, retryOf, unsealed, output = 'designer-plan', findings = [], target, at: when }: GradedOptions): string {
     const s = start(slug, [...(regradeOf ? ['--regrade-of', regradeOf] : retryOf ? ['--retry-of', retryOf] : []), ...(target ? ['--target', target] : [])], output);
-    const tags = {};
+    const tags: Record<string, string> = {};
     for (let n = total + 1; n <= ceiling; n++) tags[`c${n}`] = '[closable]';
     if (ceiling < 100) tags[`c${ceiling + 1}`] = '[needs: the retention period]';
     const items = [...findings];
@@ -285,8 +291,8 @@ function graded(slug, { total, ceiling = 100, blocker, material, regradeOf, retr
     if (when) fs.utimesSync(s['score-file'], new Date(when), new Date(when));
     return s.id;
 }
-const next = (slug, extra = []) => cli(['next', ...at(slug), '--level', '80', '--rounds', '3', '--rubric', R100_FILE, ...extra]).stdout.split('\n').filter(Boolean);
-const decide = (slug, choice) => cli(['decide', ...at(slug), '--choice', choice, '--rubric', R100_FILE, '--level', '80']);
+const next = (slug: string, extra: string[] = []) => cli(['next', ...at(slug), '--level', '80', '--rounds', '3', '--rubric', R100_FILE, ...extra]).stdout.split('\n').filter(Boolean);
+const decide = (slug: string, choice: string) => cli(['decide', ...at(slug), '--choice', choice, '--rubric', R100_FILE, '--level', '80']);
 
 test('start: inline-plan prints the kind line; a designer-plan start prints none', () => {
     assert.strictEqual(start('kind1', [], 'inline-plan').kind, "inline-plan is the execution strategy's plan for work this session builds now - a request to write a plan is designer-plan, its plan file under <docs-path>/work/plans/");
@@ -311,7 +317,7 @@ test('next: a fail under the level revises at once; no re-grade, whatever the ba
 });
 test('next: a revise after a drop names the best round\'s draft and findings to revise from; after a rise it names none', () => {
     const a = graded('dr1', { total: 70 }); graded('dr1', { total: 50 });
-    assert.match(next('dr1')[0], new RegExp(`^ask-continue ${a} `));                               // the drop stalls, the best named
+    assert.match(next('dr1')[0] ?? '', new RegExp(`^ask-continue ${a} `));                               // the drop stalls, the best named
     decide('dr1', 'revise');
     const out = next('dr1');
     assert.strictEqual(out[0], 'revise');
@@ -346,20 +352,21 @@ test('next: attempt 2 ends in withhold-final, never compares with attempt 1, and
     fs.writeFileSync(path.join(dir('a1'), 'ffffffff.score.md'), card100(100));                    // no rounds.log line names it
     const u = graded('a1', { total: 95, unsealed: true }); assert.strictEqual(next('a1')[0], `incomplete ${u}`);
     graded('a1', { total: 74, retryOf: u });                                                       // the retry: 3 grade lines in attempt 2
-    assert.match(next('a1')[0], /^withhold-final [0-9a-f]{8} recommend accept$/);
+    assert.match(next('a1')[0] ?? '', /^withhold-final [0-9a-f]{8} recommend accept$/);
 });
 test('next: a ceiling under the level, or under 5 above the total, asks instead of revising (R16, AC21)', () => {
     const id = graded('k1', { total: 60, ceiling: 78 });
     assert.deepStrictEqual(next('k1').slice(0, 4), [`ask-continue ${id} recommend answer`, 'Ceiling: 78/100 (level 80) - the retention period',
         'Findings: 0 BLOCKER, 0 MATERIAL', `Scored: 60/100 (level 80) - NOT PASSED after 1 run(s) - withheld at ${path.join(dir('k1'), `${id}.draft.md`)}`]);
-    const j = graded('k2', { total: 60, ceiling: 64 }); assert.match(next('k2')[0], new RegExp(`^ask-continue ${j} `));
+    const j = graded('k2', { total: 60, ceiling: 64 }); assert.match(next('k2')[0] ?? '', new RegExp(`^ask-continue ${j} `));
 });
 // sc-6: start holds the cap next holds - --rounds, else ALFRED_CODE_SCORING_ROUNDS, else 3 - over the attempt's grades plus
 // its bought runs; a retry grades the same round, and a bought run's revision is owed past it
 test('sc-6: start refuses past the run cap', () => {
-    for (const [slug, extra, env, cap] of [['c6a', ['--rounds', '3'], {}, 3], ['c6b', [], {}, 3], ['c6c', [], { ALFRED_CODE_SCORING_ROUNDS: '2' }, 2]]) {
-        const go = (more = []) => cli(['start', ...at(slug), '--output', 'designer-plan', ...extra, ...more], env);
-        let id;
+    const runs: [string, string[], Record<string, string>, number][] = [['c6a', ['--rounds', '3'], {}, 3], ['c6b', [], {}, 3], ['c6c', [], { ALFRED_CODE_SCORING_ROUNDS: '2' }, 2]];
+    for (const [slug, extra, env, cap] of runs) {
+        const go = (more: string[] = []) => cli(['start', ...at(slug), '--output', 'designer-plan', ...extra, ...more], env);
+        let id = '';
         for (let i = 0; i < cap; i++) { const r = go(); assert.strictEqual(r.status, 0, `${slug} start ${i}: ${r.stderr}`); id = kv(r).id; }
         const over = go();
         assert.strictEqual(over.status, 2, slug); assert.match(over.stderr, new RegExp(`run cap of ${cap}\\b`), slug);
@@ -373,9 +380,9 @@ test('sc-6: start refuses past the run cap', () => {
 test('sc-7: the ask at the cap says the cap is reached', () => {
     for (const t of [50, 60, 70]) graded('c7', { total: t });
     const out = next('c7');
-    assert.match(out[0], /^ask-continue /);
+    assert.match(out[0] ?? '', /^ask-continue /);
     assert.strictEqual(out[1], 'Ceiling: 100/100 (level 80) - the run cap is reached');
-    const skill = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'SKILL.md'), 'utf8');
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'SKILL.md'), 'utf8');
     const s = start('c7b'); fs.writeFileSync(s['score-file'], card100(60));                          // no unmet check tagged: nothing closable
     assert.deepStrictEqual(next('c7b').slice(0, 2), [`ask-continue ${s.id} recommend accept`, 'Ceiling: 60/100 (level 80) - nothing closable left']);
 });
@@ -385,30 +392,30 @@ test('the stall ask names the stall, and a ceiling under 5 above the total says 
     graded('st1', { total: 60 }); assert.strictEqual(next('st1')[0], 'revise');
     graded('st1', { total: 62 });
     const out = next('st1');
-    assert.match(out[0], /^ask-continue /);
+    assert.match(out[0] ?? '', /^ask-continue /);
     assert.strictEqual(out[1], 'Ceiling: 100/100 (level 80) - the last revision rose by under 5');
     const s = start('st2');
-    const tags = {}; for (let n = 79; n <= 81; n++) tags[`c${n}`] = '[closable]';
+    const tags: Record<string, string> = {}; for (let n = 79; n <= 81; n++) tags[`c${n}`] = '[closable]';
     fs.writeFileSync(s['score-file'], card100(78, [], { tags }));
     assert.deepStrictEqual(next('st2').slice(0, 2), [`ask-continue ${s.id} recommend accept`, 'Ceiling: 81/100 (level 80) - under 5 points closable']);
-    const skill = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'SKILL.md'), 'utf8');
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'SKILL.md'), 'utf8');
     assert.match(skill, /the next revision can reach at most <ceiling> - <the needs line, why it stopped, or nothing closable left>/);
 });
 test('next --auto: revise first at the cap with a BLOCKER, then keep; accept with no BLOCKER; never answer (AC26, R19)', () => {
     for (const t of [50, 52, 53]) graded('u1', { total: t, blocker: true, ceiling: 70 });
-    assert.strictEqual(next('u1', ['--auto'])[0].replace(/ask-continue \w+ /, ''), 'recommend revise');
+    assert.strictEqual(next('u1', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend revise');
     assert.strictEqual(decide('u1', 'revise').status, 0); assert.strictEqual(next('u1', ['--auto'])[0], 'revise');
     graded('u1', { total: 54, blocker: true, ceiling: 70 });
-    assert.strictEqual(next('u1', ['--auto'])[0].replace(/ask-continue \w+ /, ''), 'recommend keep');
+    assert.strictEqual(next('u1', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend keep');
     for (const t of [70, 72, 73]) graded('u2', { total: t, ceiling: 78 });                       // needs present
-    assert.strictEqual(next('u2', ['--auto'])[0].replace(/ask-continue \w+ /, ''), 'recommend accept');
+    assert.strictEqual(next('u2', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend accept');
     assert.strictEqual(cli(['next', ...at('u3')]).status, 2);                                     // a slug never started
 });
 test('next without --auto: revise is recommended at most once per attempt (AC26)', () => {
     for (const t of [50, 52, 53]) graded('v1', { total: t, blocker: true });
-    assert.match(next('v1')[0], /recommend revise$/); decide('v1', 'revise'); next('v1');
+    assert.match(next('v1')[0] ?? '', /recommend revise$/); decide('v1', 'revise'); next('v1');
     graded('v1', { total: 54, blocker: true });
-    assert.match(next('v1')[0], /recommend keep$/);
+    assert.match(next('v1')[0] ?? '', /recommend keep$/);
 });
 test('decide: accept releases below the level, marked; revise buys one run; keep is final; nothing asked exits 2 (AC21, R28)', () => {
     const id = graded('d1', { total: 60, ceiling: 78 }); next('d1'); decide('d1', 'accept');
@@ -424,14 +431,14 @@ test('decide: answer writes nothing and attempt 2 waits for answers.md; answer i
     graded('f1', { total: 60, ceiling: 78 }); next('f1'); const before = fs.readFileSync(log('f1'), 'utf8');
     assert.match(decide('f1', 'answer').stdout, /answers\.md, then start/); assert.strictEqual(fs.readFileSync(log('f1'), 'utf8'), before);
     fs.writeFileSync(answers('f1'), 'x\n'); graded('f1', { total: 60, ceiling: 78 });
-    assert.match(next('f1')[0], /^withhold-final /);                                                // attempt 2: a ceiling too low (R19)
+    assert.match(next('f1')[0] ?? '', /^withhold-final /);                                                // attempt 2: a ceiling too low (R19)
     assert.strictEqual(decide('f1', 'answer').status, 2);
     assert.strictEqual(decide('f1', 'revise').status, 2);
 });
 // The fix-on-pass ask (the user's three zones, 2026-10-25): a pass under level + 15 holding a MATERIAL whose Fix is
 // [closable] is offered one more revision, recommended while a run is left; 95 and over, or no closable MATERIAL, releases.
 const NEEDS_MATERIAL = '- [MATERIAL] M2 Owner unnamed. Failure: f Trigger: t Cost: c Evidence: e Fix: x [needs: the rollback owner]';
-const draftAt = (slug, id) => path.join(dir(slug), `${id}.draft.md`);
+const draftAt = (slug: string, id: string) => path.join(dir(slug), `${id}.draft.md`);
 test('next: a pass 80-94 with a closable MATERIAL offers the fix, recommended while a run is left; 95+, none closable or inline-plan release', () => {
     const id = graded('w1', { total: 88, material: 'Rollback unnamed' });
     const out = next('w1');
@@ -439,7 +446,7 @@ test('next: a pass 80-94 with a closable MATERIAL offers the fix, recommended wh
         'Scored: 88/100 (level 80) - fix offered - 1 run(s) - independent - designer-plan', 'Open: Rollback unnamed']);
     const after = fs.readFileSync(log('w1'), 'utf8'); assert.match(after, new RegExp(`asked ${id} offer-fix\\n$`)); assert.doesNotMatch(after, /^released/m);
     assert.deepStrictEqual(next('w1'), out); assert.strictEqual(fs.readFileSync(log('w1'), 'utf8'), after);
-    for (const [slug, total] of [['w2', 80], ['w3', 94]]) {
+    for (const [slug, total] of [['w2', 80], ['w3', 94]] as [string, number][]) {
         const at80 = graded(slug, { total, material: 'Rollback unnamed' }); assert.strictEqual(next(slug)[0], `offer-fix ${at80} recommend fix`, slug);
     }
     const top = graded('w4', { total: 95, material: 'Rollback unnamed' }); assert.strictEqual(next('w4')[0], `release ${top}`);
@@ -474,9 +481,10 @@ test('next after a fix: the revision goes out only when it passes with fewer MAT
     assert.deepStrictEqual(kept, [`release ${f}`, 'Scored: 90/100 (level 80) - 2 run(s) - independent - designer-plan',
         `Fix: kept - 0 of 1 MATERIAL left - release the draft at ${draftAt('g1', f)}`]);
     assert.match(fs.readFileSync(log('g1'), 'utf8'), new RegExp(`^released ${f}$`, 'm')); assert.deepStrictEqual(next('g1'), kept);
-    for (const [slug, revision, why] of [['g2', { total: 75 }, 'the revision scored 75, under the level'],
+    const revisions: [string, GradedOptions, string][] = [['g2', { total: 75 }, 'the revision scored 75, under the level'],
         ['g3', { total: 92, material: 'Rollback unnamed' }, 'the revision left 1 of 1 MATERIAL open'],
-        ['g4', { total: 99, blocker: true }, 'the revision carries a BLOCKER']]) {
+        ['g4', { total: 99, blocker: true }, 'the revision carries a BLOCKER']];
+    for (const [slug, revision, why] of revisions) {
         const orig = graded(slug, { total: 88, material: 'Rollback unnamed' }); next(slug); decide(slug, 'fix'); graded(slug, revision);
         assert.deepStrictEqual(next(slug), [`release ${orig}`, 'Scored: 88/100 (level 80) - 2 run(s) - independent - designer-plan', 'Open: Rollback unnamed',
             `Fix: not kept - ${why} - release the draft at ${draftAt(slug, orig)}`], slug);
@@ -489,23 +497,26 @@ test('next after a fix: the revision goes out only when it passes with fewer MAT
 // The eight rubrics and the outputs table. full(output, na) grades a sealed card over the real rubric through
 // `grade --output <output>`: every check yes with a quote, the ids in `na` marked n/a with a reason; it returns
 // { total, flipped } at level 80. tableOf(md) parses outputs.md's one table per R21.
-const { OUTPUTS } = require(SCORECARD);
-const RUBRICS = [['designer-plan', 16], ['root-cause', 10], ['inline-plan', 5], ['topic-explainer', 12], ['ticket', 8], ['upgrade-plan', 8], ['pick', 6], ['custom', 8]];
-const rubricOf = (output) => parseRubric(read(`stack/skills/mode-output-scoring/references/rubric-${output}.md`));
-function full(output, na) {
-    const rows = Object.keys(rubricOf(output).checks).map((id) => (na.includes(id) ? [id, 'n/a', 'the case the check names'] : [id, 'yes', '"quoted"']));
+const { OUTPUTS } = require(SCORECARD) as typeof import('../stack/skills/mode-output-scoring/scripts/scorecard.js');
+const RUBRICS: [string, number][] = [['designer-plan', 16], ['root-cause', 10], ['inline-plan', 5], ['topic-explainer', 12], ['ticket', 8], ['upgrade-plan', 8], ['pick', 6], ['custom', 8]];
+interface Rubric { output: string; checks: Record<string, { points: number; na: string | null }> }
+const rubricOf = (output: string): Rubric => parseRubric(read(`stack/skills/mode-output-scoring/references/rubric-${output}.md`)) as Rubric;
+function full(output: string, na: string[]) {
+    const rows = Object.keys(rubricOf(output).checks).map((id) => (na.includes(id) ? [id, 'n/a', 'the case the check names'] : [id, 'yes', '"quoted"']) as Row);
     const r = kv(cli(['grade', scoreFile(card(rows)), '--output', output, '--level', '80']));
     return { total: Number(r.total), flipped: r.flipped === 'none' ? [] : r.flipped.split(', ') };
 }
-const cellList = (cell) => (cell.trim() === '-' ? [] : cell.split(',').map((s) => s.trim().replace(/`/g, '')).filter(Boolean));
-function tableOf(md) {
-    const rows = md.split('\n').filter((l) => /^\|/.test(l.trim())).map((l) => l.trim().slice(1).replace(/\|$/, '').split('|').map((c) => c.trim()));
-    const out = {};
+const cellList = (cell: string) => (cell.trim() === '-' ? [] : cell.split(',').map((s: string) => s.trim().replace(/`/g, '')).filter(Boolean));
+interface TableRow { skills: string[]; seats: string[]; graded: string; rubric: string; runs: string; automatic: string; docs: string[] }
+type TableCells = [string, string, string, string, string, string, string, string];
+function tableOf(md: string) {
+    const rows = md.split('\n').filter((l) => /^\|/.test(l.trim())).map((l) => l.trim().slice(1).replace(/\|$/, '').split('|').map((c) => c.trim()) as TableCells);
+    const out: Record<string, TableRow> = {};
     for (const [output, skills, seats, graded, rubric, runs, automatic, docs] of rows.slice(2))
         out[output.replace(/`/g, '')] = { skills: cellList(skills), seats: cellList(seats), graded, rubric: rubric.replace(/`/g, ''), runs, automatic, docs: cellList(docs) };
     return out;
 }
-const pickFields = (row) => ({ skills: row.skills, seats: row.seats, rubric: row.rubric, runs: row.runs === '`ALFRED_CODE_SCORING_ROUNDS`' ? 'rounds' : Number(row.runs), automatic: row.automatic === 'yes', docs: row.docs });
+const pickFields = (row: TableRow) => ({ skills: row.skills, seats: row.seats, rubric: row.rubric, runs: row.runs === '`ALFRED_CODE_SCORING_ROUNDS`' ? 'rounds' : Number(row.runs), automatic: row.automatic === 'yes', docs: row.docs });
 // the map's name since the capture-awareness merge (2026-10-29); scorecard.js reads the legacy name beside it
 const SIX_DOCS = ['ARCHITECTURE-AWARENESS.md', 'PERSONAL-CODE-PREFERENCES.md', 'ARCHITECTURE-PREFERENCES.md', 'PROJECT-CODE-PREFERENCES.md', 'CODE-ASSESSMENT.md', 'ARCHITECTURE-ASSESSMENT.md'];
 
@@ -522,7 +533,7 @@ test('every rubric parses, sums to 100, and has the spec\'s check count; OUTPUTS
     for (const [output, n] of RUBRICS) {
         const r = rubricOf(output);
         assert.strictEqual(r.output, output); assert.strictEqual(Object.keys(r.checks).length, n, output);
-        assert.strictEqual(OUTPUTS[output].rubric, `rubric-${output}.md`);
+        assert.strictEqual(OUTPUTS[output as keyof typeof OUTPUTS].rubric, `rubric-${output}.md`);
     }
     assert.deepStrictEqual(Object.keys(OUTPUTS).sort(), RUBRICS.map(([o]) => o).sort());
 });
@@ -536,15 +547,17 @@ test('AC12: a code plan and a documentation plan reach 100; so do a proven and a
 });
 test('AC28: outputs.md and OUTPUTS agree on every name, producer, rubric, run count and doc; a planted difference fails', () => {
     const md = read('stack/skills/mode-output-scoring/references/outputs.md');
-    const want = (o) => ({ skills: o.skills, seats: o.seats, rubric: o.rubric, runs: o.runs, automatic: o.automatic, docs: o.docs });
+    const want = (o: { skills: string[]; seats: string[]; rubric: string; runs: string | number; automatic: boolean; docs: string[] }) => ({ skills: o.skills, seats: o.seats, rubric: o.rubric, runs: o.runs, automatic: o.automatic, docs: o.docs });
     const got = tableOf(md);
     assert.deepStrictEqual(Object.keys(got).sort(), Object.keys(OUTPUTS).sort());
-    for (const [name, o] of Object.entries(OUTPUTS)) assert.deepStrictEqual(pickFields(got[name]), want(o), name);
-    assert.notDeepStrictEqual(pickFields(tableOf(md.replace('`rubric-ticket.md`', () => '`rubric-tickets.md`')).ticket), want(OUTPUTS.ticket));
+    for (const [name, o] of Object.entries(OUTPUTS)) { const row = got[name]; assert.ok(row, name); assert.deepStrictEqual(pickFields(row), want(o), name); }
+    const planted = tableOf(md.replace('`rubric-ticket.md`', () => '`rubric-tickets.md`')).ticket;
+    assert.ok(planted, 'the planted table keeps a ticket row');
+    assert.notDeepStrictEqual(pickFields(planted), want(OUTPUTS.ticket));
 });
 test('the designer-plan and root-cause docs carry the six code and architecture docs (AC27)', () => {
-    for (const output of ['designer-plan', 'root-cause'])
-        for (const d of SIX_DOCS) assert.ok(OUTPUTS[output].docs.some((p) => p.endsWith(d)), `${output} ${d}`);
+    for (const output of ['designer-plan', 'root-cause'] as const)
+        for (const d of SIX_DOCS) assert.ok(OUTPUTS[output].docs.some((p: string) => p.endsWith(d)), `${output} ${d}`);
 });
 test('every rubric carries the attached severity, caps and the five-field finding format', () => {
     for (const [output] of RUBRICS) {
@@ -582,7 +595,7 @@ test('SKILL.md revise step: in a designer plan, a fix that a Decision on today\'
 });
 
 // The producers' one line (R6) and the producers' docs (spec 5.13).
-const PRODUCER_SITES = [['stack/skills/habits-plan-writing/SKILL.md', 'designer-plan', true], ['stack/skills/habits-execution-strategy/SKILL.md', 'inline-plan', true],
+const PRODUCER_SITES: [string, string, boolean][] = [['stack/skills/habits-plan-writing/SKILL.md', 'designer-plan', true], ['stack/skills/habits-execution-strategy/SKILL.md', 'inline-plan', true],
     ['stack/skills/issue-diagnoser/SKILL.md', 'root-cause', true], ['stack/skills/task-solve-cross/references/issue-investigation.md', 'root-cause', true],
     ['stack/skills/habits-explain-topic/SKILL.md', 'topic-explainer', false], ['stack/skills/habits-create-ticket/SKILL.md', 'ticket', false],
     ['stack/skills/task-version-upgrade/SKILL.md', 'upgrade-plan', false], ['stack/skills/task-build-from-scratch/SKILL.md', 'pick', false]];
@@ -635,13 +648,16 @@ test('the output-scoring seat reads in two batched turns', () => {
 });
 
 // --- scoring.json (PF1 D11): written by scorecard.js alone, into the plan folder, from the call that releases
-const { examples, keyLines, shapeOf } = require('./plan-contract-fixture.mts');
+import { examples, keyLines, shapeOf } from './plan-contract-fixture.mts';
 const PLAN_DIR = path.join(ROOT, '.alfred', 'docs', 'work', 'plans');
 fs.mkdirSync(PLAN_DIR, { recursive: true });
-const planTarget = (id) => `.alfred/docs/work/plans/${id}/${id}.md`;
-const scoringFile = (id) => path.join(PLAN_DIR, id, 'scoring.json');
-const scoring = (id) => JSON.parse(fs.readFileSync(scoringFile(id), 'utf8'));
-const finding = (severity, id, title, tail = '') => `- [${severity}] ${id} ${title}. Failure: f Trigger: t Cost: c Evidence: e Fix: x${tail}`;
+const planTarget = (id: string) => `.alfred/docs/work/plans/${id}/${id}.md`;
+const scoringFile = (id: string) => path.join(PLAN_DIR, id, 'scoring.json');
+interface ScoringFinding { severity: string; title: string; disposition: string; needs: string[] }
+interface ScoringRound { round: number; at: string; total: number; severities: Record<string, number>; id: string; attempt: number; self: boolean; accepted: boolean; rubric: string; level: number; findings: ScoringFinding[] }
+interface ScoringDoc { schema: number; scale: number; released: number | null; output: string; releasedBefore: number | null; status: string; rounds: [ScoringRound, ...ScoringRound[]] }
+const scoring = (id: string): ScoringDoc => JSON.parse(fs.readFileSync(scoringFile(id), 'utf8'));
+const finding = (severity: string, id: string, title: string, tail = '') => `- [${severity}] ${id} ${title}. Failure: f Trigger: t Cost: c Evidence: e Fix: x${tail}`;
 
 test('scoring.json: a first release makes the plan folder and writes every round - released the best, not the last, each at from its score file', () =>
 {
@@ -659,7 +675,7 @@ test('scoring.json: a first release makes the plan folder and writes every round
     assert.strictEqual(fs.readFileSync(scoringFile('pf-a'), 'utf8'), `${JSON.stringify(doc, null, 2)}\n`, 'two-space JSON, one final newline');
     assert.deepStrictEqual(shapeOf(doc), shapeOf(examples().scoring), 'the contract\'s keys, their order and their types');
     assert.deepStrictEqual([Object.keys(doc), Object.keys(doc.rounds[0])], [keyLines().scoring, keyLines().round]);
-    const round = (n, at, total, id) => ({ round: n, at, total, severities: { BLOCKER: 0, MATERIAL: 2, MINOR: 0 }, id, attempt: 1, self: false, accepted: false, rubric: 'rubric-r100.md', level: 80 });
+    const round = (n: number, at: string, total: number, id: string) => ({ round: n, at, total, severities: { BLOCKER: 0, MATERIAL: 2, MINOR: 0 }, id, attempt: 1, self: false, accepted: false, rubric: 'rubric-r100.md', level: 80 });
     assert.deepStrictEqual({ ...doc, rounds: doc.rounds.map(({ findings, ...r }) => r) }, { schema: 1, scale: 100, released: 1, output: 'designer-plan', releasedBefore: null, status: 'released',
         rounds: [round(1, '2026-11-13T09:31Z', 85, first), round(2, '2026-11-13T09:40Z', 82, second)] });
     assert.deepStrictEqual(doc.rounds[0].findings[0], { severity: 'MATERIAL', title: 'Rollback owner unnamed', disposition: 'needs-human', needs: ['the rollback owner'] });
@@ -691,10 +707,10 @@ test('scoring.json: a re-grade appends and never rewrites an earlier run; releas
 {
     const target = planTarget('pf-c');
     graded('pf-c1', { total: 90, target });
-    assert.match(next('pf-c1')[0], /^release /);
+    assert.match(next('pf-c1')[0] ?? '', /^release /);
     const one = scoring('pf-c').rounds[0];
     graded('pf-c2', { total: 60, ceiling: 78, target });                  // the folder exists: every next and decide writes
-    assert.match(next('pf-c2')[0], /^ask-continue /);
+    assert.match(next('pf-c2')[0] ?? '', /^ask-continue /);
     next('pf-c2');                                                        // a second write of the run in flight
     let doc = scoring('pf-c');
     assert.deepStrictEqual([doc.released, doc.releasedBefore, doc.status, doc.rounds.map((r) => r.round), doc.rounds[0]], [null, 1, 'grading', [1, 2], one]);
@@ -702,7 +718,7 @@ test('scoring.json: a re-grade appends and never rewrites an earlier run; releas
     doc = scoring('pf-c');
     assert.deepStrictEqual([doc.released, doc.releasedBefore, doc.status, doc.rounds.length], [1, null, 'released', 2], 'the plan on disk is still the first draft');
     graded('pf-c3', { total: 92, target });
-    assert.match(next('pf-c3')[0], /^release /);
+    assert.match(next('pf-c3')[0] ?? '', /^release /);
     doc = scoring('pf-c');
     assert.deepStrictEqual([doc.released, doc.releasedBefore, doc.status, doc.rounds.map((r) => [r.round, r.total]), doc.rounds[0]], [3, null, 'released', [[1, 90], [2, 60], [3, 92]], one]);
 });
@@ -738,7 +754,7 @@ test('scoring.json: a flat target and another output write nothing; a folder-sha
     const before = fs.readdirSync(PLAN_DIR).sort();
     graded('pf-g', { total: 90, target: '.alfred/docs/work/plans/pf-g.md' });
     graded('pf-h', { total: 90, target: planTarget('pf-h'), output: 'inline-plan' });
-    for (const slug of ['pf-g', 'pf-h']) { const lines = next(slug); assert.deepStrictEqual([/^release /.test(lines[0]), lines.filter((l) => l.startsWith('!!'))], [true, []], slug); }
+    for (const slug of ['pf-g', 'pf-h']) { const lines = next(slug); assert.deepStrictEqual([/^release /.test(lines[0] ?? ''), lines.filter((l) => l.startsWith('!!'))], [true, []], slug); }
     assert.deepStrictEqual(fs.readdirSync(PLAN_DIR).sort(), before);
 });
 
@@ -756,7 +772,7 @@ test('scoring.json: an unreadable file and a missing engine each leave the relea
     fs.cpSync(path.join(REPO, 'stack', 'skills', 'mode-output-scoring'), path.join(lone, 'skills', 'mode-output-scoring'), { recursive: true });
     fs.mkdirSync(path.join(lone, 'hooks'));
     for (const f of ['layout.js', 'workspace-file.js']) fs.copyFileSync(path.join(REPO, 'stack', 'hooks', f), path.join(lone, 'hooks', f));
-    const run = (args) => spawnSync(process.execPath, [path.join(lone, 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js'), ...args], { cwd: ROOT, env: BASE_ENV, encoding: 'utf8' });
+    const run = (args: string[]) => spawnSync(process.execPath, [path.join(lone, 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js'), ...args], { cwd: ROOT, env: BASE_ENV, encoding: 'utf8' });
     const s = kv(run(['start', ...at('pf-j'), '--output', 'designer-plan', '--target', planTarget('pf-j')]));
     fs.writeFileSync(s['score-file'], card100(90));
     const n = run(['next', ...at('pf-j'), '--level', '80', '--rounds', '3', '--rubric', R100_FILE]);

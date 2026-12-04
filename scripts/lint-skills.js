@@ -3145,7 +3145,7 @@ const REALPATH_PINS = {
     'scripts/guard-read-write.test.mts': 7,
     'scripts/guard-secret-value.test.mts': 3,
     'scripts/guard-sensitive-data.test.js': 2,
-    'scripts/habits-scoring-card.test.js': 2,
+    'scripts/habits-scoring-card.test.mts': 2,
     'scripts/handoff-engine.test.mts': 1,
     'scripts/history-session.test.mts': 3,
     'scripts/hook-prelude.test.js': 10,

@@ -61,7 +61,7 @@ const ID_RE = '[0-9a-f]{8}';
 
 // The docs each output's grader is handed (spec 5.13), as paths under the docs root: a folder ends with `/`, `target` is
 // the --target file, `skill:<name>/<path>` sits beside this skill's folder. references/outputs.md is the same map for
-// people, held equal by scripts/habits-scoring-card.test.js.
+// people, held equal by scripts/habits-scoring-card.test.mts.
 const PREFERENCE_DOCS = ['preferences/PERSONAL-CODE-PREFERENCES.md', 'preferences/ARCHITECTURE-PREFERENCES.md', 'preferences/PROJECT-CODE-PREFERENCES.md'];
 const ASSESSMENTS = ['quality/CODE-ASSESSMENT.md', 'quality/ARCHITECTURE-ASSESSMENT.md'];
 // The map under awareness/ since 2026-10-29, at its legacy home in an install not yet updated; the run book under its new
