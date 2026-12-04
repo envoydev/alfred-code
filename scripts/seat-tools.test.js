@@ -98,7 +98,7 @@ test('the shipped seats match their rows, and every seat holds built-in tools on
 
 test('the lint checks read a whole-server grant', () =>
 {
-    const lint = require('./lint-mcp-tools.js');
+    const lint = require('./lint-mcp-tools.mts');
     const file = (text) => [{ file: 'stack/agents/x.md', text }];
     const entries = [{ name: 'alfred-memory', mcpServers: { 'alfred-memory': {} } }];
     assert.deepStrictEqual(lint.lintStaleMcpToolNames({ files: file(`tools: ${MEM}, Read`), entries }), [], 'check 59: a shipped server');
@@ -107,6 +107,20 @@ test('the lint checks read a whole-server grant', () =>
     const bare = ['mcp', 'alfred-memory'].join('__');
     assert.strictEqual(lint.lintMcpToolNames({ files: file(`tools: ${bare}, Read`), names: ['alfred-memory'] }).length, 1, 'check 54: the bare grant resolves to nothing');
     assert.deepStrictEqual(lint.lintMcpToolNames({ files: file(`${bare}-other`), names: ['alfred-memory'] }), [], 'a longer name is not the grant');
+});
+
+test('the lint sweep reads TypeScript files beside JavaScript ones (checks 54, 59, 67)', () =>
+{
+    const lint = require('./lint-mcp-tools.mts');
+    const root = fs.mkdtempSync(path.join(TMP, 'sweep-'));
+    fs.mkdirSync(path.join(root, 'scripts'));
+    const bare = ['mcp', 'alfred-memory'].join('__');
+    for (const name of ['a.mts', 'b.ts', 'c.js']) fs.writeFileSync(path.join(root, 'scripts', name), `const tool = '${bare}__memory_store';\n`);
+    fs.writeFileSync(path.join(root, 'scripts', 'd.mjs'), `const tool = '${bare}__memory_store';\n`);
+    const swept = lint.shippedTextFiles(['scripts'], root).map((f) => f.file).sort();
+    assert.deepStrictEqual(swept, ['scripts/a.mts', 'scripts/b.ts', 'scripts/c.js'], 'mts and ts are swept, as js is; mjs is not a file type the repo ships under these roots');
+    const found = lint.lintMcpToolNames({ files: lint.shippedTextFiles(['scripts'], root), names: ['alfred-memory'] });
+    assert.deepStrictEqual(found.map((line) => line.split(' ')[0]), ['scripts/a.mts:1', 'scripts/b.ts:1', 'scripts/c.js:1'], 'a bare spelling in a .mts file is found');
 });
 
 // audit 2026-10-14 AG06: a server a seat names tool by tool is granted WHOLE minus the pinned list's other tools, so on

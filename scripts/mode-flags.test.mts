@@ -1,23 +1,46 @@
-'use strict';
 // The modes' one parser and its refusal check (hook-prelude.js modeFlags / autoRunRefusal), and the run marker's
 // helpers: every hook that reads a mode calls these, so the grammar has one test table (stack-modes spec section 1).
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.js');
+isolateHookSuite();
 
-const EMPTY = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null };
+interface ModeFlags
+{
+    commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null;
+    compact: string | null; guardLevel: string | null; mode: string | null; extra: boolean; flagOnly: boolean; old: string[];
+    level: string | null; rounds: string | null;
+}
+interface Prelude
+{
+    modeFlags: (input: unknown) => ModeFlags;
+    autoRunRefusal: (input: Record<string, unknown>, env: NodeJS.ProcessEnv, flags: ModeFlags) => string;
+    runMarkerFile: (root: string, sessionId: string, env: NodeJS.ProcessEnv) => string;
+    runMarkerSkill: (flags: ModeFlags) => string;
+    writeRunMarker: (root: string, sessionId: string, skill: string, promptText: string, env: NodeJS.ProcessEnv) => boolean;
+    otherSessionLive: (transcript: string, sessionId: string) => boolean;
+    compactCause: (input: unknown, env: NodeJS.ProcessEnv, flags?: ModeFlags) => string;
+    COMPACT_SAID: Record<string, string>;
+    compactFile?: unknown;
+    FLOW_FAMILY_RE: RegExp;
+}
+
+const require = createRequire(import.meta.url);
+const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.js') as Prelude;
+
+const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null };
 
 // The 2.2.0 old prefix, built at run time: the rename sweep fails any tracked file that spells an old name.
 const OLD_FLOW = ['alfred', 'task-solve'].join('-');
 const AUTO = '/alfred-code:mode:auto-run';
 const SCORING = '/alfred-code:mode:scoring';
 const COMPACT = '/alfred-code:mode:auto-compact';
-const ROWS = [
+const ROWS: [string, Partial<ModeFlags>][] = [
     // a mode command line: the command alone on its line, then on or off
     [`${AUTO} on`, { mode: 'auto-run', autoRun: 'on', scoring: null, compact: null, extra: false, family: true, flagOnly: true, request: '', run: [], commands: [AUTO] }],
     [`${AUTO} off`, { mode: 'auto-run', autoRun: 'off', family: true, flagOnly: true }],
@@ -113,7 +136,7 @@ test('modeFlags: a mode command line switches, a retired flag only lands in `old
     for (const [input, want] of ROWS)
     {
         const got = modeFlags(input);
-        for (const [key, value] of Object.entries(want)) assert.deepStrictEqual(got[key], value, `${JSON.stringify(input)} -> ${key}`);
+        for (const [key, value] of Object.entries(want)) assert.deepStrictEqual(got[key as keyof ModeFlags], value, `${JSON.stringify(input)} -> ${key}`);
     }
     for (const bad of [undefined, null, 42, {}]) assert.deepStrictEqual(modeFlags(bad), EMPTY, `${String(bad)} reads as no command`);
     assert.deepStrictEqual(Object.keys(modeFlags('/task-solve X')).sort(), Object.keys(EMPTY).sort(), 'no field past the table\'s');
@@ -231,7 +254,7 @@ test('run marker: runMarkerSkill picks the first flow name past mode-output-scor
 // Why no fresh-session ask is made (mode commands v2, stage 3): the project's variable (the mode file's, through the
 // loader), then this session's auto-run - the typed line first. The session switch file and the typed compact word are gone.
 test('compactCause: project, then auto-run; no session file and no typed compact word', () => {
-    const P = require('../stack/hooks/hook-prelude.js');
+    const P = require('../stack/hooks/hook-prelude.js') as Prelude;
     const { compactCause, COMPACT_SAID } = P;
     assert.deepStrictEqual(COMPACT_SAID, { project: 'ALFRED_CODE_AUTO_COMPACT=1', 'auto-run': 'auto-run is on' });
     assert.strictEqual(P.compactFile, undefined);

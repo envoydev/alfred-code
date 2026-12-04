@@ -3,7 +3,7 @@ paths:
   - "stack/mcp/**"
   - "meta/mcp-*.json"
   - "scripts/install/mcp.js"
-  - "scripts/lint-mcp-tools.js"
+  - "scripts/lint-mcp-tools.mts"
   - "scripts/refresh-mcp-pins.js"
   - "scripts/build-marketplace.js"
 ---
@@ -32,7 +32,7 @@ The first update onto 2.10.1 or later (`mcp.dueRetired`, the stamp's release bef
 
 ## Name checks and pinned tool lists
 
-- `scripts/lint-mcp-tools.js` holds three checks, and a deliberate line carries `mcp-fixture` in a comment:
+- `scripts/lint-mcp-tools.mts` holds three checks, and a deliberate line carries `mcp-fixture` in a comment:
   - 54 - a bare `mcp__<server>__` of a name the stack ever shipped, renamed or retired, under `stack/`, `setup-plugin/`, `meta/`, `scripts/`;
   - 59 - a plugin spelling `mcp__plugin_<p>_<s>` whose plugin ships no server - with none shipped, every concrete one;
   - 67 - an MCP tool spelling or a retired server id (`retiredServerIds`: `retired.mcps` meeting the newest `retiredIn` rows) in a shipped skill, rule, seat or command body (spec N8); placeholders like `mcp__<server>__` and the release record are not findings.

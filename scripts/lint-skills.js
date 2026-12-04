@@ -69,7 +69,7 @@ const { spawnSync } = require('child_process');   // `node --check` only - node 
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
 const yaml = require('js-yaml');
 const { SIGNAL_KINDS } = require('./scan-evidence.js');
-const { lintMcpToolNames, lintStaleMcpToolNames, lintServerFreeBodies } = require('./lint-mcp-tools.js');  // checks 54, 59, 67
+const { lintMcpToolNames, lintStaleMcpToolNames, lintServerFreeBodies } = require('./lint-mcp-tools.mts');  // checks 54, 59, 67
 
 const ROOT = path.resolve(__dirname, '..');
 const SKILLS_DIR = path.join(ROOT, 'stack', 'skills');
@@ -3160,8 +3160,8 @@ const REALPATH_PINS = {
     'scripts/layout-variables.test.js': 2,
     'scripts/lsp-coverage.test.js': 1,
     'scripts/mcp-prose.test.js': 2,
-    'scripts/memory-docs-hooks.test.js': 1,
-    'scripts/mode-flags.test.js': 1,
+    'scripts/memory-docs-hooks.test.mts': 1,
+    'scripts/mode-flags.test.mts': 1,
     'scripts/preferences-session.test.js': 2,
     'scripts/preferences.test.js': 4,
     'scripts/profile-fixture.test.js': 1,

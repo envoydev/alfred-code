@@ -26,7 +26,7 @@ const AGENTS_DIR = path.join(ROOT, 'stack', 'agents');
 const INTENT_FILE = path.join(ROOT, 'meta', 'seat-tools.json');
 const TOOLS_FILE = path.join(ROOT, 'meta', 'mcp-tools.json');
 
-// A browser engine's plugin serves the one pinned browser server (lint-mcp-tools.js judges it the same way).
+// A browser engine's plugin serves the one pinned browser server (lint-mcp-tools.mts judges it the same way).
 const roleOf = (server) => (/^(?:chrome|msedge|firefox|webkit)-control$/.test(server) ? 'browser' : server);
 const grantOf = (server) => `mcp__plugin_${server}_${server}`;
 const toolOf = (server, tool) => `${grantOf(server)}__${tool}`;

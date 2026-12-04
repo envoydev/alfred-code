@@ -1,21 +1,30 @@
-'use strict';
 // setup-plugin/hooks/library-stamp.js: the core entry's SessionStart line when the project's library
 // copies are from an older release than the running stack. Silent otherwise, and never fails a session.
-const test = require('node:test');
-// 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const REPO = path.resolve(__dirname, '..');
+// 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
+isolateHookSuite();
+
+interface FixtureOptions { stampVersion?: string; stackVersion?: string; noStamp?: boolean; stampText?: string; globalStamp?: string; record?: boolean }
+interface Fixture { plugin: string; project: string; config: string }
+interface NvmOptions { source?: string; home?: string; execPath?: string; pathEnv?: string; plugin?: boolean; hook?: string }
+interface FloorOptions { source?: string; version?: string; plugin?: boolean; hook?: string }
+interface HookPayload { cwd?: string; hook_event_name: string; source?: string }
+
+const require = createRequire(import.meta.url);
+const REPO = path.resolve(import.meta.dirname, '..');
 const HOOK = path.join(REPO, 'setup-plugin', 'hooks', 'library-stamp.js');
-const roots = [];
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 
-const stampOf = (version) => `sha: ${'a'.repeat(40)}\nversion: ${version}\npicked-skills: demo\npicked-agents: \nlibrary-skills: demo=aa\nlibrary-agents: \n`;
+const stampOf = (version: string): string => `sha: ${'a'.repeat(40)}\nversion: ${version}\npicked-skills: demo\npicked-agents: \nlibrary-skills: demo=aa\nlibrary-agents: \n`;
 
 // The repo files the hook loads from a plugin root: stamp.js and brand.mts, and everything they require at load, followed
 // across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.js at load). The pinned
@@ -25,7 +34,7 @@ const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/brand.m
 // A plugin root holding the files the hook reads - the stamp reader (with the prelude its install-state
 // read walks) and the release version - and a project with (or without) a stamp. `record` leaves a
 // copied engine in the project, `globalStamp` a stamp in the account dir the hook must never read.
-function fx({ stampVersion = '1.3.0', stackVersion = '1.3.0', noStamp = false, stampText, globalStamp, record = false } = {})
+function fx({ stampVersion = '1.3.0', stackVersion = '1.3.0', noStamp = false, stampText, globalStamp, record = false }: FixtureOptions = {}): Fixture
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'libstamp-'));
     roots.push(root);
@@ -53,9 +62,9 @@ function fx({ stampVersion = '1.3.0', stackVersion = '1.3.0', noStamp = false, s
     return { plugin, project, config };
 }
 
-function runHook(f, stdin)
+function runHook(f: Fixture, stdin?: string): string
 {
-    const env = { ...process.env, CLAUDE_PLUGIN_ROOT: f.plugin, CLAUDE_CONFIG_DIR: f.config };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PLUGIN_ROOT: f.plugin, CLAUDE_CONFIG_DIR: f.config };
     delete env.CLAUDE_PROJECT_DIR;
     const r = spawnSync(process.execPath, [HOOK], {
         input: stdin === undefined ? JSON.stringify({ cwd: f.project, hook_event_name: 'SessionStart' }) : stdin,
@@ -193,22 +202,22 @@ test('a stamp from before 2.1.0 under a 2.1 core names the skew window and the u
 test('the installer files the hook loads standalone are copied whole: every eager local require of stamp.js and brand.mts is in the fixture', () =>
 {
     // Every top-level `const ... = require('<relative>')`, followed from file to file - a require inside a function is lazy.
-    const eager = new Set();
+    const eager = new Set<string>();
     const queue = ['scripts/install/stamp.js', 'scripts/install/brand.mts'];
     while (queue.length)
     {
-        const f = queue.shift();
+        const f = queue.shift() as string;
         if (eager.has(f)) continue;
         eager.add(f);
         for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.(?:js|mts))'\)/gm))
-            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])));
+            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1] as string)));
     }
     assert.deepStrictEqual([...eager].filter((f) => !HOOK_INSTALL_FILES.includes(f)), [], 'a file stamp.js or brand.mts now requires at load is not in the plugin fixture (and the hook would fail open, silently)');
     assert.deepStrictEqual(HOOK_INSTALL_FILES.filter((f) => !eager.has(f)), [], 'the fixture copies a file nothing loads eagerly any more');
     // The one place a BOM strip must not diverge: json-file.js is what every installer reader uses.
     assert.ok(fs.existsSync(path.join(REPO, 'scripts', 'install', 'json-file.js')));
     assert.ok(fs.existsSync(path.join(REPO, 'stack', 'hooks', 'json-file.js')));
-    assert.strictEqual(require('./install/json-file.js'), require('../stack/hooks/json-file.js'), 'the installer path is the hooks module, re-exported');
+    assert.strictEqual(require('./install/json-file.js') as typeof import('./install/json-file.js'), require('../stack/hooks/json-file.js') as typeof import('../stack/hooks/json-file.js'), 'the installer path is the hooks module, re-exported');
 });
 
 // A1 (R10): node on one nvm version folder is lost with that version, and every hook then fails. The line shows once,
@@ -220,12 +229,12 @@ fs.writeFileSync(PRELOAD, "Object.defineProperty(process, 'execPath', { value: p
 const NVM_NODE = '/Users/x/.nvm/versions/node/v24.11.0/bin/node';
 const nvmSkip = process.platform === 'win32' ? 'a POSIX path rule' : false;
 
-function runNvm(f, { source = 'startup', home, execPath = NVM_NODE, pathEnv = '/Users/x/.nvm/versions/node/v24.11.0/bin:/usr/bin', plugin = true, hook = HOOK } = {})
+function runNvm(f: Fixture, { source = 'startup', home, execPath = NVM_NODE, pathEnv = '/Users/x/.nvm/versions/node/v24.11.0/bin:/usr/bin', plugin = true, hook = HOOK }: NvmOptions = {}): string
 {
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: f.config, HOME: home, USERPROFILE: home, FAKE_EXEC_PATH: execPath, PATH: pathEnv };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: f.config, HOME: home, USERPROFILE: home, FAKE_EXEC_PATH: execPath, PATH: pathEnv };
     if (plugin) env.CLAUDE_PLUGIN_ROOT = f.plugin; else delete env.CLAUDE_PLUGIN_ROOT;
     delete env.CLAUDE_PROJECT_DIR;
-    const payload = { cwd: f.project, hook_event_name: 'SessionStart' };
+    const payload: HookPayload = { cwd: f.project, hook_event_name: 'SessionStart' };
     if (source) payload.source = source;
     const r = spawnSync(process.execPath, ['--require', PRELOAD, hook], { input: JSON.stringify(payload), env, encoding: 'utf8' });
     assert.equal(r.status, 0, `the hook exited ${r.status}: ${r.stderr}`);
@@ -288,12 +297,12 @@ const VERSION_PRELOAD = path.join(PRELOAD_DIR, 'node-version.js');
 fs.writeFileSync(VERSION_PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.FAKE_NODE_VERSION } });\n");
 const FLOOR_LINE_PATTERN = /alfred-code needs Node 26\.13\.1 or newer to load its TypeScript; this is Node 22\.12\.0\. Update Node, then start Claude Code or run the command again\./;
 
-function runFloor(f, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK } = {})
+function runFloor(f: Fixture, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK }: FloorOptions = {}): string
 {
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: f.config, FAKE_NODE_VERSION: version };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: f.config, FAKE_NODE_VERSION: version };
     if (plugin) env.CLAUDE_PLUGIN_ROOT = f.plugin; else delete env.CLAUDE_PLUGIN_ROOT;
     delete env.CLAUDE_PROJECT_DIR;
-    const payload = { cwd: f.project, hook_event_name: 'SessionStart' };
+    const payload: HookPayload = { cwd: f.project, hook_event_name: 'SessionStart' };
     if (source) payload.source = source;
     const r = spawnSync(process.execPath, ['--require', VERSION_PRELOAD, hook], { input: JSON.stringify(payload), env, encoding: 'utf8' });
     assert.equal(r.status, 0, `the hook exited ${r.status}: ${r.stderr}`);
@@ -330,7 +339,7 @@ test('the floor line shows with no plugin root and no stamp, and joins a stale-s
 
 test('the floor line sits beside the nvm line when both apply', { skip: nvmSkip }, () =>
 {
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: fx({}).config, HOME: '/Users/x', USERPROFILE: '/Users/x', FAKE_EXEC_PATH: NVM_NODE, FAKE_NODE_VERSION: '22.12.0', PATH: '/Users/x/.nvm/versions/node/v24.11.0/bin:/usr/bin' };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: fx({}).config, HOME: '/Users/x', USERPROFILE: '/Users/x', FAKE_EXEC_PATH: NVM_NODE, FAKE_NODE_VERSION: '22.12.0', PATH: '/Users/x/.nvm/versions/node/v24.11.0/bin:/usr/bin' };
     delete env.CLAUDE_PLUGIN_ROOT;
     delete env.CLAUDE_PROJECT_DIR;
     const r = spawnSync(process.execPath, ['--require', PRELOAD, '--require', VERSION_PRELOAD, HOOK], { input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }), env, encoding: 'utf8' });

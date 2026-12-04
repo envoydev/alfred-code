@@ -1,34 +1,41 @@
-'use strict';
 // Memory P3 (Risk 5): Claude Code's own memory writes its lessons into <docs root>/memory under docs mode. No hook that
 // sees a Write may hold that write, ask about it or record it as a docs edit: every manifest row whose matcher takes
 // Write is run on a PreToolUse Write of a memory file, then the matching PostToolUse.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const REPO = path.join(__dirname, '..');
+isolateHookSuite({ ownTmp: true });
+delete process.env.CLAUDE_CODE_ENTRYPOINT;
+
+interface ManifestHook { matcher?: unknown; file: string }
+interface Project { top: string; root: string; config: string; tmp: string; rm: () => void }
+interface Verdict { decision: string | null; block: boolean }
+interface HookOutput { hookSpecificOutput?: { permissionDecision?: string }; decision?: string }
+interface RecordedFile { file: string; text: string }
+
+const REPO = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(REPO, 'stack', 'hooks');
-const MANIFEST = JSON.parse(fs.readFileSync(path.join(REPO, 'meta', 'stack-manifest.json'), 'utf8'));
+const MANIFEST: { hooks: ManifestHook[] } = JSON.parse(fs.readFileSync(path.join(REPO, 'meta', 'stack-manifest.json'), 'utf8'));
 const MEMORY_FILE = '.alfred/docs/memory/feedback.md';
 
 // The hook files a Write reaches: a row's matcher taking `Write`, on the PreToolUse / PostToolUse route (no `@<event>:`).
-const writeHooks = () => [...new Set(MANIFEST.hooks
-    .filter((h) => typeof h.matcher === 'string' && !h.matcher.includes('@'))
+const writeHooks = (): string[] => [...new Set(MANIFEST.hooks
+    .filter((h): h is ManifestHook & { matcher: string } => typeof h.matcher === 'string' && !h.matcher.includes('@'))
     .filter((h) => { try { return new RegExp(h.matcher).test('Write'); } catch { return false; } })
     .map((h) => h.file))];
 
 // An installed-shape project on docs mode: an install record, the docs root with a watched domain and the preferences
 // docs (so the first-edit holds are live), the stack's autoMemoryDirectory row and a memory index already there.
-function project()
+function project(): Project
 {
     const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'memory-docs-hooks-')));
     const root = path.join(top, 'repo');
-    const write = (rel, text) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+    const write = (rel: string, text: string): void => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
     fs.mkdirSync(root);
     spawnSync('git', ['init', '-q', '-b', 'develop'], { cwd: root });
     write('.gitignore', '.alfred/state/\n.alfred/statistics/\n.claude/settings.local.json\n');
@@ -45,7 +52,7 @@ function project()
     return { top, root, config: path.join(top, 'acct'), tmp: path.join(top, 'tmp'), rm: () => fs.rmSync(top, { recursive: true, force: true }) };
 }
 
-function run(p, file, payload)
+function run(p: Project, file: string, payload: Record<string, unknown>)
 {
     fs.mkdirSync(p.tmp, { recursive: true });
     const env = { ...process.env, CLAUDE_PROJECT_DIR: p.root, CLAUDE_CONFIG_DIR: p.config, TMPDIR: p.tmp, TEMP: p.tmp, TMP: p.tmp };
@@ -53,21 +60,21 @@ function run(p, file, payload)
 }
 
 // What a hook's answer says: a deny or an ask on PreToolUse, a block on any event.
-function verdict(stdout)
+function verdict(stdout: string | null | undefined): Verdict
 {
-    let out = {};
+    let out: HookOutput = {};
     try { out = JSON.parse(stdout || '{}'); } catch { out = {}; }
     const hso = out.hookSpecificOutput || {};
     return { decision: hso.permissionDecision || null, block: out.decision === 'block' };
 }
 
 // Every docs-session row and per-session record the run left, as text.
-function recordsOf(p)
+function recordsOf(p: Project): RecordedFile[]
 {
-    const texts = [];
-    const walk = (dir) =>
+    const texts: RecordedFile[] = [];
+    const walk = (dir: string): void =>
     {
-        let names = [];
+        let names: fs.Dirent[] = [];
         try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
         for (const e of names)
         {
@@ -108,7 +115,7 @@ test('no edit hook holds or records a write into <docs-path>/memory', () =>
                 assert.doesNotMatch(text, /"event":"(?:first-edit|hold|seat-hold)"/, `${file}: a docs-session hold or first-edit row in ${rec}`);
                 if (/^docs-session-/.test(path.basename(rec)))
                 {
-                    let state = {};
+                    let state: { edits?: unknown } = {};
                     try { state = JSON.parse(text); } catch { state = {}; }
                     assert.ok(!state.edits, `${file}: docs-session counted the memory write as an edit (${rec}: ${text.slice(0, 200)})`);
                 }
