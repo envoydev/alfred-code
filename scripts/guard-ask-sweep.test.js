@@ -74,14 +74,14 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-ungated-commit.js': { [MARKER.blockCall]: 1 },
   // the verdict builder and its answer; emit asks through the helper, so each site only names the verdict
   'scripts/run-dir-gate/verdict.mts': { [MARKER.runDir]: 2 },
-  'scripts/run-dir-gate/effects.js': { [MARKER.runDir]: 2 },
+  'scripts/run-dir-gate/effects.mts': { [MARKER.runDir]: 2 },
 });
 // Every hook with a PreToolUse block (the map of this change) routes it through the helper.
 const BLOCKING_HOOKS = [
   'shell-guards', 'preferences-session', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-read-whole-file',
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
   'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session',
-].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.js').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))));
+].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))));
 
 const hookFiles = () => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => (f.endsWith('.js') || (dir === RUN_DIR_FOLDER_DIR && f.endsWith('.mts'))) && f !== PRELUDE).map((f) => `${dir}/${f}`));
@@ -156,7 +156,7 @@ test('the VERDICT.deny form is read in the run-dir gate folder only, and every o
   const verdictLine = "if (trusted) return { decision: VERDICT.deny, reason };";
   assert.ok(denyIn('scripts/run-dir-gate/verdict.mts', verdictLine), 'the run-dir gate names its deny through VERDICT');
   assert.ok(!denyIn('stack/hooks/forge-gate.js', verdictLine), 'another hook has no VERDICT constant to read');
-  for (const rel of ['scripts/run-dir-gate/effects.js', 'stack/hooks/shell-guards.js', 'setup-plugin/hooks/guard-layer-table.js']) {
+  for (const rel of ['scripts/run-dir-gate/effects.mts', 'stack/hooks/shell-guards.js', 'setup-plugin/hooks/guard-layer-table.js']) {
     assert.ok(denyIn(rel, "out = { permissionDecision: 'deny' };"), `${rel}: a deny verdict`);
     assert.ok(denyIn(rel, 'process.exit(2);'), `${rel}: an exit 2`);
     assert.ok(denyIn(rel, 'process.exit( DENY_EXIT )'), `${rel}: the shared exit name`);

@@ -55,7 +55,7 @@ export function strayWrites(since: number, roots: string[] = strayRoots()): stri
 
 // The whole-run check (bug 2 of the complexity audit, 2026-11-10): a suite that skips isolateHookSuite, or a probe
 // spawned outside one, wrote 213 rows into the checkout's own nosession.jsonl, which a folder-wide tally reads as
-// sessions. run-tests.js snapshots the two ledger folders before the run and fails it on any file new or grown after,
+// sessions. run-tests.mts snapshots the two ledger folders before the run and fails it on any file new or grown after,
 // except a live session's own file - named after its session id, a UUID, which no test spells.
 export const LIVE_SESSION_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i;
 

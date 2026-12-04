@@ -29,7 +29,7 @@ function main()
     if (typeof prelude.pluginWalkNow !== 'function' || !prelude.pluginWalkNow(payload)) return;
     if (prelude.standDown('run-dir-gate', process.env, process.argv, { setUp: false })) return;
     if (prelude.cursorStandDown(payload, __filename)) return;
-    const { judge, emit } = require(path.join(GATE, 'effects.js'));
+    const { judge, emit } = require(path.join(GATE, 'effects.mts'));
     emit(judge(payload, process.env, ROOT), payload, { record: !prelude.neverSetUp(), env: process.env, prelude });
 }
 

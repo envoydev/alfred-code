@@ -233,7 +233,7 @@ test('the shipped table is what the generator writes now, and every template in 
         }
     }
     assert.ok(count > 100, `${count} flag templates`);
-    for (const never of ['scripts/never-history.js', 'scripts/gate.js', 'scripts/run-tests.js']) assert.ok(!(never in SHIPPED.scripts));
+    for (const never of ['scripts/never-history.js', 'scripts/gate.js', 'scripts/run-tests.mts']) assert.ok(!(never in SHIPPED.scripts));
     assert.ok('update' in (SHIPPED.scripts['scripts/install/alfred-code.js'] as object) && 'state' in (SHIPPED.scripts['scripts/install/stamp.js'] as object));
     assert.ok(!('--with-sensitive' in (SHIPPED.scripts['stack/hooks/guard-secret-value.js']?.[''] as object)));
 });

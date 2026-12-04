@@ -3,7 +3,7 @@
 export const HOOK_NAME = 'run-dir-gate';
 export const OFF_SWITCH = `ALFRED_CODE_HOOKS_OFF=${HOOK_NAME}`;
 export const TABLE_FILE = 'setup-plugin/hooks/protocol-blocks.json';
-export const GENERATED_BY = 'scripts/protocol-blocks.js';
+export const GENERATED_BY = 'scripts/protocol-blocks.mts';
 export const TABLE_NOTE = 'Generated: the hash of each spelling of the resolve block, and each script the four walks run from the snapshot with a template per mode - the positionals and the flag values the walk bodies write. Run `npm run protocol-blocks` after a block changes.';
 export const QUICK_REJECT = 'alfred-code.';
 export const ALLOW_REASON = 'a shipped alfred-code walk call on this run\'s dir, unchanged';

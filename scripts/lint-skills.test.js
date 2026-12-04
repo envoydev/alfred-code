@@ -1765,7 +1765,7 @@ test('a comment line citing a spec, plan or sdd file under docs/superpowers is f
         { file: 'setup-plugin/c.sh', text: `# ledger ${p}sdd/2026-01-01-y/progress.md\n` },
         { file: 'scripts/d.test.js', text: `const fixture = '${p}plans/2026-01-01-y.md';\n` },
         { file: 'scripts/e.js', text: `// the stack's own .alfred/${p}plans/x.md\n` },
-        { file: 'scripts/run-tests.js', text: `// never ${p}sdd/ - a folder, no file\n` },
+        { file: 'scripts/run-tests.mts', text: `// never ${p}sdd/ - a folder, no file\n` },
         { file: 'docs/f.js', text: `// ${p}specs/z.md\n` },
         { file: 'stack/skills/g/SKILL.md', text: `# ${p}specs/z.md\n` },
     ];

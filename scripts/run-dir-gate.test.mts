@@ -1,20 +1,19 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { findRunDirs, mapRunDir } = require('./run-dir-gate/dirs.mts');
-const { gitBlobSha1, markerName } = require('./run-dir-gate/marker.mts');
-const { buildTable, isResolve, fenceBlocks, withoutComments, normalize } = require('./run-dir-gate/table.mts');
-const { approvesForms, approvesPluginRead } = require('./run-dir-gate/forms.mts');
-const { decide, hookOutput } = require('./run-dir-gate/verdict.mts');
-const { RESOLVE_LINE, OFF_SWITCH, REASON } = require('./run-dir-gate/constants.mts');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { findRunDirs, mapRunDir } from './run-dir-gate/dirs.mts';
+import { gitBlobSha1, markerName } from './run-dir-gate/marker.mts';
+import { buildTable, isResolve, fenceBlocks, withoutComments, normalize, type Table } from './run-dir-gate/table.mts';
+import { approvesForms, approvesPluginRead } from './run-dir-gate/forms.mts';
+import { decide, hookOutput } from './run-dir-gate/verdict.mts';
+import { RESOLVE_LINE, OFF_SWITCH, REASON } from './run-dir-gate/constants.mts';
 
-const { ROOT, D, MARKER, readBodies, SHAPES, ctx, stamp, alfred, own, foreign, BODY_FILE } = require('./run-dir-gate-fixture.mts');
+import { ROOT, D, MARKER, readBodies, SHAPES, ctx, stamp, alfred, own, foreign, BODY_FILE } from './run-dir-gate-fixture.mts';
 
 const PROTOCOL = fs.readFileSync(path.join(ROOT, 'setup-plugin/references/source-protocol.md'), 'utf8');
-const resolveBlock = fenceBlocks(PROTOCOL).find((block) => block.lang === 'bash' && block.body.includes(RESOLVE_LINE)).body;
+const resolveBlock = fenceBlocks(PROTOCOL).find((block) => block.lang === 'bash' && block.body.includes(RESOLVE_LINE))?.body ?? '';
 
 test('findRunDirs finds a run dir in each spelling and nothing in the shipped resolve block', () =>
 {
@@ -50,7 +49,7 @@ test('gitBlobSha1 equals git hash-object and markerName equals the resolve block
     const roots = ['/srv/some one/My Project', `/${'very-long-directory-name/'.repeat(4)}end`, '/plain/root'];
     for (const root of roots)
     {
-        const script = `RUN_ROOT="$1"; TD=/x; ${markLine}; printf '%s' "$MARK"`;
+        const script: string = `RUN_ROOT="$1"; TD=/x; ${markLine}; printf '%s' "$MARK"`;
         const run = spawnSync('bash', ['-c', script, 'bash', root], { encoding: 'utf8' });
         assert.equal(run.status, 0, run.stderr);
         assert.equal(`/x/${markerName(root)}`, run.stdout, root);
@@ -66,7 +65,7 @@ test('buildTable lists the resolve block spellings and the scripts the bodies ru
     assert.ok('scripts/install/alfred-code.js' in table.scripts);
     assert.ok('scripts/install/stamp.js' in table.scripts);
     assert.ok(!('scripts/gate.js' in table.scripts));
-    assert.ok(!('scripts/run-tests.js' in table.scripts));
+    assert.ok(!('scripts/run-tests.mts' in table.scripts));
     const bare = withoutComments(normalize(resolveBlock));
     assert.notEqual(bare, normalize(resolveBlock));
     assert.equal(isResolve(resolveBlock, table), true);
@@ -201,7 +200,7 @@ test('approvesForms refuses an injected command, an escape from the roots, a scr
 // A child's read of its parent: the folder above, reached by a `..`-only cd, read-only forms only.
 const ancestorCtx = ctx;
 const readOnly = `--source "${D}/repo" --scope local --installed-only --print-plan --plan-out "${D}/parent.json" > "${D}/parent.out" 2>&1`;
-const parentRead = (target) => `(cd "${target}" && ${alfred} update ${readOnly}) && node "${D}/repo/scripts/stack-select.js" --inherited-check "${D}/parent.json" ; echo "parent-read: $?"`;
+const parentRead = (target: string): string => `(cd "${target}" && ${alfred} update ${readOnly}) && node "${D}/repo/scripts/stack-select.js" --inherited-check "${D}/parent.json" ; echo "parent-read: $?"`;
 
 test('approvesForms passes a child flow\'s read-only parent reads through a `..`-only cd', () =>
 {
@@ -388,7 +387,7 @@ test('approvesForms reads Windows spellings of one run dir and the same dir in M
     assert.equal(approvesForms(`${stampWin} > "/c/Temp/alfred-code.AbC123/Run-Session"`, win), false);
 });
 
-const table = { resolves: [], scripts: [] };
+const table: Table = { resolves: [], scripts: {} };
 const resolveTable = buildTable([{ file: 'a.md', text: `\`\`\`bash\n${RESOLVE_LINE}\n\`\`\`` }]);
 const resolveTable2 = buildTable([{ file: 'a.md', text: `\`\`\`bash\n${resolveBlock}\n\`\`\`` }]);
 const form = `${stamp} state .`;
@@ -416,8 +415,8 @@ test('decide denies a dir of another session only on a trusted marker', () =>
     const wrong = { ...base, command: `cat "${foreign.raw}/a"`, dirs: [foreign], marker };
     const verdict = decide(wrong);
     assert.equal(verdict.decision, 'deny');
-    assert.ok(verdict.reason.includes(D));
-    assert.ok(verdict.reason.includes('ALFRED_CODE_HOOKS_OFF=run-dir-gate'));
+    assert.ok(verdict.reason?.includes(D));
+    assert.ok(verdict.reason?.includes('ALFRED_CODE_HOOKS_OFF=run-dir-gate'));
     assert.equal(verdict.reason, REASON.wrongDir(D));
     assert.ok(verdict.reason.includes(OFF_SWITCH));
     assert.deepEqual(decide({ ...wrong, marker: null }), { decision: null });
@@ -440,12 +439,14 @@ test('decide never denies on a marker this user does not own', () =>
 test('hookOutput builds a fresh answer for each verdict and never touches the shared ones', () =>
 {
     const allow = hookOutput(decide(base));
+    assert.ok(allow);
     assert.deepEqual([allow.hookSpecificOutput.hookEventName, allow.hookSpecificOutput.permissionDecision], ['PreToolUse', 'allow']);
     allow.hookSpecificOutput.permissionDecision = 'changed';
-    assert.equal(hookOutput(decide(base)).hookSpecificOutput.permissionDecision, 'allow');
+    assert.equal(hookOutput(decide(base))?.hookSpecificOutput.permissionDecision, 'allow');
     assert.equal(hookOutput({ decision: null }), null);
     assert.equal(hookOutput(undefined), null);
     const deny = hookOutput({ decision: 'deny', reason: 'r' });
+    assert.ok(deny);
     assert.deepEqual([deny.hookSpecificOutput.permissionDecision, deny.hookSpecificOutput.permissionDecisionReason], ['deny', 'r']);
 });
 
@@ -468,5 +469,5 @@ test('the logic files touch no file system, process, environment or clock', () =
 {
     const banned = /(?:require\(|from )['"]node:(fs|child_process|os)['"]|process\.(env|platform|cwd)|Date\.now|new Date/;
     for (const name of ['constants', 'dirs', 'marker', 'paths', 'shell', 'forms', 'table', 'verdict', 'call-words', 'calls', 'templates', 'values', 'account', 'state', 'args'])
-        assert.doesNotMatch(fs.readFileSync([`${name}.mts`, `${name}.js`].map((n) => path.join(__dirname, 'run-dir-gate', n)).find((p) => fs.existsSync(p)), 'utf8'), banned, name);
+        assert.doesNotMatch(fs.readFileSync([`${name}.mts`, `${name}.js`].map((n) => path.join(import.meta.dirname, 'run-dir-gate', n)).find((p) => fs.existsSync(p)) ?? '', 'utf8'), banned, name);
 });

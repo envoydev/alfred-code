@@ -1,23 +1,22 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const made = [];
+const made: string[] = [];
 test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
 
 // A repo stand-in: the runner, the ledger helpers it requires (hook-test-env.mts) and the prelude copied in, four passing test files under scripts/ (one
 // nested), and a failing one outside it, as a plan's repo copy under docs/ holds one.
-function fixture({ tests = ['a', 'b', 'c', 'nested/d'], mtsTests = [] } = {}) {
+function fixture({ tests = ['a', 'b', 'c', 'nested/d'], mtsTests = [] }: { tests?: string[]; mtsTests?: string[] } = {}): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-'));
   made.push(root);
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(path.join(root, 'stack', 'hooks'), { recursive: true });
-  for (const file of ['run-tests.js', 'hook-test-env.mts']) fs.copyFileSync(path.join(__dirname, file), path.join(root, 'scripts', file));
-  for (const file of ['hook-prelude.js', 'layout.js', 'workspace-file.js']) fs.copyFileSync(path.join(__dirname, '..', 'stack', 'hooks', file), path.join(root, 'stack', 'hooks', file));
+  for (const file of ['run-tests.mts', 'hook-test-env.mts']) fs.copyFileSync(path.join(import.meta.dirname, file), path.join(root, 'scripts', file));
+  for (const file of ['hook-prelude.js', 'layout.js', 'workspace-file.js']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(root, 'stack', 'hooks', file));
   for (const name of tests) {
     const file = path.join(root, 'scripts', `${name}.test.js`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -36,10 +35,10 @@ function fixture({ tests = ['a', 'b', 'c', 'nested/d'], mtsTests = [] } = {}) {
 
 // From another folder, as npm would not: the runner must find its own root. NODE_TEST_CONTEXT is dropped, or the
 // child would report to this run's parent instead of printing its own summary.
-function run(root, ...args) {
+function run(root: string, ...args: string[]) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), '--test-reporter=tap', ...args], { cwd: os.tmpdir(), env, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.mts'), '--test-reporter=tap', ...args], { cwd: os.tmpdir(), env, encoding: 'utf8' });
   const ran = [...r.stdout.matchAll(/^ok \d+ - (\w+) ran$/gm)].map(m => m[1]).sort();
   return { status: r.status, ran, out: r.stdout + r.stderr };
 }
@@ -111,26 +110,28 @@ test('no test file under scripts/ fails the run instead of passing on zero tests
 // test or a hook makes there and goes when the run ends, a failed run included.
 test('the run hands the tests a temp dir of its own and removes it, pass or fail', () => {
   const root = fixture({ tests: [] });
-  const leak = (name, fail) => fs.writeFileSync(path.join(root, 'scripts', `${name}.test.js`), [
+  const leak = (name: string, fail: boolean): void => fs.writeFileSync(path.join(root, 'scripts', `${name}.test.js`), [
     "const fs = require('node:fs'), os = require('node:os'), path = require('node:path');",
     `require('node:test')('${name} ran', () => {`,
     "  fs.mkdtempSync(path.join(os.tmpdir(), 'left-'));",
     `  fs.writeFileSync(${JSON.stringify(path.join(root, `${name}.tmp`))}, [os.tmpdir(), process.env.TEMP, process.env.TMP].join('\\n'));`,
     fail ? "  throw new Error('red');" : '',
     '});', ''].join('\n'));
-  for (const [name, fail, status] of [['a', false, 0], ['b', true, 1]]) {
+  const cases: [string, boolean, number][] = [['a', false, 0], ['b', true, 1]];
+  for (const [name, fail, status] of cases) {
     for (const f of fs.readdirSync(path.join(root, 'scripts'))) if ((f.endsWith('.test.js') || f.endsWith('.test.mts'))) fs.rmSync(path.join(root, 'scripts', f));
     leak(name, fail);
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-parent-'));
     made.push(parent);
-    const env = { ...process.env, TMPDIR: parent, TEMP: parent, TMP: parent };
+    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: parent, TEMP: parent, TMP: parent };
     delete env.NODE_TEST_CONTEXT;
-    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.js'), '--test-reporter=tap'], { cwd: os.tmpdir(), env, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(root, 'scripts', 'run-tests.mts'), '--test-reporter=tap'], { cwd: os.tmpdir(), env, encoding: 'utf8' });
     assert.equal(r.status, status, r.stdout + r.stderr);
     const seen = fs.readFileSync(path.join(root, `${name}.tmp`), 'utf8').split('\n');
     assert.equal(new Set(seen).size, 1, `TMPDIR, TEMP and TMP name one folder: ${seen}`);
-    assert.equal(path.dirname(seen[0]), parent, 'the run temp dir sits in the caller\'s temp dir');
-    assert.ok(path.basename(seen[0]).length <= 9, `a short name, since some tests bound a message quoting a temp path: ${seen[0]}`);
+    const runTemp = seen[0] ?? '';
+    assert.equal(path.dirname(runTemp), parent, 'the run temp dir sits in the caller\'s temp dir');
+    assert.ok(path.basename(runTemp).length <= 9, `a short name, since some tests bound a message quoting a temp path: ${seen[0]}`);
     assert.deepEqual(fs.readdirSync(parent), [], `nothing is left in the caller's temp dir (${name})`);
   }
 });

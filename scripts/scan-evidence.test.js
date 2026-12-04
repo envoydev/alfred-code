@@ -515,7 +515,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
 
 // ---- --children: a workspace root reads the joined children it includes, each as its own root ----
 const { prefixHit, mergeFound, underAny, childList, withBelow } = require('./scan-evidence-children/merge.js');
-const { CHILD_LINE } = require('./scan-evidence-children/constants.js');
+const { CHILD_LINE } = require('./scan-evidence-children/constants.mts');
 
 test('prefixHit puts the child folder in front of both hit shapes', () =>
 {

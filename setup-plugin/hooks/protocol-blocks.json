@@ -1,5 +1,5 @@
 {
-  "generatedBy": "scripts/protocol-blocks.js",
+  "generatedBy": "scripts/protocol-blocks.mts",
   "note": "Generated: the hash of each spelling of the resolve block, and each script the four walks run from the snapshot with a template per mode - the positionals and the flag values the walk bodies write. Run `npm run protocol-blocks` after a block changes.",
   "resolves": [
     "0c8a4bcf063f5f8ddc209b83eb6e721cd8540dc9046b277c4ff17dad6fa75b41",

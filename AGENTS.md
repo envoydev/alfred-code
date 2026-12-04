@@ -28,7 +28,7 @@ the three exists and says nothing when one switches it off (<https://code.claude
 nvm use                                # Node 26, from .nvmrc - what CI, lint and the gate run
 npm install                            # first in a fresh clone
 npm run lint                           # scripts/lint-skills.js - manifest, parity, house voice, the always-on budget
-npm test                               # scripts/run-tests.js - the whole suite, minutes; run it in the background
+npm test                               # scripts/run-tests.mts - the whole suite, minutes; run it in the background
 npm run typecheck                      # tsc over the roots: the .mts code and the // @ts-check JavaScript
 node --test scripts/<name>.test.mts    # one test file (.test.js until its batch converts it)
 npm run kit:check                      # the files claude-kit manages are unedited, and no CLAUDE.md hides this file

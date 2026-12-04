@@ -27,11 +27,11 @@
   "scripts": {
     "lint": "node scripts/lint-skills.js",
     "graph": "node scripts/stack-graph.js --write",
-    "test": "node scripts/run-tests.js",
+    "test": "node scripts/run-tests.mts",
     "typecheck": "tsc -p tsconfig.json",
     "gate": "node scripts/gate.js",
     "corpus": "node scripts/corpus-replay.mts",
-    "protocol-blocks": "node scripts/protocol-blocks.js",
+    "protocol-blocks": "node scripts/protocol-blocks.mts",
     "plugin-manifest": "node scripts/build-marketplace.js --write && node scripts/build-marketplace.js --write-manifest",
     "eval-bundle": "node scripts/build-eval-bundle.js",
     "scope-preloads": "node scripts/scope-agent-preloads.js --write",

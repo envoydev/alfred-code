@@ -1,6 +1,6 @@
 'use strict';
 // scan-evidence --children: which projects the scan reads and how their finds merge. Pure - values in, values out.
-const { NONE, ROW_OK, DIRECT_DEPTH, LIST_SEPARATOR, PATH_SEPARATOR, HIT_PRESENT, HIT_IN } = require('./constants.js');
+const { NONE, ROW_OK, DIRECT_DEPTH, LIST_SEPARATOR, PATH_SEPARATOR, HIT_PRESENT, HIT_IN } = require('./constants.mts');
 
 // A hit is '<path> present' or '<name> in <path>'; the child's folder goes in front of the path.
 function prefixHit(hit, rel)

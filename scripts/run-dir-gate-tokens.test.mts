@@ -1,14 +1,13 @@
-'use strict';
 // The run-dir gate reads a call that opens with `cd . && ` and/or the run dir's own tokens (`TMP=<dir>;`) as the literal call.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { approvesForms } = require('./run-dir-gate/forms.mts');
-const { decide } = require('./run-dir-gate/verdict.mts');
-const { D, MARKER, shippedCtx, winShipped, WIN_RUN, ctx, own, foreign } = require('./run-dir-gate-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { approvesForms } from './run-dir-gate/forms.mts';
+import { decide } from './run-dir-gate/verdict.mts';
+import { D, MARKER, shippedCtx, winShipped, WIN_RUN, ctx, own, foreign } from './run-dir-gate-fixture.mts';
 
 const OTHER = '/t/alfred-code.Other1';
 const LIVE_TAIL = 'node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root . ; node "$TMP/repo/scripts/install/release-notes.js" --root . ; node "$TMP/repo/scripts/workspace.js" plan --root . --rescan --source "$TMP/repo" > "$TMP/plan.txt" ; grep -E \'^workspace-plan: ([2-9]|[0-9]{2,}) |^gone: |^rescan: |^nested: \' "$TMP/plan.txt" && cat "$TMP/plan.txt" "$TMP/repo/setup-plugin/references/update-workspace.md"';
-const literal = (tail) => tail.replaceAll('$TMP', D);
+const literal = (tail: string): string => tail.replaceAll('$TMP', D);
 const STAMP = 'node "$TMP/repo/scripts/install/stamp.js" state .';
 const REMOVAL = 'r' + 'm -rf';
 
@@ -86,7 +85,7 @@ test('a call that sets anything else, sets it late, or sets a value that is not 
 
 test('TMP_WIN is the run dir in its Windows spelling, and the values on Windows compare the way the run-dir check does', () =>
 {
-    const stamp = (variable) => `node "$${variable}\\repo\\scripts\\install\\stamp.js" state .`;
+    const stamp = (variable: string): string => `node "$${variable}\\repo\\scripts\\install\\stamp.js" state .`;
     assert.equal(approvesForms(`TMP="${WIN_RUN}"; TMP_WIN="${WIN_RUN}"; node "$TMP/repo/scripts/install/stamp.js" state .`, winShipped), true);
     assert.equal(approvesForms(`TMP=/c/Temp/alfred-code.AbC123; node "$TMP/repo/scripts/install/stamp.js" state .`, winShipped), true, 'the MSYS spelling');
     assert.equal(approvesForms(`TMP_WIN="${WIN_RUN}"; ${stamp('TMP_WIN')}`, winShipped), true);

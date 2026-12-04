@@ -38,7 +38,7 @@ const EXPECTED = {
   'stack/hooks/docs-session.js': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/preferences-session.js': { route: 1, critical: 0, routine: 0 },
   'setup-plugin/hooks/guard-layer-table.js': { route: 5, critical: 0, routine: 0 },
-  'scripts/run-dir-gate/effects.js': { route: 1, critical: 0, routine: 0 },
+  'scripts/run-dir-gate/effects.mts': { route: 1, critical: 0, routine: 0 },
 };
 
 // ---- a small reader of JavaScript source: blank the strings, comments and regexes, keep the code ----------------------------
