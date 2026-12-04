@@ -1,14 +1,17 @@
-// scripts/docs-session-roots.test.js - which checkout another session's recorded writes belong to.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { otherSessionWrites, pathsUnder } = require('../stack/hooks/docs-session.js');
+// scripts/docs-session-roots.test.mts - which checkout another session's recorded writes belong to.
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 
-const rootKeyOf = (dir) => { const key = path.resolve(dir).split(path.sep).join('/'); return process.platform === 'win32' ? key.toLowerCase() : key; };
+isolateHookSuite({ ownTmp: true });
+const require = createRequire(import.meta.url);
+const { otherSessionWrites, pathsUnder } = require('../stack/hooks/docs-session.js') as typeof import('../stack/hooks/docs-session.js');
+
+const rootKeyOf = (dir: string): string => { const key = path.resolve(dir).split(path.sep).join('/'); return process.platform === 'win32' ? key.toLowerCase() : key; };
 
 test('pathsUnder keeps the paths under the checkout, spelled from it, and folds case only when asked', () => {
   assert.deepStrictEqual(pathsUnder(['child/src/Api.cs', 'childish/a.cs', 'other/b.cs'], 'child', false), ['src/Api.cs']);

@@ -4,21 +4,24 @@
 // guard-fresh-session-start.js (the orchestration-run gate) - because the two must never sit on
 // different numbers in one session. Boundaries are pinned exactly: the offer fires when
 // context > trigger, so trigger itself passes and trigger + 1 fires.
-const test = require('node:test');
+import test from 'node:test';
+import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
+isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictOf } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const TABLE = JSON.parse(fs.readFileSync(path.join(HOOKS, 'model-windows.json'), 'utf8')).models;
+const require = createRequire(import.meta.url);
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const TABLE: Record<string, number> = JSON.parse(fs.readFileSync(path.join(HOOKS, 'model-windows.json'), 'utf8')).models;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-window-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -30,20 +33,22 @@ const KNOBS = ['ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'ALFRED_CODE_CONTEXT_WINDOW_
   'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_AUTOCOMPACT_WINDOW'];
 const SEEDS = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000',
   ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '180000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '180000' };
-const baseEnv = () => {
-  const env = { ...process.env };
+type Env = Record<string, string | undefined>;
+type BaseEnv = Env & { CLAUDE_CONFIG_DIR: string; CLAUDE_PROJECT_DIR: string };
+const baseEnv = (): BaseEnv => {
+  const env = { ...process.env } as BaseEnv;
   for (const k of KNOBS) delete env[k];
   Object.assign(env, SEEDS);
   env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));    // no account settings model
   env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));   // no project settings, no ledger in the repo
   return env;
 };
-const unsetUndefined = (env) => { for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k]; return env; };
+const unsetUndefined = <T extends Env>(env: T): T => { for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k]; return env; };
 
 // A session transcript: the FIRST assistant message is the cold floor a resume re-pays, the LAST one
 // carries the context being judged. `usage` may split the figure across the three input fields.
 let seq = 0;
-function session(model, usage, { floor = 20000 } = {}) {
+function session(model: string, usage: Record<string, number>, { floor = 20000 }: { floor?: number } = {}): string {
   const name = `s${++seq}`;
   const p = path.join(TMP, `${name}.jsonl`);
   const rows = [
@@ -53,24 +58,26 @@ function session(model, usage, { floor = 20000 } = {}) {
   fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   return p;
 }
-const carry = (ctx) => ({ cache_read_input_tokens: ctx });
+const carry = (ctx: number) => ({ cache_read_input_tokens: ctx });
 
 // Both routes, each on its own fresh state dir so an earlier offer never answers a later case.
+type Route = [string, Record<string, unknown>, Env];
 const HOOK_ROUTES = {
-  'guard-stop-contract (turn end)': (tp, env) => ['guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, env],
-  'guard-fresh-session-start (run gate)': (tp, env) => ['guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'task-verify-code' }, transcript_path: tp }, env],
+  'guard-stop-contract (turn end)': (tp: string, env: Env): Route => ['guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, env],
+  'guard-fresh-session-start (run gate)': (tp: string, env: Env): Route => ['guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'task-verify-code' }, transcript_path: tp }, env],
 };
-function run([hook, payload, env]) {
+function run([hook, payload, env]: Route) {
   return verdictOf(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env }));
 }
-function offered(route, tp, extra = {}, logDir) {
+type RouteName = keyof typeof HOOK_ROUTES;
+function offered(route: RouteName, tp: string, extra: Env = {}, logDir?: string) {
   const env = unsetUndefined({ ...baseEnv(), ALFRED_CODE_HOOK_LOG_DIR: logDir || fs.mkdtempSync(path.join(TMP, 'state-')), ...extra });
   const status = run(HOOK_ROUTES[route](tp, env));
   assert.ok(status === 0 || status === 2 || status === 'ask', `${route}: verdict ${status} is neither pass nor offer`);
   return status === 2 || status === 'ask';   // the Stop route exits 2, the run gate asks
 }
 // The trigger a window takes with the seeded defaults: the largest tier it reaches (fresh-session.js tierKeyOf).
-const triggerFor = (window) => (window >= 1000000 ? 400000 : window >= 300000 ? 280000 : 180000);
+const triggerFor = (window: number): number => (window >= 1000000 ? 400000 : window >= 300000 ? 280000 : 180000);
 
 // Every id the models pages list (platform.claude.com models overview and each legacy model's page, fetched
 // 2026-09-29), spelled as each platform spells it, against the page's context window. The fallback trigger is
@@ -81,14 +88,14 @@ const triggerFor = (window) => (window >= 1000000 ? 400000 : window >= 300000 ? 
 const PAGE_IDS = [
   ...['claude-fable-5-1', 'claude-mythos-5-1', 'claude-fable-5', 'claude-mythos-5', 'claude-opus-5-5', 'claude-opus-5',
     'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6',
-    'anthropic.claude-opus-5-5', 'anthropic.claude-sonnet-5-5', 'claude-opus-5-5[1m]'].map((id) => [id, 1000000]),
+    'anthropic.claude-opus-5-5', 'anthropic.claude-sonnet-5-5', 'claude-opus-5-5[1m]'].map((id): [string, number] => [id, 1000000]),
   ...['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-haiku-4-5@20251001', 'anthropic.claude-haiku-4-5',
     'claude-opus-4-5', 'claude-opus-4-5-20251101', 'anthropic.claude-opus-4-5-20251101-v1:0', 'claude-opus-4-5@20251101',
     'claude-sonnet-4-5', 'claude-sonnet-4-5-20250929', 'anthropic.claude-sonnet-4-5-20250929-v1:0', 'claude-sonnet-4-5@20250929',
-    'us.anthropic.claude-sonnet-4-5-20250929-v1:0'].map((id) => [id, 200000]),
+    'us.anthropic.claude-sonnet-4-5-20250929-v1:0'].map((id): [string, number] => [id, 200000]),
 ];
 test('every model id on the models pages takes its own window, not a sibling\'s or the fallback (2.1.5 M6)', () => {
-  const route = Object.keys(HOOK_ROUTES)[0];
+  const route = Object.keys(HOOK_ROUTES)[0] as RouteName;
   for (const [id, window] of PAGE_IDS) {
     const at = triggerFor(window);
     const extra = { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '1000000' };
@@ -99,7 +106,7 @@ test('every model id on the models pages takes its own window, not a sibling\'s 
     assert.ok(Object.hasOwn(TABLE, key), `${key} has its own row`);
 });
 
-for (const route of Object.keys(HOOK_ROUTES)) {
+for (const route of Object.keys(HOOK_ROUTES) as RouteName[]) {
   test(`${route}: every model-windows.json row maps to its window's trigger, exact at the boundary`, () => {
     for (const [model, window] of Object.entries(TABLE)) {
       const at = triggerFor(window);
@@ -118,7 +125,7 @@ for (const route of Object.keys(HOOK_ROUTES)) {
   });
 
   test(`${route}: a model the table lacks has no known window, so ALFRED_CODE_CONTEXT_WINDOW_DEFAULT is the trigger itself`, () => {
-    const cases = [
+    const cases: Array<[string | undefined, number, string]> = [
       ['180000', 180000, 'the seed is the trigger'],
       ['350000', 350000, 'a declared default is the trigger, not a window to tier'],
       ['1000000', 1000000, 'a default no window clamps'],
@@ -209,7 +216,7 @@ for (const route of Object.keys(HOOK_ROUTES)) {
 }
 
 test('a window takes the largest tier it reaches - 1M, 300K, 200K - and under 200K or unknown takes none', () => {
-  const { tierKeyOf } = require(path.join(HOOKS, 'fresh-session.js'));
+  const { tierKeyOf } = require(path.join(HOOKS, 'fresh-session.js')) as typeof import('../stack/hooks/fresh-session.js');
   const cases = [[2000000, '1M'], [1000000, '1M'], [999999, '300K'], [300000, '300K'], [299999, '200K'], [200000, '200K'],
     [199999, null], [100000, null], [0, null], [null, null], [undefined, null]];
   for (const [window, tier] of cases)
@@ -219,7 +226,7 @@ test('a window takes the largest tier it reaches - 1M, 300K, 200K - and under 20
 // The DEFAULT is a trigger too, so the whole off switch is all four keys at 0, and the walk's one fresh-session question -
 // whose 'do not use the feature' answer writes `group_off` to the owner and every row riding with it - carries it.
 test('the DEFAULT rides the fresh-session group, so turning the feature off reaches a session with no tier', () => {
-  const rows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
+  const rows: Array<{ key: string; group_off?: unknown; asked_with?: string }> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
   const owner = rows.find((r) => r.group_off !== undefined && r.key === 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M');
   assert.ok(owner, 'the 1M row owns the group');
   const group = rows.filter((r) => r.asked_with === owner.key).map((r) => r.key).sort();
@@ -234,9 +241,9 @@ test('the model SessionStart or PostModelSwitch recorded decides the window unti
   const root = env.CLAUDE_PROJECT_DIR;
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(root, '.claude', 'settings.json'), JSON.stringify({ model: 'sonnet' }));
-  const start = (sid, extra) => run(['guard-fresh-session-start.js', { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, cwd: root, ...extra }, env]);
-  const stop = (sid, tp) => run(['guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: root, transcript_path: tp }, env]) === 2;
-  const stamped = (model, usage, at) => {
+  const start = (sid: string, extra: Record<string, unknown>) => run(['guard-fresh-session-start.js', { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, cwd: root, ...extra }, env]);
+  const stop = (sid: string, tp: string) => run(['guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: root, transcript_path: tp }, env]) === 2;
+  const stamped = (model: string, usage: Record<string, number>, at: string) => {
     const tp = session(model, usage);
     const rows = fs.readFileSync(tp, 'utf8').trim().split('\n').map((l) => ({ ...JSON.parse(l), timestamp: at }));
     fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -277,7 +284,7 @@ test('guard-stop-contract (turn end): once offered, the offer re-arms only after
   // the next one needs 450,000 x 1.5 = 675,000.
   const logDir = fs.mkdtempSync(path.join(TMP, 'rearm-'));
   const tp = session('claude-opus-5', carry(450000));
-  const grow = (ctx) => {
+  const grow = (ctx: number) => {
     const rows = fs.readFileSync(tp, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     rows[1].message.usage = carry(ctx);
     fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -294,7 +301,7 @@ test('guard-stop-contract (turn end): once offered, the offer re-arms only after
 // said why it was not the 400k tier. The engine says what lowered it, and both lines carry the same words.
 test('the trigger names what lowered it: an auto-compact window, a recorded compaction, or nothing', () => {
   const ENGINE = path.join(HOOKS, 'fresh-session.js');
-  const textOf = (tp, extra = {}, sid = 'tw') => spawnSync(process.execPath, ['-e',
+  const textOf = (tp: string, extra: Env = {}, sid = 'tw') => spawnSync(process.execPath, ['-e',
     `const f = require(${JSON.stringify(ENGINE)}); f.use({ transcript_path: process.argv[1], session_id: ${JSON.stringify(sid)} }); process.stdout.write(f.triggerText(f.ctxThresholdWhy()));`, tp],
   { env: unsetUndefined({ ...baseEnv(), ...extra }), encoding: 'utf8' }).stdout;
   const WHY = "329k (the 400k tier, lowered by this project's auto-compact window of 366k)";

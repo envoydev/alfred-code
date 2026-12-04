@@ -3364,7 +3364,7 @@ test('guard-fresh-session-start: the slash and compaction routes carry the same 
 
 test('fresh-session window: the session model id names the tier before any usage proves it - never the settings alias', () => {
     // The transcript's own model row names the window (a fresh session's SessionStart record is its own case, in
-    // context-window.test.js). 190k is past the 180k trigger on the 200k tier and the 180k DEFAULT, and under the 1M
+    // context-window.test.mts). 190k is past the 180k trigger on the 200k tier and the 180k DEFAULT, and under the 1M
     // tier's 400k, so each source shows its own trigger here.
     assert.equal(askLoop(ctxAt('win-model-190k-1m', 190000, 'claude-opus-5'), winEnv()), 0, 'a 1M model id lifts the trigger to that tier\'s 400k');
     assert.equal(askLoop(ctxAt('win-model-190k-200k', 190000, 'claude-haiku-4-5'), winEnv()), 'ask', 'a 200k row - 190k is past its 180k trigger');

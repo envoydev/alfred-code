@@ -1,26 +1,27 @@
 // habits-commit-checkpoint's receipt helper (hooks review 2026-10-16): every receipt it writes is fed to the REAL
 // guard-ungated-commit hook, so a helper that drifts from the guard's own file set or field rules fails here.
-const test = require('node:test');
-// No inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const { reviewedTranscript, legacyBlock } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, reviewedTranscript, legacyBlock } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const HELPER = path.join(__dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
-const GUARD = path.join(__dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+// No inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
+isolateHookSuite();
+
+const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-receipt-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // the session ran a review: the guard refuses a VERIFIED receipt with none since 2026-10-22
 // and the user typed each quote the receipts below carry: an authorized: quote counts only as the user's own words (C3)
-const typed = (text) => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
+const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
 const REVIEWED = reviewedTranscript(TMP, ['commit it', 'commit the "parser" fix', 'push it'].map(typed));
 
 const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
-function repo({ remote = false } = {}) {
+function repo({ remote = false }: { remote?: boolean } = {}) {
   const base = fs.mkdtempSync(path.join(TMP, 'r-'));
   let dir = base;
   if (remote) {
@@ -28,21 +29,21 @@ function repo({ remote = false } = {}) {
     dir = path.join(base, 'repo');
     spawnSync('git', ['clone', '-q', path.join(base, 'remote.git'), dir]);
   } else spawnSync('git', ['init', '-q', dir]);
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed');
   if (remote) { git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main'); }
   return { dir, git };
 }
-const helper = (dir, args, { cwd = dir, env = {} } = {}) =>
+const helper = (dir: string, args: string[], { cwd = dir, env = {} }: { cwd?: string; env?: Record<string, string> } = {}) =>
   spawnSync(process.execPath, [HELPER, ...args], { cwd, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env } });
-const guard = (dir, command, env = {}) => legacyBlock(spawnSync(process.execPath, [GUARD], {
+const guard = (dir: string, command: string, env: Record<string, string> = {}) => legacyBlock(spawnSync(process.execPath, [GUARD], {
   input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'receipt-test', tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: REVIEWED }),
   cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env },
-}));
+})) as { status: number | null; stderr: string };
 // 2.8.0 layout: the receipt lives in <data root>/state/approvals/, whatever the docs root
-const receiptOf = (dir, name = 'COMMIT-GATE', data = '.alfred') => fs.readFileSync(path.join(dir, data, 'state', 'approvals', name), 'utf8');
+const receiptOf = (dir: string, name = 'COMMIT-GATE', data = '.alfred'): string => fs.readFileSync(path.join(dir, data, 'state', 'approvals', name), 'utf8');
 const COMMIT = ['commit', '--verified', 'the parser change', '--authorized', 'commit it', '--probe', 'npm test 12/12', '--format', 'npx prettier --check', '--findings', 'none'];
 
 test('a staged subset: spec counts the index, and the guard takes the receipt', () => {
@@ -118,7 +119,7 @@ test('2.8.0: the record in state/sessions/ is read, and wins over an older legac
   fs.writeFileSync(path.join(dir, 'old.txt'), forty());
   fs.writeFileSync(path.join(dir, 'a.txt'), forty());
   const head = git('rev-parse', 'HEAD').stdout.trim();
-  for (const [where, text] of [[path.join('.alfred', 'state', 'sessions'), 'old.txt\n'], [path.join('.alfred', 'docs', 'flow'), 'a.txt\n']]) {
+  for (const [where, text] of [[path.join('.alfred', 'state', 'sessions'), 'old.txt\n'], [path.join('.alfred', 'docs', 'flow'), 'a.txt\n']] as Array<[string, string]>) {
     fs.mkdirSync(path.join(dir, where), { recursive: true });
     fs.writeFileSync(path.join(dir, where, `untracked-at-start-${head}`), text);
   }
