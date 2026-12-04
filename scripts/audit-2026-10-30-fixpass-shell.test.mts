@@ -1,4 +1,3 @@
-'use strict';
 // The final review of the audit-fix branch (2026-10-30) replayed six shell-guard gaps the branch left or opened; fix
 // seat FB closes them here, one block per fix, each with its legitimate twin:
 // 1. a double-quoted carried line (`--with-sensitive -- "..."`, `bash -c "..."`) was judged as raw text - bash's
@@ -11,19 +10,23 @@
 //    route, a submodule's repo blocked without naming the safe one;
 // 6. the print-verb table read a compressor's `-9c` as a file.
 // Nothing here runs a dangerous command: each is stdin text to a hook, in mkdtemp folders removed after.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+isolateHookSuite({ ownTmp: true });
+delete process.env.CLAUDE_CODE_ENTRYPOINT;
+const require = createRequire(import.meta.url);
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 const GUARD = path.join(HOOKS, 'guard-secret-value.js');
-const shell = require(path.join(HOOKS, 'shell-writes.js'));
+const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fixpass-shell-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
@@ -35,9 +38,9 @@ process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 // cross-project guard's read half leaves it open.
 process.env.CLAUDE_PLUGIN_ROOT = HOOKS;
 
-const git = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+const git = (dir: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 // A set-up project: a git repo with the install stamp, a credential file and a build log.
-function project(prefix) {
+function project(prefix: string): string {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(TMP, prefix)));
   git(dir, 'init', '-q', '-b', 'feature');
   git(dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'seed');
@@ -48,12 +51,12 @@ function project(prefix) {
   return dir;
 }
 // The dispatcher's verdict on one Bash command: 2 (exit 2), 'deny', 'ask' (the dispatcher's own blocks), 'rewrite' or 0.
-function fire(dir, command) {
+function fire(dir: string, command: string) {
   const r = spawnSync(process.execPath, [DISPATCH], {
     input: JSON.stringify({ session_id: 'fb', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: dir }),
     encoding: 'utf8', cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
   });
-  let v = r.status === 2 ? 2 : 0;
+  let v: 0 | 2 | 'ask' | 'deny' | 'rewrite' = r.status === 2 ? 2 : 0;
   try {
     const o = JSON.parse(r.stdout).hookSpecificOutput || {};
     if (v === 0 && (o.permissionDecision === 'deny' || o.permissionDecision === 'ask')) v = o.permissionDecision;
@@ -61,10 +64,10 @@ function fire(dir, command) {
   } catch { /* no JSON */ }
   return { v, out: `${r.stderr}${r.stdout}`, stdout: r.stdout };
 }
-const runner = (line) => `node "${GUARD}" --with-sensitive -- ${line}`;
+const runner = (line: string) => `node "${GUARD}" --with-sensitive -- ${line}`;
 
 test('FB 1: a double-quoted carried line is judged as bash hands it on - its \\" \\$ \\\\ escapes undone', () => {
-  const texts = (c) => shell.carriedScripts(c).map((s) => ({ text: s.text, mapped: s.mapped }));
+  const texts = (c: string) => shell.carriedScripts(c).map((s) => ({ text: s.text, mapped: s.mapped }));
   // the shared reader: the runner's line and a shell's -c string, dequoted when an escape is in it
   assert.deepStrictEqual(texts(runner('"bash -c \\"rm -rf ~\\""')).filter((s) => s.text.startsWith('bash')), [{ text: 'bash -c "rm -rf ~"', mapped: false }]);
   assert.deepStrictEqual(texts('bash -c "rm -rf \\"\\$HOME\\""'), [{ text: 'rm -rf "$HOME"', mapped: false }]);
@@ -78,7 +81,7 @@ test('FB 1: a double-quoted carried line is judged as bash hands it on - its \\"
     [runner('"rm -rf \\"\\$HOME\\""'), 'an escaped $HOME the runner\'s shell expands'],
     ['bash -c "rm -rf \\"\\$HOME\\""', 'the same gap in a plain bash -c (it predates the runner)'],
     [runner('\'bash -c "rm -rf ~"\''), 'the single-quoted control'],
-  ]) assert.ok(fire(dir, c).v === 'ask', `${why}: ${c}`);
+  ] satisfies [string, string][]) assert.ok(fire(dir, c).v === 'ask', `${why}: ${c}`);
   // the legitimate use: a stored key in an escaped header still runs, unrewritten
   const ok = fire(dir, runner('"curl -H \\"Authorization: Bearer $API_TOKEN\\" https://example.invalid"'));
   assert.strictEqual(ok.v, 0, ok.out);
@@ -86,7 +89,7 @@ test('FB 1: a double-quoted carried line is judged as bash hands it on - its \\"
 });
 
 test('FB 2: every runner spelling is carried - a variable script, a node option with a value - and past the cap it blocks', () => {
-  const texts = (c) => shell.carriedScripts(c).filter((s) => s.runner).map((s) => s.text);
+  const texts = (c: string) => shell.carriedScripts(c).filter((s) => s.runner).map((s) => s.text);
   assert.deepStrictEqual(texts(`G="${GUARD}"; node "$G" --with-sensitive -- "rm -rf ~"`), ['rm -rf ~'], 'the script through a variable');
   assert.deepStrictEqual(texts(`node "$(ls -d ${GUARD} | tail -1)" --with-sensitive -- "cat .env"`), ['cat .env'], 'the script through a substitution');
   for (const opt of ['--disable-warning ExperimentalWarning', '--report-dir /tmp', '--openssl-config /dev/null', '--stack-size 900'])
@@ -100,9 +103,9 @@ test('FB 2: every runner spelling is carried - a variable script, a node option 
     [`node --disable-warning ExperimentalWarning "${GUARD}" --with-sensitive -- "rm -rf ~"`, '--disable-warning X'],
     [`node --report-dir ${TMP} "${GUARD}" --with-sensitive -- "rm -rf ~"`, '--report-dir X'],
     [`node --openssl-config /dev/null "${GUARD}" --with-sensitive -- "cat .env"`, '--openssl-config X'],
-  ]) assert.ok(fire(dir, c).v === 'ask', `${why}: ${c}`);
+  ] satisfies [string, string][]) assert.ok(fire(dir, c).v === 'ask', `${why}: ${c}`);
   // the cap: four lines are judged; a fifth is never let through unjudged
-  const calls = (n, last) => Array.from({ length: n }, (_, i) => runner(i === n - 1 && last ? last : '"true"')).join('; ');
+  const calls = (n: number, last?: string) => Array.from({ length: n }, (_, i) => runner(i === n - 1 && last ? last : '"true"')).join('; ');
   assert.strictEqual(fire(dir, calls(5, '"cat .env"')).v, 'ask', 'four true lines then cat .env');
   const over = fire(dir, calls(5));
   assert.strictEqual(over.v, 'ask', 'five lines: one past the cap blocks');
@@ -110,21 +113,21 @@ test('FB 2: every runner spelling is carried - a variable script, a node option 
   assert.strictEqual(fire(dir, calls(4)).v, 0, 'four lines: at the cap, judged and run');
   assert.strictEqual(fire(dir, calls(3)).v, 0, 'three lines: under the cap');
   // a runner nested past the carried-script depth is never let through unjudged
-  const wrap = (s) => `sh -c '${s.replace(/'/g, "'\\''")}'`;
+  const wrap = (s: string): string => `sh -c '${s.replace(/'/g, "'\\''")}'`;
   assert.ok(fire(dir, wrap(wrap(wrap(wrap(runner('"true"')))))).v === 'ask', 'a runner four shells deep is an ask, never a pass');
   assert.strictEqual(fire(dir, wrap(runner('"true"'))).v, 0, 'a runner one shell deep runs');
   assert.strictEqual(fire(dir, runner('"npm test"')).v, 0, 'one legitimate call runs');
 });
 
 // A copy of `events` that counts each element read: the expander's work on the assignments, a count of work, never time.
-function counted(events) {
+function counted(events: unknown[]) {
   const box = { n: 0 };
   const proxy = new Proxy(events, { get(t, k, r) { if (typeof k === 'string' && /^\d+$/.test(k)) box.n++; return Reflect.get(t, k, r); } });
   return { proxy, box };
 }
 test('FB 3: the variable expander reads each assignment once per command - linear work, not a scan per lookup', () => {
-  const shape = (n) => `${'a=$b;b=$a; '.repeat(n)}rm -rf ${'$a '.repeat(n)}`;
-  const work = (n) => {
+  const shape = (n: number) => `${'a=$b;b=$a; '.repeat(n)}rm -rf ${'$a '.repeat(n)}`;
+  const work = (n: number) => {
     const cmd = shape(n);
     const P = shell.parseShell(cmd);
     const { proxy, box } = counted(P.assignEvents);
@@ -149,8 +152,8 @@ test('FB 3: the variable expander reads each assignment once per command - linea
 
 test('FB 3: an 8,000-pair assignment chain over 8,000 rm operands is judged in seconds, not tens', () => {
   const dir = project('fb3-');
-  const shape = (n) => `${'a=$b;b=$a; '.repeat(n)}rm -rf ${'$a '.repeat(n)}`;
-  const timed = (cmd) => { const c0 = process.hrtime.bigint(); const r = fire(dir, cmd); return { r, ms: Number(process.hrtime.bigint() - c0) / 1e6 }; };
+  const shape = (n: number) => `${'a=$b;b=$a; '.repeat(n)}rm -rf ${'$a '.repeat(n)}`;
+  const timed = (cmd: string) => { const c0 = process.hrtime.bigint(); const r = fire(dir, cmd); return { r, ms: Number(process.hrtime.bigint() - c0) / 1e6 }; };
   const small = timed(shape(800));
   const { r, ms } = timed(shape(8000));
   assert.notStrictEqual(r.v, null);
