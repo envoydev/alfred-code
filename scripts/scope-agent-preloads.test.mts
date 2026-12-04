@@ -1,12 +1,14 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { scopedFor, parse } = require('./scope-agent-preloads.js');
-const { placement, CORE } = require('./plugin-placement.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { scopedFor, parse } from './scope-agent-preloads.mts';
+import placementLib from './plugin-placement.js';
 
-const ROOT = path.join(__dirname, '..');
+const { placement, CORE } = placementLib;
+
+const ROOT = path.join(import.meta.dirname, '..');
 const rows = scopedFor();
 const place = placement();
 
@@ -41,14 +43,14 @@ test('every house cite is bare - the project copy - and names a library skill', 
 
 // No shipped agent preloads a foreign skill since R72, so a fixture seat carries one.
 test('a FOREIGN cite is left exactly as it is - this generator owns house skills only', () => {
-    const os = require('node:os');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preload-foreign-'));
     try
     {
         fs.writeFileSync(path.join(dir, 'issue-diagnoser-ci.md'),
             '---\nname: issue-diagnoser-ci\nskills:\n  - other-plugin:some-skill\n  - alfred-code:habits-root-cause\n---\n\nbody\n');
         const [row] = scopedFor({ agentsDir: dir });
-        assert.strictEqual(row.problem, null, row.problem);
+        assert.ok(row, 'the fixture seat is read');
+        assert.strictEqual(row.problem, null, row.problem ?? undefined);
         assert.strictEqual(row.wanted, 'skills:\n  - other-plugin:some-skill\n  - habits-root-cause\n',
             'the foreign cite is untouched, the house one bare');
     }
@@ -59,12 +61,12 @@ test('a FOREIGN cite is left exactly as it is - this generator owns house skills
 // same set of skills Claude can invoke' (code.claude.com/docs/en/sub-agents) - such a cite is skipped
 // silently at dispatch, so the generator refuses it.
 test('a preload of a manual-only skill is a problem - Claude Code skips it silently', () => {
-    const os = require('node:os');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preload-dmi-'));
     try
     {
         fs.writeFileSync(path.join(dir, 'aspnet-implementer.md'), '---\nname: aspnet-implementer\nskills:\n  - task-solve\n  - csharp\n---\n\nbody\n');
         const [row] = scopedFor({ agentsDir: dir });
+        assert.ok(row, 'the fixture seat is read');
         assert.match(String(row.problem), /task-solve is manual-only/);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -86,7 +88,7 @@ test('a flow-style skills: line is reported, never silently guessed at', () => {
 });
 
 test('the graph still stores BARE skill names, or placement and the prefix would define each other', () => {
-    const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta/stack-graph.json'), 'utf8'));
+    const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta/stack-graph.json'), 'utf8')) as { agents: Record<string, { skills?: string[] }> };
     for (const [agent, node] of Object.entries(graph.agents))
         for (const s of node.skills || [])
             assert.ok(!s.includes(':'), `${agent} carries a scoped name in the graph: ${s}`);

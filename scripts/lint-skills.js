@@ -2696,11 +2696,11 @@ function main()
     for (const finding of lintStaleMcpToolNames()) flag(finding);
     // 67. No shipped skill, rule, seat or command body names an MCP tool or a server the stack retired (spec N8).
     for (const finding of lintServerFreeBodies()) flag(finding);
-    // 63. Every seat's tools: / disallowedTools: lines are what meta/seat-tools.json generates (scripts/seat-tools.js):
+    // 63. Every seat's tools: / disallowedTools: lines are what meta/seat-tools.json generates (scripts/seat-tools.mts):
     // a server granted whole, the tools the seat must not hold removed - so a hand edit, a new seat with no row, or a
     // pin that adds a tool (which reaches no seat until the json names it) is a finding until --write runs.
     let seatDrift;
-    try { seatDrift = require('./seat-tools.js').drift(); }
+    try { seatDrift = require('./seat-tools.mts').drift(); }
     catch (err) { seatDrift = [`meta/seat-tools.json or meta/mcp-tools.json could not be read (${err.message}), so no seat's tool lines were checked`]; }
     for (const finding of seatDrift) flag(finding);
     // 66. The adapter table the capture skill and the hooks read is what meta/tool-adapters.json builds
@@ -3508,7 +3508,7 @@ function lintHooksEntry(liveIn)
 function lintAgentPreloads()
 {
     let rows;
-    try { rows = require('./scope-agent-preloads.js').scopedFor(); }
+    try { rows = require('./scope-agent-preloads.mts').scopedFor(); }
     catch (err) { return [`the agent preloads could not be checked: ${err.message}`]; }
     const findings = [];
     for (const r of rows)

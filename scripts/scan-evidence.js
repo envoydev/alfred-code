@@ -10,7 +10,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const path = require('path');
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
-const children = require('./scan-evidence-children/merge.js');
+const children = require('./scan-evidence-children/merge.mts');
 const childValues = require('./scan-evidence-children/constants.mts');
 
 // The data root's default (`.alfred`: the stack's docs and its servers' data) holds no manifest of the project's.

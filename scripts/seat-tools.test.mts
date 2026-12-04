@@ -1,17 +1,21 @@
-'use strict';
-// The seats' generated tool lines (scripts/seat-tools.js, 2026-10-14): each server granted whole, the tools a seat
+// The seats' generated tool lines (scripts/seat-tools.mts, 2026-10-14): each server granted whole, the tools a seat
 // must not hold removed, so the listing every session pays for carries one name per server while each seat holds
 // exactly what it held. Measured live before the change: a whole-server grant is listed verbatim, `disallowedTools`
 // is not listed, and a removed tool is not available to the seat.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const st = require('./seat-tools.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import * as st from './seat-tools.mts';
+
+const require = createRequire(import.meta.url);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'seat-tools-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+
+type Pins = Record<string, { tools?: string[]; version?: unknown } | undefined>;
 
 const PINS = {
     'alfred-memory': { tools: ['memory_store', 'memory_search', 'memory_list', 'memory_delete'] },
@@ -43,7 +47,7 @@ test('a whole server (*) keeps a later pin\'s tools, minus the ones it removes; 
 
 test('what the intent cannot say is refused, never guessed', () =>
 {
-    const errs = (tokens, pins = PINS) => st.generate('s', tokens, pins).errors.join(' | ');
+    const errs = (tokens: string[], pins: Pins = PINS): string => st.generate('s', tokens, pins).errors.join(' | ');
     assert.match(errs(['alfred-memory:nope']), /no tool 'nope' at its pin/);
     assert.match(errs(['alfred-memory:*', 'alfred-memory:memory_store']), /granted whole \(\*\) and tool by tool/);
     assert.match(errs(['alfred-memory:!memory_delete']), /needs alfred-memory:\* beside it/);
@@ -87,7 +91,7 @@ test('drift: a hand edit, a seat with no row and a row with no seat are findings
 test('the shipped seats match their rows, and every seat holds built-in tools only', () =>
 {
     assert.deepStrictEqual(st.drift(), []);
-    const dir = path.join(__dirname, '..', 'stack', 'agents');
+    const dir = path.join(import.meta.dirname, '..', 'stack', 'agents');
     for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md')))
     {
         const { tools, disallowed } = st.linesOf(fs.readFileSync(path.join(dir, f), 'utf8'));
@@ -98,8 +102,8 @@ test('the shipped seats match their rows, and every seat holds built-in tools on
 
 test('the lint checks read a whole-server grant', () =>
 {
-    const lint = require('./lint-mcp-tools.mts');
-    const file = (text) => [{ file: 'stack/agents/x.md', text }];
+    const lint = require('./lint-mcp-tools.mts') as typeof import('./lint-mcp-tools.mts');
+    const file = (text: string) => [{ file: 'stack/agents/x.md', text }];
     const entries = [{ name: 'alfred-memory', mcpServers: { 'alfred-memory': {} } }];
     assert.deepStrictEqual(lint.lintStaleMcpToolNames({ files: file(`tools: ${MEM}, Read`), entries }), [], 'check 59: a shipped server');
     assert.strictEqual(lint.lintStaleMcpToolNames({ files: file('tools: mcp__plugin_navigation_navigation, Read'), entries }).length, 1, 'check 59: a stale one'); // mcp-fixture
@@ -111,7 +115,7 @@ test('the lint checks read a whole-server grant', () =>
 
 test('the lint sweep reads TypeScript files beside JavaScript ones (checks 54, 59, 67)', () =>
 {
-    const lint = require('./lint-mcp-tools.mts');
+    const lint = require('./lint-mcp-tools.mts') as typeof import('./lint-mcp-tools.mts');
     const root = fs.mkdtempSync(path.join(TMP, 'sweep-'));
     fs.mkdirSync(path.join(root, 'scripts'));
     const bare = ['mcp', 'alfred-memory'].join('__');
@@ -126,9 +130,9 @@ test('the lint sweep reads TypeScript files beside JavaScript ones (checks 54, 5
 // audit 2026-10-14 AG06: a server a seat names tool by tool is granted WHOLE minus the pinned list's other tools, so on
 // the installer's unpinned fallback a newer server's added tools would reach that seat. Every such server must carry a
 // release pin; the exact-name grants before ec2f0027 were immune, this keeps the whole-server shape as tight.
-function unpinnedNamedServers(intent, pins)
+function unpinnedNamedServers(intent: Record<string, unknown[]>, pins: Pins): string[]
 {
-    const out = new Set();
+    const out = new Set<string>();
     for (const [seat, tokens] of Object.entries(intent))
         for (const raw of tokens)
         {
@@ -146,8 +150,8 @@ function unpinnedNamedServers(intent, pins)
 
 test('every server a seat names tool by tool carries a release pin, so the unpinned fallback widens no seat', () =>
 {
-    const intent = JSON.parse(fs.readFileSync(st.INTENT_FILE, 'utf8')).seats;
-    const pins = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'mcp-pins.json'), 'utf8')).pins;
+    const intent = (JSON.parse(fs.readFileSync(st.INTENT_FILE, 'utf8')) as { seats: Record<string, unknown[]> }).seats;
+    const pins = (JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'mcp-pins.json'), 'utf8')) as { pins: Pins }).pins;
     assert.deepStrictEqual(unpinnedNamedServers(intent, pins), []);
     // the shipped rows name no server (2026-10-24), so the guard is held on a row that does
     const named = { a: ['alfred-memory:memory_store', 'Read'] };

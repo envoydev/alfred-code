@@ -1,29 +1,33 @@
-'use strict';
 // The stack audit of 2026-10-20, agents track: what the seat bodies, their orchestrators' protocol docs and the data
 // stack's detection now say. Each test names the audit row it holds, so a regression reads as the row it reopens.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const yaml = require('js-yaml');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+// @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
+import yaml from 'js-yaml';
 
-const ROOT = path.join(__dirname, '..');
+interface SeatMeta { description: string; skills: string[] }
+interface RuleSite { file: string; marker: string }
+interface SharedRule { owner: RuleSite; sites?: RuleSite[] }
+
+const ROOT = path.join(import.meta.dirname, '..');
 const AGENTS = path.join(ROOT, 'stack', 'agents');
-const squash = (s) => s.replace(/\s+/g, ' ');
-const seats = fs.readdirSync(AGENTS).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
-const read = (seat) => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
-const readRel = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const split = (text) =>
+export const squash = (s: string): string => s.replace(/\s+/g, ' ');
+export const seats = fs.readdirSync(AGENTS).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
+export const read = (seat: string): string => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
+export const readRel = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const split = (text: string): { meta: SeatMeta; body: string } =>
 {
-    const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-    return { meta: yaml.load(m[1]), body: m[2] };
+    const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/) as RegExpMatchArray;
+    return { meta: yaml.load(m[1]) as SeatMeta, body: m[2] as string };
 };
-const meta = (seat) => split(read(seat)).meta;
-const body = (seat) => split(read(seat)).body;
-const rules = () => JSON.parse(readRel('meta/shared-rules.json')).rules;
-const copiesOf = (id) => { const r = rules()[id]; return [r.owner, ...(r.sites || [])]; };
-const listedIn = (id) => new Set(copiesOf(id).map((c) => c.file));
-const section = (text, heading) =>
+export const meta = (seat: string): SeatMeta => split(read(seat)).meta;
+export const body = (seat: string): string => split(read(seat)).body;
+export const rules = (): Record<string, SharedRule> => (JSON.parse(readRel('meta/shared-rules.json')) as { rules: Record<string, SharedRule> }).rules;
+export const copiesOf = (id: string): RuleSite[] => { const r = rules()[id] as SharedRule; return [r.owner, ...(r.sites || [])]; };
+export const listedIn = (id: string): Set<string> => new Set(copiesOf(id).map((c) => c.file));
+export const section = (text: string, heading: string): string =>
 {
     const at = text.indexOf(`\n## ${heading}`);
     if (at < 0) return '';
@@ -31,7 +35,7 @@ const section = (text, heading) =>
     const next = rest.indexOf('\n## ', 3);
     return next < 0 ? rest : rest.slice(0, next);
 };
-const of = (suffix) => seats.filter((s) => s.endsWith(suffix));
+export const of = (suffix: string): string[] => seats.filter((s) => s.endsWith(suffix));
 
 // --- A7 (the user's ruling: the data trio is .NET / EF Core only) ----------------------------------------------------------
 // The data seats preview `dotnet ef` scripts and gate on `__EFMigrationsHistory`, but init detected `data` from any
@@ -70,8 +74,8 @@ test('agents #2: the WPF seats point at the net48 reference instead of contradic
 });
 
 // --- agents #3 (C3-C6): one shape per seat return, the seat's Report its home and the protocol docs its read --------------
-const report = (s) => squash(section(body(s), 'Report'));
-const lastIndex = (text, needle) => text.lastIndexOf(needle);
+const report = (s: string): string => squash(section(body(s), 'Report'));
+const lastIndex = (text: string, needle: string): number => text.lastIndexOf(needle);
 test('agents #3 C3: every designer Report names the four card stamps and a user_decisions line before its closing lines', () =>
 {
     const designers = of('-solution-designer');
@@ -137,7 +141,7 @@ test('agents #8 C7: task-design turns its asks into NEEDS_CONTEXT / user_decisio
     assert.ok(flat.includes('A seat holds no AskUserQuestion, so each ask below is a report field there'), 'the seat carve-out');
     assert.ok(flat.includes('Inside a designer seat, load nothing here: an ambiguous brief returns NEEDS_CONTEXT'), 'step 0 in a seat');
     assert.ok(flat.includes('inside a designer seat it is a `user_decisions:` row, `asked: pending`'), 'the behaviour change in a seat');
-    const asks = [...td.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => m[1]);
+    const asks = [...td.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => m[1] as string);
     assert.ok(asks.some((a) => /behaviour change/.test(a) && /\(Recommended\)/.test(a)), 'the behaviour-change ask template');
     const tvp = readRel('stack/skills/task-verify-plan/SKILL.md');
     assert.strictEqual([...tvp.matchAll(/```ask\n/g)].length, 2, 'task-verify-plan: the mode ask and the judgment ask');
@@ -173,7 +177,7 @@ test('A-T1: every verifier carries the git-state ban beside its Bash line, pinne
         const lines = section(body(s), 'Conventions').split('\n');
         const bash = lines.findIndex((l) => l.startsWith('- Bash '));
         assert.ok(bash >= 0, `${s}: its Bash line`);
-        assert.match(lines[bash + 1], /^- No tree-wide git state command - `git reset`, `git restore --staged`, `git checkout --`, `git stash`, `git add`, `git commit`/, `${s}: the ban follows it`);
+        assert.match(lines[bash + 1] as string, /^- No tree-wide git state command - `git reset`, `git restore --staged`, `git checkout --`, `git stash`, `git add`, `git commit`/, `${s}: the ban follows it`);
     }
     assert.deepStrictEqual([...listedIn('verifier-no-git-state')].sort(), verifiers.map((s) => `stack/agents/${s}.md`).sort());
 });
@@ -181,7 +185,7 @@ test('A-T1: every verifier carries the git-state ban beside its Bash line, pinne
 // --- agents #12: a colliding description names the sibling that wins, never 'another stack' ------------------------------
 test('agents #12: the colliding descriptions name the winning sibling, and ng-build-error-resolver hands off red specs and red CI', () =>
 {
-    const d = (s) => meta(s).description;
+    const d = (s: string): string => meta(s).description;
     const names = {
         'console-implementer': 'windows-service-implementer', 'windows-service-implementer': 'console-implementer',
         'windows-service-solution-designer': 'console-solution-designer',
@@ -263,5 +267,3 @@ test('agents 2026-10-20b: a designer states its statuses once, devops forks go t
     assert.ok(read('related-project-analyzer').includes('`docs/awareness/ARCHITECTURE-AWARENESS.md` under the data root of a sibling the stack set up, `.alfred` in the sibling\'s root'), 'related-project-analyzer: the data-root capture path (E-batch ab-Q5)');
     assert.ok(read('related-project-analyzer').includes('`architecture/ARCHITECTURE.md` under those docs, the legacy home, in a sibling not yet updated'), 'related-project-analyzer: the legacy home a sibling not yet updated holds');
 });
-
-module.exports = { seats, read, readRel, meta, body, section, squash, rules, copiesOf, listedIn, of };

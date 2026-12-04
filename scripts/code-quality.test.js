@@ -106,8 +106,8 @@ test('the seat is a read-only sonnet support seat whose findings each name a fil
     assert.strictEqual(fm.name, 'code-quality-analyzer');
     assert.strictEqual(fm.model, 'sonnet', 'pinned like the other support seats');
     assert.match(fm.description, /^Use /);
-    // what the seat holds as Claude Code resolves it: a whole-server grant minus its removals (scripts/seat-tools.js)
-    const tools = [...require('./seat-tools.js').effectiveTools(fm.tools, fm.disallowedTools)];
+    // what the seat holds as Claude Code resolves it: a whole-server grant minus its removals (scripts/seat-tools.mts)
+    const tools = [...require('./seat-tools.mts').effectiveTools(fm.tools, fm.disallowedTools)];
     for (const banned of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task'])
         assert.ok(!tools.includes(banned), `a read-only seat carries no ${banned}`);
     // built-in tools only since 2026-10-24: the LSP and grep locate, Bash reads git

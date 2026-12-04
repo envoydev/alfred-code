@@ -23,10 +23,10 @@ const split = (text) =>
 const list = (v) => String(v || '').split(',').map((t) => t.trim()).filter(Boolean);
 const tools = (seat) => list(split(read(seat)).meta.tools);
 const disallowed = (seat) => list(split(read(seat)).meta.disallowedTools);
-// The two lines are generated (scripts/seat-tools.js): a seat grants each server whole and removes what it must not
+// The two lines are generated (scripts/seat-tools.mts): a seat grants each server whole and removes what it must not
 // hold. `held` is what it holds as Claude Code resolves that, tool by tool; `intent` is meta/seat-tools.json's row -
 // where `<server>:*` says the seat takes a later pin's tools too.
-const held = (seat) => [...require('./seat-tools.js').effectiveTools(split(read(seat)).meta.tools, split(read(seat)).meta.disallowedTools)];
+const held = (seat) => [...require('./seat-tools.mts').effectiveTools(split(read(seat)).meta.tools, split(read(seat)).meta.disallowedTools)];
 const intent = (seat) => (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'seat-tools.json'), 'utf8')).seats[seat] || []);
 const body = (seat) => split(read(seat)).body;
 const rules = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'shared-rules.json'), 'utf8')).rules;

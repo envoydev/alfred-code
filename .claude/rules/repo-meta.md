@@ -73,7 +73,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
     `stack/skills/capture-preferences/scripts/tool-adapters.json`, with each type's pinned version and tool list folded
     in from `mcp-tools.json` (check 66 fails a stale copy).
   - `seat-tools.json` - hand-edited, the one home of what each seat holds (`Read`, `<server>:<tool>`, `<server>:*`,
-    `<server>:!<tool>`); the seats' `tools:` / `disallowedTools:` lines are its output (`scripts/seat-tools.js`, check 63).
+    `<server>:!<tool>`); the seats' `tools:` / `disallowedTools:` lines are its output (`scripts/seat-tools.mts`, check 63).
   - `model-prices.json` - the list prices `analyze-usage.js` bills its cost row from, with the source page and
     fetch date inside; refreshed from that page, never from memory (a unit test pins the page's multipliers). It
     keeps every row the page prices, retired ones included, and every model in `model-windows.json`, so a model with

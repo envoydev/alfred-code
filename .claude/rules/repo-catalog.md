@@ -66,7 +66,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   is a folder `<seat>/<seat>.md` in the project's `.alfred/stack/agents`, linked into `.claude/agents`, and no
   `Agent(alfred-code:<seat>)` deny row is written (a seat whose preloaded skills were not copied is never picked);
   each seat's `tools:` / `disallowedTools:` lines are GENERATED from its row in `meta/seat-tools.json` by
-  `node scripts/seat-tools.js --write` (lint check 63; 2026-10-14), because the dispatcher lists the `tools:` value
+  `node scripts/seat-tools.mts --write` (lint check 63; 2026-10-14), because the dispatcher lists the `tools:` value
   verbatim in every session's first call. Since 2.10.1 no row grants an MCP server - the stack ships none - so every
   seat holds built-in tools only (`LSP`, `Read`, `Grep`, `Glob`, `Bash`, `WebFetch` where it checks outside-world
   claims); the generator's whole-server grant form (`<server>:*`, one `mcp__plugin_<n>_<n>` with the rest removed)
@@ -75,7 +75,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   A linked seat answers to its bare name (the frontmatter `name`; `alfred-code:<seat>` was the plugin seat's spelling
   until 2026-11-23, spike S1), so every
   body that dispatches a named seat says to dispatch it exactly as the roster spells it (pinned as
-  `seat-dispatch-spelling`; `scripts/seat-dispatch-spelling.test.js` fails a new site without it):
+  `seat-dispatch-spelling`; `scripts/seat-dispatch-spelling.test.mts` fails a new site without it):
   - resolvers: `dotnet-build-error-resolver`, `dotnet-test-failure-resolver`, `ng-build-error-resolver`,
     `angular-test-resolver`;
   - cross-cutting: `issue-diagnoser-ci`, `issue-diagnoser-runtime`, `security-auditor` (read-only

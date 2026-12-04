@@ -13,7 +13,7 @@ const ROOT = path.join(import.meta.dirname, '..');
 const ROOTS = ['stack', 'setup-plugin', 'meta', 'scripts'];
 export const MCP_FIXTURE_MARKER = /(?:\/\/|#|<!--)[^\n]*?(?<![\w-])mcp-fixture(?![\w-])/;
 // A tool (`mcp__plugin_<p>_<s>__<tool>`), a wildcard (`__*`, no tool group) or a whole-server grant ending the word
-// (`mcp__plugin_<p>_<s>`, the seats' generated lines - scripts/seat-tools.js); a sentence's period is not the server's.
+// (`mcp__plugin_<p>_<s>`, the seats' generated lines - scripts/seat-tools.mts); a sentence's period is not the server's.
 const PLUGIN_TOOL_SPELLING = /mcp__plugin_([A-Za-z0-9][A-Za-z0-9.-]*)_([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?:__([A-Za-z0-9][A-Za-z0-9_-]*)?|(?![A-Za-z0-9_-]))/g;
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

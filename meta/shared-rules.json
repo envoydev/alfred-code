@@ -6943,7 +6943,7 @@
       ]
     },
     "seat-dispatch-spelling": {
-      "_note": "A plugin seat resolves only as `<plugin>:<seat>` (plugin-migration spike S1 run 4: the bare name returns 'Agent type not found'), and 2.1.0 ships all 44 seats in the core plugin, while the full copy route still resolves the bare name. So every body that dispatches a named seat - or one built from the `<stack>-implementer` pattern - dispatches it as the roster spells it. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (scripts/seat-dispatch-spelling.test.js fails a new dispatch site without it).",
+      "_note": "A plugin seat resolves only as `<plugin>:<seat>` (plugin-migration spike S1 run 4: the bare name returns 'Agent type not found'), and 2.1.0 ships all 44 seats in the core plugin, while the full copy route still resolves the bare name. So every body that dispatches a named seat - or one built from the `<stack>-implementer` pattern - dispatches it as the roster spells it. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (scripts/seat-dispatch-spelling.test.mts fails a new dispatch site without it).",
       "owner": {
         "file": "stack/skills/task-solve-cross/references/domain-trio-protocol.md",
         "marker": "exactly as the roster spells it"

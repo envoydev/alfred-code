@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-'use strict';
 // THE SEATS' TOOL LINES ARE GENERATED (2026-10-14, the user's ruling after the seat-listing probe). The dispatcher lists
 // every enabled seat as `- <plugin>:<seat>: <description> (Tools: <tools>)` in every session's first call, the `tools:`
 // value verbatim - and 92% of the 44 seats' 21.5K characters there were MCP tool names, each repeating a 41-55
@@ -16,31 +15,41 @@
 // A server named tool by tool is granted whole and every other tool its pinned list holds (meta/mcp-tools.json) is
 // removed - so a tool a pin bump adds reaches no such seat until the file names it. The seat file's `tools:` and
 // `disallowedTools:` lines are this script's output: `--write` rewrites them, lint check 63 fails on a drift.
-//   node scripts/seat-tools.js            report drift (exit 1 on any)
-//   node scripts/seat-tools.js --write    rewrite the seats' two lines from meta/seat-tools.json
-const fs = require('node:fs');
-const path = require('node:path');
+//   node scripts/seat-tools.mts            report drift (exit 1 on any)
+//   node scripts/seat-tools.mts --write    rewrite the seats' two lines from meta/seat-tools.json
+import fs, { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
+interface ServerIntent { tools: string[]; all: boolean; except: string[] }
+type Pins = Record<string, { tools?: string[]; version?: unknown } | undefined>;
+type Intent = Record<string, unknown[]>;
+interface Generated { tools: string; disallowed: string; errors: string[] }
+interface Lines { tools: string; disallowed: string }
+interface DriftOptions { intent?: Intent; pins?: Pins; dir?: string }
+
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
 const AGENTS_DIR = path.join(ROOT, 'stack', 'agents');
-const INTENT_FILE = path.join(ROOT, 'meta', 'seat-tools.json');
+export const INTENT_FILE = path.join(ROOT, 'meta', 'seat-tools.json');
 const TOOLS_FILE = path.join(ROOT, 'meta', 'mcp-tools.json');
 
 // A browser engine's plugin serves the one pinned browser server (lint-mcp-tools.mts judges it the same way).
-const roleOf = (server) => (/^(?:chrome|msedge|firefox|webkit)-control$/.test(server) ? 'browser' : server);
-const grantOf = (server) => `mcp__plugin_${server}_${server}`;
-const toolOf = (server, tool) => `${grantOf(server)}__${tool}`;
+export const roleOf = (server: string): string => (/^(?:chrome|msedge|firefox|webkit)-control$/.test(server) ? 'browser' : server);
+const grantOf = (server: string): string => `mcp__plugin_${server}_${server}`;
+const toolOf = (server: string, tool: string): string => `${grantOf(server)}__${tool}`;
 
-const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const loadPins = () => (readJson(TOOLS_FILE).servers || {});
-const loadIntent = () => (readJson(INTENT_FILE).seats || {});
+const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as { servers?: Pins; seats?: Intent };
+const loadPins = (): Pins => (readJson(TOOLS_FILE).servers || {});
+const loadIntent = (): Intent => (readJson(INTENT_FILE).seats || {});
 
 // One seat's intent, parsed: built-ins in order, and per server either the named tools or `*` with its exceptions.
-function parseIntent(seat, tokens)
+export function parseIntent(seat: string, tokens: unknown[])
 {
-    const order = [];
-    const servers = new Map();
-    const errors = [];
+    const order: { builtin?: string; server?: string }[] = [];
+    const servers = new Map<string, ServerIntent>();
+    const errors: string[] = [];
     for (const raw of tokens)
     {
         const token = String(raw).trim();
@@ -49,7 +58,7 @@ function parseIntent(seat, tokens)
         const server = token.slice(0, at);
         const tool = token.slice(at + 1);
         if (!servers.has(server)) { servers.set(server, { tools: [], all: false, except: [] }); order.push({ server }); }
-        const s = servers.get(server);
+        const s = servers.get(server) as ServerIntent;
         if (tool === '*') s.all = true;
         else if (tool.startsWith('!')) s.except.push(tool.slice(1));
         else s.tools.push(tool);
@@ -63,17 +72,18 @@ function parseIntent(seat, tokens)
 }
 
 // The two frontmatter lines a seat's intent produces, plus what kept it from producing them.
-function generate(seat, tokens, pins = loadPins())
+export function generate(seat: string, tokens: unknown[], pins: Pins = loadPins()): Generated
 {
     const { order, servers, errors } = parseIntent(seat, tokens);
-    const tools = [];
-    const disallowed = [];
+    const tools: string[] = [];
+    const disallowed: string[] = [];
     for (const item of order)
     {
         if (item.builtin) { tools.push(item.builtin); continue; }
-        const server = item.server;
-        const s = servers.get(server);
-        const pinned = pins[roleOf(server)] && pins[roleOf(server)].tools;
+        const server = item.server as string;
+        const s = servers.get(server) as ServerIntent;
+        const pinnedRow = pins[roleOf(server)];
+        const pinned = pinnedRow && pinnedRow.tools;
         if (!Array.isArray(pinned)) { errors.push(`${seat}: ${server} has no pinned tool list in meta/mcp-tools.json, so its other tools cannot be removed - run node scripts/refresh-mcp-pins.js --write`); continue; }
         for (const tool of [...s.tools, ...s.except])
             if (!pinned.includes(tool)) errors.push(`${seat}: ${server} has no tool '${tool}' at its pin (meta/mcp-tools.json)`);
@@ -87,35 +97,36 @@ function generate(seat, tokens, pins = loadPins())
 // What a seat file's two lines GRANT, resolved against the pinned lists: the proof that a rewrite kept every seat's
 // tools. An exact name is itself; a whole-server grant (`mcp__x` or `mcp__x__*`) is every pinned tool of x; the
 // removals are taken out after.
-function effectiveTools(toolsLine, disallowedLine, pins = loadPins())
+export function effectiveTools(toolsLine: unknown, disallowedLine: unknown, pins: Pins = loadPins()): Set<string>
 {
-    const split = (line) => String(line || '').split(',').map((t) => t.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-    const out = new Set();
+    const split = (line: unknown): string[] => String(line || '').split(',').map((t) => t.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+    const out = new Set<string>();
     for (const t of split(toolsLine))
     {
         const m = /^mcp__plugin_([A-Za-z0-9.-]+)_([A-Za-z0-9.-]+)(?:__(\*))?$/.exec(t);
-        const pinned = m && pins[roleOf(m[2])] && pins[roleOf(m[2])].tools;
-        if (m && Array.isArray(pinned)) for (const tool of pinned) out.add(toolOf(m[2], tool));
+        const pinnedRow = m && pins[roleOf(m[2] as string)];
+        const pinned = pinnedRow && pinnedRow.tools;
+        if (m && Array.isArray(pinned)) for (const tool of pinned) out.add(toolOf(m[2] as string, tool));
         else out.add(t);
     }
     for (const t of split(disallowedLine)) out.delete(t);
     return out;
 }
 
-const lineRe = (key) => new RegExp(`^${key}:[ \\t]*(.*)$`, 'm');
-function frontmatterOf(text)
+const lineRe = (key: string): RegExp => new RegExp(`^${key}:[ \\t]*(.*)$`, 'm');
+function frontmatterOf(text: string): string
 {
     const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-    return m ? m[1] : '';
+    return m ? (m[1] as string) : '';
 }
-function linesOf(text)
+export function linesOf(text: string): Lines
 {
     const fm = frontmatterOf(text);
     return { tools: (lineRe('tools').exec(fm) || [])[1] || '', disallowed: (lineRe('disallowedTools').exec(fm) || [])[1] || '' };
 }
 
 // A seat file with its two lines replaced: `disallowedTools:` sits right after `tools:`, and goes when nothing is removed.
-function rewrite(text, want)
+export function rewrite(text: string, want: Lines): string
 {
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     const lines = text.split(/\r?\n/);
@@ -129,29 +140,29 @@ function rewrite(text, want)
 }
 
 // Every seat whose file differs from its intent, every seat with no intent row, and every row with no seat.
-function drift({ intent = loadIntent(), pins = loadPins(), dir = AGENTS_DIR } = {})
+export function drift({ intent = loadIntent(), pins = loadPins(), dir = AGENTS_DIR }: DriftOptions = {}): string[]
 {
-    const out = [];
+    const out: string[] = [];
     const seats = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
     for (const seat of seats)
     {
-        if (!intent[seat]) { out.push(`stack/agents/${seat}.md has no row in meta/seat-tools.json - add what it holds there, then run node scripts/seat-tools.js --write`); continue; }
+        if (!intent[seat]) { out.push(`stack/agents/${seat}.md has no row in meta/seat-tools.json - add what it holds there, then run node scripts/seat-tools.mts --write`); continue; }
         const want = generate(seat, intent[seat], pins);
         for (const e of want.errors) out.push(`meta/seat-tools.json: ${e}`);
         if (want.errors.length) continue;
         const have = linesOf(fs.readFileSync(path.join(dir, `${seat}.md`), 'utf8'));
         if (have.tools !== want.tools || have.disallowed !== want.disallowed)
-            out.push(`stack/agents/${seat}.md: its tools: / disallowedTools: lines differ from meta/seat-tools.json - the lines are generated: edit the json, then run node scripts/seat-tools.js --write`);
+            out.push(`stack/agents/${seat}.md: its tools: / disallowedTools: lines differ from meta/seat-tools.json - the lines are generated: edit the json, then run node scripts/seat-tools.mts --write`);
     }
     for (const seat of Object.keys(intent))
         if (!seats.includes(seat)) out.push(`meta/seat-tools.json names '${seat}', which has no stack/agents/${seat}.md`);
     return out;
 }
 
-function writeAll({ intent = loadIntent(), pins = loadPins(), dir = AGENTS_DIR } = {})
+export function writeAll({ intent = loadIntent(), pins = loadPins(), dir = AGENTS_DIR }: DriftOptions = {})
 {
     let changed = 0;
-    const errors = [];
+    const errors: string[] = [];
     for (const [seat, tokens] of Object.entries(intent))
     {
         const file = path.join(dir, `${seat}.md`);
@@ -165,15 +176,13 @@ function writeAll({ intent = loadIntent(), pins = loadPins(), dir = AGENTS_DIR }
     return { changed, errors };
 }
 
-module.exports = { generate, effectiveTools, drift, writeAll, rewrite, linesOf, parseIntent, roleOf, INTENT_FILE };
-
-if (require.main === module)
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
-    const run = (fn) =>
+    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    const run = <T,>(fn: () => T): T =>
     {
         try { return fn(); }
-        catch (err) { console.error(`seat-tools: meta/seat-tools.json or meta/mcp-tools.json could not be read (${err.message})`); process.exit(1); }
+        catch (err) { console.error(`seat-tools: meta/seat-tools.json or meta/mcp-tools.json could not be read (${(err as Error).message})`); process.exit(1); }
     };
     if (process.argv.includes('--write'))
     {
