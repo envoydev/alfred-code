@@ -1,13 +1,12 @@
-'use strict';
 // A seat is a library copy linked as `.claude/agents/<name>` since the seats left the core plugin, so its dispatch
 // name is bare: `alfred-code:<seat>` is no dispatch target. Readers keep accepting the prefix (old transcripts carry
 // it); no shipped text WRITES it.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const SWEPT_DIRS = ['stack', 'setup-plugin'];
 const SKIPPED_FOLDERS = new Set(['node_modules', '.git']);
 const TEXT_EXTENSIONS = new Set(['.md', '.js', '.json', '.txt', '.yml', '.yaml', '.html', '.ps1', '.sh']);
@@ -26,10 +25,11 @@ const EXEMPT = new Map([
     ['setup-plugin/references/update-history.md', 'records the spellings past releases used'],
 ]);
 
-const shippedSeats = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-manifest.json'), 'utf8'))
+interface ManifestAgent { file: string }
+const shippedSeats = (): string[] => (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-manifest.json'), 'utf8')) as { agents: ManifestAgent[] })
     .agents.map((row) => row.file.replace(/\.md$/, ''));
 
-function* filesUnder(dir)
+function* filesUnder(dir: string): Generator<string>
 {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }))
     {
@@ -45,7 +45,7 @@ test('no shipped body spells alfred-code:<seat>', () =>
     const seats = shippedSeats();
     assert.ok(seats.length > 40, 'the manifest lists the shipped seats');
     const spelled = new RegExp(`alfred-code:(?:${seats.join('|')})(?![\\w-])`);
-    const hits = [];
+    const hits: string[] = [];
     for (const dir of SWEPT_DIRS)
         for (const file of filesUnder(path.join(ROOT, dir)))
         {
@@ -61,7 +61,7 @@ test('no shipped body spells alfred-code:<seat>', () =>
 
 test('no shipped body writes the placeholder alfred-code:<seat> either', () =>
 {
-    const hits = [];
+    const hits: string[] = [];
     for (const dir of SWEPT_DIRS)
         for (const file of filesUnder(path.join(ROOT, dir)))
         {

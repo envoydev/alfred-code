@@ -1,16 +1,19 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { readSelection, pluginsFor, itemsOf } = require('./selection-plugins.js');
-const { placement, CORE } = require('./plugin-placement.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import selectionPlugins from './selection-plugins.js';
+import placementLib from './plugin-placement.js';
 
-const ROOT = path.join(__dirname, '..');
-const place = placement();
+const { readSelection, pluginsFor, itemsOf } = selectionPlugins;
+const { placement, CORE } = placementLib;
 
-function sel(lines)
+const ROOT = path.join(import.meta.dirname, '..');
+interface Placement { plugins: Record<string, { skills: string[] }> }
+const place = placement() as Placement;
+
+function sel(lines: string[]): string
 {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'selplug-')), 'selection.txt');
     fs.writeFileSync(f, lines.join('\n') + '\n');
@@ -52,7 +55,7 @@ test('the core + the library copies cover every picked item, with nothing invent
 // plugin-native install as 'nothing installed' and dropped every per-stack plugin it had.
 test('itemsOf round-trips: the core items re-select the core and copy nothing', () => {
     const back = itemsOf([CORE]);
-    assert.deepStrictEqual(back.skills, place.plugins[CORE].skills);
+    assert.deepStrictEqual(back.skills, place.plugins[CORE]?.skills);
     const again = pluginsFor({ skills: new Set(back.skills), agents: new Set(back.agents) });
     assert.deepStrictEqual(again.plugins, [CORE]);
     assert.deepStrictEqual(again.copy, { skills: [], agents: [] }, 'a core item is never a library copy');

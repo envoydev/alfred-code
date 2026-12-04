@@ -1,21 +1,24 @@
-'use strict';
 // A commit is the session's own change. Pilot 3 (b4-pilot-3-flow): ~150 files the harness left untracked before the
 // session began drove 19 commit-gate denials (13 were 'spec claims N file(s) but the tree has 148 uncommitted'), and
 // one close swept them into a commit. docs-session.js records the paths untracked at session start under
 // <docs-path>/flow/; guard-ungated-commit.js leaves them out of the receipt's count and the trivial-diff bar.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, reviewedTranscript, legacyBlock } from './hook-test-env.mts';
+
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const { reviewedTranscript, legacyBlock } = require('./hook-test-env.mts');
+isolateHookSuite();
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a hook case
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+interface HookResult { status: number | null; stdout: string; stderr: string }
+type Project = ReturnType<typeof project>;
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DOCS = '.alfred/docs';
 // 2.8.0 layout: the hooks' session scratch (the untracked records, the trivial ledger) lives in <data root>/state/sessions/;
 // a receipt written to the pre-2.8.0 flow/ below (p.flow) is still read
@@ -27,25 +30,25 @@ const REVIEWED = reviewedTranscript(fs.mkdtempSync(path.join(os.tmpdir(), 'sessi
 
 function project() {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'session-scope-')));
-    const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
     git('init', '-q');
     git('config', 'user.email', 't@example.com');
     git('config', 'user.name', 'test');
     git('config', 'commit.gpgsign', 'false');
-    const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+    const write = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
     write('.gitignore', `${DOCS}/\n.alfred/state/\n`);
     write('src/a.cs', 'seed\n');
     git('add', '-A'); git('commit', '-qm', 'seed');
     const env = { ...process.env, CLAUDE_PROJECT_DIR: dir, ALFRED_CODE_DOCS_PATH: DOCS };
-    const run = (hook, payload, extra = {}) => legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { cwd: dir, input: JSON.stringify(payload), encoding: 'utf8', env: { ...env, ...extra } }));
-    const start = (s, source = 'startup') => run('docs-session.js', { hook_event_name: 'SessionStart', session_id: s, source, cwd: dir });
-    const bash = (s, command, extra) => run('guard-ungated-commit.js', { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: s, cwd: dir, tool_input: { command }, transcript_path: REVIEWED }, extra);
+    const run = (hook: string, payload: Record<string, unknown>, extra: Record<string, string> = {}): HookResult => legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { cwd: dir, input: JSON.stringify(payload), encoding: 'utf8', env: { ...env, ...extra } })) as HookResult;
+    const start = (s: string, source = 'startup') => run('docs-session.js', { hook_event_name: 'SessionStart', session_id: s, source, cwd: dir });
+    const bash = (s: string, command: string, extra?: Record<string, string>) => run('guard-ungated-commit.js', { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: s, cwd: dir, tool_input: { command }, transcript_path: REVIEWED }, extra);
     const head = () => git('rev-parse', 'HEAD').stdout.trim();
     const record = () => path.join(dir, SESSIONS, `untracked-at-start-${head()}`);
     const dropRecords = () => { for (const d of [SESSIONS, path.join(DOCS, 'flow')]) for (const f of fs.existsSync(path.join(dir, d)) ? fs.readdirSync(path.join(dir, d)) : []) if (f.startsWith('untracked-at-start-')) fs.rmSync(path.join(dir, d, f)); };
-    const flow = (name, body) => write(path.join(DOCS, 'flow', name), body);
+    const flow = (name: string, body: string) => write(path.join(DOCS, 'flow', name), body);
     // the history hook pins the session's start sha at its first SessionStart - the cumulative trivial bar reads it
-    const hist = (s, source = 'startup') => run('history-session.js', { hook_event_name: 'SessionStart', session_id: s, source, cwd: dir });
+    const hist = (s: string, source = 'startup') => run('history-session.js', { hook_event_name: 'SessionStart', session_id: s, source, cwd: dir });
     return { dir, git, write, start, hist, bash, head, record, dropRecords, flow, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -201,7 +204,7 @@ test('I4: the record holds at most 20000 paths - one under, at and one over', ()
         const bulk = path.join(p.dir, 'bulk');
         fs.mkdirSync(bulk);
         for (let i = 0; i < 19999; i++) fs.writeFileSync(path.join(bulk, `f${i}`), '');
-        for (const [n, want] of [[19999, 19999], [20000, 20000], [20001, 20000]]) {
+        for (const [n, want] of [[19999, 19999], [20000, 20000], [20001, 20000]] as const) {
             if (n > 19999) fs.writeFileSync(path.join(bulk, `g${n}`), '');
             p.dropRecords();
             p.start(`cap${n}`);
@@ -215,7 +218,7 @@ test('I4: a new record sweeps records past 7 days, keeps younger ones and every 
     try {
         const day = 24 * 3600;
         const now = Date.now() / 1000;
-        const aged = (name, secs) => { p.write(path.join(SESSIONS, name), 'x\n'); const f = path.join(p.dir, SESSIONS, name); fs.utimesSync(f, now - secs, now - secs); return f; };
+        const aged = (name: string, secs: number) => { p.write(path.join(SESSIONS, name), 'x\n'); const f = path.join(p.dir, SESSIONS, name); fs.utimesSync(f, now - secs, now - secs); return f; };
         const over = aged('untracked-at-start-over', 7 * day + 60);
         const under = aged('untracked-at-start-under', 7 * day - 60);
         const other = aged('COMMIT-GATE', 30 * day);
@@ -228,7 +231,7 @@ test('I4: a new record sweeps records past 7 days, keeps younger ones and every 
 });
 
 test('the checkpoint skill scopes the commit to the session\'s own change', () => {
-    const text = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(text, /untracked-at-start-/);
     assert.match(text, /stage the session's own paths by name/i);
     assert.match(text, /outside the change/i);
@@ -239,7 +242,7 @@ test('the checkpoint skill scopes the commit to the session\'s own change', () =
 // session's start took in (history-session.js pins that sha in <docs-path>/history/<session>.json at the first
 // SessionStart and keeps it across a resume or compaction of the same session). One small commit stays exempt; a
 // series of them cannot walk under the bar. A new session is a new change: its start sha is its own HEAD.
-const ten = (tag) => Array.from({ length: 10 }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
+const ten = (tag: string) => Array.from({ length: 10 }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
 test('T18: a staged one-liner beside unrelated dirty work is trivial - the bar reads the session, not the tree', () => {
     const p = project();
     try {
@@ -292,7 +295,7 @@ test('the cumulative bar ignores a start the branch no longer holds, and a commi
 // already reviewed, and ones a pull brought in - so a typo after a reviewed feature, or a one-liner after a pull,
 // needed a full receipt. The bar now sums only the commits the guard itself let through as trivial this session (its
 // ledger, <docs-path>/flow/trivial-<session>), plus this commit.
-const receiptFor = (p, files) => p.flow('COMMIT-GATE', ['VERIFIED the feature', 'authorized: "commit it"', `head: ${p.head()}`, `spec: ${files} files`, 'live-probe: NOT RUN - fixture', 'format: npx prettier --check - clean over the staged files', 'findings: none'].join('\n') + '\n');
+const receiptFor = (p: Project, files: number) => p.flow('COMMIT-GATE', ['VERIFIED the feature', 'authorized: "commit it"', `head: ${p.head()}`, `spec: ${files} files`, 'live-probe: NOT RUN - fixture', 'format: npx prettier --check - clean over the staged files', 'findings: none'].join('\n') + '\n');
 test('N1: a typo after a reviewed feature is trivial - a receipt-covered commit adds nothing to the bar', () => {
     const p = project();
     try {
@@ -332,7 +335,7 @@ test('a new trivial ledger sweeps other sessions\' ledgers past 7 days, and keep
     try {
         const flow = path.join(p.dir, SESSIONS);
         fs.mkdirSync(flow, { recursive: true });
-        const plant = (name, days) => { const f = path.join(flow, name); fs.writeFileSync(f, '{}\n'); const t = new Date(Date.now() - days * 86400000); fs.utimesSync(f, t, t); return f; };
+        const plant = (name: string, days: number) => { const f = path.join(flow, name); fs.writeFileSync(f, '{}\n'); const t = new Date(Date.now() - days * 86400000); fs.utimesSync(f, t, t); return f; };
         const old = plant('trivial-gone', 8);
         const fresh = plant('trivial-kept', 6);
         const other = plant('COMMIT-GATE-old-note', 30);
@@ -349,8 +352,8 @@ test('a new trivial ledger sweeps other sessions\' ledgers past 7 days, and keep
 // 2.1.6 re-verify 2 R2-M4: the ledger kept a row while the HEAD it was made on stayed an ancestor, so rewritten history
 // left the bar - an amend loop built a 43-line commit 14 lines at a time, a rebase dropped every row after the first -
 // and it wrote a row per trivial PASS, so failed attempts counted twice and a receipt-covered commit counted at all.
-const lines = (n, tag) => Array.from({ length: n }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
-const branchOf = (p) => p.git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
+const lines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
+const branchOf = (p: Project) => p.git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
 test('R2-M4: an amend is judged as the whole commit it leaves, so an amend loop crosses the bar', () => {
     const p = project();
     try {
@@ -429,7 +432,7 @@ test('R2-M4: a branch switch drops what it took away, and one-line commits add u
     try {
         q.hist('one');
         let body = 'seed\n';
-        const got = [];
+        const got: (number | null)[] = [];
         for (let n = 1; n <= 16; n++) {
             body += `line ${n}\n`; q.write('src/a.cs', body); q.git('add', 'src/a.cs');
             got.push(q.bash('one', `git commit -m c${n}`).status);

@@ -692,7 +692,7 @@ test('guard-ungated-commit: a commit the guard cannot read the set of is measure
 
 test('guard-ungated-commit: with no session start to read, the trivial bar is the whole tree (2.1.6 review M2)', () => {
   // The review split a 60-line feature into six `git add featN.js && git commit` steps: the base gated all six, a
-  // bar measured on each commit passed all six. The bar is cumulative per session (session-scope.test.js); a payload
+  // bar measured on each commit passed all six. The bar is cumulative per session (session-scope.test.mts); a payload
   // with no session record falls back to the whole tree, where a slice gates and so does a staged one-liner beside
   // unrelated dirty work.
   const { dir, git, write } = specRepo();
