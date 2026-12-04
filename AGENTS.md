@@ -29,7 +29,8 @@ nvm use                                # Node 26, from .nvmrc - what CI, lint an
 npm install                            # first in a fresh clone
 npm run lint                           # scripts/lint-skills.js - manifest, parity, house voice, the always-on budget
 npm test                               # scripts/run-tests.js - the whole suite, minutes; run it in the background
-node --test scripts/<name>.test.js     # one test file
+npm run typecheck                      # tsc over the roots: the .mts code and the // @ts-check JavaScript
+node --test scripts/<name>.test.mts    # one test file (.test.js until its batch converts it)
 npm run kit:check                      # the files claude-kit manages are unedited, and no CLAUDE.md hides this file
 npm run gate                           # lint and test on the committed tree: macOS, Linux (Docker), Windows (a VM)
 npm run plugin-manifest                # regenerate the root .claude-plugin/plugin.json after a version bump

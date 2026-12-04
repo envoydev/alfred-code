@@ -28,6 +28,7 @@
     "lint": "node scripts/lint-skills.js",
     "graph": "node scripts/stack-graph.js --write",
     "test": "node scripts/run-tests.js",
+    "typecheck": "tsc -p tsconfig.json",
     "gate": "node scripts/gate.js",
     "corpus": "node scripts/corpus-replay.js",
     "protocol-blocks": "node scripts/protocol-blocks.js",
@@ -40,7 +41,8 @@
     "kit:check": "node .claude/kit/check.mjs"
   },
   "devDependencies": {
+    "@types/node": "26.6.11",
     "js-yaml": "^4.1.0",
-    "typescript": "^6.0.3"
+    "typescript": "6.0.3"
   }
 }
