@@ -1,24 +1,100 @@
-'use strict';
 // layout.js's workspace readers - the hook-side twin of scripts/install/workspace.js chain() (release 2, T2). The hooks
 // cannot require the installer, so the twin reads the same files with fs and path alone; these tests hold the two equal.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const layout = require('../stack/hooks/layout.js');
-const ws = require('./install/workspace.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { builtinModules } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import layoutModule from '../stack/hooks/layout.js';
+import workspaceModule from './install/workspace.js';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+
+type Env = Record<string, string | undefined>;
+interface LayoutOptions
+{
+    env?: Env | undefined;
+    home?: string | undefined;
+    managed?: string | undefined;
+    platform?: string | undefined;
+    dataRoot?: string | undefined;
+    projectRoot?: string | undefined;
+    untracked?: ((file: string) => boolean) | undefined;
+}
+interface ChainMember
+{
+    root: string;
+    rel: string;
+    key: string;
+    dataRoot: string;
+    ignores?: unknown;
+    view: { ignores: unknown };
+    chain: ChainMember[];
+}
+interface Chain
+{
+    members: ChainMember[];
+    notes: string[];
+    ignoredBy: string | null;
+    ignores: unknown;
+    garbage: string[];
+}
+interface PrefsDir
+{
+    dir: string;
+    skip: Iterable<string>;
+}
+// The calls this suite makes, typed here: layout.js and workspace.js are plain JavaScript whose inferred option types
+// leave out the keys the suite passes.
+interface LayoutApi
+{
+    workspaceChain(root: string, opts?: LayoutOptions): Chain;
+    workspaceOn(opts: LayoutOptions): boolean;
+    ownWorkspace(root: string, opts?: LayoutOptions): { parent: string | null; ignores: unknown };
+    dataRootOf(root: string, opts?: LayoutOptions): string;
+    memoryDirsOf(root: string, opts?: LayoutOptions): string[];
+    workspaceMemoryOf(root: string, opts?: LayoutOptions): string | null;
+    docsRootOf(root: string, opts?: LayoutOptions): string;
+    topMember(root: string, opts?: LayoutOptions): ChainMember | null;
+    ancestorPrefsDirs(root: string, opts?: LayoutOptions): PrefsDir[];
+    unsafeLinkPath(target: string, base: string): boolean;
+    unsafeLinkWalk(target: string, base: string): boolean;
+    trustedMemoryDir(root: string, opts?: LayoutOptions): string | null;
+    localSettingsFile(root: string, opts?: LayoutOptions): string | null;
+    variablesOf(root: string, opts?: LayoutOptions): { values: Record<string, string | undefined> };
+    memberOf(file: string, start: string, opts?: LayoutOptions): ChainMember | null;
+    hasMembers(root: string, opts?: LayoutOptions): boolean;
+    enterMember(root: string, env: Env): () => void;
+}
+interface WorkspaceApi
+{
+    chain(root: string, opts?: LayoutOptions): Chain;
+    workspaceOn(opts: LayoutOptions): boolean;
+}
+const layout = layoutModule as unknown as LayoutApi;
+const ws = workspaceModule as unknown as WorkspaceApi;
+interface TreeEntry
+{
+    stamp?: boolean;
+    git?: boolean;
+    file?: string;
+    data?: string;
+    settings?: string;
+    local?: string;
+    vars?: string;
+    record?: Partial<WorkspaceRecord>;
+}
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-ws-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const STAMP = 'sha: x\n';
-const env0 = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
+const env0: Record<string, string> = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
 // `spec` maps a relative folder to { stamp, git, file, data, settings, local, vars } - `file` is its workspace file's
 // text and `vars` its `.variables` text, both under `data` (default .alfred); `settings` / `local` are its
 // .claude/settings.json / settings.local.json text.
-const tree = (spec) =>
+const tree = (spec: Record<string, TreeEntry>) =>
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -37,8 +113,8 @@ const tree = (spec) =>
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 };
-const shape = (c) => ({ members: c.members.map((m) => [m.root, m.rel, m.dataRoot, m.ignores || m.view.ignores]), notes: c.notes, ignoredBy: c.ignoredBy });
-const same = (projectRoot, env = env0) => assert.deepStrictEqual(shape(layout.workspaceChain(projectRoot, { env })), shape(ws.chain(projectRoot, { env })));
+const shape = (c: Chain) => ({ members: c.members.map((m) => [m.root, m.rel, m.dataRoot, m.ignores || m.view.ignores]), notes: c.notes, ignoredBy: c.ignoredBy });
+const same = (projectRoot: string, env: Env = env0) => assert.deepStrictEqual(shape(layout.workspaceChain(projectRoot, { env })), shape(ws.chain(projectRoot, { env })));
 
 test('workspaceChain matches chain() on every tree', () =>
 {
@@ -75,7 +151,7 @@ test('workspaceChain matches chain() on every tree', () =>
     // The fixed root (3.11.0): the two walks part here. The hooks read <parent>/.alfred alone; the installer reads the
     // folder an older install's data still sits in, until an update moves it.
     assert.deepStrictEqual(layout.workspaceChain(custom('ws/api'), { env: env0 }).members, []);
-    assert.strictEqual(ws.chain(custom('ws/api')).members[0].dataRoot, 'var/data');
+    assert.strictEqual(ws.chain(custom('ws/api')).members[0]?.dataRoot, 'var/data');
     const invalid = tree({
         'ws': { stamp: true, record: { children: ['api'] }, settings: JSON.stringify({ env: { ALFRED_CODE_DATA_PATH: '/abs/root' } }) },
         'ws/api': { stamp: true, record: { parent: '..' } },
@@ -93,13 +169,13 @@ test('workspaceChain matches chain() on every tree', () =>
 
 test('workspaceChain depth 7, 8 and 9 matches chain()', () =>
 {
-    for (const [depth, want] of [[7, 7], [8, 8], [9, 8]])
+    for (const [depth, want] of [[7, 7], [8, 8], [9, 8]] as [number, number][])
     {
-        const spec = {};
+        const spec: Record<string, TreeEntry> = {};
         const names = Array.from({ length: depth + 1 }, (_, i) => `d${i}`);
         for (let i = 0; i <= depth; i++)
         {
-            spec[names.slice(0, i + 1).join('/')] = { stamp: true, record: { parent: i > 0 ? '..' : null, children: i < depth ? [names[i + 1]] : [] } };
+            spec[names.slice(0, i + 1).join('/')] = { stamp: true, record: { parent: i > 0 ? '..' : null, children: i < depth ? names.slice(i + 1, i + 2) : [] } };
         }
         const at = tree(spec);
         same(at(names.join('/')));
@@ -130,7 +206,7 @@ test('the twins agree: unset on, launch 0 off, file 0 beats launch 1, settings.l
     });
     const ONE = { ALFRED_CODE_WORKSPACE: '1' };
     const ZERO = { ALFRED_CODE_WORKSPACE: '0' };
-    const on = (rel, e = {}) => layout.workspaceOn({ env: { ...env0, ...e }, projectRoot: at(rel) });
+    const on = (rel: string, e: Env = {}) => layout.workspaceOn({ env: { ...env0, ...e }, projectRoot: at(rel) });
     assert.strictEqual(on('p'), true, 'unset is on');
     assert.strictEqual(on('p', ZERO), false, 'a launch 0 freezes');
     assert.strictEqual(on('p', { ALFRED_CODE_WORKSPACE: 'yes' }), true, 'only 0 is off');
@@ -196,12 +272,12 @@ test('the kill switch is the caller\'s: workspaceChain reads the chain whatever 
 // ---- release 3, T2: an ancestor's memory folder (R6) and docs root (R2) ---------------------------------------------
 // The folder Claude Code keys a project by, as T1 measured it (docs/workspace-layering-evidence.md, A5): the git top
 // with every character outside [A-Za-z0-9] as `-`; `<S>` is the measured temp prefix, here the test's own.
-const sanitized = (p) => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
+const sanitized = (p: string) => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
 // Past 200 characters Claude Code (2.1.318, read from its own code for R068) keeps the first 200 and appends
 // `-<base36 of |the Java string hash of the git top as it spells it|>`; written out here so the test is no copy of layout.js.
-const ccHash = (p) => { let h = 0; for (const c of p.normalize('NFC')) for (let i = 0; i < c.length; i++) h = ((h << 5) - h + c.charCodeAt(i)) | 0; return Math.abs(h).toString(36); };
-const ccName = (p) => { const n = sanitized(p); return n.length <= 200 ? n : `${n.slice(0, 200)}-${ccHash(p)}`; };
-const memTree = (spec) =>
+const ccHash = (p: string) => { let h = 0; for (const c of p.normalize('NFC')) for (let i = 0; i < c.length; i++) h = ((h << 5) - h + c.charCodeAt(i)) | 0; return Math.abs(h).toString(36); };
+const ccName = (p: string) => { const n = sanitized(p); return n.length <= 200 ? n : `${n.slice(0, 200)}-${ccHash(p)}`; };
+const memTree = (spec: Record<string, TreeEntry>) =>
 {
     const at = tree(spec);
     const home = path.join(at('.'), 'home');
@@ -209,7 +285,8 @@ const memTree = (spec) =>
     fs.mkdirSync(acct, { recursive: true });
     return { at, home, acct, env: { CLAUDE_CONFIG_DIR: acct }, managed: path.join(at('.'), 'managed', 'managed-settings.json') };
 };
-const memOf = (m, rel, extra = {}) => layout.memoryDirsOf(m.at(rel), { env: m.env, home: m.home, managed: m.managed, ...extra });
+type MemTree = ReturnType<typeof memTree>;
+const memOf = (m: MemTree, rel: string, extra: LayoutOptions = {}) => layout.memoryDirsOf(m.at(rel), { env: m.env, home: m.home, managed: m.managed, ...extra });
 
 test('memoryDirsOf names <account>/projects/<git top with - >/memory, from a sub-folder too', () =>
 {
@@ -266,8 +343,8 @@ test('CLAUDE_CODE_PROJECT_DIR_NAME gives [], but an autoMemoryDirectory still na
 test('R069: the memory default is computed unless CLAUDE_CONFIG_DIR is set and well-formed', () =>
 {
     const m = memTree({ 'p': { git: true } });
-    const derived = (acct) => [path.join(acct, 'projects', sanitized(m.at('p')), 'memory')];
-    const withName = (name, env = m.env) => memOf(m, 'p', { env: { ...env, CLAUDE_CODE_PROJECT_DIR_NAME: name } });
+    const derived = (acct: string) => [path.join(acct, 'projects', sanitized(m.at('p')), 'memory')];
+    const withName = (name: string, env: Env = m.env) => memOf(m, 'p', { env: { ...env, CLAUDE_CODE_PROJECT_DIR_NAME: name } });
     assert.deepStrictEqual(withName('renamed', {}), derived(path.join(m.home, '.claude')), 'no CLAUDE_CONFIG_DIR: the name is ignored');
     assert.deepStrictEqual(withName('x'.repeat(65)), derived(m.acct), 'a 65-character name is ignored');
     assert.deepStrictEqual(withName('a.b'), derived(m.acct), 'a dot is outside the name rule');
@@ -289,7 +366,7 @@ test('a 201-character name is <first 200>-<hash of the git top>, the one folder 
 {
     const m = memTree({});
     const base = m.at('.');
-    const pad = (n, stem) => stem + 'x'.repeat(n - (sanitized(base).length + 1) - stem.length);
+    const pad = (n: number, stem: string) => stem + 'x'.repeat(n - (sanitized(base).length + 1) - stem.length);
     for (const n of [199, 200])
     {
         const dir = path.join(base, pad(n, `len${n}-`));
@@ -322,12 +399,12 @@ test('docsRootOf reads the ancestor\'s leftover ALFRED_CODE_DOCS_PATH, never the
 test('topMember is the last linked member, null for a project with no parent', () =>
 {
     const at = tree({ 'ws': { stamp: true, record: { children: ['mid'] } }, 'ws/mid': { stamp: true, record: { parent: '..', children: ['api'] } }, 'ws/mid/api': { stamp: true, record: { parent: '..' } } });
-    assert.strictEqual(layout.topMember(at('ws/mid/api'), { env: env0 }).root, at('ws'));
+    assert.strictEqual(layout.topMember(at('ws/mid/api'), { env: env0 })?.root, at('ws'));
     assert.strictEqual(layout.topMember(at('ws'), { env: env0 }), null);
 });
 
 // ---- release 3, T4: the ancestors' preferences folders (R0, R3) ------------------------------------------------------
-const prefsOf = (list) => list.map((e) => [e.dir, [...e.skip].sort()]);
+const prefsOf = (list: PrefsDir[]) => list.map((e) => [e.dir, [...e.skip].sort()]);
 test('ancestorPrefsDirs lists each linked member\'s preferences nearest first; a grandchild keeps its parent\'s own copy of a file the parent ignores in the root, and loses one the parent ignores', () =>
 {
     const at = tree({ 'ws': { stamp: true, record: { children: ['mid'] } }, 'ws/mid': { stamp: true, record: { parent: '..', children: ['api'], ignore: { doc: ['GIT-PREFERENCES.md'] } } }, 'ws/mid/api': { stamp: true, record: { parent: '..' } } });
@@ -348,7 +425,7 @@ test('ancestorPrefsDirs: the child\'s own ignore doc skips every member, ignore 
 });
 
 // ---- release 3, T6: the workspace root's memory folder (R0, R6) ------------------------------------------------------
-const wsMem = (m, rel, extra = {}) => layout.workspaceMemoryOf(m.at(rel), { env: m.env, home: m.home, managed: m.managed, ...extra });
+const wsMem = (m: MemTree, rel: string, extra: LayoutOptions = {}) => layout.workspaceMemoryOf(m.at(rel), { env: m.env, home: m.home, managed: m.managed, ...extra });
 test('workspaceMemoryOf names the TOP member\'s memory folder from any child; null at the root and with the switch at 0', () =>
 {
     const m = memTree({ 'ws': { stamp: true, git: true, record: { children: ['mid'] } }, 'ws/mid': { stamp: true, git: true, record: { parent: '..', children: ['api'] } }, 'ws/mid/api': { stamp: true, git: true, record: { parent: '..' } } });
@@ -375,7 +452,7 @@ test('workspaceMemoryOf past 200 characters: a child sharing the root\'s first 2
     const m = memTree({});
     const base = m.at('.');
     const ws = path.join(base, 'w'.repeat(Math.max(1, 205 - (sanitized(base).length + 1))));
-    for (const [dir, record] of [[ws, { children: ['api'] }], [path.join(ws, 'api'), { parent: '..' }]])
+    for (const [dir, record] of [[ws, { children: ['api'] }], [path.join(ws, 'api'), { parent: '..' }]] as [string, Partial<WorkspaceRecord>][])
     {
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), STAMP); putWorkspace(dir, record);
@@ -383,7 +460,7 @@ test('workspaceMemoryOf past 200 characters: a child sharing the root\'s first 2
     }
     const head = sanitized(ws).slice(0, 200);
     const api = path.join(ws, 'api');
-    const of = (platform) => layout.workspaceMemoryOf(api, { env: m.env, home: m.home, managed: m.managed, platform });
+    const of = (platform: string) => layout.workspaceMemoryOf(api, { env: m.env, home: m.home, managed: m.managed, platform });
     const root = path.join(m.acct, 'projects', ccName(ws), 'memory');
     assert.notStrictEqual(ccName(ws), ccName(api), 'two git tops, two folders');
     assert.strictEqual(sanitized(api).slice(0, 200), head, 'the child shares the root\'s first 200');
@@ -402,7 +479,7 @@ test('memoryDirsOf past 200 on win32 lists a folder named in another case; on a 
     fs.mkdirSync(long); execFileSync('git', ['init', '-q'], { cwd: long });
     const typed = `${sanitized(long).slice(0, 200).toLowerCase()}-jungf8`;
     fs.mkdirSync(path.join(m.acct, 'projects', typed, 'memory'), { recursive: true });
-    const of = (platform) => layout.memoryDirsOf(long, { env: m.env, home: m.home, managed: m.managed, platform });
+    const of = (platform: string) => layout.memoryDirsOf(long, { env: m.env, home: m.home, managed: m.managed, platform });
     assert.ok(of('win32').includes(path.join(m.acct, 'projects', typed, 'memory')), 'win32 lists the typed case');
     assert.deepStrictEqual(of('darwin'), [path.join(m.acct, 'projects', ccName(long), 'memory')], 'darwin: the computed folder alone');
 });
@@ -413,12 +490,12 @@ test('memoryDirsOf keys a bare repository\'s worktree by the bare folder, and a 
 {
     const m = memTree({});
     const base = fs.realpathSync.native(m.at('.'));
-    const g = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
     const src = path.join(base, 'src');
     fs.mkdirSync(src); g(src, 'init', '-q'); fs.writeFileSync(path.join(src, 'f'), 'x'); g(src, 'add', 'f'); g(src, 'commit', '-qm', 'i');
     g(base, 'clone', '-q', '--bare', src, path.join(base, 'bare.git'));
     g(path.join(base, 'bare.git'), 'worktree', 'add', '-q', path.join(base, 'wt'), '-b', 'w');
-    const named = (dir) => [path.join(m.acct, 'projects', sanitized(dir), 'memory')];
+    const named = (dir: string) => [path.join(m.acct, 'projects', sanitized(dir), 'memory')];
     assert.deepStrictEqual(memOf(m, 'wt'), named(path.join(base, 'bare.git')), 'a bare repository\'s worktree: the bare folder');
     g(src, 'worktree', 'add', '-q', path.join(base, 'wt1'), '-b', 'w1');
     assert.deepStrictEqual(memOf(m, 'wt1'), named(src), 'a linked worktree: its main checkout');
@@ -430,11 +507,11 @@ test('memoryDirsOf keys a bare repository\'s worktree by the bare folder, and a 
 // the back-link is a path it refuses (`ra`) or walks into one (`p_`); read from its own code, written out as cases here.
 test('unsafeLinkPath: Claude Code 2.1.318 refused path classes', () =>
 {
-    const refused = [['//host/share/x', '/Users/u'], ['\\\\?\\C:\\x', '/Users/u'], ['\\\\.\\pipe\\x', '/Users/u'], ['/GLOBAL??/C:/x', '/Users/u'],
+    const refused: [string, string][] = [['//host/share/x', '/Users/u'], ['\\\\?\\C:\\x', '/Users/u'], ['\\\\.\\pipe\\x', '/Users/u'], ['/GLOBAL??/C:/x', '/Users/u'],
         ['/net', '/Users/u'], ['/net/h/x', '/home/u'], ['/Network/Servers/h/x', '/Users/u'], ['/Network/Servers/h/x', '/Network/Servers/h/repo'],
         ['/network/x', '/Users/u'], ['/.vol/1/2', '/Users/u'], ['/.NoFollow/Users/x', '/Users/u'], ['/a/../.vol/x', '/Users/u']];
     for (const [p, base] of refused) assert.strictEqual(layout.unsafeLinkPath(p, base), true, `${p} (base ${base}) is refused`);
-    const kept = [['/net/h/x', '/net/h/repo'], ['//srv/s/x', '//srv/s/repo'], ['/Users/u/repo/.git/worktrees/w', '/Users/u'],
+    const kept: [string, string][] = [['/net/h/x', '/net/h/repo'], ['//srv/s/x', '//srv/s/repo'], ['/Users/u/repo/.git/worktrees/w', '/Users/u'],
         ['../..', '/Users/u/repo/.git/worktrees/w'], ['/a/net/x', '/Users/u']];
     for (const [p, base] of kept) assert.strictEqual(layout.unsafeLinkPath(p, base), false, `${p} (base ${base}) is kept`);
 });
@@ -447,7 +524,7 @@ test('unsafeLinkWalk: a link to a refused root is refused; a plain or missing pa
     assert.strictEqual(layout.unsafeLinkWalk('via/x', d), true, 'a link whose text is a refused class');
     assert.strictEqual(layout.unsafeLinkWalk('ok/x', d), false, 'a plain folder');
     assert.strictEqual(layout.unsafeLinkWalk('gone/x', d), false, 'a missing path');
-    const chain = (n) =>
+    const chain = (n: number) =>
     {
         const c = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, `chain${n}-`)));
         fs.mkdirSync(path.join(c, 'ok'));
@@ -463,12 +540,12 @@ test('memoryKeyOf keys a worktree by itself when its .git names the admin folder
 {
     const m = memTree({});
     const base = fs.realpathSync.native(m.at('.'));
-    const g = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
     const src = path.join(base, 'src');
     fs.mkdirSync(src); g(src, 'init', '-q'); fs.writeFileSync(path.join(src, 'f'), 'x'); g(src, 'add', 'f'); g(src, 'commit', '-qm', 'i');
     g(src, 'worktree', 'add', '-q', path.join(base, 'wt1'), '-b', 'w1');
     g(src, 'worktree', 'add', '-q', path.join(base, 'wt3'), '-b', 'w3');
-    const named = (dir) => [path.join(m.acct, 'projects', sanitized(dir), 'memory')];
+    const named = (dir: string) => [path.join(m.acct, 'projects', sanitized(dir), 'memory')];
     const admin = fs.realpathSync.native(path.join(src, '.git', 'worktrees', 'wt1'));
     fs.writeFileSync(path.join(base, 'wt1', '.git'), `gitdir: /${admin}\n`);
     assert.deepStrictEqual(memOf(m, 'wt1'), named(path.join(base, 'wt1')), 'a // gitdir: the worktree itself');
@@ -483,7 +560,7 @@ test('memoryDirsOf past 200 on win32 never lists an ancestor\'s computed folder 
     const m = memTree({});
     const base = m.at('.');
     const ws = path.join(base, 'w'.repeat(Math.max(1, 205 - (sanitized(base).length + 1))));
-    for (const [dir, record] of [[ws, { children: ['api'] }], [path.join(ws, 'api'), { parent: '..' }]])
+    for (const [dir, record] of [[ws, { children: ['api'] }], [path.join(ws, 'api'), { parent: '..' }]] as [string, Partial<WorkspaceRecord>][])
     {
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), STAMP); putWorkspace(dir, record);
@@ -505,7 +582,7 @@ test('a child\'s linked worktree, with no workspace file of its own, reads its m
     const m = memTree({ 'ws': { stamp: true, git: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     const api = m.at('ws/api');
     fs.writeFileSync(path.join(api, '.gitignore'), '.alfred/\n');
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: api, stdio: 'ignore' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: api, stdio: 'ignore' });
     git('add', '.gitignore', '.claude');
     git('commit', '-qm', 'i');
     git('worktree', 'add', '-q', path.join(m.at('.'), 'api-wt'), '-b', 'feat');
@@ -533,10 +610,10 @@ test('trustedMemoryDir reads settings.local.json in its own place only when the 
 {
     const m = memTree({ 'p': { git: true, local: JSON.stringify({ autoMemoryDirectory: '/local/mem' }) } });
     const local = path.join(m.at('p'), '.claude', 'settings.local.json');
-    const seen = [];
-    const of = (untracked) => layout.trustedMemoryDir(m.at('p'), { env: m.env, home: m.home, managed: m.managed, untracked });
+    const seen: string[] = [];
+    const of = (untracked?: (file: string) => boolean) => layout.trustedMemoryDir(m.at('p'), { env: m.env, home: m.home, managed: m.managed, untracked });
     assert.strictEqual(of(), null, 'no check: the file stays untrusted');
-    assert.strictEqual(of((f) => { seen.push(f); return true; }), path.resolve('/local/mem'));
+    assert.strictEqual(of((f: string) => { seen.push(f); return true; }), path.resolve('/local/mem'));
     assert.deepStrictEqual(seen, [local], 'the check is asked about settings.local.json');
     assert.strictEqual(of(() => false), null, 'a tracked file');
     fs.writeFileSync(path.join(m.acct, 'settings.json'), JSON.stringify({ autoMemoryDirectory: '~/mem' }));
@@ -544,26 +621,26 @@ test('trustedMemoryDir reads settings.local.json in its own place only when the 
     assert.strictEqual(of(() => false), path.join(m.home, 'mem'), 'a tracked one falls through to the account');
     fs.writeFileSync(local, JSON.stringify({ autoMemoryDirectory: 'rel/mem' }));
     seen.length = 0;
-    assert.strictEqual(of((f) => { seen.push(f); return true; }), path.join(m.home, 'mem'), 'a relative value is no setting');
-    assert.deepStrictEqual(seen, [], 'and asks no check');
+    assert.strictEqual(of((f: string) => { seen.push(f); return true; }), path.join(m.home, 'mem'), 'a relative value is no setting');
+    assert.deepStrictEqual(seen, [] as string[], 'and asks no check');
     fs.writeFileSync(local, JSON.stringify({ autoMemoryDirectory: '/local/mem' }));
     fs.mkdirSync(path.dirname(m.managed), { recursive: true });
     fs.writeFileSync(m.managed, JSON.stringify({ autoMemoryDirectory: '/policy/mem' }));
-    assert.strictEqual(of((f) => { seen.push(f); return true; }), path.resolve('/policy/mem'), 'the managed file outranks it');
-    assert.deepStrictEqual(seen, [], 'unasked');
+    assert.strictEqual(of((f: string) => { seen.push(f); return true; }), path.resolve('/policy/mem'), 'the managed file outranks it');
+    assert.deepStrictEqual(seen, [] as string[], 'unasked');
 });
 
 test('localSettingsFile names the settings.local.json Claude Code reads in a repository: the root\'s, the main checkout\'s; on Windows the start folder\'s at its top; null below it there and with no repository', () =>
 {
     const m = memTree({ 'r': { git: true }, 'r/pkg': {}, 'plain': {} });
-    const of = (rel, platform = 'darwin') => layout.localSettingsFile(m.at(rel), { home: m.home, platform });
-    const file = (rel) => path.join(m.at(rel), '.claude', 'settings.local.json');
+    const of = (rel: string, platform = 'darwin') => layout.localSettingsFile(m.at(rel), { home: m.home, platform });
+    const file = (rel: string) => path.join(m.at(rel), '.claude', 'settings.local.json');
     assert.strictEqual(of('r'), file('r'));
     assert.strictEqual(of('r/pkg'), file('r'), 'a sub-folder reads the root\'s');
     assert.strictEqual(of('r', 'win32'), file('r'));
     assert.strictEqual(of('r/pkg', 'win32'), null, 'Windows keeps it in the start folder, which nothing vouches for below the top');
     assert.strictEqual(of('plain'), null);
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: m.at('r'), stdio: 'ignore' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: m.at('r'), stdio: 'ignore' });
     fs.writeFileSync(path.join(m.at('r'), 'a.txt'), 'a');
     git('add', 'a.txt');
     git('commit', '-qm', 'i');
@@ -595,7 +672,7 @@ test('300-memdirs: an untrusted read takes the root settings.local.json', () =>
     // a worktree reads its main checkout's
     const p = m.at('p');
     fs.writeFileSync(path.join(p, '.gitignore'), '.claude/settings.local.json\n');
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: p, stdio: 'ignore' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: p, stdio: 'ignore' });
     git('add', '.gitignore', '.claude/settings.json'); git('commit', '-qm', 'i');
     git('worktree', 'add', '-q', path.join(m.at('.'), 'p-wt'), '-b', 'feat');
     assert.deepStrictEqual(memOf(m, 'p-wt', posix), [path.resolve('/p-root-local')], 'a worktree reads the main checkout\'s settings.local.json');
@@ -605,7 +682,7 @@ test('300-memdirs: an untrusted read takes the root settings.local.json', () =>
 // 2.10.1 - no caller passes it. Both copies drop it together (meta/shared-rules.json data-path-setting holds them equal).
 test('A7d: settingFrom takes no key', () =>
 {
-    const params = (rel) => (/function settingFrom\(\{([^}]*)\}\)/.exec(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8')) || [])[1];
+    const params = (rel: string) => (/function settingFrom\(\{([^}]*)\}\)/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', rel), 'utf8')) || [])[1];
     const hooks = params('stack/hooks/layout.js');
     const mcpCopy = params('stack/mcp/data-root.js');
     assert.ok(hooks, 'layout.js settingFrom not found');
@@ -623,7 +700,7 @@ test('the chain reads a workspace.json tree, an old-file tree and a mixed tree a
         'ws/api': { parent: '..', children: ['tool'], ignore: { secret: ['B'] } },
         'ws/api/tool': { parent: '..', ignore: { env: ['ALFRED_CODE_SCORING'] } },
     };
-    const read = (legacyOf) =>
+    const read = (legacyOf: (rel: string) => boolean) =>
     {
         const at = tree(Object.fromEntries(Object.keys(records).map((rel) => [rel, { stamp: true }])));
         for (const [rel, record] of Object.entries(records)) putWorkspace(at(rel), record, { legacy: legacyOf(rel) });
@@ -633,8 +710,8 @@ test('the chain reads a workspace.json tree, an old-file tree and a mixed tree a
     const json = read(() => false);
     assert.strictEqual(json.members.length, 2, JSON.stringify(json));
     assert.deepStrictEqual(read(() => true), json, 'the old files read as workspace.json does');
-    assert.deepStrictEqual(read((rel) => rel === 'ws'), json, 'a workspace.json child below an old-file parent');
-    assert.deepStrictEqual(read((rel) => rel !== 'ws'), json, 'an old-file child below a workspace.json parent');
+    assert.deepStrictEqual(read((rel: string) => rel === 'ws'), json, 'a workspace.json child below an old-file parent');
+    assert.deepStrictEqual(read((rel: string) => rel !== 'ws'), json, 'an old-file child below a workspace.json parent');
     // a refused hop's note names the file the record was read from
     const at = tree({ 'ws': { stamp: true }, 'ws/api': { stamp: true } });
     putWorkspace(at('ws'), {}, { legacy: false });
@@ -653,9 +730,9 @@ test('a garbage workspace.json reads as no record, and the old file beside it is
 
 test('layout.js requires only Node\'s own modules and ./workspace-file.js', () =>
 {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'layout.js'), 'utf8');
-    const required = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
-    const builtin = require('node:module').builtinModules;
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.js'), 'utf8');
+    const required = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1] as string);
+    const builtin = builtinModules;
     assert.deepStrictEqual(required.filter((r) => !builtin.includes(r.replace(/^node:/, '')) && r !== './workspace-file.js'), []);
     assert.ok(required.includes('./workspace-file.js'), required.join(', '));
 });
@@ -663,7 +740,7 @@ test('layout.js requires only Node\'s own modules and ./workspace-file.js', () =
 // workspace.json design, Section 1 (the session-start line): the walk names each garbage record it read, the start's own first.
 test('the chain names each garbage record it reads', () =>
 {
-    const put = (dir, text) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), text); };
+    const put = (dir: string, text: string) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'workspace.json'), text); };
     const valid = tree({ 'ws': { stamp: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, record: { parent: '..' } } });
     const v = layout.workspaceChain(valid('ws/api'), { env: env0 });
     assert.deepStrictEqual(v.garbage, []);
@@ -683,8 +760,8 @@ test('the chain names each garbage record it reads', () =>
     assert.deepStrictEqual(r.garbage, ['../.alfred/workspace.json']);
     assert.deepStrictEqual(r.members, []);
     assert.strictEqual(r.notes.length, 1, r.notes.join('\n'));
-    assert.match(r.notes[0], /\.\.\/\.alfred\/workspace\.json is not valid JSON/);
-    assert.doesNotMatch(r.notes[0], /does not list/);
+    assert.match(r.notes[0] as string, /\.\.\/\.alfred\/workspace\.json is not valid JSON/);
+    assert.doesNotMatch(r.notes[0] as string, /does not list/);
 });
 
 // The fixed root (2026-11-11): a member's record is always <member>/.alfred's - no settings key names another folder.
@@ -710,8 +787,8 @@ test('fixed root: variablesOf takes a dataRoot option', () =>
 });
 
 // ---- memberOf (workspace stage 5): the joined member a touched file belongs to, outside the start's own chain ----------
-const keyOf = (rel) => require('node:crypto').createHash('sha256').update(rel).digest('hex').slice(0, 12);
-const MEMBERS = {
+const keyOf = (rel: string) => crypto.createHash('sha256').update(rel).digest('hex').slice(0, 12);
+const MEMBERS: Record<string, TreeEntry> = {
     'ws': { stamp: true, git: true, record: { children: ['api', 'web'] } },
     'ws/api': { stamp: true, git: true, record: { parent: '..', children: ['lib'] } },
     'ws/web': { stamp: true, git: true, record: { parent: '..' } },
@@ -720,8 +797,8 @@ const MEMBERS = {
     'ws/api/loose': { stamp: true, git: true },
     'out': {},
 };
-const fileIn = (at, rel) => path.join(at('.'), ...rel.split('/'));
-const brief = (m) => m && { root: m.root, rel: m.rel, key: m.key, chain: m.chain.map((c) => c.rel) };
+const fileIn = (at: (rel?: string) => string, rel: string) => path.join(at('.'), ...rel.split('/'));
+const brief = (m: ChainMember | null) => m && { root: m.root, rel: m.rel, key: m.key, chain: m.chain.map((c) => c.rel) };
 
 test('memberOf: a child, a sibling, a grandchild and a grandchild from its parent', () =>
 {
@@ -732,14 +809,14 @@ test('memberOf: a child, a sibling, a grandchild and a grandchild from its paren
         { root: at('ws/web'), rel: 'web', key: keyOf('web'), chain: ['web'] });
     const grand = layout.memberOf(fileIn(at, 'ws/api/lib/a.ts'), at('ws'), { env: env0 });
     assert.deepStrictEqual(brief(grand), { root: at('ws/api/lib'), rel: 'api/lib', key: keyOf('api/lib'), chain: ['api', 'api/lib'] });
-    assert.deepStrictEqual(grand.chain.map((c) => [c.root, c.key]), [[at('ws/api'), keyOf('api')], [at('ws/api/lib'), keyOf('api/lib')]]);
-    assert.deepStrictEqual(brief(layout.memberOf(fileIn(at, 'ws/api/lib/a.ts'), at('ws/api'), { env: env0 })).chain, ['api/lib']);
+    assert.deepStrictEqual(grand?.chain.map((c) => [c.root, c.key]), [[at('ws/api'), keyOf('api')], [at('ws/api/lib'), keyOf('api/lib')]]);
+    assert.deepStrictEqual(brief(layout.memberOf(fileIn(at, 'ws/api/lib/a.ts'), at('ws/api'), { env: env0 }))?.chain, ['api/lib']);
 });
 
 test('memberOf: null for the start, a chain ancestor, an unjoined project, outside the workspace and the switch off', () =>
 {
     const at = tree(MEMBERS);
-    const none = (file, start, env = env0) => assert.strictEqual(layout.memberOf(fileIn(at, file), at(start), { env }), null, file);
+    const none = (file: string, start: string, env: Env = env0) => assert.strictEqual(layout.memberOf(fileIn(at, file), at(start), { env }), null, file);
     none('ws/api/a.ts', 'ws/api');
     none('ws/a.ts', 'ws/api');
     none('ws/loose/a.ts', 'ws');
@@ -756,7 +833,7 @@ test('memberOf: a garbage child record sends nothing; a new path, a .. segment a
     const at = tree(MEMBERS);
     fs.writeFileSync(path.join(at('ws/web'), '.alfred', 'workspace.json'), '{');
     assert.strictEqual(layout.memberOf(fileIn(at, 'ws/web/a.ts'), at('ws'), { env: env0 }), null);
-    const root = (file) => (layout.memberOf(file, at('ws'), { env: env0 }) || {}).root;
+    const root = (file: string) => layout.memberOf(file, at('ws'), { env: env0 })?.root;
     assert.strictEqual(root(fileIn(at, 'ws/api/new/dir/a.ts')), at('ws/api'));
     assert.strictEqual(root(path.join(at('ws/web'), '..', 'api', 'a.ts')), at('ws/api'));
     if (process.platform === 'win32') return;   // a symlink needs rights a Windows runner may lack
@@ -766,29 +843,29 @@ test('memberOf: a garbage child record sends nothing; a new path, a .. segment a
 
 test('memberOf: a linked worktree of a member, and a sub-folder member in a worktree of the root', () =>
 {
-    const g = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
     const at = tree(MEMBERS);
     g(at('ws/api'), 'commit', '-q', '--allow-empty', '-m', 'x');
     g(at('ws/api'), 'worktree', 'add', '-q', path.join(at('.'), 'wt-api'));
-    assert.strictEqual((layout.memberOf(path.join(at('.'), 'wt-api', 'src', 'a.ts'), at('ws'), { env: env0 }) || {}).root, at('ws/api'));
+    assert.strictEqual(layout.memberOf(path.join(at('.'), 'wt-api', 'src', 'a.ts'), at('ws'), { env: env0 })?.root, at('ws/api'));
     const one = tree({ 'ws': { stamp: true, git: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, record: { parent: '..' } } });
     g(one('ws'), 'commit', '-q', '--allow-empty', '-m', 'x');
     g(one('ws'), 'worktree', 'add', '-q', path.join(one('.'), 'wt'));
-    assert.strictEqual((layout.memberOf(path.join(one('.'), 'wt', 'api', 'a.ts'), one('ws'), { env: env0 }) || {}).root, one('ws/api'));
+    assert.strictEqual(layout.memberOf(path.join(one('.'), 'wt', 'api', 'a.ts'), one('ws'), { env: env0 })?.root, one('ws/api'));
 });
 
 // ---- workspace stage 6: a member's holds - enterMember, and hasMembers, the test made before the owner lookup ----------
 test('enterMember: the docs path and the off-list follow the member, and undo restores both', () =>
 {
     const at = tree({ 'm': { stamp: true, settings: JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'notes/docs', ALFRED_CODE_HOOKS_OFF: 'docs-session:gate' } }) } });
-    const env = { ...env0, ALFRED_CODE_HOOKS_OFF: 'x' };
+    const env: Env = { ...env0, ALFRED_CODE_HOOKS_OFF: 'x' };
     const copy = { ...env };
     const undo = layout.enterMember(at('m'), env);
     assert.strictEqual(env.ALFRED_CODE_DOCS_PATH, path.join(at('m'), 'notes', 'docs'));
     assert.strictEqual(env.ALFRED_CODE_HOOKS_OFF, 'x,docs-session:gate');
     undo();
     assert.deepStrictEqual(env, copy);
-    const bare = { ...env0 };
+    const bare: Env = { ...env0 };
     const undo2 = layout.enterMember(at('m'), bare);
     assert.strictEqual(bare.ALFRED_CODE_HOOKS_OFF, 'docs-session:gate');
     undo2();
@@ -798,14 +875,14 @@ test('enterMember: the docs path and the off-list follow the member, and undo re
 test('hasMembers: true only where the start\'s chain lists another member', () =>
 {
     const at = tree({ ...MEMBERS, 'solo': { stamp: true, git: true }, 'one': { stamp: true, git: true, record: { children: ['a'] } }, 'one/a': { stamp: true, git: true, record: { parent: '..' } } });
-    const has = (rel, env = env0) => layout.hasMembers(at(rel), { env });
-    const seen = [];
+    const has = (rel: string, env: Env = env0) => layout.hasMembers(at(rel), { env });
+    const seen: string[] = [];
     const read = fs.readFileSync;
-    fs.readFileSync = (p, ...rest) => { seen.push(String(p)); return read(p, ...rest); };
+    fs.readFileSync = ((p: string, ...rest: unknown[]) => { seen.push(String(p)); return (read as (...args: unknown[]) => unknown)(p, ...rest); }) as unknown as typeof fs.readFileSync;
     let solo;
     try { solo = has('solo'); } finally { fs.readFileSync = read; }
     assert.strictEqual(solo, false);
-    assert.deepStrictEqual(seen.filter((p) => !/[\\/]\.alfred[\\/](?:workspace\.json|workspace)$/.test(p)), []);
+    assert.deepStrictEqual(seen.filter((p: string) => !/[\\/]\.alfred[\\/](?:workspace\.json|workspace)$/.test(p)), []);
     assert.strictEqual(has('ws'), true);
     assert.strictEqual(has('ws/web'), true);
     assert.strictEqual(has('one/a'), false);
@@ -814,7 +891,7 @@ test('hasMembers: true only where the start\'s chain lists another member', () =
     assert.strictEqual(layout.hasMembers(lone('ws/api'), { env: env0 }), true);
     fs.writeFileSync(path.join(at('ws'), '.alfred', 'workspace.json'), '{');
     assert.strictEqual(has('ws'), false);
-    const g = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
     const wt = tree({ 'ws': { stamp: true, git: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, record: { parent: '..' } } });
     g(wt('ws'), 'commit', '-q', '--allow-empty', '-m', 'x');
     g(wt('ws'), 'worktree', 'add', '-q', path.join(wt('.'), 'wt'));
@@ -822,8 +899,8 @@ test('hasMembers: true only where the start\'s chain lists another member', () =
 });
 
 // W3 Task 2: a folder at or below a path the parent's record ignores - both walkers end there, with no note.
-const both = (dir) => { same(dir); return shape(layout.workspaceChain(dir, { env: env0 })); };
-const roots = (c) => c.members.map((m) => m[1]);
+const both = (dir: string) => { same(dir); return shape(layout.workspaceChain(dir, { env: env0 })); };
+const roots = (c: ReturnType<typeof shape>) => c.members.map((m) => m[1]);
 
 test('ignored: the parent\'s list covers the child - no member, no note', () =>
 {
