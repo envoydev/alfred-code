@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const ws = require('./install/workspace.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const { readAside } = require('./workspace-include/effects.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-include-effects-'));

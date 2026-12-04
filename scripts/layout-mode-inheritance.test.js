@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const layout = require('../stack/hooks/layout.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const { realLong } = require('./test-paths.mts');
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'layout-mode-inherit-')));

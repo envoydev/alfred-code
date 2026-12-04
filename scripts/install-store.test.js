@@ -358,7 +358,7 @@ test('store: an uninstall removes the links first, the store items at their hash
 });
 
 // Workspace stage 3, Task 3: what a root holds for its joined members (memberPicks, the `member-picks:` line, the seats).
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const member = (repo, rel, picks, route = 'plugin') =>
 {
     fs.mkdirSync(path.join(repo, rel, '.claude'), { recursive: true });
@@ -462,7 +462,7 @@ test('root: a run that finds the root locked keeps its member-picks line and nam
 });
 
 // The keep (workspace-child-stacks, Task 5): what the root dropped that a set-aside child still uses.
-const { readWorkspaceValues } = require('./workspace-fixture.js');
+const { readWorkspaceValues } = require('./workspace-fixture.mts');
 const KEEP_SEL = `${ROOT_ONLY}skill csharp\n`;
 const setAside = (repo, keptFor, rel = 'api') => { member(repo, rel, ''); putWorkspace(repo, { children: [rel], includeAsked: [rel], keptFor }); };
 const keepState = (repo) => ({ stamp: fs.readFileSync(stampOf(repo), 'utf8'), store: fs.existsSync(store(repo, 'skills', 'csharp/SKILL.md')), link: lstat(claude(repo, 'skills', 'csharp')), record: readWorkspaceValues(repo) });

@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const nativeRules = require('./install/native-rules.js');
-const { putWorkspace, readWorkspaceValues } = require('./workspace-fixture.js');
+const { putWorkspace, readWorkspaceValues } = require('./workspace-fixture.mts');
 
 const RULE = 'angular-conventions';
 const KEPT_LINE = `rule ${RULE}`;

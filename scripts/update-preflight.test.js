@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { putWorkspace, readWorkspaceRecord } = require('./workspace-fixture.js');
+const { putWorkspace, readWorkspaceRecord } = require('./workspace-fixture.mts');
 
 const SCRIPT = path.join(__dirname, 'update-preflight.js');
 

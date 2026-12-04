@@ -14,7 +14,7 @@ const wsLib = require('./install/workspace.js');
 const stampLib = require('./install/stamp.js');
 const modes = require('./install/modes.js');
 const { applyEnv } = require('./install/settings.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const { realLong } = require('./test-paths.mts');
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'install-ws-modes-')));

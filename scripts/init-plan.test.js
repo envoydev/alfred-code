@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const { plan, render } = require('./init-plan.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const SCRIPT = path.join(__dirname, 'init-plan.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'init-plan-'));

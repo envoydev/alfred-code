@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const ws = require('./install/workspace.js');
 const { samePath } = require('./test-paths.mts');
-const { putWorkspace, readWorkspaceRecord, readWorkspaceValues } = require('./workspace-fixture.js');
+const { putWorkspace, readWorkspaceRecord, readWorkspaceValues } = require('./workspace-fixture.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

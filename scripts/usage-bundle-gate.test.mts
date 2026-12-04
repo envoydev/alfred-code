@@ -1,23 +1,22 @@
-'use strict';
 // The usage audit's bundle gate (stack/skills/capture-usage-report/scripts/bundle-gate.js): the batch closes at 12 bundles
 // OR at the first bundle boundary past the install's fresh-session trigger, and the same per-bundle call rewrites the
 // SUMMARY's bundle list. Audit 2026-10-11 SD12, session ae38c08f: a 12-bundle single-turn run on a 1M window crossed the
 // 400k trigger after bundle 4 and peaked at 719.5k (48.15M of 68.6M cache-read at or above 400k) with no Stop and no
 // compaction to offer a fresh session; and SUMMARY.md was written after 8 bundles and after 12, not after each.
 // Every case runs on every OS: the inputs are files, the engine is the stack's own fresh-session.js.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const GATE = path.join(__dirname, '..', 'stack', 'skills', 'capture-usage-report', 'scripts', 'bundle-gate.js');
+const GATE = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-usage-report', 'scripts', 'bundle-gate.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-gate-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 // A live-session transcript whose last assistant message carried `ctx` context, on a 1M-window model.
-function transcript(name, ctx, { model = 'claude-sonnet-5-5', crlf = false } = {})
+function transcript(name: string, ctx: number, { model = 'claude-sonnet-5-5', crlf = false }: { model?: string; crlf?: boolean } = {}): string
 {
     const rows = [
         { type: 'user', message: { role: 'user', content: 'audit the last sessions' } },
@@ -34,7 +33,7 @@ const project = () => fs.mkdtempSync(path.join(TMP, 'proj-'));
 // (the user's ruling of 2026-10-21), so an installed project's run carries them.
 const WINDOW_SEEDS = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000',
     ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '180000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '180000' };
-function gate(args, { cwd = project(), env = {} } = {})
+function gate(args: string[], { cwd = project(), env = {} }: { cwd?: string; env?: Record<string, string> } = {})
 {
     const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ALFRED_CODE_') && !/^CLAUDE_(CODE_SESSION_ID|PROJECT_DIR|CONFIG_DIR|CODE_AUTO)/.test(k)));
     const r = spawnSync(process.execPath, [GATE, ...args], { cwd, encoding: 'utf8', env: { ...clean, ...WINDOW_SEEDS, HOME: TMP, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct'), ...env } });
@@ -87,7 +86,7 @@ test('SD12 ae38c08f#3: the live session is found by CLAUDE_CODE_SESSION_ID under
 test('SD12 ae38c08f#6: --summary rewrites the bundle list in SUMMARY.md from the bundles on disk, the rest of the file kept', () =>
 {
     const root = path.join(TMP, 'usage-report');
-    const bundle = (sid, { start = '2026-10-05T16:11:59.967Z', fill = false, crlf = false } = {}) =>
+    const bundle = (sid: string, { start = '2026-10-05T16:11:59.967Z', fill = false, crlf = false }: { start?: string; fill?: boolean; crlf?: boolean } = {}) =>
     {
         fs.mkdirSync(path.join(root, sid), { recursive: true });
         const text = ['# Stack usage report', '', '## Environment', '', '| | |', '|---|---|', `| Session window | ${start} → 2026-10-05T16:56:33.273Z (45m) |`, '',
@@ -118,11 +117,11 @@ test('SD12 ae38c08f#6: --summary rewrites the bundle list in SUMMARY.md from the
 // Audit 2026-10-20 C40, 4d71a1b3: the gate said `next` 1,688 under the trigger after bundles that had grown the context
 // 26.7k and 15.0k, and that bundle ended 15.1k past it. The gate's own earlier readings in the transcript give the run's
 // largest growth between bundles; a margin under it closes now.
-function withReadings(name, readings, ctx)
+function withReadings(name: string, readings: number[], ctx: number): string
 {
     const file = transcript(name, ctx);
     const rows = fs.readFileSync(file, 'utf8').trim().split('\n');
-    const last = rows.pop();
+    const last = rows.pop() as string;
     readings.forEach((r, i) =>
     {
         const line = `BUNDLE-GATE: next - context ${r.toLocaleString('en-US')} of the fresh-session trigger 400,000; ${i + 1} of 12 bundles done`;
@@ -151,7 +150,7 @@ test('C40 4d71a1b3#2: a margin under the run\'s largest growth between bundles c
 });
 
 // W2 Task 6: --bundles <rel>=<dir> - a run at a workspace root lists every project's bundles in the one SUMMARY.
-function putBundle(dir, sid, { start = '2026-10-05T16:11:59.967Z', verdict = 'partly - the bundles landed', crlf = false } = {})
+function putBundle(dir: string, sid: string, { start = '2026-10-05T16:11:59.967Z', verdict = 'partly - the bundles landed', crlf = false }: { start?: string; verdict?: string; crlf?: boolean } = {}): void
 {
     fs.mkdirSync(path.join(dir, sid), { recursive: true });
     const text = ['# Stack usage report', '', '## Environment', '', '| | |', '|---|---|', `| Session window | ${start} → 2026-10-05T16:56:33.273Z (45m) |`, '',
@@ -159,16 +158,16 @@ function putBundle(dir, sid, { start = '2026-10-05T16:11:59.967Z', verdict = 'pa
     fs.writeFileSync(path.join(dir, sid, 'report-usage.md'), text);
 }
 // Three projects, each its own data root's usage-report folder; the root's folder holds the SUMMARY.
-function threeReports(name)
+function threeReports(name: string)
 {
     const ws = path.join(TMP, name);
-    const dirs = Object.fromEntries([['.', ''], ['api', 'api'], ['web', 'web']].map(([rel, sub]) => [rel, path.join(ws, sub, '.alfred', 'statistics', 'usage-report')]));
+    const dirs = Object.fromEntries(([['.', ''], ['api', 'api'], ['web', 'web']] as [string, string][]).map(([rel, sub]) => [rel, path.join(ws, sub, '.alfred', 'statistics', 'usage-report')])) as Record<'.' | 'api' | 'web', string>;
     putBundle(dirs['.'], 's-root', { start: '2026-10-07T10:00:00.000Z' });
     putBundle(dirs.api, 's-api', { start: '2026-10-05T10:00:00.000Z' });
     putBundle(dirs.web, 's-web', { start: '2026-10-06T10:00:00.000Z', verdict: 'FILL IN' });
     return { root: dirs['.'], dirs, flags: Object.entries(dirs).flatMap(([rel, d]) => ['--bundles', `${rel}=${d}`]) };
 }
-const tableOf = (file) => fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('|'));
+const tableOf = (file: string): string[] => fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('|'));
 
 test('--bundles: one row per bundle across three folders, a project column, the path from the SUMMARY\'s folder', () =>
 {

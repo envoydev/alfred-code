@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+// The stack's variables from the command line (workspace roles and variables, D5): the walks set values through this
+// in place of a hand merge into settings, and show what each key reads as.
+//
+//   node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...   (KEY= removes the key)
+//   node scripts/variables.js show --root <dir>
+//   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
+//
+// set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call.
+import { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import layoutLib from '../stack/hooks/layout.js';
+import variablesLib from './install/variables.js';
+import stamp from './install/stamp.js';
+import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';
+import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
+
+const require = createRequire(import.meta.url);
+
+// The plain-JS modules infer option objects from their defaults, which drops the keys this file passes; these state the members it calls.
+interface VariablesApi
+{
+    show(projectRoot: string, options?: { env?: NodeJS.ProcessEnv }): { key: string; value: string; source: string }[];
+    set(projectRoot: string, pairs: string[], options?: { scope?: string | undefined; env?: NodeJS.ProcessEnv }): { refused: string[] };
+    rootOf(place: string): string;
+}
+interface LayoutApi
+{
+    MODE_KEYS: readonly string[];
+    variablesOf(projectRoot: string, options?: { env?: NodeJS.ProcessEnv; dataRoot?: string }): { notes: string[] };
+}
+interface Advice
+{
+    value: string;
+    reason: string;
+    firm?: boolean;
+}
+interface WorkspaceApi
+{
+    chainValues(projectRoot: string, options?: { env?: NodeJS.ProcessEnv }): Record<string, unknown>;
+}
+interface DocsApi
+{
+    docsVersioningAdvice(input: { projectRoot: string; docsPath: string; scope: string; child: boolean }): Advice;
+}
+const variables = variablesLib as VariablesApi;
+const layout = layoutLib as LayoutApi;
+const ENTRY_FILE = fileURLToPath(new URL('./variables.js', import.meta.url));
+const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+
+const USAGE = [
+    'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...',
+    '       node scripts/variables.js show --root <dir>',
+    '       node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]',
+].join('\n');
+const SCOPES = ['project', 'user', 'local'];
+
+interface Args
+{
+    cmd: string;
+    root: string;
+    scope: string;
+    pairs: string[];
+    child: boolean;
+}
+
+export function parse(argv: string[]): Args | null
+{
+    const [cmd, ...rest] = argv;
+    if (cmd === undefined || !['set', 'show', 'recommend'].includes(cmd)) return null;
+    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false };
+    for (let i = 0; i < rest.length; i++)
+    {
+        const word = rest[i] as string;
+        if (word === '--root' || word === '--scope')
+        {
+            const value = rest[++i];
+            if (value === undefined || value.startsWith('--')) return null;
+            if (word === '--root') out.root = path.resolve(value);
+            else if (SCOPES.includes(value)) out.scope = value;
+            else return null;
+        }
+        else if (cmd === 'set' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) out.pairs.push(word);
+        else if (cmd === 'recommend' && word === '--child') out.child = true;
+        else return null;
+    }
+    return cmd === 'set' && !out.pairs.length ? null : out;
+}
+
+// Workspace versioning D10: the value a linked child inherits from its workspace root, as the walk's default - the
+// chain's normalised value, where no firm answer of the project's own layout outranks it (rankVersioning's order).
+function inheritedVersioning(root: string, advice: Advice, env: NodeJS.ProcessEnv)
+{
+    const chain = normaliseValue((require('./install/workspace.js') as WorkspaceApi).chainValues(path.resolve(root), { env })[DOCS_VERSIONING_KEY]);
+    return chainAnswers({ chain, advice } as Parameters<typeof chainAnswers>[0]);
+}
+
+// `env` is the launch env: the prelude the entry loads for its blocking stdio also applies the stack's variables to
+// process.env, which would make show name every inherited value `env`.
+export function main(env: NodeJS.ProcessEnv = process.env): number
+{
+    const args = parse(process.argv.slice(2));
+    if (!args)
+    {
+        console.error(USAGE);
+        return 2;
+    }
+    if (args.cmd === 'recommend')
+    {
+        const scope = args.scope || 'project';
+        const docsPath = (require('./install/copy.js') as typeof import('./install/copy.js')).resolveDocsRoot(args.root, scope);
+        const advice = (require('./install/docs.js') as DocsApi).docsVersioningAdvice({ projectRoot: args.root, docsPath, scope, child: args.child });
+        const inherited = args.child ? inheritedVersioning(args.root, advice, env) : undefined;
+        console.log(inherited ? `docs-versioning: from root ${inherited}` : `docs-versioning: recommend ${advice.value} - ${advice.reason}`);
+        return 0;
+    }
+    if (args.cmd === 'show')
+    {
+        for (const row of variables.show(args.root, { env })) console.log(`${row.key}=${row.value} (${row.source})`);
+        for (const note of layout.variablesOf(args.root, { env, dataRoot: variables.rootOf(path.resolve(args.root)) }).notes) console.log(note);
+        return 0;
+    }
+    // A mode is the user's typed word in the mode file, never a variable line: the whole call is refused, nothing written.
+    const MODES: Record<string, string> = { ALFRED_CODE_AUTO_RUN: 'auto-run on|off', ALFRED_CODE_AUTO_COMPACT: 'auto-compact on|off',
+        ALFRED_CODE_SCORING: 'scoring on|off', ALFRED_CODE_SCORING_LEVEL: 'scoring on|off <level>', ALFRED_CODE_SCORING_ROUNDS: 'scoring on|off <level> <rounds>',
+        ALFRED_CODE_GUARD_LEVEL: 'guard-level high|medium|low' };
+    const modes = args.pairs.map((p) => p.slice(0, p.indexOf('='))).filter((k) => layout.MODE_KEYS.includes(k));
+    for (const key of modes) console.error(`${key} is a mode - type /alfred-code:mode:${MODES[key]}`);
+    if (modes.length) return 1;
+    const got = variables.set(args.root, args.pairs, { scope: args.scope || undefined, env });
+    recordAnswer(args, got);
+    return got.refused.length ? 1 : 0;
+}
+
+// D3b: a docs versioning typed here is an answer the installer's remover never takes for a seed - read-merge-write of the
+// stamp's `answered-env:` line (markLine replaces the whole line); the key set to nothing leaves it. No stamp, no write. A stamp
+// that cannot be written is one `!!` line - the value already stands in `.variables`.
+function recordAnswer(args: Args, got: { refused: string[] })
+{
+    const pair = args.pairs.find((p) => p.startsWith(`${DOCS_VERSIONING_KEY}=`));
+    if (!pair || got.refused.includes(DOCS_VERSIONING_KEY)) return;
+    const file = stamp.stampFiles({ projectRoot: args.root }).read;
+    if (!file) return;
+    const held = stamp.readAnsweredEnv(file).filter((k) => k !== DOCS_VERSIONING_KEY);
+    const next = pair.length > DOCS_VERSIONING_KEY.length + 1 ? [...held, DOCS_VERSIONING_KEY] : held;
+    try { stamp.markLine(file, 'answered-env', next.length ? [...new Set(next)].sort().join(',') : null); }
+    catch (err)
+    {
+        const failure = err as NodeJS.ErrnoException;
+        const rel = path.relative(path.resolve(args.root), file).split(path.sep).join('/');
+        console.error(`!! ${rel} could not be written (${failure.code || failure.message}) - the value is set, but its answer is not recorded, so an update may take it for a seed`);
+    }
+}
+
+if (IS_MAIN)
+{
+    const launch = { ...process.env };
+    // A pipe's write is async on POSIX: blocking first, so process.exit never cuts the output short.
+    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    process.exit(main(launch));
+}
+

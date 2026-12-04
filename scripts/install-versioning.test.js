@@ -11,7 +11,7 @@ const copy = require('./install/copy.js');
 const stampLib = require('./install/stamp.js');
 const { rankVersioning, seedLeaves, chainAnswers } = require('./install/versioning/rank.mts');
 const { effectiveVersioning } = require('./install/versioning/effects.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 
 const KEY = 'ALFRED_CODE_DOCS_VERSIONING';

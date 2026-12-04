@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const models = require('../stack/hooks/agent-models.js');
 
 const { readFile, modelFor, entries, SKILLS_APPLY, SKILLS_WHY, FULL_IDS, MODEL_RE, HOSTS, KINDS } = models;

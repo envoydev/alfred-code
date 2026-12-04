@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const ws = require('./install/workspace.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const { hashItem } = require('./install/library.js');
 
 const CLI = path.join(__dirname, 'workspace.js');

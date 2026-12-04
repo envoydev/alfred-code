@@ -10,7 +10,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const TOOLS = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
 const tools = require(TOOLS);
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 // The data root and docs root are read from the process env as the hooks read them; this machine's own must not leak in.
 delete process.env.ALFRED_CODE_DATA_PATH;

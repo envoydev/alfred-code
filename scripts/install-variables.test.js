@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync, spawn } = require('node:child_process');
 const variables = require('./install/variables.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const CLI = path.join(__dirname, 'variables.js');
 const MOD = path.join(__dirname, 'install', 'variables.js');

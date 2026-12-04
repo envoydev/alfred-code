@@ -13,7 +13,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { verdictOf, legacyBlock, blockText } = require('./hook-test-env.mts');
 const { repo, section, HOOKS } = require('./docs-fixture');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 let n = 0;
 const sid = () => `docs-test-${process.pid}-${++n}`;

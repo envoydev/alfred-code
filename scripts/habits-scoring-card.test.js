@@ -40,7 +40,7 @@ test('the output-scoring seat: read-only tools, sonnet/xhigh, one Scope, the att
 // the Findings section, `opts.drop` / `opts.extra` remove or add a row id, `opts.evidence` replaces every quote.
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const SCORECARD = path.join(REPO, 'stack', 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js');
 const { grade, parseRubric, sealOf } = require(SCORECARD);
 // Every CLI run and score file sits in a throwaway project; the CLI env drops the stack's keys and the session's project

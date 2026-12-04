@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const GUARD = path.join(__dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
 const PLUGIN_ROOT = path.join(__dirname, '..');

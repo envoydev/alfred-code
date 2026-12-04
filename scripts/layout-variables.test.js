@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
 const layout = require('../stack/hooks/layout.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const ROOT = path.join(__dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');

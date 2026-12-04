@@ -1,16 +1,15 @@
-'use strict';
 // The usage audit's transcript reader (stack/skills/capture-usage-report/scripts/transcript-view.js) and the skill's
 // bundle-author split. 2026-10-17: one audit run's 69 bundle authors took the session's model (40 Opus, 29 Sonnet, $195
 // of $208) and spent about 44% of their calls on transcript digs, each through a helper script written for the question.
 // The reader answers those questions in one bounded call; the skill names the authors' model in the dispatch.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const SKILL = path.join(ROOT, 'stack', 'skills', 'capture-usage-report');
 const VIEW = path.join(SKILL, 'scripts', 'transcript-view.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-view-'));
@@ -19,8 +18,8 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const BIG = 'x'.repeat(60000);
 // A session: a typed prompt, a command run, an ask and its answer, an errored Bash, a 60k-char Read result, a seat with an
 // error of its own, a torn last line.
-function session(name) {
-  const t = (s) => `2026-10-17T10:00:${String(s).padStart(2, '0')}.000Z`;
+function session(name: string) {
+  const t = (s: number) => `2026-10-17T10:00:${String(s).padStart(2, '0')}.000Z`;
   const rows = [
     { type: 'user', timestamp: t(1), message: { role: 'user', content: 'fix the export' } },
     { type: 'user', timestamp: t(2), isMeta: true, message: { role: 'user', content: '<system-reminder>ignored</system-reminder>' } },
@@ -50,7 +49,7 @@ function session(name) {
   } }));
   return { file, usage };
 }
-const view = (...args) => {
+const view = (...args: string[]) => {
   const r = spawnSync(process.execPath, [VIEW, ...args], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
@@ -79,8 +78,8 @@ test('timeline, show and grep: one bounded line per row, rows by locator, matche
   const { file } = session('views');
   const tl = view('timeline', file, '--from', '4', '--to', '7').out.trim().split('\n');
   assert.deepEqual(tl.map((l) => l.split(' ')[0]), ['L4', 'L5', 'L6', 'L7']);
-  assert.match(tl[0], /^L4 10:00:04 assistant \[ctx 90k\] text: Size: small \/ Bash: npm test$/);
-  assert.match(tl[1], /^L5 10:00:05 result ERROR: 21 chars Exit code 1 3 failing$/);
+  assert.match(tl[0] as string, /^L4 10:00:04 assistant \[ctx 90k\] text: Size: small \/ Bash: npm test$/);
+  assert.match(tl[1] as string, /^L5 10:00:05 result ERROR: 21 chars Exit code 1 3 failing$/);
   const shown = view('show', file, 'L7,8-9', '--chars', '300').out;
   assert.match(shown, /== L7 user 2026-10-17T10:00:07\.000Z\n\[tool_result r1\] x{270,}\n\.\.\. \[\d+ more chars\]/);
   assert.match(shown, /== L8 assistant .*\n\[tool_use AskUserQuestion a1\] \{"questions"/);
@@ -108,7 +107,7 @@ test('usage errors exit 2 with the usage line; a missing transcript or bad json 
 });
 
 test('the skill: authors on a model named in the dispatch, the reader before any helper script, the spot check in step 5', () => {
-  const read = (rel) => fs.readFileSync(path.join(SKILL, rel), 'utf8').replace(/\s+/g, ' ');
+  const read = (rel: string) => fs.readFileSync(path.join(SKILL, rel), 'utf8').replace(/\s+/g, ' ');
   const skill = read('SKILL.md');
   assert.match(skill, /\*\*Who writes each bundle\.\*\* One session to audit, or no subagent dispatch: write it here\. Two or more: one AUTHOR subagent per bundle, never past `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once, each on a mid-tier model named in the dispatch \(`model: 'sonnet'` on Claude Code's Agent call\) - never a default seat, which takes this session's model/);
   assert.match(skill, /\*\*Gather with the reader, never a helper script\.\*\* Each bundle starts with `node <snapshot>\/stack\/skills\/capture-usage-report\/scripts\/transcript-view\.js pack <transcript> <usage json> --out <tmp>\/<sid>-evidence\.md`/);

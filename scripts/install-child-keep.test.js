@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const childKeep = require('./install/child-keep.js');
-const { putWorkspace, readWorkspaceValues } = require('./workspace-fixture.js');
+const { putWorkspace, readWorkspaceValues } = require('./workspace-fixture.mts');
 
 const ENV = { CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), 'child-keep-no-account'), ALFRED_CODE_WORKSPACE: '1' };
 const stampAt = (dir, lines = '') => { fs.mkdirSync(path.join(dir, '.claude'), { recursive: true }); fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), lines); };

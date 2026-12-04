@@ -10,7 +10,7 @@ const rt = require('./install/runtime.js');
 const wsLib = require('./install/workspace.js');
 const stampLib = require('./install/stamp.js');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const { realLong } = require('./test-paths.mts');
 
 const RULE = 'angular-conventions';

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const chain = require('../stack/hooks/secret-chain.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-chain-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

@@ -425,5 +425,5 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   with its reason.
 - Never widen a value template toward the project folder to stop a prompt. A real call that prompts stays a prompt,
   or gets a body spelling the gate already passes.
-- `scripts/walk-commands.test.js` holds every walk call to the gate, and its `EXPECTED_PROMPTS` keeps each walk at 3
+- `scripts/walk-commands.test.mts` holds every walk call to the gate, and its `EXPECTED_PROMPTS` keeps each walk at 3
   prompts or fewer. A change that adds a prompt fails it; raise the bar only on the user's word.

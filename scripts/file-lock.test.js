@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { STEP_MS, takeLock } = require('./install/file-lock.js');
 const ws = require('./install/workspace.js');
-const { readWorkspaceRecord } = require('./workspace-fixture.js');
+const { readWorkspaceRecord } = require('./workspace-fixture.mts');
 const variables = require('./install/variables.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'file-lock-'));

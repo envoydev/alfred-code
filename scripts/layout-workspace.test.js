@@ -9,7 +9,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const layout = require('../stack/hooks/layout.js');
 const ws = require('./install/workspace.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-ws-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

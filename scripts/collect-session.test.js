@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { makeSession, line } = require('./collect-fixture.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const { parseArgs, collect, scanTranscript, UsageError } = require('./collect-session.js');
 const { STORES } = require('./collect-stores.mts');
 const { samePath } = require('./test-paths.mts');

@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
 const HOOK = path.join(HOOKS, 'preferences-session.js');

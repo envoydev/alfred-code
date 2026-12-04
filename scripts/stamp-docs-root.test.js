@@ -279,7 +279,7 @@ test('--seed-versioning leaves an existing value untouched, byte for byte', () =
 });
 
 // Workspace versioning D10: a linked child whose workspace root answers the key holds no seed of its own.
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 function linkedChild(rootText, childText)
 {
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-ws-')));

@@ -10,7 +10,7 @@ const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const { readLedger, readLibrary, readSeatsRoute } = require('./install/stamp.js');
 const { CORE } = require('./plugin-placement.js');
 const rt = require('./install/runtime.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 
 const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const SELECTION = 'skill csharp\nagent evidence-gatherer\n';

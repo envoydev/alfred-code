@@ -304,7 +304,7 @@ test("workspace-file.js requires only Node's own modules", () =>
 
 test('workspace-fixture: putWorkspace then readWorkspaceRecord round-trips a record in each format', () =>
 {
-    const fx = require('./workspace-fixture.js');
+    const fx = require('./workspace-fixture.mts');
     const record = { parent: '../..', above: 'none', children: ['api', 'web/admin'], ignore: { skill: ['x'], docs: ['root'] } };
     for (const legacy of [true, false])
     {

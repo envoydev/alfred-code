@@ -153,7 +153,7 @@ test('the scan sees each access shape and passes over a process env read, a mess
 // Workspace versioning D10: `recommend --child` names the workspace root's value, so the walk shows it as the default.
 function linkedChild(rootText)
 {
-    const { putWorkspace } = require('./workspace-fixture.js');
+    const { putWorkspace } = require('./workspace-fixture.mts');
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'recommend-ws-')));
     const root = path.join(top, 'ws');
     const child = path.join(root, 'api');

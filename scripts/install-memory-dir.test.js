@@ -11,7 +11,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { seedRun, POSIX_ONLY, plantOlderRoot } = require('./seed-sandbox.js');
 const memoryDir = require('./install/memory-dir.js');
-const { putWorkspace } = require('./workspace-fixture.js');
+const { putWorkspace } = require('./workspace-fixture.mts');
 const layout = require('../stack/hooks/layout.js');
 const stamp = require('./install/stamp.js');
 
