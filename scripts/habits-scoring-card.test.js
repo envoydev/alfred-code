@@ -635,7 +635,7 @@ test('the output-scoring seat reads in two batched turns', () => {
 });
 
 // --- scoring.json (PF1 D11): written by scorecard.js alone, into the plan folder, from the call that releases
-const { examples, keyLines, shapeOf } = require('./plan-contract-fixture.js');
+const { examples, keyLines, shapeOf } = require('./plan-contract-fixture.mts');
 const PLAN_DIR = path.join(ROOT, '.alfred', 'docs', 'work', 'plans');
 fs.mkdirSync(PLAN_DIR, { recursive: true });
 const planTarget = (id) => `.alfred/docs/work/plans/${id}/${id}.md`;

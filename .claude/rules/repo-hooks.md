@@ -2085,7 +2085,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     fallback runs at Stop only (`when: 'changed'`), when the carried value is empty, and reads the history entry's
     folder plan; SessionStart keeps `null`. A folder plan's `handoffPrompt` names `plan-status.js resume`, with no
     backticks (R26).
-    Nine files carry `PF1 flat plan - until 4.0.0` (`scripts/plan-flat-readers.test.js` lists them): one grep finds
+    Nine files carry `PF1 flat plan - until 4.0.0` (`scripts/plan-flat-readers.test.mts` lists them): one grep finds
     what 4.0.0 removes.
   - `forge-session.js` (`SessionStart` + `SubagentStart`) with its engine `forge.js` (a library, the classifier) and `forge-lexicon.json` (the vocabulary, overlaid by
     `<data root>/forge-lexicon.json`: words under the keys the base has, and R013's three open maps - a host's kind in

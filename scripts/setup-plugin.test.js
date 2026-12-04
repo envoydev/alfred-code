@@ -989,7 +989,7 @@ test('configure and validate inventory through --print-plan --plan-out and apply
         assert.match(body, /kept-off/, `${name} reports what stays switched off`);
         assert.match(body, /keep-parked/, `${name} keeps a parked plugin parked`);
         assert.match(body, /\| tee "\$TMP\/install\.log"/, `${name} captures the run it greps`);
-        assert.ok(!/plugin-scan\.js/.test(body), `${name} no longer hand-filters the listing`);
+        assert.ok(!/plugin-scan\.mts/.test(body), `${name} no longer hand-filters the listing`);
     }
 });
 

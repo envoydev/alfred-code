@@ -1,14 +1,13 @@
-'use strict';
 // PF1 (plan 2, Task 6): every reader of a single-file plan carries the mark `PF1 flat plan - until 4.0.0` in a comment, so
 // 4.0.0 finds and removes them with one grep. A new flat reader joins this table or is not written.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(import.meta.dirname, '..');
 const MARK = 'PF1 flat plan - until 4.0.0';
-const AT_LEAST = {
+const AT_LEAST: Record<string, number> = {
     'stack/hooks/docs-session.js': 1,
     'stack/hooks/guard-stop-contract.js': 2,
     'stack/hooks/guard-fresh-session-start.js': 3,
@@ -19,7 +18,7 @@ const AT_LEAST = {
     'stack/hooks/plan-status.js': 1,
     'scripts/analyze-usage.js': 1,
 };
-const marked = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8').split(/\r?\n/).filter((l) => l.includes(MARK));
+const marked = (rel: string): string[] => fs.readFileSync(path.join(REPO, rel), 'utf8').split(/\r?\n/).filter((l) => l.includes(MARK));
 
 test('each flat reader carries the mark at least as often as the table says, always in a comment', () =>
 {

@@ -1,15 +1,14 @@
-'use strict';
 // The plan card's estimate line (2026-10-27): the session-inspector mod reads it as `estimateMin` and forecasts the
 // plan's time left from the finished cards' actual-to-estimate ratio, so the line's unit, its presence on every card
 // and its freeze once a card starts are the contract, and a collapse that dropped it would empty the ratio.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 const SKILL = 'stack/skills/habits-plan-writing/SKILL.md';
 
 test('both card shapes end with the estimate line', () =>

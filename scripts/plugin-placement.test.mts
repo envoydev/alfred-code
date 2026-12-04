@@ -1,13 +1,18 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { placement, formerCore, costOf, costToday, CORE, LIBRARY } = require('./plugin-placement.js');
-const { computeClosure } = require('./stack-select.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import placementLib from './plugin-placement.js';
+import stackSelect from './stack-select.js';
 
-const REPO = path.resolve(__dirname, '..');
-const p = placement();
+const { placement, formerCore, costOf, costToday, CORE, LIBRARY } = placementLib;
+const { computeClosure } = stackSelect;
+
+const REPO = path.resolve(import.meta.dirname, '..');
+interface Core { skills: string[]; agents: string[]; dependencies: string[] }
+interface Placement { plugins: Record<string, Core>; library: { skills: string[]; agents: string[] } }
+
+const p = placement() as Placement;
 const graph = JSON.parse(fs.readFileSync(path.join(REPO, 'meta/stack-graph.json'), 'utf8'));
 const recs = JSON.parse(fs.readFileSync(path.join(REPO, 'meta/recommendations.json'), 'utf8'));
 
@@ -36,7 +41,7 @@ test('every skill and every seat is a library copy, every habit included', () =>
 test('the core is the only plugin; every item has exactly one home', () => {
     assert.deepStrictEqual(Object.keys(p.plugins), [CORE]);
     assert.strictEqual(LIBRARY, 'library');
-    const core = p.plugins[CORE];
+    const core = p.plugins[CORE] as Core;
     for (const s of Object.keys(graph.skills))
         assert.ok(core.skills.includes(s) !== p.library.skills.includes(s), `skill ${s} has exactly one home`);
     for (const a of Object.keys(graph.agents))
@@ -49,8 +54,8 @@ test('the core is the only plugin; every item has exactly one home', () => {
 test('the opt-in skills and the opt-in agent are placed like every stack item', () => {
     for (const s of ['postgres', 'capture-usage-report', 'dotnet-web-backend'])
         assert.ok(p.library.skills.includes(s), `${s} is library`);
-    assert.ok(!p.library.skills.includes('plugin-authoring') && !p.plugins[CORE].skills.includes('plugin-authoring'), 'plugin-authoring left the shipped catalog (2.1.0)');
-    assert.ok(p.library.agents.includes('related-project-analyzer') && !p.plugins[CORE].agents.includes('related-project-analyzer'), 'the opt-in seat is library, absent until picked');
+    assert.ok(!p.library.skills.includes('plugin-authoring') && !(p.plugins[CORE] as Core).skills.includes('plugin-authoring'), 'plugin-authoring left the shipped catalog (2.1.0)');
+    assert.ok(p.library.agents.includes('related-project-analyzer') && !(p.plugins[CORE] as Core).agents.includes('related-project-analyzer'), 'the opt-in seat is library, absent until picked');
 });
 
 // What the core carried BEFORE 2.1.0 - the always closure - is what a 2.0.x install's read-back and

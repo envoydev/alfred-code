@@ -1,26 +1,25 @@
-'use strict';
 // The stack's own reviewers (the user's ruling of 2026-10-22: 'I want use our reviewers, not from claude code. You are
 // only allowed to take the useful data from them but use ours!'). /review-code and /review-security carry the method
 // borrowed from Claude Code's bundled reviews as inline passes; every shipped text points at them, never at the built-ins.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
-const description = (text) =>
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
+const description = (text: string): string =>
 {
     const block = /^---\n([\s\S]*?)\n---\n/.exec(text);
-    const line = block && /^description:\s*"?(.*?)"?\s*$/m.exec(block[1]);
-    return line ? line[1] : '';
+    const line = block && /^description:\s*"?(.*?)"?\s*$/m.exec(block[1] ?? '');
+    return line ? (line[1] ?? '') : '';
 };
 // The ask templates in a body: each fenced `ask` block's option labels, in order.
-const askOptions = (text) => [...text.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => m[1].split('\n').filter((l) => /^- '/.test(l)).map((l) => /^- '(.*)' - /.exec(l)[1]));
+const askOptions = (text: string): string[][] => [...text.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => (m[1] ?? '').split('\n').filter((l) => /^- '/.test(l)).map((l) => (/^- '(.*)' - /.exec(l) as RegExpExecArray)[1] ?? ''));
 // The bounded target read both reviews share: the checkpoint's way, every untracked file through --no-index, nothing
 // that moves the index.
-function boundedRead(rel)
+function boundedRead(rel: string): void
 {
     const text = read(rel);
     for (const s of ['git diff HEAD', 'git ls-files -o --exclude-standard', 'git diff --no-index -- /dev/null', '|| true', 'gh pr diff'])
@@ -50,11 +49,11 @@ test('review-code: reads the change set the bounded way, and every target form',
 test('review-code: eight passes in order, and the refute pass', () =>
 {
     const text = read('stack/skills/review-code/references/passes.md');
-    const passes = (text.split(/^## Passes\s*$/m)[1] || '').split(/^## /m)[0];
-    const firsts = [...passes.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m) => [Number(m[1]), m[2]]);
+    const passes = (text.split(/^## Passes\s*$/m)[1] || '').split(/^## /m)[0] ?? '';
+    const firsts = [...passes.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m): [number, string] => [Number(m[1]), m[2] ?? '']);
     const want = ['Each touched function', 'Removed behaviour', 'Callers and callees', 'Stack pitfalls', 'Wrapper', 'Altitude', 'Reuse', 'Conventions'];
     assert.deepEqual(firsts.map(([n]) => n), [1, 2, 3, 4, 5, 6, 7, 8]);
-    firsts.forEach(([, title], i) => assert.ok(title.startsWith(want[i]), `pass ${i + 1} opens '${want[i]}': ${title}`));
+    firsts.forEach(([, title], i) => assert.ok(title.startsWith(want[i] as string), `pass ${i + 1} opens '${want[i]}': ${title}`));
     const refute = squash(text.split(/^## Refute pass\s*$/m)[1] || '');
     for (const s of ['CONFIRMED', 'PLAUSIBLE', 'REFUTED', 'quoted line']) assert.ok(refute.includes(s), `the refute pass names ${s}`);
 });
@@ -74,13 +73,13 @@ test('review-code: report, no fixes, and a marked close ask', () =>
     for (const s of ['no cap', 'no padding', 'fixes nothing']) assert.ok(flat.includes(s), s);
     const asks = askOptions(text);
     assert.ok(asks.length >= 1, 'an ask template');
-    assert.equal(asks[asks.length - 1][0], 'Fix the confirmed ones (Recommended)');
+    assert.equal(asks[asks.length - 1]?.[0], 'Fix the confirmed ones (Recommended)');
 });
 
 // Final review 2026-10-22, the deferred minors the user asked to fix.
 test('review-code: a Findings line by severity, the order defined, as the checkpoint receipt copies it', () =>
 {
-    const report = squash((read('stack/skills/review-code/SKILL.md').split(/^## Report\s*$/m)[1] || '').split(/^## /m)[0]);
+    const report = squash((read('stack/skills/review-code/SKILL.md').split(/^## Report\s*$/m)[1] || '').split(/^## /m)[0] ?? '');
     assert.ok(report.includes('`Findings: <n> BLOCKER, <m> MATERIAL, <k> MINOR`'), 'the Findings line');
     for (const s of ['BLOCKER is', 'MATERIAL is', 'MINOR is']) assert.ok(report.includes(s), `${s} defined`);
     assert.doesNotMatch(report, /most severe first, correctness before cleanup:/, 'the order is defined, not only named');
@@ -104,8 +103,8 @@ test('review-security: the close names findings, the receipt\'s N is the target,
 {
     const text = read('stack/skills/review-security/SKILL.md');
     const asks = askOptions(text);
-    assert.equal(asks[asks.length - 1][0], 'Fix the findings (Recommended)', 'no CONFIRMED wording review-security never defines');
-    const receipt = squash((text.split(/^## Receipt\s*$/m)[1] || '').split(/^## /m)[0]);
+    assert.equal(asks[asks.length - 1]?.[0], 'Fix the findings (Recommended)', 'no CONFIRMED wording review-security never defines');
+    const receipt = squash((text.split(/^## Receipt\s*$/m)[1] || '').split(/^## /m)[0] ?? '');
     assert.ok(receipt.includes('`<N>` is the target\'s file list'), receipt);
     assert.ok(receipt.includes('without the over-clause'), 'the checkpoint hands receipt.js the verdict alone');
 });
@@ -126,7 +125,7 @@ test('review-code: the seat offer and the solve flows', () =>
 // (Recommended)' over plain TypeScript or Python named a seat the roster lacks - and auto-mode takes the marked option.
 test('review-code: offers a verifier seat only where the roster lists one', () =>
 {
-    const dispatch = squash((read('stack/skills/review-code/SKILL.md').split(/^## Dispatch\s*$/m)[1] || '').split(/^## /m)[0]);
+    const dispatch = squash((read('stack/skills/review-code/SKILL.md').split(/^## Dispatch\s*$/m)[1] || '').split(/^## /m)[0] ?? '');
     assert.ok(dispatch.includes('and the roster lists a `<stack>-verifier` for every touched stack'), dispatch);
     assert.match(dispatch, /Otherwise[^.]*run inline without asking/, 'no seat, no ask');
 });
@@ -135,7 +134,7 @@ test('review-code: offers a verifier seat only where the roster lists one', () =
 // a branch or PR not checked out was judged against the checkout's code; and the seat bar always counted the change set.
 test('both reviews: a branch or PR is compared with the default branch, read at its head and counted from its own diff', () =>
 {
-    const section = (text, name) => squash((text.split(new RegExp(`^## ${name}\\s*$`, 'm'))[1] || '').split(/^## /m)[0]);
+    const section = (text: string, name: string): string => squash((text.split(new RegExp(`^## ${name}\\s*$`, 'm'))[1] || '').split(/^## /m)[0] ?? '');
     for (const rel of ['stack/skills/review-code/SKILL.md', 'stack/skills/review-security/SKILL.md'])
     {
         const text = read(rel);
@@ -158,7 +157,7 @@ test('both reviews: a branch or PR is compared with the default branch, read at 
 // not hand over the session's own - and the security count then no longer matched `spec:`.
 test('both reviews: files untracked before the change began stay out, and the checkpoint hands over its paths', () =>
 {
-    const section = (text, name) => squash((text.split(new RegExp(`^## ${name}\\s*$`, 'm'))[1] || '').split(/^## /m)[0]);
+    const section = (text: string, name: string): string => squash((text.split(new RegExp(`^## ${name}\\s*$`, 'm'))[1] || '').split(/^## /m)[0] ?? '');
     for (const rel of ['stack/skills/review-code/SKILL.md', 'stack/skills/review-security/SKILL.md'])
     {
         const target = section(read(rel), 'Target');
@@ -173,7 +172,8 @@ test('both reviews: files untracked before the change began stay out, and the ch
 
 test('review-code: is always installed', () =>
 {
-    assert.ok(require('../meta/recommendations.json').always.skills.includes('review-code'));
+    const recs: { always: { skills: string[] } } = JSON.parse(fs.readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8'));
+    assert.ok(recs.always.skills.includes('review-code'));
 });
 
 test('review-security: description fits 15c', () =>
@@ -193,10 +193,10 @@ test('review-security: reads its target the bounded way', () =>
 test('review-security: the method in order', () =>
 {
     const text = read('stack/skills/review-security/references/method.md');
-    const firsts = [...text.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m) => [Number(m[1]), m[2]]);
+    const firsts = [...text.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m): [number, string] => [Number(m[1]), m[2] ?? '']);
     const want = ['Repo context', 'Departures', 'Taint trace', 'Categories', 'Confidence', 'Refute pass'];
     assert.deepEqual(firsts.map(([n]) => n), [1, 2, 3, 4, 5, 6]);
-    firsts.forEach(([, title], i) => assert.ok(title.startsWith(want[i]), `step ${i + 1} opens '${want[i]}': ${title}`));
+    firsts.forEach(([, title], i) => assert.ok(title.startsWith(want[i] as string), `step ${i + 1} opens '${want[i]}': ${title}`));
 });
 
 test('review-security: confidence bands, and leads never block', () =>
@@ -212,14 +212,14 @@ test('review-security: confidence bands, and leads never block', () =>
 test('review-security: what is NOT excluded here', () =>
 {
     const text = read('stack/skills/review-security/references/not-a-finding.md');
-    const section = (text.split(/^## Not excluded here\s*$/m)[1] || '').split(/^## /m)[0];
+    const section = (text.split(/^## Not excluded here\s*$/m)[1] || '').split(/^## /m)[0] ?? '';
     assert.ok(section.trim(), 'a Not excluded here section');
     const items = section.split('\n').filter((l) => /^- /.test(l));
     for (const re of [/markdown/i, /prompt/i, /environment variable[^\n]*CLI flag|CLI flag[^\n]*environment variable/i, /denial of service[^\n]*rate limit[^\n]*outdated depend/i])
     {
         const hit = items.filter((l) => re.test(l));
         assert.equal(hit.length, 1, `one line for ${re}`);
-        assert.match(hit[0], / - /, `the line says why: ${hit[0]}`);
+        assert.match(hit[0] as string, / - /, `the line says why: ${hit[0]}`);
     }
 });
 
@@ -227,7 +227,7 @@ test('review-security: what is NOT excluded here', () =>
 // secret in a tracked file' - the staged scan catches only credential-shaped literals.
 test('review-security: a secret in a tracked file is always a finding', () =>
 {
-    const dropped = (read('stack/skills/review-security/references/not-a-finding.md').split(/^## Dropped\s*$/m)[1] || '').split(/^## /m)[0];
+    const dropped = (read('stack/skills/review-security/references/not-a-finding.md').split(/^## Dropped\s*$/m)[1] || '').split(/^## /m)[0] ?? '';
     const line = dropped.split('\n').find((l) => /secret/i.test(l)) || '';
     assert.match(line, /a secret in a tracked file always is/, line);
     assert.doesNotMatch(line, /own committed/, 'no line hands committed secrets to another check');
@@ -242,20 +242,21 @@ test('review-security: a marked close ask', () =>
 {
     const asks = askOptions(read('stack/skills/review-security/SKILL.md'));
     assert.ok(asks.length >= 1, 'an ask template');
-    assert.equal(asks[asks.length - 1][0], 'Fix the findings (Recommended)');
+    assert.equal(asks[asks.length - 1]?.[0], 'Fix the findings (Recommended)');
 });
 
 test('review-security: is always installed', () =>
 {
-    assert.ok(require('../meta/recommendations.json').always.skills.includes('review-security'));
+    const recs: { always: { skills: string[] } } = JSON.parse(fs.readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8'));
+    assert.ok(recs.always.skills.includes('review-security'));
 });
 
 // Every shipped .md under these roots, and every manifest note, sends the model to ours: a line naming the built-in
 // slash command is the miss this test exists for.
-function shippedMd()
+function shippedMd(): string[]
 {
-    const out = [];
-    const walk = (dir) =>
+    const out: string[] = [];
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }))
         {
@@ -274,13 +275,13 @@ test('no shipped text sends the model to a built-in review', () =>
     const hits = [];
     for (const rel of shippedMd())
         read(rel).split('\n').forEach((line, i) => { if (BUILTIN_RE.test(line)) hits.push(`${rel}:${i + 1}`); });
-    const notes = [];
-    const walkNotes = (v, at) =>
+    const notes: [string, string][] = [];
+    const walkNotes = (v: unknown, at: string): void =>
     {
         if (Array.isArray(v)) v.forEach((x, i) => walkNotes(x, `${at}[${i}]`));
         else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) k === 'note' && typeof x === 'string' ? notes.push([at, x]) : walkNotes(x, `${at}.${k}`);
     };
-    walkNotes(require('../meta/stack-manifest.json'), 'manifest');
+    walkNotes(JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')), 'manifest');
     for (const [at, note] of notes) if (BUILTIN_RE.test(note)) hits.push(at);
     assert.deepEqual(hits, [], 'shipped lines naming a built-in review');
 });
@@ -290,7 +291,7 @@ test('built-in review: the checkpoint runs ours', () =>
     const text = read('stack/skills/habits-commit-checkpoint/SKILL.md');
     const step2 = squash((/^2\. \*\*Review\.\*\*[\s\S]*?(?=^\d+\. \*\*)/m.exec(text) || [''])[0]);
     assert.ok(step2.includes('`task-verify-code`') && step2.includes('`review-code`'), 'step 2 names both reviews');
-    const sec = squash((text.split(/^## The security half\s*$/m)[1] || '').split(/^## /m)[0]);
+    const sec = squash((text.split(/^## The security half\s*$/m)[1] || '').split(/^## /m)[0] ?? '');
     for (const s of ['`review-security`', 'test-only diff', 'integration-reviewer']) assert.ok(sec.includes(s), `the security half keeps ${s}`);
 });
 
@@ -326,13 +327,13 @@ test('built-in review: security-auditor takes review-security\'s diff brief as i
 {
     const text = read('stack/agents/security-auditor.md');
     assert.doesNotMatch(description(text), /just the current diff/, 'the description no longer refuses the dispatch review-security makes');
-    const conv = (text.split(/^## Conventions\s*$/m)[1] || '').split(/^## /m)[0];
+    const conv = (text.split(/^## Conventions\s*$/m)[1] || '').split(/^## /m)[0] ?? '';
     const bullet = squash(conv.split('\n- ').find((l) => /diff brief/.test(l)) || '');
     assert.ok(bullet.includes('dispatched by the `review-security` skill with a diff brief'), bullet);
     assert.ok(bullet.includes('that brief is the spec'), 'the brief is the spec');
     assert.ok(/bands/.test(bullet) && /leads/.test(bullet) && bullet.includes('`security:`'), 'its bands, leads and receipt line');
     assert.ok(bullet.includes('skip the handoff WRITE'), 'no hand-off write');
-    const dispatch = squash((read('stack/skills/review-security/SKILL.md').split(/^## Dispatch\s*$/m)[1] || '').split(/^## /m)[0]);
+    const dispatch = squash((read('stack/skills/review-security/SKILL.md').split(/^## Dispatch\s*$/m)[1] || '').split(/^## /m)[0] ?? '');
     assert.ok(dispatch.includes('a diff brief'), 'review-security names the brief the seat keys on');
     assert.doesNotMatch(dispatch, /returns the same table/, 'no claim the posture report matches');
 });
