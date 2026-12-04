@@ -222,10 +222,10 @@ for (const tool of HOLD_TOOLS) {
 // The data-class guard's routes (the data-class spec; docs/data-class-guard-evidence.md measured 0 asks over 3,111 local Reads and
 // 0 denies over its 7 judged queries): an ask is JSON, never an exit 2, and the corpus holds no query that carries project code.
 UNEXERCISED['guard-data-class.js::PreToolUse:Read'] =
-  'a Read of a dump or a document is the host\'s ask, never an exit 2, and the corpus holds none; the gate fires in guard-data-class-main.test.js and its asks are counted by guard-data-class-replay.js';
+  'a Read of a dump or a document is the host\'s ask, never an exit 2, and the corpus holds none; the gate fires in guard-data-class-main.test.mts and its asks are counted by guard-data-class-replay.js';
 for (const tool of ['WebSearch', 'WebFetch'].concat(DOC_SERVER_NAMES.flatMap((s) => DOC_TOOL_NAMES.map((t) => `mcp__${s}__${t}`)))) {
   UNEXERCISED[`guard-data-class.js::PreToolUse:${tool}`] =
-    'the corpus holds no outside query that carries project code; the gate fires in guard-data-class-main.test.js';
+    'the corpus holds no outside query that carries project code; the gate fires in guard-data-class-main.test.mts';
 }
 
 const routeId = (r: { hook: string; event: string }, tool?: string) => `${r.hook}::${r.event}${tool ? ':' + tool : ''}`;

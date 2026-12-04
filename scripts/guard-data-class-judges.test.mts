@@ -1,21 +1,40 @@
 #!/usr/bin/env node
 // Final-review suite for the pure judges of stack/hooks/guard-data-class.js. Runs with `npm test` (node --test).
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
+isolateHookSuite();
+// The hook reads the stack's variables at load: it stays a call after isolateHookSuite().
+const require = createRequire(import.meta.url);
 
-const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class.js'));
+interface SensitiveLists { listed: string[]; cleared: string[] }
+interface DumpFile { base: string; ext: string; bytes: number; tracked: boolean; head: string | null }
+interface JudgeContext { prelude: { partOff: () => boolean; canAsk: () => boolean }; root: string; payload: Record<string, unknown> }
+interface Judges
+{
+  piiCounts: (text: string) => { cards: number };
+  dumpVerdict: (file: DumpFile) => { branch: string; why: string } | null;
+  documentVerdict: (file: { ext: string; tracked: boolean; listed: boolean }) => { branch: string; kind: string } | null;
+  codeLines: (text: string) => number;
+  globMatch: (glob: string, rel: string) => boolean;
+  pathState: (rel: string | null, lists: SensitiveLists) => string | null;
+  parseSensitivePaths: (text: string | null) => SensitiveLists;
+  relativizeTokens: (tokens: string[], roots: string[]) => { tokens: string[]; aliases: { token: string; rel: string }[] };
+  judgeCall: (ctx: JudgeContext) => { mode: string } | null;
+  sessionStore: (file: string, stores: { configDir: string; root: string; dataRoot: string }) => boolean;
+}
+const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class.js')) as Judges;
 const { piiCounts, dumpVerdict, documentVerdict, codeLines, globMatch, pathState, parseSensitivePaths, relativizeTokens, judgeCall } = judges;
 
-const lines = (values) => values.join('\n');
+const lines = (values: string[]): string => values.join('\n');
 
-function luhnComplete(prefix) {
+function luhnComplete(prefix: string): string {
   for (let check = 0; check < 10; check++) {
     const digits = prefix + check;
     let sum = 0;
@@ -76,7 +95,7 @@ test('E3: spaced-out code keeps its count, as it did before the review', () => {
 
 test('documentVerdict: an untracked .key is no business document', () => {
   assert.equal(documentVerdict({ ext: '.key', tracked: false, listed: false }), null);
-  assert.equal(documentVerdict({ ext: '.pptx', tracked: false, listed: false }).branch, 'document-untracked');
+  assert.equal(documentVerdict({ ext: '.pptx', tracked: false, listed: false })?.branch, 'document-untracked');
 });
 
 test('globMatch: a glob with no slash matches the basename at any depth, one with a slash stays anchored', () => {
@@ -104,15 +123,15 @@ test('judgeCall asks who answers only when a Read verdict needs the choice, neve
     fs.writeFileSync(path.join(dir, 'notes.js'), 'x');
     let asked = 0;
     const prelude = { partOff: () => false, canAsk: () => (asked++, true) };
-    const ctx = (payload) => ({ prelude, root: dir, payload: { cwd: dir, ...payload } });
+    const ctx = (payload: Record<string, unknown>): JudgeContext => ({ prelude, root: dir, payload: { cwd: dir, ...payload } });
     assert.equal(judgeCall(ctx({ tool_name: 'WebSearch', tool_input: { query: 'node 22 fs.rmSync recursive' } })), null);
     assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'notes.js') } })), null);
     assert.equal(asked, 0);
-    assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } })).mode, 'ask');
+    assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } }))?.mode, 'ask');
     assert.equal(asked, 1);
     prelude.canAsk = () => false;
-    assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } })).mode, 'deny');
-    assert.equal(judgeCall(ctx({ permission_mode: 'dontAsk', tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } })).mode, 'deny');
+    assert.equal(judgeCall(ctx({ tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } }))?.mode, 'deny');
+    assert.equal(judgeCall(ctx({ permission_mode: 'dontAsk', tool_name: 'Read', tool_input: { file_path: path.join(dir, 'orders.csv') } }))?.mode, 'deny');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -1,26 +1,29 @@
 #!/usr/bin/env node
 // Payload suite for stack/hooks/guard-data-class.js: a JSON payload on stdin through the real file. Runs with `npm test`.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { verdictOf, blockText } = require('./hook-test-env.mts');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, verdictOf, blockText } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
+isolateHookSuite();
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-data-class.js');
+type Run = ReturnType<typeof run>;
+interface Decision { hookEventName: string; permissionDecision: string; permissionDecisionReason: string; additionalContext: string }
+interface LedgerRow { reason: string; detail: { mode: string; base: string; branch: string; counts: { elapsedMs: number } } }
+
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-data-class.js');
 const BIG = 200 * 1024;
 const SESSION = 'suite';
-const made = [];
+const made: string[] = [];
 test.after(() => {
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const git = (dir, ...argv) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...argv], { cwd: dir, encoding: 'utf8' }).status, 0);
-function project(files = {}) {
+const git = (dir: string, ...argv: string[]) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...argv], { cwd: dir, encoding: 'utf8' }).status, 0);
+function project(files: Record<string, string | Buffer> = {}): string {
   const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'data-class-')));
   made.push(dir);
   git(dir, 'init', '-q');
@@ -28,21 +31,21 @@ function project(files = {}) {
   for (const [name, content] of Object.entries(files)) put(dir, name, content);
   return dir;
 }
-function put(dir, name, content) {
+function put(dir: string, name: string, content: string | Buffer): void {
   fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
   fs.writeFileSync(path.join(dir, name), content);
 }
-function run(dir, payload, env = {}) {
+function run(dir: string, payload: Record<string, unknown>, env: Record<string, string> = {}) {
   const full = { tool_input: {}, session_id: SESSION, cwd: dir, ...payload };
-  const base = { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env };
+  const base: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env };
   delete base.CLAUDE_CODE_ENTRYPOINT;
   return spawnSync(process.execPath, [HOOK], { input: JSON.stringify(full), encoding: 'utf8', cwd: dir, env: base });
 }
-const read = (dir, file, extra = {}) => run(dir, { tool_name: 'Read', tool_input: { file_path: path.join(dir, file) }, ...extra });
-const search = (dir, query, env) => run(dir, { tool_name: 'WebSearch', tool_input: { query } }, env);
-const decision = (r) => JSON.parse(r.stdout).hookSpecificOutput;
-const silent = (r) => assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
-const ledger = (dir) => {
+const read = (dir: string, file: string, extra: Record<string, unknown> = {}) => run(dir, { tool_name: 'Read', tool_input: { file_path: path.join(dir, file) }, ...extra });
+const search = (dir: string, query: string, env?: Record<string, string>) => run(dir, { tool_name: 'WebSearch', tool_input: { query } }, env);
+const decision = (r: Run): Decision => JSON.parse(r.stdout).hookSpecificOutput;
+const silent = (r: Run) => assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+const ledger = (dir: string): LedgerRow[] => {
   const file = path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${SESSION}.jsonl`);
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
 };
@@ -80,7 +83,7 @@ test('dontAsk, bypassPermissions and an unattended run deny without naming the l
   for (const mode of ['default', 'auto', 'plan', 'acceptEdits']) assert.equal(decision(read(dir, 'data/orders.csv', { permission_mode: mode })).permissionDecision, 'ask', mode);
   const bypass = read(dir, 'data/orders.csv', { permission_mode: 'bypassPermissions' });
   assert.deepEqual([bypass.status, verdictOf(bypass)], [0, 'deny'], 'bypassPermissions answers no ask (canAsk replaces nobodyAnswers)');
-  assert.equal(ledger(dir).at(-1).detail.mode, 'deny', 'the ledger row names the deny');
+  assert.equal(ledger(dir).at(-1)?.detail.mode, 'deny', 'the ledger row names the deny');
 });
 
 test('a cleared line, a part off and the whole hook off keep a read silent', () => {
@@ -180,9 +183,11 @@ test('a git that outlasts the deadline passes the query and writes one egress-un
   silent(search(dir, 'why does applyDiscount round wrong', env));
   const rows = ledger(dir);
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].detail.branch, 'egress-unjudged');
-  assert.equal(rows[0].detail.base, 'WebSearch');
-  assert.ok(rows[0].detail.counts.elapsedMs >= 400);
+  const [row] = rows;
+  assert.ok(row);
+  assert.equal(row.detail.branch, 'egress-unjudged');
+  assert.equal(row.detail.base, 'WebSearch');
+  assert.ok(row.detail.counts.elapsedMs >= 400);
 });
 
 test('each verdict writes one ledger row with branch, mode, a basename and counts, never a value or a query', () => {
@@ -193,9 +198,11 @@ test('each verdict writes one ledger row with branch, mode, a basename and count
   search(dir, 'why does applyDiscount in src/pricing.js round wrong');
   const rows = ledger(dir);
   assert.deepEqual(rows.map((r) => [r.reason, r.detail.mode, r.detail.base]), [['data-class dump-size', 'ask', 'orders.csv'], ['data-class dump-size', 'deny', 'orders.csv'], ['data-class egress', 'deny', 'WebSearch']]);
-  assert.deepEqual(rows[0].detail.counts, { bytes: BIG });
-  assert.deepEqual(rows[2].detail.counts, { paths: 1, names: 1, codeLines: 0 });
-  for (const key of ['ts', 'hook', 'event', 'tool', 'agent', 'tool_use_id']) assert.ok(key in rows[0], key);
+  const [first, , third] = rows;
+  assert.ok(first && third);
+  assert.deepEqual(first.detail.counts, { bytes: BIG });
+  assert.deepEqual(third.detail.counts, { paths: 1, names: 1, codeLines: 0 });
+  for (const key of ['ts', 'hook', 'event', 'tool', 'agent', 'tool_use_id']) assert.ok(key in first, key);
   const text = JSON.stringify(rows);
   for (const leak of ['applyDiscount', 'pricing.js', 'round wrong', dir]) assert.ok(!text.includes(leak), leak);
 });
@@ -208,7 +215,7 @@ test('a repo never set up stands the hook down, a set-up one does not', () => {
   silent(run(dir, { tool_name: 'Read', tool_input: { file_path: path.join(dir, 'data/orders.csv') } }, env));
 });
 
-function outside(files = {}) {
+function outside(files: Record<string, string | Buffer> = {}): string {
   const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'data-class-out-')));
   made.push(dir);
   for (const [name, content] of Object.entries(files)) put(dir, name, content);
@@ -268,7 +275,7 @@ test('timing: p50 and max of 20 WebSearch runs', () => {
     times.push(Number(process.hrtime.bigint() - start) / 1e6);
   }
   times.sort((a, b) => a - b);
-  console.log(`# WebSearch runs: p50 ${Math.round(times[10])} ms, max ${Math.round(times[19])} ms`);
+  console.log(`# WebSearch runs: p50 ${Math.round(times[10] ?? NaN)} ms, max ${Math.round(times[19] ?? NaN)} ms`);
 });
 
 test('E2: a public question passes beside a type annotation, a vendored library and docs prose', () => {

@@ -1,54 +1,57 @@
-'use strict';
 // B1 (session audit 2026-11-27, row R1): `claude plugin uninstall|disable alfred-code... --scope <s>` took the core out of
 // one settings scope only, yet the config guard asked as if every guard went down. When another scope's `enabledPlugins`
 // still holds the core, the call passes with a one-line note; the last scope that keeps the core still asks.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { blockText } = require('./hook-test-env.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, blockText } from './hook-test-env.mts';
+import hookInprocess from './hook-inprocess.js';
+import { realLong } from './test-paths.mts';
+isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { runHook } = require('./hook-inprocess.js');
-const { realLong } = require('./test-paths.mts');
+const { runHook } = hookInprocess;
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-scopes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const CORE = 'alfred-code@envoydev';
-const SCOPE_FILE = { user: ['home', '.claude', 'settings.json'], project: ['root', '.claude', 'settings.json'], local: ['root', '.claude', 'settings.local.json'] };
-const settings = (plugins) => `${JSON.stringify({ model: 'sonnet', enabledPlugins: plugins }, null, 2)}\n`;
+type Scope = 'user' | 'project' | 'local';
+type Base = 'root' | 'home';
+interface Project { root: string; home: string; env: NodeJS.ProcessEnv }
+const SCOPE_FILE: Record<string, [Base, ...string[]]> = { user: ['home', '.claude', 'settings.json'], project: ['root', '.claude', 'settings.json'], local: ['root', '.claude', 'settings.local.json'] };
+const settings = (plugins: unknown): string => `${JSON.stringify({ model: 'sonnet', enabledPlugins: plugins }, null, 2)}\n`;
 
 // A set-up project with a home of its own: the user scope file lives under that home, never the runner's ~/.claude.
-function project(name, enabledAt = {}) {
+function project(name: string, enabledAt: Record<string, unknown> = {}): Project {
   const root = realLong(fs.mkdtempSync(path.join(TMP, `${name}-`)));
   const home = realLong(fs.mkdtempSync(path.join(TMP, `${name}-home-`)));
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'version: 3.6.0\n');
   spawnSync('git', ['init', '-q'], { cwd: root });
-  const at = { root, home };
+  const at: Record<Base, string> = { root, home };
   for (const [scope, plugins] of Object.entries(enabledAt)) {
-    const [base, ...rest] = SCOPE_FILE[scope];
+    const [base, ...rest] = SCOPE_FILE[scope] as [Base, ...string[]];
     fs.writeFileSync(path.join(at[base], ...rest), typeof plugins === 'string' ? plugins : settings(plugins));
   }
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_PROJECT_DIR: root,
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_PROJECT_DIR: root,
     ALFRED_CODE_HOOK_LOG_DIR: path.join(root, 'log') };
   return { root, home, env };
 }
-const run = (p, command) => {
+const run = (p: Project, command: string) => {
   const r = runHook('guard-config-protection.js', { session_id: 'scopes-sess', cwd: p.root, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } },
     { env: p.env, cwd: p.root });
   return { ask: blockText(r) !== null && blockText(r) !== undefined && blockText(r) !== '', text: blockText(r) || '', stdout: r.stdout, status: r.status };
 };
-const noteOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
+const noteOf = (r: { stdout: string }): string => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
 const ON = { [CORE]: true };
 
 // Claude Code's precedence is local > project > user: a disable writes false at its scope, and a false there beats a true below it.
-const RANK = { local: 3, project: 2, user: 1 };
-for (const [keeper, removed] of [['user', 'project'], ['user', 'local'], ['project', 'user'], ['project', 'local'], ['local', 'user'], ['local', 'project']]) {
+const RANK: Record<Scope, number> = { local: 3, project: 2, user: 1 };
+for (const [keeper, removed] of [['user', 'project'], ['user', 'local'], ['project', 'user'], ['project', 'local'], ['local', 'user'], ['local', 'project']] satisfies [Scope, Scope][]) {
   test(`B1: removing the core at ${removed} scope passes with a note when ${keeper} scope still enables it`, () => {
     const p = project(`keep-${keeper}-${removed}`, { [keeper]: ON, [removed]: ON });
     for (const verb of ['uninstall', 'remove']) {
@@ -131,7 +134,7 @@ test('B1: a command that removes every scope that enables the core asks, though 
 });
 
 test('B1: a keeper that holds the core false, another plugin only, or a file that does not parse is no keeper', () => {
-  for (const [why, kept] of [['the core false', { [CORE]: false }], ['another plugin only', { 'other@m': true }], ['a file that does not parse', '{ not json']]) {
+  for (const [why, kept] of [['the core false', { [CORE]: false }], ['another plugin only', { 'other@m': true }], ['a file that does not parse', '{ not json']] satisfies [string, unknown][]) {
     const p = project(`nokeeper-${why.replace(/\W+/g, '-')}`, { user: kept, project: ON });
     const r = run(p, `claude plugin uninstall ${CORE} --scope project`);
     assert.equal(r.ask, true, why);
