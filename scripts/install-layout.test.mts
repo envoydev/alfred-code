@@ -1,37 +1,45 @@
-'use strict';
 // THE 2.8.0 LAYOUT MOVE (docs.migrateLayout, stack/hooks/layout.js LAYOUT_MOVES): an older project's hook state and ledgers
 // leave the docs root for the data root's state/ and statistics/, its working papers gather under work/ and the quality
 // loops' output under quality/. Each case builds the 2.7.0 layout in a temp git repo and reads the tree back: tracked
 // docs move as git renames, a clash keeps the old file, any failure puts every file back, a second run changes nothing.
 
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const docs = require('./install/docs.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
+import docs from './install/docs.js';
+
+const require = createRequire(import.meta.url);
+isolateHookSuite();
+
+interface LayoutMove { from: string; base: string; to: string; rename?: Readonly<Record<string, string>>; lintOnly?: boolean }
+interface LayoutOptions { projectRoot: string; docsPath: string; dataPath: string; log?: (message: string) => void; moves?: readonly LayoutMove[]; leave?: string[]; tail?: boolean; told?: string[] }
+interface LayoutResult { moved: string[]; kept: string[]; removed: string[]; merged: string[]; untrackTold: string[] }
+const migrateLayout = docs.migrateLayout as unknown as (options: LayoutOptions) => LayoutResult;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-layout-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let seq = 0;
-const git = (root, ...args) => execFileSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', ...args], { cwd: root, encoding: 'utf8' });
-function repo()
+const git = (root: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', ...args], { cwd: root, encoding: 'utf8' });
+function repo(): string
 {
     const root = path.join(TMP, `p-${seq++}`);
     fs.mkdirSync(root, { recursive: true });
     git(root, 'init', '-q');
     return root;
 }
-const put = (root, rel, text = `${rel}\n`) => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-const has = (root, rel) => fs.existsSync(path.join(root, ...rel.split('/')));
-const text = (root, rel) => fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8');
+const put = (root: string, rel: string, text: string = `${rel}\n`): void => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+const has = (root: string, rel: string): boolean => fs.existsSync(path.join(root, ...rel.split('/')));
+const text = (root: string, rel: string): string => fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8');
 // Every file and folder under the project but .git, as `<rel>` / `<rel>/` with each file's bytes.
-function tree(root)
+function tree(root: string): Record<string, string>
 {
-    const out = {};
-    const walk = (dir) =>
+    const out: Record<string, string> = {};
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -45,10 +53,10 @@ function tree(root)
     walk(root);
     return out;
 }
-const migrate = (root, opts = {}) =>
+const migrate = (root: string, opts: Partial<LayoutOptions> = {}) =>
 {
-    const logs = [];
-    const r = docs.migrateLayout({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred', log: (m) => logs.push(m), ...opts });
+    const logs: string[] = [];
+    const r = migrateLayout({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred', log: (m: string) => logs.push(m), ...opts });
     return { ...r, logs };
 };
 
@@ -63,7 +71,7 @@ const OLD = {
     'cross-project-tasks/other.md': 'docs/work/cross-project-tasks/other.md', 'related-context/paper.md': 'docs/work/cross-project-tasks/paper.md',
     'test-coverage/COVERAGE.md': 'docs/quality/COVERAGE-QUALITY.md', 'test-coverage/raw/dotnet/x.xml': 'docs/quality/coverage-raw/dotnet/x.xml', 'loops/run.md': 'docs/quality/loops/run.md',
 };
-function oldLayout(root)
+function oldLayout(root: string): void
 {
     for (const rel of Object.keys(OLD)) put(root, `.alfred/docs/${rel}`);
     put(root, '.alfred/docs/architecture/ARCHITECTURE.md', '# arch\n');
@@ -222,7 +230,7 @@ test('a failure on the third file puts the first two back and rethrows', () =>
     const before = tree(root);
     const real = fs.renameSync;
     let calls = 0;
-    fs.renameSync = (...args) => { calls += 1; if (calls === 3) throw new Error('EBUSY: the third file'); return real(...args); };
+    fs.renameSync = (...args: Parameters<typeof fs.renameSync>) => { calls += 1; if (calls === 3) throw new Error('EBUSY: the third file'); return real(...args); };
     try { assert.throws(() => migrate(root), /EBUSY: the third file/); }
     finally { fs.renameSync = real; }
     assert.deepStrictEqual(tree(root), before, 'the tree equals the starting tree, no new folder left behind');
@@ -321,7 +329,7 @@ test('a rename row: a failing move puts every file back', () =>
     const before = tree(root);
     const real = fs.renameSync;
     let calls = 0;
-    fs.renameSync = (...args) => { calls += 1; if (calls === 2) throw new Error('EACCES: the second file'); return real(...args); };
+    fs.renameSync = (...args: Parameters<typeof fs.renameSync>) => { calls += 1; if (calls === 2) throw new Error('EACCES: the second file'); return real(...args); };
     try { assert.throws(() => migrate(root, { moves: QMOVES }), /EACCES: the second file/); }
     finally { fs.renameSync = real; }
     assert.deepStrictEqual(tree(root), before);
@@ -329,7 +337,7 @@ test('a rename row: a failing move puts every file back', () =>
 
 // The architecture map's row (spec 2026-10-29 2.1): lint 65 reads it, the general move skips it, and
 // docs.migrateArchitecture runs it on its own with `leave` and `tail: false`.
-const ARCH_ROW = { from: 'architecture', base: 'docs', to: 'awareness', rename: require('../stack/hooks/layout.js').ARCH_RENAME };
+const ARCH_ROW = { from: 'architecture', base: 'docs', to: 'awareness', rename: (require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).ARCH_RENAME };
 
 test('a lintOnly row is skipped by migrateLayout', () =>
 {
@@ -339,7 +347,7 @@ test('a lintOnly row is skipped by migrateLayout', () =>
     const r = migrate(root, { moves: [{ ...ARCH_ROW, lintOnly: true }] });
     assert.deepStrictEqual(tree(root), before);
     assert.deepStrictEqual(r.logs, ['  layout: current']);
-    assert.ok(require('../stack/hooks/layout.js').LAYOUT_MOVES.some((m) => m.from === 'architecture' && m.lintOnly === true && m.to === 'awareness'), 'the shipped table carries it lint-only');
+    assert.ok((require('../stack/hooks/layout.js') as { LAYOUT_MOVES: readonly LayoutMove[] }).LAYOUT_MOVES.some((m) => m.from === 'architecture' && m.lintOnly === true && m.to === 'awareness'), 'the shipped table carries it lint-only');
 });
 
 test('leave and tail: false keep the log to the moves', () =>
@@ -361,9 +369,9 @@ test('leave and tail: false keep the log to the moves', () =>
 // never changes the index for it - a staged deletion, once committed, deletes the file from every teammate's checkout on
 // their next pull - so each one is named once, with the command that stops tracking it, and recorded in the stamp.
 const DATA_IGNORE = '/*\n!/.gitignore\n!/docs/\n';
-const C5_LINE = (p) => `  layout: ${p} is ignored state git still tracks - \`git rm --cached -- ${p}\` stops tracking it; committed, that deletes it from every teammate's checkout on their next pull`;
-const c5Lines = (logs) => logs.filter((l) => l.includes('is ignored state git still tracks'));
-const lsFiles = (root) => git(root, 'ls-files').split('\n').filter(Boolean);
+const C5_LINE = (p: string): string => `  layout: ${p} is ignored state git still tracks - \`git rm --cached -- ${p}\` stops tracking it; committed, that deletes it from every teammate's checkout on their next pull`;
+const c5Lines = (logs: string[]): string[] => logs.filter((l) => l.includes('is ignored state git still tracks'));
+const lsFiles = (root: string): string[] => git(root, 'ls-files').split('\n').filter(Boolean);
 
 test('ab-C5: a state file the layout move puts under an ignored path is named with its untrack command', () =>
 {
@@ -413,12 +421,12 @@ test('ab-C5: a move that throws prints nothing', () =>
     git(root, 'commit', '-qm', 'state');
     put(root, '.alfred/docs/hook-blocks/a.jsonl');
     put(root, '.alfred/docs/hook-blocks/b.jsonl');
-    const logs = [];
+    const logs: string[] = [];
     const real = fs.renameSync;
     let calls = 0;
-    fs.renameSync = function (...a) { calls += 1; if (calls === 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real.apply(this, a); };
-    let caught = null;
-    try { docs.migrateLayout({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred', log: (m) => logs.push(m), told: [] }); }
+    fs.renameSync = function (this: unknown, ...a: Parameters<typeof fs.renameSync>) { calls += 1; if (calls === 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real.apply(this, a); };
+    let caught: unknown = null;
+    try { migrateLayout({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred', log: (m: string) => logs.push(m), told: [] }); }
     catch (err) { caught = err; }
     finally { fs.renameSync = real; }
     assert.ok(caught, 'the move throws');
@@ -428,7 +436,7 @@ test('ab-C5: a move that throws prints nothing', () =>
 
 test('ab-C5: the stamp writes, reads and drops the untrack-told line', () =>
 {
-    const stamp = require('./install/stamp.js');
+    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
     const base = { repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'abc', version: '3.7.1', installed: 'now', action: 'update', scope: 'project', hooks: [], alwaysRules: [] };
     const text = stamp.renderStamp({ ...base, untrackTold: ['.alfred/state/b', '.alfred/state/a', '.alfred/state/a', 'x,y'] });
     assert.match(text, /^untrack-told: \.alfred\/state\/a,\.alfred\/state\/b$/m, 'sorted, unique, a comma-holding path never recorded');

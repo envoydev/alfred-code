@@ -16,7 +16,7 @@ const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
 const { STEP_MS, sleepMs, takeLock } = require('./file-lock.js');
 const stamp = require('./stamp.js');
 const { DATA_IGNORE_HEAD, dataRootOf } = require('../../stack/mcp/data-root.js');
-const { isStackText } = require('./agent-folders/plan.js');
+const { isStackText } = require('./agent-folders/plan.mts');
 
 const FILE = '.variables';
 // The folder a project's data sits in - `.alfred`, or an older install's folder until an update moves it.

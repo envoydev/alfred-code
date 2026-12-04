@@ -1,4 +1,3 @@
-'use strict';
 // THE COPY LAYER OF THE NODE SEED - Phase 7, T2.
 //
 // What a run still copies into a project after Phases 3, 5 and 6 moved the rest to plugins: the
@@ -15,20 +14,36 @@
 //   4. a destination directory is created on the way;
 //   5. `__DOCS_ROOT__` in the copied docs-root rule is stamped with the CURRENT value, on install
 //      AND update, so the rule always tracks the env rather than the value it shipped with.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const { installFromSource, stampDocsRoot } = require('./install/copy.js');
-const copy = require('./install/copy.js');
+import copyModule from './install/copy.js';
+
+type Say = (message: string) => void;
+// The members of install/copy.js this file calls, typed by what the cases pass and read.
+interface CopyModule {
+    installFromSource(options: { sourceDir: string; subdir: string; label: string; destDir: string; files: string[]; exec: boolean; log: Say; note: Say }): unknown;
+    stampDocsRoot(projectRoot: string, options?: { scope?: string; value?: string; log?: Say; note?: Say }): boolean;
+    commonJsScope(options: { dir: string; stackFiles?: string[]; log?: Say; note?: Say }): string;
+    removeDropped(options: { drop?: string[]; dirs: Record<string, string>; shipped: Record<string, string[]>; log?: Say }): void;
+    syncTree(options: { src: string; dest: string; render?: (text: string, rel: string) => string }): number;
+    COMMONJS_MARKER: string;
+}
+
+const require = createRequire(import.meta.url);
+const copy = copyModule as unknown as CopyModule;
+const { installFromSource, stampDocsRoot } = copy;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-copy-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
-function fixture(files = {})
+function fixture(files: Record<string, string> = {})
 {
     const base = path.join(TMP, `case-${seq++}`);
     const src = path.join(base, 'src');
@@ -43,14 +58,14 @@ function fixture(files = {})
     return { base, src, dest };
 }
 
-function run(src, dest, files, opts = {})
+function run(src: string, dest: string, files: string[], opts: { exec?: boolean; label?: string } = {})
 {
-    const logs = [];
-    const notes = [];
+    const logs: string[] = [];
+    const notes: string[] = [];
     const result = installFromSource({
         sourceDir: src, subdir: '', label: opts.label || 'rule', destDir: dest, files,
         exec: opts.exec === true,
-        log: (m) => logs.push(m), note: (m) => notes.push(m),
+        log: (m: string) => logs.push(m), note: (m: string) => notes.push(m),
     });
     return { logs, notes, result };
 }
@@ -103,7 +118,7 @@ test('install-copy: a missing source file is reported and skipped - the other fi
     assert.ok(fs.existsSync(path.join(dest, 'a.md')), 'the file before the missing one was lost');
     assert.ok(fs.existsSync(path.join(dest, 'c.md')), 'one missing file took the rest of the run down');
     assert.strictEqual(notes.length, 1, `expected one note, got: ${notes.join(' | ')}`);
-    assert.match(notes[0], /b-missing\.md/);
+    assert.match(notes[0] as string, /b-missing\.md/);
 });
 
 test('install-copy: a missing source file never removes the copy that is already there', () =>
@@ -126,7 +141,7 @@ test('install-copy: a nested path keeps its shape under the destination', () =>
 
 // ------------------------------------------------------------------ the docs-root stamp
 
-const rule = (body) => `---\npaths: []\n---\n\n${body}\n`;
+const rule = (body: string): string => `---\npaths: []\n---\n\n${body}\n`;
 
 test('install-copy: __DOCS_ROOT__ is stamped with the value in settings.json', () =>
 {
@@ -170,7 +185,7 @@ test('install-copy: COPY THEN STAMP is what makes the rule track a changed env',
     const settings = path.join(base, '.claude', 'settings.json');
     fs.mkdirSync(path.dirname(settings), { recursive: true });
 
-    const cycle = (value) =>
+    const cycle = (value: string): string =>
     {
         fs.writeFileSync(settings, JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: value } }));
         run(src, rulesDir, ['alfred-docs-root.md']);
@@ -210,8 +225,8 @@ test('install-copy: a malformed settings.json is not a failure - the default ans
     fs.writeFileSync(file, rule('Docs live under `__DOCS_ROOT__`.'));
     fs.writeFileSync(path.join(base, '.claude', 'settings.json'), '{ not json');
 
-    const notes = [];
-    stampDocsRoot(base, { log: () => {}, note: (m) => notes.push(m) });
+    const notes: string[] = [];
+    stampDocsRoot(base, { log: () => {}, note: (m: string) => notes.push(m) });
     assert.ok(fs.readFileSync(file, 'utf8').includes('.alfred/docs'));
     assert.deepStrictEqual(notes, [], 'a garbage settings file was treated as a failure');
 });
@@ -219,8 +234,8 @@ test('install-copy: a malformed settings.json is not a failure - the default ans
 test('install-copy: an absent rule file is a no-op, not an error', () =>
 {
     const { base } = fixture();
-    const notes = [];
-    assert.doesNotThrow(() => stampDocsRoot(base, { log: () => {}, note: (m) => notes.push(m) }));
+    const notes: string[] = [];
+    assert.doesNotThrow(() => stampDocsRoot(base, { log: () => {}, note: (m: string) => notes.push(m) }));
     assert.deepStrictEqual(notes, []);
 });
 
@@ -240,12 +255,12 @@ test('removeDropped: deletes the copied skill, agent, rule and hook a --drop nam
         fs.writeFileSync(path.join(dirs.rule, 'sql-conventions.md'), 'x');
         fs.writeFileSync(path.join(dirs.hook, 'guard-stop-contract.js'), 'x');
         fs.writeFileSync(path.join(dirs.hook, 'docs.js'), 'x');
-        const logged = [];
+        const logged: string[] = [];
         copy.removeDropped({
             drop: ['skill csharp', 'skill mine', 'agent evidence-gatherer', 'rule sql-conventions', 'hook guard-stop-contract', 'hook docs', 'mcp serena'],
             dirs,
             shipped: { skill: ['csharp'], agent: ['evidence-gatherer'], rule: ['sql-conventions'], hook: ['guard-stop-contract'] },
-            log: (l) => logged.push(l),
+            log: (l: string) => logged.push(l),
         });
         assert.ok(!fs.existsSync(path.join(dirs.skill, 'csharp')));
         assert.ok(fs.existsSync(path.join(dirs.skill, 'mine')), 'a name the stack does not ship is the user\'s own');
@@ -267,7 +282,7 @@ test('install-copy: at project and user scope the docs root is settings.json\'s 
     fs.mkdirSync(path.join(base, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(base, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs/shared' } }));
     fs.writeFileSync(path.join(base, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs/mine' } }));
-    const { resolveDocsRoot } = require('./install/copy.js');
+    const { resolveDocsRoot } = require('./install/copy.js') as typeof import('./install/copy.js');
     assert.strictEqual(resolveDocsRoot(base, 'project'), 'docs/shared');
     assert.strictEqual(resolveDocsRoot(base, 'user'), 'docs/shared');
     assert.strictEqual(resolveDocsRoot(base, 'local'), 'docs/mine');
@@ -298,10 +313,10 @@ test('commonJsScope: marks a folder of stack copies, keeps the user\'s own, prun
     assert.strictEqual(copy.commonJsScope({ dir, stackFiles }), 'pruned', 'no stack copy left - the marker goes');
     assert.ok(!fs.existsSync(marker));
 
-    const notes = [];
+    const notes: string[] = [];
     fs.writeFileSync(path.join(dir, 'memory.js'), "'use strict';\n");
     fs.writeFileSync(marker, '{ "type": "module", "private": true }\n');
-    assert.strictEqual(copy.commonJsScope({ dir, stackFiles, note: (m) => notes.push(m) }), 'user');
+    assert.strictEqual(copy.commonJsScope({ dir, stackFiles, note: (m: string) => notes.push(m) }), 'user');
     assert.strictEqual(fs.readFileSync(marker, 'utf8'), '{ "type": "module", "private": true }\n', 'the user\'s package.json is never rewritten');
     assert.match(notes.join('\n'), /hooks\/package\.json/);
     fs.rmSync(path.join(dir, 'memory.js'));
@@ -311,8 +326,8 @@ test('commonJsScope: marks a folder of stack copies, keeps the user\'s own, prun
     fs.rmSync(marker);
     fs.writeFileSync(path.join(dir, 'memory.js'), "'use strict';\n");
     fs.writeFileSync(path.join(dir, 'mine.js'), "import fs from 'node:fs';\nexport const x = 1;\n");
-    const esmNotes = [];
-    assert.strictEqual(copy.commonJsScope({ dir, stackFiles, note: (m) => esmNotes.push(m) }), 'user-esm', 'a marker would break the user\'s own ES-module hook');
+    const esmNotes: string[] = [];
+    assert.strictEqual(copy.commonJsScope({ dir, stackFiles, note: (m: string) => esmNotes.push(m) }), 'user-esm', 'a marker would break the user\'s own ES-module hook');
     assert.ok(!fs.existsSync(marker));
     assert.match(esmNotes.join('\n'), /mine\.js/);
 
@@ -325,7 +340,6 @@ test('commonJsScope: marks a folder of stack copies, keeps the user\'s own, prun
 // them keeps them CommonJS inside a "type": "module" project.
 test('install-copy: a library skill script runs as CommonJS in an ESM project', () =>
 {
-    const { spawnSync } = require('node:child_process');
     const probe = 'module.exports = 1;\nconsole.log(typeof require);\n';
     for (const marked of [true, false])
     {
@@ -347,8 +361,8 @@ test('install-copy: syncTree hands the render each file\'s relative path, and a 
     const stamp = 'Write `<project root>/<data root>/state/approvals/<plan id>/APPROVAL`.\n';
     const { base, src } = fixture({ 'SKILL.md': stamp, 'references/a.md': stamp, 'references/SKILL.md': stamp });
     const dest = path.join(base, 'dest');
-    const { renderSkillFile } = require('./install/library.js');
-    const render = (text, rel) => renderSkillFile(rel, text);
+    const { renderSkillFile } = require('./install/library.js') as typeof import('./install/library.js');
+    const render = (text: string, rel: string) => renderSkillFile(rel, text);
     assert.ok(copy.syncTree({ src, dest, render }));
     assert.match(fs.readFileSync(path.join(dest, 'SKILL.md'), 'utf8'), /`\$\{CLAUDE_PROJECT_DIR\}\/<data root>\/state\/approvals\//);
     assert.equal(fs.readFileSync(path.join(dest, 'references/a.md'), 'utf8'), stamp);

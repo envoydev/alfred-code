@@ -29,8 +29,8 @@ const { commonJsScope, ruleAt } = require('./copy.js');
 const { entryHash } = require('./stamp.js');
 const { locateSeed } = require('./seeds.js');
 const { OUTSIDE_WHY } = require('./nested-constants.js');
-const { FOLDER, FOLDERS, IGNORE_FILE } = require('./agent-folders/constants.js');
-const { isStackText } = require('./agent-folders/plan.js');
+const { FOLDER, FOLDERS, IGNORE_FILE } = require('./agent-folders/constants.mts');
+const { isStackText } = require('./agent-folders/plan.mts');
 
 const isMarker = (file) => { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return Object.keys(j).length === 1 && j.type === 'commonjs'; } catch { return false; } };
 

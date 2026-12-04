@@ -4,8 +4,8 @@
 // `.claude` and `.cursor` it asks plan.folderPlan what to do, does it, and hands back the two stamp records it keeps.
 const fs = require('node:fs');
 const path = require('node:path');
-const { FOLDER, FOLDERS, IGNORE_FILE, ACTION, CLAUDE_IGNORE, ownEntry } = require('./constants.js');
-const { folderPlan, wantedText, ownEntryGone } = require('./plan.js');
+const { FOLDER, FOLDERS, IGNORE_FILE, ACTION, CLAUDE_IGNORE, ownEntry } = require('./constants.mts');
+const { folderPlan, wantedText, ownEntryGone } = require('./plan.mts');
 
 const readOrNull = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 

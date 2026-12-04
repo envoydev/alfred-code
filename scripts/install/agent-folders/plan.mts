@@ -1,16 +1,19 @@
-'use strict';
-
 // What the pass does with one agent folder's `.gitignore` - values in, a verdict out (workspace versioning, D4).
-const {
+import {
     FOLDER, STACK_TEXTS, ACTION, SCOPE_LOCAL, VERSIONING_LOCAL, trackedNotice, ownNotice, ownEntry,
     CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE,
-} = require('./constants.js');
+} from './constants.mts';
 
-const isStackText = (text) => typeof text === 'string' && STACK_TEXTS.includes(text);
+type Action = (typeof ACTION)[keyof typeof ACTION];
+interface Verdict { action: Action; text?: string; line?: string; entry?: string; dir?: boolean }
+interface FolderState { folder: string; scope?: string | undefined; versioning?: string | null | undefined }
+interface FolderFacts extends FolderState { have?: string | null; tracked?: boolean; inRepo?: boolean; told?: string[]; created?: string[] }
+
+export const isStackText = (text: unknown): boolean => typeof text === 'string' && STACK_TEXTS.includes(text);
 
 // The text this folder should hold, or null. `.claude`: a local install keeps its own text, else versioning `local`
 // writes the versioning one. `.cursor`: versioning `local`, at any scope.
-function wantedText({ folder, scope, versioning })
+export function wantedText({ folder, scope, versioning }: FolderState): string | null
 {
     if (folder === FOLDER.claude)
     {
@@ -27,7 +30,7 @@ function wantedText({ folder, scope, versioning })
 // the behaviour it had before this pass). A folder git tracks files in gets no file and one notice, said once. An unread
 // versioning (null) decides nothing. `dir: true` on a remove says the folder was made by the stack, so the caller takes it
 // too once it is empty.
-function folderPlan({ folder, scope, versioning, have = null, tracked = false, inRepo = true, told = [], created = [] })
+export function folderPlan({ folder, scope, versioning, have = null, tracked = false, inRepo = true, told = [], created = [] }: FolderFacts): Verdict
 {
     const text = wantedText({ folder, scope, versioning });
     // An unread docs versioning (null) changes nothing the answer decides; a local install's own `.claude` text does not depend on it.
@@ -42,6 +45,4 @@ function folderPlan({ folder, scope, versioning, have = null, tracked = false, i
 
 // The `own:<folder>` told entry holds only while a file of the project's own is there: with the file gone, or the stack's
 // text back, a later different user file is named again.
-const ownEntryGone = (folder, have) => have === null || isStackText(have);
-
-module.exports = { folderPlan, wantedText, isStackText, ownEntryGone };
+export const ownEntryGone = (folder: string, have: string | null): boolean => have === null || isStackText(have);
