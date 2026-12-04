@@ -1,22 +1,26 @@
-'use strict';
 // REMOVE-NESTED'S GUARD (2026-11-19 review, BLOCKER 1) - the removal runs with the nested folder as the project root, but a
 // folder-level link inside it (`.alfred`, `.claude/skills`, `.claude/settings.local.json`...) can point at the REPOSITORY TOP's
 // install, and every helper the steps call follows a link: it read, hashed, deleted or rewrote the root's file. Two layers:
 //   refusal()  before anything moves - each path a step reaches that is a link, a hard-linked file, or resolves outside the folder, stops the verb
 //   guard()    in front of every delete and write - a target whose real folder is not the nested folder is skipped and named
-const fs = require('node:fs');
-const path = require('node:path');
-const { GUARDED_PATHS } = require('./nested-constants.js');
+import fs from 'node:fs';
+import path from 'node:path';
+import { GUARDED_PATHS } from './nested-constants.mts';
 
-const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
-const lstatOf = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
-const isLink = (p) => Boolean(lstatOf(p) && lstatOf(p).isSymbolicLink());
-const isShared = (p) => { const st = lstatOf(p); return Boolean(st && st.isFile() && st.nlink > 1); };
-const toPosix = (p) => p.split(path.sep).join('/');
-const within = (dir, base) => dir === base || dir.startsWith(base + path.sep);
+interface RefusalOptions { nested: string; rel: string; extra?: readonly string[] }
+interface Guard { canRemove: (target: string) => boolean; canEnter: (dir: string) => boolean; canWrite: (target: string) => boolean }
+interface LedgerFile { file: string }
+interface Ledger { env?: Record<string, unknown>; settings?: Record<string, unknown>; deny?: LedgerFile[]; hooks?: LedgerFile[]; [key: string]: unknown }
+
+const realOf = (p: string): string | null => { try { return fs.realpathSync.native(p); } catch { return null; } };
+const lstatOf = (p: string): fs.Stats | null => { try { return fs.lstatSync(p); } catch { return null; } };
+const isLink = (p: string): boolean => { const st = lstatOf(p); return Boolean(st && st.isSymbolicLink()); };
+const isShared = (p: string): boolean => { const st = lstatOf(p); return Boolean(st && st.isFile() && st.nlink > 1); };
+const toPosix = (p: string): string => p.split(path.sep).join('/');
+const within = (dir: string, base: string): boolean => dir === base || dir.startsWith(base + path.sep);
 
 // Where a link points, for the refusal line: its own text, else the real path.
-function pointsAt(p)
+export function pointsAt(p: string): string
 {
     try { return fs.readlinkSync(p); }
     catch { return realOf(p) || 'somewhere else'; }
@@ -24,7 +28,7 @@ function pointsAt(p)
 
 // The first path under `nested` a step would reach that is a link or resolves outside `nested`, as the `!!` text; null when none.
 // `rel` names the folder below the root, `extra` the paths below `nested` the stamp adds (its own file, the tool-ignore files).
-function refusal({ nested, rel, extra = [] })
+export function refusal({ nested, rel, extra = [] }: RefusalOptions): string | null
 {
     for (const sub of [...GUARDED_PATHS, ...extra])
     {
@@ -43,24 +47,27 @@ function refusal({ nested, rel, extra = [] })
 // (a target that is not there has nothing to delete).
 // A target that is itself a link is only unlinked by a delete - never followed - and no write goes through a link or a
 // file another path shares (a hard link: its data is the other path's too).
-function guardFor(nested)
+export function guardFor(nested: string): Guard
 {
     const base = realOf(nested);
-    const folderOk = (target) => { const real = realOf(path.dirname(target)); return Boolean(base && real && within(real, base)); };
+    const folderOk = (target: string): boolean => { const real = realOf(path.dirname(target)); return Boolean(base && real && within(real, base)); };
     return {
         canRemove: (target) => !lstatOf(target) || folderOk(target),
         // A folder whose own real path is the nested folder or below it; one that is not there holds nothing to touch.
-        canEnter: (dir) => !lstatOf(dir) || Boolean(base && realOf(dir) && within(realOf(dir), base)),
+        canEnter: (dir) =>
+        {
+            if (!lstatOf(dir)) return true;
+            const real = realOf(dir);
+            return Boolean(base && real && within(real, base));
+        },
         canWrite: (target) => folderOk(target) && !isLink(target) && !isShared(target),
     };
 }
 
 // The ledger without the rows of the settings files named in `blocked`, so the settings pass leaves those files alone.
-function ledgerWithout(ledger, blocked)
+export function ledgerWithout(ledger: Ledger, blocked: readonly string[]): Ledger
 {
-    const drop = (rows) => Object.fromEntries(Object.entries(rows || {}).filter(([name]) => !blocked.includes(name)));
+    const drop = (rows: Record<string, unknown> | undefined): Record<string, unknown> => Object.fromEntries(Object.entries(rows || {}).filter(([name]) => !blocked.includes(name)));
     return { ...ledger, env: drop(ledger.env), settings: drop(ledger.settings),
         deny: (ledger.deny || []).filter((d) => !blocked.includes(d.file)), hooks: (ledger.hooks || []).filter((h) => !blocked.includes(h.file)) };
 }
-
-module.exports = { refusal, guardFor, ledgerWithout, pointsAt };

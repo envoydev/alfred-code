@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { MARKER, CHILD_WINS_LINE } = require('./install/native-rules-constants.js');
+const { MARKER, CHILD_WINS_LINE } = require('./install/native-rules-constants.mts');
 const native = require('./install/native-rules.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'native-rules-'));

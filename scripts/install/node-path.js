@@ -5,7 +5,7 @@
 // A node reached through `<nvm dir>/current/bin` (nvm makes the link on `nvm use` with NVM_SYMLINK_CURRENT=true) survives it.
 const fs = require('node:fs');
 const path = require('node:path');
-const { WIN32, PATH_DELIMITER, NVM_DIR_REL, NVM_VERSIONS_REL, NVM_CURRENT_BIN_REL, NODE_BIN, VERSION_FOLDER, NVM_HOME_BASE, WARNING } = require('./node-path-constants.js');
+const { WIN32, PATH_DELIMITER, NVM_DIR_REL, NVM_VERSIONS_REL, NVM_CURRENT_BIN_REL, NODE_BIN, VERSION_FOLDER, NVM_HOME_BASE, WARNING } = require('./node-path-constants.mts');
 
 function realpathOrSame(value)
 {

@@ -1097,7 +1097,7 @@ test('windowsHide: every process start in a hook, setup-plugin or installer file
                 const [imported, local = imported] = part.split(':').map((w) => w.trim());
                 if (STARTERS.includes(imported)) names.push(`(?<![.\\w$])${local}`);
             }
-        for (const m of src.matchAll(new RegExp(`const\\s+(\\w+)\\s*=\\s*require\\(\\s*'${IMPORT}'\\s*\\)`, 'g'))) names.push(`\\b${m[1]}\\.(?:${STARTERS.join('|')})`);
+        for (const m of src.matchAll(new RegExp(`const\\s+(\\w+)\\s*=\\s*require\\(\\s*'${IMPORT}'\\s*\\)`, 'g'))) names.push(`\\b${m[1]}\\.(?:${STARTERS.join('|')})`); for (const m of src.matchAll(new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*'${IMPORT}'`, 'g'))) for (const part of m[1].split(',')) { const [imported, local = imported] = part.split(/\s+as\s+/).map((w) => w.trim()); if (STARTERS.includes(imported)) names.push(`(?<![.\\w$])${local}`); } for (const m of src.matchAll(new RegExp(`import\\s+(?:\\*\\s+as\\s+)?(\\w+)\\s+from\\s*'${IMPORT}'`, 'g'))) names.push(`\\b${m[1]}\\.(?:${STARTERS.join('|')})`);
         names.push(`require\\(\\s*'${IMPORT}'\\s*\\)\\.(?:${STARTERS.join('|')})`);
         const callRe = new RegExp(`(?:${names.join('|')})\\s*\\(`, 'g');
         for (const m of src.matchAll(callRe))

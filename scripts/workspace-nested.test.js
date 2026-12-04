@@ -242,7 +242,7 @@ test('remove-nested also takes the stamp\'s .mcp.json entries, mcp-denied rows a
 
 test('the guard allows a folder\'s own files, refuses a target whose folder is a link out, and never writes through a link', POSIX_ONLY, () =>
 {
-    const { guardFor, ledgerWithout } = require('./install/nested-guard.js');
+    const { guardFor, ledgerWithout } = require('./install/nested-guard.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nested-guard-'));
     try
     {

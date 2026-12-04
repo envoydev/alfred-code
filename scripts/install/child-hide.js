@@ -23,7 +23,7 @@ const hide = require('../workspace-include/hide.js');
 const brand = require('./brand.mts');
 const settingsKeys = require('./settings-keys.js');
 const { OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } = require('./settings-keys-constants.js');
-const { RULES_DIR_PARTS } = require('./native-rules-constants.js');
+const { RULES_DIR_PARTS } = require('./native-rules-constants.mts');
 
 const bare = (file) => file.replace(/\.md$/, '');
 // The native file the root keeps for a rule, when the stack wrote it: a file with no marker is the user's and is left loading.

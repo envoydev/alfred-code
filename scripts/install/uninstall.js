@@ -28,7 +28,7 @@ const { hashItem } = require('./library.js');
 const { commonJsScope, ruleAt } = require('./copy.js');
 const { entryHash } = require('./stamp.js');
 const { locateSeed } = require('./seeds.js');
-const { OUTSIDE_WHY } = require('./nested-constants.js');
+const { OUTSIDE_WHY } = require('./nested-constants.mts');
 const { FOLDER, FOLDERS, IGNORE_FILE } = require('./agent-folders/constants.mts');
 const { isStackText } = require('./agent-folders/plan.mts');
 
@@ -193,7 +193,7 @@ function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPath, log
 {
     const { GENERATED_FILES } = require('./selection.js');
     // The awareness rule of a root with a child carries the child-wins line; the record that says so may be gone by now.
-    const { CHILD_WINS_LINE } = require('./native-rules-constants.js');
+    const { CHILD_WINS_LINE } = require('./native-rules-constants.mts');
     const norm = (text) => String(text).replace(/\r\n/g, '\n').replace(`${CHILD_WINS_LINE}\n`, '').replace(/\n+$/, '\n');
     const generators = {
         // The retired marker's 3.3.0 text (the capture-awareness merge of 2026-10-29 took its doc-shapes section away),

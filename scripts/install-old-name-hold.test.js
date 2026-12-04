@@ -8,10 +8,10 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { oldNameReferences, holdsRename, holdLines } = require('./install/old-name-hold/references.js');
-const { installedPaths } = require('./install/old-name-hold/installed.js');
-const { MAX_SCAN_FILES, OLD_TEMPLATE_LINES } = require('./install/old-name-hold/constants.js');
-const { scanOldNameReferences } = require('./install/old-name-hold/effects.js');
+const { oldNameReferences, holdsRename, holdLines } = require('./install/old-name-hold/references.mts');
+const { installedPaths } = require('./install/old-name-hold/installed.mts');
+const { MAX_SCAN_FILES, OLD_TEMPLATE_LINES } = require('./install/old-name-hold/constants.mts');
+const { scanOldNameReferences } = require('./install/old-name-hold/effects.mts');
 
 const ROOT = '.alfred';
 const { RUN_BOOKS } = require('../stack/mcp/data-root.js');
@@ -275,7 +275,7 @@ test('with no user file naming the old store the rename goes at the second updat
 
 // L1-26: the same update prunes a retired stack rule copy, so the copy must not hold the rename it is about to lose.
 const RETIRED_RULE = ['.claude', 'rules', 'baseline-security.md'];
-const { MARKER } = require('./install/native-rules-constants.js');
+const { MARKER } = require('./install/native-rules-constants.mts');
 // planted after the first update, which records the dual line and would prune the copy itself
 const plantRetiredRule = (repo, body) =>
 {

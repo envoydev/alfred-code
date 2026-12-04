@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const links = require('./links.js');
-const { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, FRONTMATTER_FENCE, RULE_PICK, LOG, REMOVED_WHY } = require('./native-rules-constants.js');
+const { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, FRONTMATTER_FENCE, RULE_PICK, LOG, REMOVED_WHY } = require('./native-rules-constants.mts');
 
 const rulesDirOf = (projectRoot) => path.join(projectRoot, ...RULES_DIR_PARTS);
 const lstatOf = (file) => fs.lstatSync(file, { throwIfNoEntry: false }) || null;

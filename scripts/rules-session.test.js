@@ -1062,7 +1062,7 @@ test('rulesFor: a prelude handed in is the one it walks with', () =>
 });
 
 // Layered native rules, Task 3: part 1 alone, the fallback for a rule not yet written natively, no rule text on a touch.
-const { MARKER: NATIVE_MARKER } = require('./install/native-rules-constants.js');
+const { MARKER: NATIVE_MARKER } = require('./install/native-rules-constants.mts');
 const UPDATE_HINT = 'Rules not yet in .claude/rules - run /alfred-code:update so Claude Code loads them itself.';
 const SEATS_MOVED = 'The stack\'s agents moved out of the plugin - run /alfred-code:update to link this project\'s picks; until then no alfred-code seat dispatches here.';
 const markedNative = (dir, name, text) => native(dir, name, `---\n---\n${NATIVE_MARKER}\n${text}`);

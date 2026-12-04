@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const seeds = require('./install/seeds.js');
-const pins = require('./install/pins.js');
+const pins = require('./install/pins.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-seeds-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

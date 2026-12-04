@@ -1,12 +1,14 @@
-'use strict';
 // THE OLD-NAME HOLD (B4): the paths under `.claude/` the installer itself writes, from the lists it already holds (the
 // manifest's picks and the hook engines and modules). Pure - names in, paths out: { files } match exactly, { prefixes }
 // match the start of a path.
-const { SETTINGS_DIR, STACK_RULE_PREFIX, STACK_OWN_FILES } = require('./constants.js');
+import { SETTINGS_DIR, STACK_RULE_PREFIX, STACK_OWN_FILES } from './constants.mts';
 
-function installedPaths({ hooks = [], engines = [], modules = [], skills = [], agents = [], rules = [] })
+interface InstalledLists { hooks?: string[]; engines?: string[]; modules?: string[]; skills?: string[]; agents?: string[]; rules?: string[] }
+export interface InstalledPaths { files: string[]; prefixes: string[] }
+
+export function installedPaths({ hooks = [], engines = [], modules = [], skills = [], agents = [], rules = [] }: InstalledLists): InstalledPaths
 {
-    const under = (folder, name) => `${SETTINGS_DIR}/${folder}/${name}`;
+    const under = (folder: string, name: string): string => `${SETTINGS_DIR}/${folder}/${name}`;
     const agentNames = agents.map((file) => file.replace(/\.md$/, ''));
     return {
         files: [
@@ -22,5 +24,3 @@ function installedPaths({ hooks = [], engines = [], modules = [], skills = [], a
         ],
     };
 }
-
-module.exports = { installedPaths };

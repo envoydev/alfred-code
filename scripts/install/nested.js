@@ -12,7 +12,7 @@
 // Also the stamp's own rows in that folder: its `.mcp.json` entries (the file only, never a `claude mcp` call), its
 // `mcp-denied` rows in its settings files, and its tool-ignore blocks.
 // Nothing reaches outside the folder (2026-11-19 review): `check` refuses a folder whose `.claude`, `.alfred`, settings files,
-// `.mcp.json` or ignore files are a link or resolve outside it, and every delete and write passes `nested-guard.js`.
+// `.mcp.json` or ignore files are a link or resolve outside it, and every delete and write passes `nested-guard.mts`.
 // Never touched: any `claude plugin` / `claude mcp` call, the account, git's info/exclude, a workspace record, the data
 // root (`.alfred`, but for the store copies the stamp records), the instruction file, a copy edited since it was written,
 // and any file the stamp does not record. A step that fails is a `!!` line, the others run, and the stamp stays then.
@@ -26,8 +26,8 @@ const modes = require('./modes.js');
 const copy = require('./copy.js');
 const mcp = require('./mcp.js');
 const toolIgnores = require('./tool-ignores.js');
-const guarding = require('./nested-guard.js');
-const { OUTSIDE_WHY } = require('./nested-constants.js');
+const guarding = require('./nested-guard.mts');
+const { OUTSIDE_WHY } = require('./nested-constants.mts');
 const workspace = require('./workspace.js');
 const { ENUMS } = require('./args.mts');
 
