@@ -1,22 +1,55 @@
 #!/usr/bin/env node
 // Suite for the pure judges of stack/hooks/guard-data-class.js. Runs with `npm test` (node --test).
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert/strict');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { isolateHookSuite } from './hook-test-env.mts';
+isolateHookSuite();
+// The hook reads the stack's variables at load: it stays a call after isolateHookSuite().
+const require = createRequire(import.meta.url);
 
-const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class.js'));
+interface PiiCounts { emails: number; cards: number; ibans: number; phones: number; total: number }
+interface SensitiveLists { listed: string[]; cleared: string[] }
+interface Found { paths: string[]; names: string[] }
+interface BriefInput { tool: string; text: string; paths: string[]; names: string[]; codeLines: number; aliases?: { rel: string; token: string }[] }
+interface DumpFile { base: string; ext: string; bytes: number; tracked: boolean; head: string | null }
+interface Judges
+{
+    piiCounts: (text: string) => PiiCounts;
+    parseSensitivePaths: (text: string | null) => SensitiveLists;
+    globMatch: (glob: string, rel: string) => boolean;
+    pathState: (rel: string | null, lists: SensitiveLists) => string | null;
+    dumpVerdict: (file: DumpFile) => { branch: string; why: string } | null;
+    documentVerdict: (file: { ext: string; tracked: boolean; listed: boolean }) => { branch: string; kind: string } | null;
+    serverOf: (toolName: string) => string | null;
+    judgedTexts: (toolName: string, input: Record<string, unknown>, extraServers: string[]) => string[] | null;
+    tokensOf: (text: string) => string[];
+    pathCandidates: (tokens: string[]) => string[];
+    nameCandidates: (tokens: string[]) => string[];
+    trackedArgv: (file: string) => string[];
+    pathsArgv: (candidates: string[]) => string[];
+    namesArgv: (candidates: string[]) => string[];
+    pathsFound: (lsOutput: string, candidates: string[]) => string[];
+    namesFound: (grepOutput: string, candidates: string[]) => string[];
+    egressFindings: (text: string, found: Found) => Found & { codeLines: number; any: boolean };
+    codeLines: (text: string) => number;
+    rewriteBrief: (input: BriefInput) => string;
+    askText: (route: string, path: string, detail: string, listFile?: string) => string;
+    denyText: (route: string, path: string, detail: string) => string;
+    PUBLIC_NAMES: string[];
+}
+const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class.js')) as Judges;
 const {
   piiCounts, parseSensitivePaths, globMatch, pathState, dumpVerdict, documentVerdict, serverOf, judgedTexts,
   tokensOf, pathCandidates, nameCandidates, trackedArgv, pathsArgv, namesArgv, pathsFound, namesFound,
   egressFindings, codeLines, rewriteBrief, askText, denyText, PUBLIC_NAMES,
 } = judges;
 
-const emails = (count, domain) => Array.from({ length: count }, (_, i) => 'user' + i + '@' + domain);
-const lines = (values) => values.join('\n');
+const emails = (count: number, domain: string) => Array.from({ length: count }, (_, i) => 'user' + i + '@' + domain);
+const lines = (values: string[]) => values.join('\n');
 
-function luhnComplete(prefix) {
+function luhnComplete(prefix: string) {
   for (let check = 0; check < 10; check++) {
     const digits = prefix + check;
     let sum = 0;
@@ -33,8 +66,8 @@ function luhnComplete(prefix) {
   throw new Error('no check digit');
 }
 
-function ibanOf(country, bban, shiftCheck = 0) {
-  const toDigits = (s) => s.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+function ibanOf(country: string, bban: string, shiftCheck = 0) {
+  const toDigits = (text: string) => text.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
   const rearranged = toDigits(bban + country + '00');
   let rem = 0;
   for (const ch of rearranged) rem = (rem * 10 + Number(ch)) % 97;
@@ -100,7 +133,7 @@ test('dumpVerdict: a name with a prod word is a dump by name', () => {
     dumpVerdict({ base: 'orders_prod.sql', ext: '.sql', bytes: 10, tracked: false, head: null }),
     { branch: 'dump-name', why: "name says 'prod'" },
   );
-  assert.equal(dumpVerdict({ base: 'production-backup.dump', ext: '.dump', bytes: 10, tracked: true, head: null }).branch, 'dump-name');
+  assert.equal(dumpVerdict({ base: 'production-backup.dump', ext: '.dump', bytes: 10, tracked: true, head: null })?.branch, 'dump-name');
   assert.equal(dumpVerdict({ base: 'product.csv', ext: '.csv', bytes: 10, tracked: false, head: null }), null);
 });
 
@@ -238,8 +271,8 @@ test('git argv shapes', () => {
   assert.ok(argv.some((a) => a.includes('[[:space:]]+other([^[:alnum:]_$]|$)')));
   const own = argv.filter((a) => a.includes('other([[:space:]]*:'));
   assert.equal(own.length, 1);
-  assert.ok(own[0].includes('[[:space:]]*:[[:space:]]*((async[[:space:]]+)?function|async[[:space:]]*\\()') && own[0].includes('[[:space:]]*=[[:space:]]*(async[[:space:]]+)?(function|\\()'));
-  assert.ok(!own[0].includes('[:=]'));
+  assert.ok(own[0]?.includes('[[:space:]]*:[[:space:]]*((async[[:space:]]+)?function|async[[:space:]]*\\()') && own[0].includes('[[:space:]]*=[[:space:]]*(async[[:space:]]+)?(function|\\()'));
+  assert.ok(!own[0]?.includes('[:=]'));
 });
 
 test('pathsFound and namesFound map output back to candidates', () => {
@@ -290,7 +323,7 @@ test('rewriteBrief counts code lines and drops the example when under 2 words ar
   const rows = brief.split('\n');
   assert.equal(rows.length, 5);
   assert.equal(rows[1], 'Remove: applyDiscount, 1 code line.');
-  assert.ok(!rows[3].includes('e.g.'));
+  assert.ok(!rows[3]?.includes('e.g.'));
   assert.equal(rows[3], 'Search again in general terms, then apply the answer to the local code.');
   assert.ok(rewriteBrief({ tool: 'WebSearch', text: 'a\nb', paths: [], names: [], codeLines: 3 }).includes('3 code lines.'));
 });
@@ -327,7 +360,7 @@ test('pathCandidates strips leading parent folders and drops an inner one', () =
 });
 
 test('denyText never names the list file, even for the kind a listed document carries', () => {
-  const kind = documentVerdict({ ext: '.docx', tracked: true, listed: true }).kind;
+  const kind = documentVerdict({ ext: '.docx', tracked: true, listed: true })?.kind ?? '';
   assert.ok(kind.includes('.sensitive-paths'));
   const deny = denyText('document', 'clients/a.docx', kind);
   assert.ok(!deny.includes('.sensitive-paths'));

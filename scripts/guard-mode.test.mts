@@ -1,12 +1,15 @@
 // guardMode (guard prompt classes, 2026-12-03): one decision from a block's class, the caller, auto-run and the guard
 // level - ask, deny or park. Each test below is one row of the spec's decision table.
-'use strict';
-require('./hook-test-env.mts').isolateHookSuite();
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite } from './hook-test-env.mts';
+isolateHookSuite();
+// The prelude applies the stack's variables at load: it stays a call after the env lines below.
+const require = createRequire(import.meta.url);
 
 for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
 delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -17,7 +20,17 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-mode-'));
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.chdir(TMP);
-const { guardMode, guardLevel, classOf, awayNow, GUARD_CLASSES, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.js');
+type Payload = Record<string, unknown>;
+interface Prelude
+{
+    guardMode: (payload: Payload, env: NodeJS.ProcessEnv, guardClass?: string) => string;
+    guardLevel: (env: NodeJS.ProcessEnv) => string;
+    classOf: (guardClass?: string) => string;
+    awayNow: (payload: Payload, env: NodeJS.ProcessEnv) => boolean;
+    GUARD_CLASSES: readonly string[];
+    AWAY_AFTER_MS: number;
+}
+const { guardMode, guardLevel, classOf, awayNow, GUARD_CLASSES, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.js') as Prelude;
 
 const MINUTE_MS = 60 * 1000;
 let counter = 0;
@@ -28,9 +41,9 @@ function project()
     fs.mkdirSync(approvals, { recursive: true });
     return { root, gate: path.join(approvals, 'APPROVAL') };
 }
-const typedRow = (content, at) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(at).toISOString(), message: { role: 'user', content } });
+const typedRow = (content: unknown, at: number) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(at).toISOString(), message: { role: 'user', content } });
 // A transcript whose newest typed row is `ageMs` old; `extraRows` are typed rows after the base ones.
-function transcript(ageMs, extraRows = [])
+function transcript(ageMs: number, extraRows: string[] = [])
 {
     const file = path.join(TMP, `t-${++counter}.jsonl`);
     const at = Date.now() - ageMs;
@@ -44,7 +57,7 @@ function transcript(ageMs, extraRows = [])
     return file;
 }
 // A payload in a project with a live auto-run stamp, the user's newest typed row `ageMs` old.
-function autoRun(ageMs, extra = {}, extraRows = [])
+function autoRun(ageMs: number, extra: Payload = {}, extraRows: string[] = [])
 {
     const proj = project();
     const sessionId = `s${++counter}`;
@@ -52,9 +65,9 @@ function autoRun(ageMs, extra = {}, extraRows = [])
     const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: sessionId, cwd: proj.root, transcript_path: transcript(ageMs, extraRows), ...extra };
     return { input, env: { CLAUDE_PROJECT_DIR: proj.root } };
 }
-const present = (extra, extraRows) => autoRun(MINUTE_MS, extra, extraRows);
-const away = (extra) => autoRun(11 * MINUTE_MS, extra);
-const plain = (extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', ...extra });
+const present = (extra?: Payload, extraRows?: string[]) => autoRun(MINUTE_MS, extra, extraRows);
+const away = (extra?: Payload) => autoRun(11 * MINUTE_MS, extra);
+const plain = (extra: Payload = {}): Payload => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', ...extra });
 
 test('guardMode: a critical act is denied without auto-run and parked with it, for a seat', () =>
 {
@@ -93,7 +106,7 @@ test('guardMode: under auto-run with the user away a critical act parks, at the 
     const gone = away();
     assert.strictEqual(guardMode(gone.input, gone.env, 'critical'), 'park');
     assert.strictEqual(AWAY_AFTER_MS, 10 * MINUTE_MS);
-    const cases = [[AWAY_AFTER_MS - 5000, 'ask'], [AWAY_AFTER_MS, 'park'], [AWAY_AFTER_MS + 1000, 'park']];
+    const cases: [number, string][] = [[AWAY_AFTER_MS - 5000, 'ask'], [AWAY_AFTER_MS, 'park'], [AWAY_AFTER_MS + 1000, 'park']];
     for (const [ageMs, want] of cases)
     {
         const run = autoRun(ageMs);

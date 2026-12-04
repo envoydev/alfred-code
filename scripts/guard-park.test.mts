@@ -1,13 +1,16 @@
 // Delivery of a guard block's decision (guard prompt classes, 2026-12-03): a route's lead line, a park's text, the parked list,
 // the run's one push line, the seat's report line, and the fields a block row reads back (verdictFields).
-'use strict';
-require('./hook-test-env.mts').isolateHookSuite();
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
+isolateHookSuite();
+// The prelude applies the stack's variables at load: it stays a call after the env lines below.
+const require = createRequire(import.meta.url);
 
 for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_')) delete process.env[key];
 delete process.env.CLAUDE_PLUGIN_ROOT;
@@ -18,17 +21,42 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-park-'));
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.chdir(TMP);
-const prelude = require('../stack/hooks/hook-prelude.js');
-const { blockVerdict, askOrBlock, blockExitCode, parkedFile, parkedRows, parkAct, clearParked, runIdOf, verdictFields, actOf, runMarkerFile } = prelude;
+type Payload = Record<string, unknown>;
+interface BlockOptions { guard: string; cls?: string; route?: string; env: NodeJS.ProcessEnv }
+interface Verdict
+{
+    decision: string;
+    hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string };
+}
+interface ParkRow { ts?: string; run: string; guard: string; cls: string; tool: string; act: string; reason: string; agent?: string }
+interface BlockState { decision: string; cls: string; route: string; run: string; reason: string }
+interface Prelude
+{
+    blockVerdict: (input: Payload, reason: string, options: BlockOptions) => Verdict;
+    askOrBlock: (input: Payload, reason: string, options: BlockOptions) => string;
+    blockExitCode: (input: Payload, decision: string) => number;
+    parkedFile: (input: Payload, env: NodeJS.ProcessEnv) => string;
+    parkedRows: (input: Payload, env: NodeJS.ProcessEnv) => ParkRow[];
+    parkAct: (input: Payload, act: { guard: string; cls: string; reason: string }, env: NodeJS.ProcessEnv) => { first: boolean; act: string };
+    clearParked: (input: Payload, env: NodeJS.ProcessEnv) => void;
+    runIdOf: (input: Payload, env: NodeJS.ProcessEnv) => string;
+    verdictFields: () => Record<string, string>;
+    actOf: (input: Payload | null) => string;
+    runMarkerFile: (root: string, sessionId: string, env: NodeJS.ProcessEnv) => string;
+}
+const { blockVerdict, askOrBlock, blockExitCode, parkedFile, parkedRows, parkAct, clearParked, runIdOf, verdictFields, actOf, runMarkerFile } = require('../stack/hooks/hook-prelude.js') as Prelude;
+// The prelude keeps the last block's verdict on the global object.
+const blockState = globalThis as unknown as { BLOCK_VERDICT?: BlockState };
+const lastVerdict = (): BlockState | undefined => blockState.BLOCK_VERDICT;
 
-const GUARD_FILE = path.join(__dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+const GUARD_FILE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
 const MINUTE_MS = 60 * 1000;
 const GUARD = 'guard-cross-project-write';
 const REASON = 'Blocked: x.\nmore text.';
 const GO_ON = "Auto-run goes on: do the work that does not need this act, and list it under 'Left for you' in the close. Do not reach this act by another command.";
 let counter = 0;
-const typedRow = (content, at) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(at).toISOString(), message: { role: 'user', content } });
-function transcript(ageMs)
+const typedRow = (content: unknown, at: number) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(at).toISOString(), message: { role: 'user', content } });
+function transcript(ageMs: number)
 {
     const file = path.join(TMP, `t-${++counter}.jsonl`);
     const at = Date.now() - ageMs;
@@ -40,7 +68,7 @@ function transcript(ageMs)
     return file;
 }
 // A payload in a project with a live auto-run stamp, the user's newest typed row a minute old.
-function autoRun(extra = {})
+function autoRun(extra: Payload = {})
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     const approvals = path.join(root, '.alfred', 'state', 'approvals');
@@ -50,17 +78,17 @@ function autoRun(extra = {})
     const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'cp a ~/x' }, session_id: sessionId, cwd: root, transcript_path: transcript(MINUTE_MS), ...extra };
     return { input, env: { CLAUDE_PROJECT_DIR: root }, root };
 }
-const plain = (extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', ...extra });
-const lines = (verdict) => verdict.hookSpecificOutput.permissionDecisionReason.split('\n');
+const plain = (extra: Payload = {}): Payload => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', ...extra });
+const lines = (verdict: Verdict) => verdict.hookSpecificOutput.permissionDecisionReason.split('\n');
 
-function captured(run)
+function captured<T>(run: () => T)
 {
     const realOut = process.stdout.write;
     const realErr = process.stderr.write;
-    const out = [];
-    const err = [];
-    process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
-    process.stderr.write = (chunk) => { err.push(String(chunk)); return true; };
+    const out: string[] = [];
+    const err: string[] = [];
+    process.stdout.write = (chunk: unknown) => { out.push(String(chunk)); return true; };
+    process.stderr.write = (chunk: unknown) => { err.push(String(chunk)); return true; };
     try { return { result: run(), out, err }; }
     finally { process.stdout.write = realOut; process.stderr.write = realErr; }
 }
@@ -96,13 +124,13 @@ test('blockVerdict: a park in the main session carries the park lead, the go-on 
     assert.deepStrictEqual(got.slice(3), ['Blocked: x.', 'more text.']);
     const rows = parkedRows(run.input, run.env);
     assert.strictEqual(rows.length, 1);
-    assert.strictEqual(rows[0].guard, GUARD);
-    assert.strictEqual(rows[0].cls, 'routine');
-    assert.strictEqual(rows[0].tool, 'Bash');
-    assert.strictEqual(rows[0].act, 'cp a ~/x');
-    assert.strictEqual(rows[0].reason, 'Blocked: x.');
-    assert.strictEqual(rows[0].run, `session:${run.input.session_id}`);
-    assert.ok(rows[0].ts && Number.isFinite(Date.parse(rows[0].ts)));
+    assert.strictEqual(rows[0]?.guard, GUARD);
+    assert.strictEqual(rows[0]?.cls, 'routine');
+    assert.strictEqual(rows[0]?.tool, 'Bash');
+    assert.strictEqual(rows[0]?.act, 'cp a ~/x');
+    assert.strictEqual(rows[0]?.reason, 'Blocked: x.');
+    assert.strictEqual(rows[0]?.run, `session:${run.input.session_id}`);
+    assert.ok(rows[0]?.ts && Number.isFinite(Date.parse(rows[0].ts)));
 });
 
 test('blockVerdict: a second park in the session adds a row and no push line', () =>
@@ -126,7 +154,7 @@ test('blockVerdict: a seat park writes the row and carries the report line, neve
     assert.ok(!got.some((line) => line.startsWith('First parked act of this run')));
     const rows = parkedRows(run.input, run.env);
     assert.strictEqual(rows.length, 1);
-    assert.strictEqual(rows[0].agent, 'seat-1');
+    assert.strictEqual(rows[0]?.agent, 'seat-1');
     assert.strictEqual(fs.existsSync(`${parkedFile(run.input, run.env)}.push`), false);
 });
 
@@ -184,7 +212,7 @@ test('runIdOf: the run marker\'s at: value, else session:<id>', () =>
 {
     const run = autoRun();
     assert.strictEqual(runIdOf(run.input, run.env), `session:${run.input.session_id}`);
-    const marker = runMarkerFile(run.root, run.input.session_id, run.env);
+    const marker = runMarkerFile(run.root, String(run.input.session_id), run.env);
     fs.mkdirSync(path.dirname(marker), { recursive: true });
     fs.writeFileSync(marker, 'skill: solve-task\nprompt: abc\nat: 2026-12-03T10:00:00Z\n');
     assert.strictEqual(runIdOf(run.input, run.env), '2026-12-03T10:00:00Z');
@@ -192,30 +220,30 @@ test('runIdOf: the run marker\'s at: value, else session:<id>', () =>
 
 test('askOrBlock: sets the verdict with the class and the run, and verdictFields reads them back', () =>
 {
-    delete global.BLOCK_VERDICT;
+    delete blockState.BLOCK_VERDICT;
     assert.deepStrictEqual(verdictFields(), {});
     const run = autoRun();
     const { result } = captured(() => askOrBlock(run.input, REASON, { guard: GUARD, cls: 'routine', route: '', env: run.env }));
     assert.strictEqual(result, 'park');
-    assert.strictEqual(global.BLOCK_VERDICT.decision, 'park');
-    assert.strictEqual(global.BLOCK_VERDICT.cls, 'routine');
-    assert.strictEqual(global.BLOCK_VERDICT.run, `session:${run.input.session_id}`);
-    assert.strictEqual(global.BLOCK_VERDICT.reason.split('\n')[0], `alfred-code ${GUARD}: parked for the user - x.`);
+    assert.strictEqual(lastVerdict()?.decision, 'park');
+    assert.strictEqual(lastVerdict()?.cls, 'routine');
+    assert.strictEqual(lastVerdict()?.run, `session:${run.input.session_id}`);
+    assert.strictEqual(lastVerdict()?.reason.split('\n')[0], `alfred-code ${GUARD}: parked for the user - x.`);
     assert.deepStrictEqual(verdictFields(), { decision: 'park', cls: 'routine', run: `session:${run.input.session_id}` });
-    delete global.BLOCK_VERDICT;
+    delete blockState.BLOCK_VERDICT;
 });
 
 test('blockVerdict alone leaves the verdict fields a guard\'s row reads', () =>
 {
-    delete global.BLOCK_VERDICT;
+    delete blockState.BLOCK_VERDICT;
     blockVerdict(plain(), REASON, { guard: GUARD, cls: 'critical', env: {} });
-    assert.strictEqual(global.BLOCK_VERDICT.decision, 'ask');
-    assert.strictEqual(global.BLOCK_VERDICT.cls, 'critical');
-    assert.strictEqual(global.BLOCK_VERDICT.route, '');
-    assert.strictEqual(global.BLOCK_VERDICT.run, 'session:nosession');
-    assert.strictEqual(global.BLOCK_VERDICT.reason, REASON);
+    assert.strictEqual(lastVerdict()?.decision, 'ask');
+    assert.strictEqual(lastVerdict()?.cls, 'critical');
+    assert.strictEqual(lastVerdict()?.route, '');
+    assert.strictEqual(lastVerdict()?.run, 'session:nosession');
+    assert.strictEqual(lastVerdict()?.reason, REASON);
     assert.deepStrictEqual(Object.keys(verdictFields()).sort(), ['cls', 'decision', 'run']);
-    delete global.BLOCK_VERDICT;
+    delete blockState.BLOCK_VERDICT;
 });
 
 test('blockExitCode: a park exits as a deny does', () =>
@@ -234,9 +262,9 @@ test('askOrBlock: a Cursor payload under auto-run at a routine site writes the p
     assert.strictEqual(result, 'park');
     assert.ok(err.join('').startsWith(`alfred-code ${GUARD}: parked for the user - x.`), err.join(''));
     assert.strictEqual(out.length, 1);
-    assert.strictEqual(JSON.parse(out[0]).hookSpecificOutput.permissionDecision, 'deny');
+    assert.strictEqual(JSON.parse(String(out[0])).hookSpecificOutput.permissionDecision, 'deny');
     assert.strictEqual(blockExitCode(run.input, result), 2);
-    delete global.BLOCK_VERDICT;
+    delete blockState.BLOCK_VERDICT;
 });
 
 test('blockVerdict: ALFRED_CODE_GUARD_ASK=0 under auto-run keeps the route lead on a route and parks a routine act', () =>
@@ -264,9 +292,9 @@ test('a parked act with a credential shape never carries the value: not in the l
         assert.strictEqual(v.decision, 'park');
         assert.ok(!v.hookSpecificOutput.permissionDecisionReason.includes(token), 'the deny text');
         assert.ok(!fs.readFileSync(parkedFile(run.input, run.env), 'utf8').includes(token), 'the list file');
-        assert.ok(parkedRows(run.input, run.env)[0].act.includes('<redacted>'));
-        assert.ok(!parkedRows(run.input, run.env)[0].act.includes('abc123'), 'a query token');
-        assert.ok(!parkedRows(run.input, run.env)[0].act.includes(`user:${token}`), 'userinfo password');
+        assert.ok(parkedRows(run.input, run.env)[0]?.act.includes('<redacted>'));
+        assert.ok(!parkedRows(run.input, run.env)[0]?.act.includes('abc123'), 'a query token');
+        assert.ok(!parkedRows(run.input, run.env)[0]?.act.includes(`user:${token}`), 'userinfo password');
     }
 });
 
@@ -303,6 +331,6 @@ test('a parked MCP call with a credential in its input never carries the value: 
     const ledger = path.join(run.root, '.alfred', 'statistics', 'hook-blocks', `${run.input.session_id}.jsonl`);
     const rows = fs.readFileSync(ledger, 'utf8').trim().split('\n').map((row) => JSON.parse(row));
     assert.strictEqual(rows.length, 1);
-    assert.strictEqual(rows[0].decision, 'park');
+    assert.strictEqual(rows[0]?.decision, 'park');
     assert.ok(!JSON.stringify(rows).includes(token), 'the block row');
 });
