@@ -1,13 +1,18 @@
-'use strict';
-const test = require('node:test');
-const SUITE = require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
 
-const PRELUDE_SOURCE = path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js');
+const SUITE = isolateHookSuite();
+const require = createRequire(import.meta.url);
+
+interface Prelude { leavesProject: (dir: string, project: string) => boolean }
+
+const PRELUDE_SOURCE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.js');
 const PROJECT_FOLDER = 'proj';
 const SPELLED_UPPER = PROJECT_FOLDER.toUpperCase();
 
@@ -16,10 +21,10 @@ function preludeWithoutLayout()
 {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-nolayout-'));
     fs.copyFileSync(PRELUDE_SOURCE, path.join(folder, 'hook-prelude.js'));
-    return { folder, prelude: require(path.join(folder, 'hook-prelude.js')) };
+    return { folder, prelude: require(path.join(folder, 'hook-prelude.js')) as Prelude };
 }
 
-const caseInsensitiveDisk = (probe) => fs.existsSync(path.join(probe, SPELLED_UPPER));
+const caseInsensitiveDisk = (probe: string) => fs.existsSync(path.join(probe, SPELLED_UPPER));
 
 test('the no-layout fallback folds case as the disk does: a case-different spelling of the project is inside', (t) =>
 {

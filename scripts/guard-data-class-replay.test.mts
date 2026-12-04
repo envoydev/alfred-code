@@ -1,20 +1,22 @@
 #!/usr/bin/env node
-// Suite for scripts/guard-data-class-replay.js: a synthetic transcript with a known answer, so it needs no session data.
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths.mts');
+// Suite for scripts/guard-data-class-replay.mts: a synthetic transcript with a known answer, so it needs no session data.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { realLong } from './test-paths.mts';
 
-const SCRIPT = path.join(__dirname, 'guard-data-class-replay.js');
+interface ToolRow { type: string; cwd: string; message: { content: { type: string; id: string; name: string; input: Record<string, unknown> }[] } }
+interface Report { transcripts: number; reads: number; asks: Record<string, number>; queries: Record<string, number>; denies: number; judgedWithRepo: number; judgedShapeOnly: number; unjudged: number; noText: number; unreadable: number }
+
+const SCRIPT = path.join(import.meta.dirname, 'guard-data-class-replay.mts');
 const PRIVATE_NAME = 'applyDiscount';
 const CSV_BYTES = 200 * 1024;
 
-const made = [];
-function tempDir(prefix) {
+const made: string[] = [];
+function tempDir(prefix: string): string {
   const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   made.push(dir);
   return dir;
@@ -23,12 +25,12 @@ test.after(() => {
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function gitIn(dir, ...argv) {
+function gitIn(dir: string, ...argv: string[]): void {
   const r = spawnSync('git', argv, { cwd: dir, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
 }
 
-function repoWith(file, text) {
+function repoWith(file: string, text: string): string {
   const dir = tempDir('replay-repo-');
   gitIn(dir, 'init', '-q');
   fs.writeFileSync(path.join(dir, file), text);
@@ -36,18 +38,18 @@ function repoWith(file, text) {
   return dir;
 }
 
-const toolRow = (id, name, input, cwd) => ({ type: 'assistant', cwd, message: { content: [{ type: 'tool_use', id, name, input }] } });
+const toolRow = (id: string, name: string, input: Record<string, unknown>, cwd: string): ToolRow => ({ type: 'assistant', cwd, message: { content: [{ type: 'tool_use', id, name, input }] } });
 
-function replay(rows, ...extra) {
+function replay(rows: ToolRow[], ...extra: string[]) {
   return replayWith({}, rows, ...extra);
 }
 
-function replayWith(env, rows, ...extra) {
+function replayWith(env: Record<string, string>, rows: ToolRow[], ...extra: string[]) {
   const root = tempDir('replay-root-');
   fs.mkdirSync(path.join(root, 'project'));
   fs.writeFileSync(path.join(root, 'project', 'session.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const r = spawnSync(process.execPath, [SCRIPT, '--root', root, ...extra], { encoding: 'utf8', env: { ...process.env, ...env } });
-  return { status: r.status, out: r.stdout, report: r.status === 0 ? JSON.parse(r.stdout) : null, err: r.stderr };
+  return { status: r.status, out: r.stdout, report: (r.status === 0 ? JSON.parse(r.stdout) : null) as Report, err: r.stderr };
 }
 
 function fixtureRows() {
@@ -103,8 +105,8 @@ test('replay counts a Read of a missing file and gives it no verdict', () => {
   assert.equal(Object.values(report.asks).reduce((a, b) => a + b, 0), 0);
 });
 
-const queryTotal = (report) => Object.values(report.queries).reduce((a, b) => a + b, 0);
-const coverageTotal = (report) => report.judgedWithRepo + report.judgedShapeOnly + report.unjudged + report.noText;
+const queryTotal = (report: Report) => Object.values(report.queries).reduce((a, b) => a + b, 0);
+const coverageTotal = (report: Report) => report.judgedWithRepo + report.judgedShapeOnly + report.unjudged + report.noText;
 const posixOnly = process.platform === 'win32' ? { skip: 'needs a POSIX shell script as git' } : {};
 
 test('replay skips an unreadable transcript, counts it and prints no path', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () => {
@@ -116,7 +118,7 @@ test('replay skips an unreadable transcript, counts it and prints no path', { sk
   const r = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
   fs.chmodSync(lockedFile, 0o600);
   assert.equal(r.status, 0);
-  const report = JSON.parse(r.stdout);
+  const report: Report = JSON.parse(r.stdout);
   assert.equal(report.unreadable, 1);
   assert.equal(report.reads, 1);
   assert.equal(report.transcripts, 2);

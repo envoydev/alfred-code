@@ -1,28 +1,30 @@
-'use strict';
 // The run-dir gate's hook entry, spawned the way Claude Code spawns it: a typed walk, a real run dir holding its session id
 // and a marker under TMPDIR. It approves the resolve block and the walk's forms on this session's dir, denies another
 // session's dir on a trusted marker, and is silent in every other case.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { fenceBlocks } = require('./run-dir-gate/table.mts');
-const { markerName } = require('./run-dir-gate/marker.mts');
-const { writeTable, readRunDir, findMarker } = require('./run-dir-gate/effects.mts');
-const { RESOLVE_LINE, OFF_SWITCH } = require('./run-dir-gate/constants.mts');
-const { realLong } = require('./test-paths.mts');
-const SUITE = require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fenceBlocks } from './run-dir-gate/table.mts';
+import { markerName } from './run-dir-gate/marker.mts';
+import { writeTable, readRunDir, findMarker } from './run-dir-gate/effects.mts';
+import { RESOLVE_LINE, OFF_SWITCH } from './run-dir-gate/constants.mts';
+import { realLong } from './test-paths.mts';
+import { isolateHookSuite } from './hook-test-env.mts';
+const SUITE = isolateHookSuite({ ownTmp: true }) as { project: string; tmp: string };
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const HOOK = path.join(ROOT, 'setup-plugin', 'hooks', 'run-dir-gate.js');
 const SESSION = 'sess-own';
 const protocol = fs.readFileSync(path.join(ROOT, 'setup-plugin', 'references', 'source-protocol.md'), 'utf8');
-const resolve = fenceBlocks(protocol).find((block) => block.lang === 'bash' && block.body.includes(RESOLVE_LINE)).body;
+const resolve = (fenceBlocks(protocol).find((block) => block.lang === 'bash' && block.body.includes(RESOLVE_LINE)) as { body: string }).body;
 
-const typed = (text) => JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: '2026-11-20T10:00:00Z', message: { role: 'user', content: text } });
+interface Decision { hookEventName: string; permissionDecision: string; permissionDecisionReason: string; additionalContext: string }
+
+const typed = (text: string) => JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: '2026-11-20T10:00:00Z', message: { role: 'user', content: text } });
 const walkRow = typed('<command-message>alfred-code:update</command-message>\n<command-name>/alfred-code:update</command-name>');
 
 function fixture()
@@ -30,25 +32,27 @@ function fixture()
     const base = realLong(fs.mkdtempSync(path.join(SUITE.tmp, 'gate-')));
     const cwd = path.join(base, 'project');
     fs.mkdirSync(cwd);
-    const runDir = (session, parent = SUITE.tmp) =>
+    const runDir = (session: string, parent = SUITE.tmp) =>
     {
         const dir = fs.mkdtempSync(path.join(parent, 'alfred-code.'));
         fs.mkdirSync(path.join(dir, 'repo'));
         if (session) fs.writeFileSync(path.join(dir, 'run-session'), `${session}\n`);
         return dir;
     };
-    const transcript = (rows) => { const file = path.join(base, `t-${Math.random().toString(36).slice(2)}.jsonl`); fs.writeFileSync(file, `${rows.join('\n')}\n`); return file; };
-    const marker = (dir) => fs.writeFileSync(path.join(SUITE.tmp, markerName(cwd)), `${dir}\n`);
+    const transcript = (rows: string[]) => { const file = path.join(base, `t-${Math.random().toString(36).slice(2)}.jsonl`); fs.writeFileSync(file, `${rows.join('\n')}\n`); return file; };
+    const marker = (dir: string) => fs.writeFileSync(path.join(SUITE.tmp, markerName(cwd)), `${dir}\n`);
     return { base, cwd, runDir, transcript, marker, walk: transcript([walkRow]) };
 }
 
-const run = (input, env = {}) => spawnSync(process.execPath, [HOOK], {
+type Fixture = ReturnType<typeof fixture>;
+
+const run = (input: string | object, env: Record<string, string> = {}) => spawnSync(process.execPath, [HOOK], {
     input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8',
     env: { ...process.env, ALFRED_CODE_HOOKS_OFF: '', CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: '', CLAUDE_PLUGIN_ROOT: ROOT, ...env },
 });
-const payload = (fx, command, extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: fx.cwd, session_id: SESSION, transcript_path: fx.walk, tool_input: { command }, ...extra });
-const silent = (result, label) => assert.deepEqual([result.status, result.stdout], [0, ''], label);
-const decisionOf = (result) => JSON.parse(result.stdout).hookSpecificOutput;
+const payload = (fx: Fixture, command: string, extra: Record<string, unknown> = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: fx.cwd, session_id: SESSION, transcript_path: fx.walk, tool_input: { command }, ...extra });
+const silent = (result: ReturnType<typeof run>, label: string) => assert.deepEqual([result.status, result.stdout], [0, ''], label);
+const decisionOf = (result: ReturnType<typeof run>): Decision => JSON.parse(result.stdout).hookSpecificOutput;
 
 test('the resolve block and this session\'s run-dir forms are allowed', () =>
 {
@@ -164,7 +168,7 @@ test('a run dir counts only on a trusted marker that names it, or with no marker
 {
     const fx = fixture();
     const inCwd = fx.runDir(SESSION, fx.cwd);
-    const form = (dir) => `node "${dir}/repo/scripts/install/stamp.js" state .`;
+    const form = (dir: string) => `node "${dir}/repo/scripts/install/stamp.js" state .`;
     silent(run(payload(fx, form(inCwd))), 'an owned folder holding this session\'s id, outside the temp dir, with no marker');
     const inTemp = fx.runDir(SESSION);
     assert.equal(decisionOf(run(payload(fx, form(inTemp)))).permissionDecision, 'allow', 'the same under the hook\'s temp dir');
@@ -184,7 +188,7 @@ test('a marker that spells the run dir another way is no reason to deny it', (t)
     fs.symlinkSync(SUITE.tmp, alias);
     const viaAlias = path.join(alias, path.basename(own));
     fx.marker(viaAlias);
-    const form = (dir) => `node "${dir}/repo/scripts/install/stamp.js" state .`;
+    const form = (dir: string) => `node "${dir}/repo/scripts/install/stamp.js" state .`;
     assert.equal(decisionOf(run(payload(fx, form(own)))).permissionDecision, 'allow', 'the marker names the alias spelling');
     fx.marker(own);
     assert.equal(decisionOf(run(payload(fx, form(viaAlias)))).permissionDecision, 'allow', 'the command names the alias spelling');
@@ -212,6 +216,7 @@ test('readRunDir and findMarker report owned: true for the files this user owns'
     fx.marker(own);
     assert.deepEqual(readRunDir(own), { session: SESSION, owned: true });
     const marker = findMarker(fx.cwd, { ...process.env, TMPDIR: SUITE.tmp });
+    assert.ok(marker, 'the marker is found');
     assert.equal(marker.owned, true);
     assert.equal(marker.session, SESSION);
     assert.equal(marker.dir, own);
@@ -228,7 +233,7 @@ test('a plugin-settings --config-dir is allowed only when it is the account\'s o
     const home = path.join(fx.base, 'home');
     fs.mkdirSync(account);
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-    const call = (dir) => `node "${own}/repo/scripts/plugin-settings.js" --catalog "${own}/repo/meta/plugin-settings.json" --config-dir "${dir}" --installed a,b --apply`;
+    const call = (dir: string) => `node "${own}/repo/scripts/plugin-settings.js" --catalog "${own}/repo/meta/plugin-settings.json" --config-dir "${dir}" --installed a,b --apply`;
     // Windows reads the account's home from USERPROFILE before HOME (account.mts), so both name the same folder here.
     const withEnv = { CLAUDE_CONFIG_DIR: account, HOME: home, USERPROFILE: home };
     assert.equal(decisionOf(run(payload(fx, call(account)), withEnv)).permissionDecision, 'allow');

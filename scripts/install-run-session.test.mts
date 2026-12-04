@@ -1,15 +1,16 @@
-'use strict';
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const { snapshotSessionError } = require('./install/run-session.js');
-const { realLong } = require('./test-paths.mts');
+import { snapshotSessionError } from './install/run-session.mts';
+import { realLong } from './test-paths.mts';
 
-const INSTALLER = path.join(__dirname, 'install', 'alfred-code.js');
+interface Dirs { runDir: string; project: string; home: string }
+
+const INSTALLER = path.join(import.meta.dirname, 'install', 'alfred-code.js');
 const SUITE_TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'run-session-')));
 test.after(() => fs.rmSync(SUITE_TMP, { recursive: true, force: true }));
 
@@ -44,7 +45,7 @@ test('snapshotSessionError: another session is refused with the one error line',
     );
 });
 
-function setup(name, runSession)
+function setup(name: string, runSession: string | null): Dirs
 {
     const base = realLong(fs.mkdtempSync(path.join(SUITE_TMP, `${name}-`)));
     const runDir = path.join(base, 'alfred-code.AbC123');
@@ -55,9 +56,9 @@ function setup(name, runSession)
     return { runDir, project, home };
 }
 
-function runInstaller({ runDir, project, home }, sessionId)
+function runInstaller({ runDir, project, home }: Dirs, sessionId: string)
 {
-    const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: STUB_BIN };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, PATH: STUB_BIN };
     delete env.CLAUDE_CONFIG_DIR;
     delete env.CLAUDE_CODE_SESSION_ID;
     if (sessionId) env.CLAUDE_CODE_SESSION_ID = sessionId;
@@ -77,7 +78,8 @@ test('the installer goes past the check with no run-session file, a matching one
 {
     assert.deepEqual(fs.readdirSync(STUB_BIN).filter((name) => /^claude(\.|$)/.test(name)), [], 'the test PATH holds no claude');
     const marker = 'is another session\'s snapshot';
-    for (const [name, text, sessionId] of [['none', null, 's2'], ['same', 's2\n', 's2'], ['unset', 's1\n', '']])
+    const cases: [string, string | null, string][] = [['none', null, 's2'], ['same', 's2\n', 's2'], ['unset', 's1\n', '']];
+    for (const [name, text, sessionId] of cases)
     {
         const result = runInstaller(setup(name, text), sessionId);
         assert.equal(result.stderr.includes(marker), false, `${name}: ${result.stderr}`);

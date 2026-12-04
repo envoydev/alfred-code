@@ -2,29 +2,29 @@
 // Behavior tests for B9 of the session-audit fixes in guard-read-whole-file.js: a range of 40 lines or fewer passes the
 // cumulative range cap, and a harness tool-result file is not a whole-file read of project code. Both directions are
 // pinned: the 41st line and an ordinary project file with no range still meet the guard as before.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { legacyBlock } = require('./hook-test-env.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
 
-const READ = path.join(__dirname, '..', 'stack', 'hooks', 'guard-read-whole-file.js');
-const { realLong } = require('./test-paths.mts');
+isolateHookSuite({ ownTmp: true });
+
+const READ = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-read-whole-file.js');
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-small-range-')));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 process.env.ALFRED_CODE_DOCS_PATH = path.join(TMP, 'ledger');
 const ROOT = process.env.CLAUDE_PROJECT_DIR;
 
-const run = (payload, env) => legacyBlock(spawnSync(process.execPath, [READ], { input: JSON.stringify(payload), encoding: 'utf8', cwd: ROOT, env: { ...process.env, ...env } }));
-const linesOf = (n) => Array.from({ length: n }, (_, i) => `const v${i} = ${i};`).join('\n') + '\n';
+const run = (payload: unknown, env?: Record<string, string>) => legacyBlock(spawnSync(process.execPath, [READ], { input: JSON.stringify(payload), encoding: 'utf8', cwd: ROOT, env: { ...process.env, ...env } }));
+const linesOf = (n: number) => Array.from({ length: n }, (_, i) => `const v${i} = ${i};`).join('\n') + '\n';
 const sid = () => `sr-${Math.random().toString(36).slice(2)}`;
-const readAt = (file, offset, limit, session_id) => run({ tool_name: 'Read', tool_input: { file_path: file, offset, limit }, session_id });
-const shellAt = (command, session_id) => run({ tool_name: 'Bash', tool_input: { command }, session_id, cwd: ROOT });
-const fileOf = (name, lineCount) => { const f = path.join(fs.mkdtempSync(path.join(TMP, 'f-')), name); fs.writeFileSync(f, linesOf(lineCount)); return f; };
+const readAt = (file: string, offset: number, limit: number, session_id: string) => run({ tool_name: 'Read', tool_input: { file_path: file, offset, limit }, session_id });
+const shellAt = (command: string, session_id: string) => run({ tool_name: 'Bash', tool_input: { command }, session_id, cwd: ROOT });
+const fileOf = (name: string, lineCount: number) => { const f = path.join(fs.mkdtempSync(path.join(TMP, 'f-')), name); fs.writeFileSync(f, linesOf(lineCount)); return f; };
 
 test('a Read range of 40 lines passes the range cap past 60% of the file, and 41 lines still meets it', () => {
   const f = fileOf('OrderService.ts', 500);
@@ -62,7 +62,7 @@ test('a Read of a harness tool-result file passes whole, and the same file in a 
   const spill = path.join(dir, 'b07kh384x.txt'); fs.writeFileSync(spill, big.repeat(1000));
   const source = path.join(dir, 'dump.js'); fs.writeFileSync(source, linesOf(500));
   const control = path.join(fs.mkdtempSync(path.join(TMP, 'f-')), 'b07kh384x.txt'); fs.writeFileSync(control, big.repeat(1000));
-  const whole = (file_path) => run({ tool_name: 'Read', tool_input: { file_path }, session_id: sid() }, env).status;
+  const whole = (file_path: string) => run({ tool_name: 'Read', tool_input: { file_path }, session_id: sid() }, env).status;
   assert.equal(whole(spill), 0, 'a spilled tool result read whole');
   assert.equal(whole(source), 0, 'a gated extension under tool-results too');
   assert.equal(whole(control), 2, 'the same bytes in a project folder are the whole-file read the guard blocks');
@@ -82,7 +82,7 @@ test('a Read of a session task output file passes whole', () => {
   const big = 'x'.repeat(100) + '\n';
   const out = path.join(dir, 'a003606dfd219cd71.output'); fs.writeFileSync(out, big.repeat(1000));
   const notOutput = path.join(dir, 'notes.txt'); fs.writeFileSync(notOutput, big.repeat(1000));
-  const whole = (file_path) => run({ tool_name: 'Read', tool_input: { file_path }, session_id: sid() }).status;
+  const whole = (file_path: string) => run({ tool_name: 'Read', tool_input: { file_path }, session_id: sid() }).status;
   assert.equal(whole(out), 0, 'a task output file');
   assert.equal(whole(notOutput), 2, 'another file in the same folder is not one');
 });

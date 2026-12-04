@@ -1,18 +1,21 @@
-'use strict';
 // The installer under the Node floor: every action (install, update and uninstall alike) prints the floor line and
 // stops before it writes anything, so an install stays as it was, and the entry checks the floor before it requires
 // any other module, since those modules become TypeScript a Node under the floor cannot load. The version is handed in
 // through the `io` seam, or faked in a spawned entry by a preload.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const { spawnSync } = require('node:child_process');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import installer from './install/alfred-code.js';
+import nodeFloor from './install/node-floor.js';
+import { realLong } from './test-paths.mts';
 
-const { main } = require('./install/alfred-code.js');
-const { nodeFloorLine } = require('./install/node-floor.js');
-const { realLong } = require('./test-paths.mts');
+const { main } = installer;
+const { nodeFloorLine } = nodeFloor;
+
+interface Layout { project: string; account: string; env: Record<string, string> }
 
 const SUITE_TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'node-floor-')));
 test.after(() => fs.rmSync(SUITE_TMP, { recursive: true, force: true }));
@@ -20,7 +23,7 @@ test.after(() => fs.rmSync(SUITE_TMP, { recursive: true, force: true }));
 const UNDER_FLOOR = '26.13.0';
 
 // A project holding one old file, and an account folder that does not exist yet: both are listed after the run.
-function layout(name)
+function layout(name: string): Layout
 {
     const project = path.join(SUITE_TMP, name, 'project');
     const account = path.join(SUITE_TMP, name, 'account');
@@ -29,17 +32,18 @@ function layout(name)
     return { project, account, env: { HOME: path.join(SUITE_TMP, name, 'home'), CLAUDE_CONFIG_DIR: account } };
 }
 
-function listing(root)
+function listing(root: string): string[]
 {
     if (!fs.existsSync(root)) return [];
-    return fs.readdirSync(root, { recursive: true }).sort().map((entry) => `${entry}:${fs.statSync(path.join(root, entry)).isFile() ? fs.readFileSync(path.join(root, entry), 'utf8') : ''}`);
+    return (fs.readdirSync(root, { recursive: true }) as string[]).sort().map((entry) => `${entry}:${fs.statSync(path.join(root, entry)).isFile() ? fs.readFileSync(path.join(root, entry), 'utf8') : ''}`);
 }
 
-function run(argv, { project, env }, nodeVersion)
+function run(argv: string[], { project, env }: { project: string; env: Record<string, string> }, nodeVersion?: string)
 {
     let out = '';
     let err = '';
-    const code = main(argv, env, { out: (s) => { out += s; }, err: (s) => { err += s; }, cwd: project, nodeVersion });
+    const io = { out: (s: string) => { out += s; return true; }, err: (s: string) => { err += s; return true; }, cwd: project, nodeVersion };
+    const code = main(argv, env, io);
     return { code, out, err };
 }
 
@@ -80,7 +84,7 @@ test('an unparseable version goes on, as the floor check fails open', () =>
     assert.ok(!result.err.includes('needs Node 26.13.1'), result.err);
 });
 
-const INSTALLER = path.join(__dirname, 'install', 'alfred-code.js');
+const INSTALLER = path.join(import.meta.dirname, 'install', 'alfred-code.js');
 const PRELOAD = path.join(SUITE_TMP, 'floor-preload.js');
 // Fakes the Node version and records every request the entry's modules make, written when the process exits.
 fs.writeFileSync(PRELOAD, [
@@ -94,14 +98,14 @@ fs.writeFileSync(PRELOAD, [
     '',
 ].join('\n'));
 
-function spawnEntry(version, argv)
+function spawnEntry(version: string, argv: string[])
 {
     const dirs = layout(`spawn-${version || 'real'}-${argv.join('-')}`);
     const requestsFile = path.join(SUITE_TMP, `requests-${version || 'real'}-${argv.join('-')}.json`);
-    const env = { ...process.env, ...dirs.env, REQUESTS_FILE: requestsFile };
+    const env: NodeJS.ProcessEnv = { ...process.env, ...dirs.env, REQUESTS_FILE: requestsFile };
     if (version) env.FAKE_NODE = version; else delete env.FAKE_NODE;
     const r = spawnSync(process.execPath, ['--require', PRELOAD, INSTALLER, ...argv], { cwd: dirs.project, env, encoding: 'utf8' });
-    return { r, requests: JSON.parse(fs.readFileSync(requestsFile, 'utf8')), dirs };
+    return { r, requests: JSON.parse(fs.readFileSync(requestsFile, 'utf8')) as string[], dirs };
 }
 
 for (const argv of [['install'], ['update'], ['uninstall']])
