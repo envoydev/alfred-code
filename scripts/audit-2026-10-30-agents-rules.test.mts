@@ -1,16 +1,17 @@
-'use strict';
 // Audit 2026-10-30, track T5 (agents + rules): each test names the finding it holds, so a regression reads as the
 // audit line it reopens (.alfred/docs/audits/2026-10-30/agents.md, rules.md).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
-const agent = (seat) => squash(read(`stack/agents/${seat}.md`));
-const descriptionOf = (seat) => (read(`stack/agents/${seat}.md`).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
+const agent = (seat: string): string => squash(read(`stack/agents/${seat}.md`));
+const descriptionOf = (seat: string): string => (read(`stack/agents/${seat}.md`).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
 
 // AG-01: Microsoft documents RequerySuggested as holding its handlers weakly
 // (learn.microsoft.com/en-us/dotnet/api/system.windows.input.commandmanager.requerysuggested), so the trap is a handler
@@ -34,7 +35,7 @@ test('AG-04: browser-extension-implementer loads ts-js-testing before the first 
     assert.match(agent('browser-extension-implementer'), /Load `ts-js-testing` through the Skill tool before the first test edit/);
     const recs = JSON.parse(read('meta/recommendations.json'));
     assert.ok(recs.stacks['browser-extension'].skills.includes('ts-js-testing'), 'the stack seeds it');
-    const head = read('stack/agents/browser-extension-implementer.md').split('\n---')[0];
+    const head = read('stack/agents/browser-extension-implementer.md').split('\n---')[0] ?? '';
     assert.doesNotMatch(head, /- ts-js-testing/, 'a load line, not a preload');
 });
 
@@ -96,7 +97,7 @@ test('RU-07: alfred-interaction.md records why the house voice ships at project 
     assert.ok(note, 'the tier note is there');
     assert.match(squash(note), /the answer budget is a rule/);
     assert.match(squash(note), /`preferences\/PERSONAL-PREFERENCES\.md` through `\/capture-preferences`/);
-    const { injectedRuleText } = require('./always-on-surface.mts');
+    const { injectedRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     assert.doesNotMatch(injectedRuleText(text), /Tier note/, 'stripped before injection');
 });
 
@@ -120,7 +121,7 @@ test('RU-12: the legacy secret-store name has one home, alfred-security.md', () 
 // .css families now attach it the way they attach the styling rule.
 test('RU-16: angular-repair-agents attaches on every stylesheet family the styling rule names', () =>
 {
-    const globs = (name) => JSON.parse(read(`stack/rules/${name}.md`).match(/^paths:\s*(\[.*\])\s*$/m)[1]);
+    const globs = (name: string): string[] => JSON.parse((read(`stack/rules/${name}.md`).match(/^paths:\s*(\[.*\])\s*$/m) ?? [])[1] ?? '');
     const repair = globs('angular-repair-agents');
     for (const g of globs('angular-styling-conventions')) assert.ok(repair.includes(g), `${g} attaches the router too`);
 });
@@ -139,7 +140,7 @@ test('RU-19: the AGENTS template names the awareness capture, no hand-filled rou
 // kind, as the resolvers took the implementers' 250 on one run.
 test('AG-06: code-quality-analyzer and integration-reviewer carry a runaway turn cap', () =>
 {
-    const cap = (seat) => Number((read(`stack/agents/${seat}.md`).match(/^maxTurns:\s*(\d+)\s*$/m) || [])[1]);
+    const cap = (seat: string): number => Number((read(`stack/agents/${seat}.md`).match(/^maxTurns:\s*(\d+)\s*$/m) || [])[1]);
     assert.strictEqual(cap('code-quality-analyzer'), 150);
     assert.strictEqual(cap('integration-reviewer'), 350);
     const html = read('docs/alfred-code.html');
@@ -157,9 +158,9 @@ test('AG-05 / RU-16: the inventory page and the manifest follow the forge-neutra
         assert.ok(row, `${name} has a row`);
         assert.doesNotMatch(row, /via gh\b/, `${name}'s row is forge-neutral`);
     }
-    const note = JSON.parse(read('meta/stack-manifest.json')).agents.find((a) => a.file === 'issue-diagnoser-ci.md').note;
+    const note = JSON.parse(read('meta/stack-manifest.json')).agents.find((a: { file: string }) => a.file === 'issue-diagnoser-ci.md').note;
     assert.doesNotMatch(note, /MCP pipeline read/, 'a seat reaches no server');
-    const globs = JSON.parse(/^paths:\s*(\[.*\])\s*$/m.exec(read('stack/rules/angular-repair-agents.md'))[1]);
+    const globs = JSON.parse((/^paths:\s*(\[.*\])\s*$/m.exec(read('stack/rules/angular-repair-agents.md')) ?? [])[1] ?? '');
     assert.ok(html.includes(`["angular-repair-agents", "${globs.join(',')}"`), 'the rules table lists the router globs');
 });
 
@@ -169,5 +170,5 @@ test('HK-21 inventory site: the HTML names onFailure block on both dispatchers',
 {
     const html = read('docs/alfred-code.html');
     const files = squash(html).split('<code>file-guards.js</code>')[1] || '';
-    assert.match(files.split('): ')[0], /onFailure: "block"/, 'the file dispatcher\'s parenthesis names it');
+    assert.match(files.split('): ')[0] ?? '', /onFailure: "block"/, 'the file dispatcher\'s parenthesis names it');
 });

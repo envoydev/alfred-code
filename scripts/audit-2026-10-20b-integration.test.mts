@@ -1,14 +1,13 @@
-'use strict';
 // Audit 2026-10-20b integration: what one track found in another track's files and left for the merge. One file for
 // those pins, so no track's own test file carries another's finding.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 
 // I1: the registry note says a caller of capture-preferences' script names what to do where it is absent, and
 // task-verify-code does; the ten verifier seats ran it with no such line, so a seat with no script had no instruction.
@@ -39,7 +38,7 @@ test('I2: the code-quality analyzer is handed code preferences only, in the find
 // R2) - two numbers for one fact, one of them stale. The footprint doc keeps the measurement; the README points at it.
 test('I3: the README points at the footprint doc for the always-on cost, never a figure of its own', () =>
 {
-    const faq = read('README.md').split('What does it cost per message?')[1].split('</details>')[0];
+    const faq = (read('README.md').split('What does it cost per message?')[1] ?? '').split('</details>')[0] ?? '';
     assert.ok(!/\d+(\.\d+)?k tokens/.test(faq), 'no second figure');
     assert.ok(faq.includes('(docs/install-footprint.md)'), 'the footprint doc');
     assert.ok(faq.includes('`/alfred-code:status`'), 'the install\'s own number');
@@ -52,7 +51,7 @@ test('S1: the capture\'s conflict check names the locked git entries in its neve
 {
     const body = flat(read('stack/skills/capture-preferences/SKILL.md'));
     assert.ok(body.includes("the git doc's locked entries") && body.includes("never binds there, and no entry weakens a `locked` one"), 'the conflict check');
-    const sites = JSON.parse(read('meta/shared-rules.json')).rules['git-preferences-carve-out'].sites.map((s) => s.file);
+    const sites = JSON.parse(read('meta/shared-rules.json')).rules['git-preferences-carve-out'].sites.map((s: { file: string }) => s.file);
     assert.ok(sites.includes('stack/skills/capture-preferences/SKILL.md'), 'pinned as a site of the carve-out');
 });
 

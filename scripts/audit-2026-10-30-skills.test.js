@@ -37,7 +37,7 @@ test('SKF-04: the two reviewers read their target with one registered text', () 
 });
 
 // The compaction re-attach keeps a skill's first 5,000 tokens; the repo pins that at 17,700 body chars (18,000 for a while in PF1, restored by the owner 2026-11-14)
-// (audit-2026-10-20-skills.test.js, task-solve's cap). A rule past it is gone after a compaction.
+// (audit-2026-10-20-skills.test.mts, task-solve's cap). A rule past it is gone after a compaction.
 const body = (name) => skill(name).replace(/^---\n[\s\S]*?\n---\n/, '');
 const REATTACH = 17700;
 const inside = (name, marker) =>

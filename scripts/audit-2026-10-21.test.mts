@@ -1,35 +1,39 @@
-'use strict';
 // The six-track audit of 2026-10-21 - the rows with no other test home. Each block names its track and row id, so a
 // later edit that brings the defect back goes red here.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const walk = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
     .flatMap((e) => e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.md') ? [path.join(dir, e.name)] : []);
 
 // rules T1-1: repo-audit-agent-md (repo-audit-claude-md then) ran `scripts/claude-md-check.js`, removed when the seed became AGENTS.md
 // Since claude-kit made the audit skills generic (2026-11-14), what they know about this repo is its audit map in
 // .claude/kit/repo.json: the scripts it names are checked there too.
-const auditMap = () => JSON.parse(read('.claude/kit/repo.json')).audit;
+interface AuditEntry
+{
+    notes?: string[];
+    checks?: string[];
+}
+const auditMap = (): Record<string, AuditEntry> => JSON.parse(read('.claude/kit/repo.json')).audit;
 test('rules T1-1: every repo script a repo skill or the audit map runs exists', () => {
-    const sources = [...walk('.claude/skills').map((rel) => [rel, read(rel)]),
-        ...Object.entries(auditMap()).map(([kind, e]) => [`.claude/kit/repo.json audit.${kind}`, [...(e.notes ?? []), ...(e.checks ?? [])].join('\n')])];
+    const sources: [string, string][] = [...walk('.claude/skills').map((rel): [string, string] => [rel, read(rel)]),
+        ...Object.entries(auditMap()).map(([kind, e]): [string, string] => [`.claude/kit/repo.json audit.${kind}`, [...(e.notes ?? []), ...(e.checks ?? [])].join('\n')])];
     for (const [rel, text] of sources) {
         for (const m of text.matchAll(/\bscripts\/([\w./-]+\.(?:js|mts))\b/g)) {
-            assert.ok(fs.existsSync(path.join(ROOT, 'scripts', m[1])), `${rel} names scripts/${m[1]}, which is gone`);
+            assert.ok(fs.existsSync(path.join(ROOT, 'scripts', m[1] ?? '')), `${rel} names scripts/${m[1]}, which is gone`);
         }
     }
 });
 
 test('rules T1-1: the agent-md audit map names the AGENTS.md seed and the always-on cap lint holds', () => {
-    const t = auditMap()['agent-md'].notes.join('\n');
+    const t = (auditMap()['agent-md']?.notes ?? []).join('\n');
     assert.doesNotMatch(t, /seeded as `\.claude\/CLAUDE\.md`/);
     assert.match(t, /seeded as `\.claude\/AGENTS\.md`/);
-    const cap = read('scripts/lint-skills.js').match(/const ALWAYS_ON_MAX = (\d+);/)[1];
+    const cap = (read('scripts/lint-skills.js').match(/const ALWAYS_ON_MAX = (\d+);/) ?? [])[1] ?? '';
     assert.match(t, new RegExp(`at ${Number(cap).toLocaleString('en-US')} chars`), 'the principles quote the cap lint check 33 holds');
 });
 
@@ -45,8 +49,8 @@ test('agents T2-9: every designer puts a user-level decision on the user_decisio
     assert.match(read('stack/agents/ionic-angular-solution-designer.md').replace(/\s+/g, ' '), /native-config prerequisites.{0,300}as ops\/user decisions on the `user_decisions:` line/);
 });
 
-const flat = (rel) => read(rel).replace(/\s+/g, ' ');
-const seats = (suffix) => fs.readdirSync(path.join(ROOT, 'stack/agents')).filter((n) => n.endsWith(suffix)).map((n) => `stack/agents/${n}`);
+const flat = (rel: string): string => read(rel).replace(/\s+/g, ' ');
+const seats = (suffix: string): string[] => fs.readdirSync(path.join(ROOT, 'stack/agents')).filter((n) => n.endsWith(suffix)).map((n) => `stack/agents/${n}`);
 
 // agents T2-10 / T2-13: a seat that starts a container, an app or a server stops it before its report and says what is
 // still up on a literal `left_running:` line, as the verifiers do.

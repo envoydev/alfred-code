@@ -1,16 +1,15 @@
-'use strict';
 // Audit 2026-10-30, Tier 4 seat H: the A/B-only candidates for the agents, the .NET preloads and the done-close judge.
 // Each test names the finding it pins, so a regression reads as the audit line it reopens
 // (.alfred/docs/audits/2026-10-30/agents.md, skills-dotnet.md, hooks.md). A candidate is made and proven here; whether it
 // helps is the billed A/B its commit body names.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 
 // SKD-04: three .NET preloads ride 6-17 seat dispatches whole. Two cited blocks move out of the always-injected bodies:
 // dotnet-testing's FluentAssertions licensing parenthetical (library-routing.md:41-42 already holds it, so it is deleted)
@@ -41,7 +40,7 @@ test('SKD-04: the Channels block moves to dotnet-hosted-services/references/chan
 
 test('SKD-04: csharp keeps its opening line - the project-config clause is pinned to the skill\'s own opening', () =>
 {
-    const head = squash(read('stack/skills/csharp/SKILL.md').split('## When to use')[0]);
+    const head = squash(read('stack/skills/csharp/SKILL.md').split('## When to use')[0] ?? '');
     assert.ok(head.includes('PROJECT-CODE-PREFERENCES.md` are higher priority'));
     assert.match(JSON.parse(read('meta/shared-rules.json')).rules['project-config-outranks-conventions']._note, /says so in its own opening so a seat that loaded only that skill still knows/);
 });
@@ -75,7 +74,7 @@ test('AG-07: one registered docs-check wording, carried by all ten implementers'
     assert.ok(entry, 'the registry entry');
     assert.strictEqual(entry.owner.file, 'stack/rules/alfred-quality-gates.md');
     assert.ok(squash(read(entry.owner.file)).includes(entry.owner.marker), 'the owner marker is the rule\'s own line');
-    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), IMPLEMENTERS.map((s) => `stack/agents/${s}.md`).sort());
+    assert.deepStrictEqual(entry.sites.map((s: { file: string }) => s.file).sort(), IMPLEMENTERS.map((s) => `stack/agents/${s}.md`).sort());
     for (const site of entry.sites) assert.strictEqual(site.marker, DOCS_CHECK, site.file);
     for (const s of IMPLEMENTERS)
     {

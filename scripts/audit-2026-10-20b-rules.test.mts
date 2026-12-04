@@ -1,16 +1,17 @@
-'use strict';
 // Rules audit 2026-10-20b (the 2.8.0 delta): where the generated preferences rule met an older always-on clause. One file
 // for the track's prose pins, so the parallel apply branches never collide in a shared test file.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { injectedRuleText } = require('./always-on-surface.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { injectedRuleText } from './always-on-surface.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const injected = (name) => flat(injectedRuleText(read(`stack/rules/${name}.md`)));
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+const injected = (name: string): string => flat(injectedRuleText(read(`stack/rules/${name}.md`)));
 
 // R1: the git rule keeps its consent and safety lines from GIT-PREFERENCES.md, while the preferences rule claimed to
 // outrank 'the house convention and git rules' with a never-list naming neither - a 'force-push freely' preference won
@@ -26,7 +27,7 @@ test('R1: the preferences rule and the git seed agree on what a git preference c
     const entry = JSON.parse(read('meta/shared-rules.json')).rules['git-preferences-carve-out'];
     assert.strictEqual(entry.owner.file, 'stack/rules/alfred-preferences.md');
     // the capture's own conflict check restates it beside the doc shape (final review 2026-10-20b S1)
-    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['stack/skills/capture-preferences/SKILL.md', 'stack/skills/capture-preferences/references/doc-shape.md']);
+    assert.deepStrictEqual(entry.sites.map((s: { file: string }) => s.file).sort(), ['stack/skills/capture-preferences/SKILL.md', 'stack/skills/capture-preferences/references/doc-shape.md']);
 });
 
 // R2: 'Inherited code: its conventions win over these rules' read, beside the preferences rule, as the code's conventions
@@ -65,7 +66,7 @@ test('R4: the markdown carve-out names every generated rule and no shipped one',
     assert.ok(injected('markdown-docs').includes(names), 'the rule');
     assert.ok(flat(read('stack/skills/markdown-style/SKILL.md')).includes(names), 'the skill restatement');
     assert.ok(!/alfred-architecture/.test(injected('markdown-docs')), 'the retired marker is no generated rule a capture writes');
-    const { RULE_EXCLUDE } = require('./install/selection.js');
+    const { RULE_EXCLUDE } = require('./install/selection.js') as typeof import('./install/selection.js');
     assert.ok(RULE_EXCLUDE.test('alfred-architecture') && RULE_EXCLUDE.test('alfred-awareness'), 'the installer treats them as generated');
     assert.ok(!RULE_EXCLUDE.test('alfred-preferences'), 'the preferences rule is shipped');
 });
