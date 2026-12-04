@@ -12,7 +12,7 @@ const path = require('node:path');
 
 const { main } = require('./install/alfred-code.js');
 const { nodeFloorLine } = require('./install/node-floor.js');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const SUITE_TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'node-floor-')));
 test.after(() => fs.rmSync(SUITE_TMP, { recursive: true, force: true }));

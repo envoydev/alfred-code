@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const consent = require('../stack/hooks/discard-consent.js');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
 const runRm = (dir, command, transcript, extra = {}) =>

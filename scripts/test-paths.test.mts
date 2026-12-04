@@ -1,13 +1,12 @@
-'use strict';
-const { test } = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { realLong, samePath } = require('./test-paths.js');
+import { realLong, samePath } from './test-paths.mts';
 
-function tmpDir(t)
+function tmpDir(t: TestContext): string
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-paths-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -32,7 +31,7 @@ test('samePath resolves a link to its target', (t) =>
     try { fs.symlinkSync(target, link, 'dir'); }
     catch (err)
     {
-        if (process.platform === 'win32') { t.skip(`no symlink here: ${err.code}`); return; }
+        if (process.platform === 'win32') { t.skip(`no symlink here: ${(err as NodeJS.ErrnoException).code}`); return; }
         throw err;
     }
     assert.strictEqual(samePath(link, target), true);

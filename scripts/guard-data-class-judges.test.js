@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 
 const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class.js'));
 const { piiCounts, dumpVerdict, documentVerdict, codeLines, globMatch, pathState, parseSensitivePaths, relativizeTokens, judgeCall } = judges;

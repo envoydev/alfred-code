@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { repo } = require('./docs-fixture');
 const { markerName } = require('./run-dir-gate/marker.mts');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 
 const ROOT = path.join(__dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');

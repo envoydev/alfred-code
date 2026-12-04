@@ -1699,7 +1699,7 @@ test('check 69 flags a skill script folder with no CommonJS marker', () =>
 
 // O1 (burn-down 2026-11-04): Windows path spelling broke tests again and again (a drive-less root in 3.7.1, CI's 8.3
 // RUNNER~1 temp in bdf3b1c1) - each time a test compared a JS-resolver realpath with a path production spelled another
-// way. Check 71 pins each test file's count of non-native realpath calls: a new one goes through scripts/test-paths.js.
+// way. Check 71 pins each test file's count of non-native realpath calls: a new one goes through scripts/test-paths.mts.
 // The call is built from parts so this file holds none itself.
 const REALPATH_CALL = 'fs.realpath' + 'Sync(p)';
 

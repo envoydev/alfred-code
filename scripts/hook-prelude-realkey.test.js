@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const PRELUDE_SOURCE = path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js');
 const PROJECT_FOLDER = 'proj';

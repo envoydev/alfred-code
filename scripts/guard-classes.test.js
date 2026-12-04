@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { verdictOf } = require('./hook-test-env.mts');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 
 const ROOT = path.join(__dirname, '..');
 // The folders guard-ask-sweep.test.js sweeps; a file outside EXPECTED that names the prelude's block helpers fails the walk.

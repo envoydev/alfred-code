@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k]; // C19: the session's own stack env never decides a case
 
 const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'communication-reminder.js');

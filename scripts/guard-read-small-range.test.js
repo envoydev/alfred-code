@@ -13,7 +13,7 @@ const { spawnSync } = require('node:child_process');
 const { legacyBlock } = require('./hook-test-env.mts');
 
 const READ = path.join(__dirname, '..', 'stack', 'hooks', 'guard-read-whole-file.js');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-small-range-')));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 process.env.ALFRED_CODE_DOCS_PATH = path.join(TMP, 'ledger');

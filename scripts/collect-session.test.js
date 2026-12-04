@@ -8,7 +8,7 @@ const { makeSession, line } = require('./collect-fixture.js');
 const { putWorkspace } = require('./workspace-fixture.js');
 const { parseArgs, collect, scanTranscript, UsageError } = require('./collect-session.js');
 const { STORES } = require('./collect-stores.mts');
-const { samePath } = require('./test-paths.js');
+const { samePath } = require('./test-paths.mts');
 
 // One collect of a fixture session: into <root>/out unless args name --out, the fixture's temp dir searched unless
 // args name --tmp (the real temp dir is never read), the fixture's isolated env and clock.

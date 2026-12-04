@@ -16,7 +16,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
@@ -681,7 +681,7 @@ test('file-guards sends one additionalContext for an edit that two guards note',
   const copy = path.join(TMP, 'fg-two-notes');
   fs.cpSync(HOOKS, copy, { recursive: true });
   fs.writeFileSync(path.join(copy, 'docs-session.js'), "'use strict';\nprocess.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'docs note' } }));\n");
-  const home = require('./test-paths').realLong(fs.mkdtempSync(path.join(TMP, 'fg-home-')));
+  const home = require('./test-paths.mts').realLong(fs.mkdtempSync(path.join(TMP, 'fg-home-')));
   const dir = path.join(home, 'ws');
   fs.mkdirSync(path.join(dir, '.claude', 'rules'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'rules', 'cs-style.md'), '---\npaths:\n  - "**/*.cs"\n---\n\nWrite C# in the house style. More.\n');

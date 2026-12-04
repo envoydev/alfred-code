@@ -11,7 +11,7 @@ const { fenceBlocks } = require('./run-dir-gate/table.mts');
 const { markerName } = require('./run-dir-gate/marker.mts');
 const { writeTable, readRunDir, findMarker } = require('./run-dir-gate/effects.mts');
 const { RESOLVE_LINE, OFF_SWITCH } = require('./run-dir-gate/constants.mts');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 const SUITE = require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';

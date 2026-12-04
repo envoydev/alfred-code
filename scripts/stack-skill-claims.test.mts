@@ -1,20 +1,26 @@
 // Content assertions for the 2.1.4 audit's stack-skill findings (merged.md C2-C4, I30, I36-I44).
 // Each case pins one wrong claim absent and the verified claim present, so a later edit that
 // restores the old teaching goes red here instead of shipping to every .NET, npm or docs seat.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+interface SharedRule
+{
+    owner?: { file: string };
+    sites?: { file: string }[];
+}
+
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
 
-function skillFiles(filter)
+function skillFiles(filter: (name: string) => boolean): string[]
 {
-    const out = [];
-    const walk = (dir) =>
+    const out: string[] = [];
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -28,19 +34,19 @@ function skillFiles(filter)
 }
 
 // The text of one `## Heading` section, up to the next heading of the same or higher level.
-function section(text, heading)
+function section(text: string, heading: string): string
 {
     const lines = text.split('\n');
     const start = lines.findIndex((l) => l.replace(/^#+\s*/, '') === heading && /^#+ /.test(l));
     assert.ok(start >= 0, `section '${heading}' not found`);
-    const level = /^#+/.exec(lines[start])[0].length;
-    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && /^#+/.exec(l)[0].length <= level);
+    const level = /^#+/.exec(lines[start] ?? '')?.[0].length ?? 0;
+    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && (/^#+/.exec(l)?.[0].length ?? 0) <= level);
     if (end < 0) end = lines.length;
     return lines.slice(start, end).join('\n');
 }
 
-const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
-function assertPinned(files, owner)
+const shared = (): Record<string, SharedRule> => JSON.parse(read('meta/shared-rules.json')).rules;
+function assertPinned(files: string[], owner: string): string
 {
     const rules = shared();
     const hit = Object.entries(rules).find(([, r]) =>

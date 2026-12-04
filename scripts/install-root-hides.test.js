@@ -11,7 +11,7 @@ const wsLib = require('./install/workspace.js');
 const stampLib = require('./install/stamp.js');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const { putWorkspace } = require('./workspace-fixture.js');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const RULE = 'angular-conventions';
 const DROPPED = 'sqlite';   // outside the closure of the always rules: nothing requires it, so a drop applies

@@ -12,7 +12,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { cleanExport } = require('./clean-export.js');
 const { POSIX_ONLY, scrubStackEnv } = require('./seed-sandbox.js');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const REPO = path.resolve(__dirname, '..');
 const CORE = 'alfred-code@envoydev';

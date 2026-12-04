@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { runHook } = require('./hook-inprocess.js');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-scopes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

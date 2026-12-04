@@ -2748,7 +2748,7 @@ function main()
         });
         for (const finding of lintUmbrellaTopics({ umbrellas, renamedTopics: renamed.topics, renamedSkills: renamed.skills })) flag(finding);
     }
-    // 71. A test compares paths through scripts/test-paths.js; the older non-native realpath calls stay pinned.
+    // 71. A test compares paths through scripts/test-paths.mts; the older non-native realpath calls stay pinned.
     for (const finding of lintRealpathPins(repoTextFiles())) flag(finding);
     // 72. No tracked comment cites a file under the machine-local docs/superpowers/.
     for (const finding of lintSuperpowersCites(repoTextFiles())) flag(finding);
@@ -3124,7 +3124,7 @@ function lintOldLocations(files)
     }
     return out;
 }
-// 71. A test compares two paths through scripts/test-paths.js (samePath / realLong), never a JS-resolver realpath
+// 71. A test compares two paths through scripts/test-paths.mts (samePath / realLong), never a JS-resolver realpath
 // (O1, burn-down 2026-11-04): Windows spells one folder several ways (a slash, a drive letter's case, CI's 8.3 temp
 // RUNNER~1) and `fs.realpathSync` keeps the spelling it was handed, so such a compare went red on Windows only - 3.7.1's
 // drive-less roots, bdf3b1c1's RUNNER~1. The calls already in the tree stay pinned per file (some meet a value production
@@ -3209,7 +3209,7 @@ function lintRealpathPins(files, pins = REALPATH_PINS)
             const lines = String(text).split('\n');
             let last = 0;
             lines.forEach((l, i) => { if (nonNativeRealpathCalls(l) > 0) last = i + 1; });
-            out.push(`${file}:${last} holds ${n} non-native realpath calls, its pin is ${pin} - compare paths with samePath from scripts/test-paths.js (check 71)`);
+            out.push(`${file}:${last} holds ${n} non-native realpath calls, its pin is ${pin} - compare paths with samePath from scripts/test-paths.mts (check 71)`);
         }
         else if (n < pin) out.push(`${file} holds ${n} non-native realpath calls - lower its pin from ${pin} to ${n} in REALPATH_PINS (check 71)`);
     }

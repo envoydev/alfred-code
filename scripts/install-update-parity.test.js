@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 const { seedRun, releaseExport, skipWithout, updateInstalled } = require('./seed-sandbox.js');
 
 const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';

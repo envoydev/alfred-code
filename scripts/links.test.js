@@ -10,7 +10,7 @@ const runtime = require('./install/runtime.js');
 const links = require('./install/links.js');
 const stamp = require('./install/stamp.js');
 const { hashItem } = require('./install/library.js');
-const { samePath } = require('./test-paths.js');
+const { samePath } = require('./test-paths.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'links-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

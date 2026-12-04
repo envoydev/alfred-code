@@ -11,7 +11,7 @@ const { scrubbed } = require('./hook-test-env.mts');
 const ENGINE = path.join(__dirname, '..', 'stack', 'hooks', 'plan-status.js');
 const P = require(ENGINE);
 const T0 = '2026-11-13T10:00:00Z';
-const { realLong } = require('./test-paths.js');          // lint check 71: no JS-resolver realpath in a new test file
+const { realLong } = require('./test-paths.mts');          // lint check 71: no JS-resolver realpath in a new test file
 const tmp = () => realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-status-')));
 const CARDS = [[1, 'Export projection', 25], [2, 'Streamed endpoint', 30], [3, 'Docs page', 10]];
 const markdown = (cards = CARDS, eol = '\n') => ['# CSV export - plan', '', 'Oriented: docs.js show api', 'Asked: none', '', '## Tasks', '',

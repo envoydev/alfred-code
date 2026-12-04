@@ -10,7 +10,7 @@ const keys = require('./install/settings-keys.js');
 const settings = require('./install/settings.js');
 const stamp = require('./install/stamp.js');
 const { createReport } = require('./install/report.mts');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const OBJECT = 'skillOverrides';
 const OFF = 'off';

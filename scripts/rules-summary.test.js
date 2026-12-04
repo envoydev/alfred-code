@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 
 const LOADER = path.join(__dirname, '..', 'stack', 'hooks', 'rules-summary.js');
 const loader = () => require(LOADER);

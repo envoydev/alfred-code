@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 
 const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-data-class.js');
 const BIG = 200 * 1024;

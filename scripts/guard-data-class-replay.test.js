@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths');
+const { realLong } = require('./test-paths.mts');
 
 const SCRIPT = path.join(__dirname, 'guard-data-class-replay.js');
 const PRIVATE_NAME = 'applyDiscount';

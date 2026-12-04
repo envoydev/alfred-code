@@ -1,19 +1,31 @@
-'use strict';
 // Session audit 2026-11-27, seat A (the deferred fixes of guard-stop-contract.js). Each test is named for the defect it pins.
 // Asks go through the hook's real PreToolUse route under auto-run; Stop closes go through its real Stop route.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+isolateHookSuite();
+
+interface LedgerRow
+{
+    kind: string;
+}
+interface Option
+{
+    label: string;
+    description: string;
+}
+type Env = Record<string, string>;
 
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-deferred-'));
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
@@ -21,20 +33,20 @@ delete process.env.CLAUDE_PROJECT_DIR;
 process.chdir(TMP);
 
 let counter = 0;
-const iso = (ms) => new Date(ms).toISOString();
-function project()
+const iso = (ms: number): string => new Date(ms).toISOString();
+function project(): { root: string; gate: string; blocks: string }
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     const approvals = path.join(root, '.alfred', 'state', 'approvals');
     fs.mkdirSync(approvals, { recursive: true });
     return { root, gate: path.join(approvals, 'APPROVAL'), blocks: path.join(root, '.alfred', 'statistics', 'hook-blocks') };
 }
-function autoTranscript()
+function autoTranscript(): string
 {
     const file = path.join(TMP, `t-${++counter}.jsonl`);
     const at = iso(Date.now() - 60000);
-    const typed = (text) => ({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: [{ type: 'text', text }] } });
-    const said = (usage) => ({ type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${++counter}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage } });
+    const typed = (text: string) => ({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: [{ type: 'text', text }] } });
+    const said = (usage: Record<string, number>) => ({ type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${++counter}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage } });
     const rows = [
         { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
         typed('take every recommendation'), typed('go'), said({ cache_creation_input_tokens: 20000 }), said({ cache_read_input_tokens: 30000 }),
@@ -42,11 +54,11 @@ function autoTranscript()
     fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     return file;
 }
-const ledger = (p, sid) => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
-const opt = (label, description = 'd') => ({ label, description });
+const ledger = (p: { blocks: string }, sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
+const opt = (label: string, description = 'd'): Option => ({ label, description });
 
 // One AskUserQuestion under a live auto-run stamp of its own session. Returns the ledger's waits and answers and the raw output.
-function ask(question, options, env = {})
+function ask(question: string, options: Option[], env: Env = {})
 {
     const p = project();
     const sid = `d${++counter}`;
@@ -59,11 +71,11 @@ function ask(question, options, env = {})
     return { waits: rows.filter((x) => x.kind === 'auto-ask-waits'), answers: rows.filter((x) => x.kind === 'auto-answer'), out: `${r.stdout}\n${r.stderr}`, status: r.status };
 }
 const PICK = [opt('Build it (Recommended)'), opt('Revise')];
-const answeredByAuto = (question, options = PICK, env) => ask(question, options, env).answers.length === 1;
-const waitsOn = (question, options = PICK, env) => { const r = ask(question, options, env); return r.answers.length === 0 && r.waits.length === 1; };
+const answeredByAuto = (question: string, options: Option[] = PICK, env?: Env): boolean => ask(question, options, env).answers.length === 1;
+const waitsOn = (question: string, options: Option[] = PICK, env?: Env): boolean => { const r = ask(question, options, env); return r.answers.length === 0 && r.waits.length === 1; };
 
 // A Stop close over a transcript holding one typed turn and the reply.
-function stop(reply, { env = {}, rows = [] } = {})
+function stop(reply: string, { env = {}, rows = [] }: { env?: Env; rows?: unknown[] } = {})
 {
     const p = project();
     const sid = `s${++counter}`;
@@ -79,8 +91,8 @@ function stop(reply, { env = {}, rows = [] } = {})
         env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...env } });
     return { status: r.status, stderr: r.stderr, stdout: r.stdout };
 }
-const passes = (reply) => stop(reply).status === 0;
-const holds = (reply) => stop(reply).status === 2;
+const passes = (reply: string): boolean => stop(reply).status === 0;
+const holds = (reply: string): boolean => stop(reply).status === 2;
 
 // ---- group (a): prose and wait items ----
 

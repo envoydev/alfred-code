@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths.js');
+const { realLong } = require('./test-paths.mts');
 
 const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'preferences-session.js');
 const { seatGetsPush } = require(HOOK);

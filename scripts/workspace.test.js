@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const ws = require('./install/workspace.js');
-const { samePath } = require('./test-paths.js');
+const { samePath } = require('./test-paths.mts');
 const { putWorkspace, readWorkspaceRecord, readWorkspaceValues } = require('./workspace-fixture.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-'));
