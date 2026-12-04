@@ -1,26 +1,44 @@
-'use strict';
 // Layered native rules, Task 2: the picked rules written to .claude/rules as marked files (install/native-rules.js).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { MARKER, CHILD_WINS_LINE } = require('./install/native-rules-constants.mts');
-const native = require('./install/native-rules.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { MARKER, CHILD_WINS_LINE } from './install/native-rules-constants.mts';
+import nativeImport from './install/native-rules.js';
+
+// The members of ./install/native-rules.js this file uses, typed by hand: the module is plain JavaScript whose inferred
+// types do not hold in a test that feeds it hostile and partial input.
+interface NativeResult { written: string[]; updated: string[]; kept: string[] }
+interface PruneResult { removed: string[]; kept: string[] }
+type SourceOf = (name: string) => string | null;
+interface NativeRules
+{
+    withMarker(text: string): string;
+    hasMarker(text: string): boolean;
+    writeNative(options: { projectRoot: string; names: string[]; sourceOf: SourceOf; log: (line: string) => void }): NativeResult;
+    pruneNative(options: { projectRoot: string; keep: string[]; childName: string | null; shipped: string[]; sourceOf: SourceOf; log: (line: string) => void }): PruneResult;
+    nativeNames(options: { projectRoot: string; library: { rules: Record<string, string> }; ownPicks: string[]; memberPicks: string[]; chainRoots: string[]; child?: boolean }): string[];
+    ensureChildWins(options: { projectRoot: string; hasChildren: boolean }): boolean;
+}
+const native = nativeImport as NativeRules;
+
+const require = createRequire(import.meta.url);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'native-rules-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
-const project = () => { const root = path.join(TMP, `p-${seq++}`); fs.mkdirSync(path.join(root, '.claude', 'rules'), { recursive: true }); return root; };
-const rulesAt = (root, file = '') => path.join(root, '.claude', 'rules', file);
-const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const project = (): string => { const root = path.join(TMP, `p-${seq++}`); fs.mkdirSync(path.join(root, '.claude', 'rules'), { recursive: true }); return root; };
+const rulesAt = (root: string, file = ''): string => path.join(root, '.claude', 'rules', file);
+const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 // A store with the named rules; sourceOf reads from it.
-function store(root, rules)
+function store(root: string, rules: Record<string, string>): SourceOf
 {
     const dir = path.join(root, '.alfred', 'stack', 'rules');
     for (const [name, text] of Object.entries(rules)) put(path.join(dir, `${name}.md`), text);
-    return (name) => (fs.existsSync(path.join(dir, `${name}.md`)) ? path.join(dir, `${name}.md`) : null);
+    return (name: string) => (fs.existsSync(path.join(dir, `${name}.md`)) ? path.join(dir, `${name}.md`) : null);
 }
 
 test('withMarker puts the line after the frontmatter and hasMarker reads it', () =>
@@ -48,15 +66,15 @@ test('writeNative writes a picked rule with the marker and rewrites nothing on a
 {
     const root = project();
     const sourceOf = store(root, { 'typescript-conventions': '---\npaths: ["**/*.ts"]\n---\nUse strict.\n', 'alfred-security': 'Be safe.\n' });
-    const logs = [];
+    const logs: string[] = [];
     const names = ['typescript-conventions', 'alfred-security'];
-    const first = native.writeNative({ projectRoot: root, names, sourceOf, log: (l) => logs.push(l) });
+    const first = native.writeNative({ projectRoot: root, names, sourceOf, log: (l: string) => logs.push(l) });
     assert.deepStrictEqual(first, { written: names, updated: [], kept: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'alfred-security.md'), 'utf8'), `${MARKER}\nBe safe.\n`);
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'typescript-conventions.md'), 'utf8'),
         `---\npaths: ["**/*.ts"]\n---\n${MARKER}\nUse strict.\n`);
     const before = fs.statSync(rulesAt(root, 'alfred-security.md')).mtimeMs;
-    const second = native.writeNative({ projectRoot: root, names, sourceOf, log: (l) => logs.push(l) });
+    const second = native.writeNative({ projectRoot: root, names, sourceOf, log: (l: string) => logs.push(l) });
     assert.deepStrictEqual(second, { written: [], updated: [], kept: [] });
     assert.strictEqual(fs.statSync(rulesAt(root, 'alfred-security.md')).mtimeMs, before, 'the file is not rewritten');
     assert.deepStrictEqual(logs, []);
@@ -67,7 +85,9 @@ test('writeNative rewrites a marked file whose store text moved on and says upda
     const root = project();
     const sourceOf = store(root, { a: 'one\n' });
     native.writeNative({ projectRoot: root, names: ['a'], sourceOf, log: () => {} });
-    fs.writeFileSync(sourceOf('a'), 'two\n');
+    const source = sourceOf('a');
+    assert.ok(source !== null);
+    fs.writeFileSync(source, 'two\n');
     const result = native.writeNative({ projectRoot: root, names: ['a'], sourceOf, log: () => {} });
     assert.deepStrictEqual(result, { written: [], updated: ['a'], kept: [] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'a.md'), 'utf8'), `${MARKER}\ntwo\n`);
@@ -78,13 +98,15 @@ test('a rule file without the marker is the user\'s: kept and named', () =>
     const root = project();
     const sourceOf = store(root, { 'typescript-conventions': 'stack text\n' });
     put(rulesAt(root, 'typescript-conventions.md'), 'mine');
-    const logs = [];
-    const result = native.writeNative({ projectRoot: root, names: ['typescript-conventions'], sourceOf, log: (l) => logs.push(l) });
+    const logs: string[] = [];
+    const result = native.writeNative({ projectRoot: root, names: ['typescript-conventions'], sourceOf, log: (l: string) => logs.push(l) });
     assert.deepStrictEqual(result, { written: [], updated: [], kept: ['typescript-conventions'] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'typescript-conventions.md'), 'utf8'), 'mine');
     assert.strictEqual(logs.length, 1);
-    assert.match(logs[0], /rule kept, yours: \.claude\/rules\/typescript-conventions\.md/);
-    assert.strictEqual(logs[0], '  !! rule kept, yours: .claude/rules/typescript-conventions.md - it has no alfred-code marker, so the stack\'s typescript-conventions is not written over it');
+    const [logged] = logs;
+    assert.ok(logged !== undefined);
+    assert.match(logged, /rule kept, yours: \.claude\/rules\/typescript-conventions\.md/);
+    assert.strictEqual(logged, '  !! rule kept, yours: .claude/rules/typescript-conventions.md - it has no alfred-code marker, so the stack\'s typescript-conventions is not written over it');
 });
 
 test('writeNative skips a name the store has no file for', () =>
@@ -113,8 +135,8 @@ test('pruneNative removes a marked rule no longer picked and leaves an unmarked 
     put(rulesAt(root, 'old.md'), `${MARKER}\nold\n`);
     put(rulesAt(root, 'notes.md'), 'my notes\n');
     put(rulesAt(root, 'kept.md'), `${MARKER}\nstill picked\n`);
-    const logs = [];
-    const result = native.pruneNative({ projectRoot: root, keep: ['kept'], childName: null, shipped: [], sourceOf: () => null, log: (l) => logs.push(l) });
+    const logs: string[] = [];
+    const result = native.pruneNative({ projectRoot: root, keep: ['kept'], childName: null, shipped: [], sourceOf: () => null, log: (l: string) => logs.push(l) });
     assert.deepStrictEqual(result, { removed: ['old'], kept: [] });
     assert.ok(!fs.existsSync(rulesAt(root, 'old.md')));
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'notes.md'), 'utf8'), 'my notes\n');
@@ -127,8 +149,8 @@ test('a <child>.<rule>.md that is not the stack\'s text stays', () =>
     const root = project();
     const sourceOf = store(root, { 'alfred-security': 'stack text\n' });
     put(rulesAt(root, 'api.alfred-security.md'), 'what the user wrote\n');
-    const logs = [];
-    const result = native.pruneNative({ projectRoot: root, keep: [], childName: 'api', shipped: ['alfred-security'], sourceOf, log: (l) => logs.push(l) });
+    const logs: string[] = [];
+    const result = native.pruneNative({ projectRoot: root, keep: [], childName: 'api', shipped: ['alfred-security'], sourceOf, log: (l: string) => logs.push(l) });
     assert.deepStrictEqual(result, { removed: [], kept: ['api.alfred-security'] });
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'api.alfred-security.md'), 'utf8'), 'what the user wrote\n');
     assert.match(logs.join('\n'), /rule kept, yours: \.claude\/rules\/api\.alfred-security\.md/);
@@ -207,8 +229,8 @@ test('a standalone project\'s awareness rule has none', () =>
 });
 
 // The capture's writer and the installer write the same bytes, so a later capture keeps the line and an update adds it.
-const AWARENESS_SCRIPT = path.join(__dirname, '..', 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js');
-function awarenessProject({ children })
+const AWARENESS_SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js');
+function awarenessProject({ children }: { children: string[] | null }): string
 {
     const root = project();
     put(path.join(root, '.alfred', 'docs', 'awareness', 'AGENTS-AWARENESS.md'), 'x\n');
@@ -218,7 +240,7 @@ function awarenessProject({ children })
 
 test('the capture\'s rule writer adds the child-wins line when a child is listed, and the installer\'s bytes match it', () =>
 {
-    const { composeAwarenessRule } = require(AWARENESS_SCRIPT);
+    const { composeAwarenessRule } = require(AWARENESS_SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
     const withKid = composeAwarenessRule({ projectRoot: awarenessProject({ children: ['api'] }), docs: '.alfred/docs' }).text;
     const alone = composeAwarenessRule({ projectRoot: awarenessProject({ children: [] }), docs: '.alfred/docs' }).text;
     const noRecord = composeAwarenessRule({ projectRoot: awarenessProject({ children: null }), docs: '.alfred/docs' }).text;

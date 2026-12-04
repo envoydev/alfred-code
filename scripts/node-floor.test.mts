@@ -1,17 +1,18 @@
-'use strict';
 // scripts/install/node-floor.js: the Node floor that lets an install load the stack's TypeScript, and the line that
 // names it. Values in, a line or null out.
-const test = require('node:test');
-const assert = require('node:assert/strict');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import nodeFloor from './install/node-floor.js';
 
-const { NODE_FLOOR_RANGE, NODE_FLOOR_INLINE, nodeFloorLine, exitUnderFloor } = require('./install/node-floor.js');
+const { NODE_FLOOR_RANGE, NODE_FLOOR_INLINE, nodeFloorLine, exitUnderFloor } = nodeFloor;
 
-const lineFor = (version) => `!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ${version}. Update Node, then start Claude Code or run the command again.`;
+const lineFor = (version: string) => `!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ${version}. Update Node, then start Claude Code or run the command again.`;
 
 test('the floor range is the one package.json carries', () =>
 {
     assert.equal(NODE_FLOOR_RANGE, '>=26.13.1');
-    assert.equal(require('../package.json').engines.node, NODE_FLOOR_RANGE);
+    assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).engines.node, NODE_FLOOR_RANGE);
 });
 
 test('26.13: 26.13.0 is under the floor and 26.13.1 is on it', () =>
@@ -57,8 +58,8 @@ test('an unparseable version fails open', () =>
 
 test('exitUnderFloor writes the line and exits 1 under the floor, and does nothing on it', () =>
 {
-    const calls = [];
-    const seams = { writeStderr: (text) => calls.push(['write', text]), exit: (code) => calls.push(['exit', code]) };
+    const calls: [string, string | number][] = [];
+    const seams = { writeStderr: (text: string) => { calls.push(['write', text]); }, exit: (code: number) => { calls.push(['exit', code]); } };
     exitUnderFloor('26.13.0', seams);
     assert.deepEqual(calls, [['write', `${lineFor('26.13.0')}\n`], ['exit', 1]]);
     calls.length = 0;
@@ -68,12 +69,12 @@ test('exitUnderFloor writes the line and exits 1 under the floor, and does nothi
 });
 
 // The pinned inline copy that an entry an install copies carries, since it cannot require scripts/install/node-floor.js.
-function runInline(version)
+function runInline(version: string): { out: [number, string][]; exitCode: number | null }
 {
-    const out = [];
-    let exitCode = null;
-    const fakeProcess = { versions: { node: version }, exit: (code) => { exitCode = code; } };
-    const fakeRequire = () => ({ writeSync: (fd, text) => out.push([fd, text]) });
+    const out: [number, string][] = [];
+    let exitCode: number | null = null;
+    const fakeProcess = { versions: { node: version }, exit: (code: number) => { exitCode = code; } };
+    const fakeRequire = () => ({ writeSync: (fd: number, text: string) => out.push([fd, text]) });
     new Function('process', 'require', NODE_FLOOR_INLINE)(fakeProcess, fakeRequire);
     return { out, exitCode };
 }

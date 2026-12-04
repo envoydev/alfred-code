@@ -1,45 +1,63 @@
-'use strict';
 // stack/hooks/mode-settings.js - the mode file's trust test (localTrust) and its one git call (localGitStatus).
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const M = require('../stack/hooks/mode-settings.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite } from './hook-test-env.mts';
+
+isolateHookSuite();
+
+// The members of stack/hooks/mode-settings.js this test uses, typed by hand: the module is plain JavaScript whose inferred
+// types do not hold in a test that feeds it hostile and partial input.
+interface WriteModesResult { changed: boolean; why: string; replaced: string[]; left: string[]; unignored: boolean }
+interface ModeSettings
+{
+    localGitStatus(file: string): number | null;
+    localTrust(file: string, status?: (file: string) => number | null): string;
+    writeModes(root: string, updates: Record<string, string | null>, env: Record<string, string>): WriteModesResult;
+    autoRunHeld(root: string): string;
+    said(result: Pick<WriteModesResult, 'replaced' | 'left' | 'unignored'>): string;
+    indexMisses(file: string): number | null;
+}
+
+const require = createRequire(import.meta.url);
+const M = require('../stack/hooks/mode-settings.js') as ModeSettings;
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-settings-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const GIT = spawnSync('git', ['--version']).status === 0;
 let seq = 0;
-const tree = () => { const d = path.join(TMP, `t${seq++}`); fs.mkdirSync(d, { recursive: true }); return d; };
+const tree = (): string => { const d = path.join(TMP, `t${seq++}`); fs.mkdirSync(d, { recursive: true }); return d; };
 // A repository as gitTopOf reads one: a `.git` folder holding HEAD.
-const repo = () => { const d = tree(); fs.mkdirSync(path.join(d, '.git')); fs.writeFileSync(path.join(d, '.git', 'HEAD'), 'ref: refs/heads/main\n'); return d; };
-const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-const gitEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(TMP, 'none.gitconfig'), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x',
+const repo = (): string => { const d = tree(); fs.mkdirSync(path.join(d, '.git')); fs.writeFileSync(path.join(d, '.git', 'HEAD'), 'ref: refs/heads/main\n'); return d; };
+const write = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const gitEnv: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(TMP, 'none.gitconfig'), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x',
     GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' };
-const git = (cwd, args) => spawnSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' });
-const gitInit = () => { const d = tree(); git(d, ['init', '-q']); return d; };
-const linkedClaude = (base) => { const real = tree(); fs.symlinkSync(real, path.join(base, '.claude'), 'dir'); return base; };
-const nestedGitClaude = (base) => { fs.mkdirSync(path.join(base, '.claude', '.git'), { recursive: true }); return base; };
-const withEnv = (vars, fn) =>
+const git = (cwd: string, args: string[]): SpawnSyncReturns<string> => spawnSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' });
+const gitInit = (): string => { const d = tree(); git(d, ['init', '-q']); return d; };
+const linkedClaude = (base: string): string => { const real = tree(); fs.symlinkSync(real, path.join(base, '.claude'), 'dir'); return base; };
+const nestedGitClaude = (base: string): string => { fs.mkdirSync(path.join(base, '.claude', '.git'), { recursive: true }); return base; };
+const withEnv = <T,>(vars: Record<string, string>, fn: () => T): T =>
 {
     const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
     Object.assign(process.env, vars);
     try { return fn(); }
     finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
 };
-const withPath = (value, fn) => withEnv({ PATH: value }, fn);
+const withPath = <T,>(value: string, fn: () => T): T => withEnv({ PATH: value }, fn);
 
-const file = (root) => path.join(root, '.claude', 'settings.local.json');
-const never = () => { throw new Error('git was asked'); };
+const file = (root: string): string => path.join(root, '.claude', 'settings.local.json');
+const never = (): never => { throw new Error('git was asked'); };
 
 test('no repository: own, and git is never asked - file absent, .claude absent', () => assert.strictEqual(M.localTrust(file(tree()), never), 'own'));
 test('in a repository: 0 tracked, 1 own, 128 and null unknown', () =>
 {
     const root = repo();
-    for (const [status, want] of [[0, 'tracked'], [1, 'own'], [128, 'unknown'], [null, 'unknown']]) assert.strictEqual(M.localTrust(file(root), () => status), want, String(status));
+    const cases: [number | null, string][] = [[0, 'tracked'], [1, 'own'], [128, 'unknown'], [null, 'unknown']];
+    for (const [status, want] of cases) assert.strictEqual(M.localTrust(file(root), () => status), want, String(status));
 });
 test('a tracked file deleted from disk is still tracked', () => assert.strictEqual(M.localTrust(file(repo()), () => 0), 'tracked'));
 test('.claude a link, or holding .git: unknown, inside a repository and outside one', { skip: process.platform === 'win32' }, () =>
@@ -64,21 +82,25 @@ test('an inherited GIT_DIR does not point the call elsewhere', { skip: !GIT }, (
 });
 
 // ---- writeModes, the one writer (Task 3) ----
-const layout = require('../stack/hooks/layout.js');
-const K = (s) => `ALFRED_CODE_${s}`;
+const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+const K = (s: string): string => `ALFRED_CODE_${s}`;
 const K1M = 'claude-opus-5-5';
+// The members of the mode file this test reads, typed by hand.
+interface ModelSetting { autoCompactWindow?: number; effort?: string }
+type ModelSettings = Record<typeof K1M, ModelSetting> & Record<string, ModelSetting | undefined>;
+interface ModeFile { env: Record<string, string>; autoCompactEnabled: boolean; modelSettings: ModelSettings }
 const WINDOW_SEEDS = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000',
     ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '180000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '180000' };
-const ENV = { ...WINDOW_SEEDS, CLAUDE_CONFIG_DIR: tree() };
-const P = () => tree();
-const modeFileOf = (root) => layout.modeFile(root);
-const raw = (root) => fs.readFileSync(modeFileOf(root), 'utf8');
-const obj = (root) => JSON.parse(raw(root).replace(/^\uFEFF/, ''));
-const putRaw = (root, text) => write(modeFileOf(root), text);
-const put = (root, o) => putRaw(root, `${JSON.stringify(o, null, 2)}\n`);
-const putShared = (root, o) => write(path.join(root, '.claude', 'settings.json'), JSON.stringify(o));
-const setVars = (root, text) => write(path.join(root, '.alfred', '.variables'), text);
-function topLevelWindow(root, where)
+const ENV: Record<string, string> & { CLAUDE_CONFIG_DIR: string } = { ...WINDOW_SEEDS, CLAUDE_CONFIG_DIR: tree() };
+const P = (): string => tree();
+const modeFileOf = (root: string): string => layout.modeFile(root);
+const raw = (root: string): string => fs.readFileSync(modeFileOf(root), 'utf8');
+const obj = (root: string): ModeFile => JSON.parse(raw(root).replace(/^\uFEFF/, ''));
+const putRaw = (root: string, text: string) => write(modeFileOf(root), text);
+const put = (root: string, o: unknown) => putRaw(root, `${JSON.stringify(o, null, 2)}\n`);
+const putShared = (root: string, o: unknown) => write(path.join(root, '.claude', 'settings.json'), JSON.stringify(o));
+const setVars = (root: string, text: string) => write(path.join(root, '.alfred', '.variables'), text);
+function topLevelWindow(root: string, where: string): Record<string, string>
 {
     if (where === 'mode') { put(root, { autoCompactWindow: 300000 }); return ENV; }
     if (where === 'shared') { putShared(root, { autoCompactWindow: 300000 }); return ENV; }
@@ -86,7 +108,7 @@ function topLevelWindow(root, where)
     write(path.join(acct, 'settings.json'), JSON.stringify({ autoCompactWindow: 300000 }));
     return { ...ENV, CLAUDE_CONFIG_DIR: acct };
 }
-function trackedRepo()
+function trackedRepo(): string
 {
     const root = gitInit();
     put(root, { env: {} });
@@ -94,7 +116,7 @@ function trackedRepo()
     git(root, ['commit', '-qm', 'x']);
     return root;
 }
-function linkedClaudeRepo()
+function linkedClaudeRepo(): string
 {
     const root = gitInit();
     linkedClaude(root);
@@ -151,13 +173,14 @@ test('a 1 refreshes on every call: a changed trigger moves the window, the same 
 });
 test('the windows: a tier set, 0, unset and garbage', () =>
 {
-    for (const [v, want] of [['400000', 400000], ['0', undefined], [undefined, 180000], ['x', 180000]])
+    const cases: [string | undefined, number | undefined][] = [['400000', 400000], ['0', undefined], [undefined, 180000], ['x', 180000]];
+    for (const [v, want] of cases)
     {
         const root = P();
         const env = { ...ENV };
         if (v === undefined) delete env.ALFRED_CODE_CONTEXT_WINDOW_FOR_1M; else env.ALFRED_CODE_CONTEXT_WINDOW_FOR_1M = v;
         M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, env);
-        assert.strictEqual(((obj(root).modelSettings || {})[K1M] || {}).autoCompactWindow, want, String(v));
+        assert.strictEqual(obj(root).modelSettings?.[K1M]?.autoCompactWindow, want, String(v));
     }
 });
 test('a tier switched to 0 takes its row out and names it', () =>
@@ -165,7 +188,7 @@ test('a tier switched to 0 takes its row out and names it', () =>
     const root = P();
     M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, ENV);
     const r = M.writeModes(root, {}, { ...ENV, ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0' });
-    assert.ok(!(obj(root).modelSettings || {})[K1M]);
+    assert.ok(!obj(root).modelSettings?.[K1M]);
     assert.ok(r.replaced.includes(`replaced autoCompactWindow 400000 for ${K1M}`));
 });
 test('the user\'s own values are replaced and named once', () =>
@@ -186,7 +209,9 @@ test('the stand-aside: a top-level window in the mode, the shared or the account
         const r = M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, env);
         assert.ok(!obj(root).modelSettings, where);
         assert.strictEqual(obj(root).autoCompactEnabled, true);
-        assert.match(r.left[0], /^window for every model left to (\.claude\/settings(\.local)?\.json|the account settings\.json)$/);
+        const [left] = r.left;
+        assert.ok(left !== undefined);
+        assert.match(left, /^window for every model left to (\.claude\/settings(\.local)?\.json|the account settings\.json)$/);
     }
     const root = P();
     putShared(root, { modelSettings: { [K1M]: { autoCompactWindow: 300000 } } });
@@ -196,7 +221,8 @@ test('the stand-aside: a top-level window in the mode, the shared or the account
 });
 test('refusals change no byte', () =>
 {
-    for (const [text, why] of [['{ not json', 'unreadable'], ['[]', 'unreadable'], ['{"env":"x"}', 'unreadable'], ['{"env":[]}', 'unreadable'], ['{"env":null}', 'unreadable']])
+    const refusals: [string, string][] = [['{ not json', 'unreadable'], ['[]', 'unreadable'], ['{"env":"x"}', 'unreadable'], ['{"env":[]}', 'unreadable'], ['{"env":null}', 'unreadable']];
+    for (const [text, why] of refusals)
     {
         const root = P();
         putRaw(root, text);
@@ -206,7 +232,7 @@ test('refusals change no byte', () =>
     }
 });
 test('the mode file is a folder, or its folder cannot be written: unwritable, and no temp file stays',
-    { skip: process.platform === 'win32' || process.getuid() === 0 }, () =>
+    { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
 {
     const a = P();
     fs.mkdirSync(modeFileOf(a), { recursive: true });
@@ -354,9 +380,9 @@ test('a sub-folder session writes the top\'s windows from the top\'s tier trigge
 
 // The per-prompt read's fast path (Task 10's Windows timing: a git spawn there cost ~70 ms a prompt): an index naming no
 // settings.local.json answers 'not tracked' with no git call; every shape it cannot read asks git.
-const holdingOne = (root) => write(file(root), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
-const indexed = () => { const d = gitInit(); write(path.join(d, 'a.txt'), 'a'); git(d, ['add', 'a.txt']); return d; };
-const tracking = (rel) => { const d = indexed(); write(path.join(d, ...rel.split('/')), '{}'); git(d, ['add', '-f', rel]); return d; };
+const holdingOne = (root: string) => write(file(root), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
+const indexed = (): string => { const d = gitInit(); write(path.join(d, 'a.txt'), 'a'); git(d, ['add', 'a.txt']); return d; };
+const tracking = (rel: string): string => { const d = indexed(); write(path.join(d, ...rel.split('/')), '{}'); git(d, ['add', '-f', rel]); return d; };
 test('the read: an index that names no settings.local.json is own with git off PATH', { skip: !GIT }, () =>
 {
     const root = indexed();

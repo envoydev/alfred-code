@@ -1,16 +1,33 @@
-'use strict';
 // The stack stopped shipping MCP servers on 2026-10-24 (the user's ruling). stack/mcp/original-mcps.json is each one's
 // paste-ready .mcp.json entry under its original name; stack/mcp/shipped-mcps.json is the record of how it shipped.
 // Nothing in the stack loads either file: update names original-mcps.json as the way back.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const DIR = path.join(__dirname, '..', 'stack', 'mcp');
-const original = JSON.parse(fs.readFileSync(path.join(DIR, 'original-mcps.json'), 'utf8'));
-const shipped = JSON.parse(fs.readFileSync(path.join(DIR, 'shipped-mcps.json'), 'utf8'));
-const pinOf = (name) => shipped.pins[name];
+// The members of the two JSON files this test reads, typed by hand.
+interface McpServer { command: string; args: string[]; env: Record<string, string>; url: string }
+interface McpServers extends Record<string, McpServer | undefined>
+{
+    serena: McpServer; context7: McpServer; memory: McpServer; 'windows-desktop': McpServer; 'macos-desktop': McpServer; 'appium-mcp': McpServer;
+}
+interface OriginalMcps { mcpServers: McpServers }
+interface Pin { version: string }
+interface PluginRecord { entry: { args: string[] } }
+interface ShippedMcps
+{
+    original: Record<string, string>;
+    pins: Record<string, Pin | undefined> & { refreshed: string };
+    plugin: Record<string, PluginRecord | undefined> & { 'alfred-navigation': PluginRecord };
+    copy: Record<string, { args: unknown } | undefined>;
+    navigationContext: string;
+}
+
+const DIR = path.join(import.meta.dirname, '..', 'stack', 'mcp');
+const original: OriginalMcps = JSON.parse(fs.readFileSync(path.join(DIR, 'original-mcps.json'), 'utf8'));
+const shipped: ShippedMcps = JSON.parse(fs.readFileSync(path.join(DIR, 'shipped-mcps.json'), 'utf8'));
+const pinOf = (name: string): Pin => { const pin = shipped.pins[name]; assert.ok(pin, name); return pin; };
 
 test('original-mcps.json is an .mcp.json holding every shipped server under its original name', () =>
 {
@@ -25,7 +42,7 @@ test('each paste-ready entry launches its pinned package with the stack\'s cut-o
 {
     const s = original.mcpServers;
     const cut = `${shipped.pins.refreshed}T23:59:59Z`;
-    const uv = (entry, spec) => { assert.strictEqual(entry.command, 'uvx'); assert.ok(entry.args.includes(spec), spec); assert.strictEqual(entry.args[entry.args.indexOf('--exclude-newer') + 1], cut); };
+    const uv = (entry: McpServer, spec: string) => { assert.strictEqual(entry.command, 'uvx'); assert.ok(entry.args.includes(spec), spec); assert.strictEqual(entry.args[entry.args.indexOf('--exclude-newer') + 1], cut); };
     uv(s.serena, `serena-agent@${pinOf('alfred-navigation').version}`);
     uv(s.memory, `mcp-memory-service[sqlite]==${pinOf('alfred-memory').version}`);
     uv(s['windows-desktop'], `windows-mcp==${pinOf('windows-control').version}`);
@@ -34,7 +51,9 @@ test('each paste-ready entry launches its pinned package with the stack\'s cut-o
     assert.deepStrictEqual(s['windows-desktop'].args.slice(-2), ['--exclude-tools', 'PowerShell,Registry,Process,FileSystem']);
     for (const e of ['chrome', 'msedge', 'firefox', 'webkit'])
     {
-        const a = s[`playwright-${e}`].args;
+        const server = s[`playwright-${e}`];
+        assert.ok(server, e);
+        const a = server.args;
         assert.ok(a.includes(`@playwright/mcp@${pinOf('browser').version}`) && a.includes('--no-webmcp'), e);
         assert.strictEqual(a[a.indexOf('--browser') + 1], e);
     }
@@ -47,7 +66,7 @@ test('each paste-ready entry launches its pinned package with the stack\'s cut-o
 test('a paste-ready entry needs no stack file, no install token and no machine path', () =>
 {
     const text = JSON.stringify(original);
-    assert.ok(!/CLAUDE_PLUGIN_ROOT|@[A-Z_]+@|-launch\.js|navigation-context/.test(text), text.match(/CLAUDE_PLUGIN_ROOT|@[A-Z_]+@|-launch\.js|navigation-context/));
+    assert.ok(!/CLAUDE_PLUGIN_ROOT|@[A-Z_]+@|-launch\.js|navigation-context/.test(text), String(text.match(/CLAUDE_PLUGIN_ROOT|@[A-Z_]+@|-launch\.js|navigation-context/)));
     assert.ok(!/"(\/|[A-Za-z]:\\\\)(Users|home|private)/.test(text));
 });
 
@@ -55,7 +74,7 @@ test('the record keeps the plugin-route entries, the copy-route arguments and th
 {
     for (const name of ['alfred-navigation', 'alfred-documentation', 'alfred-memory', 'chrome-control', 'windows-control', 'macos-control', 'mobile-control'])
         assert.ok(shipped.plugin[name] && shipped.plugin[name].entry, name);
-    assert.ok(shipped.plugin['alfred-navigation'].entry.args[0].endsWith('serena-launch.js'));
+    assert.ok(shipped.plugin['alfred-navigation'].entry.args[0]?.endsWith('serena-launch.js'));
     for (const name of ['alfred-navigation', 'browser', 'alfred-memory', 'alfred-documentation', 'windows-control', 'macos-control', 'mobile-control'])
         assert.ok(shipped.copy[name] && typeof shipped.copy[name].args === 'string', name);
     assert.match(shipped.navigationContext, /excluded_tools:/);

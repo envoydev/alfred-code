@@ -10,7 +10,7 @@ const FLOOR_LINE = (version) => `!! alfred-code needs Node 26.13.1 or newer to l
 
 // The canonical text of the pinned inline copy (`node-floor-inline`): an entry an install copies into a user's project
 // cannot require scripts/install/node-floor.js, so it opens with these lines, before any other require. Plain CommonJS
-// that any Node can parse; node-floor.test.js holds its output equal to nodeFloorLine for every version around the floor.
+// that any Node can parse; node-floor.test.mts holds its output equal to nodeFloorLine for every version around the floor.
 const NODE_FLOOR_INLINE = [
     '{',
     '    const found = /^(\\d+)\\.(\\d+)\\.(\\d+)/.exec(process.versions.node);',
