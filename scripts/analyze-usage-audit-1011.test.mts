@@ -1,48 +1,50 @@
-'use strict';
-
-// analyze-usage-audit-1011.test.js - the analyzer defects the usage audit of 2026-10-11 measured on a consuming
+// analyze-usage-audit-1011.test.mts - the analyzer defects the usage audit of 2026-10-11 measured on a consuming
 // project's Windows sessions, one test per defect. Every fixture is a genericized shape of the rows the audited
 // transcripts carried - Windows-shaped where the defect was (drive letters, backslash paths) - and runs on every OS.
 // Each test failed on the analyzer before its fix (ANALYZE_USAGE_SCRIPT points the suite at another copy to show it).
 
-const { test } = require('node:test');
-const assert = require('node:assert');
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const SCRIPT = process.env.ANALYZE_USAGE_SCRIPT || path.join(__dirname, 'analyze-usage.js');
+type Row = Record<string, unknown>;
+interface HookRowExtra { tool?: string; at?: Row }
+
+const SCRIPT = process.env.ANALYZE_USAGE_SCRIPT || path.join(import.meta.dirname, 'analyze-usage.js');
 // The version-row test spawns the instrumentation hook: the suite takes the containment helper every hook suite carries.
-require('./hook-test-env.mts').isolateHookSuite();
+isolateHookSuite();
 
-const line = (o) => JSON.stringify(o) + '\n';
-const usage = (input, cc, cr, out) => ({ input_tokens: input, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: out });
-const T = (n) => `2026-07-15T07:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
+const line = (o: unknown): string => JSON.stringify(o) + '\n';
+const usage = (input: number, cc: number, cr: number, out: number): Row => ({ input_tokens: input, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: out });
+const T = (n: number): string => `2026-07-15T07:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
 const WIN_CWD = 'C:\\work\\app';
-const asst = (id, ts, content, extra = {}) => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5), content, ...extra } });
-const tool = (id, name, input) => ({ type: 'tool_use', id, name, input });
-const sh = (id, command, extra = {}) => tool(id, 'Bash', { command, ...extra });
-const res = (ts, id, content, isError) => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
-const human = (ts, text) => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, parentUuid: `p-${ts}`, origin: { kind: 'human' }, message: { content: text } });
-const hookRow = (ts, type, toolUseID, file, extra = {}) => ({ type: 'attachment', timestamp: ts, attachment: {
+const asst = (id: string, ts: string, content: unknown[], extra: Row = {}): Row => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5), content, ...extra } });
+const tool = (id: string, name: string, input: Row): Row => ({ type: 'tool_use', id, name, input });
+const sh = (id: string, command: string, extra: Row = {}): Row => tool(id, 'Bash', { command, ...extra });
+const res = (ts: string, id: string, content: unknown, isError?: boolean): Row => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
+const human = (ts: string, text: string): Row => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, parentUuid: `p-${ts}`, origin: { kind: 'human' }, message: { content: text } });
+const hookRow = (ts: string, type: string, toolUseID: string, file: string, extra: HookRowExtra = {}): Row => ({ type: 'attachment', timestamp: ts, attachment: {
   type, hookName: `PreToolUse:${extra.tool || 'Bash'}`, hookEvent: 'PreToolUse', toolUseID, command: `node "\${CLAUDE_PLUGIN_ROOT}/stack/hooks/${file}"`, ...extra.at } });
 
-function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-1011-')); }
-function write(dir, rows, name = 'session.jsonl') {
+function tmp(): string { return fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-1011-')); }
+function write(dir: string, rows: unknown[], name = 'session.jsonl'): string {
   const file = path.join(dir, name);
   fs.writeFileSync(file, rows.map(line).join(''));
   return file;
 }
-const run = (args) => JSON.parse(execFileSync('node', [SCRIPT, ...args, '--json'], { encoding: 'utf8' }));
-const text = (args) => execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8' });
+const run = (args: string[]) => JSON.parse(execFileSync('node', [SCRIPT, ...args, '--json'], { encoding: 'utf8' }));
+const text = (args: string[]): string => execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8' });
 
 // ae38c08f#5: a PreToolUse guard rewrote 2 of 149 Bash calls (`hookSpecificOutput.updatedInput`), one rewrite caused
 // the next error, and the TOOLS row named no hook - the report blamed the model's own heredoc.
 test('ae38c08f#5: a PreToolUse rewrite is counted per tool and names its hook beside the error the rewritten call returned', () => {
   const dir = tmp();
   try {
-    const rewrite = (cmd) => ({ at: { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command: cmd } } }), exitCode: 0, durationMs: 371 } });
+    const rewrite = (cmd: string): HookRowExtra => ({ at: { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command: cmd } } }), exitCode: 0, durationMs: 371 } });
     const rows = [
       human(T(0), 'check the hooks'),
       asst('m1', T(1), [sh('b1', "grep -n 'x' C:\\\\work\\\\app\\\\a.json; cat notes.txt")]),
@@ -77,7 +79,7 @@ test('ae38c08f#5: a PreToolUse rewrite is counted per tool and names its hook be
 test('5b9ce9c5#7: a call joined by any pass is covered whatever its stamp; only an unjoined call is judged by time', () => {
   const dir = tmp();
   try {
-    const ms = (sec, frac) => `2026-07-15T07:00:${String(sec).padStart(2, '0')}.${frac}Z`;
+    const ms = (sec: number, frac: string): string => `2026-07-15T07:00:${String(sec).padStart(2, '0')}.${frac}Z`;
     const rows = [
       human(ms(0, '000'), 'go'),
       asst('m1', ms(0, '100'), [sh('c1', 'dotnet build', { description: 'Build the solution' })]),
@@ -108,7 +110,7 @@ test('5b9ce9c5#7: a call joined by any pass is covered whatever its stamp; only 
 test('2ca8e8ee#8: cancelled hook runs make a per-hook timeout row, and a timed-out instrumentation hook is named as the unjoined call\'s cause', () => {
   const dir = tmp();
   try {
-    const cancel = (ts, id, file, ms, tool, timedOut = true, event = 'PreToolUse') => ({ type: 'attachment', timestamp: ts, attachment: {
+    const cancel = (ts: string, id: string | null, file: string, ms: number, tool: string | null, timedOut = true, event = 'PreToolUse'): Row => ({ type: 'attachment', timestamp: ts, attachment: {
       type: 'hook_cancelled', hookName: tool ? `${event}:${tool}` : event, toolUseID: id, hookEvent: event, command: `node "\${CLAUDE_PLUGIN_ROOT}/stack/hooks/${file}"`,
       durationMs: ms, ...(timedOut ? { timedOut: true, timeoutMs: 10000 } : {}) } });
     const rows = [
@@ -136,7 +138,7 @@ test('2ca8e8ee#8: cancelled hook runs make a per-hook timeout row, and a timed-o
     const j = run([file, '--hook-log', ledger]);
     assert.deepStrictEqual(j.main.hookTimeouts['instrument-tool-usage.js'], { timedOut: 2, cancelled: 0, maxMs: 46143, timeoutMs: 10000, events: { 'PreToolUse Bash': 1, 'PreToolUse AskUserQuestion': 1 } });
     assert.deepStrictEqual([j.main.hookTimeouts['communication-reminder.js'].timedOut, j.main.hookTimeouts['communication-reminder.js'].cancelled], [0, 1]);
-    assert.deepStrictEqual(j.hookLog.coverage.unmatchedCalls.map((c) => [c.tool, c.cause]), [
+    assert.deepStrictEqual(j.hookLog.coverage.unmatchedCalls.map((c: { tool: string; cause: string }) => [c.tool, c.cause]), [
       ['Bash', 'its instrumentation hook was cancelled at its timeout after 46.1s - no row was written'],
       ['AskUserQuestion', 'its instrumentation hook was cancelled at its timeout after 11.6s - no row was written'],
     ]);
@@ -157,7 +159,7 @@ test('2ca8e8ee#8: cancelled hook runs make a per-hook timeout row, and a timed-o
 test('5b9ce9c5#8 / a9e06780#7: the rule glob proxy scores only paths under the session cwd, Windows spellings folded', () => {
   const dir = tmp();
   try {
-    const read = (id, p) => tool(id, 'Read', { file_path: p });
+    const read = (id: string, p: string): Row => tool(id, 'Read', { file_path: p });
     const rows = [
       human(T(0), 'go'),
       asst('m1', T(1), [
@@ -168,7 +170,7 @@ test('5b9ce9c5#8 / a9e06780#7: the rule glob proxy scores only paths under the s
       res(T(2), 'r1', 'a'), res(T(2), 'r2', 'b'), res(T(2), 's1', 'c'),
     ];
     const outside = run([write(dir, rows, 'outside.jsonl')]).inventory;
-    const used = (inv, name) => (inv.rules.find((r) => r.name === name) || {}).how || [];
+    const used = (inv: { rules: { name: string; how?: string[] }[] }, name: string): string[] => (inv.rules.find((r) => r.name === name) || {}).how || [];
     assert.deepStrictEqual(used(outside, 'markdown-docs.md'), [], 'three .md files outside the project attach nothing');
     const inside = [
       ...rows,
@@ -189,7 +191,7 @@ test('5b9ce9c5#8 / a9e06780#7: the rule glob proxy scores only paths under the s
 test('11b595da#3: the standing-floor share is measured against the context sent, never above 100%', () => {
   const dir = tmp();
   try {
-    const msg = (id, ts, cc, cr) => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(3, cc, cr, 50), content: [{ type: 'text', text: 'x' }] } });
+    const msg = (id: string, ts: string, cc: number, cr: number): Row => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(3, cc, cr, 50), content: [{ type: 'text', text: 'x' }] } });
     const rows = [
       human(T(0), 'go'),
       msg('m1', T(1), 55900, 20400),    // the first copy of the floor is mostly a cache WRITE
@@ -212,9 +214,9 @@ test('11b595da#3: the standing-floor share is measured against the context sent,
 test('5984019e#8: an ask\'s question is an answer surface, and a named suite with its count or a named test passing is a green claim', () => {
   const dir = tmp();
   try {
-    const ask = (id, ts, q) => asst(id, ts, [tool(id, 'AskUserQuestion', { questions: [{ question: q, header: 'Next', multiSelect: false, options: [{ label: 'Go on (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }] })]);
-    const said = (id, ts, t) => asst(id, ts, [{ type: 'text', text: t }], { stop_reason: 'end_turn' });
-    const answered = (ts, id) => res(ts, id, 'User has answered your questions: "Next"="Go on (Recommended)".');
+    const ask = (id: string, ts: string, q: string): Row => asst(id, ts, [tool(id, 'AskUserQuestion', { questions: [{ question: q, header: 'Next', multiSelect: false, options: [{ label: 'Go on (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }] })]);
+    const said = (id: string, ts: string, t: string): Row => asst(id, ts, [{ type: 'text', text: t }], { stop_reason: 'end_turn' });
+    const answered = (ts: string, id: string): Row => res(ts, id, 'User has answered your questions: "Next"="Go on (Recommended)".');
     const rows = [
       human(T(0), 'carry on'),
       ask('a1', T(1), 'Result: Builder 23/24, Editor 728 / Viewer 707 / Mailer 716 green, all uncommitted. What next?'),
@@ -243,7 +245,7 @@ test('7f8803eb#8: an image is priced on arrival AND as the cache-read it is carr
   const dir = tmp();
   try {
     const img = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(4000) } };
-    const at = (id, ts, cr, content) => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, cr, 100), content } });
+    const at = (id: string, ts: string, cr: number, content: unknown[]): Row => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, cr, 100), content } });
     const rows = [
       human(T(0), 'check the screens'),
       at('m1', T(1), 10000, [tool('s1', 'mcp__plugin_desk_desk__Screenshot', {}), tool('s2', 'mcp__plugin_desk_desk__Screenshot', {})]), // mcp-fixture
@@ -293,7 +295,7 @@ test('d9035363#7: docs.js seed-ids, adr new and promote count as doc writes - on
   const dir = tmp();
   try {
     const DJS = 'node .claude/hooks/docs.js';
-    const calls = [
+    const calls: [string, string][] = [
       [`cd /c/work/app && ${DJS} seed-ids 2>&1 | tail -15; echo ---; ${DJS} lint 2>&1 | tail -3`, '13 ids added\n---\n0 problems, 2 notes'],
       [`${DJS} seed-ids`, 'ids added: .alfred/docs/code-style/CODE-STYLE.md (+9)\nids added: .alfred/docs/related-projects/RELATED-PROJECTS.md (+4)\n13 ids added'],
       [`${DJS} seed-ids`, '0 ids added'],
@@ -303,7 +305,7 @@ test('d9035363#7: docs.js seed-ids, adr new and promote count as doc writes - on
     ];
     const rows = [human(T(0), 'go'), asst('m1', T(1), calls.map(([c], k) => sh(`d${k}`, c))), ...calls.map(([, out], k) => res(T(2), `d${k}`, out))];
     const t = run([write(dir, rows)]).main.docTouches;
-    const w = Object.fromEntries(Object.entries(t).filter(([, d]) => d.bashWrites).map(([k, d]) => [k, d.bashWrites]));
+    const w = Object.fromEntries(Object.entries<{ bashWrites?: number }>(t).filter(([, d]) => d.bashWrites).map(([k, d]) => [k, d.bashWrites]));
     assert.deepStrictEqual(w, {
       '(docs.js seed-ids - section ids added, files not named)': 1,
       'code-style/CODE-STYLE.md': 1,
@@ -321,7 +323,7 @@ test('d56562c7#2: offsetting edits read DIFFERS by paragraph, and an expanded pl
   const dir = tmp();
   try {
     const claude = path.join(dir, 'install', '.claude');
-    const skill = (name, body) => {
+    const skill = (name: string, body: string): void => {
       fs.mkdirSync(path.join(claude, 'skills', name), { recursive: true });
       fs.writeFileSync(path.join(claude, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: "fixture"\n---\n\n${body}`);
     };
@@ -329,7 +331,7 @@ test('d56562c7#2: offsetting edits read DIFFERS by paragraph, and an expanded pl
     const then = '# Root cause\n\nFind the cause before the fix. Read the failure whole. Never guess at a fix first.\n\n## Steps\n\n1. Reproduce it.\n\n7. Ask a question.\n\nScope: the diagnosis stays read-only.\n';
     skill('habit-rc', now);
     skill('tool-run', '# Tool\n\nRun `node "${CLAUDE_SKILL_DIR}/scripts/total.js"` over the log.\n');
-    const meta = (ts, id, dirName, body) => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, isMeta: true, sourceToolUseID: id, message: { content: [{ type: 'text', text: `Base directory for this skill: ${dirName}\n\n${body}` }] } });
+    const meta = (ts: string, id: string, dirName: string, body: string): Row => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, isMeta: true, sourceToolUseID: id, message: { content: [{ type: 'text', text: `Base directory for this skill: ${dirName}\n\n${body}` }] } });
     const rows = [
       human(T(0), 'go'),
       asst('m1', T(1), [tool('k1', 'Skill', { skill: 'habit-rc' })]),
@@ -340,7 +342,7 @@ test('d56562c7#2: offsetting edits read DIFFERS by paragraph, and an expanded pl
       meta(T(4), 'k2', 'C:\\work\\app\\.claude\\skills\\tool-run', '# Tool\n\nRun `node "C:\\Users\\dev\\.claude\\plugins\\cache\\m\\p\\9.9.9\\skills\\tool-run/scripts/total.js"` over the log.\n'),
     ];
     const vin = run([write(dir, rows), '--inventory', claude]).inventory.vintage;
-    const row = (n) => vin.rows.find((r) => r.name === n) || {};
+    const row = (n: string) => vin.rows.find((r: { name: string }) => r.name === n) || {};
     assert.ok(Math.abs(row('habit-rc').currentChars - row('habit-rc').loadedChars) < 64, 'the net delta sits inside the old tolerance');
     assert.match(row('habit-rc').verdict, /^DIFFERS - same sections, 3 of 6 paragraph\(s\) changed \([+-]\d+ chars\) in the current source$/);
     assert.strictEqual(row('tool-run').verdict, 'same', 'a placeholder the harness expanded to a Windows path is no edit');
@@ -374,13 +376,13 @@ test('d56562c7#3: a script under a build-looking folder is source, not a build-d
 test('cc87fa6c#3: the ledger row carries the stack version its hook ran from, and the vintage block names it when no stamp predates the session', () => {
   const dir = tmp();
   try {
-    const hookSrc = path.join(__dirname, '..', 'stack', 'hooks', 'instrument-tool-usage.js');
+    const hookSrc = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'instrument-tool-usage.js');
     const log = path.join(dir, 'ledger.jsonl');
-    const place = (rel) => { const to = path.join(dir, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(hookSrc, to); return to; };
-    const fire = (hook) => require('node:child_process').spawnSync(process.execPath, [hook], { encoding: 'utf8',
+    const place = (rel: string): string => { const to = path.join(dir, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(hookSrc, to); return to; };
+    const fire = (hook: string) => spawnSync(process.execPath, [hook], { encoding: 'utf8',
       input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'C:\\work\\app\\a.ts' }, session_id: 's1' }),
       env: { ...process.env, ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_INSTRUMENT_LOG: log } }).status;
-    const manifest = (root, body) => {
+    const manifest = (root: string, body: string): void => {
       fs.mkdirSync(path.join(dir, root, 'setup-plugin', '.claude-plugin'), { recursive: true });
       fs.writeFileSync(path.join(dir, root, 'setup-plugin', '.claude-plugin', 'plugin.json'), body);
     };
@@ -399,7 +401,7 @@ test('cc87fa6c#3: the ledger row carries the stack version its hook ran from, an
     assert.strictEqual(fire(place('bare/hooks/instrument-tool-usage.js')), 0);
     // this checkout's own hook reads its own manifest
     assert.strictEqual(fire(hookSrc), 0);
-    const own = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+    const own = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
     const hrows = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepStrictEqual(hrows.map((r) => r.version), ['9.8.7', '9.6.5', null, null, null, own]);
     assert.strictEqual(Object.keys(hrows[0]).pop(), 'version', 'added after the pinned fields');
@@ -409,9 +411,9 @@ test('cc87fa6c#3: the ledger row carries the stack version its hook ran from, an
     fs.mkdirSync(path.join(claude, 'rules'), { recursive: true });
     fs.writeFileSync(path.join(claude, 'rules', 'a.md'), '# a\n');
     const file = write(dir, [human(T(0), 'go'), asst('m1', T(1), [tool('r1', 'Read', { file_path: 'C:\\work\\app\\a.ts' })]), res(T(2), 'r1', 'x')]);
-    const ledger = (vers) => write(dir, vers.map((v, i) => ({ ts: T(1 + i), session: 's1', tool: 'Read', detail: 'a.ts', cwd: WIN_CWD,
+    const ledger = (vers: (string | null)[]): string => write(dir, vers.map((v, i) => ({ ts: T(1 + i), session: 's1', tool: 'Read', detail: 'a.ts', cwd: WIN_CWD,
       tool_use_id: i ? null : 'r1', agent_id: null, ...(v ? { version: v } : {}) })), 'ledger-in.jsonl');
-    const md = (args) => text([file, '--report-md', '--inventory', claude, ...args]);
+    const md = (args: string[]): string => text([file, '--report-md', '--inventory', claude, ...args]);
     fs.writeFileSync(path.join(claude, 'alfred-code.stamp'), 'sha: abcdef1234567890\nversion: 2.3.0\ninstalled: 2026-07-16T00:00:00Z\n');
     const after = md(['--hook-log', ledger(['2.2.2', '2.2.2', null])]);
     assert.match(after, /\| Stack install \| v2\.3\.0 \(abcdef123456\), stamped 2026-07-16T00:00:00Z - INSTALLED AFTER this session/);
