@@ -144,13 +144,13 @@ export const ROUTES: Route[] = [
 // The evidence a declared route needs is proof the gate CAN fire: its own unit coverage.
 export const UNEXERCISED: Record<string, string> = {
   // Wired 2026-10-27 (the agent cap). Each judges the session's own cap files - a resume of a stopped seat, a start taking
-  // its pending file, a stop marking it - which a per-call replay never writes; all three are pinned in agent-cap.test.js.
+  // its pending file, a stop marking it - which a per-call replay never writes; all three are pinned in agent-cap.test.mts.
   'guard-unapproved-dispatch.js::PreToolUse:SendMessage':
-    'judged only against a stopped seat\'s cap file, which a per-call replay never writes; pinned in agent-cap.test.js',
+    'judged only against a stopped seat\'s cap file, which a per-call replay never writes; pinned in agent-cap.test.mts',
   'guard-unapproved-dispatch.js::SubagentStart':
-    'takes the pending file a dispatch wrote and prints at most a count line; pinned in agent-cap.test.js',
+    'takes the pending file a dispatch wrote and prints at most a count line; pinned in agent-cap.test.mts',
   'guard-unapproved-dispatch.js::SubagentStop':
-    'marks the started agent\'s cap file and prints nothing - no verdict to replay; pinned in agent-cap.test.js',
+    'marks the started agent\'s cap file and prints nothing - no verdict to replay; pinned in agent-cap.test.mts',
   // Wired 2026-10-25 (mode-output-scoring). The seal acts only on an output-scoring seat's hand-back, a seat the corpus
   // predates; what it writes is pinned in guard-stop-closes.test.js ('scoring seal').
   'guard-stop-contract.js::PreToolUse:SubagentHandback':

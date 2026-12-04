@@ -1,25 +1,57 @@
-'use strict';
 // ALFRED_CODE_MAXIMUM_RUN_AGENTS (the user's task of 2026-10-27, the maximum-run-agents design):
 // how many of a session's agents may run at once. The registry under <data root>/state/sessions/, the dispatch guard's
 // deny, the start and stop events, the Stop reconcile and its one continuation, and the line the flows read.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { verdictOf, legacyBlock } = require('./hook-test-env.mts');
+import test from 'node:test';
+import { isolateHookSuite, verdictOf, legacyBlock } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
+
+isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 // This suite pins the dispatch guard's ask mechanics (the asked pending file, the prompt's count). Since guard prompt classes (2026-12-03) the
 // guard's blocks are route blocks and deny by default; guard level 'high' is today's behaviour, which these cases read. The default is pinned below.
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const cap = require(path.join(HOOKS, 'agent-cap.js'));
+const require = createRequire(import.meta.url);
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+
+interface Registry { dir: string; sid: string; transcript?: string }
+type Probe = (kind: string, reason?: string) => unknown;
+interface CountResult { running: number; types: string[]; counted: Set<string>; live: unknown[] }
+interface CapGates { n: number; reg: Registry; root: string; canContinue: boolean }
+type Env = Record<string, string>;
+type Payload = Record<string, unknown>;
+type Verdict = ReturnType<typeof verdictOf>;
+type HookResult = Omit<SpawnSyncReturns<string>, 'status' | 'stderr'> & { status: Verdict; stderr: string };
+interface EntryBody { type?: string; parent?: string; transcript?: string; stop?: number }
+interface HookMatcher { matcher: string; hooks: { command: string; args?: string[] }[] }
+interface BlockRow { kind?: string; detail?: { branch?: string; byName?: boolean } }
+// agent-cap.js infers its option objects from their defaults (`{ type?, transcript?, now? }` for startAgent), which drops the
+// keys the suite passes and types openRegistry as always returning a registry; this states the parts of its API the suite calls.
+interface AgentCap
+{
+    capOf(env?: Record<string, string | undefined>): number;
+    cleanId(id: unknown, options?: { agent?: boolean }): string;
+    openRegistry(root: string, sessionId: string | undefined, env?: Record<string, string | undefined>): Registry | null;
+    addPending(reg: Registry, toolUseId: string, options?: { type?: string; parent?: string; now?: number }): unknown;
+    startAgent(reg: Registry, options: { agentId: string; type?: string; transcript?: string; now?: number }): unknown;
+    stopAgent(reg: Registry, options: { agentId: string; transcriptPath?: string; sessionDir?: string; now?: number }): unknown;
+    count(reg: Registry, options?: { now?: number; probe?: Probe }): CountResult;
+    withLock<T>(reg: Registry, fn: () => T): { ok: boolean; value: T | undefined };
+    reconcile(reg: Registry, backgroundTasks: unknown[] | undefined, options?: { now?: number; probe?: Probe }): number;
+    capGates(payload: Payload, env?: Env, options?: { stop?: boolean }): CapGates | null;
+    deniedOf(reg: Registry): string;
+    ASKED_MS: number;
+}
+const cap = require(path.join(HOOKS, 'agent-cap.js')) as AgentCap;
 
 test('capOf: the one parse rule (AC6)', () =>
 {
-    const v = (x) => cap.capOf(x === undefined ? {} : { ALFRED_CODE_MAXIMUM_RUN_AGENTS: x });
+    const v = (x: string | undefined) => cap.capOf(x === undefined ? {} : { ALFRED_CODE_MAXIMUM_RUN_AGENTS: x });
     for (const x of [undefined, '', 'abc', '7.5', '3abc', '-1', ' ']) assert.strictEqual(v(x), 5, String(x));
     assert.strictEqual(v(' 3 '), 3);
     assert.strictEqual(v('0'), 0);
@@ -30,20 +62,22 @@ test('capOf: the one parse rule (AC6)', () =>
 // ---- the registry (Task 2): real files in a temp data root, `now` handed in ----
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-cap-'));
 const MIN = 60 * 1000;
-const freshReg = (sid = 'sess-1') =>
+const freshReg = (sid = 'sess-1'): { root: string; reg: Registry } =>
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
-    return { root, reg: cap.openRegistry(root, sid, {}) };
+    const reg = cap.openRegistry(root, sid, {});
+    if (!reg) throw new Error('openRegistry returned no registry');
+    return { root, reg };
 };
-const names = (reg) => { try { return fs.readdirSync(reg.dir).filter((f) => f.startsWith(`AGENT-CAP-${reg.sid}`)).sort(); } catch { return []; } };
-const entry = (reg, kind, id) => JSON.parse(fs.readFileSync(path.join(reg.dir, `AGENT-CAP-${reg.sid}-${kind}-${id}`), 'utf8'));
-const put = (reg, kind, id, body) =>
+const names = (reg: Registry) => { try { return fs.readdirSync(reg.dir).filter((f) => f.startsWith(`AGENT-CAP-${reg.sid}`)).sort(); } catch { return []; } };
+const entry = (reg: Registry, kind: string, id: string): EntryBody => JSON.parse(fs.readFileSync(path.join(reg.dir, `AGENT-CAP-${reg.sid}-${kind}-${id}`), 'utf8'));
+const put = (reg: Registry, kind: string, id: string, body: unknown) =>
 {
     fs.mkdirSync(reg.dir, { recursive: true });
     fs.writeFileSync(path.join(reg.dir, `AGENT-CAP-${reg.sid}-${kind}-${id}`), JSON.stringify(body));
 };
-const touched = (file, ms) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x'); fs.utimesSync(file, ms / 1000, ms / 1000); return file; };
-const probes = () => { const rows = []; return { rows, probe: (kind, reason) => rows.push({ kind, reason }) }; };
+const touched = (file: string, ms: number) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x'); fs.utimesSync(file, ms / 1000, ms / 1000); return file; };
+const probes = () => { const rows: { kind: string; reason: string | undefined }[] = []; return { rows, probe: (kind: string, reason?: string) => rows.push({ kind, reason }) }; };
 
 test('openRegistry and cleanId: no id climbs out of the sessions folder (AC13)', () =>
 {
@@ -57,6 +91,7 @@ test('openRegistry and cleanId: no id climbs out of the sessions folder (AC13)',
     assert.strictEqual(cap.openRegistry(root, '', {}), null);
     assert.strictEqual(cap.openRegistry(root, undefined, {}), null);
     const reg = cap.openRegistry(root, '../../etc', {});
+    assert.ok(reg);
     assert.ok(reg.dir.startsWith(path.join(root, '.alfred', 'state', 'sessions')));
     assert.doesNotMatch(reg.sid, /\/|\.\./);
 });
@@ -208,7 +243,7 @@ test('the lock: a create refused EPERM or EBUSY waits like a held lock (Windows 
     const lock = path.join(reg.dir, `AGENT-CAP-${reg.sid}.lock`);
     const open = fs.openSync;
     const refusals = ['EPERM', 'EBUSY'];
-    fs.openSync = (file, ...rest) =>
+    fs.openSync = (file: Parameters<typeof open>[0], ...rest: Parameters<typeof open> extends [unknown, ...infer Rest] ? Rest : never) =>
     {
         if (file === lock && refusals.length) throw Object.assign(new Error('refused'), { code: refusals.shift() });
         return open(file, ...rest);
@@ -232,7 +267,7 @@ test('the lock: one whose stat fails is waited on, never broken (final review I1
     fs.symlinkSync(path.join(reg.dir, 'nowhere'), lock);
     const script = `const cap = require(${JSON.stringify(path.join(HOOKS, 'agent-cap.js'))}); let ran = false; `
         + `const held = cap.withLock(${JSON.stringify(reg)}, () => { ran = true; }); process.stdout.write(JSON.stringify({ ok: held.ok, ran }));`;
-    const r = require('node:child_process').spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 8000 });
+    const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 8000 });
     assert.strictEqual(r.signal, null, 'withLock returned instead of spinning');
     assert.deepStrictEqual(JSON.parse(r.stdout), { ok: false, ran: false }, 'never taken');
     assert.ok(fs.lstatSync(lock).isSymbolicLink(), 'and not deleted');
@@ -256,8 +291,7 @@ test('the lock: eight processes taking it 200 times each never overlap inside it
         `});`,
         `process.stdout.write(String(overlaps));`,
     ].join('\n');
-    const { spawn } = require('node:child_process');
-    return Promise.all(Array.from({ length: 8 }, () => new Promise((resolve) =>
+    return Promise.all(Array.from({ length: 8 }, () => new Promise<number>((resolve) =>
     {
         const p = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
         let out = '';
@@ -312,7 +346,7 @@ test('R086: a Subagent task in flight keeps its running file', () =>
 
 test('the copy route ships agent-cap.js beside the copied hooks (AC16)', () =>
 {
-    assert.ok(require('./install/alfred-code.js').HOOK_MODULES.includes('agent-cap.js'));
+    assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('agent-cap.js'));
 });
 
 test('the count stays fast: 50 running files (S7)', () =>
@@ -330,10 +364,10 @@ test('the count stays fast: 50 running files (S7)', () =>
         const t0 = process.hrtime.bigint();
         const r = cap.withLock(reg, () => cap.count(reg, { now, probe: () => {} }));
         runs.push(Number(process.hrtime.bigint() - t0) / 1e6);
-        assert.strictEqual(r.value.running, 50);
+        assert.strictEqual(r.value?.running, 50);
     }
     runs.sort((x, y) => x - y);
-    const median = runs[10];
+    const median = runs[10] ?? Number.NaN;
     console.log(`# agent-cap: the median locked count over 50 running files took ${median.toFixed(2)} ms`);
     assert.ok(median < 50, `median ${median} ms`);
 });
@@ -358,13 +392,14 @@ test('capGates: the one gate function both hooks call (S4 Gates)', () =>
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     const live = { session_id: 's1', cwd: root, hook_event_name: 'PreToolUse', tool_name: 'Agent' };
-    const env = (extra = {}) => ({ CLAUDE_PROJECT_DIR: root, ...extra });
+    const env = (extra: Env = {}): Env => ({ CLAUDE_PROJECT_DIR: root, ...extra });
     const g = cap.capGates(live, env());
+    assert.ok(g);
     assert.strictEqual(g.n, 5);
     assert.strictEqual(g.reg.sid, 's1');
     assert.strictEqual(g.root, root);
-    assert.strictEqual(cap.capGates(live, env({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' })).n, 3);
-    for (const [why, payload, extra] of [
+    assert.strictEqual(cap.capGates(live, env({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' }))?.n, 3);
+    const standDowns: [string, Payload, Env][] = [
         ['no session id', { ...live, session_id: '' }, {}],
         ['the part off', live, { ALFRED_CODE_HOOKS_OFF: 'guard-unapproved-dispatch:cap' }],
         ['the guard off', live, { ALFRED_CODE_HOOKS_OFF: 'guard-unapproved-dispatch' }],
@@ -373,39 +408,45 @@ test('capGates: the one gate function both hooks call (S4 Gates)', () =>
         ['a repo never set up', live, { CLAUDE_PLUGIN_ROOT: path.join(TMP, 'plugin') }],
         ['a Cursor payload', { ...live, cursor_version: '1.7' }, {}],
         ['cap 0', live, { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '0' }],
-    ]) assert.strictEqual(cap.capGates(payload, env(extra)), null, why);
-    assert.strictEqual(cap.capGates(live, env(), { stop: true }).canContinue, true);
-    assert.strictEqual(cap.capGates(live, env({ ALFRED_CODE_HOOKS_OFF: 'communication-reminder' }), { stop: true }).canContinue, false,
+    ];
+    for (const [why, payload, extra] of standDowns) assert.strictEqual(cap.capGates(payload, env(extra)), null, why);
+    assert.strictEqual(cap.capGates(live, env(), { stop: true })?.canContinue, true);
+    assert.strictEqual(cap.capGates(live, env({ ALFRED_CODE_HOOKS_OFF: 'communication-reminder' }), { stop: true })?.canContinue, false,
         'communication-reminder scopes .denied to its prompt, so with it off the Stop never continues');
 });
 
 // ---- the deny (Task 3): the dispatch guard spawned on real payloads in a temp project ----
-const { spawnSync, spawn } = require('node:child_process');
 const GUARD = path.join(HOOKS, 'guard-unapproved-dispatch.js');
 const project = () => fs.mkdtempSync(path.join(TMP, 'hook-'));
-const hookEnv = (root, extra = {}) => ({ ...process.env, CLAUDE_PROJECT_DIR: root, ...extra });
-const agentPayload = (root, { sid = 's1', id = 'toolu_x', seat = 'aspnet-verifier', agent, agentType = 'Explore', extra = {} } = {}) => ({
+const hookEnv = (root: string, extra: Env = {}) => ({ ...process.env, CLAUDE_PROJECT_DIR: root, ...extra });
+interface AgentPayloadOptions { sid?: string; id?: string; seat?: string; agent?: string; agentType?: string; extra?: Payload }
+const agentPayload = (root: string, { sid = 's1', id = 'toolu_x', seat = 'aspnet-verifier', agent, agentType = 'Explore', extra = {} }: AgentPayloadOptions = {}): Payload => ({
     hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_use_id: id, session_id: sid, cwd: root,
     tool_input: { subagent_type: seat, prompt: 'review the change', description: 'review' },
     ...(agent ? { agent_id: agent, agent_type: agentType } : {}), ...extra,
 });
 // `status` is the hook's decision as one word (verdictOf): 0, 'ask' or 'deny'; an ask's or a deny's `stderr` is the guard's own reason.
-const callHook = (hook, root, payload, env = {}) =>
+const callHook = (hook: string, root: string, payload: Payload, env: Env = {}): HookResult =>
 {
     const r = spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), encoding: 'utf8', env: hookEnv(root, env) });
     const verdict = verdictOf(r);
-    return { ...r, status: verdict, stderr: verdict ? legacyBlock(r).stderr : r.stderr };
+    return { ...r, status: verdict, stderr: (verdict ? legacyBlock(r).stderr : r.stderr) as string };
 };
-const regOf = (root, sid = 's1') => cap.openRegistry(root, sid, {});
-const runningFiles = (reg, types, extra = {}) => types.forEach((type, i) => put(reg, 'R', `run${i}`, { type, at: Date.now(), parent: '', ...extra }));
-const pendings = (reg) => names(reg).filter((n) => n.includes('-P-'));
-const anyCapFile = (root) => { try { return fs.readdirSync(path.join(root, '.alfred', 'state', 'sessions')).filter((n) => /^AGENT-CAP-.*(?:-P-|\.denied)/.test(n)); } catch { return []; } };
-const blockRows = (root, sid = 's1') =>
+const regOf = (root: string, sid = 's1'): Registry =>
 {
-    try { return fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); }
+    const reg = cap.openRegistry(root, sid, {});
+    if (!reg) throw new Error('openRegistry returned no registry');
+    return reg;
+};
+const runningFiles = (reg: Registry, types: string[], extra: Payload = {}) => types.forEach((type, i) => put(reg, 'R', `run${i}`, { type, at: Date.now(), parent: '', ...extra }));
+const pendings = (reg: Registry) => names(reg).filter((n) => n.includes('-P-'));
+const anyCapFile = (root: string) => { try { return fs.readdirSync(path.join(root, '.alfred', 'state', 'sessions')).filter((n) => /^AGENT-CAP-.*(?:-P-|\.denied)/.test(n)); } catch { return []; } };
+const blockRows = (root: string, sid = 's1'): BlockRow[] =>
+{
+    try { return fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as BlockRow); }
     catch { return []; }
 };
-const stampRun = (root) =>
+const stampRun = (root: string) =>
 {
     const f = path.join(root, '.alfred', 'state', 'approvals', 'APPROVAL');
     fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -453,7 +494,7 @@ test('the deny: the type list stops at eight names, then the count of the rest',
     runningFiles(reg, Array.from({ length: 10 }, (_, i) => `seat-${i}`));
     const r = callHook(GUARD, root, agentPayload(root), { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '10' });
     assert.strictEqual(r.status, 'ask');
-    assert.match(r.stderr.split('\n')[0], /: (?:seat-\d, ){7}seat-\d and 2 more$/);
+    assert.match(r.stderr.split('\n')[0] ?? '', /: (?:seat-\d, ){7}seat-\d and 2 more$/);
 });
 
 test('8 dispatches at once at cap 5 on an empty registry: 5 pass, 3 are denied (AC2)', async () =>
@@ -474,13 +515,13 @@ test('8 dispatches at once at cap 5 on an empty registry: 5 pass, 3 are denied (
 // An asked dispatch holds its slot while its prompt waits: its pending file is marked `asked` with the call's id, and the
 // count reads the session transcript for that id's result (hook-prelude.js toolResultOf) - a result of any kind releases it.
 const DECLINE = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
-const transcriptFor = (root, results = []) =>
+const transcriptFor = (root: string, results: [string, string, boolean?][] = []) =>
 {
     const file = path.join(root, 'session.jsonl');
     fs.writeFileSync(file, results.map(([id, content, isError]) => `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } })}\n`).join(''));
     return file;
 };
-const askedOnto = (root, ids) => ids.forEach((id) => assert.strictEqual(callHook(GUARD, root, agentPayload(root, { id, seat: 'aspnet-implementer', extra: { transcript_path: path.join(root, 'session.jsonl') } })).status, 'ask'));
+const askedOnto = (root: string, ids: string[]) => ids.forEach((id) => assert.strictEqual(callHook(GUARD, root, agentPayload(root, { id, seat: 'aspnet-implementer', extra: { transcript_path: path.join(root, 'session.jsonl') } })).status, 'ask'));
 
 test('an ask keeps the cap\'s pending file, marked asked with the call id; a deny holds none (AC5, limit G)', () =>
 {
@@ -591,7 +632,7 @@ test('the boundary: at exactly the cap denied, one under it passes (AC6)', () =>
 
 test('the stand-downs let the dispatch through and write nothing (AC7)', () =>
 {
-    for (const [why, env, extra] of [
+    const standDowns: [string, Env, Payload][] = [
         ['the part off', { ALFRED_CODE_HOOKS_OFF: 'guard-unapproved-dispatch:cap' }, {}],
         ['the stop contract off', { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract' }, {}],
         ['minimal', { CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }, {}],
@@ -599,7 +640,8 @@ test('the stand-downs let the dispatch through and write nothing (AC7)', () =>
         ['a Cursor payload', {}, { cursor_version: '1.7' }],
         ['no session id', {}, { session_id: '' }],
         ['cap 0', { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '0' }, {}],
-    ])
+    ];
+    for (const [why, env, extra] of standDowns)
     {
         const root = project();
         runningFiles(regOf(root), ['Explore', 'Plan', 'Explore', 'Plan', 'Explore']);
@@ -640,17 +682,18 @@ test('SubagentStart and SubagentStop through the guard record the agent (AC3)', 
     assert.strictEqual(entry(reg, 'R', 'a1').transcript, path.join(root, 'projects', 's1', 'subagents', 'agent-a1.jsonl'), 'the derived transcript path');
     const reported = path.join(root, 'projects', 's1', 'subagents', 'agent-a1.jsonl');
     assert.strictEqual(callHook(GUARD, root, { hook_event_name: 'SubagentStop', session_id: 's1', cwd: root, transcript_path: tp, agent_id: 'a1', agent_type: 'Plan', agent_transcript_path: reported }).status, 0);
-    assert.ok(entry(reg, 'R', 'a1').stop > 0);
+    assert.ok((entry(reg, 'R', 'a1').stop ?? 0) > 0);
 });
 
 test('nested: a seat\'s own dispatch is capped like the main session\'s (AC14)', () =>
 {
-    const seatCall = (root) => agentPayload(root, { seat: 'evidence-gatherer', agent: 'seat1', agentType: 'issue-diagnoser-ci' });
+    const seatCall = (root: string) => agentPayload(root, { seat: 'evidence-gatherer', agent: 'seat1', agentType: 'issue-diagnoser-ci' });
     const two = project();
     runningFiles(regOf(two), ['alfred-code:issue-diagnoser-ci']);
     fs.renameSync(path.join(regOf(two).dir, 'AGENT-CAP-s1-R-run0'), path.join(regOf(two).dir, 'AGENT-CAP-s1-R-seat1'));
     assert.strictEqual(callHook(GUARD, two, seatCall(two), { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '2' }).status, 0);
     const [p] = pendings(regOf(two));
+    assert.ok(p);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(regOf(two).dir, p), 'utf8')).parent, 'seat1');
     const one = project();
     runningFiles(regOf(one), ['alfred-code:issue-diagnoser-ci']);
@@ -670,7 +713,7 @@ test('a resume through SendMessage is judged against the cap (AC17)', () =>
         put(reg, 'R', 'old', { type: 'alfred-code:aspnet-verifier', at: Date.now() - MIN, parent: '', transcript: '', stop: Date.now() - 30 * 1000 });
         return { root, reg };
     };
-    const send = (root, to, env) => callHook(GUARD, root, { hook_event_name: 'PreToolUse', tool_name: 'SendMessage', tool_use_id: 'toolu_m', session_id: 's1', cwd: root, tool_input: { to, message: 'go on' } }, env);
+    const send = (root: string, to: string, env: Env) => callHook(GUARD, root, { hook_event_name: 'PreToolUse', tool_name: 'SendMessage', tool_use_id: 'toolu_m', session_id: 's1', cwd: root, tool_input: { to, message: 'go on' } }, env);
     const full = setup();
     const r = send(full.root, 'old', { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '2' });
     assert.strictEqual(r.status, 'ask');
@@ -678,13 +721,14 @@ test('a resume through SendMessage is judged against the cap (AC17)', () =>
     const room = setup();
     assert.strictEqual(send(room.root, 'old', { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' }).status, 0);
     const [p] = pendings(room.reg);
+    assert.ok(p);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(room.reg.dir, p), 'utf8')).type, 'alfred-code:aspnet-verifier');
     const named = setup();
     const byName = send(named.root, 'researcher', { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '2' });
     assert.strictEqual(byName.status, 'ask', 'a name at the cap is refused (R087)');
     assert.match(byName.stderr, /the cap is full - wait for an agent to finish, then send it\./);
     assert.deepStrictEqual(pendings(named.reg), []);
-    assert.deepStrictEqual(blockRows(named.root).map((r) => [r.detail.branch, r.detail.byName]), [['agent-cap', true]]);
+    assert.deepStrictEqual(blockRows(named.root).map((r) => [r.detail?.branch, r.detail?.byName]), [['agent-cap', true]]);
     const running = setup();
     assert.strictEqual(send(running.root, 'run0', { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '2' }).status, 0, 'a running agent passes untouched');
     assert.deepStrictEqual(pendings(running.reg), []);
@@ -692,7 +736,7 @@ test('a resume through SendMessage is judged against the cap (AC17)', () =>
 
 test('a SendMessage by name one under, at and one over the cap, with no cap, or from a seat (R087)', () =>
 {
-    const send = (root, to, env, extra = {}) => callHook(GUARD, root, { hook_event_name: 'PreToolUse', tool_name: 'SendMessage', tool_use_id: 'toolu_n', session_id: 's1', cwd: root, tool_input: { to, message: 'go on' }, ...extra }, env);
+    const send = (root: string, to: string, env: Env, extra: Payload = {}) => callHook(GUARD, root, { hook_event_name: 'PreToolUse', tool_name: 'SendMessage', tool_use_id: 'toolu_n', session_id: 's1', cwd: root, tool_input: { to, message: 'go on' }, ...extra }, env);
     const two = () => { const root = project(); runningFiles(regOf(root), ['Explore', 'Plan']); return root; };
     const under = two();
     assert.strictEqual(send(under, 'researcher', { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' }).status, 0, 'one under the cap passes');
@@ -744,25 +788,26 @@ test('without agent-cap.js beside them the hooks run unchanged (AC16)', () =>
 // ---- the events, the Stop half and the start line (Task 4) ----
 const STOP = path.join(HOOKS, 'guard-stop-contract.js');
 const ANSWER = path.join(HOOKS, 'communication-reminder.js');
-const stopEnv = (root, extra = {}) => ({ ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...extra });
-const stopCall = (root, { env = {}, logEnv, ...extra } = {}) => callHook(STOP, root,
+const stopEnv = (root: string, extra: Env = {}): Env => ({ ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...extra });
+interface StopCallOptions { env?: Env; logEnv?: Env; [field: string]: unknown }
+const stopCall = (root: string, { env = {}, logEnv, ...extra }: StopCallOptions = {}) => callHook(STOP, root,
     { hook_event_name: 'Stop', session_id: 's1', cwd: root, last_assistant_message: 'Done.', background_tasks: [], ...extra },
     { ...(logEnv || stopEnv(root)), ...env });
-const inflight = (...ids) => ids.map((id) => ({ id, type: 'subagent', status: 'running', agent_type: 'Explore' }));
-const deniedAt = (root, body = { at: Date.now(), running: 5, cap: 5 }) =>
+const inflight = (...ids: string[]) => ids.map((id) => ({ id, type: 'subagent', status: 'running', agent_type: 'Explore' }));
+const deniedAt = (root: string, body = { at: Date.now(), running: 5, cap: 5 }) =>
 {
     const reg = regOf(root);
     fs.mkdirSync(reg.dir, { recursive: true });
     fs.writeFileSync(cap.deniedOf(reg), JSON.stringify(body));
     return reg;
 };
-const kinds = (root, sid = 's1') => blockRows(root, sid).map((row) => row.kind || (row.detail && row.detail.branch));
+const kinds = (root: string, sid = 's1') => blockRows(root, sid).map((row) => row.kind || (row.detail && row.detail.branch));
 
 test('the generated hooks block wires the guard on SubagentStart, SubagentStop and Task|Agent|SendMessage (AC12)', () =>
 {
-    const entries = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')).entries;
-    const hooks = entries[0].hooks;
-    const wired = (event) => (hooks[event] || []).filter((m) => m.hooks.some((h) => /guard-unapproved-dispatch\.js/.test([h.command, ...(h.args || [])].join(' '))));
+    const entries = (JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')) as { entries: { hooks: Record<string, HookMatcher[]> }[] }).entries;
+    const hooks = entries[0]?.hooks ?? {};
+    const wired = (event: string) => (hooks[event] || []).filter((m) => m.hooks.some((h) => /guard-unapproved-dispatch\.js/.test([h.command, ...(h.args || [])].join(' '))));
     assert.deepStrictEqual(wired('PreToolUse').map((m) => m.matcher), ['Task|Agent|SendMessage']);
     assert.strictEqual(wired('SubagentStart').length, 1);
     assert.strictEqual(wired('SubagentStop').length, 1);
@@ -882,7 +927,7 @@ test('a typed prompt clears .denied, a harness prompt keeps it, and that Stop do
 {
     const root = project();
     const reg = deniedAt(root);
-    const prompt = (text) => callHook(ANSWER, root, { hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: root, prompt: text });
+    const prompt = (text: string) => callHook(ANSWER, root, { hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: root, prompt: text });
     assert.strictEqual(prompt('<task-notification>\n<task-id>x</task-id>\n</task-notification>').status, 0);
     assert.ok(fs.existsSync(cap.deniedOf(reg)), 'a harness prompt is no user turn');
     assert.strictEqual(prompt('now do the docs').status, 0);
@@ -893,15 +938,15 @@ test('a typed prompt clears .denied, a harness prompt keeps it, and that Stop do
 test('the start line: none at 5 or unset, the number at 3, no cap at 0 - both answer routes and a seat\'s start (AC18)', () =>
 {
     const root = project();
-    const ctx = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
-    const routes = (env) => [
+    const ctx = (r: HookResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
+    const routes = (env: Env) => [
         callHook(ANSWER, root, { hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: root, prompt: 'hello' }, env),
         callHook(ANSWER, root, { hook_event_name: 'SessionStart', source: 'compact', session_id: 's1', cwd: root }, env),
     ].map(ctx);
     for (const env of [{}, { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '5' }]) for (const c of routes(env)) assert.doesNotMatch(c, /Agents at once/);
     for (const c of routes({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' })) assert.ok(c.includes('Agents at once: 3 (ALFRED_CODE_MAXIMUM_RUN_AGENTS)'), c);
     for (const c of routes({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '0' })) assert.ok(c.includes('Agents at once: no cap'), c);
-    const start = (env) => ctx(callHook(GUARD, root, { hook_event_name: 'SubagentStart', session_id: 's1', cwd: root, transcript_path: path.join(root, 't.jsonl'), agent_id: 'a9', agent_type: 'Explore' }, env));
+    const start = (env: Env) => ctx(callHook(GUARD, root, { hook_event_name: 'SubagentStart', session_id: 's1', cwd: root, transcript_path: path.join(root, 't.jsonl'), agent_id: 'a9', agent_type: 'Explore' }, env));
     assert.strictEqual(start({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' }), 'Agents at once: 3 (ALFRED_CODE_MAXIMUM_RUN_AGENTS)');
     assert.strictEqual(start({}), '');
 });
@@ -909,18 +954,18 @@ test('the start line: none at 5 or unset, the number at 3, no cap at 0 - both an
 // ---- the flows (Task 5): every fan-out site names the cap, none keeps the old 3 or says how to lift it (AC11) ----
 test('the fan-out flows read ALFRED_CODE_MAXIMUM_RUN_AGENTS: no pinned 3, no lift wording (AC11)', () =>
 {
-    const STACK = path.join(__dirname, '..', 'stack');
-    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
-    const texts = walk(STACK).filter((f) => /\.md$/.test(f)).map((f) => [path.relative(STACK, f), fs.readFileSync(f, 'utf8')]);
+    const STACK = path.join(import.meta.dirname, '..', 'stack');
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
+    const texts = walk(STACK).filter((f) => /\.md$/.test(f)).map((f): [string, string] => [path.relative(STACK, f), fs.readFileSync(f, 'utf8')]);
     // case-blind since the 2026-10-30 audit: 'Up to 3 at once' (SKF-02 / SKC-01), '3-implementer' and SKC-07's dead six slipped past
     assert.deepStrictEqual(texts.filter(([, t]) => /up to 3 (?:implementers )?at once|capped at 3 implementers|3-implementer fan-out|at most six at a time/i.test(t)).map(([f]) => f), []);
-    const rules = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'shared-rules.json'), 'utf8'));
+    const rules = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'shared-rules.json'), 'utf8'));
     const reg = (rules.rules || rules)['fan-out-cap'];
     const sites = [reg.owner, ...reg.sites];
     assert.ok(sites.length >= 21, `every S5 site is pinned: ${sites.length}`);
     for (const site of sites)
     {
-        const text = fs.readFileSync(path.join(__dirname, '..', site.file), 'utf8');
+        const text = fs.readFileSync(path.join(import.meta.dirname, '..', site.file), 'utf8');
         assert.ok(text.includes(site.marker), `${site.file}: ${site.marker}`);
         assert.match(site.marker, /ALFRED_CODE_MAXIMUM_RUN_AGENTS|up to the cap|'Agents at once'/, site.file);
         assert.doesNotMatch(text, /\blifts?\b.{0,40}\bcap\b|\bcap\b.{0,40}\blift/i, `${site.file} says how to lift the cap`);
@@ -930,7 +975,7 @@ test('the fan-out flows read ALFRED_CODE_MAXIMUM_RUN_AGENTS: no pinned 3, no lif
 test('a resume by agent id is judged after its stopped file is gone - past 2 minutes or a Stop reconcile (round 3 M1)', () =>
 {
     const ID = 'a0123456789abcdef';
-    const send = (root, to, env) => callHook(GUARD, root, { hook_event_name: 'PreToolUse', tool_name: 'SendMessage', tool_use_id: 'toolu_r', session_id: 's1', cwd: root, tool_input: { to, message: 'go on' } }, env);
+    const send = (root: string, to: string, env: Env) => callHook(GUARD, root, { hook_event_name: 'PreToolUse', tool_name: 'SendMessage', tool_use_id: 'toolu_r', session_id: 's1', cwd: root, tool_input: { to, message: 'go on' } }, env);
     const full = project();
     runningFiles(regOf(full), ['Explore', 'Plan']);
     const r = send(full, ID, { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '2' });
@@ -940,6 +985,7 @@ test('a resume by agent id is judged after its stopped file is gone - past 2 min
     runningFiles(regOf(room), ['Explore']);
     assert.strictEqual(send(room, `agent-${ID}`, { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '2' }).status, 0);
     const [p] = pendings(regOf(room));
+    assert.ok(p);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(regOf(room).dir, p), 'utf8')).type, 'agent');
     const named = project();
     runningFiles(regOf(named), ['Explore', 'Plan']);
