@@ -20,6 +20,14 @@
 // was untracked when the session began are left out, as the guard leaves them out. Exit 0 = written (or printed with
 // --dry-run); 2 = refused, with the reason on stderr.
 'use strict';
+{
+    const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
+    if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))
+    {
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + '. Update Node, then start Claude Code or run the command again.\n'); } catch { /* no stderr to write to */ }
+        process.exit(1);
+    }
+}
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');

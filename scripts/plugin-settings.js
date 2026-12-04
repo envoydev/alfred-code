@@ -24,6 +24,8 @@
 //
 // Paths resolve against the ACCOUNT config dir (CLAUDE_CONFIG_DIR, else ~/.claude), which is where a plugin's config lives whichever scope the plugin was installed at.
 
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

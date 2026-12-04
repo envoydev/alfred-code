@@ -18,6 +18,8 @@
 // and `.../stack/hooks/...` - the core's plugin root is the repo root. The bundle copies those trees
 // (and `meta/`, which the scripts read) to the same relative paths, so every path a bundled body names
 // resolves inside the bundle as it does in the core (the 2.1.4 audit, I9).
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { placement, CORE } = require('./plugin-placement.js');

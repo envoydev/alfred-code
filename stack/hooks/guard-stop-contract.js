@@ -33,6 +33,14 @@
 //   corrected strings (I3, 2.1.4 audit; the 2026-10-17 usage audit). The fresh-session DENIAL this matcher used
 //   to carry is gone for good: it fired mid-response and cost the user a red block every turn.
 // exit 2 = block (stderr fed back); exit 0 = allow. Fail-open on anything unparseable.
+{
+    const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
+    if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))
+    {
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + '. Update Node, then start Claude Code or run the command again.\n'); } catch { /* no stderr to write to */ }
+        process.exit(1);
+    }
+}
 const fs = require('fs');
 
 // C16 (session audit 2026-11-27, N01): a close that logs `auto: <question> -> <choice>` says auto-run answered an ask. One line is

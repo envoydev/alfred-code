@@ -12,6 +12,8 @@
 // A stamp with no version (a legacy install, a garbled line) owes every dated section.
 //
 //   node scripts/install/release-notes.js [--file <update-history.md>] (--root <project> | --since <version>) [--table]
+const { exitUnderFloor } = require('./node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 

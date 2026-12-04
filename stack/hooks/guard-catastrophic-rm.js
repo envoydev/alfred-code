@@ -47,6 +47,14 @@
 // destructive git calls than the scan budget's `gitJudged` reads the rest as one whole-tree discard. A reflog
 // expire, a prune and a gc are not read (complexity stage 1 B6: 0 fires in 442 sessions).
 'use strict';
+{
+    const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
+    if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))
+    {
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + '. Update Node, then start Claude Code or run the command again.\n'); } catch { /* no stderr to write to */ }
+        process.exit(1);
+    }
+}
 const fs = require('fs');
 const path = require('path');
 

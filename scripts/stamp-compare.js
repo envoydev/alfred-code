@@ -19,6 +19,8 @@
 // a usage error exits 1 so it can never read as the no-stamp signal.
 // GITHUB_TOKEN (optional) authenticates the compare: a private fork's repo
 // 404s without it, and the anonymous limit is 60 requests an hour.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { versionTag } = require('./install/source.js');

@@ -21,6 +21,8 @@
 //
 // Lines: `auto-update: ask <key>` | `auto-update: on|off for <key> (<where>)` | `auto-update: not asked - <why>`, and
 // for --apply / --decline one `auto-update: ...` line saying what was written. Exit 0, 2 on a usage error.
+const { exitUnderFloor } = require('./node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 

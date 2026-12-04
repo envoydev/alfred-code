@@ -31,6 +31,8 @@
 //     `skillOverrides`. (A plugin skill had no lever at all - spike S2 moved 0 tokens.)
 //   - HOOKS are switched off by NAME, against the whole shipped catalog, because the core carries
 //     every one whatever the project picked (`ALFRED_CODE_HOOKS_OFF`, Phase 2; the core since 2.0.0).
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 

@@ -11,6 +11,8 @@
 // own files, never from this process's ALFRED_CODE_* env (the session running the collector carries ITS settings).
 // Exit 0 on a written bundle, whatever stores were absent; exit 2 on a usage error or a refusal, with nothing written.
 'use strict';
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

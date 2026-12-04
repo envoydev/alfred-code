@@ -10,6 +10,8 @@
 // A plugin-route install writes no .mcp.json and no hook wiring of its own; its servers and hooks
 // are GENERATED into the marketplace, pinned and timed out there, and the lint holds them. What is
 // left to audit is what a person, or the copy route, put into the project.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const { parseJson } = require('./install/json-file.js');
 const path = require('node:path');

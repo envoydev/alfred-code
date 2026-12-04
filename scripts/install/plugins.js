@@ -26,6 +26,8 @@
 // uninstall takes one scope's row and leaves the rest; a narrower scope switches a broader row off for itself
 // alone (`overrideScope`); and a `managed` row is the admin's - updated there, never installed, removed,
 // disabled or moved (`isManaged`).
+const { exitUnderFloor } = require('./node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.js');

@@ -7128,6 +7128,163 @@
         }
       ]
     },
+    "node-floor-inline": {
+      "_note": "The Node floor check an entry an install copies opens with: it cannot require scripts/install/node-floor.js from a user's project, so it carries this copy of NODE_FLOOR_INLINE (scripts/install/node-floor-constants.js), held equal to nodeFloorLine by scripts/node-floor.test.js.",
+      "owner": {
+        "file": "scripts/install/node-floor-constants.js",
+        "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/check-turn-build.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/communication-reminder.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/docs-session.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/docs.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/file-guards.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/forge-session.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-catastrophic-rm.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-config-protection.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-cross-project-write.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-data-class.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-fresh-session-start.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-protected-force-push.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-read-whole-file.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-secret-value.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-stop-contract.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-unapproved-dispatch.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-ungated-commit.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/handoff.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/history-session.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/history.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/instrument-tool-usage.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/plan-status.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/preferences-session.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/rules-session.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/secrets-run.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/shell-guards.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-state.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/capture-preferences/scripts/preferences.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/capture-preferences/scripts/tools.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/capture-quality/scripts/quality-state.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/capture-usage-report/scripts/bundle-gate.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/capture-usage-report/scripts/transcript-view.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/dev-log-convert/scripts/total-time.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/habits-commit-checkpoint/scripts/receipt.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/task-solve-cross/scripts/spec-check.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/skills/task-solve/scripts/spec-check.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        }
+      ]
+    },
     "auto-mode-contract": {
       "_note": "auto-run's contract in every task, capture and loop skill and issue-diagnoser (the user's rulings, 2026-10-14 to 2026-10-17, the stack-modes spec of 2026-10-27 section 7 and the mode commands of 2026-11-12: `/alfred-code:mode:auto-run on|off` and `/alfred-code:mode:scoring on|off` typed on their own line, each mode kept in the checkout's own settings.local.json until its off command, new sessions included (mode commands v2, 3.11.0), each auto-run marked by `<data root>/state/sessions/AUTO-RUN-<session>`, which only the close of the run its `skill:` line names deletes; with no hook line a mode is on only on the user's word and holds for the conversation): the hooks stamp the session, answer each ask that marks one Recommended option and keep a marked run going (guard-fresh-session-start.js injects the full contract at each run's start, communication-reminder.js the `auto-run: on` line, guard-stop-contract.js) - each skill carries the same short paragraph (a capture part reached only through its router reads the router's, audit 2026-10-30 SKC-06), so a `--mode-*` token (a retired flag) is dropped and never read as a target wherever the skill is copied; the two flows whose SKILL.md sits at its size cap carry it in the reference they read before their first stop, and task-design - preloaded into every designer seat, which never runs one - not at all. The stamp and the marker are named by the hook's contract alone, not here (2026-10-27: the paragraph kept every spec item and fits capture-usage-report's 19,000-char body cap).",
       "owner": {

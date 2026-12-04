@@ -27,6 +27,14 @@
 // PostToolUse AskUserQuestion wiring: an answer typed into an ask's Other field is the user speaking through a tool
 //   result - one probe row, the correction test over it, and a note to open a path it names (audit 2026-10-10 C15).
 // Never blocks: every route exits 0. Fail-open on anything unparseable.
+{
+    const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
+    if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))
+    {
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + '. Update Node, then start Claude Code or run the command again.\n'); } catch { /* no stderr to write to */ }
+        process.exit(1);
+    }
+}
 const fs = require('fs');
 
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every

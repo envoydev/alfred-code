@@ -20,6 +20,8 @@
 //   git-hygiene: applied <file>: /<root>/ [/.prettierignore]  the lines written (--apply), git now ignores them
 //   git-hygiene: current <file>                           the line was already there
 // Exit 0, or 1 on a usage error or a write that failed.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const rt = require('./install/runtime.js');

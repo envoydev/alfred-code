@@ -57,6 +57,8 @@
 // the whole repo). The csv opt-out, `hook_profile: minimal` and a Cursor payload all stand it down
 // like any non-protective hook; GATE 4 is skipped (`setUp: false`), since it serves the install walk before any
 // install record exists - and such a repo is written nothing (R54), so the block row waits for an installed one.
+const { exitUnderFloor } = require('../../scripts/install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

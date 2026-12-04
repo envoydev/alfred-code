@@ -20,6 +20,8 @@
 // The order is plugins first (the hooks stop loading), then .mcp.json and the account-scope
 // registrations, the settings entries, the copies, and the stamp LAST - only when nothing failed, so a
 // re-run finishes what this one could not.
+const { exitUnderFloor } = require('./node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { hashItem } = require('./library.js');

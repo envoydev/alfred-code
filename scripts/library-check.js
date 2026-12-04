@@ -26,6 +26,8 @@
 //
 // Exit 1 on any finding, 0 when clean - and 0 with 'no library stamp' when the stamp has no library
 // lines (an older release, the shell twin, a project the stack never installed): nothing to check.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { readLibrary, readPicked, validItemName, readSeatsRoute } = require('./install/stamp.js');

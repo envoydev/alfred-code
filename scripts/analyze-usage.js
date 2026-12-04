@@ -53,6 +53,8 @@
 // in chars and reported as ~tokens (chars/4) - approximate, oversized results may be
 // offloaded to tool-results/ and undercount.
 
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

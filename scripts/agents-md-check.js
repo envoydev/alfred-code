@@ -33,6 +33,8 @@
 // here too, line numbers kept. With no --file it checks the root and .claude/ AGENTS.md and CLAUDE.md and
 // every part's own git does not ignore (outside git, the vendored and build folders are skipped by
 // name). Exit 1 on any finding, 0 when clean or when the project has neither file, 2 on a usage error.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const rt = require('./install/runtime.js');

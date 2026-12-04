@@ -5,6 +5,8 @@
 // the guided commands consume. Text over checked-in files only - no restore, no network.
 // The conclusions are computed per run; the catalog ships only signal DEFINITIONS.
 'use strict';
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const path = require('path');
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn

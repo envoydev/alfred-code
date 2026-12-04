@@ -13,6 +13,8 @@
 // A write under the account dir or a stray docs root fails the run (exit 1). The listing budget's fraction is
 // passed in (--listing-fraction, read from the skills docs at use); the script pins no figure of the harness.
 'use strict';
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

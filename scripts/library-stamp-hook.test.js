@@ -21,7 +21,7 @@ const stampOf = (version) => `sha: ${'a'.repeat(40)}\nversion: ${version}\npicke
 // across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.js at load). The pinned
 // test below walks the eager requires, so a missing file is never the six silent no-ops it was - develop went red on
 // exactly this in 2.1.6, an eager `../../` require the old `./`-only pin never saw.
-const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/brand.js', 'scripts/install/json-file.js', 'stack/hooks/json-file.js'];
+const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/brand.js', 'scripts/install/json-file.js', 'stack/hooks/json-file.js', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
 // A plugin root holding the files the hook reads - the stamp reader (with the prelude its install-state
 // read walks) and the release version - and a project with (or without) a stamp. `record` leaves a
 // copied engine in the project, `globalStamp` a stamp in the account dir the hook must never read.

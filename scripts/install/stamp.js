@@ -77,6 +77,8 @@
 //
 // `installed-always-rules` records what the locked baseline actually CARRIES as the run ends, never what
 // shipped.
+const { exitUnderFloor } = require('./node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');

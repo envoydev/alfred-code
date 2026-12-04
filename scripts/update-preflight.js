@@ -89,6 +89,8 @@
 //   |---|---|---|
 //   | rules | <n> | <name>, ... |        (rules, agents, skills, hooks, plugins - always these five, in order)
 //   total: <n> installed[, <n> switched off][, <n> plugin(s) parked]
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');

@@ -18,6 +18,8 @@
 //                                                    Project root only - a global install is skipped with a message.)
 // Exit 0 always - a missing rule file or unreadable settings is a fail-soft no-op with a message.
 
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn

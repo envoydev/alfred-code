@@ -10,6 +10,8 @@
 // or deny, a layer-table ask and the user's own rules all outrank this allow: it lifts only Claude Code's default prompt. Cost:
 // one node start on every Bash call, 30.3 ms cold p50 to the quick reject (audit 2026-11-29), beside the dispatcher's
 // 58.7-209.9 ms (audit 2026-10-14), so a call's wall time stays the dispatcher's.
+const { exitUnderFloor } = require('../../scripts/install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const ROOT = path.join(__dirname, '..', '..');

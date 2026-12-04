@@ -7,6 +7,8 @@
 //
 // Prints the read-back's `scopes` map as one JSON line, `{"<item>":"global|project|local|managed"}`, and `{}` when the
 // read-back holds none. Exit 0, 2 on a usage error, 1 on a file that is missing or not JSON.
+const { exitUnderFloor } = require('./node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 
 const { parseJson } = require('./json-file.js');

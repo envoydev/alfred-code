@@ -24,6 +24,8 @@
 //
 // Exit 0 on success, 2 with a `!!` line on bad input, 3 when the parent's file is locked, 1 when a write failed.
 
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');

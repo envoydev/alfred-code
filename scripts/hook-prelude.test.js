@@ -944,7 +944,7 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
     for (const dir of ['scripts', 'stack', 'setup-plugin']) walk(dir);
     const missing = files.filter((rel) =>
     {
-        const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+        const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').split(require('./install/node-floor-constants.js').NODE_FLOOR_INLINE).join('').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
         if (!/process\.exit\(/.test(code) || !/process\.std(?:out|err)\.write|console\.(?:log|error)/.test(code)) return false;
         return !/blockingStdio\(\)/.test(code) && !/require\((?:'\.\/hook-prelude\.js'|PRELUDE)\)/.test(code);
     });

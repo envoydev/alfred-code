@@ -9,6 +9,8 @@
 // The core plugin carries every seat; every skill is LIBRARY, listed by no entry (plugin-placement.js
 // says why). So an install is: enable the core, copy the skills the selection picked, copy nothing
 // else - a seat it did not pick is denied (derive-state.js). `copy` is that library list.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { placement, CORE } = require('./plugin-placement.js');

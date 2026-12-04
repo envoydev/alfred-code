@@ -8,6 +8,8 @@
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
 //
 // set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const path = require('node:path');
 const layout = require('../stack/hooks/layout.js');
 const variables = require('./install/variables.js');

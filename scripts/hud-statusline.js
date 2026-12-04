@@ -40,6 +40,8 @@
 // setup.mjs and commands/ are gone - its `hud` skill runs install.mjs, whose three lines (POSIX launcher, Git Bash shim,
 // PowerShell cmd.exe) are the 0.11 ones above; dist/index.js is a stub re-exporting hud.mjs's `main`, which runs itself
 // when dist/index.js is the entry, so the sort -V line still renders; its launcher reads a moved plugins root (0.14.2).
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 // R105 / M6: an external command starts through runtime.js, the one Windows-safe spawn (a node.cmd shim resolves there).

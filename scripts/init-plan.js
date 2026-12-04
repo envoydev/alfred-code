@@ -33,6 +33,8 @@
 //     `--mode` alone prints `unattended: on|off` and nothing else, for init's first call.
 //
 // Exit 0 with the plan, 2 on an unreadable --installed file.
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

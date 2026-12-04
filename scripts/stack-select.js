@@ -9,6 +9,8 @@
 // replaced the process-wide fs.readFileSync with a CRLF-to-LF one for the .ps1 twin's parity check (gone since 2.0.0),
 // and the installer, which loads this module for its closure, then read every later file through it: a CRLF .mcp.json
 // was snapshotted without its line ends (review 2.1.6 re-verify 4 T4).
+const { exitUnderFloor } = require('./install/node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const path = require('path');
 const { USER_OFF_WINS } = require('./install/plugins.js');
