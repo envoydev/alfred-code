@@ -1,21 +1,23 @@
-'use strict';
 // C16 (session audit 2026-11-27, N01): a real close listed an 'Auto:' line that said auto-run answered an ask, and the hook
 // ledger held no auto-answer row for it. The Stop path counts the reply's 'auto: ... ->' lines outside code blocks against the
 // entries of `detail.answers` on the auto-answer rows since the run marker's start (the session start with no marker), and adds
 // ONE note when the lines outnumber them. The note is context: exit 0, no `decision: block`.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { isolateHookSuite } from './hook-test-env.mts';
+isolateHookSuite();
+const require = createRequire(import.meta.url);
 
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-line-'));
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
@@ -25,10 +27,10 @@ process.chdir(TMP);
 const NOTE = 'no auto-run answer is on record for this - say what really happened';
 let n = 0;
 const HOUR = 3600 * 1000;
-const iso = (ms) => new Date(ms).toISOString();
+const iso = (ms: number): string => new Date(ms).toISOString();
 
 // One project, one session; `marker` is the run marker's start (ms) or null, `rowsAt` the auto-answer rows as [ms, answers].
-function stop(reply, { marker = null, rows = [], typedAfterRows = false, extra = {} } = {})
+function stop(reply: string, { marker = null, rows = [], typedAfterRows = false, extra = {} }: { marker?: number | null; rows?: [number, Record<string, string>][]; typedAfterRows?: boolean; extra?: Record<string, unknown> } = {})
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     const sid = `s${++n}`;
@@ -41,7 +43,7 @@ function stop(reply, { marker = null, rows = [], typedAfterRows = false, extra =
         tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-answer', reason: 'auto-mode: answered with the Recommended option', detail: { answers } })).join('\n') + '\n');
     const t = path.join(TMP, `t-${n}.jsonl`);
     const at = iso(Date.now() - 60000);
-    const lines = [{ type: 'user', timestamp: at, message: { role: 'user', content: 'go' } }];
+    const lines: unknown[] = [{ type: 'user', timestamp: at, message: { role: 'user', content: 'go' } }];
     if (typedAfterRows) lines.push({ type: 'user', timestamp: at, message: { role: 'user', content: 'why did you pick that?' } });
     lines.push({ type: 'assistant', timestamp: at, message: { id: `m${n}`, role: 'assistant', content: [{ type: 'text', text: reply }] } });
     fs.writeFileSync(t, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
@@ -49,7 +51,7 @@ function stop(reply, { marker = null, rows = [], typedAfterRows = false, extra =
         input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: root, transcript_path: t, last_assistant_message: reply, ...extra }),
         env: { ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')) } });
     let context = '';
-    try { context = (JSON.parse(r.stdout).hookSpecificOutput || {}).additionalContext || ''; } catch { /* no JSON: no note */ }
+    try { context = (JSON.parse(String(r.stdout)).hookSpecificOutput || {}).additionalContext || ''; } catch { /* no JSON: no note */ }
     return { r, context, out: r.stdout };
 }
 const now = Date.now();
@@ -136,8 +138,8 @@ test('the note is context, never a block', () =>
 
 test('unrecordedAutoLines counts lines against answers, not rows (the exported check)', () =>
 {
-    const { unrecordedAutoLines } = require(HOOK);
-    const row = (answers) => ({ kind: 'auto-answer', detail: { answers } });
+    const { unrecordedAutoLines } = require(HOOK) as typeof import('../stack/hooks/guard-stop-contract.js');
+    const row = (answers: Record<string, string>) => ({ kind: 'auto-answer', detail: { answers } });
     assert.strictEqual(unrecordedAutoLines("Auto: 'q?' -> 'a'", []), true);
     assert.strictEqual(unrecordedAutoLines('auto: a -> b\nAuto: c -> d', [row({ x: '1', y: '2' })]), false);
     assert.strictEqual(unrecordedAutoLines('auto: a -> b\nAuto: c -> d', [row({ x: '1' })]), true);

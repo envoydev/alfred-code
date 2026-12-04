@@ -1,23 +1,22 @@
 // Session audit 2026-11-27, C3 (N02): an `authorized: "<quote>"` on a COMMIT-GATE or PUSH-GATE receipt counts only as the
 // user's own words - a substring of a typed turn, or of an answer the user typed into an ask. A quote no typed turn holds,
 // a side agent's note and a hook-answered ask give no consent. Each case runs through the hook's real entry.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { legacyBlock, REVIEW_ROW, userPick, foreignWords } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, legacyBlock, REVIEW_ROW, userPick, foreignWords } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+isolateHookSuite();
 
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 delete process.env.CLAUDE_PROJECT_DIR;
 
-const GUARD = path.join(__dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
-const HELPER = path.join(__dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-consent-quote-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // Out of TMP first: Windows refuses to remove the folder a process stands in (EBUSY).
@@ -29,12 +28,12 @@ const QUOTE = 'yes, push it';
 const NOT_TYPED = /not in any message the user typed/;
 
 let n = 0;
-const typedRow = (text, at) => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
+const typedRow = (text: string, at: string) => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
 // an AskUserQuestion answer row: `source` says who gave it ('user_temporary' a person, 'hook' an auto-answer)
-const answerRow = (text, source, at) => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`,
+const answerRow = (text: string, source: string | null, at: string) => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`,
   message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'Your questions have been answered' }] },
   ...userPick(source), toolUseResult: { answers: { 'Next?': text } } });
-const labelRow = (label) => JSON.stringify({ type: 'assistant', timestamp: '2026-11-27T09:00:00Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion',
+const labelRow = (label: string) => JSON.stringify({ type: 'assistant', timestamp: '2026-11-27T09:00:00Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion',
   input: { questions: [{ question: 'Next?', header: 'Next', multiSelect: false, options: [{ label }, { label: 'Hold' }] }] } }] } });
 
 function aheadRepo() {
@@ -42,7 +41,7 @@ function aheadRepo() {
   spawnSync('git', ['init', '-q', '--bare', path.join(base, 'remote.git')]);
   const dir = path.join(base, 'repo');
   spawnSync('git', ['clone', '-q', path.join(base, 'remote.git'), dir]);
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
@@ -50,7 +49,7 @@ function aheadRepo() {
   git('commit', '-qam', 'change');
   return dir;
 }
-function gateWith(rows, quote, command = 'git push', timeout) {
+function gateWith(rows: string[], quote: string, command = 'git push', timeout?: number) {
   const dir = aheadRepo();
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${[REVIEW_ROW, ...rows].join('\n')}\n`);
@@ -61,11 +60,11 @@ function gateWith(rows, quote, command = 'git push', timeout) {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `quote-${n}`, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: tp }),
     cwd: dir, encoding: 'utf8', env, timeout }));
 }
-const passes = (rows, quote = QUOTE) => { const r = gateWith(rows, quote); assert.equal(r.status, 0, r.stderr); };
-const refused = (rows, quote, reason) => {
+const passes = (rows: string[], quote = QUOTE) => { const r = gateWith(rows, quote); assert.equal(r.status, 0, String(r.stderr)); };
+const refused = (rows: string[], quote: string, reason: RegExp) => {
   const r = gateWith(rows, quote);
   assert.equal(r.status, 2, 'the push is held');
-  assert.match(r.stderr, reason);
+  assert.match(String(r.stderr), reason);
 };
 
 test('a quote the user typed opens the gate', () => {
@@ -102,7 +101,7 @@ test('a typed turn that holds an option label opens the gate, as before', () => 
 
 test('the refusal tells the model to quote the user or ask', () => {
   const r = gateWith([typedRow('looks good to me', '10:00:00')], QUOTE);
-  assert.match(r.stderr, /quote the user's own words, or ask/);
+  assert.match(String(r.stderr), /quote the user's own words, or ask/);
 });
 
 // A quote is the user's words when it matches a typed turn by whole words, punctuation aside (fix round 1).
@@ -174,13 +173,13 @@ test("typed 'yes, do it' and quoted 'do it' pass: a generic yes nobody refused",
 
 test("typed \"commit it, don't go ahead with the push\" and quoted 'commit it' pass on the COMMIT-GATE", () => {
   const r = commitGateWith([typedRow("commit it, don't go ahead with the push", '10:00:00')], 'commit it');
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, String(r.stderr));
 });
 
 test("a quote 'commit this' cut out of a typed 'do not commit this' meets the ask on the COMMIT-GATE", () => {
   const r = commitGateWith([typedRow('do not commit this', '10:00:00')], 'commit this');
   assert.equal(r.status, 2, 'the commit is held');
-  assert.match(r.stderr, NOT_TYPED);
+  assert.match(String(r.stderr), NOT_TYPED);
 });
 
 test("a quote 'push it' cut out of an ask answer \"don't push it yet\" that a person typed meets the ask", () => {
@@ -251,14 +250,14 @@ test("a cut quote with many parts against a long typed turn is refused at once, 
   const r = gateWith([typed], quote, 'git push', 20000);
   const took = Date.now() - started;
   assert.equal(r.status, 2, 'the push is held');
-  assert.match(r.stderr, NOT_TYPED);
+  assert.match(String(r.stderr), NOT_TYPED);
   assert.ok(took < baseline + 500, `took ${took}ms against ${baseline}ms for a short turn`);
 });
 
 // The COMMIT-GATE receipt reads the same quote: a change past the trivial bar needs the receipt.
-function commitGateWith(rows, quote) {
+function commitGateWith(rows: string[], quote: string) {
   const dir = fs.mkdtempSync(path.join(TMP, 'c-'));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed');
@@ -276,23 +275,23 @@ function commitGateWith(rows, quote) {
 
 test('a COMMIT-GATE quote the user typed opens the gate', () => {
   const r = commitGateWith([typedRow('please commit it now', '10:00:00')], 'commit it');
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, String(r.stderr));
 });
 
 test("a quote whole from a typed 'Commit now but edit commit messages not to ...' passes: a noun use of commit is no refused act", () => {
   const said = 'Commit now but edit commit messages not to have this tab movement at commit description';
   const r = commitGateWith([typedRow(said, '10:00:00')], said);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 0, String(r.stderr));
 });
 
 test('a COMMIT-GATE quote no typed turn holds meets the ask', () => {
   const r = commitGateWith([typedRow('looks good to me', '10:00:00')], 'commit it');
   assert.equal(r.status, 2, 'the commit is held');
-  assert.match(r.stderr, NOT_TYPED);
+  assert.match(String(r.stderr), NOT_TYPED);
 });
 
 // Final review I2: a message typed while the model works is a `queued_command` attachment; a quote of it is the user's own words.
-const queuedRow = (prompt, at, human = true) => JSON.stringify({ type: 'attachment', timestamp: `2026-11-27T${at}Z`, attachment: { type: 'queued_command', prompt,
+const queuedRow = (prompt: string, at: string, human = true) => JSON.stringify({ type: 'attachment', timestamp: `2026-11-27T${at}Z`, attachment: { type: 'queued_command', prompt,
   commandMode: human ? 'prompt' : 'task-notification', origin: { kind: human ? 'human' : 'task-notification' }, ...(human ? { humanTurn: true } : {}) } });
 test('a quote of a queued human message opens the gate', () => {
   passes([typedRow('keep going', '10:00:00'), queuedRow(`also ${QUOTE}`, '10:01:00')]);

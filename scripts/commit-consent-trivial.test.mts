@@ -1,26 +1,26 @@
 // N01 (session audit, 2026-11-27): the trivial-diff exit of guard-ungated-commit (2 files or fewer, 15 lines or fewer) skipped
 // the consent as well as the receipt, and a real session committed a one-line change with no word from the user. The exit
 // now needs the user's commit consent - a typed sentence or a picked option - and skips only the verify receipt.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { legacyBlock, userPick, REVIEW_ROW } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, legacyBlock, userPick, REVIEW_ROW } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+isolateHookSuite();
 
-const HELPER = path.join(__dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
-const GUARD = path.join(__dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
+const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-consent-trivial-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let n = 0;
 // a repo holding one staged one-line change (the trivial class), or `files` staged files of 40 lines each
-function repo(files = 0) {
+function repo(files = 0): string {
   const dir = fs.mkdtempSync(path.join(TMP, 'r-'));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed');
@@ -29,21 +29,21 @@ function repo(files = 0) {
   git('add', '-A');
   return dir;
 }
-const typed = (text, at = '10:00:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
-const picked = (label, at = '10:01:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the change?': label } } });
-function run(dir, rows) {
+const typed = (text: string, at = '10:00:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
+const picked = (label: string, at = '10:01:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the change?': label } } });
+function run(dir: string, rows: string[]) {
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, rows.length ? `${rows.join('\n')}\n` : '');
   return legacyBlock(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `consent-${n}`, tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: dir, transcript_path: tp }),
     cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }));
 }
-const passes = (rows) => { const r = run(repo(), rows); assert.equal(r.status, 0, r.stderr); };
-const meetsAsk = (rows) => {
+const passes = (rows: string[]) => { const r = run(repo(), rows); assert.equal(r.status, 0, String(r.stderr)); };
+const meetsAsk = (rows: string[]) => {
   const r = run(repo(), rows);
   assert.equal(r.status, 2, 'the commit is held');
-  assert.match(r.stderr, /Blocked: git commit/);
-  assert.match(r.stderr, /AskUserQuestion/, 'the reason names the commit ask');
+  assert.match(String(r.stderr), /Blocked: git commit/);
+  assert.match(String(r.stderr), /AskUserQuestion/, 'the reason names the commit ask');
 };
 
 test('a one-line commit with no typed word and no answered ask meets the commit ask', () => { meetsAsk([]); });
@@ -63,7 +63,7 @@ function aheadRepo() {
   spawnSync('git', ['init', '-q', '--bare', path.join(base, 'remote.git')]);
   const dir = path.join(base, 'repo');
   spawnSync('git', ['clone', '-q', path.join(base, 'remote.git'), dir]);
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
@@ -75,7 +75,7 @@ test("'commit it but do not push' lets the commit through, and its push consent 
   const word = 'commit it but do not push';
   passes([typed(word)]);
   // the same words as a push receipt's authorized: quote are refused by the push gate; 'commit it and push' is the control
-  const push = (quote) => {
+  const push = (quote: string) => {
     const dir = aheadRepo();
     const tp = path.join(TMP, `t-${++n}.jsonl`);
     fs.writeFileSync(tp, `${REVIEW_ROW}\n${typed(quote)}\n`);
@@ -88,9 +88,9 @@ test("'commit it but do not push' lets the commit through, and its push consent 
   };
   const withheld = push(word);
   assert.equal(withheld.status, 2, 'a commit-only word consents to no push');
-  assert.match(withheld.stderr, /carries no publish verb left standing/);
+  assert.match(String(withheld.stderr), /carries no publish verb left standing/);
   const control = push('commit it and push');
-  assert.equal(control.status, 0, control.stderr);
+  assert.equal(control.status, 0, String(control.stderr));
 });
 test("a bullet-style message whose own line says 'commit it', with no stop marks, lets the commit through", () => {
   passes([typed('- fix the typo\n- check the docs\n- commit it\n- watch CI')]);
@@ -99,7 +99,7 @@ test("'do not push' on one line and 'commit it' on the next lets the commit thro
 test('a 3-file commit is unchanged: the receipt path still asks for the gate receipt', () => {
   const r = run(repo(3), [typed('commit it')]);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /pre-commit gate receipt/);
+  assert.match(String(r.stderr), /pre-commit gate receipt/);
 });
 
 // The controller's ruling: the trivial exit reads the LATEST typed turn, and an answer only when it landed after that turn.
@@ -117,7 +117,7 @@ test("an answered 'Commit now (Recommended)' before the latest typed turn meets 
 });
 
 // Fix round 1 (reviewer, hook at 5c79fc4d)
-const compact = (text) => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:09:00Z', isCompactSummary: true, isVisibleInTranscriptOnly: true,
+const compact = (text: string) => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:09:00Z', isCompactSummary: true, isVisibleInTranscriptOnly: true,
   message: { role: 'user', content: text } });
 test('a compaction summary quoting an old \'commit it\' is no typed turn and gives no consent', () => {
   meetsAsk([typed('fix the typo', '10:00:00'), compact('Summary of the session.\n- the user said "commit it"')]);
@@ -136,8 +136,8 @@ test("a refused line then a later 'commit it' on the next line meets the ask", (
 });
 test('the block names the latest message, not the session, and says an answer counts only after it', () => {
   const r = run(repo(), [typed('fix the typo')]);
-  assert.match(r.stderr, /since the user's latest message/);
-  assert.match(r.stderr, /answered commit ask counts only when it comes after the latest message/);
+  assert.match(String(r.stderr), /since the user's latest message/);
+  assert.match(String(r.stderr), /answered commit ask counts only when it comes after the latest message/);
 });
 test("a typed row with no timestamp after an answered 'Commit now' meets the commit ask", () => {
   const noTime = JSON.stringify({ type: 'user', message: { role: 'user', content: 'one more typo fix' } });
@@ -152,13 +152,13 @@ test('a typed row carrying only isVisibleInTranscriptOnly stays a typed turn', (
 
 // Final review I1: a sibling hook's Stop hold is a user row that starts 'Stop hook feedback:'; it is the harness's, no typed turn,
 // and it took the user's 'commit it' away from the trivial exit.
-const stopFeedback = (at) => typed('Stop hook feedback:\n[alfred-code guard-stop-contract] the close lists a pending item', at);
+const stopFeedback = (at: string) => typed('Stop hook feedback:\n[alfred-code guard-stop-contract] the close lists a pending item', at);
 test("a sibling hook's 'Stop hook feedback:' row after 'fix the typo and commit it' leaves that word standing", () => {
   passes([typed('fix the typo and commit it', '10:00:00'), stopFeedback('10:02:00')]);
 });
 
 // Final review I2: a message the user types while the model works is a `queued_command` attachment row, not a user row.
-const queued = (prompt, at, human = true) => JSON.stringify({ type: 'attachment', timestamp: `2026-11-27T${at}Z`, attachment: { type: 'queued_command', prompt,
+const queued = (prompt: string | { type: string; text: string }[], at: string, human = true) => JSON.stringify({ type: 'attachment', timestamp: `2026-11-27T${at}Z`, attachment: { type: 'queued_command', prompt,
   commandMode: human ? 'prompt' : 'task-notification', origin: { kind: human ? 'human' : 'task-notification' }, ...(human ? { humanTurn: true } : {}) } });
 test("'fix the typo' then a queued 'commit it' lets the commit through", () => {
   passes([typed('fix the typo', '10:00:00'), queued('commit it', '10:02:00')]);

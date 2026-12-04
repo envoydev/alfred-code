@@ -1,59 +1,62 @@
 // The final fix wave of the session audit (2026-11-27): the auto-answer reads a held outward act in a pick's description as
 // held (B14), a typed stop ends with the next run start (A2d), and a classifier denial holds only the next ask. Every case
 // drives the stop contract's real entry by payload, as auto-mode.test.js does.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+isolateHookSuite();
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 delete process.env.CLAUDE_PROJECT_DIR;
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-wave-'));
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.chdir(TMP);
 
+interface Project { root: string; gate: string }
+interface Row { [key: string]: unknown }
+interface Pick { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }
+
 let counter = 0;
-function project()
+function project(): Project
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     const approvals = path.join(root, '.alfred', 'state', 'approvals');
     fs.mkdirSync(approvals, { recursive: true });
     return { root, gate: path.join(approvals, 'APPROVAL') };
 }
-const typedAt = (text, msFromNow = 2000) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() + msFromNow).toISOString(), message: { role: 'user', content: text } });
-function transcript(rows = [])
+const typedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() + msFromNow).toISOString(), message: { role: 'user', content: text } });
+function transcript(rows: Row[] = []): string
 {
     const file = path.join(TMP, `t-${++counter}.jsonl`);
     const at = new Date(Date.now() - 60000).toISOString();
-    const base = [
+    const base: Row[] = [
         { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
         { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${counter}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 30000 } } },
     ];
     fs.writeFileSync(file, [...base, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n');
     return file;
 }
-const autoStamp = (p, sid) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
-const markerOf = (p, sid) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
-function openRun(p, sid, atMs = Date.now())
+const autoStamp = (p: Project, sid: string) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
+const markerOf = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
+function openRun(p: Project, sid: string, atMs = Date.now()): void
 {
     fs.mkdirSync(path.dirname(markerOf(p, sid)), { recursive: true });
     fs.writeFileSync(markerOf(p, sid), `skill: task-solve\nprompt: 0123456789ab\nat: ${new Date(atMs).toISOString()}\n`);
     fs.utimesSync(markerOf(p, sid), new Date(atMs), new Date(atMs));
 }
-const ask = (p, sid, questions, rowsAfter = [], extra = {}) => verdictResult(spawnSync(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')], {
+const ask = (p: Project, sid: string, questions: Pick[], rowsAfter: Row[] = [], extra: Row = {}) => verdictResult(spawnSync(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, session_id: sid, cwd: p.root, transcript_path: transcript(rowsAfter), ...extra }),
     encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')) } }));
-const answered = (result) => { try { const out = JSON.parse(result.stdout).hookSpecificOutput; return out.permissionDecision === 'allow' ? out.updatedInput.answers : null; } catch { return null; } };
-const pick = (question, label, description, other = 'Not now') => ({ question, header: 'H', multiSelect: false,
+const answered = (result: { stdout?: unknown }) => { try { const out = JSON.parse(String(result.stdout)).hookSpecificOutput; return out.permissionDecision === 'allow' ? out.updatedInput.answers : null; } catch { return null; } };
+const pick = (question: string, label: string, description: string, other = 'Not now'): Pick => ({ question, header: 'H', multiSelect: false,
     options: [{ label, description }, { label: other, description: 'd' }] });
 
 // Item 0 (B14): a description that says the outward act is held ('waits', 'stays held', 'stays your word', 'asks you later', 'for you
@@ -108,11 +111,11 @@ test('auto-wave: a classifier denial holds the first ask after it, not the secon
     const p = project();
     autoStamp(p, 'd1');
     const one = [pick('Apply this plan?', 'Apply (Recommended)', 'd', 'Cancel')];
-    const toolRow = (type, content) => ({ type, entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: type, content } });
+    const toolRow = (type: string, content: unknown): Row => ({ type, entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: type, content } });
     const denial = { ...toolRow('user', [{ type: 'tool_result', tool_use_id: 'x1', is_error: true, content: 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: x.' }]), toolDenialKind: 'automode-blocked' };
     const call = toolRow('assistant', [{ type: 'tool_use', id: 'x1', name: 'Bash', input: { command: 'x' } }]);
-    const askCall = (id) => toolRow('assistant', [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [] } }]);
-    const refusal = (id) => toolRow('user', [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'The user doesn\'t want to proceed with this tool use. The tool use was rejected.' }]);
+    const askCall = (id: string) => toolRow('assistant', [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [] } }]);
+    const refusal = (id: string) => toolRow('user', [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'The user doesn\'t want to proceed with this tool use. The tool use was rejected.' }]);
     assert.strictEqual(answered(ask(p, 'd1', one, [call, denial])), null, 'the first ask after the denial waits');
     assert.strictEqual(answered(ask(p, 'd1', one, [call, denial, askCall('cur')], { tool_use_id: 'cur' })), null, 'the ask being judged is no earlier ask');
     assert.ok(answered(ask(p, 'd1', one, [call, denial, askCall('q1'), refusal('q1')])), 'a refused ask settles the denial');
