@@ -1,19 +1,37 @@
-'use strict';
 // layout.js's docs-memory helpers (memory P3, D1): the place, the setting Claude Code reads, the refusal rule (R4 plus
 // the plan's 'elsewhere' and 'garbage'), the file list and a workspace child sharing its member's docs memory (OD5). The
 // installer, tools.js and the session start all call these, so the three readers never disagree.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const layout = require('../stack/hooks/layout.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { putWorkspace } from './workspace-fixture.mts';
+import layoutModule from '../stack/hooks/layout.js';
+
+type Env = Record<string, string | undefined>;
+type Refusal = { why: string; text: string } | null;
+interface Paths { env?: Env; home?: string; managed?: string; platform?: string }
+interface RefusalOptions { wanted?: string; tracked?: (file: string) => boolean; ours?: (value: unknown) => boolean; home?: string; platform?: string }
+// The members of layout.js this file calls, typed by what the cases pass and read.
+interface Layout {
+    docsMemoryDir(root: string, options?: { env?: Env }): string;
+    memoryDirSetting(root: string, options?: Paths): string | null;
+    memoryDirsOf(root: string, options?: Paths): string[];
+    docsMemoryRefusal(root: string, options?: RefusalOptions): Refusal;
+    DOCS_MEMORY_REFUSAL: Record<string, string>;
+    memoryFiles(dir: string): string[];
+    docsMemoryShare(root: string, options?: Paths): { member: string; dir: string } | null;
+    applyVariables(root: string, env: Env): void;
+    memoryRowHash(value: string, root: string): string;
+    memoryRowMatches(value: unknown, hash: unknown): boolean;
+}
+const layout = layoutModule as unknown as Layout;
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'layout-docs-mem-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
 
 // A fresh repo under TMP, with an empty account, home and managed file of its own (the machine's are never read).
 function repo(name = 'r')
@@ -25,12 +43,12 @@ function repo(name = 'r')
     const env = { CLAUDE_CONFIG_DIR: path.join(top, 'acct') };
     return { top, root, env, home: path.join(top, 'home'), managed: path.join(top, 'managed', 'managed-settings.json') };
 }
-const writeLocal = (root, value) =>
+const writeLocal = (root: string, value: unknown): void =>
 {
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), typeof value === 'string' ? value : JSON.stringify(value));
 };
-const commitOnce = (root) =>
+const commitOnce = (root: string): void =>
 {
     fs.writeFileSync(path.join(root, 'README.md'), 'x\n');
     git(root, 'add', 'README.md');
@@ -53,7 +71,7 @@ test('docsMemoryDir: <data root>/docs/memory, the main checkout\'s from a linked
 test('memoryDirSetting: the local file\'s value, ~/ expanded, a relative value no setting', () =>
 {
     const r = repo();
-    const at = (value) => { writeLocal(r.root, { autoMemoryDirectory: value }); return layout.memoryDirSetting(r.root, { env: r.env, home: r.home, managed: r.managed }); };
+    const at = (value: string) => { writeLocal(r.root, { autoMemoryDirectory: value }); return layout.memoryDirSetting(r.root, { env: r.env, home: r.home, managed: r.managed }); };
     assert.strictEqual(at('/abs/m'), path.resolve('/abs/m'));
     assert.strictEqual(at('~/m'), path.join(r.home, 'm'));
     assert.strictEqual(at('rel/m'), null);
@@ -81,7 +99,7 @@ test('docsMemoryRefusal: symlink', { skip: process.platform === 'win32' && 'a sy
     fs.symlinkSync(real, path.join(r.root, '.claude'));
     const got = layout.docsMemoryRefusal(r.root, { wanted: layout.docsMemoryDir(r.root, { env: r.env }), home: r.home });
     assert.strictEqual(got && got.why, 'symlink');
-    assert.strictEqual(got.text, layout.DOCS_MEMORY_REFUSAL.symlink);
+    assert.strictEqual(got?.text, layout.DOCS_MEMORY_REFUSAL.symlink);
 });
 
 test('docsMemoryRefusal: elsewhere below the repository root on darwin and linux, allowed on win32', () =>
@@ -92,8 +110,8 @@ test('docsMemoryRefusal: elsewhere below the repository root on darwin and linux
     const wanted = layout.docsMemoryDir(part, { env: r.env });
     const linux = layout.docsMemoryRefusal(part, { wanted, home: r.home, platform: 'linux' });
     assert.strictEqual(linux && linux.why, 'elsewhere');
-    assert.strictEqual(linux.text, layout.DOCS_MEMORY_REFUSAL.elsewhere);
-    assert.strictEqual(layout.docsMemoryRefusal(part, { wanted, home: r.home, platform: 'darwin' }).why, 'elsewhere');
+    assert.strictEqual(linux?.text, layout.DOCS_MEMORY_REFUSAL.elsewhere);
+    assert.strictEqual(layout.docsMemoryRefusal(part, { wanted, home: r.home, platform: 'darwin' })?.why, 'elsewhere');
     assert.strictEqual(layout.docsMemoryRefusal(part, { wanted, home: r.home, platform: 'win32' }), null);
     // a linked worktree's own root is no 'elsewhere': its row goes in its own file
     commitOnce(r.root);
@@ -110,6 +128,7 @@ test('docsMemoryRefusal: tracked', () =>
     writeLocal(r.root, {});
     const got = layout.docsMemoryRefusal(r.root, { wanted: layout.docsMemoryDir(r.root, { env: r.env }), tracked: () => true, home: r.home });
     assert.strictEqual(got && got.why, 'tracked');
+    assert.ok(got);
     assert.match(got.text, /git rm --cached \.claude\/settings\.local\.json/);
     // the tracked check is handed the file Claude Code would read
     let asked = null;
@@ -123,9 +142,9 @@ test('docsMemoryRefusal: garbage', () =>
     writeLocal(r.root, '{oops');
     const got = layout.docsMemoryRefusal(r.root, { wanted: layout.docsMemoryDir(r.root, { env: r.env }), home: r.home });
     assert.strictEqual(got && got.why, 'garbage');
-    assert.strictEqual(got.text, layout.DOCS_MEMORY_REFUSAL.garbage);
+    assert.strictEqual(got?.text, layout.DOCS_MEMORY_REFUSAL.garbage);
     writeLocal(r.root, '[1, 2]');
-    assert.strictEqual(layout.docsMemoryRefusal(r.root, { wanted: '/x', home: r.home }).why, 'garbage', 'an array is no settings object');
+    assert.strictEqual(layout.docsMemoryRefusal(r.root, { wanted: '/x', home: r.home })?.why, 'garbage', 'an array is no settings object');
     writeLocal(r.root, `\uFEFF${JSON.stringify({ a: 1 })}`);
     assert.strictEqual(layout.docsMemoryRefusal(r.root, { wanted: '/x', home: r.home }), null, 'a BOM is no garbage');
 });
@@ -137,12 +156,12 @@ test('docsMemoryRefusal: own value - another folder refuses, the wanted folder i
     writeLocal(r.root, { autoMemoryDirectory: '/elsewhere' });
     const got = layout.docsMemoryRefusal(r.root, { wanted, home: r.home });
     assert.strictEqual(got && got.why, 'own');
-    assert.strictEqual(got.text, layout.DOCS_MEMORY_REFUSAL.own);
+    assert.strictEqual(got?.text, layout.DOCS_MEMORY_REFUSAL.own);
     assert.strictEqual(layout.docsMemoryRefusal(r.root, { wanted, home: r.home, ours: () => true }), null, 'the stack\'s own row is never own');
     writeLocal(r.root, { autoMemoryDirectory: wanted });
     assert.strictEqual(layout.docsMemoryRefusal(r.root, { wanted, home: r.home }), null, 'the user\'s value equal to ours');
     writeLocal(r.root, { autoMemoryDirectory: 'rel/m' });
-    assert.strictEqual(layout.docsMemoryRefusal(r.root, { wanted, home: r.home }).why, 'own', 'a value Claude Code would not read is still the user\'s key');
+    assert.strictEqual(layout.docsMemoryRefusal(r.root, { wanted, home: r.home })?.why, 'own', 'a value Claude Code would not read is still the user\'s key');
 });
 
 test('memoryFiles: top-level .md only, sorted; [] for a missing folder', () =>
@@ -161,7 +180,8 @@ test('docsMemoryShare: a same-repo child inheriting docs shares its member\'s ro
     const r = repo('ws');
     const parent = r.root;
     const child = path.join(parent, 'api');
-    for (const [dir, record] of [[parent, { children: ['api'] }], [child, { parent: '..' }]])
+    const members: [string, { children?: string[]; parent?: string }][] = [[parent, { children: ['api'] }], [child, { parent: '..' }]];
+    for (const [dir, record] of members)
     {
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
@@ -179,7 +199,7 @@ test('docsMemoryShare: a same-repo child inheriting docs shares its member\'s ro
     assert.strictEqual(layout.docsMemoryShare(child, opts), null, 'the parent wrote no row');
     writeLocal(parent, { autoMemoryDirectory: dir });
     // A hook's or a script's loader applies the member's docs to its process env first (applyVariables): still shared.
-    const applied = { ...r.env };
+    const applied: Env = { ...r.env };
     layout.applyVariables(child, applied);
     assert.strictEqual(applied.ALFRED_CODE_MEMORY, 'docs', 'the loader carried the member\'s value');
     assert.deepStrictEqual(layout.docsMemoryShare(child, { ...opts, env: applied }), { member: '..', dir }, 'the applied env is no value of the child\'s own');
@@ -227,6 +247,7 @@ test('docsMemoryRefusal: an empty or whitespace settings.local.json is no refusa
         if (readable) return; // running as root: nothing is unreadable
         const out = layout.docsMemoryRefusal(r.root, { wanted, home: r.home });
         assert.strictEqual(out && out.why, 'unreadable');
+        assert.ok(out);
         assert.match(out.text, /cannot be read/);
     }
     finally { fs.chmodSync(file, 0o644); }

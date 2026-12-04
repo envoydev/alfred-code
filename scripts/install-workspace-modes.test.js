@@ -26,7 +26,7 @@ const K = (s) => `ALFRED_CODE_${s}`;
 const [SCORING, LEVEL, COMPACT, AUTO_RUN, HISTORY] = ['SCORING', 'SCORING_LEVEL', 'AUTO_COMPACT', 'AUTO_RUN', 'HISTORY'].map(K);
 
 // `spec` maps a folder to { stamp, git, ws, local, vars } - `ws` its workspace record, `vars` its .variables text, `local`
-// an object (or text) written as .claude/settings.local.json. The same shape as layout-mode-inheritance.test.js's tree.
+// an object (or text) written as .claude/settings.local.json. The same shape as layout-mode-inheritance.test.mts's tree.
 function tree(spec)
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));

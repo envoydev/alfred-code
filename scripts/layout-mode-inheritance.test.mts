@@ -1,27 +1,48 @@
-'use strict';
 // layout.js's loader reads a workspace member's mode file (mode inheritance D1): a joined child that holds no value of
 // a mode key at any of its own layers takes the nearest member's mode-file value, and inheritedModes names where from.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const layout = require('../stack/hooks/layout.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
+import layoutModule from '../stack/hooks/layout.js';
+import { putWorkspace } from './workspace-fixture.mts';
+import { realLong } from './test-paths.mts';
+
+type Env = Record<string, string | undefined>;
+type ModeRow = { value: string; from: string; file: string };
+// The members of layout.js this file calls, typed by what the cases pass and read.
+interface Layout {
+    variablesOf(root: string, options: { env: Env }): { values: Record<string, string | undefined>; from: Record<string, string | undefined>; modeFrom: Set<string> };
+    applyVariables(root: string, env: Env): void;
+    inheritedModes(env: Env): { root: string | null; modes: Record<string, ModeRow | undefined> };
+    modeFile(root: string): string;
+}
+const layout = layoutModule as unknown as Layout;
+interface Member
+{
+    stamp?: boolean;
+    git?: boolean;
+    ws?: Record<string, unknown>;
+    data?: string;
+    local?: unknown;
+    vars?: string;
+}
+
+isolateHookSuite();
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'layout-mode-inherit-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ACCT = path.join(TMP, 'acct');
 fs.mkdirSync(ACCT, { recursive: true });
-const ON = { CLAUDE_CONFIG_DIR: ACCT, ALFRED_CODE_WORKSPACE: '1' };
-const UNSET = { CLAUDE_CONFIG_DIR: ACCT };
+const ON: Env = { CLAUDE_CONFIG_DIR: ACCT, ALFRED_CODE_WORKSPACE: '1' };
+const UNSET: Env = { CLAUDE_CONFIG_DIR: ACCT };
 
 // `spec` maps a folder to { stamp, git, ws, data, local, vars } - `ws` its workspace record, `vars` its .variables text,
 // `local` an object (or text) written as .claude/settings.local.json. The same shape as layout-variables.test.js's tree.
-function tree(spec, base = TMP)
+function tree(spec: Record<string, Member>, base = TMP): (rel?: string) => string
 {
     const top = fs.mkdtempSync(path.join(base, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -30,7 +51,7 @@ function tree(spec, base = TMP)
         fs.mkdirSync(dir, { recursive: true });
         if (o.git) execFileSync('git', ['init', '-q'], { cwd: dir });
         const claude = path.join(dir, '.claude');
-        const json = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
+        const json = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
         if (o.stamp) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'alfred-code.stamp'), 'sha: x\n'); }
         if (o.local !== undefined) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'settings.local.json'), json(o.local)); }
         const data = path.join(dir, ...(o.data || '.alfred').split('/'));
@@ -38,17 +59,17 @@ function tree(spec, base = TMP)
         if (o.ws !== undefined) putWorkspace(dir, o.ws, { dataRoot: o.data || '.alfred' });
         if (o.vars !== undefined) fs.writeFileSync(path.join(data, '.variables'), o.vars);
     }
-    return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
+    return (rel = '.'): string => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 }
-const varsOf = (root, env = ON) => layout.variablesOf(root, { env: { ...env } });
-const K = (s) => `ALFRED_CODE_${s}`;
+const varsOf = (root: string, env: Env = ON) => layout.variablesOf(root, { env: { ...env } });
+const K = (s: string): string => `ALFRED_CODE_${s}`;
 
 // Mode inheritance D1: a workspace member's mode file reaches a joined child that holds no value of its own.
-const rootAndChild = (root = {}, child = {}) => tree({
+const rootAndChild = (root: Member = {}, child: Member = {}) => tree({
     'root': { stamp: true, git: true, ws: { children: ['child'] }, ...root },
     'root/child': { stamp: true, git: true, ws: { parent: '..' }, ...child },
 });
-const modeEnv = (env) => ({ local: { env } });
+const modeEnv = (env: Record<string, string>): Member => ({ local: { env } });
 const MODE_ON = { [K('SCORING')]: '1', [K('SCORING_LEVEL')]: '90' };
 
 test('a child takes the root\'s mode-file scoring keys, named by the root\'s bare rel, and modeFrom lists them', () =>
@@ -158,6 +179,7 @@ test('a child with its own AUTO_RUN records none, and the nearest member\'s valu
     const env = { ...ON };
     layout.applyVariables(near('root/mid/leaf'), env);
     const held = layout.inheritedModes(env).modes[K('AUTO_RUN')];
+    assert.ok(held);
     assert.deepStrictEqual([held.value, held.from], ['0', '..']);
 });
 
@@ -204,7 +226,7 @@ test('only the mode keys cross: a non-mode key in the root\'s mode file reaches 
 
 // A session started in a sub-folder of a joined child (CLAUDE_PROJECT_DIR is the launch folder) takes what a session at
 // the child's root takes: applyVariables resolves the folder to the project that owns it first.
-const subFolderTree = (srcSpec = {}, root = modeEnv({ ...MODE_ON, [K('AUTO_RUN')]: '1' })) => tree({
+const subFolderTree = (srcSpec: Member = {}, root: Member = modeEnv({ ...MODE_ON, [K('AUTO_RUN')]: '1' })) => tree({
     'root': { stamp: true, git: true, ws: { children: ['child'] }, ...root },
     'root/child': { stamp: true, git: true, ws: { parent: '..' } },
     'root/child/src': srcSpec,
@@ -258,9 +280,10 @@ test('a sub-folder holding its own install record is its own project and inherit
 
 // Windows reads a sub-folder's own settings.local.json (localSettingsFile), so a session in a child's sub-folder has a mode
 // file of its own below the child; the child's own file still outranks what the root hands on, as at the child's root.
-function onWindows(run)
+function onWindows(run: () => void): void
 {
     const real = Object.getOwnPropertyDescriptor(process, 'platform');
+    assert.ok(real);
     Object.defineProperty(process, 'platform', { value: 'win32' });
     try { run(); }
     finally { Object.defineProperty(process, 'platform', real); }
@@ -297,6 +320,6 @@ test('on Windows a child with no auto-run of its own still inherits the root\'s 
     {
         const env = { ...ON };
         layout.applyVariables(at('root/child/src'), env);
-        assert.strictEqual(layout.inheritedModes(env).modes[K('AUTO_RUN')].value, '1');
+        assert.strictEqual(layout.inheritedModes(env).modes[K('AUTO_RUN')]?.value, '1');
     });
 });
