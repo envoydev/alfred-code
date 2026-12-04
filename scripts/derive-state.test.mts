@@ -1,4 +1,3 @@
-'use strict';
 // THE ONE DERIVATION - Phase 8, T0.
 //
 // Three commands and the installer used to decide four times what a selection installs: the walk
@@ -17,23 +16,120 @@
 //     because the core carries every one whatever the project picked.
 //   - a skill is a project COPY (2.1.0), so a skill the selection did not pick is simply not
 //     copied - no plugin carries one it could not drop.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 
-const { deriveState, denySpec, agentHomes } = require('./derive-state.js');
-const { placement } = require('./plugin-placement.js');
-const { pluginsFor, readSelection, itemsOf } = require('./selection-plugins.js');
-const { loadManifest } = require('./install/manifest.mts');
+import deriveStateLib from './derive-state.js';
+import placementLib from './plugin-placement.js';
+import selectionPlugins from './selection-plugins.js';
+import { loadManifest } from './install/manifest.mts';
 
-const ROOT = path.join(__dirname, '..');
+type Routes = Record<string, boolean>;
+interface DerivedState
+{
+    plugins: string[];
+    skills: { picked: string[]; carried: string[]; library: string[] };
+    agents: { on: string[]; off: string[]; deny: string[]; allow: string[]; library: string[] };
+    rules: { copy: string[] };
+    hooks: { on: string[]; off: string[]; answered: boolean };
+    mcps: string[];
+    env: { ALFRED_CODE_HOOKS_OFF: string };
+}
+interface NewItem { category: string; name: string; from?: string; oldOnDisk?: boolean }
+interface ClassifiedRow
+{
+    category: string; name: string; verdict: string; entry: string | null; recommend: string;
+    copies: string[]; enables: string[]; from?: string; wasOff?: boolean;
+}
+interface Copied { skills: string[]; agents: string[] }
+interface ClassifyOptions
+{
+    added?: NewItem[]; plugins?: string[] | null; parked?: string[]; deny?: string[]; hooksOff?: string; noneBefore?: boolean;
+    routes?: Routes; always?: unknown; hasHooks?: boolean; copied?: Copied | null; picked?: unknown; sourceDir?: string;
+}
+interface InstalledOptions
+{
+    plugins?: string[]; deny?: string[]; hooksOff?: string; routes?: Routes; sourceDir?: string; core?: string;
+    picks?: Set<string> | null; managedSeats?: string[];
+}
+interface StampOptions
+{
+    stamp?: { skills?: string[]; agents?: string[] }; enabled?: string[]; parked?: string[]; deny?: string[]; routes?: Routes;
+}
+interface Installed { skills?: string[]; agents?: string[]; rules?: string[]; hooks?: string[]; mcps?: string[]; plugins?: { name: string; scope: string }[] | string[]; left_out?: string[]; parked_plugins?: string[] }
+interface DeltaResult { add: string[]; drop: string[]; keptOff: string[]; keepParked: string[] }
+interface WrittenState { hooksOff: string[]; hooksAnswered: boolean; agentDeny: string[]; agentAllow: string[] }
+interface FloorOptions { plugins?: string[]; deny?: string[]; skillsDir?: string | null; agentsDir?: string | null; overrides?: Record<string, string> }
+interface FloorResult
+{
+    entries: string[]; skipped: string[]; chars: number;
+    skills: { count: number; chars: number };
+    agents: { count: number; denied: string[]; chars: number };
+}
+interface DeriveStateApi
+{
+    deriveState: (options: { selection?: string; selectionText?: string; sourceDir?: string }) => DerivedState;
+    denySpec: (agent: string, plugin: string) => string;
+    agentHomes: (place: unknown) => Map<string, string>;
+    readInstalled: (options: InstalledOptions) => string[];
+    floor: (options: FloorOptions) => FloorResult;
+    stampCarried: (options: StampOptions) => string[];
+    classifyNew: (options: ClassifyOptions) => ClassifiedRow[];
+    delta: (options: { installed?: Installed; selectionText: string; picked?: Installed | null }) => DeltaResult;
+    inheritedSelection: (selectionText: string, plan: Record<string, string[]>, ignores: NewItem[]) => string;
+    writable: (state: DerivedState | null, options: { routes?: Routes; answered?: { hooks: boolean; agents: boolean }; wired?: string[] | null; shipped?: string[] }) => WrittenState & Record<string, unknown>;
+    manualOnlyText: (text: string) => boolean;
+}
+interface PlacementApi
+{
+    placement: () => { plugins: { 'alfred-code': { agents: string[] } }; library: { agents: string[] } };
+    descriptionChars: (kind: string, name: string) => number;
+    formerCore: () => { skills: string[]; agents: string[] };
+}
+interface SelectionPluginsApi
+{
+    pluginsFor: (picked: unknown) => { plugins: string[]; copy: Copied };
+    readSelection: (file: string) => { skills: Set<string>; agents: Set<string> };
+    itemsOf: (names: string[], options?: { placement: unknown }) => { skills: string[]; agents: string[] };
+}
+interface SelectionApi { LOCKED_HOOKS: string[] }
+interface StampApi { valueHash: (value: unknown) => string }
+
+const { deriveState, denySpec, agentHomes, readInstalled, floor, stampCarried, classifyNew, delta, inheritedSelection } = deriveStateLib as unknown as DeriveStateApi;
+const { placement, descriptionChars, formerCore } = placementLib as unknown as PlacementApi;
+const { pluginsFor, readSelection, itemsOf } = selectionPlugins as unknown as SelectionPluginsApi;
+
+// Each row of a classification by its key; a missing key fails the test with its name.
+function rowsByKey(rows: ClassifiedRow[], keyOf: (row: ClassifiedRow) => string): (key: string) => ClassifiedRow
+{
+    const table: Record<string, ClassifiedRow | undefined> = Object.fromEntries(rows.map((row) => [keyOf(row), row]));
+    return (key) =>
+    {
+        const row = table[key];
+        assert.ok(row, `no row for ${key}`);
+        return row;
+    };
+}
+
+function rowAt(rows: ClassifiedRow[], index: number): ClassifiedRow
+{
+    const row = rows[index];
+    assert.ok(row, `no row at ${index}`);
+    return row;
+}
+
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'derive-state-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
-function selectionFile(lines)
+function selectionFile(lines: string[])
 {
     const p = path.join(TMP, `sel-${seq++}.txt`);
     fs.writeFileSync(p, `${lines.join('\n')}\n`);
@@ -57,7 +153,6 @@ function realSelection()
     const rawFile = path.join(TMP, `raw-${seq++}.json`);
     fs.writeFileSync(rawFile, JSON.stringify(raw));
     const emitted = path.join(TMP, `emit-${seq++}.txt`);
-    const { execFileSync } = require('node:child_process');
     execFileSync(process.execPath, [
         path.join(ROOT, 'scripts', 'stack-select.js'),
         '--selection', rawFile, '--graph', path.join(ROOT, 'meta', 'stack-graph.json'), '--emit', emitted,
@@ -65,7 +160,7 @@ function realSelection()
     return emitted;
 }
 
-const derive = (file) => deriveState({ selection: file, sourceDir: ROOT });
+const derive = (file: string) => deriveState({ selection: file, sourceDir: ROOT });
 
 test('derive-state: the seven keys, every one of them present', () =>
 {
@@ -96,7 +191,7 @@ test('derive-state: no seat is denied - the core carries none, and every picked 
     const file = realSelection();
     const got = derive(file);
     const picked = readSelection(file);
-    assert.deepStrictEqual(itemsOf(got.plugins.map((p) => p.split('@')[0])).agents, [], 'no enabled plugin carries a seat');
+    assert.deepStrictEqual(itemsOf(got.plugins.map((p) => p.split('@')[0] ?? '')).agents, [], 'no enabled plugin carries a seat');
     assert.deepStrictEqual([got.agents.off, got.agents.deny, got.agents.allow], [[], [], []], 'so no seat has a row to write');
     assert.deepStrictEqual(got.agents.on, [...picked.agents].sort());
     assert.deepStrictEqual(got.agents.library, [...picked.agents].sort(), 'each picked seat is copied');
@@ -114,7 +209,7 @@ test('derive-state: the hooks off-list is the whole shipped catalog minus what w
 {
     const file = realSelection();
     const got = derive(file);
-    const shipped = new Set(loadManifest(ROOT).catalogs.hooks.map((row) => row.split('::')[0].replace(/\.js$/, '')));
+    const shipped = new Set(loadManifest(ROOT).catalogs.hooks.map((row) => (row.split('::')[0] ?? '').replace(/\.js$/, '')));
     assert.ok(shipped.size >= 13, `the hooks catalog reads ${shipped.size} rows`);
     for (const name of got.hooks.off) assert.ok(shipped.has(name), `${name} is switched off but the release does not ship it`);
     assert.deepStrictEqual(
@@ -137,7 +232,7 @@ test('derive-state: rules and MCP servers pass through as picked - they are copi
     const got = derive(file);
     assert.deepStrictEqual(got.rules.copy, ['alfred-security', 'csharp-conventions']);
     assert.deepStrictEqual(got.mcps, ['alfred-documentation', 'alfred-navigation', 'chrome-control']);
-    assert.deepStrictEqual([...got.hooks.on].sort(), ['guard-secret-value', ...require('./install/selection.js').LOCKED_HOOKS].sort(), 'the locked hooks ride the answer');
+    assert.deepStrictEqual([...got.hooks.on].sort(), ['guard-secret-value', ...(require('./install/selection.js') as unknown as SelectionApi).LOCKED_HOOKS].sort(), 'the locked hooks ride the answer');
 });
 
 test('derive-state: an empty selection installs the core and denies nothing - no seat rides it', () =>
@@ -159,7 +254,6 @@ test('derive-state: a selection file that does not exist fails loudly, never as 
 test('derive-state: the CLI prints the same object it returns', () =>
 {
     const file = realSelection();
-    const { execFileSync } = require('node:child_process');
     const out = execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'derive-state.js'), '--selection', file], { encoding: 'utf8' });
     const { routes, written, ...state } = JSON.parse(out);
     assert.deepStrictEqual(state, derive(file));
@@ -173,12 +267,11 @@ test('derive-state: the CLI prints the same object it returns', () =>
 test('derive-state: the CLI reads the routes the installer\'s way - a personal switch in settings.local.json yields to settings.json (N6)', () =>
 {
     const file = realSelection();
-    const { execFileSync } = require('node:child_process');
     const project = fs.mkdtempSync(path.join(TMP, 'routes-'));
     fs.mkdirSync(path.join(project, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(project, '.claude', 'settings.json'), JSON.stringify({ env: {} }));
     const env = { ...process.env, ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-    const routesOf = (extra, { local = true } = {}) =>
+    const routesOf = (extra: string[], { local = true }: { local?: boolean } = {}) =>
     {
         const localFile = path.join(project, '.claude', 'settings.local.json');
         if (local) fs.writeFileSync(localFile, JSON.stringify({ env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' } }));
@@ -196,20 +289,19 @@ test('derive-state: the CLI reads the routes the installer\'s way - a personal s
 // update wrote all thirteen hooks into ALFRED_CODE_HOOKS_OFF, denied the eight core seats, and
 // refreshed only the hooks and core entries while every stack and MCP plugin stayed a release
 // behind. Each surface is read from the state its own route writes instead.
-const { readInstalled } = require('./derive-state.js');
 const ALL_ROUTES = { skills: true, hooks: true };
-const fromText = (lines) => deriveState({ selectionText: lines.join('\n'), sourceDir: ROOT });
+const fromText = (lines: string[]) => deriveState({ selectionText: lines.join('\n'), sourceDir: ROOT });
 
-function narrowed({ dropAgent, dropHook })
+function narrowed({ dropAgent, dropHook }: { dropAgent: string; dropHook: string })
 {
     const text = fs.readFileSync(realSelection(), 'utf8').split('\n')
         .filter((l) => l.trim() !== `agent ${dropAgent}` && l.trim() !== `hook ${dropHook}`);
     return fromText(text);
 }
 
-function listingOf(state)
+function listingOf(state: DerivedState)
 {
-    return [...state.plugins.map((p) => p.split('@')[0]), 'claude-hud'];
+    return [...state.plugins.map((p) => p.split('@')[0] ?? ''), 'claude-hud'];
 }
 
 test('readInstalled: an install read back derives the SAME off-state it was written from', () =>
@@ -234,7 +326,7 @@ test('readInstalled: a hook HOOKS_OFF does not name is on - a new release hook i
     const hooks = lines.filter((l) => l.startsWith('hook ')).map((l) => l.slice(5));
     assert.ok(!hooks.includes('communication-reminder'));
     assert.ok(hooks.includes('docs-session') && hooks.includes('preferences-session'));
-    const shipped = new Set(require('../meta/stack-manifest.json').hooks.map((h) => h.file.replace(/\.js$/, '')));
+    const shipped = new Set(JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).hooks.map((h: { file: string }) => h.file.replace(/\.js$/, '')));
     assert.strictEqual(hooks.length, shipped.size - 1, 'every shipped hook but the one HOOKS_OFF names');
 });
 
@@ -291,7 +383,7 @@ test('readInstalled: a seat denied under ANY stack entry\'s spelling stays off a
 
 test('writable: a surface the read-back found no evidence of writes nothing back', () =>
 {
-    const { writable } = require('./derive-state.js');
+    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
     const state = derive(realSelection());
     const none = writable(state, { routes: ALL_ROUTES, answered: { hooks: false, agents: false } });
     assert.deepStrictEqual(none, { hooksOff: [], hooksAnswered: false, agentDeny: [], agentAllow: [] });
@@ -308,7 +400,7 @@ test('writable: a surface the read-back found no evidence of writes nothing back
 // quiet. Before the fold no plugin carried it on that route, and it did not run at all.
 test('writable: the hooks copy route with the core on still names the unpicked hooks off', () =>
 {
-    const { writable } = require('./derive-state.js');
+    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
     const state = narrowed({ dropAgent: 'security-auditor', dropHook: 'communication-reminder' });
     assert.ok(state.hooks.off.includes('communication-reminder'), 'fixture: a hook left unpicked');
     const hooksCopied = writable(state, { routes: { hooks: false, skills: true }, answered: { hooks: true, agents: true } });
@@ -322,7 +414,7 @@ test('writable: the hooks copy route with the core on still names the unpicked h
 // derive from (a bare install) still wires a known set. The core must not fire what the project dropped.
 test('writable: on the hooks copy route with the core on, every shipped hook the run does not wire is named off', () =>
 {
-    const { writable } = require('./derive-state.js');
+    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
     const shipped = ['guard-a', 'guard-b', 'guard-c'];
     const core = { hooks: false, skills: true, mcps: true };
     const none = writable(null, { routes: core, answered: { hooks: false, agents: false }, wired: [], shipped });
@@ -340,8 +432,6 @@ test('writable: on the hooks copy route with the core on, every shipped hook the
 // though every enabled seat's description rides the Agent tool's listing on every message. A seat
 // `permissions.deny` switches off costs nothing (spike S3), and a `disable-model-invocation` skill's
 // description is not in context at all ('Control who invokes a skill', code.claude.com/docs/en/skills).
-const { floor } = require('./derive-state.js');
-const { descriptionChars } = require('./plugin-placement.js');
 const FLOOR_ENTRIES = ['alfred-code'];
 
 test('floor: the model-invocable skills plus the seats not denied, from the stack\'s own entries', () =>
@@ -379,7 +469,6 @@ test('floor: the CLI reads the entries and the project settings file', () =>
 {
     const settingsFile = path.join(TMP, 'floor-settings.json');
     fs.writeFileSync(settingsFile, JSON.stringify({ permissions: { deny: ['Agent(alfred-code:security-auditor)'] } }));
-    const { execFileSync } = require('node:child_process');
     const out = JSON.parse(execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'derive-state.js'), '--floor', '--plugins', FLOOR_ENTRIES.join(','), '--settings', settingsFile], { encoding: 'utf8' }));
     assert.deepStrictEqual(out, floor({ plugins: FLOOR_ENTRIES, deny: ['Agent(alfred-code:security-auditor)'] }));
     const bad = path.join(TMP, 'floor-bad.json');
@@ -401,19 +490,18 @@ test('derive-state: `hook none` - the walk\'s None at the hooks layer - switches
 {
     const got = derive(selectionFile(['rule alfred-security', 'hook none']));
     assert.strictEqual(got.hooks.answered, true);
-    const locked = require('./install/selection.js').LOCKED_HOOKS;
+    const locked = (require('./install/selection.js') as unknown as SelectionApi).LOCKED_HOOKS;
     assert.deepStrictEqual([...got.hooks.on].sort(), [...locked].sort(), 'only the locked hooks stay on (stage 4c)');
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => (r.split('::')[0] ?? '').replace(/\.js$/, '')))];
     assert.deepStrictEqual(got.hooks.off, shipped.filter((h) => !locked.includes(h)));
 });
 
 test('derive-state CLI: the routes read a ledgered local skills route back, so configure agrees with the installer', () =>
 {
-    const { execFileSync } = require('node:child_process');
-    const { valueHash } = require('./install/stamp.js');
-    const { BRAND } = require('./install/brand.mts');
+    const { valueHash } = require('./install/stamp.js') as unknown as StampApi;
+    const { BRAND } = require('./install/brand.mts') as typeof import('./install/brand.mts');
     const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
-    const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'derive-routes-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'derive-routes-'));
     try
     {
         fs.mkdirSync(path.join(root, '.claude'));
@@ -430,9 +518,8 @@ test('derive-state CLI: the routes read a ledgered local skills route back, so c
 
 test('derive-state CLI: `written` is what THIS route writes - the full copy route writes no off-state', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const sel = selectionFile(fs.readFileSync(realSelection(), 'utf8').split('\n').filter((l) => l.trim() !== 'agent security-auditor' && l.trim() !== 'hook communication-reminder'));
-    const run = (env) => JSON.parse(execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'derive-state.js'), '--selection', sel], { encoding: 'utf8', env: { ...process.env, ...env } }));
+    const run = (env: Record<string, string>) => JSON.parse(execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'derive-state.js'), '--selection', sel], { encoding: 'utf8', env: { ...process.env, ...env } }));
     const plugin = run({ ALFRED_CODE_SKILLS_VIA_PLUGIN: '', ALFRED_CODE_HOOKS_VIA_PLUGIN: '' });
     assert.deepStrictEqual(plugin.routes, { hooks: true, skills: true });
     assert.deepStrictEqual([plugin.written.agentDeny, plugin.written.agentAllow], [[], []], 'no seat has a row to write: a seat is a copy');
@@ -450,9 +537,8 @@ test('init\'s install phase reports only keys the derivation prints', () =>
     // A renamed key would leave the walk quoting a field that no longer exists.
     const init = fs.readFileSync(path.join(ROOT, 'setup-plugin', 'references', 'init-install.md'), 'utf8');
     const step = init.slice(init.indexOf('## 10. Install'));
-    const cited = [...step.slice(0, step.indexOf('Then run the installer')).matchAll(/`((?:routes|written|plugins|skills|agents|hooks)(?:\.[A-Za-z]+)*)`/g)].map((m) => m[1]);
+    const cited = [...step.slice(0, step.indexOf('Then run the installer')).matchAll(/`((?:routes|written|plugins|skills|agents|hooks)(?:\.[A-Za-z]+)*)`/g)].map((m) => m[1] ?? '');
     assert.ok(cited.length >= 4, `the install phase names the fields it reports, found ${cited.join(',')}`);
-    const { execFileSync } = require('node:child_process');
     const out = JSON.parse(execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'derive-state.js'), '--selection', realSelection()], { encoding: 'utf8' }));
     for (const key of cited)
         assert.notStrictEqual(key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), out), undefined, `the install phase cites ${key}, which the derivation does not print`);
@@ -468,22 +554,21 @@ test('floor: entries it does not count come back as `skipped`, never silently dr
 test('floor: skill chars are the model-invocable descriptions, measured independently', () =>
 {
     const carried = itemsOf(FLOOR_ENTRIES, { placement: placement() });
-    const fm = (s) => fs.readFileSync(path.join(ROOT, 'stack/skills', s, 'SKILL.md'), 'utf8').split(/^---$/m)[1] || '';
+    const fm = (s: string) => fs.readFileSync(path.join(ROOT, 'stack/skills', s, 'SKILL.md'), 'utf8').split(/^---$/m)[1] || '';
     const live = carried.skills.filter((s) => !/^disable-model-invocation:\s*true\s*$/m.test(fm(s)));
-    const want = live.reduce((n, s) => n + ((/^description:\s*(.*)$/m.exec(fm(s)) || [, ''])[1]).length, 0);
+    const want = live.reduce((n, s) => n + ((/^description:\s*(.*)$/m.exec(fm(s)) || [, ''])[1] ?? '').length, 0);
     assert.strictEqual(floor({ plugins: FLOOR_ENTRIES }).skills.chars, want);
 });
 
 test('floor: manual-only is read from the FRONTMATTER - a body line saying so does not count', () =>
 {
-    const { manualOnlyText } = require('./derive-state.js');
+    const { manualOnlyText } = require('./derive-state.js') as unknown as DeriveStateApi;
     assert.strictEqual(manualOnlyText('---\nname: a\ndisable-model-invocation: true\n---\nbody'), true);
     assert.strictEqual(manualOnlyText('---\nname: a\n---\n```yaml\ndisable-model-invocation: true\n```'), false);
 });
 
 test('floor CLI: every --settings file given counts - deny rules merge across scopes', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const a = path.join(TMP, 'floor-a.json'); const b = path.join(TMP, 'floor-b.json');
     fs.writeFileSync(a, JSON.stringify({ skillOverrides: { csharp: 'off' } }));
     fs.writeFileSync(b, JSON.stringify({ skillOverrides: { 'markdown-style': 'off' }, permissions: { deny: ['Read(.env)'] } }));
@@ -496,7 +581,6 @@ test('floor CLI: every --settings file given counts - deny rules merge across sc
 // T3 - update as a two-way reconcile. What LEFT upstream is the RETIRED lists; what is NEW is read
 // here, against THIS install: an item riding an entry the project already enables ARRIVES with the
 // refresh, anything else is an OFFER the user takes or leaves, and the user's own off-state wins.
-const { stampCarried, classifyNew } = require('./derive-state.js');
 
 test('stampCarried: a seat an entry still enabled here carried comes back as a pick - seats are library copies now', () =>
 {
@@ -539,7 +623,7 @@ test('stampCarried: a stamped name that is no item name - traversal, a separator
 
 test('readInstalled: every hook switched off reads back as `hook none`, not as unanswered', () =>
 {
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => (r.split('::')[0] ?? '').replace(/\.js$/, '')))];
     const lines = readInstalled({ plugins: ['alfred-code'], hooksOff: shipped.join(','), routes: { hooks: true }, sourceDir: ROOT });
     assert.deepStrictEqual(lines, ['hook none'], 'the locked hooks are no pick (stage 4c), so every other hook off is the None');
 });
@@ -560,26 +644,26 @@ test('classifyNew: an always-closure item arrives, a stack item is offered, the 
         added, plugins: ['alfred-code'], deny: ['Agent(alfred-code:code-style-analyzer)'],
         hooksOff: 'communication-reminder', routes: ALL_ROUTES, always: ALWAYS_BASE, sourceDir: ROOT,
     });
-    const by = Object.fromEntries(rows.map((r) => [`${r.category} ${r.name}`, r]));
-    assert.strictEqual(by['skill markdown-style'].verdict, 'arrives');
-    assert.deepStrictEqual([by['skill dotnet-web-backend'].verdict, by['skill dotnet-web-backend'].entry, by['skill dotnet-web-backend'].recommend], ['offer', null, 'leave'], 'library - copied only on a yes');
-    assert.strictEqual(by['agent evidence-gatherer'].verdict, 'offer', 'a seat is a copy: nothing carries it in');
-    assert.strictEqual(by['agent code-style-analyzer'].verdict, 'off');
-    assert.strictEqual(by['rule alfred-security'].verdict, 'arrives', 'the locked baseline is adopted');
-    assert.deepStrictEqual([by['rule sql-conventions'].verdict, by['rule sql-conventions'].recommend], ['offer', 'leave'], 'its closure copies library items - no free take');
-    assert.ok(by['rule sql-conventions'].copies.length > 0, 'and it names them');
-    assert.deepStrictEqual(by['rule sql-conventions'].enables, [], 'the core is enabled, so a yes switches no entry on');
-    assert.deepStrictEqual([by['hook docs-session'].verdict, by['hook docs-session'].entry], ['arrives', 'alfred-code'], 'the hooks ride the core');
-    assert.strictEqual(by['hook communication-reminder'].verdict, 'off');
-    assert.deepStrictEqual([by['skill angular-material'].verdict, by['skill angular-material'].entry], ['offer', null], 'a library item is copied only on a yes');
-    assert.strictEqual(by['rule markdown-docs'].verdict, 'arrives', 'an always rule is adopted - and markdown-style with it, as its closure');
+    const by = rowsByKey(rows, (r) => `${r.category} ${r.name}`);
+    assert.strictEqual(by('skill markdown-style').verdict, 'arrives');
+    assert.deepStrictEqual([by('skill dotnet-web-backend').verdict, by('skill dotnet-web-backend').entry, by('skill dotnet-web-backend').recommend], ['offer', null, 'leave'], 'library - copied only on a yes');
+    assert.strictEqual(by('agent evidence-gatherer').verdict, 'offer', 'a seat is a copy: nothing carries it in');
+    assert.strictEqual(by('agent code-style-analyzer').verdict, 'off');
+    assert.strictEqual(by('rule alfred-security').verdict, 'arrives', 'the locked baseline is adopted');
+    assert.deepStrictEqual([by('rule sql-conventions').verdict, by('rule sql-conventions').recommend], ['offer', 'leave'], 'its closure copies library items - no free take');
+    assert.ok(by('rule sql-conventions').copies.length > 0, 'and it names them');
+    assert.deepStrictEqual(by('rule sql-conventions').enables, [], 'the core is enabled, so a yes switches no entry on');
+    assert.deepStrictEqual([by('hook docs-session').verdict, by('hook docs-session').entry], ['arrives', 'alfred-code'], 'the hooks ride the core');
+    assert.strictEqual(by('hook communication-reminder').verdict, 'off');
+    assert.deepStrictEqual([by('skill angular-material').verdict, by('skill angular-material').entry], ['offer', null], 'a library item is copied only on a yes');
+    assert.strictEqual(by('rule markdown-docs').verdict, 'arrives', 'an always rule is adopted - and markdown-style with it, as its closure');
 });
 
 test('classifyNew: a library item the project already copied costs nothing, so the rule that pulls it is the free take', () =>
 {
-    const bare = classifyNew({ added: [{ category: 'rule', name: 'sql-conventions' }], plugins: ['alfred-code'], routes: ALL_ROUTES, sourceDir: ROOT })[0];
+    const bare = rowAt(classifyNew({ added: [{ category: 'rule', name: 'sql-conventions' }], plugins: ['alfred-code'], routes: ALL_ROUTES, sourceDir: ROOT }), 0);
     const copied = { skills: bare.copies.filter((c) => c.startsWith('skill ')).map((c) => c.slice(6)), agents: bare.copies.filter((c) => c.startsWith('agent ')).map((c) => c.slice(6)) };
-    const row = classifyNew({ added: [{ category: 'rule', name: 'sql-conventions' }], plugins: ['alfred-code'], routes: ALL_ROUTES, copied, sourceDir: ROOT })[0];
+    const row = rowAt(classifyNew({ added: [{ category: 'rule', name: 'sql-conventions' }], plugins: ['alfred-code'], routes: ALL_ROUTES, copied, sourceDir: ROOT }), 0);
     assert.deepStrictEqual([row.copies, row.recommend], [[], 'take']);
 });
 
@@ -590,7 +674,7 @@ test('classifyNew: on the copy routes a skill or seat is copied only on a yes, a
     // An always-closure skill is copied on every route (2.1.0); a seat is copied only on a yes here.
     assert.deepStrictEqual(withHooks.map((r) => r.verdict), ['arrives', 'offer', 'arrives']);
     const noHooks = classifyNew({ added, plugins: [], routes: {}, hasHooks: false, sourceDir: ROOT });
-    assert.strictEqual(noHooks[2].verdict, 'offer');
+    assert.strictEqual(rowAt(noHooks, 2).verdict, 'offer');
 });
 
 test('classifyNew: a name this release does not carry is no new item', () =>
@@ -601,15 +685,15 @@ test('classifyNew: a name this release does not carry is no new item', () =>
 test('classifyNew: a hook on the plugin route arrives even with the core absent from the listing - the installer enables it regardless', () =>
 {
     const rows = classifyNew({ added: [{ category: 'hook', name: 'docs-session' }], plugins: ['alfred-code'], routes: ALL_ROUTES, sourceDir: ROOT });
-    assert.strictEqual(rows[0].verdict, 'arrives');
+    assert.strictEqual(rowAt(rows, 0).verdict, 'arrives');
     const unread = classifyNew({ added: [{ category: 'hook', name: 'docs-session' }], plugins: null, routes: ALL_ROUTES, sourceDir: ROOT });
-    assert.strictEqual(unread[0].verdict, 'arrives', 'HOOKS_OFF is in settings - no listing needed');
+    assert.strictEqual(rowAt(unread, 0).verdict, 'arrives', 'HOOKS_OFF is in settings - no listing needed');
 });
 
 test('classifyNew: the walk\'s None held - a hook a release adds after every hook was switched off stays off', () =>
 {
     const rows = classifyNew({ added: [{ category: 'hook', name: 'docs-session' }], plugins: ['alfred-code'], noneBefore: true, routes: ALL_ROUTES, sourceDir: ROOT });
-    assert.strictEqual(rows[0].verdict, 'off');
+    assert.strictEqual(rowAt(rows, 0).verdict, 'off');
 });
 
 test('classifyNew: a rename is carried when its old copy is on disk, and an old name switched off is flagged', () =>
@@ -623,16 +707,15 @@ test('classifyNew: a rename is carried when its old copy is on disk, and an old 
         ],
         plugins: ['alfred-code'], deny: ['Agent(alfred-code:old-gatherer)'], hooksOff: 'old-docs', routes: ALL_ROUTES, always: ALWAYS_BASE, sourceDir: ROOT,
     });
-    const by = Object.fromEntries(rows.map((r) => [r.name, r]));
-    assert.deepStrictEqual([by['sql-conventions'].verdict, by['sql-conventions'].from], ['renamed', 'old-sql']);
-    assert.strictEqual(by['typescript-conventions'].verdict, 'offer', 'never installed here - a plain offer');
-    assert.deepStrictEqual([by['evidence-gatherer'].verdict, by['evidence-gatherer'].wasOff], ['off', true], 'a deny row left on the old name keeps the new one off; the report says the old one was off');
-    assert.deepStrictEqual([by['docs-session'].verdict, by['docs-session'].wasOff], ['arrives', true]);
+    const by = rowsByKey(rows, (r) => r.name);
+    assert.deepStrictEqual([by('sql-conventions').verdict, by('sql-conventions').from], ['renamed', 'old-sql']);
+    assert.strictEqual(by('typescript-conventions').verdict, 'offer', 'never installed here - a plain offer');
+    assert.deepStrictEqual([by('evidence-gatherer').verdict, by('evidence-gatherer').wasOff], ['off', true], 'a deny row left on the old name keeps the new one off; the report says the old one was off');
+    assert.deepStrictEqual([by('docs-session').verdict, by('docs-session').wasOff], ['arrives', true]);
 });
 
 // T4: the walk's closed selection against the read-back inventory, as the --add / --drop the
 // installer takes - so configure and validate apply through --installed-only, never --selection.
-const { delta } = require('./derive-state.js');
 
 test('delta: what the walk added and dropped against the inventory, one line each', () =>
 {
@@ -660,13 +743,12 @@ test('delta: a selection with no hook line at all keeps every hook - that layer 
 
 test('delta CLI: prints add/drop lines, or none', () =>
 {
-    const { spawnSync } = require('node:child_process');
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'delta-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'delta-'));
     try
     {
         fs.writeFileSync(path.join(dir, 'inv.json'), JSON.stringify({ skills: ['csharp'], rules: ['a'] }));
         fs.writeFileSync(path.join(dir, 'sel.txt'), 'skill markdown-style\nrule a\n');
-        const run = () => spawnSync(process.execPath, [path.join(__dirname, 'derive-state.js'), '--delta', '--installed', path.join(dir, 'inv.json'), '--selection', path.join(dir, 'sel.txt')], { encoding: 'utf8' });
+        const run = () => spawnSync(process.execPath, [path.join(import.meta.dirname, 'derive-state.js'), '--delta', '--installed', path.join(dir, 'inv.json'), '--selection', path.join(dir, 'sel.txt')], { encoding: 'utf8' });
         assert.strictEqual(run().stdout, 'add skill markdown-style\ndrop skill csharp\n');
         fs.writeFileSync(path.join(dir, 'sel.txt'), 'skill csharp\nrule a\n');
         assert.strictEqual(run().stdout, 'none\n');
@@ -692,13 +774,12 @@ test('delta: a switched-off item the closure re-requires is kept off unless the 
 
 test('delta CLI: kept-off and keep-parked lines follow the verdict, which stays none', () =>
 {
-    const { spawnSync } = require('node:child_process');
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'delta-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'delta-'));
     try
     {
         fs.writeFileSync(path.join(dir, 'inv.json'), JSON.stringify({ agents: ['a'], left_out: ['agent b'], parked_plugins: ['claude-hud'] }));
         fs.writeFileSync(path.join(dir, 'sel.txt'), 'agent a\nagent b\n');
-        const r = spawnSync(process.execPath, [path.join(__dirname, 'derive-state.js'), '--delta', '--installed', path.join(dir, 'inv.json'), '--selection', path.join(dir, 'sel.txt')], { encoding: 'utf8' });
+        const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'derive-state.js'), '--delta', '--installed', path.join(dir, 'inv.json'), '--selection', path.join(dir, 'sel.txt')], { encoding: 'utf8' });
         assert.strictEqual(r.stdout, 'none\nkept-off agent b\nkeep-parked plugin claude-hud\n');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -727,7 +808,6 @@ test('classifyNew: no server brings a skill since 2.10.1 - desktop-automation is
 // 2.1.0: every skill is a project copy, every seat rides the core, and a seat the selection did not
 // pick is denied. A 2.0.x install was written under the OTHER placement - its core carried the always
 // closure and every stack seat was a library copy - so its read-back must go by what ITS core carried.
-const { formerCore } = require('./plugin-placement.js');
 const ALWAYS = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'recommendations.json'), 'utf8')).always;
 
 test('deriveState: every picked skill and every picked seat is a copy, and nothing is denied', () =>
@@ -782,24 +862,24 @@ test('classifyNew (2.1.0): an always skill arrives, every seat is offered, a sea
         { category: 'agent', name: 'aspnet-implementer' }, { category: 'agent', name: 'evidence-gatherer' }, { category: 'agent', name: 'code-style-analyzer' },
     ];
     const rows = classifyNew({ added, plugins: ['alfred-code'], deny: ['Agent(alfred-code:code-style-analyzer)'], routes: ALL_ROUTES, always: ALWAYS, sourceDir: ROOT });
-    const by = Object.fromEntries(rows.map((r) => [`${r.category} ${r.name}`, r]));
-    assert.deepStrictEqual([by['skill habits-done-gate'].verdict, by['skill habits-done-gate'].entry], ['arrives', null], 'a locked skill is copied into every install');
-    assert.deepStrictEqual([by['skill dotnet-web-backend'].verdict, by['skill dotnet-web-backend'].entry], ['offer', null]);
-    assert.deepStrictEqual([by['agent aspnet-implementer'].verdict, by['agent aspnet-implementer'].entry, by['agent aspnet-implementer'].recommend], ['offer', null, 'leave'],
+    const by = rowsByKey(rows, (r) => `${r.category} ${r.name}`);
+    assert.deepStrictEqual([by('skill habits-done-gate').verdict, by('skill habits-done-gate').entry], ['arrives', null], 'a locked skill is copied into every install');
+    assert.deepStrictEqual([by('skill dotnet-web-backend').verdict, by('skill dotnet-web-backend').entry], ['offer', null]);
+    assert.deepStrictEqual([by('agent aspnet-implementer').verdict, by('agent aspnet-implementer').entry, by('agent aspnet-implementer').recommend], ['offer', null, 'leave'],
         'no entry carries a seat: taking it copies it, and its skills');
-    assert.ok(by['agent aspnet-implementer'].copies.includes('skill csharp'), 'the preloads a yes copies are named');
-    assert.deepStrictEqual([by['agent evidence-gatherer'].verdict, by['agent evidence-gatherer'].entry], ['offer', null], 'an always seat is offered too: an update adopts no seat');
-    assert.strictEqual(by['agent code-style-analyzer'].verdict, 'off', 'a deny row an older install left still names it: it stays off');
+    assert.ok(by('agent aspnet-implementer').copies.includes('skill csharp'), 'the preloads a yes copies are named');
+    assert.deepStrictEqual([by('agent evidence-gatherer').verdict, by('agent evidence-gatherer').entry], ['offer', null], 'an always seat is offered too: an update adopts no seat');
+    assert.strictEqual(by('agent code-style-analyzer').verdict, 'off', 'a deny row an older install left still names it: it stays off');
 });
 
 test('writable (2.1.0): the seat off-state is written whenever the core loads the seats - the skills copy route with the core on included', () =>
 {
-    const { writable } = require('./derive-state.js');
+    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
     const state = narrowed({ dropAgent: 'security-auditor', dropHook: 'communication-reminder' });
     const both = { hooks: true, agents: true };
     assert.deepStrictEqual(writable(state, { routes: ALL_ROUTES, answered: both }).agentDeny, state.agents.deny);
     const mixed = writable(state, { routes: { skills: false, hooks: true, mcps: true }, answered: both });
-    const everySeat = require('./plugin-placement.js').placement().plugins['alfred-code'].agents.map((a) => `Agent(alfred-code:${a})`);
+    const everySeat = (require('./plugin-placement.js') as unknown as PlacementApi).placement().plugins['alfred-code'].agents.map((a) => `Agent(alfred-code:${a})`);
     assert.deepStrictEqual([mixed.agentDeny, mixed.agentAllow], [everySeat, []], 'the core lists every seat on this route too - every one is denied, so a copied seat lists once');
     assert.deepStrictEqual(writable(state, { routes: {}, answered: both }).agentDeny, [], 'no core on the full copy route - absence is off');
     assert.ok(!Object.hasOwn(mixed, 'undroppable'));
@@ -817,15 +897,13 @@ test('floor (2.1.0): the project\'s skill copies count - a manual-only, overridd
     assert.strictEqual(got.agents.count, 0, 'the core carries no seat');
     const settingsFile = path.join(TMP, 'floor-overrides.json');
     fs.writeFileSync(settingsFile, JSON.stringify({ skillOverrides: { csharp: 'off', 'markdown-style': 'name-only' }, permissions: { deny: ['Read(.env)'] } }));
-    const { execFileSync } = require('node:child_process');
     const cli = JSON.parse(execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'derive-state.js'), '--floor', '--plugins', 'alfred-code', '--skills-dir', dir, '--settings', settingsFile], { encoding: 'utf8' }));
     assert.deepStrictEqual([cli.skills.count, cli.agents.count, cli.agents.denied], [1, 0, []]);
 });
 
 // F18 (the 2026-10-28 workspace run): a child's preview derived from its own selection only, so the seats and hooks the
 // root hands it read as denied and off - the walk reported 'agents: 0 on' for a child that inherits a dozen.
-const { inheritedSelection } = require('./derive-state.js');
-const HOOKS5 = ['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-read-whole-file', 'guard-secret-value', 'guard-unapproved-dispatch'];
+const HOOKS5: [string, string, string, string, string] = ['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-read-whole-file', 'guard-secret-value', 'guard-unapproved-dispatch'];
 const SEATS3 = ['architecture-analyzer', 'code-quality-analyzer', 'evidence-gatherer'];
 const PARENT_PLAN = { hooks: HOOKS5, agents: SEATS3, skills: [], rules: [] };
 
@@ -853,16 +931,16 @@ test('F18: a child preview shows the inherited seats on and the inherited hooks 
 
 test('F18: a missing or garbage --inherited is one error line and exit 1', () =>
 {
-    const { spawnSync } = require('node:child_process');
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'inherited-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inherited-'));
     try
     {
         const sel = path.join(dir, 'sel.txt');
         fs.writeFileSync(sel, 'hook none\nskill javascript\n');
         const bad = path.join(dir, 'bad.json');
         fs.writeFileSync(bad, '{ not json');
-        const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, 'derive-state.js'), '--selection', sel, '--source', ROOT, ...a], { encoding: 'utf8' });
-        for (const [file, why] of [[path.join(dir, 'none.json'), 'not found'], [bad, 'does not parse']])
+        const cli = (...a: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, 'derive-state.js'), '--selection', sel, '--source', ROOT, ...a], { encoding: 'utf8' });
+        const failures: [string, string][] = [[path.join(dir, 'none.json'), 'not found'], [bad, 'does not parse']];
+        for (const [file, why] of failures)
         {
             const r = cli('--inherited', file);
             assert.strictEqual(r.status, 1, r.stdout);
@@ -884,7 +962,7 @@ test('F18: a missing or garbage --inherited is one error line and exit 1', () =>
 // Workspace stage 4c, Task 4: the rule loader is locked on, so the off-list naming it makes no off row and no gap in the floor.
 test('derive-state: rules-session named in the off-list is not an off row', () =>
 {
-    const row = (name) => classifyNew({ added: [{ category: 'hook', name }], plugins: ['alfred-code'], hooksOff: 'rules-session,communication-reminder', routes: ALL_ROUTES, sourceDir: ROOT })[0];
+    const row = (name: string) => rowAt(classifyNew({ added: [{ category: 'hook', name }], plugins: ['alfred-code'], hooksOff: 'rules-session,communication-reminder', routes: ALL_ROUTES, sourceDir: ROOT }), 0);
     assert.strictEqual(row('rules-session').verdict, 'arrives', 'the loader is no off row');
     assert.strictEqual(row('communication-reminder').verdict, 'off', 'every other hook still follows the list');
 });
