@@ -1171,7 +1171,7 @@ const NO_ORDER_SEAT = /^(?:claude-code-guide|statusline-setup)$/;
 // 2026-10-24, the one other hook that spoke at every start). The always-on navigation rule carried the Windows Git Bash line
 // into every macOS / Linux session and the zsh lines into every bash one; each host now gets only its own, at the
 // session's and every seat's start. Keyed on this process's platform and $SHELL - the shell the Bash tool runs
-// (shell-guards.js reads the same variable for its zsh rewrite). A per-host line is no per-OS rule copy (rule-prose.test.js
+// (shell-guards.js reads the same variable for its zsh rewrite). A per-host line is no per-OS rule copy (rule-prose.test.mts
 // M68), and the rule keeps a one-line pointer here.
 const ZSH_LINES = [
   "- zsh aborts the WHOLE command on an unmatched bare path glob, status 1 like a genuine no-match, so an aborted scan reads as 'nothing there': list a path glob that may match nothing with `find <dir> -name '<pat>'`.",

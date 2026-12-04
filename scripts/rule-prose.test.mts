@@ -3,23 +3,28 @@
 // trivia shipped to every project, an attach contract that differs rule to rule, a rationale that can
 // never reach the run it describes, subset and generic lines in the always-on set, first actions with
 // no order, a generated rule restating a baseline, and glob gaps.
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { injectedRuleText, frontmatterOf } = require('./always-on-surface.mts');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { injectedRuleText, frontmatterOf } from './always-on-surface.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (text) => text.replace(/\s+/g, ' ');
-const rule = (name) => read(`stack/rules/${name}.md`);
-const injected = (name) => squash(injectedRuleText(rule(name)));
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (text: string): string => text.replace(/\s+/g, ' ');
+const rule = (name: string): string => read(`stack/rules/${name}.md`);
+const injected = (name: string): string => squash(injectedRuleText(rule(name)));
 // The git lines alfred-git.md carried until 2026-10-21, now the seeded GIT-PREFERENCES.md's.
 const GIT_SEED = 'stack/skills/capture-preferences/references/git-seed.md';
 const registry = () => JSON.parse(read('meta/shared-rules.json')).rules;
-const homes = (entry) => [entry.owner, ...(entry.sites || [])];
-const pathsOf = (name) => JSON.parse(/^paths:\s*(\[.*\])\s*$/m.exec(frontmatterOf(rule(name)))[1]);
+interface Home { file: string; marker: string }
+const homes = (entry: { owner: Home; sites?: Home[] }): Home[] => [entry.owner, ...(entry.sites || [])];
+const pathsOf = (name: string): string[] => JSON.parse((/^paths:\s*(\[.*\])\s*$/m.exec(frontmatterOf(rule(name))) ?? [])[1] ?? '');
 
 // ------------------------------------------------------------------ M62
 
@@ -107,7 +112,7 @@ test('M68: the browser-only screenshot line leaves the always-on navigation rule
     // row 6 dropped the pointer as a no-op: the hook line arrives on its own, where it applies.
     assert.ok(!nav.includes('The traps of this host\'s own shell'), 'the no-op pointer is gone');
     assert.ok(!nav.includes('cygpath'), 'the Windows line left the always-on rule');
-    const { hostLines } = require('../stack/hooks/preferences-session.js');
+    const { hostLines } = require('../stack/hooks/preferences-session.js') as typeof import('../stack/hooks/preferences-session.js');
     assert.ok(hostLines('win32', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe').some((l) => l.startsWith('- On Windows (Git Bash): pass a `/tmp/x` path')), 'the hook carries it on win32');
 });
 
@@ -311,8 +316,8 @@ test('agents F03 + AG01: a seat whose tools grant a locked server\'s tools - by 
 // loses every exit status it was meant to read (measured in 9 sessions, 22 of 22 reads blank).
 test('C14: no shipped instruction prescribes the bash-only PIPESTATUS read; the navigation rule teaches the zsh-safe forms', () =>
 {
-    const hits = [];
-    const walk = (dir) =>
+    const hits: string[] = [];
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }))
         {
@@ -329,7 +334,7 @@ test('C14: no shipped instruction prescribes the bash-only PIPESTATUS read; the 
     assert.ok(!/opening with `=`|a glob the TOOL owns/.test(nav), 'a hook-held clause left the rule');
     // audit 2026-10-14 RU13: the two zsh traps ride preferences-session.js on a zsh host only
     assert.ok(!/word-splits|bare path glob/.test(nav), 'the zsh lines left the always-on rule');
-    const zsh = require('../stack/hooks/preferences-session.js').hostLines('darwin', '/bin/zsh').join('\n');
+    const zsh = (require('../stack/hooks/preferences-session.js') as typeof import('../stack/hooks/preferences-session.js')).hostLines('darwin', '/bin/zsh').join('\n');
     assert.match(zsh, /never word-splits `\$VAR`/);
     assert.match(zsh, /a path glob that may match nothing with `find <dir> -name '<pat>'`/);
 });
@@ -401,7 +406,7 @@ test('C13: a splice is for a mechanical rename, and every implementer routes sou
     {
         const lines = read(seat).split('\n');
         const at = lines.findIndex((l) => l.includes(entry.owner.marker));
-        assert.ok(at > 0 && lines[at - 1].startsWith('- You usually share ONE working tree'), `${seat}: the bullet follows the shared-tree bullet`);
+        assert.ok(at > 0 && lines[at - 1]?.startsWith('- You usually share ONE working tree'), `${seat}: the bullet follows the shared-tree bullet`);
     }
 });
 
@@ -412,14 +417,12 @@ test('C13: a splice is for a mechanical rename, and every implementer routes sou
 // edit and an untracked file: the index must come out as it went in, and the untracked file must be listed.
 test('C17: the commit-ask scope survey lists untracked files and leaves the index as it found it', { skip: process.platform === 'win32' && 'runs the survey through sh' }, () =>
 {
-    const { execFileSync } = require('node:child_process');
-    const os = require('node:os');
     const survey = (/scope derived fresh, `([^`]+)`/.exec(squash(read('stack/skills/habits-commit-checkpoint/SKILL.md'))) || [])[1];
     assert.ok(survey, 'the checkpoint names its survey command');
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'c17-survey-'));
     try
     {
-        const git = (...a) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
+        const git = (...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
         git('init', '-q');
         for (const f of ['a.md', 'b.md', 'c.md']) fs.writeFileSync(path.join(repo, f), `${f}\n`);
         git('add', '.');
@@ -460,7 +463,7 @@ test('C25 / C31 / C07: one background command needs no Monitor, a red run is log
 {
     const gates = injected('alfred-quality-gates');
     // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards.test.js RU04)
-    assert.match(require('../stack/hooks/shell-guards.js').BACKGROUND_NOTE, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. .*a condition inside a run or across several arms takes the `Monitor` tool when you start it/);
+    assert.match((require('../stack/hooks/shell-guards.js') as typeof import('../stack/hooks/shell-guards.js')).BACKGROUND_NOTE, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. .*a condition inside a run or across several arms takes the `Monitor` tool when you start it/);
     // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards.test.js poll-loop), so the rule drops the clause
     assert.ok(!gates.includes('sleep loop'), 'a hook-held clause left the rule');
     assert.match(gates, /A red test or build run is captured once to a scratch log \(`<cmd> > <scratch>\/run\.log 2>&1; tail -n 60 <scratch>\/run\.log`\); every later look greps that log, never a re-run\./);
@@ -546,7 +549,7 @@ test('alfred-interaction: a question at an open ask is answered and the turn end
 // Workspace stage 4c: the canary is native, so check 33 counts it, and it quotes the loader's own block lines.
 test('surface: check 33 counts the canary\'s text', () =>
 {
-    const { alwaysOnSurface } = require('./always-on-surface.mts');
+    const { alwaysOnSurface } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const without = alwaysOnSurface({ canaryFile: path.join(ROOT, 'no-such-canary.md') });
     const withIt = alwaysOnSurface();
     assert.strictEqual(withIt.rules - without.rules, injectedRuleText(read('stack/alfred-rules.canary.md')).length);
@@ -570,7 +573,7 @@ test('quality gates: a line keeps its layout unless the task or the formatter ch
 // active voice, one instruction a sentence, one word one meaning), never its dictionary - beside the answer budget, which
 // stays; in another language the same rules as plain-language principles.
 test('alfred-interaction: answers follow the ASD-STE100 writing rules, the answer budget kept', () => {
-    const style = injected('alfred-interaction').split('## Communication style')[1].split('## Asking the user')[0];
+    const style = (injected('alfred-interaction').split('## Communication style')[1] ?? '').split('## Asking the user')[0] ?? '';
     assert.match(style, /\*\*Write in the style of ASD-STE100 \(Simplified Technical English\): use its writing rules, not its dictionary\.\*\*/);
     assert.match(style, /Keep an instruction to 20 words or fewer and a description to 25 or fewer\./);
     assert.match(style, /Use the active voice\. Give one instruction in each sentence, in the command form; a condition goes first, then a comma\./);
@@ -591,10 +594,10 @@ test('alfred-interaction: answers follow the ASD-STE100 writing rules, the answe
 
 // The verbs the interaction rule's instructions open on; a sentence opening on one of them is an instruction.
 const INSTRUCTION_VERBS = /^(?:Lead|Cut|Count|Never|Verify|Keep|Use|Give|Write|Name|Put|Label|Say|State|Ask|Add|Drop|Fit|Trim|Read|Run|Check|Make|Take|Leave|Send|End|Open|Close|Start|Do|Don't)\b/;
-const opensOnVerb = (sentence) => INSTRUCTION_VERBS.test(sentence.trim());
+const opensOnVerb = (sentence: string): boolean => INSTRUCTION_VERBS.test(sentence.trim());
 
 test('alfred-interaction: every budget and confidence sentence keeps the house limits', () => {
-    const style = rule('alfred-interaction').split('## Communication style')[1].split('## Asking the user')[0];
+    const style = (rule('alfred-interaction').split('## Communication style')[1] ?? '').split('## Asking the user')[0] ?? '';
     const lines = style.split('\n').filter((l) => l.startsWith('- **Answer budget') || l.startsWith('- Confidence:'));
     assert.strictEqual(lines.length, 2, 'the budget bullet and the confidence bullet are found');
     const text = lines.map((l) => l.replace(/^- /, '')).join(' ').replace(/\*\*/g, '');

@@ -1959,7 +1959,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     push it makes at a start - a main session's, every seat's (the guides' too) and a seat's own compaction - ends on THIS host's
     `hostLines`: the Windows Git Bash line on win32, the two zsh lines under a zsh `$SHELL`, nothing on bash, so a start with
     nothing else to push still says them. They left the always-on `alfred-navigation.md`; a per-host hook line is no per-OS
-    rule copy (`rule-prose.test.js` M68). `preferences-session:host` in `ALFRED_CODE_HOOKS_OFF` drops them and nothing else.
+    rule copy (`rule-prose.test.mts` M68). `preferences-session:host` in `ALFRED_CODE_HOOKS_OFF` drops them and nothing else.
     Its stdin is read as the guards read theirs, `fs.readFileSync(0)` (the file and shell dispatchers run it in-process, which a
     bounded async reader cannot serve); Claude Code closes the pipe after the payload.
     Each doc is read where it first sits - the session's folder,
