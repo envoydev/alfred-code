@@ -2,8 +2,8 @@
 // The run-dir gate reads a call that opens with `cd . && ` and/or the run dir's own tokens (`TMP=<dir>;`) as the literal call.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { approvesForms } = require('./run-dir-gate/forms.js');
-const { decide } = require('./run-dir-gate/verdict.js');
+const { approvesForms } = require('./run-dir-gate/forms.mts');
+const { decide } = require('./run-dir-gate/verdict.mts');
 const { D, MARKER, shippedCtx, winShipped, WIN_RUN, ctx, own, foreign } = require('./run-dir-gate-fixture.mts');
 
 const OTHER = '/t/alfred-code.Other1';

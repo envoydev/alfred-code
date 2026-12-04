@@ -1,14 +1,14 @@
-'use strict';
 // The run-dir gate's account dir: the one value a plugin-settings `--config-dir` may take, and how the hook works it out.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { approvesForms } = require('./run-dir-gate/forms.js');
-const { accountDirOf } = require('./run-dir-gate/account.mts');
-const { D, shippedCtx, winShipped, WIN_RUN, atWin } = require('./run-dir-gate-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { approvesForms } from './run-dir-gate/forms.mts';
+import type { GateContext } from './run-dir-gate/state.mts';
+import { accountDirOf } from './run-dir-gate/account.mts';
+import { D, shippedCtx, winShipped, WIN_RUN, atWin } from './run-dir-gate-fixture.mts';
 
 const ACCOUNT = '/home/u/.claude';
 const accountCtx = { ...shippedCtx, accountDir: ACCOUNT, accountDirReal: ACCOUNT, platform: 'darwin' };
-const settingsCall = (dir, tail = '--installed a,b --apply') => `node "${D}/repo/scripts/plugin-settings.js" --catalog "${D}/repo/meta/plugin-settings.json" --config-dir ${dir} ${tail}`;
+const settingsCall = (dir: string, tail = '--installed a,b --apply') => `node "${D}/repo/scripts/plugin-settings.js" --catalog "${D}/repo/meta/plugin-settings.json" --config-dir ${dir} ${tail}`;
 
 test('--config-dir passes only as one double-quoted absolute path equal to the account\'s own config dir the hook computed', () =>
 {
@@ -27,7 +27,7 @@ test('--config-dir passes only as one double-quoted absolute path equal to the a
 
 test('--config-dir folds case on macOS and Windows only: on Linux a case variant is another folder', () =>
 {
-    for (const platform of ['linux', undefined]) assert.equal(approvesForms(settingsCall('"/HOME/U/.CLAUDE"'), { ...accountCtx, platform }), false, String(platform));
+    for (const platform of ['linux', undefined]) assert.equal(approvesForms(settingsCall('"/HOME/U/.CLAUDE"'), { ...accountCtx, platform } as GateContext), false, String(platform));
     assert.equal(approvesForms(settingsCall(`"${ACCOUNT}"`), { ...accountCtx, platform: 'linux' }), true);
     assert.equal(approvesForms(settingsCall('"/HOME/U/.CLAUDE"'), { ...accountCtx, platform: 'darwin' }), true);
 });
@@ -35,7 +35,7 @@ test('--config-dir folds case on macOS and Windows only: on Linux a case variant
 test('--config-dir on Windows takes the account dir in a drive or an MSYS spelling, and refuses a drive-relative or another one', () =>
 {
     const win = { ...winShipped, accountDir: 'C:\\Users\\u\\.claude', accountDirReal: 'C:\\Users\\u\\.claude' };
-    const call = (dir) => `${atWin('scripts/plugin-settings.js')} --catalog "${WIN_RUN}\\repo\\meta\\plugin-settings.json" --config-dir ${dir} --installed a --apply`;
+    const call = (dir: string) => `${atWin('scripts/plugin-settings.js')} --catalog "${WIN_RUN}\\repo\\meta\\plugin-settings.json" --config-dir ${dir} --installed a --apply`;
     for (const dir of ['"C:\\Users\\u\\.claude"', '"c:/users/u/.claude"', '"/c/Users/u/.claude"']) assert.equal(approvesForms(call(dir), win), true, dir);
     for (const dir of ['"C:.claude"', '"C:\\Users\\u\\other"', '".claude"', '"C:\\p\\.claude"', '"C:Users\\u\\.claude"']) assert.equal(approvesForms(call(dir), win), false, dir);
     const msys = { ...win, accountDir: '/c/Users/u/.claude', accountDirReal: '/c/Users/u/.claude' };

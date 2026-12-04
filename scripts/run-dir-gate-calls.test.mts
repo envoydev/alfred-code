@@ -1,15 +1,14 @@
-'use strict';
 // The run-dir gate's node-call rules: the modes and flags a script takes, the values and outputs a call may carry, the case
 // folding of every path comparison, and which dirs count as the run's.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { buildTable } = require('./run-dir-gate/table.mts');
-const { approvesForms } = require('./run-dir-gate/forms.js');
-const { decide } = require('./run-dir-gate/verdict.js');
-const { RESOLVE_LINE } = require('./run-dir-gate/constants.mts');
-const { D, MARKER, BODY_FILE, readBodies, bodyOf, ctx, stamp, alfred, own, foreign, SHIPPED, shippedCtx } = require('./run-dir-gate-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildTable } from './run-dir-gate/table.mts';
+import { approvesForms } from './run-dir-gate/forms.mts';
+import { decide } from './run-dir-gate/verdict.mts';
+import { RESOLVE_LINE } from './run-dir-gate/constants.mts';
+import { D, MARKER, BODY_FILE, readBodies, bodyOf, ctx, stamp, alfred, own, foreign, SHIPPED, shippedCtx } from './run-dir-gate-fixture.mts';
 
 const base = { command: `${stamp} state .`, table: { resolves: [], scripts: {} }, sessionId: 's1', dirs: [own], marker: null, ctx };
 
@@ -106,7 +105,7 @@ test('approvesForms passes the argument shapes the walk bodies write', () =>
 
 test('approvesForms refuses a flag value that points at code or data in the project or off this run dir, on the shipped table', () =>
 {
-    const at = (script) => `node "${D}/repo/${script}"`;
+    const at = (script: string) => `node "${D}/repo/${script}"`;
     const preflight = at('scripts/update-preflight.js');
     const workspace = at('scripts/workspace.js');
     const settings = at('scripts/plugin-settings.js');
@@ -177,7 +176,7 @@ test('a flag of another mode of the same script, a positional the template lacks
 
 test('buildTable writes a template per script and mode from the calls the four walks run, and only those', () =>
 {
-    const fenced = (...lines) => ['```bash', ...lines, '```'].join('\n');
+    const fenced = (...lines: string[]): string => ['```bash', ...lines, '```'].join('\n');
     const init = [
         bodyOf([
             'node "$TMP/repo/scripts/a.js" show --root "<rel>" [--add \'<line>\']... --out "$TMP/o-<n>.json" 2>&1 | tee "$TMP/l"',
@@ -201,17 +200,17 @@ test('buildTable writes a template per script and mode from the calls the four w
     ];
     const { scripts } = buildTable(bodies);
     assert.deepEqual(Object.keys(scripts), ['scripts/a.js', 'scripts/b.js', 'scripts/c.js', 'scripts/e.js', 'scripts/g.js', 'scripts/h.js', 'scripts/k.js']);
-    const literal = (value) => ({ kind: 'literal', value });
-    const kind = (name) => ({ kind: name });
-    assert.deepEqual(scripts['scripts/a.js'].show.flags, { '--add': [kind('phrase')], '--flag': [kind('word')], '--out': [{ kind: 'runDir', suffix: 'o-<n>.json' }], '--root': [kind('cwdPath'), kind('word')] });
-    assert.deepEqual(scripts['scripts/a.js'].show.positionals, [[]]);
-    assert.deepEqual(scripts['scripts/b.js'][''], { positionals: [[kind('cwdPath')]], flags: { '-x': [true] }, required: ['-x'] });
-    assert.deepEqual(scripts['scripts/c.js'][''].positionals, [[kind('word')]]);
-    assert.deepEqual(scripts['scripts/c.js'][''].flags, { '--memory': [literal('default'), literal('docs')], '--scope': [kind('phrase')], '--sel': [{ kind: 'runDir', suffix: 'repo/meta/x.json' }], '--y': [true] });
-    assert.deepEqual(scripts['scripts/e.js'].answer.flags, { '--': [kind('word')], '--file': [{ kind: 'runDir', suffix: 'f.json' }], '--hold': [true] });
-    assert.deepEqual(scripts['scripts/g.js'].run.flags, { '--one': [kind('phrase')] });
-    assert.deepEqual(scripts['scripts/h.js'].go.positionals, [[kind('cwdPath')]]);
-    assert.deepEqual(scripts['scripts/k.js'][''].flags, { '--config-dir': [kind('accountDir')], '--other-dir': [kind('word')], '--recs': [] });
+    const literal = (value: string) => ({ kind: 'literal', value });
+    const kind = (name: string) => ({ kind: name });
+    assert.deepEqual(scripts['scripts/a.js']?.show?.flags, { '--add': [kind('phrase')], '--flag': [kind('word')], '--out': [{ kind: 'runDir', suffix: 'o-<n>.json' }], '--root': [kind('cwdPath'), kind('word')] });
+    assert.deepEqual(scripts['scripts/a.js']?.show?.positionals, [[]]);
+    assert.deepEqual(scripts['scripts/b.js']?.[''], { positionals: [[kind('cwdPath')]], flags: { '-x': [true] }, required: ['-x'] });
+    assert.deepEqual(scripts['scripts/c.js']?.['']?.positionals, [[kind('word')]]);
+    assert.deepEqual(scripts['scripts/c.js']?.['']?.flags, { '--memory': [literal('default'), literal('docs')], '--scope': [kind('phrase')], '--sel': [{ kind: 'runDir', suffix: 'repo/meta/x.json' }], '--y': [true] });
+    assert.deepEqual(scripts['scripts/e.js']?.answer?.flags, { '--': [kind('word')], '--file': [{ kind: 'runDir', suffix: 'f.json' }], '--hold': [true] });
+    assert.deepEqual(scripts['scripts/g.js']?.run?.flags, { '--one': [kind('phrase')] });
+    assert.deepEqual(scripts['scripts/h.js']?.go?.positionals, [[kind('cwdPath')]]);
+    assert.deepEqual(scripts['scripts/k.js']?.['']?.flags, { '--config-dir': [kind('accountDir')], '--other-dir': [kind('word')], '--recs': [] });
 });
 
 test('the shipped table is what the generator writes now, and every template in it is a known kind', () =>
@@ -235,8 +234,8 @@ test('the shipped table is what the generator writes now, and every template in 
     }
     assert.ok(count > 100, `${count} flag templates`);
     for (const never of ['scripts/never-history.js', 'scripts/gate.js', 'scripts/run-tests.js']) assert.ok(!(never in SHIPPED.scripts));
-    assert.ok('update' in SHIPPED.scripts['scripts/install/alfred-code.js'] && 'state' in SHIPPED.scripts['scripts/install/stamp.js']);
-    assert.ok(!('--with-sensitive' in SHIPPED.scripts['stack/hooks/guard-secret-value.js']['']));
+    assert.ok('update' in (SHIPPED.scripts['scripts/install/alfred-code.js'] as object) && 'state' in (SHIPPED.scripts['scripts/install/stamp.js'] as object));
+    assert.ok(!('--with-sensitive' in (SHIPPED.scripts['stack/hooks/guard-secret-value.js']?.[''] as object)));
 });
 
 test('approvesForms refuses a write whose folded path lands in the snapshot, on run-session or off plain ASCII segments', () =>

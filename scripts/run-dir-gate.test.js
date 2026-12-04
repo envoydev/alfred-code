@@ -7,8 +7,8 @@ const { spawnSync } = require('node:child_process');
 const { findRunDirs, mapRunDir } = require('./run-dir-gate/dirs.mts');
 const { gitBlobSha1, markerName } = require('./run-dir-gate/marker.mts');
 const { buildTable, isResolve, fenceBlocks, withoutComments, normalize } = require('./run-dir-gate/table.mts');
-const { approvesForms, approvesPluginRead } = require('./run-dir-gate/forms.js');
-const { decide, hookOutput } = require('./run-dir-gate/verdict.js');
+const { approvesForms, approvesPluginRead } = require('./run-dir-gate/forms.mts');
+const { decide, hookOutput } = require('./run-dir-gate/verdict.mts');
 const { RESOLVE_LINE, OFF_SWITCH, REASON } = require('./run-dir-gate/constants.mts');
 
 const { ROOT, D, MARKER, readBodies, SHAPES, ctx, stamp, alfred, own, foreign, BODY_FILE } = require('./run-dir-gate-fixture.mts');

@@ -11,7 +11,7 @@ const { inlineSkillsIn, stackText } = require('./calls.mts');
 const { findRunDirs, mapRunDir } = require('./dirs.mts');
 const { markerName } = require('./marker.mts');
 const { accountDirOf } = require('./account.mts');
-const { decide, hookOutput } = require('./verdict.js');
+const { decide, hookOutput } = require('./verdict.mts');
 
 // Every markdown body under the setup folders, in a stable order.
 function readBodies(root)

@@ -15,6 +15,7 @@ const ROOT = path.join(__dirname, '..');
 // scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit), so it is swept too.
 const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
 const PRELUDE = 'hook-prelude.js';
+const RUN_DIR_FOLDER_DIR = 'scripts/run-dir-gate';
 // The deny forms read: a PreToolUse deny verdict, an exit 2 (literal, DENY_EXIT or a `{ code: 2 }` result) and a top-level
 // `decision: 'block'`, which Claude Code still reads as a deny on PreToolUse.
 const DENY_RE = /permissionDecision:\s*['"]deny['"]|process\.exit\(\s*(?:2|DENY_EXIT)\s*\)|\bcode:\s*2\b|['"]?\bdecision['"]?\s*:\s*['"]block['"]/;
@@ -72,7 +73,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-unapproved-dispatch.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-ungated-commit.js': { [MARKER.blockCall]: 1 },
   // the verdict builder and its answer; emit asks through the helper, so each site only names the verdict
-  'scripts/run-dir-gate/verdict.js': { [MARKER.runDir]: 2 },
+  'scripts/run-dir-gate/verdict.mts': { [MARKER.runDir]: 2 },
   'scripts/run-dir-gate/effects.js': { [MARKER.runDir]: 2 },
 });
 // Every hook with a PreToolUse block (the map of this change) routes it through the helper.
@@ -83,7 +84,7 @@ const BLOCKING_HOOKS = [
 ].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.js').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))));
 
 const hookFiles = () => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
-  .filter((f) => f.endsWith('.js') && f !== PRELUDE).map((f) => `${dir}/${f}`));
+  .filter((f) => (f.endsWith('.js') || (dir === RUN_DIR_FOLDER_DIR && f.endsWith('.mts'))) && f !== PRELUDE).map((f) => `${dir}/${f}`));
 const linesOf = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
 const markerIn = (line) => Object.values(MARKER).find((m) => line.includes(m));
 // Every unmarked deny site of one file: a marker on the site's own line or the line before it clears it.
@@ -153,7 +154,7 @@ test('B62: a docs-session hold on a hand-back is a deny in default, auto and don
 
 test('the VERDICT.deny form is read in the run-dir gate folder only, and every other deny form is read everywhere', () => {
   const verdictLine = "if (trusted) return { decision: VERDICT.deny, reason };";
-  assert.ok(denyIn('scripts/run-dir-gate/verdict.js', verdictLine), 'the run-dir gate names its deny through VERDICT');
+  assert.ok(denyIn('scripts/run-dir-gate/verdict.mts', verdictLine), 'the run-dir gate names its deny through VERDICT');
   assert.ok(!denyIn('stack/hooks/forge-gate.js', verdictLine), 'another hook has no VERDICT constant to read');
   for (const rel of ['scripts/run-dir-gate/effects.js', 'stack/hooks/shell-guards.js', 'setup-plugin/hooks/guard-layer-table.js']) {
     assert.ok(denyIn(rel, "out = { permissionDecision: 'deny' };"), `${rel}: a deny verdict`);
