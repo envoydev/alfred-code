@@ -1,19 +1,19 @@
-'use strict';
 // Mode inheritance D3: every line that says a mode's state names an inherited source - the bare state lines, the
 // scoring and auto-run context lines, the run contract, the child's own off and its refusal where git tracks the file.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const { realLong } = require('./test-paths.mts');
-const M = require('../stack/hooks/mode-settings.js');
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { putWorkspace } from './workspace-fixture.mts';
+import { realLong } from './test-paths.mts';
+import M from '../stack/hooks/mode-settings.js';
+isolateHookSuite();
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const WORKSPACE_CLI = path.join(__dirname, 'workspace.js');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const WORKSPACE_CLI = path.join(import.meta.dirname, 'workspace.js');
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-inherit-lines-')));
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 const ACCT = path.join(TMP, 'acct');
@@ -22,25 +22,25 @@ fs.writeFileSync(path.join(ACCT, 'skills', 'mode-output-scoring', 'SKILL.md'), '
 const GIT_OK = spawnSync('git', ['--version']).status === 0;
 const SKIP_GIT = !GIT_OK;
 const SKIP_LINK = !GIT_OK || process.platform === 'win32';
-const K = (s) => `ALFRED_CODE_${s}`;
-const gitIn = (cwd, args) => execFileSync('git', args, { cwd, stdio: 'ignore' });
-const modeFileOf = (dir) => path.join(dir, '.claude', 'settings.local.json');
-const OFF_HERE = (rel) => `[mode] auto-run is OFF here - ${rel} keeps it on for itself; remove ALFRED_CODE_AUTO_RUN from this folder's .claude/settings.local.json to inherit it again`;
+const K = (s: string): string => `ALFRED_CODE_${s}`;
+const gitIn = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+const modeFileOf = (dir: string): string => path.join(dir, '.claude', 'settings.local.json');
+const OFF_HERE = (rel: string): string => `[mode] auto-run is OFF here - ${rel} keeps it on for itself; remove ALFRED_CODE_AUTO_RUN from this folder's .claude/settings.local.json to inherit it again`;
 const IGNORE_ADD = "ignore --root . --add 'env ALFRED_CODE_AUTO_RUN'";
 
 // A root and a joined child, each with its own git and workspace record; `root` and `child` are the env of their mode files.
 let count = 0;
-function pair(root = {}, child = {}, { trackChild = false, trackRoot = false } = {})
+function pair(root: Record<string, string> = {}, child: Record<string, string> = {}, { trackChild = false, trackRoot = false }: { trackChild?: boolean; trackRoot?: boolean } = {}): { root: string; child: string }
 {
     const top = fs.mkdtempSync(path.join(TMP, `t${++count}-`));
     const dirs = { root: path.join(top, 'root'), child: path.join(top, 'root', 'child') };
-    const spec = { root: [root, { children: ['child'] }], child: [child, { parent: '..' }] };
+    const spec: Record<string, [Record<string, string>, { children: string[] } | { parent: string }]> = { root: [root, { children: ['child'] }], child: [child, { parent: '..' }] };
     for (const [name, dir] of Object.entries(dirs))
     {
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
         gitIn(dir, ['init', '-q']);
-        const [env, record] = spec[name];
+        const [env, record] = spec[name] as NonNullable<(typeof spec)[string]>;
         fs.writeFileSync(modeFileOf(dir), JSON.stringify({ env }));
         putWorkspace(dir, record, { dataRoot: '.alfred' });
     }
@@ -48,22 +48,22 @@ function pair(root = {}, child = {}, { trackChild = false, trackRoot = false } =
     if (trackChild) gitIn(dirs.child, ['add', '-f', '.claude/settings.local.json']);
     return { root: fs.realpathSync.native(dirs.root), child: fs.realpathSync.native(dirs.child) };
 }
-const ROOT_ON = { [K('AUTO_RUN')]: '1' };
-const transcript = () => { const t = path.join(TMP, `t-${++count}.jsonl`); fs.writeFileSync(t, ''); return t; };
-const hookEnv = (project) => ({ ...process.env, CLAUDE_CONFIG_DIR: ACCT, CLAUDE_PROJECT_DIR: project, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')) });
-const runHook = (file, payload, project) => spawnSync(process.execPath, [path.join(HOOKS, file)], { input: JSON.stringify(payload), encoding: 'utf8', env: hookEnv(project) });
-const contextOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
+const ROOT_ON: Record<string, string> = { [K('AUTO_RUN')]: '1' };
+const transcript = (): string => { const t = path.join(TMP, `t-${++count}.jsonl`); fs.writeFileSync(t, ''); return t; };
+const hookEnv = (project: string): NodeJS.ProcessEnv => ({ ...process.env, CLAUDE_CONFIG_DIR: ACCT, CLAUDE_PROJECT_DIR: project, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')) });
+const runHook = (file: string, payload: Record<string, unknown>, project: string): SpawnSyncReturns<string> => spawnSync(process.execPath, [path.join(HOOKS, file)], { input: JSON.stringify(payload), encoding: 'utf8', env: hookEnv(project) });
+const contextOf = (r: SpawnSyncReturns<string>): string => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
 let session = 0;
-const typed = (file, project, prompt, sid = `s${++session}`) => contextOf(runHook(file, { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: project, transcript_path: transcript(), prompt }, project));
-const startLine = (project, command, sid) => typed('guard-fresh-session-start.js', project, command, sid);
-const reminder = (project, text, sid) => typed('communication-reminder.js', project, text, sid);
-const ledgerKinds = (project, sid) =>
+const typed = (file: string, project: string, prompt: string, sid: string = `s${++session}`): string => contextOf(runHook(file, { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: project, transcript_path: transcript(), prompt }, project));
+const startLine = (project: string, command: string, sid?: string): string => typed('guard-fresh-session-start.js', project, command, sid);
+const reminder = (project: string, text: string, sid?: string): string => typed('communication-reminder.js', project, text, sid);
+const ledgerKinds = (project: string, sid: string): string[] =>
 {
     try { return fs.readFileSync(path.join(project, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l).kind); }
     catch { return []; }
 };
 // The words of the command a refusal prints, as an argv: what follows `workspace.js` up to ` here`, quotes dropped.
-const printedArgv = (line) => [...line.match(/workspace\.js (.+) here to stop/)[1].matchAll(/'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2]);
+const printedArgv = (line: string): string[] => [...((line.match(/workspace\.js (.+) here to stop/) as RegExpMatchArray)[1] as string).matchAll(/'([^']*)'|(\S+)/g)].map((m) => (m[1] ?? m[2]) as string);
 
 test('the bare auto-run line names the member it inherits ON from', { skip: SKIP_GIT }, () =>
 {
@@ -179,10 +179,10 @@ test('auto-run off over an inherited on writes the auto-end ledger row an own-fi
 });
 
 // scoringState runs in a child process: loading the prelude applies the cwd project's variables to that process's env.
-function scoringSource(project, ownEnv)
+function scoringSource(project: string, ownEnv?: Record<string, string>): { source: string; on?: boolean }
 {
     const script = `const p = require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.js'))}); process.stdout.write(JSON.stringify(p.scoringState(${JSON.stringify(project)}, 's')));`;
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: ACCT };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: ACCT };
     for (const key of Object.keys(env)) if (/^ALFRED_CODE_/.test(key) || key === 'CLAUDE_PROJECT_DIR') delete env[key];
     const r = spawnSync(process.execPath, ['-e', script], { cwd: project, env: { ...env, ...ownEnv }, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(r.stderr);

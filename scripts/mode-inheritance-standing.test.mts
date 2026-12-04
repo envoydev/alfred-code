@@ -1,34 +1,36 @@
-'use strict';
 // Mode inheritance D2: a joined child takes the workspace member's standing auto-run, where git vouches the member's mode
 // file is that person's alone. mode-settings.js autoRunInherited, and hook-prelude.js autoRunStanding that reads it.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
-const layout = require('../stack/hooks/layout.js');
-const M = require('../stack/hooks/mode-settings.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import layout from '../stack/hooks/layout.js';
+import M from '../stack/hooks/mode-settings.js';
+import { putWorkspace } from './workspace-fixture.mts';
+import { realLong } from './test-paths.mts';
+isolateHookSuite();
 
-const PRELUDE = path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js');
+const PRELUDE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.js');
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-inherit-standing-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ACCT = path.join(TMP, 'acct');
 fs.mkdirSync(ACCT, { recursive: true });
-const K = (s) => `ALFRED_CODE_${s}`;
+const K = (s: string): string => `ALFRED_CODE_${s}`;
 const GIT_OK = spawnSync('git', ['--version']).status === 0;
 const SKIP_GIT = !GIT_OK;
 const SKIP_LINK = !GIT_OK || process.platform === 'win32';
-const freshEnv = () => ({ CLAUDE_CONFIG_DIR: ACCT });
-const gitIn = (cwd, args) => execFileSync('git', args, { cwd, stdio: 'ignore' });
-const modeFileOf = (dir) => path.join(dir, '.claude', 'settings.local.json');
+const freshEnv = (): NodeJS.ProcessEnv => ({ CLAUDE_CONFIG_DIR: ACCT });
+const gitIn = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+const modeFileOf = (dir: string): string => path.join(dir, '.claude', 'settings.local.json');
+
+interface TreeEntry { git?: boolean; ws?: Record<string, unknown>; local?: Record<string, unknown>; stamp?: boolean }
 
 // `spec` maps a folder to { git, ws, local } - `ws` its workspace record, `local` the env of its mode file. Every call gets
 // folders of its own, so the per-root memo of autoRunInherited never carries a verdict from one case to the next.
-function tree(spec)
+function tree(spec: Record<string, TreeEntry>): (rel?: string) => string
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -42,12 +44,12 @@ function tree(spec)
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 }
-const rootAndChild = (root = {}, child = {}) => tree({
+const rootAndChild = (root: TreeEntry = {}, child: TreeEntry = {}): ((rel?: string) => string) => tree({
     'root': { git: true, ws: { children: ['child'] }, ...root },
     'root/child': { git: true, ws: { parent: '..' }, ...child },
 });
-const RUN = (value) => ({ local: { [K('AUTO_RUN')]: value } });
-const inheritedFor = (at, env = freshEnv()) => M.autoRunInherited(at('root/child'), env);
+const RUN = (value: unknown): TreeEntry => ({ local: { [K('AUTO_RUN')]: value } });
+const inheritedFor = (at: (rel?: string) => string, env: NodeJS.ProcessEnv = freshEnv()) => M.autoRunInherited(at('root/child'), env);
 
 test('a root 1 its git does not track is an own, inherited auto-run named by the root\'s rel', { skip: SKIP_GIT }, () =>
 {
@@ -158,10 +160,10 @@ test('the verdict is memoised per root for the process', { skip: SKIP_GIT }, () 
 
 // autoRunStanding is memoised per process, so each case loads the prelude in a child of its own. `calls` run in the
 // child, which prints their JSON.
-function inPrelude(cwd, calls)
+function inPrelude(cwd: string, calls: string)
 {
     const script = `const p = require(${JSON.stringify(PRELUDE)}); const out = {}; ${calls}; process.stdout.write(JSON.stringify(out));`;
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: ACCT };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: ACCT };
     for (const key of Object.keys(env)) if (/^ALFRED_CODE_/.test(key) || key === 'CLAUDE_PROJECT_DIR') delete env[key];
     const r = spawnSync(process.execPath, ['-e', script], { cwd, env, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(r.stderr);
