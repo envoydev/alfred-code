@@ -1,22 +1,30 @@
-'use strict';
-const test = require('node:test');
-// 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { loadManifest } from './install/manifest.mts';
 
-const HOOKS_DIR = path.join(__dirname, '..', 'stack', 'hooks');
+const require = createRequire(import.meta.url);
+
+// 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
+isolateHookSuite();
+
+interface HookPrelude { PROTECTIVE: Set<string> }
+interface HookEvent { hook_event_name: string; tool_input?: { command?: string; file_path?: string }; [key: string]: unknown }
+interface SpawnFailure { status?: number; stdout?: unknown; stderr?: unknown }
+
+const HOOKS_DIR = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 // Every hook the manifest wires, read from the manifest itself - a hand list drifted twice (it once said
 // 'fifteen' while the manifest held seventeen; no count is written here). The engines (docs.js, history.js,
 // layout.js, handoff.js) are copied beside them and never wired, so they carry no gate.
-const { loadManifest } = require('./install/manifest.mts');
-const WIRED = [...new Set(loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))];
+const WIRED = [...new Set(loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')))];
 
 // A payload every hook parses without acting: a benign Bash read in the project root.
-const payload = (dir) => JSON.stringify({
+const payload = (dir: string): string => JSON.stringify({
     session_id: 'parity-test',
     cwd: dir,
     hook_event_name: 'PreToolUse',
@@ -24,7 +32,7 @@ const payload = (dir) => JSON.stringify({
     tool_input: { command: 'echo hello' },
 });
 
-function fixture(wiredHook)
+function fixture(wiredHook: string): string
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-'));
     fs.mkdirSync(path.join(dir, '.claude'));
@@ -41,7 +49,7 @@ function fixture(wiredHook)
     return dir;
 }
 
-function run(hook, dir, env)
+function run(hook: string, dir: string, env?: Record<string, string>): { status: number; out: string }
 {
     const file = path.join(HOOKS_DIR, hook + '.js');
     try
@@ -53,14 +61,18 @@ function run(hook, dir, env)
         });
         return { status: 0, out };
     }
-    catch (err) { return { status: err.status === undefined ? -1 : err.status, out: String(err.stdout || '') + String(err.stderr || '') }; }
+    catch (err)
+    {
+        const failure = err as SpawnFailure;
+        return { status: failure.status === undefined ? -1 : failure.status, out: String(failure.stdout || '') + String(failure.stderr || '') };
+    }
 }
 
 test('every wired hook carries the gate block, and the engines do not', () => {
     assert.ok(WIRED.length >= 17, `the manifest read back ${WIRED.length} wired hooks`);
     for (const hook of WIRED)
     {
-        const text = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(HOOKS_DIR, hook + '.js'));
+        const text = ((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(HOOKS_DIR, hook + '.js'));
         assert.ok(text.includes('STACK HOOK GATES'), `${hook} must carry the gate block`);
         // Options may follow the name (the dispatch guard's `{ setUp: false }`, M9); the name is what is held.
         assert.ok(text.includes(`standDown('${hook}')`) || text.includes(`standDown('${hook}',`), `${hook} must name ITSELF in standDown`);
@@ -109,7 +121,7 @@ test('a missing prelude leaves every hook running - the gate is fail-open', () =
     // copied beside the hooks, so their absence would be a different bug than the one under test.
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noprelude-'));
     for (const hook of WIRED) fs.copyFileSync(path.join(HOOKS_DIR, hook + '.js'), path.join(tmp, hook + '.js'));
-    for (const extra of require('./install/alfred-code.js').HOOK_ENGINES)
+    for (const extra of (require('./install/alfred-code.js') as { HOOK_ENGINES: string[] }).HOOK_ENGINES)
         fs.copyFileSync(path.join(HOOKS_DIR, extra), path.join(tmp, extra));
     const dir = fixture('guard-read-whole-file');
     for (const hook of WIRED)
@@ -125,7 +137,11 @@ test('a missing prelude leaves every hook running - the gate is fail-open', () =
                 });
                 return { status: 0, out };
             }
-            catch (err) { return { status: err.status === undefined ? -1 : err.status, out: String(err.stderr || '') }; }
+            catch (err)
+            {
+                const failure = err as SpawnFailure;
+                return { status: failure.status === undefined ? -1 : failure.status, out: String(failure.stderr || '') };
+            }
         })();
         assert.ok(result.status === 0 || result.status === 2,
             `${hook} without a prelude must still run, got ${result.status}: ${result.out.slice(0, 200)}`);
@@ -143,13 +159,13 @@ test('a missing prelude leaves every hook running - the gate is fail-open', () =
 // the installed plugins' code asks in every project, so `rm -rf /` - which takes ~/.claude/plugins with
 // it - is its one block. HOME is a temp folder holding that tree, so the real one is never read.
 test('in a never-set-up project every plugin-launched hook writes nothing, and only the protective guards speak', () => {
-    const { PROTECTIVE } = require(path.join(HOOKS_DIR, 'hook-prelude.js'));
+    const { PROTECTIVE } = require(path.join(HOOKS_DIR, 'hook-prelude.js')) as HookPrelude;
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-unset-'));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-home-'));
     fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
     execFileSync('git', ['init', '-q', repo]);
     fs.writeFileSync(path.join(repo, 'big.js'), 'x'.repeat(200000));
-    const events = [
+    const events: HookEvent[] = [
         { hook_event_name: 'SessionStart', source: 'startup' },
         { hook_event_name: 'UserPromptSubmit', prompt: 'hello' },
         { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(repo, 'big.js') } },
@@ -173,7 +189,12 @@ test('in a never-set-up project every plugin-launched hook writes nothing, and o
                         env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_PROJECT_DIR: repo, CLAUDE_PLUGIN_ROOT: '/cfg/plugins/cache/envoydev/alfred-code/2.0.0', ALFRED_CODE_HOOKS_OFF: '', ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_TURN_CHECK: '1' },
                     });
                 }
-                catch (err) { status = err.status; out = String(err.stdout || '') + String(err.stderr || ''); }
+                catch (err)
+                {
+                    const failure = err as SpawnFailure & { status: number };
+                    status = failure.status;
+                    out = String(failure.stdout || '') + String(failure.stderr || '');
+                }
                 const destructive = Boolean(event.tool_input && event.tool_input.command === 'rm -rf /');
                 if (PROTECTIVE.has(hook))
                 {
@@ -207,24 +228,24 @@ test('in a never-set-up project every plugin-launched hook writes nothing, and o
 test('no suite states the hook count as a number that went stale with the eighteenth hook (2.1.5 final review R12)', () => {
     // The counts written before the eighteenth hook outlived it; the comments now say what holds at any count.
     // The pattern is assembled, so this file does not match itself.
-    for (const f of ['install-plugins.test.js', 'install-selection.test.js', 'hook-plugin-parity.test.js', 'hook-prelude.test.js'])
+    for (const f of ['install-plugins.test.js', 'install-selection.test.js', 'hook-plugin-parity.test.mts', 'hook-prelude.test.js'])
     {
-        const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
+        const src = fs.readFileSync(path.join(import.meta.dirname, f), 'utf8');
         const stale = new RegExp([['16', '17'], ['1', '17']].map(([n, m]) => `\\b${n} of ${m}\\b`).concat(['over', 'seventeen', 'rows'].join(' '), ['seventeen', 'stale', 'lists'].join(' ')).join('|'));
         assert.doesNotMatch(src, stale, `${f} carries a stale hook count`);
     }
 });
 
 test('stage 1 B12: the desktop exec guard is retired', () => {
-    const repo = path.join(__dirname, '..');
-    const m = JSON.parse(fs.readFileSync(path.join(repo, 'meta/stack-manifest.json'), 'utf8'));
+    const repo = path.join(import.meta.dirname, '..');
+    const m: { hooks: { file: string }[]; retired: { hooks: string[] } } = JSON.parse(fs.readFileSync(path.join(repo, 'meta/stack-manifest.json'), 'utf8'));
     assert.equal(fs.existsSync(path.join(repo, 'stack/hooks/guard-desktop-exec.js')), false);
     assert.equal(m.hooks.some((h) => h.file === 'guard-desktop-exec.js'), false);
     assert.ok(m.retired.hooks.includes('guard-desktop-exec.js'));
-    assert.equal(require('../stack/hooks/hook-prelude.js').PROTECTIVE.has('guard-desktop-exec'), false);
+    assert.equal((require('../stack/hooks/hook-prelude.js') as HookPrelude).PROTECTIVE.has('guard-desktop-exec'), false);
     // The desktop skill no longer promises the guard or its receipt.
     const skill = path.join(repo, 'stack/skills/desktop-automation');
-    const files = fs.readdirSync(skill, { recursive: true }).map((f) => path.join(skill, f)).filter((f) => fs.statSync(f).isFile());
+    const files = fs.readdirSync(skill, { recursive: true, encoding: 'utf8' }).map((f) => path.join(skill, f)).filter((f) => fs.statSync(f).isFile());
     assert.ok(files.length > 0, 'the desktop-automation skill is gone - this check reads nothing');
     for (const f of files) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /guard-desktop-exec|DESKTOP-EXEC-ALLOW/, `${path.relative(repo, f)} still names the desktop exec guard`);
 });
