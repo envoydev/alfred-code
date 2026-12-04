@@ -129,7 +129,7 @@ function refreshSeededAgentsMd({ projectRoot, sourceDir, kind = 'agents', file =
     let now;
     try { now = fs.readFileSync(dest, 'utf8'); } catch { return false; }
     // The name the seed was stamped with, not this folder's: a second checkout under another folder name rewrote the
-    // committed file's H1 on every update (install-seeds.test.js). A seed whose H1 is gone is not refreshed.
+    // committed file's H1 on every update (install-seeds.test.mts). A seed whose H1 is gone is not refreshed.
     const h1 = /^# (.*)\r?\n/.exec(now);
     if (!h1) return false;
     const body = agentsMdBody({ projectRoot, sourceDir, name: h1[1] });

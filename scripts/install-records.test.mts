@@ -1,13 +1,14 @@
-'use strict';
-// The record reader (install/records.js): one view of what the stack wrote for a skill or a seat copy,
+// The record reader (install/records.mts): one view of what the stack wrote for a skill or a seat copy,
 // read from the stamp's library-* line and, where that has none, from the ledger's managed-files row.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { hashItem } = require('./install/library.js');
-const { recordView, recordOf, editedSince, carriedRows } = require('./install/records.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import libraryLayer from './install/library.js';
+import { recordView, recordOf, editedSince, carriedRows } from './install/records.mts';
+
+const { hashItem } = libraryLayer;
 
 const HASH_LIBRARY = 'a'.repeat(64);
 const HASH_LEDGER = 'b'.repeat(64);
@@ -19,7 +20,7 @@ function scratch()
     return fs.mkdtempSync(path.join(os.tmpdir(), 'records-'));
 }
 
-function stampWith(dir, lines)
+function stampWith(dir: string, lines: string[])
 {
     const file = path.join(dir, 'alfred-code.stamp');
     fs.writeFileSync(file, `${lines.join('\n')}\n`);
