@@ -1,23 +1,25 @@
-'use strict';
 // A `case` arm's pattern is no command: `[/])` read as a script run by its path made nvm.sh unread, and the rm guard
 // blocked `source ~/.nvm/nvm.sh` in every dirty checkout as a whole-tree discard (2026-11-24).
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { verdictOf } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const shell = require(path.join(HOOKS, 'shell-writes.js'));
+isolateHookSuite({ ownTmp: true });
+const require = createRequire(import.meta.url);
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-case-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
-const read = (command) => shell.gitText(command, TMP);
-const subs = (command) => read(command).calls.map((c) => c.sub);
-const words = (command) => shell.parseShell(command).cmds.map((c) => c.words.map((w) => w.raw)).filter((w) => w.length);
+const read = (command: string) => shell.gitText(command, TMP);
+const subs = (command: string) => read(command).calls.map((c) => c.sub);
+const words = (command: string) => shell.parseShell(command).cmds.map((c) => c.words.map((w: { raw: string }) => w.raw)).filter((w) => w.length);
 
 test('a case pattern holding a / is no script run by its path, so the text stays read', () => {
   for (const pattern of ['[/]', '*[!/]*/', 'x[!/]', '([/])'])
@@ -54,7 +56,7 @@ test('a case pattern spelled case) opens no second case, so the calls after esac
 test('the rm guard passes a dirty checkout sourcing a script whose case pattern holds a /', () => {
   const repo = path.join(TMP, 'repo');
   fs.mkdirSync(repo);
-  const git = (...args) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
   fs.writeFileSync(path.join(repo, 'f.txt'), 'a\n');
   git('init', '-q');
   git('add', 'f.txt');
@@ -62,7 +64,7 @@ test('the rm guard passes a dirty checkout sourcing a script whose case pattern 
   fs.writeFileSync(path.join(repo, 'f.txt'), 'b\n');
   const script = path.join(TMP, 'tool.sh');
   fs.writeFileSync(script, 'case $DIR in\n  *[!/]*/)\n    DIR="${DIR%"${DIR##*[!/]}"}"\n  ;;\nesac\n');
-  const guard = (command) => verdictOf(spawnSync(process.execPath, [path.join(HOOKS, 'guard-catastrophic-rm.js')],
+  const guard = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(HOOKS, 'guard-catastrophic-rm.js')],
     { input: JSON.stringify({ session_id: 'case-test', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' }));
   assert.strictEqual(guard(`source ${script}`), 0);
   assert.strictEqual(guard(`. ${script} && echo done`), 0);
@@ -100,13 +102,13 @@ test('the rm guard passes the nvm commands of the 2026-11-24 report in a dirty c
         '}',
         '',
     ].join('\n'));
-    const git = (...args) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
     fs.writeFileSync(path.join(repo, 'f.txt'), 'a\n');
     git('init', '-q');
     git('add', 'f.txt');
     git('commit', '-qm', 'i');
     fs.writeFileSync(path.join(repo, 'f.txt'), 'b\n');
-    const guard = (command) => verdictOf(spawnSync(process.execPath, [path.join(HOOKS, 'guard-catastrophic-rm.js')],
+    const guard = (command: string) => verdictOf(spawnSync(process.execPath, [path.join(HOOKS, 'guard-catastrophic-rm.js')],
         { input: JSON.stringify({ session_id: 'nvm-test', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8', env: { ...process.env, HOME: home } }));
     for (const command of [
         'source ~/.nvm/nvm.sh >/dev/null && nvm use >/dev/null && npm run validate && npm test',
