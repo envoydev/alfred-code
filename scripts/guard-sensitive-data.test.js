@@ -39,7 +39,7 @@ function project(name, { text = STORE, root = '.alfred', file = '.sensitive-data
 }
 const NAMES = ['.secrets', '.sensitive-data'];
 const RE = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A block reads as the suite always read it - exit 2, the reason on stderr (legacyBlock); the ask and the deny are pinned in guard-secret-value.test.js.
+// A block reads as the suite always read it - exit 2, the reason on stderr (legacyBlock); the ask and the deny are pinned in guard-secret-value.test.mts.
 const run = (payload, env = {}) => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } }));
 const updated = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command; } catch { return null; } };
 const verdict = (r) => (r.status === 2 ? 2 : updated(r) != null ? 'rewrite' : r.status);
@@ -459,7 +459,7 @@ test('workspace chain: a parent\'s store reached through its 8.3 short name is s
 
 // R9 / SG1 rule 2 (the engine refusal: a run, a copy or a feed of the launcher or the chain reader) left with the shell
 // judging in swap 1 (ruling 1): above the masker's floor a run of one is a command like any other, its output masked;
-// in core mode a command naming one is refused - pinned in guard-secret-value.test.js ('swap 1 core: the store, the key
+// in core mode a command naming one is refused - pinned in guard-secret-value.test.mts ('swap 1 core: the store, the key
 // file and an engine are names the core refuses').
 
 

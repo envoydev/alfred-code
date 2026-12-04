@@ -166,16 +166,16 @@ export const UNEXERCISED: Record<string, string> = {
   'guard-protected-force-push.js::PreToolUse:Bash':
     'no force-push to a protected branch occurred in 21.5k Bash payloads; the gate fires in guard-hooks.test.js',
   'guard-secret-value.js::PreToolUse:Grep':
-    'the corpus predates this matcher - it was wired after a content-mode Grep was measured reading a settings.json the Bash route had just blocked; the gate fires in guard-secret-value.test.js',
+    'the corpus predates this matcher - it was wired after a content-mode Grep was measured reading a settings.json the Bash route had just blocked; the gate fires in guard-secret-value.test.mts',
   // The output masker (swap 1, 2026-11-11): it reads what a command PRINTED, and a failed call's error text.
   'guard-secret-value.js::PostToolUse':
-    'the corpus holds commands, not their outputs; the canary in guard-secret-value.test.js',
+    'the corpus holds commands, not their outputs; the canary in guard-secret-value.test.mts',
   'guard-secret-value.js::PostToolUseFailure':
-    'the corpus holds commands, not their outputs; the canary in guard-secret-value.test.js',
+    'the corpus holds commands, not their outputs; the canary in guard-secret-value.test.mts',
   // The PowerShell spelling of the shell route, wired 2026-09-12 after an audit measured 122
   // PowerShell tool calls in a 115-session corpus against six guards matching `Bash` alone. The
   // replay corpus predates the wiring, so it can prove nothing about these six; each fires on its
-  // own PowerShell-spelled case in guard-hooks.test.js / guard-secret-value.test.js. Delete a line
+  // own PowerShell-spelled case in guard-hooks.test.js / guard-secret-value.test.mts. Delete a line
   // here once the corpus carries a real PowerShell payload for that guard.
   'guard-protected-force-push.js::PreToolUse:PowerShell':
     'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
@@ -184,7 +184,7 @@ export const UNEXERCISED: Record<string, string> = {
   'guard-read-whole-file.js::PreToolUse:PowerShell':
     'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
   'guard-secret-value.js::PreToolUse:PowerShell':
-    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-secret-value.test.js',
+    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-secret-value.test.mts',
   'guard-ungated-commit.js::PreToolUse:PowerShell':
     'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
   'guard-cross-project-write.js::PreToolUse:PowerShell':

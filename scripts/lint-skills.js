@@ -3143,7 +3143,7 @@ const REALPATH_PINS = {
     'scripts/guard-commit-gate.test.js': 1,
     'scripts/guard-hooks.test.js': 6,
     'scripts/guard-read-write.test.mts': 7,
-    'scripts/guard-secret-value.test.js': 3,
+    'scripts/guard-secret-value.test.mts': 3,
     'scripts/guard-sensitive-data.test.js': 2,
     'scripts/habits-scoring-card.test.js': 2,
     'scripts/handoff-engine.test.mts': 1,

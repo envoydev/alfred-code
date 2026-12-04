@@ -35,7 +35,7 @@ const call = (dir: string, payload: Record<string, unknown>, pre: string | null 
   input: JSON.stringify({ session_id: 'b6', cwd: dir, ...payload }), encoding: 'utf8', cwd: dir,
   env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home') },
 });
-// A block as this suite read it - exit 2, the reason on stderr (legacyBlock); the ask and the deny are pinned in guard-secret-value.test.js.
+// A block as this suite read it - exit 2, the reason on stderr (legacyBlock); the ask and the deny are pinned in guard-secret-value.test.mts.
 const blocked = (dir: string, payload: Record<string, unknown>) => legacyBlock(call(dir, payload));
 const rows = (dir: string) => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'b6.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
 const posted = (command: string, stdout: string) => ({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_response: { stdout, stderr: '', interrupted: false, isImage: false } });
