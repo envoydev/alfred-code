@@ -621,7 +621,7 @@ test('A7b / B-m5: no installer or hook comment names a retired memory file as a 
     const root = path.join(__dirname, '..');
     const where = ['scripts/install', path.posix.join('stack', 'hooks')];
     const files = execFileSync('git', ['ls-files', '--', ...where], { cwd: root, encoding: 'utf8' })
-        .split('\n').filter((f) => f.endsWith('.js') && !f.endsWith('.test.js'));
+        .split('\n').filter((f) => (f.endsWith('.js') || f.endsWith('.mts')) && !(f.endsWith('.test.js') || f.endsWith('.test.mts')));
     const live = files.flatMap((f) => fs.readFileSync(path.join(root, f), 'utf8').split('\n').map((l, i) => `${f}:${i + 1}: ${l.trim()}`))
         .filter((l) => /\bmemory(-session)?\.js\b/.test(l) && !/retired/i.test(l));
     assert.deepStrictEqual(live, []);

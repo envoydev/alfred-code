@@ -19,7 +19,7 @@ test('rules T1-1: every repo script a repo skill or the audit map runs exists', 
     const sources = [...walk('.claude/skills').map((rel) => [rel, read(rel)]),
         ...Object.entries(auditMap()).map(([kind, e]) => [`.claude/kit/repo.json audit.${kind}`, [...(e.notes ?? []), ...(e.checks ?? [])].join('\n')])];
     for (const [rel, text] of sources) {
-        for (const m of text.matchAll(/\bscripts\/([\w./-]+\.js)\b/g)) {
+        for (const m of text.matchAll(/\bscripts\/([\w./-]+\.(?:js|mts))\b/g)) {
             assert.ok(fs.existsSync(path.join(ROOT, 'scripts', m[1])), `${rel} names scripts/${m[1]}, which is gone`);
         }
     }

@@ -1,17 +1,16 @@
-'use strict';
 // The app's own seams first (the user's ruling of 2026-10-27: a stated case such as 'use IDateTimeService, not new
 // DateTime' binds as its general rule). The capture lifts a case to its rule or asks, the ladder starts at the app's own
 // seam, the review reports a bypassed one, and every quoter of the preferences check judges the entries it cannot grep.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const SEATS = (suffix) => fs.readdirSync(path.join(ROOT, 'stack/agents')).filter((f) => f.endsWith(`-${suffix}.md`));
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const SEATS = (suffix: string): string[] => fs.readdirSync(path.join(ROOT, 'stack/agents')).filter((f) => f.endsWith(`-${suffix}.md`));
 // The text between a `### ` heading that starts with `title` and the next `### ` heading.
-const section = (text, title) =>
+const section = (text: string, title: string): string =>
 {
     const start = text.indexOf(`### ${title}`);
     assert.ok(start >= 0, `no ### ${title}`);
@@ -31,7 +30,7 @@ test('NORMALIZE lifts a case to its rule', () =>
     const normalize = section(read(CAPTURE), '2. NORMALIZE');
     assert.ok(normalize.includes('the general rule behind it'), 'the Rule: is the general rule');
     assert.ok(normalize.includes('`- Example:`'), 'the case goes on an Example: line');
-    const asks = [...normalize.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => m[1].split('\n').filter((l) => /^- '/.test(l)));
+    const asks = [...normalize.matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => (m[1] ?? '').split('\n').filter((l) => /^- '/.test(l)));
     assert.ok(asks.some((options) => options[0] && options[0].startsWith('- \'Every case like it (Recommended)\'')), 'the ask recommends the general rule, first');
     assert.ok(normalize.includes("the question opening 'waits for you: <reason>' - auto-run never answers it"), 'auto-run leaves the ask for the user');
     assert.ok(read('stack/skills/capture-preferences/references/doc-shape.md').includes('`Example:`'), 'the doc shape lists the line');
@@ -76,12 +75,12 @@ test('fix-discipline climbs the seam rung second', () =>
 {
     const steps = read('stack/skills/loop-code-quality/assets/loops-starter/fix-discipline.md').split('\n').filter((l) => /^\d\. /.test(l));
     assert.strictEqual(steps.length, 6);
-    assert.ok(steps[0].startsWith('1. Does this need to exist at all?'));
-    assert.ok(steps[1].startsWith('2. Does the app\'s own seam for the capability already do it?'));
-    assert.ok(steps[2].startsWith('3. Does the stdlib, runtime, or a native framework feature already do it?'));
-    assert.ok(steps[3].startsWith('4. Does an existing helper in this repo'));
-    assert.ok(steps[4].startsWith('5. Can it be one line?'));
-    assert.ok(steps[5].startsWith('6. Only then: the minimum code that works.'));
+    assert.ok(steps[0]?.startsWith('1. Does this need to exist at all?'));
+    assert.ok(steps[1]?.startsWith('2. Does the app\'s own seam for the capability already do it?'));
+    assert.ok(steps[2]?.startsWith('3. Does the stdlib, runtime, or a native framework feature already do it?'));
+    assert.ok(steps[3]?.startsWith('4. Does an existing helper in this repo'));
+    assert.ok(steps[4]?.startsWith('5. Can it be one line?'));
+    assert.ok(steps[5]?.startsWith('6. Only then: the minimum code that works.'));
 });
 
 // ---- Task 5: the always-on line ---------------------------------------------------------------------------------------
@@ -97,7 +96,7 @@ const VERIFY = 'stack/skills/task-verify-code/SKILL.md';
 const PASSES = 'stack/skills/review-code/references/passes.md';
 const verifiers = () => SEATS('verifier').map((f) => `stack/agents/${f}`);
 // The text from a line opening `<n>. ` (or `- **<n>.` style) to the next numbered line.
-const numbered = (text, n) =>
+const numbered = (text: string, n: number): string =>
 {
     const m = new RegExp(`^\\s*${n}\\. `, 'm').exec(text);
     assert.ok(m, `no step ${n}`);
@@ -137,7 +136,7 @@ test('every quoter names the by hand line', () =>
         assert.ok(text.includes('a `skipped:` line names'), `${rel}: and the skipped entries`);
         assert.ok(text.includes('where no `by hand:` line follows a summary'), `${rel}: the older-script fallback`);
     }
-    const row = (rel, field) => read(rel).split('\n').find((l) => l.includes(field)) || '';
+    const row = (rel: string, field: string): string => read(rel).split('\n').find((l) => l.includes(field)) || '';
     assert.ok(row('stack/skills/capture-quality/references/architecture-quality.md', 'Preferences:').includes('`by hand:`'), 'the architecture capture reports it');
     assert.ok(row('stack/skills/capture-quality/references/code-quality.md', 'Rules:').includes('`by hand:`'), 'the code capture reports it');
 });

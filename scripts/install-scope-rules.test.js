@@ -170,7 +170,7 @@ test('rule 7: every plugin and MCP call that changes something names its scope -
 {
     const dir = path.join(ROOT, 'scripts', 'install');
     const bad = [];
-    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js')))
+    for (const file of fs.readdirSync(dir).filter((f) => (f.endsWith('.js') || f.endsWith('.mts'))))
     {
         const text = fs.readFileSync(path.join(dir, file), 'utf8');
         for (const m of text.matchAll(/\[\s*'(plugin|mcp)',\s*'(install|uninstall|enable|disable|update|add|remove)'[^\]]*\]/g))

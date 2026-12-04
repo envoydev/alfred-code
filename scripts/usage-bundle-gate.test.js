@@ -66,7 +66,7 @@ test('SD12 ae38c08f#3: the 12-bundle bound still closes on its own; a switched-o
     assert.match(gate(['--done', '6', '--transcript', compacted]).out, /^BUNDLE-GATE: next - context unknown \(no usage row since the last compaction\), so only the 12-bundle bound applies; 6 of 12 bundles done$/);
     const alone = path.join(TMP, 'alone');
     fs.mkdirSync(alone);
-    fs.copyFileSync(GATE, path.join(alone, 'bundle-gate.js'));
+    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(GATE, path.join(alone, 'bundle-gate.js'));
     const r = spawnSync(process.execPath, [path.join(alone, 'bundle-gate.js'), '--done', '2', '--transcript', transcript('alone', 450000)], { encoding: 'utf8' });
     assert.match(r.stdout, /^BUNDLE-GATE: next - the fresh-session engine was not found \(run this script from the snapshot\), so only the 12-bundle bound applies; 2 of 12 bundles done/, 'a copy outside the snapshot says why it cannot read the trigger');
     assert.equal(gate(['--done']).code, 2);

@@ -119,7 +119,7 @@ test('the run hands the tests a temp dir of its own and removes it, pass or fail
     fail ? "  throw new Error('red');" : '',
     '});', ''].join('\n'));
   for (const [name, fail, status] of [['a', false, 0], ['b', true, 1]]) {
-    for (const f of fs.readdirSync(path.join(root, 'scripts'))) if (f.endsWith('.test.js')) fs.rmSync(path.join(root, 'scripts', f));
+    for (const f of fs.readdirSync(path.join(root, 'scripts'))) if ((f.endsWith('.test.js') || f.endsWith('.test.mts'))) fs.rmSync(path.join(root, 'scripts', f));
     leak(name, fail);
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-parent-'));
     made.push(parent);

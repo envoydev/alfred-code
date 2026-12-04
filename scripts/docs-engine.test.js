@@ -2467,7 +2467,7 @@ test('every git child process a hook or engine starts carries a timeout (2.1.5 M
   // A stalled git in the docs engine used to hold the whole shell-guard dispatcher past its budget, and a
   // timed-out hook lets the call through. Each call is read from `'git'` to the end of its options object.
   const open = [];
-  for (const f of fs.readdirSync(HOOKS).filter((n) => n.endsWith('.js'))) {
+  for (const f of fs.readdirSync(HOOKS).filter((n) => (n.endsWith('.js') || n.endsWith('.mts')))) {
     const src = fs.readFileSync(path.join(HOOKS, f), 'utf8');
     for (const m of src.matchAll(/(?:execFileSync|spawnSync|execSync)\(\s*'git'/g)) {
       const end = src.indexOf('})', m.index);

@@ -1,17 +1,16 @@
-'use strict';
 // Stack audit 2026-10-20, the rules track (rows numbered as the rules audit numbers them). One file for the track's
 // prose pins, so the parallel apply branches never collide in a shared test file; the analyzer's budget count is
 // pinned in analyze-usage.test.js.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { injectedRuleText } = require('./always-on-surface.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { injectedRuleText } from './always-on-surface.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const injected = (name) => flat(injectedRuleText(read(`stack/rules/${name}.md`)));
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+const injected = (name: string): string => flat(injectedRuleText(read(`stack/rules/${name}.md`)));
 
 // Row 1: 'is done, not handed to the user' read as an order to commit, tear down or hit a production target without
 // the ask alfred-git, alfred-quality-gates:41 and :42 require. The step is never an instruction to the user; a gated
@@ -42,7 +41,7 @@ test('row 2 + S9: the budget spares a baseline close line, and step by step lift
 test('row 3: candidates compare in a table', () =>
 {
     // 2026-11-28 (session audit 2, C8): the proposal review moved from the interaction rule to its own skill
-    const rule = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'habits-evaluate-proposal', 'SKILL.md'), 'utf8');
+    const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-evaluate-proposal', 'SKILL.md'), 'utf8');
     assert.match(rule, /Choosing between candidates: a table of at most 3 pros and 3 cons each, then recommend one with the reason\./);
 });
 
@@ -62,7 +61,7 @@ test('rows 6, 7, 15: the handoff line has one home, the no-op pointer and the do
     assert.ok(!/memory tools are off/.test(nav), 'navigation no longer repeats the memory rule');
     // 2026-10-24: the memory rule retired with the memory server; the handoff note's home is the trio protocol's bus.
     assert.ok(!fs.existsSync(path.join(ROOT, 'stack', 'rules', 'alfred-memory.md')), 'alfred-memory.md is retired');
-    assert.ok(JSON.parse(read('meta/stack-manifest.json')).retired.rules.includes('alfred-memory.md'), 'and listed as retired, so an update prunes it');
+    assert.ok((JSON.parse(read('meta/stack-manifest.json')) as { retired: { rules: string[] } }).retired.rules.includes('alfred-memory.md'), 'and listed as retired, so an update prunes it');
     assert.ok(!nav.includes("The traps of this host's own shell"), 'the no-op pointer');
     const raw = read('stack/rules/alfred-navigation.md');
     assert.match(raw, /## Shell commands\n\n<!-- Kept in this file, not split into a rule of its own:[^\n]*-->\n/);
@@ -88,7 +87,7 @@ test('row 14: the navigation rule names no docs location; the template keeps no 
 // (2026-11-14), those facts are this repo's audit map in .claude/kit/repo.json, not the skill's own text.
 test('the rules audit map states lint 33 at its 80,000-char cap', () =>
 {
-    const p = JSON.parse(read('.claude/kit/repo.json')).audit.rules.notes.join('\n');
+    const p = (JSON.parse(read('.claude/kit/repo.json')) as { audit: { rules: { notes: string[] } } }).audit.rules.notes.join('\n');
     assert.ok(p.includes('at 80,000 chars'), 'the current cap');
     assert.ok(!p.includes('70,000'), 'the old cap');
     assert.match(read('scripts/lint-skills.js'), /const ALWAYS_ON_MAX = 80000;/, 'the lint holds the same cap');
@@ -97,7 +96,7 @@ test('the rules audit map states lint 33 at its 80,000-char cap', () =>
 // Row 4 (registry half): the rule owns the budget; the hook and the analyzer restate its number.
 test('row 4: the answer-budget entry names the rule as owner and the analyzer as a site', () =>
 {
-    const entry = JSON.parse(read('meta/shared-rules.json')).rules['answer-budget'];
+    const entry = (JSON.parse(read('meta/shared-rules.json')) as { rules: { 'answer-budget': { owner: { file: string }; sites: { file: string }[]; _note: string } } }).rules['answer-budget'];
     assert.strictEqual(entry.owner.file, 'stack/rules/alfred-interaction.md');
     assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['scripts/analyze-usage.js', 'stack/hooks/communication-reminder.js']);
     assert.match(entry._note, /The rule is canonical/);

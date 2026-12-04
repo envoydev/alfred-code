@@ -85,7 +85,7 @@ test('no fixture file is a test the repo runs, a private name or a local path', 
     const dir = path.join(ROOT, 'scripts', 'fixtures', 'd8-ab');
     const files = fx.walk(dir);
     assert.ok(files.length > 10, 'the fixture tree is there');
-    assert.deepStrictEqual(files.filter((f) => /\.test\.js$/.test(f)), []);
+    assert.deepStrictEqual(files.filter((f) => /\.test\.(js|mts)$/.test(f)), []);
     let bytes = 0;
     for (const f of files)
     {

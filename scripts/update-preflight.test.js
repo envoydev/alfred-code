@@ -31,7 +31,7 @@ function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa111\nvers
     const snap = path.join(root, 'repo');
     fs.mkdirSync(path.join(snap, 'scripts', 'install'), { recursive: true });
     fs.mkdirSync(path.join(snap, 'meta'), { recursive: true });
-    fs.copyFileSync(path.join(__dirname, 'stamp-compare.js'), path.join(snap, 'scripts', 'stamp-compare.js'));
+    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(__dirname, 'stamp-compare.js'), path.join(snap, 'scripts', 'stamp-compare.js'));
     fs.copyFileSync(path.join(__dirname, 'install', 'source.js'), path.join(snap, 'scripts', 'install', 'source.js'));
     fs.copyFileSync(path.join(__dirname, 'install', 'brand.js'), path.join(snap, 'scripts', 'install', 'brand.js')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(snap, 'scripts', 'install', f));
     // The compare makes its stdio blocking through the prelude a release snapshot carries beside it.

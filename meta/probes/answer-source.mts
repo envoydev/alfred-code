@@ -1,4 +1,3 @@
-'use strict';
 // A $0 probe of WHO gave an ask's answer, as Claude Code records it: an AskUserQuestion answered by a PreToolUse hook
 // (the hook leg) and one a person picks in the terminal (the picked leg), each read back from the transcript row that
 // holds the answer - its `permissionDecision.source`, else `toolUseResult.permissionDecision.source`. A hook-answered
@@ -6,38 +5,55 @@
 // 127.0.0.1 (an AskUserQuestion call first, then the text 'done'), the API-key variable is never passed on, and the
 // account, home and project are folders of the run - nothing is billed. Re-run it on each Claude Code release.
 //
-// usage: node answer-source.js [--leg hook|picked|both] [--claude <path>] [--runs <dir>] [--project <dir>]
+// usage: node answer-source.mts [--leg hook|picked|both] [--claude <path>] [--runs <dir>] [--project <dir>]
 //   [--acct <dir>] [--home <dir>] [--own-hooks] [--before <prompt>] [--pty]
 // --pty runs the hook leg in a terminal too: print mode (2.1.323) offers no AskUserQuestion, so it writes no answer row.
 // prints 'hook-answered: source=<value|none> at=<key path|-> claude=<version>', 'picked: source=...' or
 // 'picked: NOT RUN (<why>)', then one JSON summary line. Exit 0 as expected; 1 a hook-answered row opens `user`;
 // 2 the picked row has no source or one not opening `user`; 3 a leg ran and no answer row was found.
-const fs = require('node:fs');
-const http = require('node:http');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+type Env = Record<string, string>;
+interface ContentBlock { type?: string; text?: unknown }
+interface Message { role?: string; content?: string | ContentBlock[] }
+interface RequestBody { messages?: Message[]; tools?: unknown[]; stream?: boolean; model?: string }
+interface AnswerSource { source?: unknown }
+interface ToolUseResult { answers?: unknown; permissionDecision?: AnswerSource }
+interface TranscriptRow { version?: string; permissionDecision?: AnswerSource; toolUseResult?: ToolUseResult; message?: { content?: ContentBlock[] } }
+// what a leg reports: an answer row's source, a leg that did not run, or no row found
+interface LegResult { source?: unknown; at?: string; claude?: string; notRun?: string; missing?: true }
 
 const VALUED = new Set(['--leg', '--claude', '--runs', '--project', '--acct', '--home', '--before']);
-const opts = {};
+const opts: Record<string, string | boolean | undefined> = {};
 const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i += 1) opts[argv[i]] = VALUED.has(argv[i]) ? argv[i += 1] : true;
-const leg = opts['--leg'] || 'both';
-const base = path.resolve(opts['--runs'] || fs.mkdtempSync(path.join(os.tmpdir(), 'answer-source-')));
-const acct = path.resolve(opts['--acct'] || path.join(base, 'acct'));
-const home = path.resolve(opts['--home'] || path.join(base, 'home'));
-const project = path.resolve(opts['--project'] || path.join(base, 'project'));
+for (let i = 0; i < argv.length; i += 1)
+{
+    const flag = argv[i] ?? '';
+    opts[flag] = VALUED.has(flag) ? argv[i += 1] : true;
+}
+// the value of a flag that takes one
+const optionText = (name: string): string | undefined => { const value = opts[name]; return typeof value === 'string' ? value : undefined; };
+const leg = optionText('--leg') || 'both';
+const base = path.resolve(optionText('--runs') || fs.mkdtempSync(path.join(os.tmpdir(), 'answer-source-')));
+const acct = path.resolve(optionText('--acct') || path.join(base, 'acct'));
+const home = path.resolve(optionText('--home') || path.join(base, 'home'));
+const project = path.resolve(optionText('--project') || path.join(base, 'project'));
 for (const d of [base, acct, home, project]) fs.mkdirSync(d, { recursive: true });
-const binary = opts['--claude'] || 'claude';
+const binary = optionText('--claude') || 'claude';
 const QUESTION = 'Go on?';
 const PICK = 'Go on (Recommended)';
-const opens = (source) => typeof source === 'string' && /^user/.test(source);
+const opens = (source: unknown): boolean => typeof source === 'string' && /^user/.test(source);
 
 // The account is trusted for the project and past onboarding, so the terminal opens on the prompt.
 {
     const file = path.join(acct, '.claude.json');
-    let kept = {};
-    try { kept = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { kept = {}; }
+    let kept: { projects?: Record<string, unknown> } = {};
+    try { kept = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof kept; } catch { kept = {}; }
     const trusted = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true };
     const projects = { ...(kept.projects || {}), [project]: trusted, [fs.realpathSync(project)]: trusted };
     fs.writeFileSync(file, JSON.stringify({ hasCompletedOnboarding: true, theme: 'dark', ...kept, projects }));
@@ -56,9 +72,9 @@ fs.writeFileSync(settingsFile, JSON.stringify({ hooks: { PreToolUse: [{ matcher:
 // The stand-in: while armed, the first main request whose prompt is 'hi' gets one AskUserQuestion call (so a --before
 // turn typed into the same terminal gets 'done'); every other request the text 'done'.
 let armed = false;
-const texts = (m) => (typeof m.content === 'string' ? [m.content] : Array.isArray(m.content) ? m.content.filter((b) => b && b.type === 'text').map((b) => b.text) : []);
-const saysHi = (body) => { const users = (body.messages || []).filter((m) => m && m.role === 'user'); const last = users[users.length - 1];
-    return Boolean(last) && texts(last).some((t) => String(t).trim() === 'hi'); };
+const texts = (m: Message): unknown[] => (typeof m.content === 'string' ? [m.content] : Array.isArray(m.content) ? m.content.filter((b) => b && b.type === 'text').map((b) => b.text) : []);
+const saysHi = (body: RequestBody): boolean => { const users = (body.messages || []).filter((m) => m && m.role === 'user'); const last = users[users.length - 1];
+    return last !== undefined && texts(last).some((t) => String(t).trim() === 'hi'); };
 let served = 0;
 const ASK = { questions: [{ question: QUESTION, header: 'Go on', multiSelect: false,
     options: [{ label: PICK, description: 'carry on' }, { label: 'Stop', description: 'stop here' }] }] };
@@ -68,10 +84,10 @@ const server = http.createServer((req, res) =>
     req.on('data', (d) => { raw += d; }).on('end', () =>
     {
         served += 1;
-        let body = {};
-        try { body = JSON.parse(raw); } catch { /* not json */ }
-        const url = req.url.split('?')[0];
-        const json = (code, value) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+        let body: RequestBody = {};
+        try { body = JSON.parse(raw) as RequestBody; } catch { /* not json */ }
+        const url = (req.url ?? '').split('?')[0];
+        const json = (code: number, value: unknown): void => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
         if (req.method === 'POST' && url === '/v1/messages/count_tokens') return json(200, { input_tokens: 10 });
         if (!(req.method === 'POST' && url === '/v1/messages')) return json(404, { type: 'error', error: { type: 'not_found_error', message: 'stand-in server' } });
         const ask = armed && Array.isArray(body.tools) && body.tools.length > 0 && saysHi(body);
@@ -96,10 +112,10 @@ const server = http.createServer((req, res) =>
     });
 });
 
-function childEnv(port)
+function childEnv(port: number): Env
 {
     const source = process.env;
-    const env = {
+    const env: Env = {
         CLAUDE_CONFIG_DIR: acct, HOME: home, USERPROFILE: home,
         ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
         // a bearer for the stand-in only: built here, never a real login, and the API-key variable stays unset
@@ -111,9 +127,9 @@ function childEnv(port)
 }
 
 // One run of the program: a .js stands in for the binary in the tests.
-function launch(program, args, env, timeoutMs)
+function launch(program: string, args: string[], env: Env, timeoutMs: number): Promise<{ code: number | string | null; stdout: string }>
 {
-    const [cmd, list] = /\.js$/.test(program) ? [process.execPath, [program, ...args]] : [program, args];
+    const [cmd, list]: [string, string[]] = /\.js$/.test(program) ? [process.execPath, [program, ...args]] : [program, args];
     return new Promise((resolve) =>
     {
         const child = spawn(cmd, list, { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -127,53 +143,54 @@ function launch(program, args, env, timeoutMs)
 }
 
 // The newest transcript row that carries an answer: a toolUseResult.answers object and a tool_result block.
-function answerRow()
+function answerRow(): LegResult | null
 {
-    const files = [];
-    const walk = (dir) => { let list = []; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    const files: string[] = [];
+    const walk = (dir: string): void => { let list: fs.Dirent[] = []; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
         for (const e of list) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith('.jsonl')) files.push(p); } };
     walk(path.join(acct, 'projects'));
-    let best = null;
+    let best: { row: TranscriptRow; result: ToolUseResult; mtime: number } | null = null;
     for (const file of files)
     {
         const mtime = fs.statSync(file).mtimeMs;
         const lines = fs.readFileSync(file, 'utf8').split('\n');
         for (let i = lines.length - 1; i >= 0; i -= 1)
         {
-            let row;
-            try { row = JSON.parse(lines[i]); } catch { continue; }
+            let row: TranscriptRow | null;
+            try { row = JSON.parse(lines[i] ?? '') as TranscriptRow | null; } catch { continue; }
             const result = row && row.toolUseResult;
             const content = row && row.message && Array.isArray(row.message.content) ? row.message.content : [];
-            if (!result || typeof result.answers !== 'object' || result.answers === null || !content.some((b) => b && b.type === 'tool_result')) continue;
-            if (!best || mtime > best.mtime) best = { row, mtime };
+            if (!row || !result || typeof result.answers !== 'object' || result.answers === null || !content.some((b) => b && b.type === 'tool_result')) continue;
+            if (!best || mtime > best.mtime) best = { row, result, mtime };
             break;
         }
     }
     if (!best) return null;
-    const { row } = best;
+    const { row, result } = best;
     const top = row.permissionDecision && row.permissionDecision.source;
-    const inner = row.toolUseResult.permissionDecision && row.toolUseResult.permissionDecision.source;
-    const [source, at] = top !== undefined ? [top, 'permissionDecision.source'] : inner !== undefined ? [inner, 'toolUseResult.permissionDecision.source'] : [null, '-'];
+    const inner = result.permissionDecision && result.permissionDecision.source;
+    const [source, at]: [unknown, string] = top !== undefined ? [top, 'permissionDecision.source'] : inner !== undefined ? [inner, 'toolUseResult.permissionDecision.source'] : [null, '-'];
     return { source, at, claude: row.version || 'unknown' };
 }
 
-const show = (value) => (value === null ? 'none' : typeof value === 'string' ? value : JSON.stringify(value));
+const show = (value: unknown): string => (value === null ? 'none' : typeof value === 'string' ? value : JSON.stringify(value));
 
-async function before(env)
+async function before(env: Env): Promise<string[]>
 {
-    if (!opts['--before']) return [];
-    const r = await launch(binary, ['-p', opts['--before'], '--output-format', 'stream-json', '--verbose'], env, 180000);
-    const init = r.stdout.split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((e) => e && e.session_id);
+    const prompt = optionText('--before');
+    if (!prompt) return [];
+    const r = await launch(binary, ['-p', prompt, '--output-format', 'stream-json', '--verbose'], env, 180000);
+    const init = r.stdout.split('\n').map((l): { session_id?: string } | null => { try { return JSON.parse(l) as { session_id?: string } | null; } catch { return null; } }).find((e): e is { session_id: string } => Boolean(e && e.session_id));
     return init ? ['--resume', init.session_id] : [];
 }
 
-async function hookLeg(env)
+async function hookLeg(env: Env): Promise<LegResult>
 {
     const settings = opts['--own-hooks'] ? [] : ['--settings', settingsFile];
     if (opts['--pty'])
     {
         // the --before prompt is typed into the same terminal session, so a stamp it writes names the session that asks
-        const r = await terminal(env, settings, 'wait', opts['--before'] || '');
+        const r = await terminal(env, settings, 'wait', optionText('--before') || '');
         if (r.notRun) { console.log(`hook-answered: NOT RUN (${r.notRun})`); return { notRun: r.notRun }; }
     }
     else
@@ -234,12 +251,12 @@ const DRIVER = [
 ].join('\n');
 
 // One terminal session: 'pick' presses Enter on the question, 'wait' leaves the answer to a hook and waits for 'done'.
-async function terminal(env, args, mode, first = '')
+async function terminal(env: Env, args: string[], mode: 'pick' | 'wait', first = ''): Promise<{ notRun?: string }>
 {
     if (process.platform === 'win32') return { notRun: 'no pty on win32' };
     if (/\.js$/.test(binary)) return { notRun: 'a stand-in binary has no terminal' };
     armed = true;
-    const r = await new Promise((resolve) =>
+    const r = await new Promise<{ stdout: string; missing?: true }>((resolve) =>
     {
         const child = spawn('python3', ['-c', DRIVER, binary, JSON.stringify(args), project, mode, first], { env: { ...env, TERM: 'xterm-256color' }, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
@@ -255,7 +272,7 @@ async function terminal(env, args, mode, first = '')
     return {};
 }
 
-async function pickedLeg(env)
+async function pickedLeg(env: Env): Promise<LegResult>
 {
     const r = await terminal(env, [], 'pick');
     return r.notRun ? r : answerRow() || { missing: true };
@@ -263,8 +280,8 @@ async function pickedLeg(env)
 
 server.listen(0, '127.0.0.1', async () =>
 {
-    const env = childEnv(server.address().port);
-    const summary = {};
+    const env = childEnv((server.address() as AddressInfo).port);
+    const summary: { hook?: LegResult; picked?: LegResult } = {};
     if (leg === 'hook' || leg === 'both') summary.hook = await hookLeg(env);
     if (leg === 'picked' || leg === 'both')
     {

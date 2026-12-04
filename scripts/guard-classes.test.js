@@ -208,7 +208,7 @@ test('a hook file outside the table that calls askOrBlock or blockVerdict fails,
   for (const dir of HOOK_DIRS) {
     for (const file of fs.readdirSync(path.join(ROOT, dir))) {
       const rel = `${dir}/${file}`;
-      if (!file.endsWith('.js') || file.endsWith('.test.js') || file === 'hook-prelude.js' || rel in EXPECTED) continue;
+      if (!(file.endsWith('.js') || file.endsWith('.mts')) || (file.endsWith('.test.js') || file.endsWith('.test.mts')) || file === 'hook-prelude.js' || rel in EXPECTED) continue;
       if (scan(read(rel), ['askOrBlock', 'blockVerdict']).length) stray.push(rel);
     }
   }

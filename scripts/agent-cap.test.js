@@ -723,7 +723,7 @@ test('a held lock lets the dispatch through with one agent-cap-unjudged row (AC8
 test('without agent-cap.js beside them the hooks run unchanged (AC16)', () =>
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-    for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.json')) && f !== 'agent-cap.js') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-cap.js') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
     const CRASH = /Cannot find module|TypeError|ReferenceError|SyntaxError/;
     const root = project();
     const guard = path.join(dir, 'guard-unapproved-dispatch.js');

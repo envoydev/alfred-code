@@ -161,7 +161,7 @@ function sourceFiles(roots)
         {
             const full = path.join(dir, e.name);
             if (e.isDirectory()) { if (e.name !== 'node_modules') walk(full); }
-            else if (e.name.endsWith('.js') && !e.name.endsWith('.test.js')) files.push(full);
+            else if ((e.name.endsWith('.js') || e.name.endsWith('.mts')) && !(e.name.endsWith('.test.js') || e.name.endsWith('.test.mts'))) files.push(full);
         }
     };
     for (const r of roots) walk(r);

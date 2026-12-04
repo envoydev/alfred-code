@@ -14,7 +14,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 test('I1: every shell guard reads the shell route from shell-writes.js, and no hook keeps its own copy', () => {
   const sw = require(path.join(HOOKS, 'shell-writes.js'));
   assert.deepStrictEqual(sw.SHELL_TOOLS, ['Bash', 'PowerShell', 'Monitor']);
-  for (const f of fs.readdirSync(HOOKS).filter((n) => n.endsWith('.js') && n !== 'shell-writes.js'))
+  for (const f of fs.readdirSync(HOOKS).filter((n) => (n.endsWith('.js') || n.endsWith('.mts')) && n !== 'shell-writes.js'))
     assert.doesNotMatch(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /const isShellTool = \(n\) =>/, `${f} keeps an inline shell-route copy`);
   for (const f of ['guard-cross-project-write.js', 'guard-config-protection.js', 'guard-read-whole-file.js', 'guard-secret-value.js', 'docs-session.js'])
     assert.match(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /shell-writes\.js/, `${f} requires the shared module`);

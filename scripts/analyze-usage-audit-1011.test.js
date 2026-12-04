@@ -376,7 +376,7 @@ test('cc87fa6c#3: the ledger row carries the stack version its hook ran from, an
   try {
     const hookSrc = path.join(__dirname, '..', 'stack', 'hooks', 'instrument-tool-usage.js');
     const log = path.join(dir, 'ledger.jsonl');
-    const place = (rel) => { const to = path.join(dir, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(hookSrc, to); return to; };
+    const place = (rel) => { const to = path.join(dir, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(hookSrc, to); return to; };
     const fire = (hook) => require('node:child_process').spawnSync(process.execPath, [hook], { encoding: 'utf8',
       input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'C:\\work\\app\\a.ts' }, session_id: 's1' }),
       env: { ...process.env, ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_INSTRUMENT_LOG: log } }).status;

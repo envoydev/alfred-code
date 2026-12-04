@@ -1030,7 +1030,7 @@ test('HK15: a dispatcher run past 1s writes one slow row naming each guard\'s ms
 test('the compile cache never serves an edited guard, and a corrupt entry falls back to a plain compile', () => {
   const dir = project();
   const hooks = fs.mkdtempSync(path.join(TMP, 'hooks-copy-'));
-  for (const f of fs.readdirSync(HOOKS)) if (f.endsWith('.js') || f.endsWith('.json')) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
+  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
   const cacheDir = fs.mkdtempSync(path.join(TMP, 'v8-'));
   const env = { CLAUDE_PROJECT_DIR: dir, TMPDIR: cacheDir, TMP: cacheDir, TEMP: cacheDir };
   const SHARED = /rewriting or deleting a shared branch/;

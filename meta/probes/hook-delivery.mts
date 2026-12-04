@@ -1,9 +1,8 @@
-'use strict';
 // A $0 probe of what Claude Code SENDS: it talks to a stand-in Messages API on 127.0.0.1 that records each request and
 // answers from a script (a text, or one tool call per main request), so no request reaches the vendor and nothing is
 // billed. One row of a host-behaviour table is one command; re-run it on a new Claude Code release.
 //
-// usage: node hook-delivery.js <cwd> <label> [flags] -- <mark> [<mark> ...]
+// usage: node hook-delivery.mts <cwd> <label> [flags] -- <mark> [<mark> ...]
 //   prints '<mark>: main-<n>' (the first main request holding it) or '<mark>: absent' per mark, then
 //   'requests=<n> main=<m> exit=<code>'. The run is kept in <runs>/<label>/ (requests/, events/, stdout.txt, run.log,
 //   home/, acct/); a label that already has a folder is refused, so a retry takes a new label.
@@ -19,28 +18,40 @@
 // the run: --approve (trust the folder), --claude <path> (default claude; a .js runs through node), --runs <dir>
 //   (default <tmp>/alfred-stage0/runs), --state <run folder> (reuse its home/ and acct/), --usage <n> (the
 //   input_tokens the stand-in reports), --arg <cli flag> (passed through, repeatable)
-const fs = require('node:fs');
-const http = require('node:http');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+
+// a flag as typed: its name, and its value ('true' for a flag that takes none)
+type Flag = [string, string | true | undefined];
+interface Step { name: string; input: unknown; sub?: boolean }
+interface RequestBody { messages?: unknown[]; tools?: unknown[]; stream?: boolean; model?: string }
+type ProjectKeys = Record<string, Record<string, unknown>>;
 
 const VALUED = new Set(['--read', '--skill', '--step', '--model-hook', '--inject-size', '--claude', '--runs', '--state', '--settings', '--usage', '--ask', '--arg']);
 const RECORDED = ['InstructionsLoaded', 'SessionStart', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PreToolUse', 'PostToolUse'];
-const out = (s) => process.stdout.write(`${s}\n`);
-const fail = (s, code) => { process.stderr.write(`${s}\n`); process.exit(code); };
+const out = (s: string): boolean => process.stdout.write(`${s}\n`);
+const fail: (s: string, code: number) => never = (s, code) => { process.stderr.write(`${s}\n`); process.exit(code); };
 
 const argv = process.argv.slice(2);
 const cut = argv.indexOf('--');
 const marks = cut >= 0 ? argv.slice(cut + 1) : [];
 const [cwd, label, ...rest] = cut >= 0 ? argv.slice(0, cut) : argv;
-if (!cwd || !label) fail('usage: node hook-delivery.js <cwd> <label> [flags] -- <mark> [<mark> ...]', 2);
+if (!cwd || !label) fail('usage: node hook-delivery.mts <cwd> <label> [flags] -- <mark> [<mark> ...]', 2);
 // flags, in the order typed: [name, value]
-const flags = [];
-for (let i = 0; i < rest.length; i += 1) flags.push(VALUED.has(rest[i]) ? [rest[i], rest[i += 1]] : [rest[i], true]);
-const has = (name) => flags.some(([n]) => n === name);
-const all = (name) => flags.filter(([n]) => n === name).map(([, v]) => v);
-const one = (name, fallback) => (all(name).length ? all(name).pop() : fallback);
+const flags: Flag[] = [];
+for (let i = 0; i < rest.length; i += 1)
+{
+    const flag = rest[i] ?? '';
+    flags.push(VALUED.has(flag) ? [flag, rest[i += 1]] : [flag, true]);
+}
+const has = (name: string): boolean => flags.some(([n]) => n === name);
+// the values of a flag that takes one
+const all = (name: string): string[] => flags.filter(([n]) => n === name).map(([, v]) => v as string);
+const one = <T = string,>(name: string, fallback?: T): string | T => (all(name).length ? all(name).pop() as string : fallback as T);
 
 const runs = path.resolve(one('--runs', path.join(os.tmpdir(), 'alfred-stage0', 'runs')));
 const base = path.join(runs, label);
@@ -53,9 +64,9 @@ const reqs = path.join(base, 'requests');
 for (const d of [home, acct, events, reqs]) fs.mkdirSync(d, { recursive: true });
 
 // the hook scripts, written into the run folder so this file travels alone
-const file = (name, text) => { const p = path.join(base, name); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
+const file = (name: string, text: string): string => { const p = path.join(base, name); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
 // a hook's command line: forward slashes, which Windows takes and no shell reads as an escape
-const node = (script, ...args) => [`"${process.execPath}"`, `"${script}"`, ...args].join(' ').replace(/\\/g, '/');
+const node = (script: string, ...args: string[]): string => [`"${process.execPath}"`, `"${script}"`, ...args].join(' ').replace(/\\/g, '/');
 const READ_STDIN = "let raw = '';\nprocess.stdin.on('data', (d) => { raw += d; }).on('end', () =>\n{\n";
 const recorder = file('hook.js', `${READ_STDIN}    let name = 'event';\n    try { name = JSON.parse(raw).hook_event_name || name; } catch { /* no payload */ }\n    require('node:fs').writeFileSync(require('node:path').join(${JSON.stringify(events)}, \`\${Date.now()}-\${name}-\${process.pid}.json\`), raw);\n});\n`);
 // stands in for a rule-loading hook: the documented additionalContext shape, its text from a file when one is named
@@ -63,9 +74,9 @@ const injector = file('inject.js', `const [event, mark, textFile] = process.argv
 // stands in for a dispatch hook: keeps the Agent call's input, sets its model, answers no permission decision
 const modelSetter = file('setmodel.js', `${READ_STDIN}    let input = {};\n    try { input = JSON.parse(raw).tool_input || {}; } catch { /* no payload */ }\n    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...input, model: process.argv[2] } } }));\n});\n`);
 
-const hooks = {};
-const add = (event, row) => { (hooks[event] = hooks[event] || []).push(row); };
-const command = (text) => ({ hooks: [{ type: 'command', command: text, timeout: 10 }] });
+const hooks: Record<string, unknown[]> = {};
+const add = (event: string, row: unknown): void => { (hooks[event] = hooks[event] || []).push(row); };
+const command = (text: string) => ({ hooks: [{ type: 'command', command: text, timeout: 10 }] });
 for (const event of RECORDED) add(event, command(node(recorder)));
 if (has('--inject'))
 {
@@ -82,11 +93,11 @@ if (has('--inject'))
     add('PostToolUse', { matcher: 'Read|Edit|Write', ...command(node(injector, 'PostToolUse', 'PATH-INJECT-MARK')) });
 }
 if (has('--model-hook')) add('PreToolUse', { matcher: 'Agent', ...command(node(modelSetter, one('--model-hook'))) });
-let settings = { hooks };
+let settings: Record<string, unknown> = { hooks };
 if (has('--settings'))
 {
     // the caller's file: its hook rows after the recorder's, its other keys as they are
-    const extra = JSON.parse(fs.readFileSync(one('--settings'), 'utf8'));
+    const extra = JSON.parse(fs.readFileSync(one('--settings'), 'utf8')) as { hooks?: Record<string, unknown[]> };
     for (const [event, rows] of Object.entries(extra.hooks || {})) for (const row of rows) add(event, row);
     settings = { ...extra, hooks };
 }
@@ -111,28 +122,28 @@ if (has('--approve'))
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
     if (top.status === 0) keys.add(top.stdout.trim());
     const config = path.join(acct, '.claude.json');
-    let kept = {};
-    try { kept = JSON.parse(fs.readFileSync(config, 'utf8')); } catch { kept = {}; }
-    const projects = { ...(kept.projects || {}) };
+    let kept: { projects?: ProjectKeys } = {};
+    try { kept = JSON.parse(fs.readFileSync(config, 'utf8')) as typeof kept; } catch { kept = {}; }
+    const projects: ProjectKeys = { ...(kept.projects || {}) };
     for (const k of keys) projects[k] = { ...(projects[k] || {}), hasTrustDialogAccepted: true, hasClaudeMdExternalIncludesApproved: true, hasClaudeMdExternalIncludesWarningShown: true };
     fs.writeFileSync(config, JSON.stringify({ ...kept, projects }));
 }
 
 // the script: one tool call per main request of its actor, in the order the flags were typed, then a plain text
 const SUB = 'SUBAGENT-TURN';
-const script = [];
+const script: Step[] = [];
 for (const [name, value] of flags)
 {
     if (name === '--read') script.push({ name: 'Read', input: { file_path: value } });
     else if (name === '--skill') script.push({ name: 'Skill', input: { skill: value } });
     else if (name === '--agent') script.push({ name: 'Agent', input: { description: 'probe', prompt: `${SUB}: say hi`, subagent_type: 'general-purpose' } });
-    else if (name === '--step') script.push(JSON.parse(value));
+    else if (name === '--step') script.push(JSON.parse(value as string) as Step);
 }
 const queue = { session: script.filter((s) => !s.sub), subagent: script.filter((s) => s.sub) };
 const usage = Number(one('--usage', 10));
 let main = 0;
 let seen = 0;
-function reply(body, step)
+function reply(body: RequestBody, step: Step | null | undefined)
 {
     const message = { id: `msg_mock_${seen}`, type: 'message', role: 'assistant', model: body.model || 'mock', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: usage, output_tokens: 1 } };
     const block = step
@@ -146,10 +157,10 @@ const server = http.createServer((req, res) =>
     req.on('data', (d) => { raw += d; }).on('end', () =>
     {
         seen += 1;
-        let body = {};
-        try { body = JSON.parse(raw); } catch { /* not json */ }
-        const url = req.url.split('?')[0];
-        const json = (code, value) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+        let body: RequestBody = {};
+        try { body = JSON.parse(raw) as RequestBody; } catch { /* not json */ }
+        const url = (req.url ?? '').split('?')[0];
+        const json = (code: number, value: unknown): void => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
         if (req.method === 'POST' && url === '/v1/messages')
         {
             // a main request carries tools: the session's own turn or a subagent's; anything else is a side request
@@ -184,9 +195,9 @@ const server = http.createServer((req, res) =>
 server.listen(0, '127.0.0.1', () =>
 {
     const source = process.env;
-    const env = {
+    const env: Record<string, string> = {
         CLAUDE_CONFIG_DIR: acct, HOME: home, USERPROFILE: home,
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`,
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
         // a bearer for the stand-in only: built here, never a real login, and the API-key variable stays unset
         ANTHROPIC_AUTH_TOKEN: ['stand', 'in', 'local', 'only'].join('-'),
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -194,21 +205,21 @@ server.listen(0, '127.0.0.1', () =>
     for (const k of ['PATH', 'TMPDIR', 'SystemRoot', 'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA']) if (source[k] !== undefined) env[k] = source[k];
     const binary = one('--claude', 'claude');
     // a .js stands in for the binary in the tests; a bare spawn of one fails on Windows
-    const [program, args] = /\.js$/.test(binary) ? [process.execPath, [binary, ...cli]] : [binary, cli];
+    const [program, args]: [string, string[]] = /\.js$/.test(binary) ? [process.execPath, [binary, ...cli]] : [binary, cli];
     const child = spawn(program, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', () => {});
     const timer = setTimeout(() => child.kill('SIGKILL'), 180000);
     let closed = false;
-    const done = (code) =>
+    const done = (code: number | string): void =>
     {
         if (closed) return;
         closed = true;
         clearTimeout(timer);
         server.close();
         fs.writeFileSync(path.join(base, 'stdout.txt'), stdout);
-        const texts = [];
+        const texts: string[] = [];
         for (let n = 1; n <= main; n += 1) texts.push(fs.readFileSync(path.join(reqs, `main-${n}.json`), 'utf8'));
         for (const mark of marks)
         {
@@ -217,6 +228,6 @@ server.listen(0, '127.0.0.1', () =>
         }
         out(`requests=${seen} main=${main} exit=${code}`);
     };
-    child.on('error', (err) => done(`spawn-${err.code || 'failed'}`));
+    child.on('error', (err: NodeJS.ErrnoException) => done(`spawn-${err.code || 'failed'}`));
     child.on('close', (code, signal) => done(code === null ? `signal-${signal}` : code));
 });

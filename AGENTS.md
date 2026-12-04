@@ -126,7 +126,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   `.ps1`, the tag block) - write one as an escape. A joiner or direction mark a script needs is text:
   a ZWJ between two emoji parts or two non-ASCII letters, a ZWNJ between two non-ASCII letters, an
   LRM / RLM / Arabic letter mark (U+061C) beside one.
-- **The always-on surface has a BUDGET.** Lint check 33 (`scripts/always-on-surface.js`) sums what the model is sent - the pathless
+- **The always-on surface has a BUDGET.** Lint check 33 (`scripts/always-on-surface.mts`) sums what the model is sent - the pathless
   `alfred-*.md` rules as injected (frontmatter and HTML comments stripped), every agent DESCRIPTION and its
   `(Tools: ...)` listing suffix,
   every skill DESCRIPTION plus `when_to_use` (a `disable-model-invocation` skill's is not in context, so

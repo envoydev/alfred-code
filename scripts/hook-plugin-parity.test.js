@@ -60,7 +60,7 @@ test('every wired hook carries the gate block, and the engines do not', () => {
     assert.ok(WIRED.length >= 17, `the manifest read back ${WIRED.length} wired hooks`);
     for (const hook of WIRED)
     {
-        const text = fs.readFileSync(path.join(HOOKS_DIR, hook + '.js'), 'utf8');
+        const text = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(HOOKS_DIR, hook + '.js'));
         assert.ok(text.includes('STACK HOOK GATES'), `${hook} must carry the gate block`);
         // Options may follow the name (the dispatch guard's `{ setUp: false }`, M9); the name is what is held.
         assert.ok(text.includes(`standDown('${hook}')`) || text.includes(`standDown('${hook}',`), `${hook} must name ITSELF in standDown`);

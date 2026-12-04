@@ -415,7 +415,7 @@ test("A2a: no hook, skill or shipped rule says 'nobody is at the terminal'", () 
 {
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
     const stack = path.join(__dirname, '..', 'stack');
-    const files = [...walk(path.join(stack, 'hooks')).filter((f) => f.endsWith('.js')),
+    const files = [...walk(path.join(stack, 'hooks')).filter((f) => (f.endsWith('.js') || f.endsWith('.mts'))),
         ...walk(path.join(stack, 'skills')).filter((f) => f.endsWith('.md')),
         ...fs.readdirSync(path.join(stack, 'rules')).filter((f) => f.endsWith('.md')).map((f) => path.join(stack, 'rules', f))];
     assert.ok(files.length > 100, `the scan reads the stack (${files.length} files)`);

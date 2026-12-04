@@ -64,7 +64,7 @@ fs.readFileSync = (p, o) => ((o === 'utf8' || (o && o.encoding === 'utf8'))
 
 const path = require('path');
 const crypto = require('crypto');
-const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.js');
+const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.mts');
 const { spawnSync } = require('child_process');   // `node --check` only - node is process.execPath, never a batch file (R105)
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
 const yaml = require('js-yaml');
@@ -3090,7 +3090,7 @@ function lintLegacyNames(files)
 // update emptied. A hook's skew-window read - the fallback of a layout.js read, or a line that says legacy, pre-2.8.0
 // or before 2.8.0 - passes in code; markdown gets no such pass. The move map, the migration, the tests, the history,
 // the evidence, a dated report and the retired-text fixtures name the old homes on purpose.
-const OLD_LOCATION_EXEMPT = /^stack\/hooks\/layout\.js$|^scripts\/install\/docs\.js$|\.test\.js$|^setup-plugin\/references\/update-history\.md$|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/fixtures\//;
+const OLD_LOCATION_EXEMPT = /^stack\/hooks\/layout\.js$|^scripts\/install\/docs\.js$|\.test\.(js|mts)$|^setup-plugin\/references\/update-history\.md$|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/fixtures\//;
 const OLD_LOCATIONS = (() =>
 {
     const moves = require(path.join(ROOT, 'stack', 'hooks', 'layout.js')).LAYOUT_MOVES.filter((m) => !m.removeIfEmpty);
@@ -3111,7 +3111,7 @@ function lintOldLocations(files)
     for (const { file, text } of files)
     {
         if (OLD_LOCATION_EXEMPT.test(file)) continue;
-        const code = /\.[cm]?js$/.test(file);
+        const code = /\.(?:[cm]?js|mts)$/.test(file);
         text.split('\n').forEach((line, i) =>
         {
             if (code && /\blayout\b|legacy|(?:pre-|before )2\.8\.0/i.test(line)) return;
@@ -3130,7 +3130,7 @@ function lintOldLocations(files)
 // drive-less roots, bdf3b1c1's RUNNER~1. The calls already in the tree stay pinned per file (some meet a value production
 // computes with the same resolver, so a blanket switch would break them); a file over its pin is a new call, a file under
 // it lowers the pin. `node scripts/lint-skills.js --print-realpath-pins` prints the table from the tree.
-const REALPATH_TEST_FILE = /\.test\.[cm]?js$/;
+const REALPATH_TEST_FILE = /\.test\.[cm]?[jt]s$/;
 const REALPATH_PINS = {
     'scripts/analyze-usage.test.js': 1,
     'scripts/audit-2026-10-30-fixpass-gaps.test.js': 2,
@@ -3275,9 +3275,9 @@ const RETIRED_AWARENESS_FILES = [
     [/(?<![\w-])architecture\/ORIENTATION(?![\w-])/g, '`awareness/ARCHITECTURE-ORIENTATION-AWARENESS`'],
     [/(?<![\w-])alfred-architecture\.md/g, '`alfred-awareness.md`'],
 ].map(([re, use]) => [re, use, 'file']);
-const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.js$', '^stack/skills/mode-output-scoring/scripts/scorecard\\.js$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
-    '^stack/skills/capture-awareness/scripts/awareness-state\\.js$', '^scripts/scan-evidence\\.js$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
-const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.js$|^setup-plugin\/references\/update-history\.md$|\.test\.js$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.js$/;
+const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.js$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
+    '^stack/skills/capture-awareness/scripts/awareness-state(-command\\.mts|\\.js)$', '^scripts/scan-evidence\\.js$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
+const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.js$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.js$/;
 const RETIRED_QUALITY_WORDS = /older copy|renamed|retired|\blayout\b|legacy/i;
 const RETIRED_QUALITY_JSON = {
     'meta/stack-manifest.json': (at) => ['renamed', 'renamedTopics', 'retired'].includes(at[0]),
@@ -3339,7 +3339,7 @@ function lintRetiredQuality(files, map)
             for (const s of strings) if (!exempt(s.at)) hits(file, s.line, s.value);
             continue;
         }
-        const code = /^scripts\/install\/[^/]+\.js$|^stack\/hooks\/[^/]+\.js$/.test(file);
+        const code = /^scripts\/install\/[^/]+\.(js|mts)$|^stack\/hooks\/[^/]+\.(js|mts)$/.test(file);
         text.split('\n').forEach((line, i) => { if (!(code && RETIRED_QUALITY_WORDS.test(line))) hits(file, i + 1, line); });
     }
     return out;
@@ -3485,7 +3485,7 @@ function lintHooksEntry(liveIn)
     // The two gates belong to every wired hook, and to no engine.
     for (const file of wired)
     {
-        const text = fs.readFileSync(path.join(ROOT, 'stack/hooks', file), 'utf8');
+        const text = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'stack/hooks', file));
         if (!text.includes('STACK HOOK GATES'))
             out.push(`stack/hooks/${file} carries no stand-down gate - a plugin copy would fire beside a still-wired project copy.`);
         else if (file === `${dispatcher.SELF}.js` || file === `${fileDispatcher.SELF}.js`)

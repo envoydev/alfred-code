@@ -148,7 +148,7 @@ test('I20: --verify fails a rule still holding an unresolved slot', () =>
 
 test('I21: the injected rule text drops the frontmatter and block HTML comments, never a fenced one', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.js');
+    const { injectedRuleText } = require('./always-on-surface.mts');
     const text = '---\ndescription: a note nobody is sent\n---\n\n# Rule\n\n- keep this\n\n<!-- Maintainer note: stripped\n     across lines. -->\n\n```md\n<!-- kept: inside a fence -->\n```\n- and this\n';
     const got = injectedRuleText(text);
     assert.ok(!got.includes('description:'), got);
@@ -159,7 +159,7 @@ test('I21: the injected rule text drops the frontmatter and block HTML comments,
 
 test('I21: the always-on surface skips manual-only descriptions and prices the generated rule\'s fixed text', () =>
 {
-    const { alwaysOnSurface } = require('./always-on-surface.js');
+    const { alwaysOnSurface } = require('./always-on-surface.mts');
     const base = path.join(TMP, 'surface');
     write(path.join(base, 'rules', 'baseline-a.md'), '---\ndescription: x\n---\n\nABCDE\n\n<!-- note -->\n');
     write(path.join(base, 'rules', 'scoped.md'), '---\npaths: ["**/*.cs"]\n---\n\nlazy text\n');
@@ -183,7 +183,7 @@ test('I21: the always-on surface skips manual-only descriptions and prices the g
 // of the listing's 45,027 chars - and check 33 measured none of it.
 test('C28: the always-on surface measures each seat\'s listed tools suffix and prints it beside the capped parts', () =>
 {
-    const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.js');
+    const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.mts');
     const base = path.join(TMP, 'surface-tools');
     write(path.join(base, 'rules', 'r.md'), 'R\n');
     write(path.join(base, 'agents', 'inline.md'), '---\nname: inline\ndescription: "d"\ntools: Read, Bash\n---\n');

@@ -238,7 +238,7 @@ test('E1-1: a typed off command after the words ends a hand-written waiver', () 
 
 // ---- D25 (mode commands v2 stage 3, Task 5): an answer is the user's only when its own row says a person gave it ----
 // Claude Code 2.1.323 writes `permissionDecision.source` on the answer row: `user_temporary` for a pick, `hook` for a hook's
-// answer (meta/probes/answer-source.js). The standing auto-run answers asks with no typed `on` row, so the row decides.
+// answer (meta/probes/answer-source.mts). The standing auto-run answers asks with no typed `on` row, so the row decides.
 const P25 = require('../stack/hooks/hook-prelude.js');
 const transcriptOf = (text) => { const f = path.join(fs.mkdtempSync(path.join(TMP, 'd25-')), `${S}.jsonl`); fs.writeFileSync(f, text); return f; };
 let stampAt = 1;

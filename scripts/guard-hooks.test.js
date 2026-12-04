@@ -4827,7 +4827,7 @@ test('every hook-blocks ledger file is named from a sanitised session id', () =>
   assert.deepStrictEqual(fs.readdirSync(path.join(root, '.alfred', 'statistics', 'hook-blocks')), ['.._.._escaped.jsonl']);
   // Every writer and reader spells the name the same way, or a reader opens a file the
   // writer never wrote.
-  for (const f of fs.readdirSync(HOOKS).filter((n) => n.endsWith('.js'))) {
+  for (const f of fs.readdirSync(HOOKS).filter((n) => (n.endsWith('.js') || n.endsWith('.mts')))) {
     const text = fs.readFileSync(path.join(HOOKS, f), 'utf8');
     assert.doesNotMatch(text, /\$\{(?:payload|input)\.session_id \|\| 'nosession'\}\.jsonl/, `${f} names a ledger file from a raw session id`);
   }

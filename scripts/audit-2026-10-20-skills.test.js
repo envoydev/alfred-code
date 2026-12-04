@@ -171,7 +171,7 @@ test('C46: the per-item gaps', () =>
 // The always-on budget the clauses above are charged to (lint 33 holds the cap; this holds the track's own share).
 test('the clauses stay inside the always-on budget, and task-solve inside its re-attach cap', () =>
 {
-    const { alwaysOnSurface } = require('./always-on-surface.js');
+    const { alwaysOnSurface } = require('./always-on-surface.mts');
     const s = alwaysOnSurface({ rulesDir: path.join(ROOT, 'stack', 'rules'), agentsDir: path.join(ROOT, 'stack', 'agents'), skillsDir: path.join(ROOT, 'stack', 'skills') });
     assert.ok(s.total < 80000, `${s.total}`);
     assert.ok(body('stack/skills/task-solve/SKILL.md').length < 17700, 'task-solve stays under its re-attach cap (I29: 17,700)');

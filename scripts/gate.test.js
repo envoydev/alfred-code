@@ -363,7 +363,7 @@ test('gate: --tests runs only the named test files, never skips on a stamp and n
     assert.throws(() => gate.parseArgs(['--tests', ',']), /--tests takes a comma-separated list of test files/);
     const testStep = (cfg) => leg.steps(cfg).find(s => s.name === 'test').args;
     assert.deepStrictEqual(testStep({ concurrency: 2, tests: ['scripts/a.test.js'] }).slice(-1), ['scripts/a.test.js'], 'the files go last, after every flag');
-    assert.ok(testStep({ concurrency: 2 }).every(a => !a.endsWith('.test.js')), 'no files named: the default pattern');
+    assert.ok(testStep({ concurrency: 2 }).every(a => !(a.endsWith('.test.js') || a.endsWith('.test.mts'))), 'no files named: the default pattern');
     // a partial run proves nothing about the commit: no skip on a full run's stamp, no stamp of its own
     assert.strictEqual(gate.stampsPass({ ok: true, tests: null }), true);
     assert.strictEqual(gate.stampsPass({ ok: true, tests: ['scripts/a.test.js'] }), false);

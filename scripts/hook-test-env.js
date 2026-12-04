@@ -141,7 +141,7 @@ function foreignWords(count, seed = 1)
     return words.join(' ');
 }
 
-// Who gave an ask's answer, as Claude Code 2.1.323 writes it on the answer row (meta/probes/answer-source.js measured
+// Who gave an ask's answer, as Claude Code 2.1.323 writes it on the answer row (meta/probes/answer-source.mts measured
 // `permissionDecision.source`: `user_temporary` for a pick, `hook` for a hook's answer). Spread into an answer row;
 // `null` writes no field (an older client's row).
 const userPick = (source = 'user_temporary') =>

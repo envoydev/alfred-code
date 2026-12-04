@@ -194,7 +194,7 @@ test('planFolderId: the plan id rule plus the two refusals a folder needs', () =
 {
     for (const ok of ['csv', 'v2.1_fix', 'a'.repeat(128), 'console', 'com10']) assert.strictEqual(layout.planFolderId(ok), true, ok);
     for (const bad of ['con', 'NUL', 'com1', 'lpt9.md', 'aux.x.y', 'csv.', '.csv', 'a'.repeat(129), 'two words', '']) assert.strictEqual(layout.planFolderId(bad), false, bad);
-    const handoff = fs.readFileSync(path.join(path.dirname(LAYOUT), 'handoff.js'), 'utf8');
+    const handoff = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(path.dirname(LAYOUT), 'handoff.js'));
     assert.ok(handoff.includes(`const DEVICE = ${layout.PLAN_DEVICE};`), 'the copy equals handoff.js DEVICE');
 });
 

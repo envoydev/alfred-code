@@ -1,5 +1,5 @@
 'use strict';
-// meta/probes/answer-source.js against a fake `claude`: the fake writes one transcript row (from a file this test
+// meta/probes/answer-source.mts against a fake `claude`: the fake writes one transcript row (from a file this test
 // writes, since the probe hands its child an isolated environment) under its CLAUDE_CONFIG_DIR and its own environment
 // to a fixed file, so the probe's reading, its exit codes and the child's isolation are checked with no Claude Code
 // and no request.
@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const PROBE = path.join(__dirname, '..', 'meta', 'probes', 'answer-source.js');
+const PROBE = path.join(__dirname, '..', 'meta', 'probes', 'answer-source.mts');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-answer-source-'));
 const runsDir = path.join(TMP, 'runs');
 const envOut = path.join(TMP, 'env.json');

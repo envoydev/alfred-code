@@ -217,7 +217,7 @@ test('bug: the ticket kind, the title or a reported failure says yes; a feature 
 test('the cross-task orchestrator carries a byte-identical copy of the script in its own folder', () => {
   const twin = path.join(__dirname, '..', 'stack', 'skills', 'task-solve-cross', 'scripts', 'spec-check.js');
   assert.ok(require('node:fs').existsSync(twin), 'task-solve-cross/scripts/spec-check.js exists');
-  assert.strictEqual(require('node:fs').readFileSync(twin, 'utf8'), require('node:fs').readFileSync(SCRIPT, 'utf8'), 'the twin matches the owner byte for byte');
+  assert.strictEqual(((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && require('node:fs').existsSync(q))).map((q) => require('node:fs').readFileSync(q, 'utf8')).join('\n'))(twin), ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && require('node:fs').existsSync(q))).map((q) => require('node:fs').readFileSync(q, 'utf8')).join('\n'))(SCRIPT), 'the twin matches the owner byte for byte');
 });
 
 // Usage audit 2026-10-11, session 5984019e: a run sized small at a 4-file starting diff ended at 10 touched files and

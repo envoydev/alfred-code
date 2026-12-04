@@ -141,7 +141,7 @@ test('M39 the purge count is the bus\'s own count of the feature\'s notes, the s
     try
     {
         fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
-        for (const file of ['handoff.js', 'layout.js', 'workspace-file.js']) fs.copyFileSync(path.join(ROOT, 'stack', 'hooks', file), path.join(dir, '.claude', 'hooks', file));
+        for (const file of ['handoff.js', 'layout.js', 'workspace-file.js']) ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(ROOT, 'stack', 'hooks', file), path.join(dir, '.claude', 'hooks', file));
         const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
         delete env.ALFRED_CODE_DATA_PATH;
         const bus = (args, input) => spawnSync(process.execPath, [path.join(dir, '.claude', 'hooks', 'handoff.js'), ...args], { cwd: dir, env, input, encoding: 'utf8' });
@@ -211,7 +211,7 @@ test('M44 the memory ToolSearch line has one home, the tool order\'s start line'
     assert.ok(!fs.existsSync(path.join(ROOT, 'stack', 'rules', 'alfred-memory.md')), 'no rule carries the line - the memory rule retired 2026-10-24');
     assert.strictEqual(JSON.parse(read('meta/shared-rules.json')).rules['memory-toolsearch-line'], undefined, 'no pin for a one-home line');
     assert.ok(!fs.existsSync(path.join(ROOT, 'stack', 'hooks', 'memory-session.js')), 'the memory hook retired 2026-10-24');
-    for (const file of fs.readdirSync(path.join(ROOT, 'stack', 'hooks')).filter((n) => n.endsWith('.js')))
+    for (const file of fs.readdirSync(path.join(ROOT, 'stack', 'hooks')).filter((n) => (n.endsWith('.js') || n.endsWith('.mts'))))
         assert.doesNotMatch(read(`stack/hooks/${file}`), /select:mcp__\S*memory_(store|search|list)/, `${file} spells no memory load line`);
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'm44-')));
     const config = path.join(root, 'config');

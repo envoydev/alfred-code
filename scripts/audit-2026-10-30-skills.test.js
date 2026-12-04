@@ -407,7 +407,7 @@ test('RU-17: the map clause is written only with the map, and the always-on meas
         assert.match(withMap.text, /^Architecture map: `\.alfred\/docs\/awareness\/ARCHITECTURE-AWARENESS\.md` - only pointed at, never imported: read it by section before a structural change\.$/m);
     }
     finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-    const { awarenessRuleText } = require('./always-on-surface.js');
+    const { awarenessRuleText } = require('./always-on-surface.mts');
     const measured = awarenessRuleText(skill('capture-awareness'));
     assert.doesNotMatch(measured, /<the script's/, 'no slot placeholder is counted');
     assert.ok(measured.includes(aw.MAP_LINE), 'the map line is counted in its slot');

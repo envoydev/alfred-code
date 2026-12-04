@@ -34,7 +34,7 @@ test('each flat reader carries the mark at least as often as the table says, alw
 test('no other hook carries the mark', () =>
 {
     const dir = path.join(REPO, 'stack', 'hooks');
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js')))
+    for (const f of fs.readdirSync(dir).filter((x) => (x.endsWith('.js') || x.endsWith('.mts'))))
     {
         const rel = `stack/hooks/${f}`;
         if (rel in AT_LEAST) continue;

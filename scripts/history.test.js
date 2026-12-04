@@ -66,7 +66,7 @@ test('the plan is kept project- or home-relative, and every git call runs lock-f
     fs.appendFileSync(tr, planWrite(path.join(home, '.claude', 'plans', 'from-plan-mode.md')));
     assert.strictEqual(H.upsert(root, { session_id: 'p1', transcript_path: tr, cwd: root }).plan, '~/.claude/plans/from-plan-mode.md');
   }
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'history.js'), 'utf8'), /const GIT_MS = 1500;/);
+  assert.match(((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(__dirname, '..', 'stack', 'hooks', 'history.js')), /const GIT_MS = 1500;/);
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(path.dirname(tr), { recursive: true, force: true });
 });
 

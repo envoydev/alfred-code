@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { injectedRuleText, frontmatterOf } = require('./always-on-surface.js');
+const { injectedRuleText, frontmatterOf } = require('./always-on-surface.mts');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -298,7 +298,7 @@ test('agents F03 + AG01: a seat whose tools grant a locked server\'s tools - by 
     assert.ok(injected('alfred-navigation').includes('a seat whose tools grant them calls them directly'), 'alfred-navigation');
     // RU10 moved the memory line into the memory hook's SubagentStart push, carve-out and all; the tool order's start
     // line carries both since 2026-10-24 - a seat with a tools: line is told its ranks with no load line.
-    assert.ok(fs.readFileSync(path.join(ROOT, 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js'), 'utf8')
+    assert.ok(((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js'))
         .includes("'Call them directly - your tools grant them.'"), 'tools.js');
     assert.ok(injected('alfred-quality-gates').includes('(a seat whose tools grant it calls it directly)'));
     for (const name of ['alfred-navigation', 'alfred-quality-gates'])
@@ -546,7 +546,7 @@ test('alfred-interaction: a question at an open ask is answered and the turn end
 // Workspace stage 4c: the canary is native, so check 33 counts it, and it quotes the loader's own block lines.
 test('surface: check 33 counts the canary\'s text', () =>
 {
-    const { alwaysOnSurface } = require('./always-on-surface.js');
+    const { alwaysOnSurface } = require('./always-on-surface.mts');
     const without = alwaysOnSurface({ canaryFile: path.join(ROOT, 'no-such-canary.md') });
     const withIt = alwaysOnSurface();
     assert.strictEqual(withIt.rules - without.rules, injectedRuleText(read('stack/alfred-rules.canary.md')).length);

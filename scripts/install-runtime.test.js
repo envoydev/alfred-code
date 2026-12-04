@@ -371,7 +371,7 @@ test('install-runtime: no script outside runtime.js starts an external command d
 {
     const dirs = [__dirname, path.join(__dirname, 'install')];
     const files = dirs.flatMap((d) => fs.readdirSync(d).map((f) => path.join(d, f)))
-        .filter((f) => f.endsWith('.js') && !f.endsWith('.test.js') && path.basename(f) !== 'runtime.js');
+        .filter((f) => (f.endsWith('.js') || f.endsWith('.mts')) && !(f.endsWith('.test.js') || f.endsWith('.test.mts')) && path.basename(f) !== 'runtime.js');
     const direct = /(?<![.\w])(spawnSync|execFileSync|execSync|spawn|execFile)\(\s*(?!process\.execPath\b)/g;
     const hits = files.flatMap((f) =>
     {

@@ -213,7 +213,7 @@ test('the engine missing from beside the hook: exit 0, no output', () => {
   const root = project();
   const lone = tmpDir('history-lone-');
   try {
-    fs.copyFileSync(HOOK, path.join(lone, 'history-session.js'));
+    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(HOOK, path.join(lone, 'history-session.js'));
     const r = run(root, { hook_event_name: 'Stop', session_id: 's1', transcript_path: '' }, {}, path.join(lone, 'history-session.js'));
     assert.strictEqual(r.status, 0);
     assert.strictEqual(r.stdout, '');

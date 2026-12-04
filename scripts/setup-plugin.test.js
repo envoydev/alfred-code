@@ -1480,7 +1480,7 @@ test('configure step 1: the inventory comes from the preflight, the close is one
     assert.match(asks[0].filter((l) => /^- '/.test(l))[0], /^- 'Adjust the selection \(Recommended\)'/);
     assert.match(asks[1][0], /No upstream changes/);
     assert.match(asks[1].filter((l) => /^- '/.test(l))[0], /^- 'Stop here \(Recommended\)'/, 'an empty delta: stopping takes the mark, first');
-    const gate = fs.readFileSync(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'), 'utf8');
+    const gate = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'));
     assert.match(gate, /const STEP1_ASK = \/\^\\s\*Adjust the installed selection\\\?\/i;/, 'the gate keys on the same question');
     assert.match(flat(body), /walk\.md` AT step 3, never earlier/);
     assert.strictEqual(askBlocks(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md'], 'configure.md\'s asks are pinned');
@@ -1745,7 +1745,7 @@ test('validate at a workspace root carries its reconcile to the joined children 
 
 test('a fit check with nothing to ignore still prints the word the layer-table gate proves a --redundant call by', () =>
 {
-    const gate = fs.readFileSync(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'), 'utf8');
+    const gate = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'));
     const proof = new RegExp(/const AUDIT_PROOF = \/(.+)\/;/.exec(gate)[1]);
     for (const name of ['validate-workspace', 'update-workspace'])
     {

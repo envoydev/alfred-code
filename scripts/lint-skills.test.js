@@ -338,7 +338,7 @@ test('check 29: the capabilities usage policy carries a stamp that matches its o
         .update(lines.slice(start + 2, end).join('\n').trim()).digest('hex').slice(0, 8);
     assert.strictEqual(declared, actual, 'the shipped rev is the block\'s own hash - bump it when the policy moves');
     // and the preflight both validate and update read must look for the same token, or the comparison finds nothing
-    const pre = fs.readFileSync(path.join(paths.ROOT, 'scripts', 'update-preflight.js'), 'utf8');
+    const pre = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(paths.ROOT, 'scripts', 'update-preflight.js'));
     assert.ok(pre.includes('/policy-rev: ([0-9a-f]+)/'), 'the preflight reads the token this lint maintains');
     const val = fs.readFileSync(path.join(paths.ROOT, 'setup-plugin', 'commands', 'validate.md'), 'utf8');
     assert.match(val, /The preflight's `policy-rev:` row is the one comparison/, 'validate reads that row');

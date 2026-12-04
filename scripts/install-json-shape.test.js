@@ -82,7 +82,7 @@ const PERSON_FILE_WRITERS = ['hud-statusline.js', 'plugin-settings.js'];
 test('every indented JSON write in the installer and the init settings writers goes through stringifyLike', () =>
 {
     const dir = path.join(__dirname, 'install');
-    const files = [...fs.readdirSync(dir).filter((n) => n.endsWith('.js')).map((n) => [n, path.join(dir, n)]),
+    const files = [...fs.readdirSync(dir).filter((n) => (n.endsWith('.js') || n.endsWith('.mts'))).map((n) => [n, path.join(dir, n)]),
         ...PERSON_FILE_WRITERS.map((n) => [n, path.join(__dirname, n)]),
         ['json-file.js', path.join(__dirname, '..', 'stack', 'hooks', 'json-file.js')]].sort(([a], [b]) => a.localeCompare(b));
     const counts = {};

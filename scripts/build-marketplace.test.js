@@ -153,7 +153,7 @@ test('the layer gate prints tables at PostToolUse Bash: one if-filtered handler 
     const rules = ours.map((h) => h.if);
     assert.deepStrictEqual(rules, ['Bash(node *stack-select.js*)', 'Bash(node *workspace.js*)', 'Bash(node *plugin-settings.js*)',
         'Bash(node *audit-install.js*)', 'Bash(node *update-preflight.js*)']);
-    const src = fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', 'hooks', 'guard-layer-table.js'), 'utf8');
+    const src = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(__dirname, '..', 'setup-plugin', 'hooks', 'guard-layer-table.js'));
     const m = /^const TABLE_SCRIPT = \/\(\?:([\w|-]+)\)\\\.js\\b\/;$/m.exec(src);
     assert.ok(m, 'the hook declares TABLE_SCRIPT on its own line');
     assert.deepStrictEqual(rules.map((r) => /\*([\w-]+)\.js\*/.exec(r)[1]).sort(), m[1].split('|').sort(), 'one handler per script the hook prints for');

@@ -1,5 +1,5 @@
 'use strict';
-// meta/probes/hook-delivery.js is never installed, but it is what re-measures host behaviour on a new Claude Code
+// meta/probes/hook-delivery.mts is never installed, but it is what re-measures host behaviour on a new Claude Code
 // release: these tests run it against a fake `claude` (a .js the probe starts through node), so the suite notices it
 // breaking. No real session, no request past 127.0.0.1.
 const assert = require('node:assert');
@@ -9,7 +9,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 
-const PROBE = path.join(__dirname, '..', 'meta', 'probes', 'hook-delivery.js');
+const PROBE = path.join(__dirname, '..', 'meta', 'probes', 'hook-delivery.mts');
 
 // A fake binary: posts one main request holding MARK-A, then leaves its env and argv where the test reads them.
 const FAKE = `'use strict';

@@ -532,10 +532,10 @@ test('every non-protective hook file carries the cursorStandDown call, so a new 
         ...require(path.join(HOOKS_DIR, 'history-session.js')).RIDERS].map((g) => `stack/hooks/${g}.js`);
     for (const f of [...new Set([...files, ...dispatched])])
     {
-        const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+        const src = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(__dirname, '..', f));
         const name = path.basename(f, '.js');
         if (name === 'shell-guards' || name === 'file-guards') continue;   // a dispatcher runs each guard's own gates in-process
-        const has = /cursorStandDown\(\w+, __filename\)/.test(src);
+        const has = /cursorStandDown\(\w+, (?:__filename|ENTRY_FILE)\)/.test(src);
         assert.strictEqual(has, !PROTECTIVE_SET.has(name), `${f}: cursorStandDown ${has ? 'present' : 'missing'}`);
         assert.ok(/standDown\('/.test(src), `${f}: runs the prelude's standDown gate`);
     }
@@ -635,18 +635,18 @@ test('every hook suite takes the containment helper, and no suite hands a hook t
     const hookWord = /(?<![-\w])(?:hooks?|HOOKS?\w*)(?![-\w])/;
     const hooksDir = /['"](?:stack|setup-plugin|\.claude)['"],\s*['"]hooks['"]|(?:stack|setup-plugin|\.claude)\/hooks\b/;
     const spawnCall = /\b(?:spawnSync|spawn|execFileSync|execSync|fork)\((.*)$/;
-    const discovered = fs.readdirSync(__dirname).filter((n) => n.endsWith('.test.js')).filter((n) =>
+    const discovered = fs.readdirSync(__dirname).filter((n) => /\.test\.(js|mts)$/.test(n)).filter((n) =>
     {
         const src = fs.readFileSync(path.join(__dirname, n), 'utf8');
         const calls = src.split('\n').map((l) => (l.match(spawnCall) || [])[1]).filter((a) => a !== undefined);
         return calls.some((a) => hookWord.test(a) || hooksDir.test(a) || entryName.test(a))
             || (calls.length > 0 && /input:\s*JSON\.stringify\(/.test(src) && (hooksDir.test(src) || entryName.test(src)));
-    }).map((n) => n.replace(/\.test\.js$/, ''));
+    }).map((n) => n.replace(/\.test\.(js|mts)$/, ''));
     for (const control of ['guard-hooks', 'shell-guards', 'check-turn-build', 'hooks-entry', 'install-plugins'])
         assert.ok(discovered.includes(control), `the discovery finds ${control}.test.js (found: ${discovered.join(', ')})`);
     for (const s of discovered)
         assert.match(fs.readFileSync(path.join(__dirname, `${s}.test.js`), 'utf8'), /require\('\.\/hook-test-env'\)\.isolateHookSuite\((?:\{[^()]*\})?\)/, `${s}.test.js spawns a hook and takes no helper`);
-    for (const f of fs.readdirSync(__dirname).filter((n) => n.endsWith('.test.js')))
+    for (const f of fs.readdirSync(__dirname).filter((n) => (n.endsWith('.test.js') || n.endsWith('.test.mts'))))
         assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /CLAUDE_PROJECT_DIR:\s*os\.tmpdir\(\)/, `${f} hands a hook the temp root as its project`);
     const env = require('./hook-test-env');
     assert.deepStrictEqual(Object.keys(env.scrubbed({ ALFRED_CODE_DOCS_PATH: 'x', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_PROJECT_DIR: '/p', PATH: '/bin' })), ['PATH'],
@@ -929,7 +929,7 @@ test('blockingStdio: a process that loads the prelude, or carries its pinned inl
 test('blockingStdio: every entry that writes and calls process.exit makes stdio blocking first', () =>
 {
     const ROOT = path.join(__dirname, '..');
-    const exempt = (rel) => /\.test\.js$/.test(rel) || /^stack\/mcp\//.test(rel) || /^scripts\/fixtures\//.test(rel)
+    const exempt = (rel) => /\.test\.(js|mts)$/.test(rel) || /^stack\/mcp\//.test(rel) || /^scripts\/fixtures\//.test(rel)
         || rel === 'scripts/seed-sandbox.js' || rel === 'stack/hooks/hook-prelude.js';
     const files = [];
     const walk = (dir) =>
@@ -938,7 +938,7 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
         {
             const rel = `${dir}/${e.name}`;
             if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel); }
-            else if (e.name.endsWith('.js') && !exempt(rel)) files.push(rel);
+            else if ((e.name.endsWith('.js') || e.name.endsWith('.mts')) && !exempt(rel)) files.push(rel);
         }
     };
     for (const dir of ['scripts', 'stack', 'setup-plugin']) walk(dir);
@@ -1007,7 +1007,7 @@ test('H2: every git spawn in a hook file turns the repository\'s fsmonitor off',
 {
     const dir = path.join(__dirname, '..', 'stack', 'hooks');
     const bare = [];
-    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.js')))
+    for (const f of fs.readdirSync(dir).filter((n) => (n.endsWith('.js') || n.endsWith('.mts'))))
     {
         const lines = fs.readFileSync(path.join(dir, f), 'utf8').split('\n');
         lines.forEach((l, i) =>
@@ -1039,7 +1039,7 @@ test('windowsHide: every process start in a hook, setup-plugin or installer file
         {
             const rel = `${dir}/${e.name}`;
             if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel); }
-            else if (e.name.endsWith('.js') && !e.name.endsWith('.test.js')) files.push(rel);
+            else if ((e.name.endsWith('.js') || e.name.endsWith('.mts')) && !(e.name.endsWith('.test.js') || e.name.endsWith('.test.mts'))) files.push(rel);
         }
     };
     for (const dir of ['stack/hooks', 'setup-plugin', 'scripts/install']) walk(dir);

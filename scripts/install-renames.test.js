@@ -1019,7 +1019,7 @@ test('no surface names an old skill or seat outside the rename\'s own homes', ()
             if (recorded && found.every((n) => ['habits-output-scorer', 'mode-output-scorer', 'output-scorer'].includes(n) || (rel === 'meta/conformance.json' && pairs[n] === 'capture-quality'))) return;
             // the skew window (the capture-awareness merge, spec 2.3): a code line that must still spell an old name - a
             // retired text kept byte for byte, an older copy a reader still meets - says so with a `// legacy` comment
-            if (/\.js$/.test(rel) && /\/\/ legacy\b/.test(line)) return;
+            if (/\.(js|mts)$/.test(rel) && /\/\/ legacy\b/.test(line)) return;
             // R126: a renamed skill that became a part of a merged one is sent to its topic form (`/capture-quality code-quality`);
             // the bare form is no longer the map's own pair for it
             const row = /^\| (?:seat )?`\/?([a-z0-9-]+)` \| (?:seat )?`\/?([a-z0-9-]+)(?: ([a-z0-9-]+))?` \|$/.exec(line);

@@ -55,7 +55,7 @@ const shippedPathless = () => shippedFiles().map((f) => ({ f, text: fs.readFileS
 
 test('render: equal to what check 33 counts', () =>
 {
-    const surface = require('./always-on-surface.js');
+    const surface = require('./always-on-surface.mts');
     for (const f of shippedFiles())
     {
         const text = fs.readFileSync(path.join(RULES_DIR, f), 'utf8');

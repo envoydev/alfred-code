@@ -200,7 +200,7 @@ test('the installer files the hook loads standalone are copied whole: every eage
         const f = queue.shift();
         if (eager.has(f)) continue;
         eager.add(f);
-        for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.js)'\)/gm))
+        for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.(?:js|mts))'\)/gm))
             queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])));
     }
     assert.deepStrictEqual([...eager].filter((f) => !HOOK_INSTALL_FILES.includes(f)), [], 'a file stamp.js or brand.js now requires at load is not in the plugin fixture (and the hook would fail open, silently)');

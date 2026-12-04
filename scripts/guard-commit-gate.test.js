@@ -1656,7 +1656,7 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
 test('review 2026-10-23: a prelude without the review words refuses what needs a review, never crashes open', () => {
   const dir = scratchRepo();
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
-  for (const f of fs.readdirSync(HOOKS)) if (f.endsWith('.js')) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
+  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
   const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview'];
   fs.appendFileSync(path.join(hooks, 'hook-prelude.js'), `\nfor (const k of ${JSON.stringify(words)}) delete module.exports[k];\n`);
   const gate = () => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {

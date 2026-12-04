@@ -51,7 +51,7 @@ test('RU-05: the always-on docs-root rule names .alfred and no move', () =>
 // F11b's awareness list). The structural-doc route stays: F11b's billed probe saw the list send sessions past the capture.
 test('RU-05: alfred-docs-root:7 lists the capture domains by name and the ad-hoc homes, the skills keep their own paths', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.js');
+    const { injectedRuleText } = require('./always-on-surface.mts');
     const line = injectedRuleText(read('stack', 'rules', 'alfred-docs-root.md')).split('\n').find((l) => /EVERY doc the assistant creates/.test(l));
     assert.ok(line, 'the domain line stays');
     assert.ok(line.includes('lives under ONE root, each capture in the domain folder its skill names (`preferences/`, `awareness/`, `quality/`; '
@@ -93,7 +93,7 @@ test('RU-20: alfred-interaction drops the two style lines no answer can be check
 
 test('RU-06: the always-on set keeps caps only on the FIRST-action shape, the security invariants and pinned text', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.js');
+    const { injectedRuleText } = require('./always-on-surface.mts');
     const inj = (name) => injectedRuleText(read('stack', 'rules', `${name}.md`));
     const lowered = {
         'alfred-docs-root': ['Creating a doc outside this root', 'Editing an existing repo doc'],
@@ -138,7 +138,7 @@ test('RU-06: the always-on set keeps caps only on the FIRST-action shape, the se
 // to the texts that print them - the guard's denials and the session's `Sensitive data:` line.
 test('RU-13: alfred-security keeps the secret invariants and points at the guard texts for the commands', () =>
 {
-    const { injectedRuleText } = require('./always-on-surface.js');
+    const { injectedRuleText } = require('./always-on-surface.mts');
     const line = injectedRuleText(read('stack', 'rules', 'alfred-security.md')).split('\n').find((l) => l.startsWith('- A credential is read for PRESENCE, never value'));
     assert.ok(line, 'the presence line stays');
     for (const kept of ["(the secret guard's `--presence` view - its denial prints the command)", 'a generated artifact is checked by grepping the prefix and reporting the count',

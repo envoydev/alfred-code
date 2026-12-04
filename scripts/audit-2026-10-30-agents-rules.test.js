@@ -96,7 +96,7 @@ test('RU-07: alfred-interaction.md records why the house voice ships at project 
     assert.ok(note, 'the tier note is there');
     assert.match(squash(note), /the answer budget is a rule/);
     assert.match(squash(note), /`preferences\/PERSONAL-PREFERENCES\.md` through `\/capture-preferences`/);
-    const { injectedRuleText } = require('./always-on-surface.js');
+    const { injectedRuleText } = require('./always-on-surface.mts');
     assert.doesNotMatch(injectedRuleText(text), /Tier note/, 'stripped before injection');
 });
 

@@ -1859,7 +1859,7 @@ function atFloor(version) {
 const coreMode = (p) => onCursor || p.tool_name !== 'Bash' || (p.tool_input || {}).run_in_background === true || !atFloor(clientVersion(p));
 // The names the core refuses beside a file holding a credential: the store under either name, the key file, an engine.
 const ENGINE_NAMES = ['secrets-run', 'secret-chain'];
-const isEngine = (f) => ENGINE_NAMES.includes(baseOf(f).replace(/\.js$/i, ''));
+const isEngine = (f) => ENGINE_NAMES.includes(baseOf(f).replace(/(-command)?\.(js|mts)$/i, ''));
 const isStoreName = (f) => { const b = baseOf(f); return b === LEGACY_SECRETS_FILE || b === KEY_FILE || (b === SECRETS_FILE && isDataRootSecrets(f)); };
 // One command's words, read once by shell-writes.js's own readers: its command words in order, each with the text and
 // parse it stands in (`sh`, where its redirects and cd anchors come from). A SHELL's inline script - `bash -c '...'`, a
@@ -1908,7 +1908,7 @@ function namedBy(entry, cwd, left) {
     const x = entry.sh.expand(w, entry.at);
     for (const t of [w, ...(cut > 0 ? [w.slice(cut + 1)] : []), ...(x !== w ? [x] : [])]) {
       const named = shellFiles(t);
-      for (const f of named.length ? named : shellFiles(ENGINE_NAMES.includes(baseOf(t)) ? `${t}.js` : ''))
+      for (const f of named.length ? named : (ENGINE_NAMES.includes(baseOf(t)) ? [`${t}.js`, `${t}.mts`, `${t}-command.mts`].flatMap((n) => shellFiles(n)) : shellFiles('')))
         if (isStoreName(f) || isEngine(f) || secretIn(f)) out.push(f);
     }
   }

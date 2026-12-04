@@ -375,7 +375,7 @@ test('dispatch guard: a repo never set up leaves the pin on a core implementer t
 test('dispatch guard: without agent-models.js beside it the guard runs unchanged', () =>
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-    for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.json')) && f !== 'agent-models.js') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-models.js') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
     const { at, put } = fixture();
     put('ws/.alfred/agents.json', seatsFile({ 'aspnet-verifier': 'opus', Explore: 'opus' }));
     const r = dispatch(at('ws'), VERIFY, { guard: path.join(dir, 'guard-unapproved-dispatch.js') });

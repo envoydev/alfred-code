@@ -80,7 +80,7 @@ const BLOCKING_HOOKS = [
   'shell-guards', 'preferences-session', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-read-whole-file',
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
   'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session',
-].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.js');
+].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.js').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))));
 
 const hookFiles = () => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => f.endsWith('.js') && f !== PRELUDE).map((f) => `${dir}/${f}`));
@@ -117,7 +117,7 @@ test('every blocking hook routes through the helper', () => {
 });
 
 test('the run-dir gate hands its deny to the helper', () => {
-  const hook = fs.readFileSync(path.join(ROOT, 'setup-plugin/hooks/run-dir-gate.js'), 'utf8');
+  const hook = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'setup-plugin/hooks/run-dir-gate.js'));
   assert.match(hook, /emit\([^;]*\bprelude\b[^;]*\);/, 'the hook passes the prelude to emit');
 });
 

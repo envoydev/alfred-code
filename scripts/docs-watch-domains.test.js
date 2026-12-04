@@ -88,7 +88,7 @@ test('AC9: the code assessment is notOwned in the recomputed domain', () =>
 test('AC9: no file under stack/, setup-plugin/, meta/ or scripts/ still calls quality/ watch-less or no docs domain', () =>
 {
     const hits = [];
-    const shipped = (p) => /\.(md|js|json)$/.test(p) && !/\.test\.js$/.test(p) && !p.startsWith('scripts/fixtures/') && !p.includes('/node_modules/');
+    const shipped = (p) => /\.(md|js|mts|json)$/.test(p) && !/\.test\.(js|mts)$/.test(p) && !p.startsWith('scripts/fixtures/') && !p.includes('/node_modules/');
     for (const dir of ['stack', 'setup-plugin', 'meta', 'scripts'])
         for (const f of filesUnder(dir, shipped))
             read(f).split('\n').forEach((line, i) => { if (WATCHLESS_RE.test(line)) hits.push(`${f}:${i + 1}`); });

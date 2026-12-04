@@ -250,7 +250,7 @@ test('seam delta 4: setsid carries its command for every guard', () => {
 const COMMIT = path.join(HOOKS, 'guard-ungated-commit.js');
 const bare = (missing) => {
   const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-  for (const f of fs.readdirSync(HOOKS)) if (f.endsWith('.js') && !missing.includes(f)) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts')) && !missing.includes(f)) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   for (const f of fs.readdirSync(HOOKS)) if (f.endsWith('.json')) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   return dir;
 };

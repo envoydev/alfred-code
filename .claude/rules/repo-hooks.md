@@ -2156,7 +2156,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     `selection.LOCKED_HOOKS` holds it and the config guard on in every answered selection - a None turns every other hook
     off, and the read-back still says `hook none`) and two itself: no `.alfred/stack/rules` in the
     chain prints and writes nothing, and a `--part` argument is never read as a CLI call. Limits: a seat's own compaction
-    is unmeasured, and the Cursor live cells are NOT RUN. `always-on-surface.js` counts check 33 with its `render`. `session-surface.js` still reads the member markers older installs left (`membersEntered`); nothing writes a marker any more.
+    is unmeasured, and the Cursor live cells are NOT RUN. `always-on-surface.mts` counts check 33 with its `render`. `session-surface.js` still reads the member markers older installs left (`membersEntered`); nothing writes a marker any more.
   - Formatter after an edit: DECLINED (hooks audit 2026-10-08, coverage map) - no measured incident; formatting is
     the project's lint and the verifier's job, and a PostToolUse formatter rewrites files under the model between its
     own edits, so the next `old_string` misses.

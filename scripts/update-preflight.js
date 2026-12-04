@@ -245,7 +245,7 @@ const ITEM_PATHS = [
     ['skill', /^stack\/skills\/([^/]+)\/SKILL\.md$/],
     ['agent', /^stack\/agents\/([^/]+)\.md$/],
     ['rule', /^stack\/rules\/([^/]+)\.md$/],
-    ['hook', /^stack\/hooks\/([^/]+)\.js$/],
+    ['hook', /^stack\/hooks\/([^/]+)\.(js|mts)$/],
 ];
 // A rename (`renamed\t<new>\t<- <old>`) keeps its old name as `from`, and whether the old COPY is
 // on disk - that is what decides that the update carries it rather than offering it.
