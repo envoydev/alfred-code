@@ -3,7 +3,7 @@
 // The Node floor for the stack's TypeScript, and the line that says it. Plain JavaScript on purpose: this is the file a
 // user's Node loads before any TypeScript can, so it runs on a Node far older than the floor. Values in, a line or null out.
 const fs = require('fs');
-const { NODE_FLOOR_RANGE, FLOOR_22, FLOOR_23, FLOOR_NEWER_MAJOR, VERSION_SHAPE, FLOOR_LINE, NODE_FLOOR_INLINE } = require('./node-floor-constants.js');
+const { NODE_FLOOR_RANGE, FLOOR_22, FLOOR_24, FLOOR_NEWER_MAJOR, VERSION_SHAPE, FLOOR_LINE, NODE_FLOOR_INLINE } = require('./node-floor-constants.js');
 
 /**
  * Says whether a Node version is under the floor.
@@ -18,7 +18,7 @@ function nodeFloorLine(version)
     const [major, minor] = [Number(found[1]), Number(found[2])];
     const onFloor = major >= FLOOR_NEWER_MAJOR
         || (major === FLOOR_22.major && minor >= FLOOR_22.minor)
-        || (major === FLOOR_23.major && minor >= FLOOR_23.minor);
+        || (major === FLOOR_24.major && minor >= FLOOR_24.minor);
     return onFloor ? null : FLOOR_LINE(`${found[1]}.${found[2]}.${found[3]}`);
 }
 
