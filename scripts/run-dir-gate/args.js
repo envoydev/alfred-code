@@ -1,10 +1,10 @@
 'use strict';
 // Whether the arguments of one `node "<run dir>/repo/<script>"` call are ones a walk body writes: a mode of the script's table
 // entry, and flags, values and positionals that fit its templates. Pure.
-const { SHELL, QUOTE, FLAG, ARG, OUTPUT_FLAGS, INSTALLER_MODES, PARENT_READ } = require('./constants.js');
-const { sepOf, sameFolded, fold } = require('./paths.js');
-const { fitsTemplate } = require('./values.js');
-const { resolveIn, isTarget } = require('./state.js');
+const { SHELL, QUOTE, FLAG, ARG, OUTPUT_FLAGS, INSTALLER_MODES, PARENT_READ } = require('./constants.mts');
+const { sepOf, sameFolded, fold } = require('./paths.mts');
+const { fitsTemplate } = require('./values.mts');
+const { resolveIn, isTarget } = require('./state.mts');
 
 const isBare = (word) => word.quote === QUOTE.none;
 const isFlagShape = (text) => ARG.longFlag.test(text) || ARG.shortFlag.test(text);

@@ -1,22 +1,22 @@
-'use strict';
 // Shared by the run-dir gate's test files: a stand-in body of the walk, its generated table, and the names the forms use.
-const fs = require('node:fs');
-const path = require('node:path');
-const { buildTable } = require('./run-dir-gate/table.js');
-const { RESOLVE_LINE } = require('./run-dir-gate/constants.js');
-const { inlineSkillsIn, stackText } = require('./run-dir-gate/calls.js');
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildTable, type BodyFile, type Table } from './run-dir-gate/table.mts';
+import { RESOLVE_LINE } from './run-dir-gate/constants.mts';
+import { inlineSkillsIn, stackText } from './run-dir-gate/calls.mts';
+import type { GateContext } from './run-dir-gate/state.mts';
 
-const ROOT = path.join(__dirname, '..');
-const BODY_FILE = 'setup-plugin/commands/init.md';
-const D = '/t/alfred-code.AbC123';
-const MARKER = '/m/alfred-code-run.x.path';
-const PLUGIN_ROOT = '/plug';
-const PROJECT = '/p';
+export const ROOT = path.join(import.meta.dirname, '..');
+export const BODY_FILE = 'setup-plugin/commands/init.md';
+export const D = '/t/alfred-code.AbC123';
+export const MARKER = '/m/alfred-code-run.x.path';
+export const PLUGIN_ROOT = '/plug';
+export const PROJECT = '/p';
 
-function readBodies()
+export function readBodies(): BodyFile[]
 {
-    const files = [];
-    const walk = (dir) =>
+    const files: BodyFile[] = [];
+    const walk = (dir: string): void =>
     {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -31,13 +31,13 @@ function readBodies()
     return files;
 }
 
-const call = (script, args) => `node "$TMP/repo/${script}" ${args}`;
+export const call = (script: string, args: string): string => `node "$TMP/repo/${script}" ${args}`;
 const resolveFence = `\`\`\`bash\n${RESOLVE_LINE}\n\`\`\``;
-const bodyOf = (lines) => [resolveFence, '```bash', ...lines, '```'].join('\n');
-const tableOf = (lines) => buildTable([{ file: BODY_FILE, text: bodyOf(lines) }]);
+export const bodyOf = (lines: readonly string[]): string => [resolveFence, '```bash', ...lines, '```'].join('\n');
+export const tableOf = (lines: readonly string[]): Table => buildTable([{ file: BODY_FILE, text: bodyOf(lines) }]);
 
 // What a walk body writes for the scripts the gate tests call.
-const LINES = [
+export const LINES = [
     call('scripts/install/stamp.js', 'scope .'),
     call('scripts/install/stamp.js', 'state .'),
     call('scripts/install/stamp.js', 'mark .'),
@@ -62,18 +62,16 @@ const LINES = [
     call('stack/hooks/guard-secret-value.js', '--redacted <settings.json>'),
 ];
 const table = tableOf(LINES);
-const SHAPES = table.scripts;
-const ctx = { runDir: D, cwd: PROJECT, pluginRoot: PLUGIN_ROOT, scripts: SHAPES, markerPath: MARKER };
-const node = (script) => `node "${D}/repo/${script}"`;
-const stamp = node('scripts/install/stamp.js');
-const alfred = node('scripts/install/alfred-code.js');
-const own = { raw: D, path: D, real: D, inTemp: true, session: 's1', owned: true };
-const foreign = { raw: '/t/alfred-code.Other1', path: '/t/alfred-code.Other1', real: '/t/alfred-code.Other1', inTemp: true, session: 's2', owned: true };
+export const SHAPES = table.scripts;
+export const ctx: GateContext = { runDir: D, cwd: PROJECT, pluginRoot: PLUGIN_ROOT, scripts: SHAPES, markerPath: MARKER };
+export const node = (script: string): string => `node "${D}/repo/${script}"`;
+export const stamp = node('scripts/install/stamp.js');
+export const alfred = node('scripts/install/alfred-code.js');
+export const own = { raw: D, path: D, real: D, inTemp: true, session: 's1', owned: true };
+export const foreign = { raw: '/t/alfred-code.Other1', path: '/t/alfred-code.Other1', real: '/t/alfred-code.Other1', inTemp: true, session: 's2', owned: true };
 
-const SHIPPED = JSON.parse(fs.readFileSync(path.join(ROOT, 'setup-plugin/hooks/protocol-blocks.json'), 'utf8'));
-const shippedCtx = { ...ctx, scripts: SHIPPED.scripts };
-const WIN_RUN = 'C:\\Temp\\alfred-code.AbC123';
-const winShipped = { ...shippedCtx, runDir: WIN_RUN, cwd: 'C:\\p', pluginRoot: 'C:\\plug' };
-const atWin = (script) => `node "${WIN_RUN}\\repo\\${script.split('/').join('\\')}"`;
-
-module.exports = { SHIPPED, shippedCtx, WIN_RUN, winShipped, atWin, ROOT, BODY_FILE, D, MARKER, PLUGIN_ROOT, PROJECT, readBodies, call, bodyOf, tableOf, LINES, SHAPES, ctx, node, stamp, alfred, own, foreign };
+export const SHIPPED: Table = JSON.parse(fs.readFileSync(path.join(ROOT, 'setup-plugin/hooks/protocol-blocks.json'), 'utf8'));
+export const shippedCtx: GateContext = { ...ctx, scripts: SHIPPED.scripts };
+export const WIN_RUN = 'C:\\Temp\\alfred-code.AbC123';
+export const winShipped: GateContext = { ...shippedCtx, runDir: WIN_RUN, cwd: 'C:\\p', pluginRoot: 'C:\\plug' };
+export const atWin = (script: string): string => `node "${WIN_RUN}\\repo\\${script.split('/').join('\\')}"`;

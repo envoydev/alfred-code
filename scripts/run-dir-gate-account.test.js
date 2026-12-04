@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { approvesForms } = require('./run-dir-gate/forms.js');
-const { accountDirOf } = require('./run-dir-gate/account.js');
-const { D, shippedCtx, winShipped, WIN_RUN, atWin } = require('./run-dir-gate-fixture.js');
+const { accountDirOf } = require('./run-dir-gate/account.mts');
+const { D, shippedCtx, winShipped, WIN_RUN, atWin } = require('./run-dir-gate-fixture.mts');
 
 const ACCOUNT = '/home/u/.claude';
 const accountCtx = { ...shippedCtx, accountDir: ACCOUNT, accountDirReal: ACCOUNT, platform: 'darwin' };

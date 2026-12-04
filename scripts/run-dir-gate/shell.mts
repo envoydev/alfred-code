@@ -1,13 +1,37 @@
-'use strict';
 // A small reader for the narrow shell the walk uses: words, `;` `&&` `||` `|`, one `( ... )` group, `> file` and `2>&1`.
 // Anything else - a `$`, a backtick, a glob, a `<`, a lone `&` - is not read, and the reader returns null. Pure.
-const { SHELL, OP, LIST_OPS, SINGLE_OPS, BOUNDARY_CHARS, TOKEN, KIND, QUOTE } = require('./constants.js');
+import { SHELL, OP, LIST_OPS, SINGLE_OPS, BOUNDARY_CHARS, TOKEN, KIND, QUOTE } from './constants.mts';
 
-const isBoundary = (ch) => ch === undefined || BOUNDARY_CHARS.has(ch);
-
-function readQuoted(text, start)
+export interface Token
 {
-    const quote = text[start];
+    type: string;
+    value: string;
+    quote?: string;
+    label?: boolean;
+}
+export interface Command
+{
+    words: Token[];
+    out: Token | null;
+    err: boolean;
+}
+export type Element = { kind: typeof KIND.pipeline; commands: Command[] } | { kind: typeof KIND.group; list: ShellList };
+export interface ShellList
+{
+    elements: Element[];
+    seps: string[];
+}
+interface Read<T>
+{
+    token: T;
+    next: number;
+}
+
+const isBoundary = (ch: string | undefined): boolean => ch === undefined || BOUNDARY_CHARS.has(ch);
+
+function readQuoted(text: string, start: number): Read<Token> | null
+{
+    const quote = text[start] as string;
     const end = text.indexOf(quote, start + 1);
     if (end < 0 || !isBoundary(text[end + 1])) return null;
     const value = text.slice(start + 1, end);
@@ -17,32 +41,32 @@ function readQuoted(text, start)
     return null;
 }
 
-function readBare(text, start)
+function readBare(text: string, start: number): Read<Token> | null
 {
     let end = start;
-    while (end < text.length && SHELL.bareChar.test(text[end])) end++;
+    while (end < text.length && SHELL.bareChar.test(text[end] as string)) end++;
     if (end === start || !isBoundary(text[end])) return null;
     return { token: { type: TOKEN.word, value: text.slice(start, end), quote: QUOTE.none }, next: end };
 }
 
-function readOperator(text, start)
+function readOperator(text: string, start: number): Read<Token> | null
 {
     const pair = text.slice(start, start + 2);
     if (pair === OP.and || pair === OP.or) return { token: { type: TOKEN.op, value: pair }, next: start + 2 };
-    const ch = text[start];
+    const ch = text[start] as string;
     if (SINGLE_OPS.has(ch)) return { token: { type: TOKEN.op, value: ch }, next: start + 1 };
     return null;
 }
 
-function scan(text)
+function scan(text: string): Token[] | null
 {
-    const tokens = [];
+    const tokens: Token[] = [];
     let i = 0;
     while (i < text.length)
     {
-        const ch = text[i];
+        const ch = text[i] as string;
         if (ch === SHELL.space) { i++; continue; }
-        let read;
+        let read: Read<Token> | null;
         if (text.startsWith(OP.stderrToOut, i) && isBoundary(text[i + OP.stderrToOut.length]))
             read = { token: { type: TOKEN.op, value: OP.stderrToOut }, next: i + OP.stderrToOut.length };
         else if (ch === QUOTE.double || ch === QUOTE.single) read = readQuoted(text, i);
@@ -54,16 +78,16 @@ function scan(text)
     return tokens;
 }
 
-const isOp = (token, value) => Boolean(token) && token.type === TOKEN.op && token.value === value;
+const isOp = (token: Token | undefined, value: string): boolean => token !== undefined && token.type === TOKEN.op && token.value === value;
 
 // One command: its words, an optional `> file` and an optional `2>&1`, and nothing after a redirect.
-function readCommand(tokens, start)
+function readCommand(tokens: Token[], start: number): { command: Command; next: number } | null
 {
-    const command = { words: [], out: null, err: false };
+    const command: Command = { words: [], out: null, err: false };
     let i = start;
     while (i < tokens.length)
     {
-        const token = tokens[i];
+        const token = tokens[i] as Token;
         if (token.type === TOKEN.word)
         {
             if (command.out || command.err) return null;
@@ -72,8 +96,9 @@ function readCommand(tokens, start)
         }
         else if (isOp(token, OP.redirect))
         {
-            if (command.out || !tokens[i + 1] || tokens[i + 1].type !== TOKEN.word) return null;
-            command.out = tokens[i + 1];
+            const target = tokens[i + 1];
+            if (command.out || !target || target.type !== TOKEN.word) return null;
+            command.out = target;
             i += 2;
         }
         else if (isOp(token, OP.stderrToOut))
@@ -87,9 +112,9 @@ function readCommand(tokens, start)
     return command.words.length ? { command, next: i } : null;
 }
 
-function readPipeline(tokens, start)
+function readPipeline(tokens: Token[], start: number): { element: Element; next: number } | null
 {
-    const commands = [];
+    const commands: Command[] = [];
     let i = start;
     for (;;)
     {
@@ -103,14 +128,14 @@ function readPipeline(tokens, start)
 }
 
 // A list of pipelines and groups joined by `;` `&&` `||`: { list: { elements, seps }, next }. A group holds no group.
-function readList(tokens, start, inGroup)
+function readList(tokens: Token[], start: number, inGroup: boolean): { list: ShellList; next: number } | null
 {
-    const elements = [];
-    const seps = [];
+    const elements: Element[] = [];
+    const seps: string[] = [];
     let i = start;
     for (;;)
     {
-        let element;
+        let element: Element;
         if (isOp(tokens[i], OP.open))
         {
             if (inGroup) return null;
@@ -136,12 +161,10 @@ function readList(tokens, start, inGroup)
     }
 }
 
-function parse(text)
+export function parse(text: string): ShellList | null
 {
     const tokens = scan(text);
     if (!tokens || !tokens.length) return null;
     const read = readList(tokens, 0, false);
     return read ? read.list : null;
 }
-
-module.exports = { parse };

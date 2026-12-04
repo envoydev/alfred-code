@@ -5,11 +5,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { buildTable } = require('./run-dir-gate/table.js');
+const { buildTable } = require('./run-dir-gate/table.mts');
 const { approvesForms } = require('./run-dir-gate/forms.js');
 const { decide } = require('./run-dir-gate/verdict.js');
-const { RESOLVE_LINE } = require('./run-dir-gate/constants.js');
-const { D, MARKER, BODY_FILE, readBodies, bodyOf, ctx, stamp, alfred, own, foreign, SHIPPED, shippedCtx } = require('./run-dir-gate-fixture.js');
+const { RESOLVE_LINE } = require('./run-dir-gate/constants.mts');
+const { D, MARKER, BODY_FILE, readBodies, bodyOf, ctx, stamp, alfred, own, foreign, SHIPPED, shippedCtx } = require('./run-dir-gate-fixture.mts');
 
 const base = { command: `${stamp} state .`, table: { resolves: [], scripts: {} }, sessionId: 's1', dirs: [own], marker: null, ctx };
 

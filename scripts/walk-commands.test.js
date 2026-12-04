@@ -3,11 +3,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { fenceBlocks, buildTable, isResolve } = require('./run-dir-gate/table.js');
+const { fenceBlocks, buildTable, isResolve } = require('./run-dir-gate/table.mts');
 const { approvesForms, approvesPluginRead } = require('./run-dir-gate/forms.js');
-const { markerName } = require('./run-dir-gate/marker.js');
-const { reachableFiles, walkFilesOf, commandsOf, isNotCall, inlineSkillsIn, stackText } = require('./run-dir-gate/calls.js');
-const { PLACEHOLDER_RE, WALKS, BODY } = require('./run-dir-gate/constants.js');
+const { markerName } = require('./run-dir-gate/marker.mts');
+const { reachableFiles, walkFilesOf, commandsOf, isNotCall, inlineSkillsIn, stackText } = require('./run-dir-gate/calls.mts');
+const { PLACEHOLDER_RE, WALKS, BODY } = require('./run-dir-gate/constants.mts');
 
 const ROOT = path.join(__dirname, '..');
 const MAX_PROMPTS_PER_WALK = 3;

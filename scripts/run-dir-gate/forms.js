@@ -1,12 +1,12 @@
 'use strict';
 // Whether a Bash command is one of the walk's own narrow forms on its run dir. Pure: the caller gives the run dir, the
 // project dir, the plugin root, the script allowlist and the marker path.
-const { ANY_CONTROL_RE, SHELL, OP, KIND, QUOTE, FLAG, WORD, GREP_FLAGS, GREP_QUIET_FLAGS, RM_FLAGS, PIPEFAIL, ANCESTOR_TARGET_RE, PARENT_READ, PLUGIN_READ } = require('./constants.js');
-const { parse } = require('./shell.js');
-const { canon, resolveWord, isAbsoluteWord, ancestorOf, isUnder, isStrictlyUnder, sepOf, sameFolded } = require('./paths.js');
-const { makeState, resolveIn, isTarget, isRunDirFile } = require('./state.js');
+const { ANY_CONTROL_RE, SHELL, OP, KIND, QUOTE, FLAG, WORD, GREP_FLAGS, GREP_QUIET_FLAGS, RM_FLAGS, PIPEFAIL, ANCESTOR_TARGET_RE, PARENT_READ, PLUGIN_READ } = require('./constants.mts');
+const { parse } = require('./shell.mts');
+const { canon, resolveWord, isAbsoluteWord, ancestorOf, isUnder, isStrictlyUnder, sepOf, sameFolded } = require('./paths.mts');
+const { makeState, resolveIn, isTarget, isRunDirFile } = require('./state.mts');
 const { checkArgs, valueAfter, pinsSource, isNodeCall } = require('./args.js');
-const { withoutTokenPrefix } = require('./tokens.js');
+const { withoutTokenPrefix } = require('./tokens.mts');
 
 const isScriptAt = (word, relative, base, state) => state.scripts.has(relative.toLowerCase()) && sameFolded(resolveIn(word, base, state) || '', `${state.repoDir}${sepOf(state.win)}${relative.split('/').join(sepOf(state.win))}`);
 

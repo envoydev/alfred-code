@@ -4,14 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { findRunDirs, mapRunDir } = require('./run-dir-gate/dirs.js');
-const { gitBlobSha1, markerName } = require('./run-dir-gate/marker.js');
-const { buildTable, isResolve, fenceBlocks, withoutComments, normalize } = require('./run-dir-gate/table.js');
+const { findRunDirs, mapRunDir } = require('./run-dir-gate/dirs.mts');
+const { gitBlobSha1, markerName } = require('./run-dir-gate/marker.mts');
+const { buildTable, isResolve, fenceBlocks, withoutComments, normalize } = require('./run-dir-gate/table.mts');
 const { approvesForms, approvesPluginRead } = require('./run-dir-gate/forms.js');
 const { decide, hookOutput } = require('./run-dir-gate/verdict.js');
-const { RESOLVE_LINE, OFF_SWITCH, REASON } = require('./run-dir-gate/constants.js');
+const { RESOLVE_LINE, OFF_SWITCH, REASON } = require('./run-dir-gate/constants.mts');
 
-const { ROOT, D, MARKER, readBodies, SHAPES, ctx, stamp, alfred, own, foreign, BODY_FILE } = require('./run-dir-gate-fixture.js');
+const { ROOT, D, MARKER, readBodies, SHAPES, ctx, stamp, alfred, own, foreign, BODY_FILE } = require('./run-dir-gate-fixture.mts');
 
 const PROTOCOL = fs.readFileSync(path.join(ROOT, 'setup-plugin/references/source-protocol.md'), 'utf8');
 const resolveBlock = fenceBlocks(PROTOCOL).find((block) => block.lang === 'bash' && block.body.includes(RESOLVE_LINE)).body;
@@ -466,7 +466,7 @@ test('decide never denies two sessions of one project and allows this one\'s for
 
 test('the logic files touch no file system, process, environment or clock', () =>
 {
-    const banned = /require\(['"]node:(fs|child_process|os)['"]\)|process\.(env|platform|cwd)|Date\.now|new Date/;
+    const banned = /(?:require\(|from )['"]node:(fs|child_process|os)['"]|process\.(env|platform|cwd)|Date\.now|new Date/;
     for (const name of ['constants', 'dirs', 'marker', 'paths', 'shell', 'forms', 'table', 'verdict', 'call-words', 'calls', 'templates', 'values', 'account', 'state', 'args'])
         assert.doesNotMatch(fs.readFileSync([`${name}.mts`, `${name}.js`].map((n) => path.join(__dirname, 'run-dir-gate', n)).find((p) => fs.existsSync(p)), 'utf8'), banned, name);
 });

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { approvesForms } = require('./run-dir-gate/forms.js');
 const { decide } = require('./run-dir-gate/verdict.js');
-const { D, MARKER, shippedCtx, winShipped, WIN_RUN, ctx, own, foreign } = require('./run-dir-gate-fixture.js');
+const { D, MARKER, shippedCtx, winShipped, WIN_RUN, ctx, own, foreign } = require('./run-dir-gate-fixture.mts');
 
 const OTHER = '/t/alfred-code.Other1';
 const LIVE_TAIL = 'node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root . ; node "$TMP/repo/scripts/install/release-notes.js" --root . ; node "$TMP/repo/scripts/workspace.js" plan --root . --rescan --source "$TMP/repo" > "$TMP/plan.txt" ; grep -E \'^workspace-plan: ([2-9]|[0-9]{2,}) |^gone: |^rescan: |^nested: \' "$TMP/plan.txt" && cat "$TMP/plan.txt" "$TMP/repo/setup-plugin/references/update-workspace.md"';

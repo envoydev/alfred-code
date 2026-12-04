@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { approvesForms } = require('./run-dir-gate/forms.js');
-const { D, SHIPPED, shippedCtx, WIN_RUN, winShipped, atWin, tableOf, ctx } = require('./run-dir-gate-fixture.js');
+const { D, SHIPPED, shippedCtx, WIN_RUN, winShipped, atWin, tableOf, ctx } = require('./run-dir-gate-fixture.mts');
 
 test('a `word` or a word of a `phrase` that starts with a drive letter and a colon refuses on every OS - on Windows `C:..` is the cwd\'s parent', () =>
 {

@@ -7,10 +7,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { fenceBlocks } = require('./run-dir-gate/table.js');
-const { markerName } = require('./run-dir-gate/marker.js');
+const { fenceBlocks } = require('./run-dir-gate/table.mts');
+const { markerName } = require('./run-dir-gate/marker.mts');
 const { writeTable, readRunDir, findMarker } = require('./run-dir-gate/effects.js');
-const { RESOLVE_LINE, OFF_SWITCH } = require('./run-dir-gate/constants.js');
+const { RESOLVE_LINE, OFF_SWITCH } = require('./run-dir-gate/constants.mts');
 const { realLong } = require('./test-paths.js');
 const SUITE = require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
@@ -229,7 +229,7 @@ test('a plugin-settings --config-dir is allowed only when it is the account\'s o
     fs.mkdirSync(account);
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
     const call = (dir) => `node "${own}/repo/scripts/plugin-settings.js" --catalog "${own}/repo/meta/plugin-settings.json" --config-dir "${dir}" --installed a,b --apply`;
-    // Windows reads the account's home from USERPROFILE before HOME (account.js), so both name the same folder here.
+    // Windows reads the account's home from USERPROFILE before HOME (account.mts), so both name the same folder here.
     const withEnv = { CLAUDE_CONFIG_DIR: account, HOME: home, USERPROFILE: home };
     assert.equal(decisionOf(run(payload(fx, call(account)), withEnv)).permissionDecision, 'allow');
     silent(run(payload(fx, call(path.join(fx.cwd, '.claude'))), withEnv), 'the project\'s .claude is no account dir');

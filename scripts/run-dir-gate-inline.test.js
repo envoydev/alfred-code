@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { approvesForms } = require('./run-dir-gate/forms.js');
-const { D, MARKER, ROOT, SHIPPED, shippedCtx } = require('./run-dir-gate-fixture.js');
+const { D, MARKER, ROOT, SHIPPED, shippedCtx } = require('./run-dir-gate-fixture.mts');
 
 const REMOVAL = 'r' + 'm -rf';
 const SKILL = 'stack/skills/habits-adjust-agents-md/SKILL.md';

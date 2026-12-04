@@ -5,12 +5,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { BODY_DIRS, TABLE_FILE, GENERATED_BY, TABLE_NOTE, SESSION_FILE, WIN32, EFFECTS, HOOK_FILE, EVENT, TOOL, BLOCK_BRANCH, BLOCK_REASON_MAX, VERDICT } = require('./constants.js');
-const { buildTable } = require('./table.js');
-const { inlineSkillsIn, stackText } = require('./calls.js');
-const { findRunDirs, mapRunDir } = require('./dirs.js');
-const { markerName } = require('./marker.js');
-const { accountDirOf } = require('./account.js');
+const { BODY_DIRS, TABLE_FILE, GENERATED_BY, TABLE_NOTE, SESSION_FILE, WIN32, EFFECTS, HOOK_FILE, EVENT, TOOL, BLOCK_BRANCH, BLOCK_REASON_MAX, VERDICT } = require('./constants.mts');
+const { buildTable } = require('./table.mts');
+const { inlineSkillsIn, stackText } = require('./calls.mts');
+const { findRunDirs, mapRunDir } = require('./dirs.mts');
+const { markerName } = require('./marker.mts');
+const { accountDirOf } = require('./account.mts');
 const { decide, hookOutput } = require('./verdict.js');
 
 // Every markdown body under the setup folders, in a stable order.

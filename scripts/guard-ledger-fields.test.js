@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { repo } = require('./docs-fixture');
-const { markerName } = require('./run-dir-gate/marker.js');
+const { markerName } = require('./run-dir-gate/marker.mts');
 const { realLong } = require('./test-paths');
 
 const ROOT = path.join(__dirname, '..');
