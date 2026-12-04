@@ -94,7 +94,7 @@ function standInCatalog(exportDir)
     const file = path.join(exportDir, '.claude-plugin', 'marketplace.json');
     if (fs.existsSync(file)) return file;
     if (fs.existsSync(path.join(exportDir, '.git'))) throw new Error(`profile-fixture: ${exportDir} is a git checkout - hand a clean export (scripts/clean-export.js), the stand-in catalog is written into it`);
-    const { BRAND } = require('./install/brand.js');
+    const { BRAND } = require('./install/brand.mts');
     const catalog = { name: BRAND.marketplace, owner: { name: 'profile-fixture' }, plugins: [{ name: BRAND.core, source: './', description: 'this working tree' }] };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify(catalog, null, 2)}\n`);

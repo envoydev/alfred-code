@@ -21,7 +21,7 @@ const path = require('node:path');
 const dataRootMod = require('../../stack/mcp/data-root.js');
 const workspaceFile = require('../../stack/hooks/workspace-file.js');
 const { inheritKept } = require('../workspace-include/keep.js');
-const brand = require('./brand.js');
+const brand = require('./brand.mts');
 const { readJson, parseJson, formatOf, stringifyLike } = require('./json-file.js');
 const { sleepMs, takeLock } = require('./file-lock.js');
 const runtime = require('./runtime.js');
@@ -602,7 +602,7 @@ function isSeed(key, value, rows, catalogKey = key)
     if (!catalogSeeds)
     {
         const meta = path.join(__dirname, '..', '..', 'meta');
-        const reseed = require('./env-migrations.js').envMigrations(JSON.parse(fs.readFileSync(path.join(meta, 'migrations.json'), 'utf8'))).reseed;
+        const reseed = require('./env-migrations.mts').envMigrations(JSON.parse(fs.readFileSync(path.join(meta, 'migrations.json'), 'utf8'))).reseed;
         catalogSeeds = new Map(JSON.parse(fs.readFileSync(path.join(meta, 'environment.json'), 'utf8')).env
             .map((r) => [r.key, [r.default ?? '', ...reseed.filter(([k]) => k === r.key).map(([, bad]) => bad)].map(String)]));
     }

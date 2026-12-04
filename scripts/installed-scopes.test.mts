@@ -1,23 +1,22 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { scopesOf } = require('./install/installed-scopes.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { scopesOf } from './install/installed-scopes-command.mts';
 
-const SCRIPT = path.join(__dirname, 'install', 'installed-scopes.js');
+const SCRIPT = path.join(import.meta.dirname, 'install', 'installed-scopes.js');
 const SCOPES = { 'typescript-lsp': 'global', 'claude-hud': 'project' };
 const EXIT = { ok: 0, failed: 1, usage: 2 };
 
-function run(args)
+function run(args: string[])
 {
     const result = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
     return { code: result.status, out: result.stdout, err: result.stderr };
 }
 
-function withFile(text, check)
+function withFile(text: string, check: (file: string) => void)
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'installed-scopes-'));
     try

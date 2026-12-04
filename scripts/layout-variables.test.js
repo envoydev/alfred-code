@@ -323,7 +323,7 @@ test('old keys: one in .variables draws no "is not read" note; a near name still
 
 test('OLD_KEYS is the four rename rows of meta/migrations.json, new key to old', () =>
 {
-    const { renames } = require('./install/env-migrations.js').envMigrations(require('../meta/migrations.json'));
+    const { renames } = require('./install/env-migrations.mts').envMigrations(require('../meta/migrations.json'));
     const want = Object.fromEntries(renames.filter(([from]) => /^ALFRED_CODE_SCORER/.test(from)).map(([from, to]) => [to, from]));
     assert.strictEqual(Object.keys(want).length, 4);
     assert.deepStrictEqual({ ...layout.OLD_KEYS }, want);

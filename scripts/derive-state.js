@@ -38,10 +38,10 @@ const path = require('node:path');
 
 const { pluginsFor, readSelection, parseSelectionText, itemsOf } = require('./selection-plugins.js');
 const { placement, formerCore, formerSeats, descriptionChars, CORE } = require('./plugin-placement.js');
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 const { hookDisabled } = require('../stack/hooks/hook-prelude.js');
 const { committedRoutesAt, ledgerEnvOf, corePluginOn } = require('./install/plugins.js');
-const { BRAND, stampFile: stampIn } = require('./install/brand.js');
+const { BRAND, stampFile: stampIn } = require('./install/brand.mts');
 const { validItemName } = require('./install/stamp.js');
 
 const REPO = path.resolve(__dirname, '..');

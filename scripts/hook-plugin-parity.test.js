@@ -12,7 +12,7 @@ const HOOKS_DIR = path.join(__dirname, '..', 'stack', 'hooks');
 // Every hook the manifest wires, read from the manifest itself - a hand list drifted twice (it once said
 // 'fifteen' while the manifest held seventeen; no count is written here). The engines (docs.js, history.js,
 // layout.js, handoff.js) are copied beside them and never wired, so they carry no gate.
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 const WIRED = [...new Set(loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))];
 
 // A payload every hook parses without acting: a benign Bash read in the project root.

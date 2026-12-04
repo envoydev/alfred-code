@@ -31,7 +31,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
-const { BRAND, alwaysOn, marketOf, marketKey } = require('./brand.js');
+const { BRAND, alwaysOn, marketOf, marketKey } = require('./brand.mts');
 const { valueHash, readLedger } = require('./stamp.js');
 const { envOf } = require('../../stack/hooks/hook-prelude.js');
 
@@ -48,7 +48,7 @@ const offByUser = (spec, listing) => USER_OFF_WINS.includes(bareName(spec)) && f
 const OFFICIAL_MARKETPLACE = 'anthropics/claude-plugins-official';
 const STACK_MARKETPLACE = BRAND.catalog;
 // The FRESH-install spelling. An install keeps the marketplace key it was registered under, which the
-// run resolves (brand.js marketKey) and spells every stack spec with - never this constant.
+// run resolves (brand.mts marketKey) and spells every stack spec with - never this constant.
 const CORE_SPEC = `${BRAND.core}@${BRAND.marketplace}`;
 
 // The plugins every install carries beside the core from ANOTHER marketplace - required, never a pick
@@ -889,7 +889,7 @@ function updatePlugins({ plugins, scope, scopes = {}, marketplaces = [], before 
             log(`plugin install [${pscope}]: ${spec}`);
             cli(['plugin', 'install', spec, '--scope', pscope, '-y']);
         }
-        // The core is locked on (brand.js alwaysOn): its flag is no reason to act (S22), and a core the
+        // The core is locked on (brand.mts alwaysOn): its flag is no reason to act (S22), and a core the
         // full copy route switched off came back through restoreStoodDown already - `restored`, whose
         // listing flag is stale now. A user-disabled claude-hud stays off (USER_OFF_WINS).
         else if (fieldOf(before, spec, 'enabled') === false && !alwaysOn(bareName(spec)) && !offByUser(spec, before) && !restored.includes(spec))

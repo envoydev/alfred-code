@@ -27,9 +27,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { readInstalled, stampCarried, splitPick, homeOf, stackSeat } = require('../derive-state.js');
 const { hookDisabled, envOf } = require('../../stack/hooks/hook-prelude.js');
-const { BRAND, rowOn } = require('./brand.js');
+const { BRAND, rowOn } = require('./brand.mts');
 const { USER_OFF_WINS, corePluginOn, rowsOn } = require('./plugins.js');
-const { stackNames } = require('./manifest.js');
+const { stackNames } = require('./manifest.mts');
 
 // The rules a capture GENERATES into a project, by name - a list, never a prefix: the 2026-10-13 rename (the user's
 // to-do: the alfred-project-* rules to alfred-*, the run book to alfred-project-awareness, agent capabilities to
@@ -138,7 +138,7 @@ const listDir = (dir, test) =>
 // excluded. No MCP server is read: the stack ships none (2.10.1), so every registration is the user's.
 // `shippedHooks` (R56): the stack's hook names - `.claude/hooks/` is the user's folder too, and a file
 // of their own there is no hook item; null (no catalog to go by) reads every non-engine file.
-// `known` (manifest.js stackNames): the same for skills, seats and rules - only a name the stack ever
+// `known` (manifest.mts stackNames): the same for skills, seats and rules - only a name the stack ever
 // shipped (the catalog, a renamed item's old name, a retired one) is an item, so a project's own skill is
 // neither a pick nor install evidence; null reads every folder.
 // `foreignSkill(name)` (M3): a folder under a catalog skill name that is the project's own, never a pick.
@@ -261,7 +261,7 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
     // On the plugin routes an install whose every pick an entry carries, with no rule copied, leaves
     // nothing on disk - its own enabled entries are the evidence then. Only this PROJECT's: an account
     // entry is every project's, and would read a project the stack never touched as installed.
-    // The core counts as enabled whatever its flag (brand.js rowOn, S22).
+    // The core counts as enabled whatever its flag (brand.mts rowOn, S22).
     const ownEntries = ours.some((r) => rowOn(r) && (r.scope === 'project' || r.scope === 'local'));
     // A joined child may hold nothing of its own but the links its stamp lists (4c: no rule copy either).
     if (!hasInstall([...lines, ...linked]) && !ownEntries) return none;

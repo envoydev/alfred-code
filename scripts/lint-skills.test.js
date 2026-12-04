@@ -1009,7 +1009,7 @@ test('check 57: a retired 1.x name in any file is a finding, named file:line', (
     assert.strictEqual(of('stack/hooks/h.js', `a ${OLD}\nb ${OLD_ENV}X\nc\n`).length, 2, 'every line is its own finding');
     assert.deepStrictEqual(of('README.md', 'the tech-stack page\n'), [], 'another -stack name never matches');
     // No file is exempt: evidence, history and the installer's own brand file are checked like any other.
-    for (const file of ['docs/plugin-migration-evidence.md', 'docs/notes.md', 'meta/migrations.json', 'meta/stack-manifest.json', 'scripts/install/brand.js', 'scripts/x.test.js', 'CLAUDE.md'])
+    for (const file of ['docs/plugin-migration-evidence.md', 'docs/notes.md', 'meta/migrations.json', 'meta/stack-manifest.json', 'scripts/install/brand.mts', 'scripts/x.test.js', 'CLAUDE.md'])
         assert.strictEqual(of(file, `${OLD} and ${OLD_ENV}X\n`).length, 1, `${file} is checked`);
 });
 
@@ -1510,7 +1510,7 @@ test('check 70 flags each retired token', () => {
 
 test('check 70 reads its skill tokens from the shipped rename map by default', () => {
     const { lintRetiredQuality } = require('./lint-skills.js');
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const { renamed } = loadManifest(path.join(__dirname, '..'));
     const merged = Object.keys(renamed.skills).filter((k) => ['capture-quality', 'loop-test-coverage-quality'].includes(renamed.skills[k]));
     assert.ok(merged.length >= 4, `the map merges the quality names: ${merged}`);

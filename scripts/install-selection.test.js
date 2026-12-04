@@ -152,7 +152,7 @@ test('derive: with the shipped catalog, only a stack hook is a hook item - a use
 // item: a project's own skill was read back as a pick, and alone it made --installed-only claim an install.
 test('derive: with the stack\'s names, a project\'s own skill, seat or rule is no item - old and retired names still are', () =>
 {
-    const { stackNames, loadManifest: load } = require('./install/manifest.js');
+    const { stackNames, loadManifest: load } = require('./install/manifest.mts');
     const known = stackNames(load(path.join(__dirname, '..')));
     const oldSkill = Object.keys(known.renamedSkills)[0];
     const dir = target({ skills: ['markdown-style', oldSkill, 'my-own-helper'], agents: ['security-auditor', 'my-own-seat'], rules: ['alfred-security', 'my-own-rule'] });
@@ -167,7 +167,7 @@ test('derive: with the stack\'s names, a project\'s own skill, seat or rule is n
 test('read-back: a project holding only its own skill is no install', () =>
 {
     const claudeDir = target({ skills: ['my-own-helper'] });
-    const r = sel.readBack({ claudeDir, mcpServers: [], listing: [], settings: {}, routes: { skills: true, hooks: true, mcps: true }, manifest: require('./install/manifest.js').loadManifest(path.join(__dirname, '..')), sourceDir: path.join(__dirname, '..'), always: {} });
+    const r = sel.readBack({ claudeDir, mcpServers: [], listing: [], settings: {}, routes: { skills: true, hooks: true, mcps: true }, manifest: require('./install/manifest.mts').loadManifest(path.join(__dirname, '..')), sourceDir: path.join(__dirname, '..'), always: {} });
     assert.strictEqual(r.installed, false, r.lines.join(', '));
 });
 
@@ -274,7 +274,7 @@ test('adopt-always: a layer this install does not carry at all stays absent', ()
 // NOTHING is written back for a surface the run found no evidence of: a failed `claude plugin list`
 // once turned into all thirteen hooks switched off and the eight core seats denied, for good.
 const ROOT_DIR = path.join(__dirname, '..');
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 const MANIFEST = loadManifest(ROOT_DIR);
 const ALL = { skills: true, hooks: true, mcps: true };
 const row = (id, extra = {}) => ({ name: id.split('@')[0], marketplace: id.split('@')[1] || '', scope: 'project', version: '1', enabled: true, ...extra });

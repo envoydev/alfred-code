@@ -13,7 +13,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 const selection = require('./install/selection.js');
 const { hashItem } = require('./install/library.js');
 const { writeSettings } = require('./install/settings.js');

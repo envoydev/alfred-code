@@ -206,7 +206,7 @@ test('the live manifest carries no MCP server, and every id the catalog listed h
         assert.ok(m, `${name}: ${row.addBack}`);
         assert.deepStrictEqual(JSON.parse(m[2]), record[m[1]], `${name}: the add-back is the record's ${m[1]} entry`);
     }
-    const retired = require('./install/manifest.js').loadManifest(path.join(__dirname, '..')).retired.mcps;
+    const retired = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..')).retired.mcps;
     for (const name of [...Object.keys(original), 'browser']) assert.ok(retired.includes(name), `${name} is in retired.mcps`);
 });
 

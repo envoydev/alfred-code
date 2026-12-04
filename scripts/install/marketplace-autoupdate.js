@@ -26,7 +26,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 
-const brand = require('./brand.js');
+const brand = require('./brand.mts');
 const { parseJson } = require('./json-file.js');
 
 const OFF_ENV = ['DISABLE_UPDATES', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'];
@@ -91,7 +91,7 @@ function layersOf({ projectRoot, env, managedFile })
 }
 
 // D10 (the U01 live check, 2026-11-03; the user's design): the marketplace the CORE is installed from is the stack's,
-// whatever its source - a local folder one included, which brand.js stackSlug matches only through ALFRED_CODE_MARKETPLACE.
+// whatever its source - a local folder one included, which brand.mts stackSlug matches only through ALFRED_CODE_MARKETPLACE.
 // Read from the account's installed_plugins.json (`plugins: { "<name>@<key>": [{ scope, projectPath, ... }] }`) as
 // `marketOf`'s listing rows, this project's record first, then a user-scope one, then any; a key the account no longer
 // registers is skipped, and a registry that is absent or not that shape reads as no record.

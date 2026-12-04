@@ -174,7 +174,7 @@ test('wiringRows: every dispatched Bash|PowerShell|Monitor row folds into ONE di
 });
 
 test('the manifest wires every dispatched guard on the shell tools, and nothing else on them but instrumentation', () => {
-  const { loadManifest } = require('./install/manifest.js');
+  const { loadManifest } = require('./install/manifest.mts');
   const rows = loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((row) => row.replace(/::$/, ''));
   for (const g of shell.GUARDS) assert.ok(rows.includes(`${g}.js::Bash|PowerShell|Monitor`), `${g} keeps its own Bash|PowerShell|Monitor catalog row`);
   const onShell = rows.filter((row) => { const m = row.split('::')[1] || ''; return !m.startsWith('@') && /(^|\|)(Bash|PowerShell|Monitor)(\||$)/.test(m); });
@@ -581,7 +581,7 @@ test('file-guards wiringRows: every guard\'s own file-tool row folds into ONE di
 
 test('file-guards: the table is the manifest\'s own file-tool rows, and nothing else PreToolUse sits on a file tool but instrumentation', () => {
   const fg = require(FILES);
-  const { loadManifest } = require('./install/manifest.js');
+  const { loadManifest } = require('./install/manifest.mts');
   const rows = loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((row) => row.replace(/::$/, ''));
   for (const [g, tools] of fg.GUARDS)
   {

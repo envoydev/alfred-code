@@ -96,7 +96,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseJson } = require('./install/json-file.js');
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
-const { isCore, rowOn, marketKey, stampFile: stampIn } = require('./install/brand.js');
+const { isCore, rowOn, marketKey, stampFile: stampIn } = require('./install/brand.mts');
 
 function arg(name, fallback)
 {
@@ -367,7 +367,7 @@ function newItemLines({ root, claudeDir, snapshot, settings, stampFile, compareL
     // The installer holds None only while the core that carries the hooks is enabled (it enables the
     // core regardless, and writes no hook none without it) - so the verdict holds it only then too.
     // Listed is enabled for the core: it is locked on, and the listing's flag can read false while
-    // it runs (brand.js rowOn, docs/plugin-cli-evidence.md S22).
+    // it runs (brand.mts rowOn, docs/plugin-cli-evidence.md S22).
     const coreOn = Boolean(listing && listing.some((r) => isCore(r.name) && rowOn(r)));
     const noneBefore = coreOn && shippedBefore.length > 0 && shippedBefore.every((h) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: hooksOff }));
     const rows = classifyNew({

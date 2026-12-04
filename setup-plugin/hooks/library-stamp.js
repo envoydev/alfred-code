@@ -81,7 +81,7 @@ function libraryWarning(input, root)
     try
     {
         ({ readLibrary, validItemName, readSeatsRoute } = require(path.join(root, 'scripts', 'install', 'stamp.js')));
-        ({ stampFile } = require(path.join(root, 'scripts', 'install', 'brand.js')));
+        ({ stampFile } = require(path.join(root, 'scripts', 'install', 'brand.mts')));
     }
     catch { return ''; }
     const account = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');

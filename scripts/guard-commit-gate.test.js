@@ -1630,7 +1630,7 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
   const skill = (id, name) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
   const ran = writeTranscript(dir, 'coverage-loop', [skill('a', 'loop-test-coverage-quality'), resultRow(undefined, '**Outcome**: SATISFIED on round 1')]);
   // the first name, on an older copy: read from the rename map, its one home
-  const { renamed } = require('./install/manifest.js').loadManifest(path.join(__dirname, '..'));
+  const { renamed } = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..'));
   const olds = Object.keys(renamed.skills).filter((k) => renamed.skills[k] === 'loop-test-coverage-quality' && !/^(alfred|project)-/.test(k));
   assert.ok(olds.length >= 1, 'the map renames the loop');
   for (const named of ['loop-test-coverage-quality', ...olds]) {

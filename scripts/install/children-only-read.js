@@ -1,6 +1,6 @@
 'use strict';
 // The root's trim keys (root-children-only-picks): reads the catalogs, the children and the root's own files, and hands them
-// to the pure verdict in children-only.js. Returns { want: { [name]: 'name-only' }, said: [line] }. A root that is no top
+// to the pure verdict in children-only.mts. Returns { want: { [name]: 'name-only' }, said: [line] }. A root that is no top
 // root, a switch at `all`, no child below, a catalog that cannot be read or a walk that stopped at the depth cap gets an
 // empty `want` - and the last two say why. It never requires child-hide.js (child-skills.js holds what both read).
 
@@ -14,8 +14,8 @@ const scanEvidence = require('../scan-evidence.js');
 const layout = require('../../stack/hooks/layout.js');
 const { parseJson } = require('./json-file.js');
 const { stackSkillsOf, relOnDisk } = require('./child-skills.js');
-const { signalsOf, trimmedSkills } = require('./children-only.js');
-const { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, sameRepoLine } = require('./children-only-constants.js');
+const { signalsOf, trimmedSkills } = require('./children-only.mts');
+const { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, sameRepoLine } = require('./children-only-constants.mts');
 
 const NOTHING = Object.freeze({ want: {}, said: [] });
 const SKILL_LINE = 'skill ';

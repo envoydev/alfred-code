@@ -15,7 +15,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const MANIFEST = path.join(ROOT, 'meta', 'stack-manifest.json');
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 
 const SIX_LISTS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'mcps'];
 // The stack ships no MCP server since 2.10.1: the list is kept, and empty (lint check 53 holds it there).
@@ -98,14 +98,14 @@ test('stack-manifest: a plugin from a third-party marketplace names the source i
     }
 });
 
-// The seed (scripts/install/manifest.js) is the ONE Node reader of the six lists - this proves it
+// The seed (scripts/install/manifest.mts) is the ONE Node reader of the six lists - this proves it
 // actually reads every one of them, in the spellings the rest of the install code depends on, off
 // the manifest committed on disk (not a fixture).
-test('stack-manifest: the seed (install/manifest.js) reads every list off this file', () =>
+test('stack-manifest: the seed (install/manifest.mts) reads every list off this file', () =>
 {
     const m = loadManifest(ROOT);
-    for (const key of SIX_LISTS) assert.ok(Array.isArray(m[key]) && (m[key].length > 0 || mayBeEmpty(key)), `install/manifest.js loaded no '${key}'`);
-    for (const key of SIX_LISTS) assert.ok(Array.isArray(m.retired[key]), `install/manifest.js loaded no retired.${key}`);
+    for (const key of SIX_LISTS) assert.ok(Array.isArray(m[key]) && (m[key].length > 0 || mayBeEmpty(key)), `install/manifest.mts loaded no '${key}'`);
+    for (const key of SIX_LISTS) assert.ok(Array.isArray(m.retired[key]), `install/manifest.mts loaded no retired.${key}`);
     assert.ok(m.hooks.every((h) => h.includes('::')), 'hooks render as file::matcher::args');
     assert.ok(m.skills.every((s) => s.includes('|')), 'skills render as repo|name');
     assert.ok(m.mcps.every((s) => s.includes('|')), 'mcps render as name|args');

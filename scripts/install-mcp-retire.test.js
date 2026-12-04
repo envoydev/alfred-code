@@ -301,7 +301,7 @@ test('identityOf / stackIdentities: a registration is the stack\'s by the packag
     assert.deepStrictEqual([...ids.sentry], ['http:https://mcp.sentry.dev/mcp/${SENTRY_SLUG}'], 'the add-back url is the user\'s, never the stack\'s');
     // Every retired server names what the stack registered, or its prune could never tell its own from the user's -
     // `browser` excepted: a selection token, never a registration name (T5 ruling).
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     for (const name of loadManifest(path.join(__dirname, '..')).retired.mcps.filter((n) => n !== 'browser'))
         assert.ok(ids[name] && ids[name].size, `${name}: no registration row in meta/retired-plugins.json`);
     assert.strictEqual(ids.browser, undefined, 'browser is no registration name');
@@ -633,7 +633,7 @@ test('mcp ledger: removeManaged takes a recorded unchanged entry, keeps an edite
 // --- the 2.0.0 rename (navigation, documentation, browser) ----------------------------------------
 // An older install names the servers serena, context7 and playwright-<engine> (2.3.x: browser-<engine>). The
 // manifest's `renamed.mcps` is the one table, each engine's old names a row of their own.
-const RENAMED = require('./install/manifest.js').loadManifest(path.join(__dirname, '..')).renamed.mcps;
+const RENAMED = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..')).renamed.mcps;
 
 test('rename: an old MCP name reads as its new one, an engine by its own row, anything else as it is', () =>
 {

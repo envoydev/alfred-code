@@ -1,4 +1,3 @@
-'use strict';
 // THE MANIFEST - the six lists, read from meta/stack-manifest.json.
 //
 // Until Phase 7b the JSON was generated FROM the sh twin, refusing to build when the ps1 disagreed
@@ -6,7 +5,7 @@
 // reader. This loader renders it into the entry SPELLINGS the shell twins used to write - `repo|name`,
 // `file.js::matcher::event`, `name|args`, `plugin@marketplace` - because every layer of this seed
 // still parses those spellings, and `scripts/build-marketplace.js`'s hook-wiring generator reads the
-// rendered `hooks` catalog the same way. `scripts/install-manifest.test.js` pins the loader's own
+// rendered `hooks` catalog the same way. `scripts/install-manifest.test.mts` pins the loader's own
 // contract; `scripts/stack-manifest.test.js` pins the manifest's shape.
 //
 // A row carrying `active: false` is SHIPPED BUT NOT SEEDED - a real state, not an absence. It stays
@@ -16,20 +15,61 @@
 // Two catalogs are kept UNFILTERED: hooks and mcps as SHIPPED. The selection narrows the live lists,
 // and the retirement passes have to name every hook and server the stack ever wrote - including the
 // ones this run did not pick.
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const MANIFEST = path.join('meta', 'stack-manifest.json');
+export interface SkillRow { repo: string; name: string; active?: boolean }
+export interface FileRow { file: string; active?: boolean }
+export interface HookRow { file: string; matcher?: string; event?: string; active?: boolean }
+export interface PluginRow { id: string; active?: boolean }
+export interface McpRow { name: string; args: string; active?: boolean }
+type Lists = { skills: string[]; agents: string[]; rules: string[]; hooks: string[]; plugins: string[]; mcps: string[] };
 
-const renderHook = (row) => `${row.file}::${row.matcher || ''}::${row.event || ''}`;
-const renderSkill = (row) => `${row.repo}|${row.name}`;
-const renderMcp = (row) => `${row.name}|${row.args}`;
+/** The shape of meta/stack-manifest.json as this loader reads it; every block may be missing. */
+export interface RawManifest
+{
+    skills?: SkillRow[];
+    agents?: FileRow[];
+    rules?: FileRow[];
+    hooks?: HookRow[];
+    plugins?: PluginRow[];
+    mcps?: McpRow[];
+    retired?: Partial<Lists>;
+    renamed?: { skills?: Record<string, string>; agents?: Record<string, string>; rules?: Record<string, string>; mcps?: Record<string, string>; hooks?: Record<string, string> };
+    renamedTopics?: Record<string, string>;
+    umbrellaParts?: Record<string, string[]>;
+}
 
-function loadManifest(sourceDir)
+export interface Manifest extends Lists
+{
+    catalogs: { hooks: string[]; mcps: string[]; plugins: string[]; skills: string[] };
+    retired: Lists;
+    renamed: { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string>; mcps: Record<string, string>; hooks: Record<string, string>; topics: Record<string, string>; parts: Record<string, string[]> };
+    rows: RawManifest;
+}
+
+export type NameKind = 'skills' | 'agents' | 'rules' | 'hooks';
+export interface StackNames
+{
+    skills: Set<string>;
+    agents: Set<string>;
+    rules: Set<string>;
+    hooks: Set<string>;
+    renamedSkills: Record<string, string>;
+    renamedAgents: Record<string, string>;
+}
+
+export const MANIFEST = path.join('meta', 'stack-manifest.json');
+
+export const renderHook = (row: HookRow): string => `${row.file}::${row.matcher || ''}::${row.event || ''}`;
+export const renderSkill = (row: SkillRow): string => `${row.repo}|${row.name}`;
+export const renderMcp = (row: McpRow): string => `${row.name}|${row.args}`;
+
+export function loadManifest(sourceDir: string): Manifest
 {
     const file = path.join(sourceDir, MANIFEST);
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const active = (rows) => (rows || []).filter((r) => r.active !== false);
+    const raw: RawManifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const active = <Row extends { active?: boolean }>(rows: Row[] | undefined): Row[] => (rows || []).filter((r) => r.active !== false);
 
     return {
         skills: active(raw.skills).map(renderSkill),
@@ -73,15 +113,15 @@ function loadManifest(sourceDir)
 // renamed map's old names and the retired lists - so a file under `.claude/` is told apart from the
 // project's own: `.claude/skills`, `agents`, `rules` and `hooks` are the project's folders too.
 // `renamedSkills` / `renamedAgents` are the old -> new maps themselves.
-function stackNames(manifest)
+export function stackNames(manifest: Manifest): StackNames
 {
-    const bare = (list, ext) => (list || []).map((f) => String(f).replace(ext, ''));
-    const rows = manifest.rows || {};
+    const bare = (list: string[] | undefined, ext: RegExp): string[] => (list || []).map((f) => String(f).replace(ext, ''));
+    const rows: RawManifest = manifest.rows || {};
     return {
-        skills: new Set([...manifest.catalogs.skills.map((e) => e.split('|').pop()), ...Object.keys(manifest.renamed.skills), ...manifest.retired.skills]),
+        skills: new Set([...manifest.catalogs.skills.map((e) => e.split('|').pop() ?? ''), ...Object.keys(manifest.renamed.skills), ...manifest.retired.skills]),
         agents: new Set([...bare((rows.agents || []).map((r) => r.file), /\.md$/), ...Object.keys(manifest.renamed.agents), ...bare(manifest.retired.agents, /\.md$/)]),
         rules: new Set([...bare((rows.rules || []).map((r) => r.file), /\.md$/), ...bare(manifest.retired.rules, /\.md$/)]),
-        hooks: new Set([...manifest.catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')), ...bare(manifest.retired.hooks, /\.js$/)]),
+        hooks: new Set([...manifest.catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')), ...bare(manifest.retired.hooks, /\.js$/)]),
         renamedSkills: manifest.renamed.skills,
         renamedAgents: manifest.renamed.agents,
     };
@@ -91,12 +131,10 @@ function stackNames(manifest)
 // kind `stackNames` read (`skills`, `agents`, `rules`). A catalog name like `typescript`, `npm` or
 // `markdown-docs` is a project's own as often as the stack's, so on its own it proves nothing: not an
 // install to take over (stamp.js legacySignature), not a copy the stack may overwrite (the library layer).
-function stackOwnName(names, kind, name)
+export function stackOwnName(names: StackNames | null | undefined, kind: NameKind, name: string): boolean
 {
     if (!names || !names[kind] || !names[kind].has(name)) return false;
     if (/^(alfred|project)-/.test(name)) return true;
     const was = kind === 'skills' ? names.renamedSkills : kind === 'agents' ? names.renamedAgents : null;
-    return Boolean(was) && Object.hasOwn(was, name);
+    return was !== null && Object.hasOwn(was, name);
 }
-
-module.exports = { loadManifest, stackNames, stackOwnName, renderHook, renderSkill, renderMcp, MANIFEST };

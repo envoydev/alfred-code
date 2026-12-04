@@ -251,8 +251,8 @@ function fire(file, env)
 
 // Review M4: the prelude runs from `.claude/hooks/` with no `scripts/install/` beside it, so it retypes
 // the core's name - this is what keeps it the installer's.
-test('the plugin name the prelude retypes is the one brand.js owns', () => {
-    const { BRAND } = require('./install/brand.js');
+test('the plugin name the prelude retypes is the one brand.mts owns', () => {
+    const { BRAND } = require('./install/brand.mts');
     assert.strictEqual(require(PRELUDE).CORE_PLUGIN, BRAND.core);
 });
 
@@ -626,7 +626,7 @@ test('every hook suite takes the containment helper, and no suite hands a hook t
     // hooks. A suite that only loads an engine (docs-versioning-rule's `node -e require(docs.js)`) is no hook suite. The
     // rule reads source text, so a suite reaching a hook only through a name built at run time slips past it - the
     // controls below hold one suite of each shape it must find.
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const entries = new Set(loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((r) => r.split('::')[0]));
     for (const f of fs.readdirSync(path.join(__dirname, '..', 'setup-plugin', 'hooks'))) if (f.endsWith('.js')) entries.add(f);
     for (const f of ['shell-guards.js', 'file-guards.js']) entries.add(f);

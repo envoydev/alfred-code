@@ -1,13 +1,21 @@
-'use strict';
 // The seed's settings pass reads meta/migrations.json - the real file, never a hand-fed list,
 // because the hand-fed unit test is what let the seed apply nothing for a whole release line.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const path = require('node:path');
-const { envMigrations } = require('./install/env-migrations.js');
-const { applyEnv } = require('./install/settings.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { envMigrations, type EnvMigrations } from './install/env-migrations.mts';
+import settings from './install/settings.js';
 
-const REAL = require(path.join(__dirname, '..', 'meta', 'migrations.json'));
+const require = createRequire(import.meta.url);
+
+type Env = Record<string, string>;
+type Say = (line: string) => void;
+interface ApplyOptions { catalog: string[]; migrations: EnvMigrations; log: Say; hooksAnswered?: boolean; hooksOff?: string[]; overlay?: Env; inherited?: Env; stackWrote?: () => boolean }
+// The one member of install/settings.js this file calls, typed by what the cases pass and read.
+const applyEnv = settings.applyEnv as unknown as (env: Env, options: ApplyOptions) => boolean;
+
+const REAL = require(path.join(import.meta.dirname, '..', 'meta', 'migrations.json'));
 
 test('every settings-env migration in the real file reaches applyEnv', () =>
 {
@@ -47,7 +55,7 @@ test('every settings-env migration in the real file reaches applyEnv', () =>
 
 test('an old install is migrated by the real file', () =>
 {
-    const env = { ALFRED_CODE_DOCS_PATH: 'docs', ALFRED_CODE_FRESH_SESSION_PCT: '60', ALFRED_CODE_FRESH_SESSION_DEFAULT: '250000', ALFRED_CODE_FRESH_SESSION_1M: '350000', ALFRED_CODE_FRESH_SESSION_200K: '150000', ALFRED_CODE_DEFAULT_CONTEXT_WINDOW: '200000', ALFRED_CODE_MONITOR: 'inject', ALFRED_CODE_CORRECTION_NUDGE: 'log', OTHER: 'x' };
+    const env: Env = { ALFRED_CODE_DOCS_PATH: 'docs', ALFRED_CODE_FRESH_SESSION_PCT: '60', ALFRED_CODE_FRESH_SESSION_DEFAULT: '250000', ALFRED_CODE_FRESH_SESSION_1M: '350000', ALFRED_CODE_FRESH_SESSION_200K: '150000', ALFRED_CODE_DEFAULT_CONTEXT_WINDOW: '200000', ALFRED_CODE_MONITOR: 'inject', ALFRED_CODE_CORRECTION_NUDGE: 'log', OTHER: 'x' };
     applyEnv(env, { catalog: [], migrations: envMigrations(REAL), log: () => {} });
     assert.equal(env.ALFRED_CODE_DOCS_PATH, 'docs');
     assert.ok(!('ALFRED_CODE_FRESH_SESSION_PCT' in env));
@@ -67,26 +75,26 @@ test('an old install is migrated by the real file', () =>
 // retirement line does - '(auto-detect)' was a leftover label that described no reseed.
 test('a reseed says which old stack seed it replaced', () =>
 {
-    const env = { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' };
-    const lines = [];
-    applyEnv(env, { catalog: [], migrations: envMigrations(REAL), log: (l) => lines.push(l) });
+    const env: Env = { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' };
+    const lines: string[] = [];
+    applyEnv(env, { catalog: [], migrations: envMigrations(REAL), log: (l: string) => lines.push(l) });
     assert.equal(env.ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, '180000');
-    assert.ok(lines.some((l) => /ALFRED_CODE_CONTEXT_WINDOW_DEFAULT reset to 180000 \(the old stack seed 300000\)/.test(l)), lines.join('\n'));
-    assert.ok(!lines.some((l) => l.includes('auto-detect')), 'no leftover label');
+    assert.ok(lines.some((l: string) => /ALFRED_CODE_CONTEXT_WINDOW_DEFAULT reset to 180000 \(the old stack seed 300000\)/.test(l)), lines.join('\n'));
+    assert.ok(!lines.some((l: string) => l.includes('auto-detect')), 'no leftover label');
 });
 
 // Item 12 of 2026-10-21: three tiers at `0` turned the offers off before the DEFAULT became a trigger. Since then the off
 // switch is all four keys, so an update writes the DEFAULT's `0` too - only over a value the stack seeded (or an absent key),
 // never over one the user typed.
-const TIERS_OFF = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0' };
-const run = (env, opts = {}) => { const lines = []; const changed = applyEnv(env, { catalog: [], migrations: envMigrations(REAL), log: (l) => lines.push(l), ...opts }); return { env, lines, changed }; };
+const TIERS_OFF: Env = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0' };
+const run = (env: Env, opts: Partial<ApplyOptions> = {}) => { const lines: string[] = []; const changed = applyEnv(env, { catalog: [], migrations: envMigrations(REAL), log: (l: string) => lines.push(l), ...opts }); return { env, lines, changed }; };
 
 test('three tiers at 0 carry the DEFAULT\'s old seed to 0, not to the new trigger seed', () =>
 {
     const { env, lines } = run({ ...TIERS_OFF, ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' });
     assert.equal(env.ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, '0');
-    assert.ok(lines.some((l) => /ALFRED_CODE_CONTEXT_WINDOW_DEFAULT set to 0 \(the stack seed 300000; the three tiers are 0, so the offers stay off\)/.test(l)), lines.join('\n'));
-    assert.ok(!lines.some((l) => l.includes('reset to 180000')), 'no reseed line first');
+    assert.ok(lines.some((l: string) => /ALFRED_CODE_CONTEXT_WINDOW_DEFAULT set to 0 \(the stack seed 300000; the three tiers are 0, so the offers stay off\)/.test(l)), lines.join('\n'));
+    assert.ok(!lines.some((l: string) => l.includes('reset to 180000')), 'no reseed line first');
 });
 
 test('three tiers at 0 carry an absent DEFAULT and the current seed the stack wrote to 0', () =>
@@ -105,7 +113,7 @@ test('one tier on or absent leaves the DEFAULT to the reseed', () =>
 {
     const on = run({ ...TIERS_OFF, ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' }).env;
     assert.equal(on.ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, '180000');
-    const gone = { ...TIERS_OFF, ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' };
+    const gone: Env = { ...TIERS_OFF, ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' };
     delete gone.ALFRED_CODE_CONTEXT_WINDOW_FOR_1M;
     assert.equal(run(gone).env.ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, '180000', 'an absent tier is seeded on, so the offers are not off');
 });
@@ -120,7 +128,7 @@ test('a re-run over the carried 0 changes nothing', () =>
 
 test('the overlay is carried in its own file, and an absent DEFAULT is never added to it', () =>
 {
-    const overlay = { ...TIERS_OFF, ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' };
+    const overlay: Env = { ...TIERS_OFF, ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '300000' };
     run({ ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '180000' }, { overlay });
     assert.equal(overlay.ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, '0');
     const bare = { ...TIERS_OFF };
@@ -147,8 +155,8 @@ test('a part or hook switched off with its old key becomes an entry in ALFRED_CO
     assert.equal(env.ALFRED_CODE_HOOKS_OFF, 'communication-reminder,docs-session:gate,guard-config-protection');
     for (const k of ['ALFRED_CODE_DOCS_GATE', 'ALFRED_CODE_PUSH_GATE', 'ALFRED_CODE_CONFIG_PROTECT']) assert.ok(!(k in env), k);
     assert.equal(env.OTHER, 'x');
-    assert.ok(lines.some((l) => FOLD_LOG.test(l)), lines.join('\n'));
-    assert.ok(lines.some((l) => /ALFRED_CODE_PUSH_GATE removed \(on - the part runs unless ALFRED_CODE_HOOKS_OFF names guard-ungated-commit:push\)/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l: string) => FOLD_LOG.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l: string) => /ALFRED_CODE_PUSH_GATE removed \(on - the part runs unless ALFRED_CODE_HOOKS_OFF names guard-ungated-commit:push\)/.test(l)), lines.join('\n'));
 });
 
 test('the fold makes the csv when there is none, never doubles an entry, and a re-run changes nothing', () =>
@@ -165,13 +173,13 @@ test('the fold makes the csv when there is none, never doubles an entry, and a r
 
 test('the fold lands where the csv takes effect: the overlay keeps its own, and a committed key also reaches an overlay csv', () =>
 {
-    const overlay = { ALFRED_CODE_DOCS_ASK: '0' };
-    const env = { ALFRED_CODE_HOOKS_OFF: 'communication-reminder' };
+    const overlay: Env = { ALFRED_CODE_DOCS_ASK: '0' };
+    const env: Env = { ALFRED_CODE_HOOKS_OFF: 'communication-reminder' };
     run(env, { overlay });
     assert.equal(overlay.ALFRED_CODE_HOOKS_OFF, 'communication-reminder,docs-session:ask', 'an overlay key folds into an overlay csv made from the one beneath');
     assert.equal(env.ALFRED_CODE_HOOKS_OFF, 'communication-reminder', 'the committed csv is not the overlay key\'s to change');
-    const held = { ALFRED_CODE_HOOKS_OFF: 'instrument-tool-usage' };
-    const committed = { ALFRED_CODE_HOOKS_OFF: '', ALFRED_CODE_DOCS_GATE: '0' };
+    const held: Env = { ALFRED_CODE_HOOKS_OFF: 'instrument-tool-usage' };
+    const committed: Env = { ALFRED_CODE_HOOKS_OFF: '', ALFRED_CODE_DOCS_GATE: '0' };
     run(committed, { overlay: held });
     assert.equal(committed.ALFRED_CODE_HOOKS_OFF, 'docs-session:gate', 'the team\'s file keeps the team\'s switch');
     assert.equal(held.ALFRED_CODE_HOOKS_OFF, 'instrument-tool-usage,docs-session:gate', 'and the overlay csv that shadows it carries it too');
@@ -179,7 +187,7 @@ test('the fold lands where the csv takes effect: the overlay keeps its own, and 
 
 test('a walk that answered the hooks layer rewrites the hook names and keeps every part entry', () =>
 {
-    const env = { ALFRED_CODE_HOOKS_OFF: 'instrument-tool-usage,docs-session:gate,guard-ungated-commit:push' };
+    const env: Env = { ALFRED_CODE_HOOKS_OFF: 'instrument-tool-usage,docs-session:gate,guard-ungated-commit:push' };
     applyEnv(env, { catalog: [], migrations: envMigrations(REAL), hooksAnswered: true, hooksOff: ['communication-reminder'], log: () => {} });
     assert.equal(env.ALFRED_CODE_HOOKS_OFF, 'communication-reminder,docs-session:gate,guard-ungated-commit:push');
 });
@@ -206,11 +214,11 @@ test('envMigrations translates each entry kind into its flat list', () =>
 
 test('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE is dropped only while it still holds the old stack seed', () =>
 {
-    const removed = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '40' };
+    const removed: Env = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '40' };
     applyEnv(removed, { catalog: [], migrations: envMigrations(REAL), log: () => {} });
     assert.ok(!('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE' in removed));
 
-    const kept = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '35' };
+    const kept: Env = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '35' };
     applyEnv(kept, { catalog: [], migrations: envMigrations(REAL), log: () => {} });
     assert.equal(kept.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, '35');
 });
@@ -224,12 +232,12 @@ test('the retired servers\' keys go whatever they hold, from the file and the ov
     const m = envMigrations(REAL);
     for (const key of SERVER_KEYS) assert.ok(m.retired.some(([k, when]) => k === key && when === null), `${key} is retired whatever it holds`);
     const env = Object.fromEntries(SERVER_KEYS.map((k) => [k, 'x']));
-    const overlay = { ALFRED_CODE_MEMORY_DB: '~/.alfred-memory/global.db', OTHER: 'y' };
-    const lines = [];
-    applyEnv(env, { catalog: [], migrations: m, overlay, log: (l) => lines.push(l) });
+    const overlay: Env = { ALFRED_CODE_MEMORY_DB: '~/.alfred-memory/global.db', OTHER: 'y' };
+    const lines: string[] = [];
+    applyEnv(env, { catalog: [], migrations: m, overlay, log: (l: string) => lines.push(l) });
     for (const key of SERVER_KEYS) assert.ok(!(key in env), `${key} left settings.json`);
     assert.deepEqual(overlay, { OTHER: 'y' }, 'the database path a level answer rewrote leaves the overlay too');
-    assert.ok(lines.some((l) => /settings\.local\.json env: ALFRED_CODE_MEMORY_DB removed \(retired - nothing reads it\)/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l: string) => /settings\.local\.json env: ALFRED_CODE_MEMORY_DB removed \(retired - nothing reads it\)/.test(l)), lines.join('\n'));
 });
 
 test('the scoring rename meets the older reseed: the stack\'s own 0 arrives as 1 under the new key, a typed 0 stays', () =>

@@ -25,7 +25,7 @@ const OWN = 'npm';
 const SC = 'ALFRED_CODE_SCORING';
 // [key, the stack's old seed, the value it resets to] - the env pass's reseed list (meta/migrations.json): an update moves
 // the stack's own old seeds (U16's idle wait, B1's scoring pair), and every other value an older install holds stays.
-const RESEEDS = require('./install/env-migrations.js').envMigrations(require('../meta/migrations.json')).reseed;
+const RESEEDS = require('./install/env-migrations.mts').envMigrations(require('../meta/migrations.json')).reseed;
 const { putWorkspace, readWorkspaceRecord, readWorkspaceValues } = require('./workspace-fixture.js');
 const reseeded = (env) => { const out = { ...env }; for (const [k, bad, to] of RESEEDS) if (out[k] === bad) out[k] = to; return out; };
 

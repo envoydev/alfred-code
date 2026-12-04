@@ -26,7 +26,7 @@ const path = require('node:path');
 const { deriveState, denySpec, agentHomes } = require('./derive-state.js');
 const { placement } = require('./plugin-placement.js');
 const { pluginsFor, readSelection, itemsOf } = require('./selection-plugins.js');
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 
 const ROOT = path.join(__dirname, '..');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'derive-state-'));
@@ -411,7 +411,7 @@ test('derive-state CLI: the routes read a ledgered local skills route back, so c
 {
     const { execFileSync } = require('node:child_process');
     const { valueHash } = require('./install/stamp.js');
-    const { BRAND } = require('./install/brand.js');
+    const { BRAND } = require('./install/brand.mts');
     const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
     const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'derive-routes-'));
     try

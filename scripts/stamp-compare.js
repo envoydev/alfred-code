@@ -24,7 +24,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { versionTag } = require('./install/source.js');
-const { BRAND, stampFile: stampIn } = require('./install/brand.js');
+const { BRAND, stampFile: stampIn } = require('./install/brand.mts');
 
 const STACK_PATHS = /^(stack|skills|agents|rules|hooks|templates)\//;
 

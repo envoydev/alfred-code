@@ -1,4 +1,3 @@
-'use strict';
 // THE MANIFEST LOADER - Phase 7, T4b; twin comparison removed in Phase 7b (R33).
 //
 // Until Phase 7b, one assertion here proved the loader rendered character-for-character what the sh
@@ -6,15 +5,15 @@
 // `meta/stack-manifest.json` is the only copy of the six lists left - there is nothing left to drift
 // FROM. What remains here is the loader's own contract: the rendered spellings every later layer of
 // the install depends on, active-vs-parked filtering, and the retired-block defaults.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { loadManifest } = require('./install/manifest.js');
+import { loadManifest } from './install/manifest.mts';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 
 // A fixture, not the shipped manifest: which plugin is parked changes with the release (R72 took
 // superpowers out of it), the loader's contract does not.
@@ -52,8 +51,6 @@ test('manifest: a hook wired on two events is two entries and one file', () =>
 
 test('manifest: a manifest with no retired block, or a partial one, prunes nothing it does not name', () =>
 {
-    const fs = require('node:fs');
-    const os = require('node:os');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'manifest-retired-'));
     try
     {

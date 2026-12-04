@@ -11,9 +11,9 @@ const { seatOfDenyRow } = require('../install/settings.js');
 const workspace = require('../install/workspace.js');
 const stampLib = require('../install/stamp.js');
 const selection = require('../install/selection.js');
-const { loadManifest } = require('../install/manifest.js');
+const { loadManifest } = require('../install/manifest.mts');
 const { parseJson } = require('../install/json-file.js');
-const { stampFile } = require('../install/brand.js');
+const { stampFile } = require('../install/brand.mts');
 const { layoutRows } = require('./layout-rows.js');
 const { KIND, FILE, EXCLUDES_KEY, MARKDOWN_EXTENSION } = require('./constants.js');
 

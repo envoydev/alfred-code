@@ -41,7 +41,7 @@ const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-incl
 const rt = require('./install/runtime.js');
 const { parseArgs } = require('./install/args.mts');
 const { REPORT_LINE_AT_TOP } = require('./install/report-constants.js');
-const { BRAND } = require('./install/brand.js');
+const { BRAND } = require('./install/brand.mts');
 
 // This CLI's own flags stop at `--`; what follows is `answer`'s installer arguments.
 const own = process.argv.indexOf('--') < 0 ? process.argv : process.argv.slice(0, process.argv.indexOf('--'));

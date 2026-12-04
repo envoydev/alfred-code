@@ -1188,7 +1188,7 @@ function hooksOffOf(repo)
 // first update must name each hook the project does not wire, and a None must not come back.
 test('seed update --installed-only: a pre-11b hooks-copy-route install - its picks stay wired, the rest are named off, a None holds', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     // `off`: a plugin-route install flipped to the copies - no prelude, no hook on disk, the off-state
@@ -1239,7 +1239,7 @@ test('seed update --installed-only: a pre-11b hooks-copy-route install - its pic
 // every hook but the one named off ends on, never the one left in the folder with every other one named off.
 test('seed update --installed-only: an unwired stack hook under a stamp with no hooks route is no pick - every hook but the one named off stays on (R94)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const { result } = seedRun('update', 'skill markdown-style\n', {
@@ -1269,7 +1269,7 @@ test('seed update --installed-only: an unwired stack hook under a stamp with no 
 // removes them with the hooks, so copy -> plugin -> copy comes back with the plugin route's answer.
 test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a None', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const copies = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
@@ -1397,7 +1397,7 @@ test('seed: the copied hooks run as CommonJS in a "type": "module" project, on b
 // run on the copy route must not read that leftover as the user's None.
 test('seed update --installed-only: a plugin-route project with a leftover prelude keeps its hooks on the copy route', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
     const prepare = (off) => (repo) =>
     {
@@ -1570,7 +1570,7 @@ test('seed: a copy-route None survives a plugin-route run that dies after the ma
 test('seed: a plugin-to-copy run that dies after some hook copies never reads the partial folder as picks (m8)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))];
     const kept = shipped.filter((h) => !OFF.includes(h));
     for (const route of ['mixed', 'full copy'])
@@ -1616,7 +1616,7 @@ test('seed: a plugin-to-copy run that dies after some hook copies never reads th
 test('seed: a copy-route run that dies after the hooks layer keeps the user\'s hook picks, never every hook (N7)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const kept = [...new Set(loadManifest(ROOT).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))].filter((h) => !OFF.includes(h));
     for (const route of ['full copy', 'mixed'])
     {
@@ -1839,7 +1839,7 @@ test('seed: a personal ALFRED_CODE_HOOKS_VIA_PLUGIN=false in settings.local.json
 // the copies and the wiring, both written there; settings.json is not written.
 test('seed: on a switch to the hooks copy route at project scope, settings.local.json\'s ALFRED_CODE_HOOKS_OFF decides the copies and the wiring it holds (was C5, N6)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const { result } = seedRun(['install', 'update'], 'skill markdown-style\n', {

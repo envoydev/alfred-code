@@ -523,7 +523,7 @@ test('installState: an unstamped legacy copy-route install reads legacy-unstampe
     const stamp = require('./install/stamp.js');
     const { spawnSync } = require('node:child_process');
     const { neverSetUp } = require('../stack/hooks/hook-prelude.js');
-    const { renamed } = require('./install/manifest.js').loadManifest(path.join(__dirname, '..'));
+    const { renamed } = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..'));
     const oldSkills = Object.keys(renamed.skills).slice(0, 3);
     const oldSeat = `${Object.keys(renamed.agents)[0]}.md`;
     const legacyKey = { ALFRED_CODE_DOCS_PATH: '.claude/docs' };
@@ -579,7 +579,7 @@ test('M3 installState: generic catalog names are no signature - one stack env ke
     assert.strictEqual(state(own), 'not-installed');
     assert.strictEqual(stamp.legacySignature(own), false);
     // Positive control: names only the stack uses - its prefixes, a renamed item's old name - still count.
-    const { renamed } = require('./install/manifest.js').loadManifest(path.join(__dirname, '..'));
+    const { renamed } = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..'));
     const olds = Object.keys(renamed.skills);
     const prefixed = olds.find((n) => /^project-/.test(n));
     const bareOld = olds.find((n) => !/^(alfred|project)-/.test(n));

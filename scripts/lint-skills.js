@@ -1603,7 +1603,7 @@ function main()
     const raw = readStackManifest();
     const primary = manifestSkillMap(raw.skills);   // canonical SKILLS view
     // The manifest's SKILLS rows name this repo's own skills by its GitHub slug.
-    const HOUSE_REPO = require('./install/brand.js').BRAND.slug;
+    const HOUSE_REPO = require('./install/brand.mts').BRAND.slug;
 
     // 1. Every skill dir has a SKILL.md whose YAML frontmatter loads cleanly,
     //    names the skill after its directory, and carries a non-empty description.
@@ -2737,7 +2737,7 @@ function main()
     for (const finding of lintRetiredQuality(repoTextFiles())) flag(finding);
     // 70b. Each umbrella's parts have one home.
     {
-        const { renamed } = require('./install/manifest.js').loadManifest(ROOT);
+        const { renamed } = require('./install/manifest.mts').loadManifest(ROOT);
         const { QUALITY_TOPICS } = require('../stack/hooks/hook-prelude.js');
         const umbrellas = Object.entries(renamed.parts).map(([name, parts]) =>
         {
@@ -3317,7 +3317,7 @@ function jsonStrings(text)
 }
 function lintRetiredQuality(files, map)
 {
-    if (!map) { const { renamed } = require('./install/manifest.js').loadManifest(ROOT); map = { renamedSkills: renamed.skills, renamedTopics: renamed.topics, umbrellaParts: renamed.parts }; }
+    if (!map) { const { renamed } = require('./install/manifest.mts').loadManifest(ROOT); map = { renamedSkills: renamed.skills, renamedTopics: renamed.topics, umbrellaParts: renamed.parts }; }
     const tokens = retiredQualityTokens(map);
     const out = [];
     const hits = (file, line, text) =>
@@ -3546,7 +3546,7 @@ function lintMarketplaceEntries(liveIn, root)
     if (live && Object.prototype.hasOwnProperty.call(live, 'renames'))
         findings.push('.claude-plugin/plugin.json carries a `renames` key - a rename strands an install with no hooks and no skills (docs/plugin-cli-evidence.md S11, S16); update migrates a renamed id instead');
     if (fs.existsSync(path.join(base, '.claude-plugin', 'marketplace.json')))
-        findings.push(`.claude-plugin/marketplace.json is back at the root - the catalog lives in ${require('./install/brand.js').BRAND.catalog}; list a plugin there, never here`);
+        findings.push(`.claude-plugin/marketplace.json is back at the root - the catalog lives in ${require('./install/brand.mts').BRAND.catalog}; list a plugin there, never here`);
     return findings;
 }
 

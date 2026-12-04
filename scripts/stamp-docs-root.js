@@ -49,7 +49,7 @@ function resolveDocsRoot(claudeDir)
 function scopedSettings(root)
 {
     const claudeDir = path.join(root, '.claude');
-    const { stampFile } = require('./install/brand.js');
+    const { stampFile } = require('./install/brand.mts');
     const { readStampScope } = require('./install/stamp.js');
     const { settingsTarget } = require('./install/settings.js');
     const scope = readStampScope(stampFile(claudeDir).read || '') === 'local' ? 'local' : 'project';
@@ -113,7 +113,7 @@ function restampLibraryHash(claudeDir, ruleFile)
     let stampFile, hashItem;
     try
     {
-        ({ stampFile } = require('./install/brand.js'));
+        ({ stampFile } = require('./install/brand.mts'));
         ({ hashItem } = require('./install/library.js'));
     }
     catch { return; }

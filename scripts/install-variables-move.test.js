@@ -22,7 +22,7 @@ const SEL = 'skill markdown-style\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'local', enabled: true }]);
 const CATALOG = require('../meta/environment.json').env.map((r) => r.key);
 // [key, the stack's old seed, the value it resets to] - the env pass's reseed list
-const { reseed: RESEEDS, retired: RETIRED, renames: RENAMES } = require('./install/env-migrations.js').envMigrations(require('../meta/migrations.json'));
+const { reseed: RESEEDS, retired: RETIRED, renames: RENAMES } = require('./install/env-migrations.mts').envMigrations(require('../meta/migrations.json'));
 const SETTINGS_KEYS = ['ALFRED_CODE_HOOKS_OFF'];
 // A `seed: false` row (WORKSPACE, FRESH_SESSION_PAYBACK) is never written into a project, so it never moves either.
 const UNSEEDED = require('../meta/environment.json').env.filter((r) => r.seed === false).map((r) => r.key);

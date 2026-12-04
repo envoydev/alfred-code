@@ -60,7 +60,7 @@ const os = require('os');
 const path = require('path');
 const readline = require('readline');
 const { createHash } = require('crypto');
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 const { parseJson } = require('./install/json-file.js');
 const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.js');
 
@@ -1099,7 +1099,7 @@ const CATALOG_DIR = path.join(__dirname, '..', 'stack');
 // had been there. Two more bundles carried a rule and an MCP name the session's own listing did
 // not have.
 function readInstallStamp(claudeDir) {
-  return readStampFile(require('./install/brand.js').stampFile(claudeDir).read);
+  return readStampFile(require('./install/brand.mts').stampFile(claudeDir).read);
 }
 // The same read of one stamp FILE: a bundle's `context/alfred-code.stamp`, which the collector copied at collect time.
 function readStampFile(file) {
@@ -1191,7 +1191,7 @@ function installedDuring(installed, firstTs, lastTs) {
 // `bundleDir` holds the transcript: when no stamp is reachable on this machine (the project is gone, or the bundle was
 // analysed elsewhere), the copy the collector took into `<bundleDir>/context/` stands in, labelled as read at collect time.
 function resolveInventory(explicitDir, cwd, sessionLastTs, sessionFirstTs, bundleDir) {
-  const copy = bundleDir ? readStampFile(path.join(bundleDir, 'context', require('./install/brand.js').BRAND.stamp)) : null;
+  const copy = bundleDir ? readStampFile(path.join(bundleDir, 'context', require('./install/brand.mts').BRAND.stamp)) : null;
   const stampOf = (d) => readInstallStamp(d) || (copy && { ...copy, fromBundle: true });
   const inv = inventoryOnDisk(explicitDir, cwd, sessionLastTs, sessionFirstTs, stampOf);
   if (!inv.stamp && copy) inv.stamp = { ...copy, fromBundle: true };
@@ -1530,7 +1530,7 @@ function buildVintage(inv, main) {
 function inventoryFor(acc, inventoryDir, main, bundleDir) {
   const cwd = main.cwd;
   // A folder only joins the key when it carries a stamp copy, so a native projects folder still resolves once per cwd.
-  const stampDir = bundleDir && fs.existsSync(path.join(bundleDir, 'context', require('./install/brand.js').BRAND.stamp)) ? bundleDir : '';
+  const stampDir = bundleDir && fs.existsSync(path.join(bundleDir, 'context', require('./install/brand.mts').BRAND.stamp)) ? bundleDir : '';
   const key = `${inventoryDir || ''}|${cwd || ''}|${main.firstTs || ''}|${main.lastTs || ''}|${stampDir}`;
   let hit = acc.invCache.get(key);
   if (!hit) {
@@ -1545,7 +1545,7 @@ function inventoryFor(acc, inventoryDir, main, bundleDir) {
 // old name a release renamed read as its new one (manifest `renamed`).
 let houseRenamed = null;
 function houseBare(name) {
-  const { BRAND } = require('./install/brand.js');
+  const { BRAND } = require('./install/brand.mts');
   if (!houseRenamed) { const { renamed } = loadManifest(path.join(__dirname, '..')); houseRenamed = { ...renamed.skills, ...renamed.agents }; }
   const bare = String(name || '').replace(new RegExp(`^${BRAND.core}(?:-[a-z0-9-]+)?:`), '');
   return Object.hasOwn(houseRenamed, bare) ? houseRenamed[bare] : bare;

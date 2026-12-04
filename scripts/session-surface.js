@@ -23,7 +23,7 @@ const { spawnCommand } = require('./install/runtime.js');
 const { frontmatterOf, frontmatterValue, injectedRuleText, listedTools } = require('./always-on-surface.mts');
 const { findDuplicates } = require('./find-duplicate-rules.mts');
 const { scrubbed, strayWrites, strayRoots } = require('./hook-test-env.mts');
-const { BRAND } = require('./install/brand.js');
+const { BRAND } = require('./install/brand.mts');
 const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.js');
 
 const ROOT = path.join(__dirname, '..');

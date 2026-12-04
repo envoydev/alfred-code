@@ -29,13 +29,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { placement, CORE } = require('./plugin-placement.js');
 const { timeoutFor, asyncFor, onFailureFor } = require('./install/settings.js');
-const { loadManifest } = require('./install/manifest.js');
+const { loadManifest } = require('./install/manifest.mts');
 const { HOOK_PROFILES } = require('../stack/hooks/hook-prelude.js');
 const { wiringRows } = require('../stack/hooks/shell-guards.js');
 const fileGuards = require('../stack/hooks/file-guards.js');
 const historySession = require('../stack/hooks/history-session.js');
 
-const { BRAND } = require('./install/brand.js');
+const { BRAND } = require('./install/brand.mts');
 
 const REPO = path.resolve(__dirname, '..');
 const ENTRIES_FILE = path.join(REPO, 'meta/plugin-entries.json');
@@ -194,7 +194,7 @@ function serialize(entries)
 // where each row renders to `file::matcher::args` and a matcher starting with `@` names its own
 // event (`@Stop`, `@SessionStart:compact`) instead of PreToolUse. Reading that list rather than
 // retyping it is what keeps the plugin wiring and the settings.json wiring from drifting - both the
-// seed (scripts/install/manifest.js) and this generator read the same file - and the lint fails
+// seed (scripts/install/manifest.mts) and this generator read the same file - and the lint fails
 // when the generated entry goes stale.
 //
 // The hooks are declared INLINE in the core entry, not through a `hooks/hooks.json` at the shared

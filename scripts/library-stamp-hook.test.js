@@ -17,11 +17,11 @@ test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force:
 
 const stampOf = (version) => `sha: ${'a'.repeat(40)}\nversion: ${version}\npicked-skills: demo\npicked-agents: \nlibrary-skills: demo=aa\nlibrary-agents: \n`;
 
-// The repo files the hook loads from a plugin root: stamp.js and brand.js, and everything they require at load, followed
+// The repo files the hook loads from a plugin root: stamp.js and brand.mts, and everything they require at load, followed
 // across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.js at load). The pinned
 // test below walks the eager requires, so a missing file is never the six silent no-ops it was - develop went red on
 // exactly this in 2.1.6, an eager `../../` require the old `./`-only pin never saw.
-const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/brand.js', 'scripts/install/json-file.js', 'stack/hooks/json-file.js', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
+const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/brand.mts', 'scripts/install/json-file.js', 'stack/hooks/json-file.js', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
 // A plugin root holding the files the hook reads - the stamp reader (with the prelude its install-state
 // read walks) and the release version - and a project with (or without) a stamp. `record` leaves a
 // copied engine in the project, `globalStamp` a stamp in the account dir the hook must never read.
@@ -190,11 +190,11 @@ test('a stamp from before 2.1.0 under a 2.1 core names the skew window and the u
     assert.match(stale.systemMessage, /library copies are from 2\.1\.0, the stack is 2\.2\.0/);
 });
 
-test('the installer files the hook loads standalone are copied whole: every eager local require of stamp.js and brand.js is in the fixture', () =>
+test('the installer files the hook loads standalone are copied whole: every eager local require of stamp.js and brand.mts is in the fixture', () =>
 {
     // Every top-level `const ... = require('<relative>')`, followed from file to file - a require inside a function is lazy.
     const eager = new Set();
-    const queue = ['scripts/install/stamp.js', 'scripts/install/brand.js'];
+    const queue = ['scripts/install/stamp.js', 'scripts/install/brand.mts'];
     while (queue.length)
     {
         const f = queue.shift();
@@ -203,7 +203,7 @@ test('the installer files the hook loads standalone are copied whole: every eage
         for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.(?:js|mts))'\)/gm))
             queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1])));
     }
-    assert.deepStrictEqual([...eager].filter((f) => !HOOK_INSTALL_FILES.includes(f)), [], 'a file stamp.js or brand.js now requires at load is not in the plugin fixture (and the hook would fail open, silently)');
+    assert.deepStrictEqual([...eager].filter((f) => !HOOK_INSTALL_FILES.includes(f)), [], 'a file stamp.js or brand.mts now requires at load is not in the plugin fixture (and the hook would fail open, silently)');
     assert.deepStrictEqual(HOOK_INSTALL_FILES.filter((f) => !eager.has(f)), [], 'the fixture copies a file nothing loads eagerly any more');
     // The one place a BOM strip must not diverge: json-file.js is what every installer reader uses.
     assert.ok(fs.existsSync(path.join(REPO, 'scripts', 'install', 'json-file.js')));

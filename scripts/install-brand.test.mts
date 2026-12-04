@@ -1,12 +1,12 @@
-'use strict';
 // THE NAME: the marketplace key is read from what is registered (a registered key never changes),
 // the core and the stamp under the one current spelling.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const brand = require('./install/brand.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import * as brand from './install/brand.mts';
 const { marketKey, isCore, stampFile, alwaysOn, rowOn, BRAND } = brand;
 
 test('the marketplace key follows the installed core, not the manifest name', () =>
@@ -30,7 +30,7 @@ test('only the core name is the core', () =>
 // 2.0.0 folds the hooks into the core: there is no hooks entry to name.
 test('the hooks ride the core - no hooks entry name, and the core reads enabled whatever its flag', () =>
 {
-    assert.strictEqual(BRAND.hooks, undefined);
+    assert.strictEqual((BRAND as Record<string, unknown>).hooks, undefined);
     assert.ok(!('isHooks' in brand));
     assert.ok(alwaysOn('alfred-code') && !alwaysOn('alfred-code-hooks') && !alwaysOn('serena'));
     assert.strictEqual(rowOn({ name: BRAND.core, enabled: false }), true, 'the core reads enabled whatever its flag (S22)');
@@ -59,8 +59,8 @@ test('a registration from the old catalog repo is still the stack, and its move 
     const old = [{ name: 'envoydev', source: { source: 'github', repo: 'envoydev/alfred-code' } }];
     assert.equal(brand.marketOf({ listing: [], marketplaces: old }).known, true, 'the old slug is the stack');
     assert.equal(marketKey({ listing: [], marketplaces: [{ name: 'mine', source: 'github', repo: 'envoydev/alfred-code' }] }), 'mine');
-    assert.match(brand.movedCatalog(old, 'envoydev'), /^!! the envoydev marketplace is registered from envoydev\/alfred-code, which no longer serves it - the catalog moved to envoydev\/plugins-marketplaces/);
-    assert.match(brand.movedCatalog([{ name: 'envoydev', source: 'git', url: 'https://github.com/envoydev/alfred-code.git' }], 'envoydev'), /^!! /, 'a git URL names the repo too');
+    assert.match(brand.movedCatalog(old, 'envoydev') as string, /^!! the envoydev marketplace is registered from envoydev\/alfred-code, which no longer serves it - the catalog moved to envoydev\/plugins-marketplaces/);
+    assert.match(brand.movedCatalog([{ name: 'envoydev', source: 'git', url: 'https://github.com/envoydev/alfred-code.git' }], 'envoydev') as string, /^!! /, 'a git URL names the repo too');
     assert.equal(brand.movedCatalog([{ name: 'envoydev', source: { source: 'github', repo: 'envoydev/plugins-marketplaces' } }], 'envoydev'), null, 'the new catalog says nothing');
     assert.equal(brand.movedCatalog(old, 'other'), null, 'only the key this run uses');
     assert.equal(brand.movedCatalog([], 'envoydev'), null);
@@ -99,9 +99,8 @@ test('an enabled core wins over a parked one, and a parsed listing row reads lik
     assert.equal(marketKey({ listing: 'garbage', marketplaces: null }), BRAND.marketplace);
 });
 
-const { spawnSync } = require('node:child_process');
-const SEED = path.join(__dirname, 'install', 'alfred-code.js');
-const scrubbed = () => { const env = { ...process.env }; for (const k of Object.keys(env)) if (/^ALFRED_CODE_/.test(k)) delete env[k]; return env; };
+const SEED = path.join(import.meta.dirname, 'install', 'alfred-code.js');
+const scrubbed = (): NodeJS.ProcessEnv => { const env = { ...process.env }; for (const k of Object.keys(env)) if (/^ALFRED_CODE_/.test(k)) delete env[k]; return env; };
 
 test('the seed prints its usage on --help', () =>
 {

@@ -20,7 +20,7 @@
 // would pay five download timeouts and report five failures for one root cause.
 const fs = require('node:fs');
 const path = require('node:path');
-const { BRAND } = require('./brand.js');
+const { BRAND } = require('./brand.mts');
 
 // The one validity test every route shares: a directory counts as the stack only when it carries
 // BOTH trees, so an interrupted cache write is passed over rather than half-installed.

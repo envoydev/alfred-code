@@ -1391,7 +1391,7 @@ test('a quality run is read by its part: code and the chain review, architecture
             assert.strictEqual(marks(s).part, part, `typed ${args}: its part`);
         }
         // an older copy still installed under a merged name: read from the rename map, its one home
-        const { renamed } = require('./install/manifest.js').loadManifest(path.join(__dirname, '..'));
+        const { renamed } = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..'));
         const older = Object.keys(renamed.topics).find((k) => renamed.topics[k] === 'code-quality');
         assert.ok(older && heldRead(p.hook(pre('Skill', { skill: older }, sid()))), `an older copy (${older}) is still a review run`);
     }

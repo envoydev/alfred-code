@@ -1,25 +1,26 @@
-'use strict';
 // The verdict of which skills a workspace root holds only for its children (root-children-only-picks, Task 2): pure values in,
 // names out. The catalog cases read the shipped meta files; every other case builds its own signals.
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const childrenOnly = require('./install/children-only.js');
-const { NAME_ONLY, ROOT_SKILLS, trimLogLine, CAP_LINE, catalogLine } = require('./install/children-only-constants.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import * as childrenOnly from './install/children-only.mts';
+import { NAME_ONLY, ROOT_SKILLS, trimLogLine, CAP_LINE, catalogLine } from './install/children-only-constants.mts';
 
-const META = path.join(__dirname, '..', 'meta');
+const require = createRequire(import.meta.url);
+const META = path.join(import.meta.dirname, '..', 'meta');
 const evidence = require(path.join(META, 'evidence.json'));
 const graph = require(path.join(META, 'stack-graph.json'));
 const recommendations = require(path.join(META, 'recommendations.json'));
 
 const SKILL = 'angular-conventions';
-const signalsFor = (names) => childrenOnly.signalsOf({ names, evidence, graph, stacks: recommendations.stacks });
+const signalsFor = (names: string[]) => childrenOnly.signalsOf({ names, evidence, graph, stacks: recommendations.stacks });
 const base = () => ({
     linked: [SKILL, 'ionic'],
-    locked: new Set(),
+    locked: new Set<string>(),
     children: [{ skills: [SKILL, 'ionic'], sameRepo: false }],
     signals: new Map([[SKILL, { evidence: false, globs: ['**/*.component.ts'] }], ['ionic', { evidence: false, globs: [] }]]),
-    evidenceHits: new Set(),
+    evidenceHits: new Set<string>(),
     rootFiles: ['README.md'],
 });
 const trimmed = (change = {}) => childrenOnly.trimmedSkills({ ...base(), ...change });
@@ -108,8 +109,8 @@ test('a root src/app/x.component.ts keeps angular-conventions and typescript', (
 test('a stack rule path keeps ionic-security', () =>
 {
     const signals = signalsFor(['ionic-security']);
-    assert.ok(signals.get('ionic-security').globs.includes('**/src/app/**/*.ts'), 'the glob comes from a rule of the ionic-angular stack');
-    const run = (rootFiles) => childrenOnly.trimmedSkills({
+    assert.ok(signals.get('ionic-security')?.globs.includes('**/src/app/**/*.ts'), 'the glob comes from a rule of the ionic-angular stack');
+    const run = (rootFiles: string[]) => childrenOnly.trimmedSkills({
         linked: ['ionic-security'], locked: new Set(), children: [{ skills: ['ionic-security'], sameRepo: false }],
         signals, evidenceHits: new Set(), rootFiles,
     });
@@ -131,7 +132,7 @@ test('a no-signal skill of the real catalog (ionic) is never trimmed', () =>
 test('signalsOf reads evidence.skills and unions the globs of the rules and the stacks', () =>
 {
     const got = signalsFor(['angular-material', 'typescript', 'dotnet-testing']);
-    assert.strictEqual(got.get('angular-material').evidence, true);
+    assert.strictEqual(got.get('angular-material')?.evidence, true);
     assert.deepStrictEqual(got.get('dotnet-testing'), { evidence: false, globs: ['**/*.cs'] });
-    assert.ok(got.get('typescript').globs.includes('**/*.ts') && got.get('typescript').globs.includes('**/angular.json'));
+    assert.ok(got.get('typescript')?.globs.includes('**/*.ts') && got.get('typescript')?.globs.includes('**/angular.json'));
 });

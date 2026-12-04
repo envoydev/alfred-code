@@ -82,9 +82,9 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { stampFile } = require('./brand.js');
+const { stampFile } = require('./brand.mts');
 // Fix round 1: inlined rather than `require('../derive-state.js')` - that module pulls in
-// selection-plugins.js, plugin-placement.js, install/manifest.js, hook-prelude.js and install/
+// selection-plugins.js, plugin-placement.js, install/manifest.mts, hook-prelude.js and install/
 // plugins.js, a heavy graph for a one-line splitter, and every consumer of stamp.js (library-
 // stamp.js's SessionStart hook included) would have had to ship the whole chain just to get this.
 // Kept identical to derive-state.js's own copy (scripts/derive-state.js:200) - a drift there is a
@@ -716,7 +716,7 @@ function worktreeMain(projectRoot)
 // hits claim the tree; one never does - skills alone are the project's own as often as the stack's. The
 // hooks' record list is NOT extended, so they stay down until the update writes the stamp. `manifest`
 // defaults to this tree's own; an unreadable one claims nothing. M3: a name counts only when a project could
-// not plausibly have it of its own (manifest.js stackOwnName) - `typescript`, `npm`, `markdown-docs` are a
+// not plausibly have it of its own (manifest.mts stackOwnName) - `typescript`, `npm`, `markdown-docs` are a
 // project's as often as the stack's, and a tree an uninstall left (a changed env key kept) beside them is no
 // install to take over.
 const STACK_ENV_KEY = /^ALFRED_CODE_/;
@@ -726,7 +726,7 @@ function legacySignature(root, { manifest } = {})
     let own;
     try
     {
-        const layer = require('./manifest.js');
+        const layer = require('./manifest.mts');
         names = layer.stackNames(manifest || layer.loadManifest(path.join(__dirname, '..', '..')));
         own = (kind) => (n) => layer.stackOwnName(names, kind, n);
     }

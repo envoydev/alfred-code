@@ -26,7 +26,7 @@ const { isDeepStrictEqual } = require('node:util');
 
 const { parseArgs, FLAG_LIST, ENUMS } = require('./args.mts');
 const { createSource, compareVersions } = require('./source.js');
-const { loadManifest, stackNames, stackOwnName } = require('./manifest.js');
+const { loadManifest, stackNames, stackOwnName } = require('./manifest.mts');
 const selection = require('./selection.js');
 const plugins = require('./plugins.js');
 const dataRoot = require('../../stack/mcp/data-root.js');
@@ -74,8 +74,8 @@ const runtime = require('./runtime.js');
 const { snapshotSessionError } = require('./run-session.js');
 const { RUN_SESSION_FILE, SESSION_ENV } = require('./run-session-constants.js');
 const { readJson, formatOf, stringifyLike } = require('./json-file.js');
-const { envMigrations } = require('./env-migrations.js');
-const { BRAND, marketOf, movedCatalog } = require('./brand.js');
+const { envMigrations } = require('./env-migrations.mts');
+const { BRAND, marketOf, movedCatalog } = require('./brand.mts');
 const { envOf, hookDisabled } = require('../../stack/hooks/hook-prelude.js');
 
 const USAGE = `alfred-code - install or update the Claude Code stack into a project.
@@ -285,7 +285,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
 
     // THE MARKETPLACE KEY every stack spec of this run is spelled with: the key whose core is installed,
     // else a registration of the stack's repo, else the current name - read from the listings, never
-    // assumed (brand.js marketOf).
+    // assumed (brand.mts marketOf).
     const readRaw = () => (hasClaude ? rt.capture('claude', ['plugin', 'list', '--json'], { cwd: projectRoot, env: cliEnv }) : '');
     const readMarkets = () => (hasClaude ? plugins.parseMarketplaces(rt.capture('claude', ['plugin', 'marketplace', 'list', '--json'], { cwd: projectRoot, env: cliEnv })) : []);
     let market = BRAND.marketplace;
@@ -1681,7 +1681,7 @@ function retiredKeep(ctx, kind, dir)
 }
 
 // M3: a skill folder already in `.claude/skills` the stack may treat as its own copy (`claims`) - the stamp
-// records it (a library hash, or a pick), only the stack uses the name (manifest.js stackOwnName), or its
+// records it (a library hash, or a pick), only the stack uses the name (manifest.mts stackOwnName), or its
 // SKILL.md carries a heading the stack has shipped under that name (the frontmatter `name` and `description`, the
 // current one or a past one from meta/skill-headings.json: a copy whose body, references or tool spellings moved on
 // is still the stack's, and so is one copied before the stamp recorded skills; a project's own skill has words of its

@@ -309,7 +309,7 @@ const plantWithOwn = (repo, extraEnv = {}) =>
 test('install-scope: update --scope local --installed-only keeps the hooks settings.json switched off, and settings.json keeps only what is not the stack\'s (N5)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const kept = [...new Set(loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))]
         .filter((h) => !OFF.includes(h));
     const offOf = (text) => String(JSON.parse(text).env.ALFRED_CODE_HOOKS_OFF || '').split(',').filter(Boolean).sort();
@@ -343,7 +343,7 @@ for (const [label, listFails] of [['a readable listing', false], ['a failing cla
             ALFRED_CODE_DOCS_PATH: 'docs/gen', ALFRED_CODE_PUSH_GATE: '0', ALFRED_CODE_HISTORY: '0',
             ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_DOCS_VERSIONING: 'local',
         };
-        const { loadManifest } = require('./install/manifest.js');
+        const { loadManifest } = require('./install/manifest.mts');
         const { readBackSettings } = require('./install/settings.js');
         const kept = [...new Set(loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))]
             .filter((h) => !OFF.includes(h));
@@ -512,7 +512,7 @@ test('install-scope: a local install moved to project scope keeps its rows in se
 // Otherwise configure's read-back lists the hook as on, and a --drop lands in settings.json, shadowed.
 test('install-scope: after a move off local, configure reads the locally switched-off hook as off, and a drop takes effect in the local file (R99)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
     const selection = `skill markdown-style\n${shipped.filter((h) => h !== 'communication-reminder').map((h) => `hook ${h}`).join('\n')}\n`;
     const project = ['--scope', 'project', '--installed-only'];

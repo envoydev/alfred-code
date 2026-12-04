@@ -158,7 +158,7 @@ function resolveDocsRoot(projectRoot, scope)
     // module alone never needs.
     const { readBackSettings } = require('./settings.js');
     const { readStampScope } = require('./stamp.js');
-    const { stampFile } = require('./brand.js');
+    const { stampFile } = require('./brand.mts');
     const claudeDir = path.join(projectRoot, '.claude');
     const at = scope || readStampScope(stampFile(claudeDir).read || '');
     // R98: at project and user scope the docs root is settings.json's alone - the stamped rule is shared.
@@ -179,7 +179,7 @@ function resolveDocsRoot(projectRoot, scope)
 function resolveDocsVersioning(projectRoot, scope, { ranked = false, withSource = false } = {})
 {
     const { readStampScope } = require('./stamp.js');
-    const { stampFile } = require('./brand.js');
+    const { stampFile } = require('./brand.mts');
     const at = scope || readStampScope(stampFile(path.join(projectRoot, '.claude')).read || '');
     const { values } = require('../../stack/hooks/layout.js').variablesOf(projectRoot, { env: {}, layers: at === 'local' ? 'files' : 'team' });
     const value = String(values.ALFRED_CODE_DOCS_VERSIONING ?? '').trim().toLowerCase();

@@ -18,7 +18,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { writeSettings, applyEnv, hookCommand, HOOK_TIMEOUT, settingsTarget, readBackSettings, leaveLocalScope } = require('./install/settings.js');
-const { envMigrations } = require('./install/env-migrations.js');
+const { envMigrations } = require('./install/env-migrations.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-settings-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -2024,7 +2024,7 @@ test('settings-writer: with keepOwn a stack seed at its local ledger row moves t
 
 test('settings-writer: the stale-row pass re-keys a renamed skillOverrides key in settings.json where it sits and adds nothing', () =>
 {
-    const renamed = require('./install/manifest.js').loadManifest(path.join(__dirname, '..')).renamed;
+    const renamed = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..')).renamed;
     const old = Object.keys(renamed.skills).find((k) => renamed.skills[k] === 'loop-code-quality');
     const p = pair({ env: { MINE: '1' }, skillOverrides: { [old]: 'off' } }, {});
     const r = write(p.localFile, { keepOwn: true, sharedFile: p.sharedFile, renamed });
@@ -2036,7 +2036,7 @@ test('settings-writer: the stale-row pass re-keys a renamed skillOverrides key i
 // a docs key the docs step cleared, a retired server's approval, a renamed seat's deny - and leaves at local scope.
 test('settings-writer: at project scope the stale-row pass drops a cleared docs key and a retired approval, and drops a seat row an older install left, old name of a renamed seat included', () =>
 {
-    const renamed = require('./install/manifest.js').loadManifest(path.join(__dirname, '..')).renamed;
+    const renamed = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..')).renamed;
     const [oldSeat, newSeat] = Object.entries(renamed.agents)[0];
     const shared = { env: { ALFRED_CODE_DOCS_PATH: 'docs-x', MINE: '1' }, enabledMcpjsonServers: ['alfred-memory', 'mine'],
         permissions: { deny: [`Agent(alfred-code:${oldSeat})`, 'Read(mine)'] } };

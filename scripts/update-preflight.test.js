@@ -33,7 +33,7 @@ function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa111\nvers
     fs.mkdirSync(path.join(snap, 'meta'), { recursive: true });
     ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(__dirname, 'stamp-compare.js'), path.join(snap, 'scripts', 'stamp-compare.js'));
     fs.copyFileSync(path.join(__dirname, 'install', 'source.js'), path.join(snap, 'scripts', 'install', 'source.js'));
-    fs.copyFileSync(path.join(__dirname, 'install', 'brand.js'), path.join(snap, 'scripts', 'install', 'brand.js')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(snap, 'scripts', 'install', f));
+    fs.copyFileSync(path.join(__dirname, 'install', 'brand.mts'), path.join(snap, 'scripts', 'install', 'brand.mts')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(snap, 'scripts', 'install', f));
     // The compare makes its stdio blocking through the prelude a release snapshot carries beside it.
     fs.mkdirSync(path.join(snap, 'stack', 'hooks'), { recursive: true });
     fs.copyFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js'), path.join(snap, 'stack', 'hooks', 'hook-prelude.js'));
@@ -553,7 +553,7 @@ test('new items: a real rename line carries its old name, and an old copy on dis
 // names its old spelling: a library copy on disk is carried (renamed), never offered, and a core one
 // arrives. The old names come from the map, never spelled here.
 test('new items: the snapshot\'s renamed map names the old spelling when the compare saw only an add', () => {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const renamed = loadManifest(path.join(__dirname, '..')).renamed;
     const oldOf = (to) => Object.keys(renamed.skills).find((k) => renamed.skills[k] === to);
     const { snap, install, fixtureFile } = scaffold({ fixture: { files: [
@@ -576,7 +576,7 @@ test('new items: the snapshot\'s renamed map names the old spelling when the com
 // disk never held was declined under that name - offering it under the new one presents a declined item
 // as new. A picked old name with no copy is still offered, and a stamp with no picks line judges nothing.
 test('new items: a renamed library item the stamp never picked, with no old copy, is not offered as new', () => {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const renamed = loadManifest(path.join(__dirname, '..')).renamed;
     const old = Object.keys(renamed.skills).find((k) => renamed.skills[k] === 'capture-usage-report');
     const fixture = { files: [{ status: 'added', filename: 'stack/skills/capture-usage-report/SKILL.md' }] };
@@ -827,7 +827,7 @@ test('changed-here: a truncated compare says it was not counted and never report
 // never reached the ask - it named 26 renamed skill copies, and the installer pruned 34. Every old name of the
 // snapshot's `renamed` map whose copy is on disk is a rename row, listed by the compare or not.
 test('new items: a rename the truncated compare never listed is still a renamed row when its old copy is on disk', () => {
-    const { loadManifest } = require('./install/manifest.js');
+    const { loadManifest } = require('./install/manifest.mts');
     const renamed = loadManifest(path.join(__dirname, '..')).renamed;
     const [[oldA, toA], [oldB, toB]] = Object.entries(renamed.skills).filter(([, to]) => to.startsWith('task-')).slice(0, 2);
     const files = [{ status: 'renamed', filename: `stack/skills/${toA}/SKILL.md`, previous_filename: `stack/skills/${oldA}/SKILL.md` }];
