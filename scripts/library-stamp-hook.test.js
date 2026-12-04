@@ -286,7 +286,7 @@ test('a hook copy with no node-path module beside it fails open: no line, no thr
 // the Node version the test names, so the real node is never touched.
 const VERSION_PRELOAD = path.join(PRELOAD_DIR, 'node-version.js');
 fs.writeFileSync(VERSION_PRELOAD, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.FAKE_NODE_VERSION } });\n");
-const FLOOR_LINE_PATTERN = /alfred-code needs Node 22\.18 or newer \(23\.6 or newer on 23\.x\) to load its TypeScript; this is Node 22\.12\.0\. Update Node, then run this again\./;
+const FLOOR_LINE_PATTERN = /alfred-code needs Node 22\.18 or newer \(23\.6 or newer on 23\.x\) to load its TypeScript; this is Node 22\.12\.0\. Update Node, then start Claude Code or run the command again\./;
 
 function runFloor(f, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK } = {})
 {

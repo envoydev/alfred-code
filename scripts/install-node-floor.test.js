@@ -1,9 +1,12 @@
 'use strict';
-// The installer under the Node floor: install (init) and update print the floor line and stop before they write
-// anything, so an old install stays as it was. The version is handed in through the `io` seam.
+// The installer under the Node floor: every action (install, update and uninstall alike) prints the floor line and
+// stops before it writes anything, so an install stays as it was, and the entry checks the floor before it requires
+// any other module, since those modules become TypeScript a Node under the floor cannot load. The version is handed in
+// through the `io` seam, or faked in a spawned entry by a preload.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -40,7 +43,7 @@ function run(argv, { project, env }, nodeVersion)
     return { code, out, err };
 }
 
-for (const argv of [['install'], ['update'], ['update', '--installed-only', '--print-plan'], ['install', '--scope', 'user']])
+for (const argv of [['install'], ['update'], ['update', '--installed-only', '--print-plan'], ['install', '--scope', 'user'], ['uninstall'], ['not-an-action']])
     test(`'${argv.join(' ')}' under the floor prints the floor line, exits 1 and writes nothing`, () =>
     {
         const dirs = layout(`under-${argv.join('-')}`);
@@ -70,16 +73,52 @@ test('the running Node is read when no version is handed in', () =>
     assert.match(result.err, /no account directory/);
 });
 
-test('uninstall is not refused under the floor: a user on an old Node can still take the install out', () =>
-{
-    const dirs = layout('uninstall');
-    const result = run(['uninstall'], { project: dirs.project, env: {} }, UNDER_FLOOR);
-    assert.ok(!result.err.includes('needs Node 22.18'), result.err);
-});
-
 test('an unparseable version goes on, as the floor check fails open', () =>
 {
     const dirs = layout('garbage');
     const result = run(['install'], { project: dirs.project, env: {} }, 'not-a-version');
     assert.ok(!result.err.includes('needs Node 22.18'), result.err);
+});
+
+const INSTALLER = path.join(__dirname, 'install', 'alfred-code.js');
+const PRELOAD = path.join(SUITE_TMP, 'floor-preload.js');
+// Fakes the Node version and records every request the entry's modules make, written when the process exits.
+fs.writeFileSync(PRELOAD, [
+    "const Module = require('node:module');",
+    "const { writeFileSync } = require('node:fs');",
+    "const requests = [];",
+    "const original = Module.prototype.require;",
+    "Module.prototype.require = function (request) { requests.push(request); return original.apply(this, arguments); };",
+    "if (process.env.FAKE_NODE) Object.defineProperty(process, 'versions', { value: { ...process.versions, node: process.env.FAKE_NODE } });",
+    "process.on('exit', () => writeFileSync(process.env.REQUESTS_FILE, JSON.stringify(requests)));",
+    '',
+].join('\n'));
+
+function spawnEntry(version, argv)
+{
+    const dirs = layout(`spawn-${version || 'real'}-${argv.join('-')}`);
+    const requestsFile = path.join(SUITE_TMP, `requests-${version || 'real'}-${argv.join('-')}.json`);
+    const env = { ...process.env, ...dirs.env, REQUESTS_FILE: requestsFile };
+    if (version) env.FAKE_NODE = version; else delete env.FAKE_NODE;
+    const r = spawnSync(process.execPath, ['--require', PRELOAD, INSTALLER, ...argv], { cwd: dirs.project, env, encoding: 'utf8' });
+    return { r, requests: JSON.parse(fs.readFileSync(requestsFile, 'utf8')), dirs };
+}
+
+for (const argv of [['install'], ['update'], ['uninstall']])
+    test(`the entry spawned as '${argv.join(' ')}' under the floor requires nothing but the floor module before it stops`, () =>
+    {
+        const { r, requests, dirs } = spawnEntry('22.12.0', argv);
+        assert.equal(r.status, 1, r.stdout + r.stderr);
+        assert.equal(r.stderr.trim(), nodeFloorLine('22.12.0'));
+        assert.equal(r.stdout, '');
+        assert.deepEqual(requests.filter((request) => !['./node-floor.js', './node-floor-constants.js', 'fs'].includes(request)), [], 'no other module is loaded');
+        assert.ok(requests.includes('./node-floor.js'));
+        assert.ok(!fs.existsSync(dirs.account), 'no account folder is made');
+    });
+
+test('the entry spawned on a Node on the floor loads past the floor module', () =>
+{
+    const { r, requests } = spawnEntry('', []);
+    assert.ok(!r.stderr.includes('needs Node 22.18'), r.stderr);
+    assert.ok(requests.includes('./args.js'), 'the installer layers load');
 });

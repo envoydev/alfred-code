@@ -15,12 +15,16 @@
 // The frozen sh/ps1 twins were removed in 2.0.0 (Phase 7b, R33): `ALFRED_CODE_SEED=shell` no longer
 // routes anywhere - it refuses with one line and exit 1, before this file does anything else (the D1
 // check, below).
+// The Node floor comes first: the modules below become TypeScript, which a Node under the floor cannot load, so the
+// entry checks the version before it requires any of them - for every action, uninstall included.
+const { nodeFloorLine, exitUnderFloor } = require('./node-floor.js');
+if (require.main === module) exitUnderFloor(process.versions.node);
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 
 const { parseArgs, FLAG_LIST, ENUMS } = require('./args.js');
-const { nodeFloorLine } = require('./node-floor.js');
 const { createSource, compareVersions } = require('./source.js');
 const { loadManifest, stackNames, stackOwnName } = require('./manifest.js');
 const selection = require('./selection.js');
@@ -150,6 +154,8 @@ const ROOTED_RULES = [DOCS_ROOT_RULE, 'alfred-preferences'];
 function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) })
 {
     const { out, err } = io;
+    const floorLine = nodeFloorLine(io.nodeVersion || process.versions.node);
+    if (floorLine) { err(`${floorLine}\n`); return 1; }
     if (envOf(env, 'SEED') === 'shell') { err(`${SHELL_SEED_RETIRED}\n`); return 1; }
     const cwd = io.cwd || process.cwd();
     const rt = io.runtime || runtime;
@@ -163,12 +169,6 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
     let args;
     try { args = parseArgs(argv); }
     catch (e) { err(`${USAGE}\nerror: ${e.message}\n`); return 1; }
-    // The stack's TypeScript needs a Node on the floor: init and update stop here, before they read the source or write a file, so an install stays as it was.
-    if (args.action === 'install' || args.action === 'update')
-    {
-        const floorLine = nodeFloorLine(io.nodeVersion || process.versions.node);
-        if (floorLine) { err(`${floorLine}\n`); return 1; }
-    }
     // A flag 2.10.1 retired with its server, passed by a command body an older session still runs.
     for (const line of [...args.ignored, ...(args.notes || [])]) log(line);
     if (args.source)

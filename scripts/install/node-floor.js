@@ -2,7 +2,8 @@
 'use strict';
 // The Node floor for the stack's TypeScript, and the line that says it. Plain JavaScript on purpose: this is the file a
 // user's Node loads before any TypeScript can, so it runs on a Node far older than the floor. Values in, a line or null out.
-const { NODE_FLOOR_RANGE, FLOOR_22, FLOOR_23, FLOOR_NEWER_MAJOR, VERSION_SHAPE, FLOOR_LINE } = require('./node-floor-constants.js');
+const fs = require('fs');
+const { NODE_FLOOR_RANGE, FLOOR_22, FLOOR_23, FLOOR_NEWER_MAJOR, VERSION_SHAPE, FLOOR_LINE, NODE_FLOOR_INLINE } = require('./node-floor-constants.js');
 
 /**
  * Says whether a Node version is under the floor.
@@ -21,4 +22,20 @@ function nodeFloorLine(version)
     return onFloor ? null : FLOOR_LINE(`${found[1]}.${found[2]}.${found[3]}`);
 }
 
-module.exports = { NODE_FLOOR_RANGE, nodeFloorLine };
+/**
+ * Stops the process with the floor line when the Node version is under the floor. An entry calls it first, before it
+ * requires any module that is TypeScript.
+ * @param {unknown} version - The running Node version, as for `nodeFloorLine`.
+ * @param {{ writeStderr?: (text: string) => void, exit?: (code: number) => void }} [seams] - Test seams; they default to a synchronous stderr write and `process.exit`.
+ */
+function exitUnderFloor(version, seams = {})
+{
+    const line = nodeFloorLine(version);
+    if (line === null) return;
+    const writeStderr = seams.writeStderr || ((text) => { try { fs.writeSync(2, text); } catch { /* no stderr to write to */ } });
+    const exit = seams.exit || ((code) => process.exit(code));
+    writeStderr(`${line}\n`);
+    exit(1);
+}
+
+module.exports = { NODE_FLOOR_RANGE, NODE_FLOOR_INLINE, nodeFloorLine, exitUnderFloor };
