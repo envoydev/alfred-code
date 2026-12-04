@@ -1,17 +1,16 @@
-'use strict';
 // THE INSTALL AUDITS ITS OWN AGENT CONFIG - what the stack or the user wired into a project, never
 // the project's code. Advisory: rows, no fixes, exit 0.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { audit } = require('./audit-install.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { audit } from './audit-install-command.mts';
 
-const roots = [];
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
-function project(files)
+function project(files: Record<string, unknown>): string
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-'));
     roots.push(root);
@@ -22,8 +21,8 @@ function project(files)
     }
     return root;
 }
-const finds = (root) => audit(root).map((r) => r.finding);
-const npx = (...args) => ({ command: 'npx', args });
+const finds = (root: string): string[] => audit(root).map((r) => r.finding);
+const npx = (...args: string[]) => ({ command: 'npx', args });
 // Built at run time so this file never holds a credential-shaped literal itself.
 const TOKEN = ['ghp', '0123456789abcdefghij0123456789abcdef'].join('_');
 
@@ -84,14 +83,15 @@ test('a wide shell allow, a hook with no timeout, a hook splicing tool input and
 // audit's own named exception, which must match the ng the workspace resolves.
 test('every retired server\'s add-back line launches a pinned package, so obeying it audits clean', () =>
 {
-    const rows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'retired-plugins.json'), 'utf8')).plugins;
-    const servers = {};
+    const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'retired-plugins.json'), 'utf8')).plugins;
+    const servers: Record<string, { command: string; args: string[] }> = {};
     for (const row of rows)
     {
         const words = String(row.addBack || '').split(/\s+/);
         const cut = words.indexOf('--');
-        if (cut < 0 || !['npx', 'uvx'].includes(words[cut + 1])) continue;
-        servers[row.name] = { command: words[cut + 1], args: words.slice(cut + 2) };
+        const launcher = words[cut + 1] ?? '';
+        if (cut < 0 || !['npx', 'uvx'].includes(launcher)) continue;
+        servers[row.name] = { command: launcher, args: words.slice(cut + 2) };
     }
     assert.ok(Object.keys(servers).length >= 3, `too few npx / uvx add-back lines parsed: ${Object.keys(servers)}`);
     assert.deepStrictEqual(finds(project({ '.mcp.json': { mcpServers: servers } })), []);
@@ -143,18 +143,18 @@ test('a config of the wrong shape is one row, never a crash (audit F8)', () =>
         '.mcp.json': { mcpServers: { a: { command: 'npx', args: '-y pkg' }, b: null } },
         '.claude/settings.json': { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: 'nope' }, { hooks: [null, { type: 'command', command: 'x', timeout: 5 }] }] } },
     });
-    const script = path.join(__dirname, 'audit-install.js');
+    const script = path.join(import.meta.dirname, 'audit-install.js');
     const out = execFileSync(process.execPath, [script, root, '--json'], { encoding: 'utf8' });
-    const found = JSON.parse(out).map((r) => r.finding);
+    const found = (JSON.parse(out) as { finding: string }[]).map((r) => r.finding);
     assert.deepStrictEqual(found, ['.mcp.json: mcp server a has an unreadable shape (args is not a list)', '.claude/settings.json: a hook group has an unreadable shape (hooks is not a list)', '.claude/settings.json: a hook entry has an unreadable shape (not an object)']);
 });
 
 test('the CLI prints a table or the all-clear, --json prints the rows, and it always exits 0', () =>
 {
-    const script = path.join(__dirname, 'audit-install.js');
-    const run = (root, ...flags) => execFileSync(process.execPath, [script, root, ...flags], { encoding: 'utf8' });
+    const script = path.join(import.meta.dirname, 'audit-install.js');
+    const run = (root: string, ...flags: string[]): string => execFileSync(process.execPath, [script, root, ...flags], { encoding: 'utf8' });
     assert.strictEqual(run(project({})).trim(), 'install audit: nothing to report');
     const dirty = project({ '.mcp.json': { mcpServers: { a: npx('-y', 'x-mcp@latest') } } });
     assert.match(run(dirty), /^\| Severity \| Where \| Finding \| Fix \|\n\|---\|---\|---\|---\|\n\| high \| \.mcp\.json \| mcp server a launches an unpinned package \|/);
-    assert.deepStrictEqual(JSON.parse(run(dirty, '--json')).map((r) => r.severity), ['high']);
+    assert.deepStrictEqual((JSON.parse(run(dirty, '--json')) as { severity: string }[]).map((r) => r.severity), ['high']);
 });

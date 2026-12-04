@@ -1,24 +1,25 @@
-'use strict';
 // THE PROJECT DATA ROOT (stack/mcp/data-root.js) - one folder, `.alfred` by default, for what the stack keeps for a
 // project: the docs, the hooks' state and statistics and the project's sensitive data. One module answers where each
 // lives, so the installer, init's plan and the hooks can never disagree. The stack ships no MCP server since 2.10.1, so
 // what an older release's servers left under the root is no row of any plan here.
 //
 // Every case builds its own tree under a temp dir.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import dr from '../stack/mcp/data-root.js';
 
-const dr = require('../stack/mcp/data-root.js');
+const require = createRequire(import.meta.url);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'data-root-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let n = 0;
-const fresh = (name) => { const dir = path.join(TMP, `${name}-${n += 1}`); fs.mkdirSync(dir, { recursive: true }); return dir; };
-const put = (file, text = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-const settings = (dir, env, name = 'settings.json') => put(path.join(dir, '.claude', name), JSON.stringify({ env }));
+const fresh = (name: string): string => { const dir = path.join(TMP, `${name}-${n += 1}`); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const put = (file: string, text: string | Buffer = 'x'): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const settings = (dir: string, env: unknown, name = 'settings.json'): void => put(path.join(dir, '.claude', name), JSON.stringify({ env }));
 
 test('data path: a relative folder is the answer; everything that would break a server or prompt is refused', () =>
 {
@@ -52,8 +53,8 @@ test('data path: a relative folder is the answer; everything that would break a 
 // ------------------------------------------------------------------ the fixed root's reader (2026-11-11)
 // The data root is always `.alfred`. The reader finds a folder an EARLIER release left elsewhere - from the old key in the
 // project's two settings files and the stamp's `data-root:` line - so the installer can move it. It writes nothing.
-const stampAt = (dir, text) => put(path.join(dir, '.claude', 'alfred-code.stamp'), text);
-const KEY = (value) => ({ ALFRED_CODE_DATA_PATH: value });
+const stampAt = (dir: string, text: string): void => put(path.join(dir, '.claude', 'alfred-code.stamp'), text);
+const KEY = (value: string) => ({ ALFRED_CODE_DATA_PATH: value });
 
 test('fixed root reader: no key and no stamp line is .alfred, no source', () =>
 {
@@ -131,7 +132,7 @@ test('fixed root reader: a BOM is read, a malformed file says nothing', () =>
 
 test('fixed root reader: an absent, an empty and a project-only folder are no source', () =>
 {
-    const rows = [
+    const rows: [string, (p: string) => unknown][] = [
         ['absent', () => {}],
         ['empty', (p) => fs.mkdirSync(path.join(p, 'var', 'data'), { recursive: true })],
         ['a file of the project\'s own', (p) => put(path.join(p, 'var', 'data', 'notes.md'))],
@@ -178,7 +179,7 @@ test('fixed root reader: .Alfred on a case-insensitive disk and a key naming a .
     const linked = fresh('reader-link');
     put(path.join(linked, 'store', 'real', 'docs', 'x.md'));
     try { fs.symlinkSync(path.join(linked, 'store', 'real'), path.join(linked, '.alfred'), 'junction'); }
-    catch (err) { t.diagnostic(`no link on this disk (${err.code})`); return; }
+    catch (err) { t.diagnostic(`no link on this disk (${(err as NodeJS.ErrnoException).code})`); return; }
     settings(linked, KEY('store/real'));
     const got = dr.dataRootOf({ projectDir: linked });
     assert.deepStrictEqual(got.sources, [], 'the link\'s target is .alfred');
@@ -208,8 +209,8 @@ test('fixed root reader: two candidates that both hold data are two sources', ()
 
 test('fixed root reader: readRootLine and stamp.readDataLines agree', () =>
 {
-    const stampLayer = require('./install/stamp.js');
-    for (const [text, want] of [['sha: a\ndata-root: var/data\n', 'var/data'], ['data-root: ../out\n', ''], ['data-root: .claude/x\n', ''], ['sha: a\n', ''], ['', '']])
+    const stampLayer = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    for (const [text, want] of [['sha: a\ndata-root: var/data\n', 'var/data'], ['data-root: ../out\n', ''], ['data-root: .claude/x\n', ''], ['sha: a\n', ''], ['', '']] as [string, string][])
     {
         const p = fresh('reader-line');
         stampAt(p, text);
@@ -240,14 +241,14 @@ test('sensitive data: its place is <root>/.secrets, no server class has one, and
 });
 
 // The capture's credentials file before 2026-10-13 moves into the store (the user's call: one credential home, by update).
-const CAP = (p, docs = '.alfred/docs') => path.join(p, ...docs.split('/'), 'project-capabilities');
+const CAP = (p: string, docs = '.alfred/docs') => path.join(p, ...docs.split('/'), 'project-capabilities');
 const IGNORED = () => true;
 // The store's pairs as the installer reads them - UTF-16 LE behind its BOM, else UTF-8 - the values unquoted.
-function storeOf(p, root = '.alfred')
+function storeOf(p: string, root = '.alfred')
 {
-    return dr.storeValues(fs.readFileSync(path.join(p, ...root.split('/'), (dr.findSecretsFile(p, root) || { name: dr.SECRETS_FILE }).name)));
+    return dr.storeValues(fs.readFileSync(path.join(p, ...root.split('/'), (dr.findSecretsFile(p, root) || { name: dr.SECRETS_FILE as string }).name)));
 }
-function oldCapture(p, { cred = 'ADMIN_EMAIL=me@x.io\nADMIN_PASSWORD="pa55 w0rd"\n', docs = '.alfred/docs' } = {})
+function oldCapture(p: string, { cred = 'ADMIN_EMAIL=me@x.io\nADMIN_PASSWORD="pa55 w0rd"\n', docs = '.alfred/docs' } = {})
 {
     put(path.join(CAP(p, docs), 'credentials.local.env'), cred);
     put(path.join(CAP(p, docs), '.gitignore'), 'credentials.local.env\n');
@@ -277,7 +278,7 @@ test('old credentials: an existing store keeps its lines; a key it holds with th
     const p = fresh('adopt-append');
     oldCapture(p, { cred: 'ADMIN_EMAIL=me@x.io\r\nADMIN_PASSWORD=old\r\nADMIN_PASSWORD=pw2\r\n' });
     put(path.join(p, '.alfred', '.sensitive-data'), 'API_TOKEN=tok\nADMIN_EMAIL=me@x.io');
-    const r = dr.adoptCredentials({ projectDir: p, check: IGNORED });
+    const r = dr.adoptCredentials({ projectDir: p, check: IGNORED }) as { state: string; added: string[] };
     assert.deepStrictEqual([r.state, r.added], ['moved', ['ADMIN_PASSWORD']], 'CRLF read; the later line for a key wins');
     assert.strictEqual(fs.readFileSync(path.join(p, '.alfred', '.sensitive-data'), 'utf8'),
         'API_TOKEN=tok\nADMIN_EMAIL=me@x.io\n# from .alfred/docs/project-capabilities/credentials.local.env, moved by the alfred-code installer\nADMIN_PASSWORD=pw2\n');
@@ -312,7 +313,7 @@ test('old credentials: empty values carry as keys to fill; a custom docs root an
 {
     const p = fresh('adopt-custom');
     oldCapture(p, { cred: 'APP_TEST_USER=\nAPP_TEST_PASSWORD=\n', docs: 'docs' });
-    const r = dr.adoptCredentials({ projectDir: p, root: 'var/data', docsPath: 'docs', check: IGNORED });
+    const r = dr.adoptCredentials({ projectDir: p, root: 'var/data', docsPath: 'docs', check: IGNORED }) as { state: string; to: string; repointed: number };
     assert.deepStrictEqual([r.state, r.to, r.repointed], ['moved', 'var/data/.secrets', 2]);
     assert.deepStrictEqual(storeOf(p, 'var/data'), { APP_TEST_USER: '', APP_TEST_PASSWORD: '' });
     const w = fresh('adopt-utf16');
@@ -332,7 +333,7 @@ test('writeText: an EPERM over an existing file is rewritten in place; a missing
     const file = path.join(p, 'serena_config.yml');
     put(file, 'old text that is longer than the new one\n');
     const real = fs.writeFileSync;
-    fs.writeFileSync = (f, ...rest) => { if (String(f) === file) { const e = new Error('EPERM: operation not permitted'); e.code = 'EPERM'; throw e; } return real(f, ...rest); };
+    fs.writeFileSync = ((f: fs.PathOrFileDescriptor, ...rest: [data: string | NodeJS.ArrayBufferView, options?: fs.WriteFileOptions]) => { if (String(f) === file) { const e: NodeJS.ErrnoException = new Error('EPERM: operation not permitted'); e.code = 'EPERM'; throw e; } return real(f, ...rest); }) as typeof fs.writeFileSync;
     try
     {
         dr.writeText(file, 'new\r\n');
@@ -358,7 +359,7 @@ test('secrets file: .secrets first, .sensitive-data second, a folder is neither 
     assert.deepStrictEqual(dr.findSecretsFile(dir, '.alfred'), { rel: '.alfred/.sensitive-data', name: '.sensitive-data' });
     fs.rmSync(path.join(dir, '.alfred', '.secrets'), { recursive: true });
     put(path.join(dir, '.alfred', '.secrets'), 'K=v\n');
-    assert.strictEqual(dr.findSecretsFile(dir, '.alfred').name, '.secrets');
+    assert.strictEqual((dr.findSecretsFile(dir, '.alfred') as { name: string }).name, '.secrets');
     assert.strictEqual(dr.targetOf('sensitive', '.alfred'), '.alfred/.secrets');
 });
 
@@ -436,7 +437,7 @@ test('old credentials: the renamed run book is re-pointed too', () =>
     const runBook = path.join(p, '.alfred', 'docs', 'awareness', 'RUN-AND-DEBUG-AWARENESS.md');
     fs.mkdirSync(path.dirname(runBook), { recursive: true });
     fs.renameSync(path.join(CAP(p), 'PROJECT-CAPABILITIES.md'), runBook);
-    const r = dr.adoptCredentials({ projectDir: p, check: IGNORED });
+    const r = dr.adoptCredentials({ projectDir: p, check: IGNORED }) as { state: string; repointed: number };
     assert.deepStrictEqual([r.state, r.repointed], ['moved', 2]);
     const text = fs.readFileSync(runBook, 'utf8');
     assert.match(text, /Credentials live in: `\.alfred\/\.secrets`, key `ADMIN_PASSWORD`/);

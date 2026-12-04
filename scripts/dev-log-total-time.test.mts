@@ -2,14 +2,15 @@
 // script's total over its own sum on a mismatch, so a script that counts a duration from the summary
 // text ('Increased the cache TTL to 30m') turns a correct hand sum into a wrong printed total.
 // The time of a task line is the bracketed token after the ticket id - nothing else on the line.
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const SCRIPT = path.join(__dirname, '..', 'stack', 'skills', 'dev-log-convert', 'scripts', 'total-time.js');
+const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'skills', 'dev-log-convert', 'scripts', 'total-time.js');
 
-function run(lines)
+function run(lines: string[])
 {
     const r = spawnSync(process.execPath, [SCRIPT], { input: lines.join('\n') + '\n', encoding: 'utf8' });
     const total = /^Total time: (.*?)\s{2}\((\d+)m/m.exec(r.stdout);
@@ -86,7 +87,7 @@ test('every accepted unit spelling reads in full, compact or spaced', () =>
 // language, the notes' own unit words are normalised while drafting, so a drafted line still holding one is caught.
 test('a unit word other than h / m is unreadable: the drafted line is respelled before the total', () =>
 {
-    const word = (code) => String.fromCodePoint(...code);
+    const word = (code: number[]): string => String.fromCodePoint(...code);
     for (const unit of [word([0x433]), word([0x445, 0x432]), 'hrs', 'min'])
     {
         const r = run([`1 ABC-1 (2${unit}) - Fixed the export.`]);
@@ -124,7 +125,7 @@ test('a token with no digit is still time not specified, never unreadable', () =
 
 test('the skill body routes an UNREADABLE run and pastes the last run\'s total', () =>
 {
-    const body = require('node:fs').readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'dev-log-convert', 'SKILL.md'), 'utf8');
+    const body = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'dev-log-convert', 'SKILL.md'), 'utf8');
     assert.match(body, /Exit 2 with `UNREADABLE`/);
     assert.match(body, /copied from the `Total time:` line of that last run/);
     assert.doesNotMatch(body, /On a mismatch, take the script's total/, 'the carried-figure route is gone');
