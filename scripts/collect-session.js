@@ -7,7 +7,7 @@
 //        [--project <root>] [--data-root <dir>] [--tmp <dir>]... [--text copy|withhold]
 //        [--allow-tracked] [--move-tool-usage]
 //
-// The stores are the rows of scripts/collect-stores.js. Every path is resolved from the transcript and the project's
+// The stores are the rows of scripts/collect-stores.mts. Every path is resolved from the transcript and the project's
 // own files, never from this process's ALFRED_CODE_* env (the session running the collector carries ITS settings).
 // Exit 0 on a written bundle, whatever stores were absent; exit 2 on a usage error or a refusal, with nothing written.
 'use strict';
@@ -18,7 +18,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const layout = require('../stack/hooks/layout.js');
-const { STORES, eachLine, toPosix, isDir, listDir, sidDir } = require('./collect-stores.js');
+const { STORES, eachLine, toPosix, isDir, listDir, sidDir } = require('./collect-stores.mts');
 const privacy = require('./collect-privacy.js');
 const { realOf } = privacy;
 

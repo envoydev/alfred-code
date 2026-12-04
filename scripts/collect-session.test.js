@@ -7,7 +7,7 @@ const path = require('node:path');
 const { makeSession, line } = require('./collect-fixture.js');
 const { putWorkspace } = require('./workspace-fixture.js');
 const { parseArgs, collect, scanTranscript, UsageError } = require('./collect-session.js');
-const { STORES } = require('./collect-stores.js');
+const { STORES } = require('./collect-stores.mts');
 const { samePath } = require('./test-paths.js');
 
 // One collect of a fixture session: into <root>/out unless args name --out, the fixture's temp dir searched unless
@@ -402,7 +402,7 @@ test('handoff rows are taken inside the window, with the overlap count', (t) =>
 
 test('requireQuiet puts back every env key a module sets or changes on load', (t) =>
 {
-    const { requireQuiet } = require('./collect-stores.js');
+    const { requireQuiet } = require('./collect-stores.mts');
     const fx = makeSession({}); t.after(fx.cleanup);
     const probe = fx.write('probe/env-probe.js', "process.env.COLLECT_QUIET_ADDED = '1'; process.env.COLLECT_QUIET_CHANGED = 'after'; module.exports = 7;\n");
     process.env.COLLECT_QUIET_CHANGED = 'before';
@@ -997,7 +997,7 @@ test('tailTs ends on a 64 KB tail of untimestamped lines that opens on a newline
     // the newline closing `head` sits exactly at size - 64 KB, and nothing after it carries a top-level timestamp
     fs.writeFileSync(file, head + pad(40000) + pad(65535 - 40000));
     assert.strictEqual(fs.statSync(file).size - head.length, 65535);
-    const probe = `process.stdout.write(String(require(${JSON.stringify(path.join(__dirname, 'collect-stores.js'))}).tailTs(require('node:fs'), ${JSON.stringify(file)})))`;
+    const probe = `process.stdout.write(String(require(${JSON.stringify(path.join(__dirname, 'collect-stores.mts'))}).tailTs(require('node:fs'), ${JSON.stringify(file)})))`;
     const r = spawnSync(process.execPath, ['-e', probe], { encoding: 'utf8', timeout: 10000 });
     assert.strictEqual(r.signal, null, 'tailTs never returned');
     assert.strictEqual(r.stdout, String(Date.parse('2026-11-01T10:00:00.000Z')));

@@ -11,31 +11,104 @@
 // <sid>.jsonl is merged into the bundle's copy, never written over it (collect-session.js).
 //
 // `held(ctx)` names the bundle paths that are the store's, so a store gone from the source but kept in the bundle reads
-// `kept` (spec 4.6). scripts/collect-stores-drift.test.js holds the rows to the hooks that write the stores.
-'use strict';
-const path = require('node:path');
+// `kept` (spec 4.6). scripts/collect-stores-drift.test.mts holds the rows to the hooks that write the stores.
+import type { Stats } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import layout from '../stack/hooks/layout.js';
 
-const layout = require('../stack/hooks/layout.js');
+const require = createRequire(import.meta.url);
 
-const CHUNK = 1048576;
+type Fsx = typeof import('node:fs');
+type JsonObject = { [key: string]: unknown } | null;
+type StoreClass = 'meta' | 'text';
+interface Variables { values: Record<string, string | undefined>; from: Record<string, string | undefined> }
+type VariablesOf = (projectRoot: string, options: { env: Record<string, string | undefined>; layers: string; dataRoot: string }) => Variables;
+interface PluginEntry { projectPath?: unknown; scope?: unknown; version?: unknown }
+interface StateEntries { dir: string; names: string[] }
+interface Cache { variables?: Variables | undefined; docsLog?: JsonObject[] | undefined; [key: string]: unknown }
+interface Ctx
+{
+    transcript: string;
+    sid: string;
+    project: string;
+    env: Record<string, string | undefined>;
+    stripped: Record<string, string | undefined>;
+    fs: Fsx;
+    cache: Cache;
+    dataRoot: string;
+    dataRootRel: string;
+    docsRoot: string;
+    configDir: string;
+    out: string;
+    now: number;
+    lastMs: number;
+    window: { fromMs: number; toMs: number };
+    opts?: { text?: string | undefined } | undefined;
+    tmpDirs: string[];
+    written: string[];
+}
+interface Item
+{
+    to: string;
+    from?: string | undefined;
+    body?: string | undefined;
+    root?: string | undefined;
+    rows?: number | undefined;
+    cls?: StoreClass | undefined;
+}
+interface Found
+{
+    items: Item[];
+    why?: string | undefined;
+    status?: string | undefined;
+    torn?: number | undefined;
+    matched?: string | undefined;
+    overlap?: number | undefined;
+    overlapUnread?: number | undefined;
+    filtered?: boolean | undefined;
+    redirect?: string | undefined;
+    root?: string | undefined;
+    legacy?: boolean | undefined;
+}
+interface StoreRow
+{
+    id: string;
+    cls: StoreClass;
+    match: string;
+    kind?: string | undefined;
+    prefix?: string | undefined;
+    prefixes?: string[] | undefined;
+    name?: string | undefined;
+    sweeps?: boolean | undefined;
+    prunes?: boolean | undefined;
+    inData?: boolean | undefined;
+    ledger?: boolean | undefined;
+    content?: boolean | undefined;
+    caps?: boolean | undefined;
+    find: (ctx: Ctx) => Found;
+    held: (ctx: Ctx) => string[];
+}
+
+export const CHUNK = 1048576;
 
 // Every line of a file, read in 1 MB chunks with the partial line carried over, so a line of any length arrives whole
 // and a store of any size is never held in memory. `onLine(text, last)` - `last` is true for a final line with no
 // newline after it (a torn write, for the stores that count one).
-function eachLine(file, fsx, onLine)
+export function eachLine(file: string, fsx: Fsx, onLine: (text: string, last: boolean) => void): void
 {
     const fd = fsx.openSync(file, 'r');
     try
     {
         const buf = Buffer.alloc(CHUNK);
-        let carry = [];
+        let carry: Buffer[] = [];
         for (;;)
         {
             const n = fsx.readSync(fd, buf, 0, CHUNK, null);
             if (n <= 0) break;
             const view = buf.subarray(0, n);
             let start = 0;
-            let nl;
+            let nl: number;
             while ((nl = view.indexOf(10, start)) !== -1)
             {
                 const piece = view.subarray(start, nl);
@@ -50,29 +123,29 @@ function eachLine(file, fsx, onLine)
     finally { fsx.closeSync(fd); }
 }
 
-const toPosix = (p) => p.split(path.sep).join('/');
-const sidDir = (ctx) => path.join(path.dirname(ctx.transcript), ctx.sid);
-function isDir(fsx, dir)
+export const toPosix = (p: string): string => p.split(path.sep).join('/');
+export const sidDir = (ctx: Ctx): string => path.join(path.dirname(ctx.transcript), ctx.sid);
+export function isDir(fsx: Fsx, dir: string): boolean
 {
     try { return fsx.statSync(dir).isDirectory(); }
     catch { return false; }
 }
-function listDir(fsx, dir)
+export function listDir(fsx: Fsx, dir: string): string[]
 {
     try { return fsx.readdirSync(dir).sort(); }
     catch { return []; }
 }
 
-const exists = (fsx, p) =>
+export const exists = (fsx: Fsx, p: string): boolean =>
 {
     try { fsx.statSync(p); return true; }
     catch { return false; }
 };
 // A file or folder the hooks keep under the data root, copied to the same path under the bundle's data/.
-const dataItem = (ctx, file) => ({ to: `data/${toPosix(path.relative(ctx.dataRoot, file))}`, from: file, root: ctx.dataRoot });
+export const dataItem = (ctx: Ctx, file: string): Item => ({ to: `data/${toPosix(path.relative(ctx.dataRoot, file))}`, from: file, root: ctx.dataRoot });
 
 // One listing of a state folder per run and root.
-function stateEntries(ctx, kind, root = ctx.project)
+export function stateEntries(ctx: Ctx, kind: string, root: string = ctx.project): StateEntries
 {
     const key = `state:${kind}:${root}`;
     if (!ctx.cache[key])
@@ -80,17 +153,17 @@ function stateEntries(ctx, kind, root = ctx.project)
         const dir = layout.statePath(root, kind, '', ctx.env);
         ctx.cache[key] = { dir, names: listDir(ctx.fs, dir) };
     }
-    return ctx.cache[key];
+    return ctx.cache[key] as StateEntries;
 }
 
-const realOrSelf = (fsx, p) =>
+const realOrSelf = (fsx: Fsx, p: string): string =>
 {
     try { return (fsx.realpathSync.native || fsx.realpathSync)(p); }
     catch { return path.resolve(p); }
 };
 // A hook module loaded for one function, with the process env put back after: hook-prelude.js applies a project's
 // variables to process.env on load (hook-prelude.js:65), and the collector reads no ALFRED_CODE_* value of its own.
-function requireQuiet(file)
+export function requireQuiet(file: string): unknown
 {
     const before = { ...process.env };
     try { return require(file); }
@@ -102,15 +175,15 @@ function requireQuiet(file)
 }
 // The roots a store's writer may have used, the project's own first, deduped by real path. handoff: layout.projectRootOf;
 // preferences: every checkout hook-prelude.js checkoutsOf names (preferences-session.js contextOf).
-function rootsFor(ctx, kind)
+function rootsFor(ctx: Ctx, kind: string): string[]
 {
     const key = `roots:${kind}`;
-    if (ctx.cache[key]) return ctx.cache[key];
+    if (ctx.cache[key]) return ctx.cache[key] as string[];
     const roots = [ctx.project];
     try
     {
         if (kind === 'handoff') roots.push(layout.projectRootOf(ctx.project).project);
-        else if (kind === 'preferences') roots.push(...requireQuiet('../stack/hooks/hook-prelude.js').checkoutsOf(realOrSelf(ctx.fs, ctx.project)));
+        else if (kind === 'preferences') roots.push(...(requireQuiet('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).checkoutsOf(realOrSelf(ctx.fs, ctx.project)));
     }
     catch { /* the project alone */ }
     const seen = new Set();
@@ -121,14 +194,14 @@ function rootsFor(ctx, kind)
         seen.add(real);
         return true;
     });
-    return ctx.cache[key];
+    return ctx.cache[key] as string[];
 }
 // The `root` a receipt row names: the real path of the root that held the store, when it is not the project.
-const otherRoot = (ctx, root) => (realOrSelf(ctx.fs, root) === realOrSelf(ctx.fs, ctx.project) ? undefined : realOrSelf(ctx.fs, root));
-const holdsSid = (ctx, name) => name.includes(ctx.sid);
+const otherRoot = (ctx: Ctx, root: string): string | undefined => (realOrSelf(ctx.fs, root) === realOrSelf(ctx.fs, ctx.project) ? undefined : realOrSelf(ctx.fs, root));
+const holdsSid = (ctx: Ctx, name: string): boolean => name.includes(ctx.sid);
 
 // The ledgers: the session's file in statistics/<dir>/, else its pre-2.8.0 home under the docs root (layout.findStats).
-function ledger(ctx, dir, name)
+function ledger(ctx: Ctx, dir: string, name: string): { item: Item; legacy: boolean } | null
 {
     const fresh = layout.statsPath(ctx.project, [dir, name], ctx.env);
     const file = layout.findStats(ctx.project, [dir, name], ctx.env);
@@ -138,21 +211,21 @@ function ledger(ctx, dir, name)
 
 // A redirected tools-usage ledger (ALFRED_CODE_INSTRUMENT_LOG in the project's files): one file for every session, so
 // only this session's rows are kept (instrument-tool-usage.js writes `session` on each row).
-function redirectOf(ctx)
+function redirectOf(ctx: Ctx): string | null
 {
     const value = layout.settingFrom({ env: ctx.stripped, projectDir: ctx.project, suffix: 'INSTRUMENT_LOG' });
     return value ? path.resolve(ctx.project, value) : null;
 }
 // The lines of a JSONL store `keep` takes, streamed; a line that does not parse is counted torn.
-function rowsOf(ctx, file, keep)
+export function rowsOf(ctx: Ctx, file: string, keep: (o: JsonObject) => unknown): { kept: string[]; objs: JsonObject[]; torn: number }
 {
-    const kept = [];
-    const objs = [];
+    const kept: string[] = [];
+    const objs: JsonObject[] = [];
     let torn = 0;
     eachLine(file, ctx.fs, (text) =>
     {
         if (!text.trim()) return;
-        let o;
+        let o: JsonObject;
         try { o = JSON.parse(text); }
         catch { torn += 1; return; }
         if (keep(o)) { kept.push(text); objs.push(o); }
@@ -160,16 +233,16 @@ function rowsOf(ctx, file, keep)
     return { kept, objs, torn };
 }
 // A shared JSON document the hooks rewrite whole (compact-points, models.json): parsed whole, at most 40 entries.
-function readJson(ctx, file)
+function readJson(ctx: Ctx, file: string): { value?: unknown; error?: string }
 {
     try { return { value: JSON.parse(ctx.fs.readFileSync(file, 'utf8')) }; }
-    catch (e) { return { error: e.message }; }
+    catch (e) { return { error: (e as Error).message }; }
 }
 const DAYS_30_MS = 2592000000;
 const TRIM_AT = 40;
 // A store read whole at collect time: the install's state, never the session's own.
 // `name` is the file under <data root>/state/ a whole row reads, for the drift test's name scan.
-const wholeRow = (id, source, to, inData = true, name = undefined) => ({
+const wholeRow = (id: string, source: (ctx: Ctx) => string, to: string, inData: boolean = true, name: string | undefined = undefined): StoreRow => ({
     id, cls: 'meta', match: 'whole', inData, ...(name ? { kind: 'state', name } : {}),
     find: (ctx) =>
     {
@@ -178,25 +251,25 @@ const wholeRow = (id, source, to, inData = true, name = undefined) => ({
     },
     held: () => [to],
 });
-const realProject = (ctx) => realOrSelf(ctx.fs, ctx.project);
+const realProject = (ctx: Ctx): string => realOrSelf(ctx.fs, ctx.project);
 // context.json: the catalog variables the project's own files set and where each came from (layout.variablesOf, files
 // only), plus each key those leave unanswered that a workspace member's .variables answers (W2, `from` the member's
 // rel - the loader's own walk, so an ignored key, a never-member key and the switch off add nothing), the
 // instrumentation switch they resolve, and the plugins installed for this session - user scope or naming this
 // project - from the session's own account. No other key of any settings file is read.
-function contextBody(ctx)
+function contextBody(ctx: Ctx): string
 {
     const v = variables(ctx);
-    const vars = {};
+    const vars: Record<string, { value: string | undefined; from: string }> = {};
     for (const key of Object.keys(v.values).sort()) vars[key] = { value: v.values[key], from: v.from[key] || '' };
-    const plugins = [];
+    const plugins: { id: string; version: unknown; scope: unknown; projectPath?: string }[] = [];
     try
     {
         const doc = JSON.parse(ctx.fs.readFileSync(path.join(ctx.configDir, 'plugins', 'installed_plugins.json'), 'utf8'));
         const project = realProject(ctx);
         for (const id of Object.keys((doc && doc.plugins) || {}).sort())
         {
-            for (const e of [].concat(doc.plugins[id] || []))
+            for (const e of ([] as PluginEntry[]).concat(doc.plugins[id] || []))
             {
                 if (!e || typeof e !== 'object') continue;
                 const mine = e.projectPath && realOrSelf(ctx.fs, String(e.projectPath)) === project;
@@ -209,11 +282,11 @@ function contextBody(ctx)
     const instrument = v.values.ALFRED_CODE_INSTRUMENT ?? null;
     return JSON.stringify({ variables: vars, instrument, plugins }, null, 2) + '\n';
 }
-const OWN_LAYERS = new Set(['settings.local.json', 'own', 'env']);
-const variables = (ctx) =>
+const OWN_LAYERS = new Set<string | undefined>(['settings.local.json', 'own', 'env']);
+const variables = (ctx: Ctx): Variables =>
 {
     if (ctx.cache.variables) return ctx.cache.variables;
-    const read = (layers) => layout.variablesOf(ctx.project, { env: ctx.stripped, layers, dataRoot: ctx.dataRootRel });
+    const read = (layers: string): Variables => (layout.variablesOf as unknown as VariablesOf)(ctx.project, { env: ctx.stripped, layers, dataRoot: ctx.dataRootRel });
     const v = read('files');
     const all = read('all');
     for (const [key, value] of Object.entries(all.values))
@@ -228,9 +301,9 @@ const EDGE_MAX = 8388608;
 
 // The first top-level timestamp read forward from a transcript's head, in 64 KB steps up to 8 MB, a line read whole;
 // null when none is found inside the budget.
-function headTs(fsx, file)
+export function headTs(fsx: Fsx, file: string): number | null
 {
-    let fd;
+    let fd: number;
     try { fd = fsx.openSync(file, 'r'); }
     catch { return null; }
     try
@@ -243,7 +316,7 @@ function headTs(fsx, file)
             if (n <= 0) break;
             read += n;
             let data = Buffer.concat([carry, buf.subarray(0, n)]);
-            let nl;
+            let nl: number;
             while ((nl = data.indexOf(10)) !== -1)
             {
                 const ms = tsOf(data.subarray(0, nl).toString('utf8'));
@@ -257,10 +330,10 @@ function headTs(fsx, file)
     finally { fsx.closeSync(fd); }
 }
 // The last top-level timestamp read backward from the tail, the same budget.
-function tailTs(fsx, file)
+export function tailTs(fsx: Fsx, file: string): number | null
 {
-    let fd;
-    let size;
+    let fd: number | undefined;
+    let size: number;
     try { fd = fsx.openSync(file, 'r'); size = fsx.fstatSync(fd).size; }
     catch { if (fd !== undefined) fsx.closeSync(fd); return null; }
     try
@@ -274,7 +347,7 @@ function tailTs(fsx, file)
             const buf = Buffer.alloc(len);
             fsx.readSync(fd, buf, 0, len, pos);
             let data = Buffer.concat([buf, carry]);
-            let nl;
+            let nl: number;
             // a lone newline left in `data` closes the line before it: searching from offset -1 would find it again
             while (data.length > 1 && (nl = data.lastIndexOf(10, data.length - 2)) !== -1)
             {
@@ -289,7 +362,7 @@ function tailTs(fsx, file)
     }
     finally { fsx.closeSync(fd); }
 }
-function tsOf(text)
+function tsOf(text: string): number | null
 {
     if (!text.trim()) return null;
     try
@@ -302,7 +375,7 @@ function tsOf(text)
 }
 // The other transcripts, in every <config>/projects/* folder, whose span meets the window: only one modified at or after
 // the window's start is opened, and only its edges are read; one whose edge finds no timestamp is unread, never 'none'.
-function overlapOf(ctx)
+function overlapOf(ctx: Ctx): { overlap: number; overlapUnread: number }
 {
     let overlap = 0;
     let overlapUnread = 0;
@@ -329,16 +402,16 @@ const HISTORY_DAYS_MS = 15552000000;
 
 // One row per name prefix under state/sessions/, in the spec's order (4.3). The forge store (ACTS-, REFS-, NOTE-, PAUSE-)
 // left with the ref watch (complexity stage 1 B9).
-const SESSION_PREFIXES = [
+export const SESSION_PREFIXES: [string, StoreClass][] = [
     ['AUTO-RUN-', 'meta'], ['AUTO-TAKEN-', 'meta'], ['AUTO-SAID-', 'meta'], ['AUTO-COMPACT-', 'meta'], ['COMPACT-STATE-', 'meta'], ['twins-', 'meta'],
     ['review-snapshot-', 'meta'], ['trivial-', 'meta'], ['untracked-', 'meta'], ['turn-check-', 'text'],
     ['AGENT-CAP-', 'meta'], ['SCORING-', 'text'], ['preferences-', 'text'], ['rules-', 'meta'],
 ];
 // `dir` is <data root>/state/<kind> of the root that held it, so that data root is the item's source root.
-const stateItem = (kind, dir, name) => ({ to: `data/state/${kind}/${name}`, from: path.join(dir, name), root: path.dirname(path.dirname(dir)) });
+const stateItem = (kind: string, dir: string, name: string): Item => ({ to: `data/state/${kind}/${name}`, from: path.join(dir, name), root: path.dirname(path.dirname(dir)) });
 // The roots a name row searches: the preferences records under the first checkout that holds one (each root's data root,
 // in checkoutsOf's order).
-function nameRoots(ctx, kind, prefix)
+function nameRoots(ctx: Ctx, kind: string, prefix: string): string[]
 {
     if (kind === 'sessions' && prefix === 'preferences-')
     {
@@ -348,13 +421,13 @@ function nameRoots(ctx, kind, prefix)
     }
     return [ctx.project];
 }
-const prefixRow = (kind, prefix, cls) => ({
+const prefixRow = (kind: string, prefix: string, cls: StoreClass): StoreRow => ({
     id: `${kind}:${prefix}`, cls, match: 'name', kind, prefix, sweeps: true, inData: true,
     find: (ctx) =>
     {
-        const items = [];
-        const taken = new Set();
-        let root;
+        const items: Item[] = [];
+        const taken = new Set<string>();
+        let root: string | undefined;
         for (const at of nameRoots(ctx, kind, prefix))
         {
             const { dir: atDir, names: atNames } = stateEntries(ctx, kind, at);
@@ -382,7 +455,7 @@ const prefixRow = (kind, prefix, cls) => ({
     },
     held: () => [`data/state/${kind}/${prefix}`],
 });
-const unlistedRow = (kind, prefixes, skip = []) => ({
+const unlistedRow = (kind: string, prefixes: string[], skip: string[] = []): StoreRow => ({
     id: `${kind}:unlisted`, cls: 'text', match: 'name', kind, sweeps: true, inData: true,
     find: (ctx) =>
     {
@@ -398,13 +471,13 @@ const unlistedRow = (kind, prefixes, skip = []) => ({
 
 // The hook temp files (spec 4.3): the prefixes every one starts with - the one list the tmp row and the drift test's sweep
 // check read - and the names never collected: the V8 compile cache and the machine-wide stop-contract log.
-const TMP_PREFIXES = ['alfred-', 'guard-', 'docs-session-'];
+export const TMP_PREFIXES = ['alfred-', 'guard-', 'docs-session-'];
 const TMP_NEVER = [/^alfred-v8-.*\.bin$/, /^guard-stop-contract\.log$/];
 // A path's place under the docs root, posix: lexically under it, else under its real path (a transcript naming
 // /private/var for a /var root); null when outside.
-function docsRel(ctx, abs)
+function docsRel(ctx: Ctx, abs: string): string | null
 {
-    const under = (file, root) =>
+    const under = (file: string, root: string): string | null =>
     {
         const rel = path.relative(root, file);
         return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? toPosix(rel) : null;
@@ -415,7 +488,7 @@ function docsRel(ctx, abs)
     return real;
 }
 
-const STORES = [
+export const STORES: StoreRow[] = [
     {
         id: 'transcript', cls: 'text', match: 'folder',
         find: (ctx) => ({ items: [{ to: `${ctx.sid}.jsonl`, from: ctx.transcript }] }),
@@ -462,7 +535,7 @@ const STORES = [
                 if (!kept.length) return { items: [], matched: 'redirect', why: 'not written' };
                 return { items: [{ to, body: kept.join('\n') + '\n', rows: kept.length }], filtered: true, matched: 'redirect', torn: torn || undefined, redirect };
             }
-            const items = [];
+            const items: Item[] = [];
             let legacy = false;
             const main = ledger(ctx, 'tools-usage', `${ctx.sid}.jsonl`);
             if (main) { items.push(main.item); legacy = main.legacy; }
@@ -540,13 +613,13 @@ const STORES = [
         {
             const dir = layout.statePath(ctx.project, 'approvals', '', ctx.env);
             const line = new RegExp(`^session:\\s*${ctx.sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm');
-            const items = [];
-            const walk = (at) =>
+            const items: Item[] = [];
+            const walk = (at: string): void =>
             {
                 for (const name of listDir(ctx.fs, at))
                 {
                     const full = path.join(at, name);
-                    let st;
+                    let st: Stats;
                     try { st = ctx.fs.lstatSync(full); }
                     catch { continue; }
                     if (st.isDirectory()) walk(full);
@@ -571,9 +644,9 @@ const STORES = [
         id: 'handoff', cls: 'text', match: 'window', kind: 'handoff', inData: true,
         find: (ctx) =>
         {
-            const items = [];
-            const taken = new Set();
-            let root;
+            const items: Item[] = [];
+            const taken = new Set<string>();
+            let root: string | undefined;
             let files = 0;
             for (const at of rootsFor(ctx, 'handoff'))
             {
@@ -638,7 +711,7 @@ const STORES = [
             const { value, error } = readJson(ctx, file);
             if (error || !value || typeof value !== 'object' || Array.isArray(value)) return { items: [], status: 'unreadable', why: error || 'not a JSON object' };
             if (Object.hasOwn(value, ctx.sid))
-                return { items: [{ to: 'data/state/sessions/models.json', body: JSON.stringify({ [ctx.sid]: value[ctx.sid] }, null, 1) + '\n', rows: 1 }], filtered: true, matched: 'row' };
+                return { items: [{ to: 'data/state/sessions/models.json', body: JSON.stringify({ [ctx.sid]: (value as Record<string, unknown>)[ctx.sid] }, null, 1) + '\n', rows: 1 }], filtered: true, matched: 'row' };
             return { items: [], why: Object.keys(value).length >= TRIM_AT ? 'trimmed' : undefined };
         },
         held: () => ['data/state/sessions/models.json'],
@@ -669,8 +742,8 @@ const STORES = [
         id: 'docs', cls: 'text', match: 'docs', content: true, caps: true,
         find: (ctx) =>
         {
-            const found = new Map();
-            const add = (p) =>
+            const found = new Map<string, string>();
+            const add = (p: unknown): void =>
             {
                 if (typeof p !== 'string' || !p) return;
                 const abs = path.resolve(ctx.project, p);
@@ -685,7 +758,7 @@ const STORES = [
             {
                 if (!o || typeof o !== 'object') continue;
                 add(o.target);
-                for (const f of [].concat(o.files || [], o.refs || [], o.wrote || [], o.file || [])) add(f);
+                for (const f of ([] as unknown[]).concat(o.files || [], o.refs || [], o.wrote || [], o.file || [])) add(f);
             }
             const items = [...found.keys()].sort().map((rel) => ({ to: `docs/${rel}`, from: found.get(rel), root: ctx.docsRoot }));
             return { items, matched: 'docs', why: items.length ? 'read at collect time' : undefined };
@@ -699,8 +772,8 @@ const STORES = [
         find: (ctx) =>
         {
             const keyed = ctx.sid.replace(/[^A-Za-z0-9]/g, '_');
-            const items = [];
-            const taken = new Set();
+            const items: Item[] = [];
+            const taken = new Set<string>();
             for (const dir of ctx.tmpDirs)
             {
                 for (const name of listDir(ctx.fs, dir))
@@ -720,5 +793,3 @@ const STORES = [
         held: () => ['tmp/'],
     },
 ];
-
-module.exports = { STORES, TMP_PREFIXES, CHUNK, eachLine, toPosix, isDir, listDir, sidDir, exists, rowsOf, dataItem, stateEntries, requireQuiet, headTs, tailTs, SESSION_PREFIXES };
