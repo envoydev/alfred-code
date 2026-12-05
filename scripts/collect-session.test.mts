@@ -1,18 +1,33 @@
-'use strict';
-const { test } = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { makeSession, line } from './collect-fixture.mts';
+import type { Fixture } from './collect-fixture.mts';
+import { putWorkspace } from './workspace-fixture.mts';
+import { parseArgs, collect, scanTranscript, UsageError } from './collect-session-command.mts';
+import type { Receipt, ReceiptRow } from './collect-session-command.mts';
+import { STORES } from './collect-stores.mts';
+import { samePath } from './test-paths.mts';
 
-const { makeSession, line } = require('./collect-fixture.mts');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const { parseArgs, collect, scanTranscript, UsageError } = require('./collect-session.js');
-const { STORES } = require('./collect-stores.mts');
-const { samePath } = require('./test-paths.mts');
+const require = createRequire(import.meta.url);
+
+type Deps = NonNullable<Parameters<typeof collect>[1]>;
+interface Outcome { code: number; message: string; receipt?: Receipt | undefined }
+interface ContextJson
+{
+    variables: Record<string, { value: string; from: string }>;
+    plugins: { id: string; scope: string; version: string }[];
+    instrument: unknown;
+}
 
 // One collect of a fixture session: into <root>/out unless args name --out, the fixture's temp dir searched unless
 // args name --tmp (the real temp dir is never read), the fixture's isolated env and clock.
-function attempt(fx, args = [], deps = {})
+export function attempt(fx: Fixture, args: string[] = [], deps: Deps = {}): Outcome
 {
     const argv = [fx.transcript, ...args];
     if (!args.includes('--out')) argv.push('--out', fx.out);
@@ -20,18 +35,23 @@ function attempt(fx, args = [], deps = {})
     try { return collect(parseArgs(argv), { env: fx.env, now: fx.now, ...deps }); }
     catch (e) { if (e instanceof UsageError) return { code: 2, message: e.message }; throw e; }
 }
-function run(fx, args = [], deps = {})
+export function run(fx: Fixture, args: string[] = [], deps: Deps = {}): Receipt
 {
     const r = attempt(fx, args, deps);
     assert.strictEqual(r.code, 0, r.message);
-    const out = args.includes('--out') ? args[args.indexOf('--out') + 1] : fx.out;
+    const out = args.includes('--out') ? (args[args.indexOf('--out') + 1] ?? fx.out) : fx.out;
     return JSON.parse(fs.readFileSync(path.join(out, 'collected.json'), 'utf8'));
 }
 // The store's primary row (a denied file adds a row of the same id after it).
-const row = (rc, id) => rc.stores.find((s) => s.id === id);
-function grepBundle(out, text)
+export const row = (rc: Receipt, id: string): ReceiptRow =>
 {
-    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).some((e) =>
+    const found = rc.stores.find((s) => s.id === id);
+    if (!found) throw new Error(`no row for the store ${id}`);
+    return found;
+};
+export function grepBundle(out: string, text: string): boolean
+{
+    const walk = (dir: string): boolean => fs.readdirSync(dir, { withFileTypes: true }).some((e) =>
     {
         const full = path.join(dir, e.name);
         if (e.name.includes(text)) return true;
@@ -61,7 +81,7 @@ test('usage errors exit 2 and write nothing', (t) =>
 {
     const fx = makeSession({}); t.after(fx.cleanup);
     const o = fx.out;
-    const tryArgv = (argv) =>
+    const tryArgv = (argv: string[]): Outcome =>
     {
         try { return collect(parseArgs(argv), { env: fx.env, now: fx.now }); }
         catch (e) { if (e instanceof UsageError) return { code: 2, message: e.message }; throw e; }
@@ -154,7 +174,7 @@ test('a run killed before the receipt leaves the earlier collected.json intact',
     const fx = makeSession({}); t.after(fx.cleanup);
     run(fx);
     const before = fs.readFileSync(path.join(fx.out, 'collected.json'));
-    const dying = { ...fs, renameSync: (a, b) => { if (String(b).endsWith('collected.json')) throw new Error('killed'); return fs.renameSync(a, b); } };
+    const dying = { ...fs, renameSync: (a: fs.PathLike, b: fs.PathLike) => { if (String(b).endsWith('collected.json')) throw new Error('killed'); return fs.renameSync(a, b); } };
     const r = attempt(fx, [], { fs: dying, now: fx.now + 1000 });
     assert.strictEqual(r.code, 2);
     assert.ok(before.equals(fs.readFileSync(path.join(fx.out, 'collected.json'))));
@@ -238,9 +258,9 @@ test('the session-inspector status file lands in context/', (t) =>
 
 test('the status file in the data root lands in context/, and wins over an older release\'s folder', (t) =>
 {
-    const newPath = (fx) => path.join(fx.dataRoot, 'state', 'sessions', 'status', `${fx.sid}.json`);
-    const oldPath = (fx) => path.join(fx.project, '.claude', 'session-inspector', 'status', `${fx.sid}.json`);
-    const copy = (fx) => JSON.parse(fs.readFileSync(path.join(fx.out, 'context', 'session-inspector-status.json'), 'utf8'));
+    const newPath = (fx: Fixture): string => path.join(fx.dataRoot, 'state', 'sessions', 'status', `${fx.sid}.json`);
+    const oldPath = (fx: Fixture): string => path.join(fx.project, '.claude', 'session-inspector', 'status', `${fx.sid}.json`);
+    const copy = (fx: Fixture): { where: string } => JSON.parse(fs.readFileSync(path.join(fx.out, 'context', 'session-inspector-status.json'), 'utf8'));
     const alone = makeSession({}); t.after(alone.cleanup);
     alone.write(newPath(alone), JSON.stringify({ schema: 1, session: alone.sid, where: 'data root' }));
     run(alone);
@@ -294,7 +314,7 @@ test('the untracked pointer brings the untracked-at-start record it names', (t) 
 
 test('a pruned history reads pruned', (t) =>
 {
-    const history = (fx, n) =>
+    const history = (fx: Fixture, n: number): void =>
     {
         const dir = path.join(fx.dataRoot, 'state', 'history');
         fs.mkdirSync(dir, { recursive: true });
@@ -321,10 +341,9 @@ test('a pruned history reads pruned', (t) =>
 
 // ---- Task 4: stores under another root - preferences, handoff - and approvals --------------------------------------
 
-const { execFileSync } = require('node:child_process');
 // No auto-maintenance: a commit spawns a detached `git maintenance run --auto`, whose objects/maintenance.lock came and
 // went inside a tree hash's walk on the gate's macOS leg (2026-11-04) - git's own write, never the collector's.
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args],
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args],
     { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
 
 test('a linked-worktree session finds handoff under the main checkout', (t) =>
@@ -339,7 +358,7 @@ test('a linked-worktree session finds handoff under the main checkout', (t) =>
     fx.write(path.join(fx.dataRoot, 'state', 'handoff', 'feat.jsonl'), line({ name: 'feat/1/seat', text: 'note', at: '2026-11-01T10:30:00.000Z' }));
     const rc = run(fx, ['--project', wt]);
     const main = fs.realpathSync.native(fx.project);
-    assert.ok(['copied', 'filtered'].includes(row(rc, 'handoff').status), `handoff: ${row(rc, 'handoff').status}`);
+    assert.ok(['copied', 'filtered'].includes(String(row(rc, 'handoff').status)), `handoff: ${row(rc, 'handoff').status}`);
     assert.strictEqual(row(rc, 'handoff').root, main);
 });
 
@@ -379,8 +398,8 @@ test('handoff rows are taken inside the window, with the overlap count', (t) =>
 {
     const fx = makeSession({}); t.after(fx.cleanup);
     fs.rmSync(path.join(fx.folder, `${fx.otherSid}.jsonl`));
-    const iso = (ms) => new Date(ms).toISOString();
-    const note = (ms, text) => line({ name: 'feat/1/seat', text, at: iso(ms) });
+    const iso = (ms: number): string => new Date(ms).toISOString();
+    const note = (ms: number, text: string): string => line({ name: 'feat/1/seat', text, at: iso(ms) });
     fx.write(path.join(fx.dataRoot, 'state', 'handoff', 'feat.jsonl'), [
         note(fx.firstMs, 'in-first'), note(fx.firstMs - 1000, 'out-before'), note(fx.lastMs + 120000, 'in-tail'),
         note(fx.lastMs + 119000, 'in-tail-under'), note(fx.lastMs + 121000, 'out-after')].join(''));
@@ -402,7 +421,7 @@ test('handoff rows are taken inside the window, with the overlap count', (t) =>
 
 test('requireQuiet puts back every env key a module sets or changes on load', (t) =>
 {
-    const { requireQuiet } = require('./collect-stores.mts');
+    const { requireQuiet } = require('./collect-stores.mts') as typeof import('./collect-stores.mts');
     const fx = makeSession({}); t.after(fx.cleanup);
     const probe = fx.write('probe/env-probe.js', "process.env.COLLECT_QUIET_ADDED = '1'; process.env.COLLECT_QUIET_CHANGED = 'after'; module.exports = 7;\n");
     process.env.COLLECT_QUIET_CHANGED = 'before';
@@ -417,11 +436,11 @@ test('requireQuiet puts back every env key a module sets or changes on load', (t
 test('docs-log keeps the session\'s rows, streamed, a torn line counted', (t) =>
 {
     const fx = makeSession({}); t.after(fx.cleanup);
-    const rows = [];
+    const rows: string[] = [];
     let size = 0;
     let ours = 0;
     // fill to just under 1 MB, then one row straddling the 1 MB boundary, then fill past 2.5 MB
-    const add = (o) => { const l = line(o); rows.push(l); size += Buffer.byteLength(l); };
+    const add = (o: object): void => { const l = line(o); rows.push(l); size += Buffer.byteLength(l); };
     for (let i = 0; size < 1048576 - 2000; i++)
     {
         const mine = i % 3 === 0;
@@ -451,7 +470,7 @@ test('compact-points and models keep the session\'s entries; garbage reads unrea
 {
     const fx = makeSession({}); t.after(fx.cleanup);
     const sessions = path.join(fx.dataRoot, 'state', 'sessions');
-    const point = (s, tokens) => ({ at: '2026-11-01T10:40:00.000Z', session: s, model: 'claude-opus-5-5', tokens });
+    const point = (s: string, tokens: number) => ({ at: '2026-11-01T10:40:00.000Z', session: s, model: 'claude-opus-5-5', tokens });
     fx.write(path.join(sessions, 'compact-points.json'), JSON.stringify([point(fx.sid, 150000), point(fx.otherSid, 160000), point(fx.sid, 170000)], null, 1));
     fx.write(path.join(sessions, 'models.json'), JSON.stringify({ [fx.sid]: { model: 'claude-opus-5-5', at: '2026-11-01T10:00:00.000Z' }, [fx.otherSid]: { model: 'claude-sonnet-5-5', at: '2026-11-01T10:00:00.000Z' } }, null, 1));
     const rc = run(fx);
@@ -459,31 +478,33 @@ test('compact-points and models keep the session\'s entries; garbage reads unrea
     assert.strictEqual(cp.status, 'filtered');
     assert.strictEqual(cp.rows, 2);
     const points = JSON.parse(fs.readFileSync(path.join(fx.out, 'data', 'state', 'sessions', 'compact-points.json'), 'utf8'));
-    assert.deepStrictEqual(points.map((p) => p.session), [fx.sid, fx.sid]);
+    assert.deepStrictEqual(points.map((p: { session: string }) => p.session), [fx.sid, fx.sid]);
     const models = JSON.parse(fs.readFileSync(path.join(fx.out, 'data', 'state', 'sessions', 'models.json'), 'utf8'));
     assert.deepStrictEqual(Object.keys(models), [fx.sid]);
     assert.strictEqual(row(rc, 'models').status, 'filtered');
     fs.writeFileSync(path.join(sessions, 'models.json'), 'not json');
     const r = attempt(fx, ['--out', path.join(fx.root, 'out2')]);
     assert.strictEqual(r.code, 0);
+    assert.ok(r.receipt !== undefined);
     const m = row(r.receipt, 'models');
     assert.strictEqual(m.status, 'unreadable');
-    assert.match(m.why, /JSON/);
+    assert.match(String(m.why), /JSON/);
 });
 
 test('compact-points trimmed and aged out', (t) =>
 {
     const DAY = 86400000;
-    const point = (s, i) => ({ at: '2026-11-01T10:40:00.000Z', session: s, model: 'm', tokens: 100000 + i });
-    const others = (n) => Array.from({ length: n }, (_, i) => point(`other-${i}`, i));
-    const plant = (fx, rows) => fx.write(path.join(fx.dataRoot, 'state', 'sessions', 'compact-points.json'), JSON.stringify(rows, null, 1));
+    const point = (s: string, i: number) => ({ at: '2026-11-01T10:40:00.000Z', session: s, model: 'm', tokens: 100000 + i });
+    const others = (n: number) => Array.from({ length: n }, (_, i) => point(`other-${i}`, i));
+    const plant = (fx: Fixture, rows: unknown): string => fx.write(path.join(fx.dataRoot, 'state', 'sessions', 'compact-points.json'), JSON.stringify(rows, null, 1));
     const fx40 = makeSession({}); t.after(fx40.cleanup);
     plant(fx40, others(40));
     assert.strictEqual(row(run(fx40), 'compact-points').why, 'trimmed');
     const fx39 = makeSession({}); t.after(fx39.cleanup);
     plant(fx39, others(39));
     assert.strictEqual(row(run(fx39), 'compact-points').why, 'not written');
-    for (const [age, want] of [[30 * DAY, 'not written'], [30 * DAY + 1000, 'aged out'], [30 * DAY - 1000, 'not written']])
+    const ages: [number, string][] = [[30 * DAY, 'not written'], [30 * DAY + 1000, 'aged out'], [30 * DAY - 1000, 'not written']];
+    for (const [age, want] of ages)
     {
         const fx = makeSession({ lastRowAgeMs: age }); t.after(fx.cleanup);
         plant(fx, others(3));
@@ -498,7 +519,8 @@ test('the whole stores are read at collect time', (t) =>
     const wsFile = putWorkspace(fx.project, { role: 'root' }, { dataRoot: path.relative(fx.project, fx.dataRoot).split(path.sep).join('/') });
     fx.write(path.join(fx.dataRoot, 'state', 'tools-inventory.json'), '{"tools":[]}');
     const rc = run(fx);
-    for (const [id, to] of [['stamp', 'context/alfred-code.stamp'], ['workspace', `context/${path.basename(wsFile)}`], ['tools-inventory', 'data/state/tools-inventory.json']])
+    const wholeStores: [string, string][] = [['stamp', 'context/alfred-code.stamp'], ['workspace', `context/${path.basename(wsFile)}`], ['tools-inventory', 'data/state/tools-inventory.json']];
+    for (const [id, to] of wholeStores)
     {
         assert.strictEqual(row(rc, id).status, 'copied', id);
         assert.strictEqual(row(rc, id).why, 'read at collect time', id);
@@ -530,9 +552,9 @@ test('context.json carries the files\' catalog variables and the session\'s plug
         'lib@envoydev': [{ scope: 'project', projectPath: fx.project, version: '1.0.0' }, { scope: 'project', projectPath: path.join(fx.root, 'another'), version: '0.9.0' }],
     } }));
     run(fx);
-    const c = JSON.parse(fs.readFileSync(path.join(fx.out, 'context.json'), 'utf8'));
-    assert.strictEqual(c.variables.ALFRED_CODE_TURN_CHECK.value, '1');
-    assert.ok(c.variables.ALFRED_CODE_TURN_CHECK.from);
+    const c: ContextJson = JSON.parse(fs.readFileSync(path.join(fx.out, 'context.json'), 'utf8'));
+    assert.strictEqual(c.variables.ALFRED_CODE_TURN_CHECK?.value, '1');
+    assert.ok(c.variables.ALFRED_CODE_TURN_CHECK?.from);
     assert.ok(!('OTHER_TOKEN' in c.variables));
     assert.deepStrictEqual(c.plugins.map((p) => `${p.id} ${p.scope} ${p.version}`).sort(), ['alfred-code@envoydev user 3.8.0', 'lib@envoydev project 1.0.0']);
     assert.ok(!grepBundle(fx.out, 'marker-value'));
@@ -549,20 +571,20 @@ test('context.json is written with no data root', (t) =>
 
 // Task 6 - docs, temp files and the privacy rules.
 const MB = 1048576;
-const skipped = (rc, id) => rc.stores.filter((s, i) => s.id === id && rc.stores.findIndex((x) => x.id === id) !== i);
+const skipped = (rc: Receipt, id: string): ReceiptRow[] => rc.stores.filter((s, i) => s.id === id && rc.stores.findIndex((x) => x.id === id) !== i);
 // One docs-log row of the session naming project-relative paths.
-function docsLog(fx, fields)
+function docsLog(fx: Fixture, fields: Record<string, unknown>): void
 {
     const file = path.join(fx.dataRoot, 'statistics', 'docs-log.jsonl');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, line({ at: new Date(fx.firstMs + 20000).toISOString(), session: fx.sid, event: 'ask-update', ...fields }));
 }
-const projectRel = (fx, file) => path.relative(fx.project, file).split(path.sep).join('/');
+const projectRel = (fx: Fixture, file: string): string => path.relative(fx.project, file).split(path.sep).join('/');
 // A link, or a skip where this machine cannot make one (a Windows account without the right).
-function link(t, target, at, dir)
+function link(t: TestContext, target: string, at: string, dir: boolean): boolean
 {
     try { fs.symlinkSync(target, at, dir ? (process.platform === 'win32' ? 'junction' : 'dir') : 'file'); return true; }
-    catch (e) { t.skip(`no symlink here: ${e.code}`); return false; }
+    catch (e) { t.skip(`no symlink here: ${(e as NodeJS.ErrnoException).code}`); return false; }
 }
 
 test('docs the session wrote are copied, capped at 1 MB a file and 20 MB in all', (t) =>
@@ -583,7 +605,7 @@ test('docs the session wrote are copied, capped at 1 MB a file and 20 MB in all'
     assert.strictEqual(row(rc, 'docs').status, 'copied');
     assert.strictEqual(row(rc, 'docs').matched, 'docs');
     assert.deepStrictEqual(skipped(rc, 'docs').map((s) => [s.status, s.file]), [['capped', 'docs/work/c-over.md']]);
-    assert.match(skipped(rc, 'docs')[0].why, /1 MB a file/);
+    assert.match(String(skipped(rc, 'docs')[0]?.why), /1 MB a file/);
 
     const fx2 = makeSession({}); t.after(fx2.cleanup);
     const names = Array.from({ length: 21 }, (_, i) => `big-${String(i).padStart(2, '0')}.md`);
@@ -595,7 +617,7 @@ test('docs the session wrote are copied, capped at 1 MB a file and 20 MB in all'
     assert.ok(fs.existsSync(path.join(fx2.out, 'docs', 'work', 'big-19.md')));
     assert.ok(!fs.existsSync(path.join(fx2.out, 'docs', 'work', 'big-20.md')));
     assert.deepStrictEqual(skipped(rc2, 'docs').map((s) => [s.status, s.file]), [['capped', 'docs/work/big-20.md']]);
-    assert.match(skipped(rc2, 'docs')[0].why, /20 MB in all/);
+    assert.match(String(skipped(rc2, 'docs')[0]?.why), /20 MB in all/);
 });
 
 test('a credentials file, a secret-binding doc and a credential-shaped doc are denied, never copied', (t) =>
@@ -696,17 +718,16 @@ test('temp files naming the session or its transcript key are taken; none -> no 
     fs.mkdirSync(empty);
     const rc2 = run(fx2, ['--tmp', empty, '--tmp', fx2.tmp]);
     assert.strictEqual(row(rc2, 'tmp').status, 'absent');
-    assert.match(row(rc2, 'tmp').why, /^no temp file/);
-    for (const part of [empty, fx2.tmp, '--tmp']) assert.ok(row(rc2, 'tmp').why.includes(part), part);
+    assert.match(String(row(rc2, 'tmp').why), /^no temp file/);
+    for (const part of [empty, fx2.tmp, '--tmp']) assert.ok(row(rc2, 'tmp').why?.includes(part), part);
 });
 
 // Task 7 - the gate, withhold, swept, re-run and the top-level copies.
-const crypto = require('node:crypto');
 // Every file under `dir` but the ones `skip` names, as 'path sha1' lines.
-function treeHash(dir, skip = [])
+function treeHash(dir: string, skip: string[] = []): string[]
 {
-    const lines = [];
-    const walk = (at) =>
+    const lines: string[] = [];
+    const walk = (at: string): void =>
     {
         for (const e of fs.readdirSync(at, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)))
         {
@@ -720,7 +741,7 @@ function treeHash(dir, skip = [])
     walk(dir);
     return lines;
 }
-const isEmptyOrGone = (dir) => !fs.existsSync(dir) || fs.readdirSync(dir).length === 0;
+const isEmptyOrGone = (dir: string): boolean => !fs.existsSync(dir) || fs.readdirSync(dir).length === 0;
 const TEXT_ROWS = () => STORES.filter((s) => s.cls === 'text').map((s) => s.id);
 
 test('the gate: not ignored refuses, allow-tracked writes, ignored writes, outside a repo writes', (t) =>
@@ -742,8 +763,8 @@ test('the gate: not ignored refuses, allow-tracked writes, ignored writes, outsi
 
 test('the gate: a failed check-ignore refuses, and --allow-tracked still writes', () =>
 {
-    const { gate } = require('./collect-privacy.mts');
-    const failing = (_cmd, args) =>
+    const { gate } = require('./collect-privacy.mts') as typeof import('./collect-privacy.mts');
+    const failing = (_cmd: string, args: string[]): Buffer =>
     {
         if (args.includes('rev-parse')) return Buffer.from(process.cwd() + '\n');
         throw Object.assign(new Error('fatal'), { status: 128, stderr: Buffer.from('fatal: broken index\n') });
@@ -797,7 +818,7 @@ test('withhold writes no text path and passes the gate', (t) =>
     {
         const r = row(rc, id);
         assert.strictEqual(r.status, 'withheld', id);
-        assert.ok(r.files > 0 && r.bytes > 0, id);
+        assert.ok((r.files ?? 0) > 0 && (r.bytes ?? 0) > 0, id);
     }
     for (const id of TEXT_ROWS()) assert.notStrictEqual(row(rc, id).status, 'copied', id);
     for (const p of [`${fx.sid}.jsonl`, 'subagents', 'docs', 'tmp', 'tool-results', 'custom-title.json']) assert.ok(!fs.existsSync(path.join(out, p)), p);
@@ -833,7 +854,8 @@ test('a second run over unchanged inputs is byte-identical but collectedAt', (t)
     assert.notStrictEqual(second.collectedAt, first.collectedAt);
     assert.deepStrictEqual({ ...second, collectedAt: 0 }, { ...first, collectedAt: 0 });
     // The second copies at the bundle's top are plain files holding the ledgers' bytes.
-    for (const [top, data] of [[`hook-blocks-${fx.sid}.jsonl`, `data/statistics/hook-blocks/${fx.sid}.jsonl`], [`tool-usage-${fx.sid}.jsonl`, `data/statistics/tools-usage/${fx.sid}.jsonl`]])
+    const topCopies: [string, string][] = [[`hook-blocks-${fx.sid}.jsonl`, `data/statistics/hook-blocks/${fx.sid}.jsonl`], [`tool-usage-${fx.sid}.jsonl`, `data/statistics/tools-usage/${fx.sid}.jsonl`]];
+    for (const [top, data] of topCopies)
     {
         assert.ok(!fs.lstatSync(path.join(fx.out, top)).isSymbolicLink(), top);
         assert.strictEqual(fs.readFileSync(path.join(fx.out, top), 'utf8'), fs.readFileSync(path.join(fx.out, data), 'utf8'), top);
@@ -876,11 +898,11 @@ test('the project tree hashes the same before and after a collect', (t) =>
 });
 
 // Task 8 - moving the tools-usage ledger.
-const rowsIn = (file) => fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).length;
-const bundleIn = (fx) => path.join(fx.dataRoot, 'statistics', 'usage-report', fx.sid);
-const srcLedger = (fx, dir = 'tools-usage') => path.join(fx.dataRoot, 'statistics', dir, `${fx.sid}.jsonl`);
-const outLedger = (fx, out, dir = 'tools-usage') => path.join(out, 'data', 'statistics', dir, `${fx.sid}.jsonl`);
-const usageRow = (fx, n) => line({ ts: new Date(fx.firstMs + n * 1000).toISOString(), session: fx.sid, tool: 'Read', tool_use_id: `u${n}` });
+const rowsIn = (file: string): number => fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).length;
+const bundleIn = (fx: Fixture): string => path.join(fx.dataRoot, 'statistics', 'usage-report', fx.sid);
+const srcLedger = (fx: Fixture, dir = 'tools-usage'): string => path.join(fx.dataRoot, 'statistics', dir, `${fx.sid}.jsonl`);
+const outLedger = (fx: Fixture, out: string, dir = 'tools-usage'): string => path.join(out, 'data', 'statistics', dir, `${fx.sid}.jsonl`);
+const usageRow = (fx: Fixture, n: number): string => line({ ts: new Date(fx.firstMs + n * 1000).toISOString(), session: fx.sid, tool: 'Read', tool_use_id: `u${n}` });
 
 test('--move-tool-usage is refused outside the project\'s data root', (t) =>
 {
@@ -934,9 +956,9 @@ test('a leftover .incoming and a merged ledger beside it lose and double no row'
 
 test('EXDEV falls back to copy, compare, unlink; a size change keeps the source', (t) =>
 {
-    const exdevFor = (src, extra = {}) => ({
+    const exdevFor = (src: string, extra: Partial<typeof fs> = {}): typeof fs => ({
         ...fs, ...extra,
-        renameSync: (a, b) => { if (a === src) throw Object.assign(new Error('EXDEV: cross-device link'), { code: 'EXDEV' }); return fs.renameSync(a, b); },
+        renameSync: (a: fs.PathLike, b: fs.PathLike) => { if (a === src) throw Object.assign(new Error('EXDEV: cross-device link'), { code: 'EXDEV' }); return fs.renameSync(a, b); },
     });
     const fx = makeSession({ stores: true }); t.after(fx.cleanup);
     const rc = run(fx, ['--out', bundleIn(fx), '--move-tool-usage'], { fs: exdevFor(srcLedger(fx)) });
@@ -947,7 +969,7 @@ test('EXDEV falls back to copy, compare, unlink; a size change keeps the source'
     const fx2 = makeSession({ stores: true }); t.after(fx2.cleanup);
     const src = srcLedger(fx2);
     const grows = exdevFor(src, {
-        copyFileSync: (a, b, mode) => { fs.copyFileSync(a, b, mode); if (a === src) fs.appendFileSync(src, usageRow(fx2, 9)); },
+        copyFileSync: (a: fs.PathLike, b: fs.PathLike, mode?: number) => { fs.copyFileSync(a, b, mode); if (a === src) fs.appendFileSync(src, usageRow(fx2, 9)); },
     });
     const rc2 = run(fx2, ['--out', bundleIn(fx2), '--move-tool-usage'], { fs: grows });
     assert.deepStrictEqual([row(rc2, 'tools-usage').status, row(rc2, 'tools-usage').why],
@@ -973,7 +995,7 @@ test('an older bundle whose top-level ledger is the only copy keeps its rows whe
     {
         const fx = makeSession({ stores: true }); t.after(fx.cleanup);
         const out = bundleIn(fx);
-        const hb = (n) => line({ ts: new Date(fx.firstMs + n * 1000).toISOString(), session: fx.sid, hook: `h${n}` });
+        const hb = (n: number): string => line({ ts: new Date(fx.firstMs + n * 1000).toISOString(), session: fx.sid, hook: `h${n}` });
         fx.write(path.join(out, `tool-usage-${fx.sid}.jsonl`), [11, 12, 13].map((n) => usageRow(fx, n)).join(''));
         fx.write(path.join(out, `hook-blocks-${fx.sid}.jsonl`), [1, 2].map(hb).join(''));
         fs.writeFileSync(srcLedger(fx, 'hook-blocks'), [1, 2, 3].map(hb).join(''));
@@ -985,19 +1007,16 @@ test('an older bundle whose top-level ledger is the only copy keeps its rows whe
     }
 });
 
-module.exports = { attempt, run, row, grepBundle };
-
 test('tailTs ends on a 64 KB tail of untimestamped lines that opens on a newline', (t) =>
 {
-    const { spawnSync } = require('node:child_process');
     const fx = makeSession({}); t.after(fx.cleanup);
     const file = path.join(fx.root, 'aligned.jsonl');
     const head = line({ timestamp: '2026-11-01T10:00:00.000Z', type: 'user' });
-    const pad = (n) => line({ pad: 'a'.repeat(n - line({ pad: '' }).length) });
+    const pad = (n: number): string => line({ pad: 'a'.repeat(n - line({ pad: '' }).length) });
     // the newline closing `head` sits exactly at size - 64 KB, and nothing after it carries a top-level timestamp
     fs.writeFileSync(file, head + pad(40000) + pad(65535 - 40000));
     assert.strictEqual(fs.statSync(file).size - head.length, 65535);
-    const probe = `process.stdout.write(String(require(${JSON.stringify(path.join(__dirname, 'collect-stores.mts'))}).tailTs(require('node:fs'), ${JSON.stringify(file)})))`;
+    const probe = `process.stdout.write(String(require(${JSON.stringify(path.join(import.meta.dirname, 'collect-stores.mts'))}).tailTs(require('node:fs'), ${JSON.stringify(file)})))`;
     const r = spawnSync(process.execPath, ['-e', probe], { encoding: 'utf8', timeout: 10000 });
     assert.strictEqual(r.signal, null, 'tailTs never returned');
     assert.strictEqual(r.stdout, String(Date.parse('2026-11-01T10:00:00.000Z')));
@@ -1006,15 +1025,15 @@ test('tailTs ends on a 64 KB tail of untimestamped lines that opens on a newline
 test('a file gone between the listing and the copy reads absent, the rest of its store collected', (t) =>
 {
     const fx = makeSession({}); t.after(fx.cleanup);
-    const gone = (op) => Object.assign(new Error(`ENOENT: no such file or directory, ${op}`), { code: 'ENOENT' });
+    const gone = (op: string): Error => Object.assign(new Error(`ENOENT: no such file or directory, ${op}`), { code: 'ENOENT' });
     const sid = path.join(path.dirname(fx.transcript), fx.sid);
     const atItem = path.join(sid, 'custom-title.json');
     const atCopy = path.join(sid, 'tool-results', 'r1.txt');
     fs.writeFileSync(path.join(sid, 'tool-results', 'r2.txt'), 'kept');
     const churn = {
         ...fs,
-        lstatSync: (p, o) => { if (p === atItem) throw gone('lstat'); return fs.lstatSync(p, o); },
-        copyFileSync: (a, b, m) => { if (a === atCopy) throw gone('copyfile'); return fs.copyFileSync(a, b, m); },
+        lstatSync: ((p: fs.PathLike, o?: fs.StatSyncOptions) => { if (p === atItem) throw gone('lstat'); return fs.lstatSync(p, o); }) as typeof fs.lstatSync,
+        copyFileSync: (a: fs.PathLike, b: fs.PathLike, m?: number) => { if (a === atCopy) throw gone('copyfile'); return fs.copyFileSync(a, b, m); },
     };
     const rc = run(fx, [], { fs: churn });
     const folder = row(rc, 'session-folder');
@@ -1030,7 +1049,7 @@ test('a file gone between the listing and the copy reads absent, the rest of its
     // every file of a store gone: the store reads absent, never copied with nothing in it
     const fx2 = makeSession({}); t.after(fx2.cleanup);
     const sid2 = path.join(path.dirname(fx2.transcript), fx2.sid);
-    const all = { ...fs, lstatSync: (p, o) => { if (path.dirname(p) === sid2 && path.basename(p) !== 'subagents') throw gone('lstat'); return fs.lstatSync(p, o); } };
+    const all = { ...fs, lstatSync: ((p: fs.PathLike, o?: fs.StatSyncOptions) => { if (path.dirname(String(p)) === sid2 && path.basename(String(p)) !== 'subagents') throw gone('lstat'); return fs.lstatSync(p, o); }) as typeof fs.lstatSync };
     const rc2 = run(fx2, [], { fs: all });
     assert.deepStrictEqual([row(rc2, 'session-folder').status, row(rc2, 'session-folder').why], ['absent', 'vanished during the collect']);
 });
@@ -1038,7 +1057,7 @@ test('a file gone between the listing and the copy reads absent, the rest of its
 test('collect-privacy.mts and collect-fixture.mts start git through runtime.js, never child_process', () =>
 {
     for (const f of ['collect-privacy.mts', 'collect-fixture.mts'])
-        assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /require\(['"](?:node:)?child_process['"]\)|from ['"](?:node:)?child_process['"]/, f);
+        assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, f), 'utf8'), /require\(['"](?:node:)?child_process['"]\)|from ['"](?:node:)?child_process['"]/, f);
 });
 
 // ---------- the burn-down of 2026-11-04 (O2, O3, R165, R166, R168) ----------
@@ -1046,7 +1065,7 @@ test('collect-privacy.mts and collect-fixture.mts start git through runtime.js, 
 // O2: the collector judged a doc by the hook's credential shapes, and the GitLab personal token was not one of them.
 test('SECRET_SHAPE matches a GitLab personal token', () =>
 {
-    const { SECRET_SHAPE } = require('./credential-shapes.mts');
+    const { SECRET_SHAPE } = require('./credential-shapes.mts') as typeof import('./credential-shapes.mts');
     assert.strictEqual(SECRET_SHAPE.test(`the token ${'glpat' + '-' + 'x'.repeat(20)} here`), true);
     assert.strictEqual(SECRET_SHAPE.test('glpat' + '-' + 'x'.repeat(19)), false, 'one under the shape');
 });
@@ -1079,9 +1098,9 @@ test('docs written through docs.js are collected', (t) =>
 {
     const fx = makeSession({}); t.after(fx.cleanup);
     fx.write(path.join(fx.docsRoot, 'architecture', 'references', 'patterns.md'), '# patterns\n\n## orders\n<!-- id: orders -->\nOld rule.\n');
-    const engine = path.join(__dirname, '..', 'stack', 'hooks', 'docs.js');
+    const engine = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs.js');
     const env = { ...fx.env, CLAUDE_PROJECT_DIR: fx.project, CLAUDE_CODE_SESSION_ID: fx.sid, ALFRED_CODE_DOCS_VERSIONING: '' };
-    const r = require('node:child_process').spawnSync(process.execPath, [engine, 'set', 'patterns#orders'],
+    const r = spawnSync(process.execPath, [engine, 'set', 'patterns#orders'],
         { cwd: fx.project, input: '## orders\n<!-- id: orders -->\nRefunds are ledgered first.\n', encoding: 'utf8', env });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const rc = run(fx);
@@ -1146,7 +1165,7 @@ test('a withhold bundle\'s session-inspector status copy has handoffPrompt null'
 // --- W2 Task 5: the collector reads the project of the transcript's cwd and the keys a member answers ---
 
 // The fixture's project joined below its parent folder: both stamped, the parent's record listing it.
-function joinedSession(opts = {}, childRecord = { parent: '..' })
+function joinedSession(opts: Parameters<typeof makeSession>[0] = {}, childRecord: Parameters<typeof putWorkspace>[1] = { parent: '..' }): Fixture
 {
     const fx = makeSession({ git: true, ...opts });
     for (const dir of [fx.root, fx.project]) fx.write(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
@@ -1154,13 +1173,13 @@ function joinedSession(opts = {}, childRecord = { parent: '..' })
     putWorkspace(fx.project, childRecord);
     return fx;
 }
-const contextOf = (fx) => JSON.parse(fs.readFileSync(path.join(fx.out, 'context.json'), 'utf8'));
+const contextOf = (fx: Fixture): ContextJson => JSON.parse(fs.readFileSync(path.join(fx.out, 'context.json'), 'utf8'));
 
 test('the default project is the project the transcript\'s cwd belongs to', (t) =>
 {
     const fx = makeSession({ git: true }); t.after(fx.cleanup);
     fs.mkdirSync(path.join(fx.project, 'src'), { recursive: true });
-    const { transcriptRows } = require('./collect-fixture.mts');
+    const { transcriptRows } = require('./collect-fixture.mts') as typeof import('./collect-fixture.mts');
     fs.writeFileSync(fx.transcript, transcriptRows({ sid: fx.sid, project: path.join(fx.project, 'src'),
         plan: path.join(fx.docsRoot, 'work', 'plans', 'p.md'), firstMs: fx.firstMs, lastMs: fx.lastMs }).map(line).join(''));
     assert.ok(samePath(run(fx).project, fx.project));

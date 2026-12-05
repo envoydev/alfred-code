@@ -2680,7 +2680,7 @@ test('rollup walk skips a collected bundle\'s data, tmp, docs, context and tool-
 // `before(fx)` runs between the fixture and the collect.
 function collectedBundle(t, { before } = {}) {
   const { makeSession } = require('./collect-fixture.mts');
-  const { parseArgs, collect } = require('./collect-session.js');
+  const { parseArgs, collect } = require('./collect-session-command.mts');
   const fx = makeSession({ stores: true }); t.after(fx.cleanup);
   if (before) before(fx);
   const out = path.join(fx.root, 'bundles', fx.sid);
@@ -2831,7 +2831,7 @@ test('--check-report reads no number out of a UUID, a hex hash or a name it is g
 // copied, while the bundle's own collected.json says it was withheld - the report quoted the wrong one.
 test('--receipt names the bundle\'s collected.json over the copy beside the transcript', (t) => {
   const b = collectedBundle(t);
-  const { parseArgs, collect } = require('./collect-session.js');
+  const { parseArgs, collect } = require('./collect-session-command.mts');
   const held = path.join(b.fx.root, 'bundles-withheld', b.fx.sid);
   const r = collect(parseArgs([b.fx.transcript, '--out', held, '--tmp', b.fx.tmp, '--text', 'withhold']), { env: b.fx.env, now: b.fx.now });
   assert.strictEqual(r.code, 0, r.message);

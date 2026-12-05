@@ -1,4 +1,4 @@
-// THE COLLECTOR FIXTURE - one throwaway session for scripts/collect-session.test.js and the drift test: an isolated
+// THE COLLECTOR FIXTURE - one throwaway session for scripts/collect-session.test.mts and the drift test: an isolated
 // HOME and CLAUDE_CONFIG_DIR, a project, a transcript in the shape Claude Code writes (head and tail lines carrying no
 // timestamp, read 2026-11-04 on local transcripts), its <sid>/ folder, a second session beside it and, with
 // `stores`, every store the collector reads, for both sessions. A test helper, not a test: nothing here asserts.
