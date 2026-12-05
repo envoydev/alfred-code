@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { tree, session, encode, gitEnv } = require('./usage-fixture.js');
+const { tree, session, encode, gitEnv } = require('./usage-fixture.mts');
 const layout = require('../stack/hooks/layout.js');
 
 const { usageScope, sessionsDirOf } = require('./usage-scope.js');

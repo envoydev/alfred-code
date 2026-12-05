@@ -1,21 +1,20 @@
-'use strict';
 // THE UPDATE'S RESCAN-JOIN-FIT FLOW, END TO END (2026-11-19) - a root holds `agent aspnet-implementer`, `aspnet-verifier`
 // and `rule markdown-docs`, and an Angular project below it, its own git repo, installed alone with the same selection.
 // The cases run update-workspace.md's own commands in its order: plan --rescan, join, the root's installer run, the
 // parent read, the evidence scan, stack-select --redundant, ignore, cascade. A sibling that recorded `role: standalone`
 // is never a row. The source is a clean export, so this repo's machine-local `.mcp.json` cannot leak into the run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-const { seedRun, POSIX_ONLY, scrubStackEnv } = require('./seed-sandbox.mts');
-const { cleanExport } = require('./clean-export.mts');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import { seedRun, POSIX_ONLY, scrubStackEnv } from './seed-sandbox.mts';
+import { cleanExport } from './clean-export.mts';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(import.meta.dirname, '..');
 const SCRIPTS = path.join(REPO, 'scripts');
 const SELECTION = 'agent aspnet-implementer\nagent aspnet-verifier\nrule markdown-docs\n';
 const COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
@@ -26,7 +25,7 @@ const SOURCE = fs.mkdtempSync(path.join(os.tmpdir(), 'rescan-join-source-'));
 test.after(() => fs.rmSync(SOURCE, { recursive: true, force: true }));
 cleanExport(REPO, SOURCE);
 
-function layOutProjects(repo)
+function layOutProjects(repo: string): string
 {
     const work = path.dirname(repo);
     const web = path.join(repo, 'web');
@@ -41,7 +40,7 @@ function layOutProjects(repo)
 }
 
 // The environment the walk's own commands run in: the sandbox's, as seedRun builds it.
-function walkEnv(work)
+function walkEnv(work: string): NodeJS.ProcessEnv
 {
     const env = scrubStackEnv({ ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'),
         PATH: `${path.join(work, 'bin')}${path.delimiter}${process.env.PATH}`,
@@ -50,7 +49,7 @@ function walkEnv(work)
     return { ...env, ...COPY_ROUTE, ALFRED_CODE_WORKSPACE: '1', ALFRED_CODE_MEMORY_WARM: '0' };
 }
 
-const agentCopy = (project, name) => path.join(project, '.claude', 'agents', name, `${name}.md`);
+const agentCopy = (project: string, name: string): string => path.join(project, '.claude', 'agents', name, `${name}.md`);
 
 test('update joins the project it finds below, checks its fit and ignores what it inherits and does not need', POSIX_ONLY, () =>
 {
@@ -61,8 +60,8 @@ test('update joins the project it finds below, checks its fit and ignores what i
         {
             const work = path.dirname(repo);
             const env = walkEnv(work);
-            const run = (script, args, cwd = repo) => execFileSync(process.execPath, [path.join(SCRIPTS, script), ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-            const workspace = (...args) => run('workspace.js', args);
+            const run = (script: string, args: string[], cwd = repo): string => execFileSync(process.execPath, [path.join(SCRIPTS, script), ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+            const workspace = (...args: string[]): string => run('workspace.js', args);
             putWorkspace(path.join(repo, 'std'), { role: 'standalone' });
 
             const plan = workspace('plan', '--root', '.', '--rescan', '--source', SOURCE);
@@ -77,7 +76,7 @@ test('update joins the project it finds below, checks its fit and ignores what i
             const redundant = run('stack-select.js', ['--redundant', '--installed', parent, '--found', found,
                 '--recs', path.join(SOURCE, 'meta', 'recommendations.json'), '--graph', path.join(SOURCE, 'meta', 'stack-graph.json'), '--stacks', 'web-angular']);
             const lines = redundant.split('\n').filter((l) => REDUNDANT_LINE.test(l));
-            const ignores = lines.map((l) => workspace('ignore', '--root', 'web', '--add', REDUNDANT_LINE.exec(l).slice(1, 3).join(' ')));
+            const ignores = lines.map((l) => workspace('ignore', '--root', 'web', '--add', (REDUNDANT_LINE.exec(l) ?? []).slice(1, 3).join(' ')));
             const beforeCascade = { web: fs.existsSync(agentCopy(path.join(repo, 'web'), 'aspnet-implementer')) };
             const cascade = workspace('cascade', '--root', '.', '--source', SOURCE, '--answers', path.join(work, 'answers.json'));
             return {

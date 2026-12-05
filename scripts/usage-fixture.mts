@@ -1,13 +1,39 @@
-'use strict';
 // TEST HELPER (not shipped): the usage scope's trees and transcripts for scripts/usage-scope.test.js and
 // scripts/analyze-usage.test.js. A tree is a throwaway workspace with its own config dir and an env pointing HOME,
 // USERPROFILE and CLAUDE_CONFIG_DIR inside it; a session is a synthetic transcript under that config dir, never a
 // real session's text. Nothing here asserts.
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execCommand } = require('./install/runtime.mts');  // M6: every external command through the one Windows-safe spawn
-const { putWorkspace } = require('./workspace-fixture.mts');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execCommand } from './install/runtime.mts';  // M6: every external command through the one Windows-safe spawn
+import { putWorkspace } from './workspace-fixture.mts';
+
+export interface TreeEntry
+{
+    git?: boolean;
+    stamp?: boolean;
+    settings?: string;
+    local?: string;
+    record?: Parameters<typeof putWorkspace>[1];
+    vars?: string;
+}
+export type TreeSpec = Record<string, TreeEntry>;
+export interface Tree
+{
+    (rel?: string): string;
+    top: string;
+    config: string;
+    home: string;
+    env: Record<string, string>;
+}
+export interface SessionOptions
+{
+    cwd?: string;
+    rows?: unknown[];
+    at?: number;
+    head?: boolean;
+    dir?: string;
+}
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-fx-'));
 process.on('exit', () => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* already gone */ } });
@@ -16,7 +42,7 @@ const STAMP = 'sha: x\n';
 // `spec` maps a relative folder to { stamp, git, record, vars, settings, local }: `record` its workspace record (a
 // partial one), `vars` its `.alfred/.variables` text, `settings` / `local` its .claude/settings.json /
 // settings.local.json text. Returns (rel) => the folder's real path, with `config`, `env` and `top` on it.
-function tree(spec = {})
+export function tree(spec: TreeSpec = {}): Tree
 {
     const base = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, 't-')));
     const top = path.join(base, 'w');
@@ -45,20 +71,20 @@ function tree(spec = {})
     return at;
 }
 
-function gitEnv(home)
+export function gitEnv(home: string): NodeJS.ProcessEnv
 {
-    const env = { ...process.env, HOME: home, USERPROFILE: home, GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
     for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
     return env;
 }
 
 // Claude Code names a project's transcript folder after the path, every character outside [A-Za-z0-9] as '-'.
-const encode = (dir) => String(dir).replace(/[^a-zA-Z0-9]/g, '-');
+export const encode = (dir: unknown): string => String(dir).replace(/[^a-zA-Z0-9]/g, '-');
 
 // Writes `<config>/projects/<encoded cwd>/<sid>.jsonl` (or under `dir` when given): three head lines with no `cwd`
 // (`head: false` drops them), then `rows` - by default one user row and one assistant row carrying `cwd: startCwd` and
 // a usage. `at` sets the file's mtime (ms). Returns the file's path.
-function session(t, cwd, sid, { cwd: startCwd = cwd, rows, at, head = true, dir } = {})
+export function session(t: Tree, cwd: string, sid: string, { cwd: startCwd = cwd, rows, at, head = true, dir }: SessionOptions = {}): string
 {
     const folder = dir || path.join(t.config, 'projects', encode(cwd));
     fs.mkdirSync(folder, { recursive: true });
@@ -79,5 +105,3 @@ function session(t, cwd, sid, { cwd: startCwd = cwd, rows, at, head = true, dir 
     if (at) fs.utimesSync(file, new Date(at), new Date(at));
     return file;
 }
-
-module.exports = { tree, session, encode, gitEnv };

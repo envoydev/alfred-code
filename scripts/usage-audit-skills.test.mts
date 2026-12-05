@@ -1,20 +1,22 @@
-'use strict';
 // The usage audit of 2026-10-10 (48 sessions, collection since 2.2.0) - the flow and habit skills' half (apply seat
 // T4). Each block names its cluster and the finding ids it holds (`<session8>#<n>`), so a later edit that brings the
 // defect back goes red here. The enforcing halves (hooks, the analyzer) are pinned by their own tests.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const skill = (name) => flat(read(`stack/skills/${name}/SKILL.md`));
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+const skill = (name: string): string => flat(read(`stack/skills/${name}/SKILL.md`));
 // Every `ask` block of a text, as { question, options: [label] }.
-const asks = (text) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0], options: lines.filter((l) => /^- '/.test(l)).map((l) => (l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))[1]) };
+const asks = (text: unknown): { question: string; options: string[] }[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
+    const lines = (m[1] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+    return { question: lines[0] ?? '', options: lines.filter((l) => /^- '/.test(l)).map((l) => (l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))?.[1] ?? '') };
 });
 
 // ---- C19: the plan gate holds scope ------------------------------------------------------------------------------
@@ -108,7 +110,7 @@ test('C20 a6a24815#2: the step-4 stop opens on the gate\'s own verdict line, nev
 test('C20 a6a24815#3 + C09 e6a68237#5: the close puts the diff and the next scope in two questions, the next one leading with this chat (spec 2026-10-28 section 5)', () => {
     const all = asks(solveText());
     const diff = all.find((a) => a.options.includes('Commit now (Recommended)'));
-    assert.deepStrictEqual(diff.options, ['Commit now (Recommended)', 'Hold - review the diff first'], 'no third fork beside the diff');
+    assert.deepStrictEqual(diff?.options, ['Commit now (Recommended)', 'Hold - review the diff first'], 'no third fork beside the diff');
     const next = all.find((a) => /^Next: /.test(a.question));
     assert.ok(next, 'the next-scope question is its own template');
     assert.match(next.question, /It opens a NEW cycle in a NEW plan folder\./);
@@ -263,7 +265,7 @@ test('C22 3b53e0e8#6 4f1c2ebb#6 758ce661#6 (skill half): a spec touch loads angu
 });
 
 test('C02 adaa2ef3#5: the nx skill fires on running targets and says how to filter their output', () => {
-    const d = (read('stack/skills/nx/SKILL.md').match(/^description:\s*"(.*)"\s*$/m) || [])[1];
+    const d = (read('stack/skills/nx/SKILL.md').match(/^description:\s*"(.*)"\s*$/m) || [])[1] ?? '';
     assert.match(d, /running nx test\/lint\/build/);
     assert.ok(d.length <= 160, `${d.length} chars`);
     assert.match(skill('nx'), /strip the codes first \(`sed 's\/\\x1b\\\[\[0-9;\]\*m\/\/g'`\) and grep with `-a`/);
@@ -285,7 +287,7 @@ test('C24 65abb00a#4 65abb00a#5 f10cb06a#3 f10cb06a#4 + C16 65abb00a#2: the AGEN
     assert.match(t, /Every `\.env\*` file, `\.env\.example` included, sits behind the install's secret-file read deny/);
     assert.doesNotMatch(t, /env var NAMES a test reads \(`\.env\.example`/);
     assert.match(t, /Before the write, `git ls-files <file>`: an untracked target \(git-ignored, or never added\) has no diff to review and no history to restore/);
-    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.js');
+    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     assert.strictEqual(ASK_FLOW_TEMPLATES['habits-adjust-agents-md'], 3, 'pinned, so the ask, its check-rows-only twin and the create-mode write ask (SKC14) cannot drop back to prose');
 });
 
@@ -324,9 +326,9 @@ const FRESH_FLOWS = ['task-solve', 'issue-diagnoser', 'task-solve-cross', 'loop-
 const SHARED_FRESH = "mark the fresh option only when a hook's fresh-session text in this session says a fresh session pays back, and then it goes first, the in-session option after it unmarked; on Claude Code the stop-contract hook drops it where one does not, and when that leaves one option it refuses the ask - then take the option it names";
 const HANDOFF_LABEL = /^(?:Resume|Start|Continue|Build)\b.*\b(?:fresh|new) (?:session|chat)\b/;
 test('fresh-session cache 2026-10-28: each flow skill carries the shared line, and its fresh-session asks lead with this chat', () => {
-    const raw = (n) => read(`stack/skills/${n}/SKILL.md`);
+    const raw = (n: string): string => read(`stack/skills/${n}/SKILL.md`);
     // task-solve-cross keeps it in the reference it reads before its first stop, its SKILL.md being at its 18,000 cap
-    const home = (n) => (n === 'task-solve-cross' ? flat(read('stack/skills/task-solve-cross/references/execution-modes.md')) : skill(n));
+    const home = (n: string): string => (n === 'task-solve-cross' ? flat(read('stack/skills/task-solve-cross/references/execution-modes.md')) : skill(n));
     assert.match(skill('task-solve-cross'), /`references\/execution-modes\.md` says when it takes the mark/);
     for (const n of FRESH_FLOWS) {
         assert.ok(home(n).toLowerCase().includes(SHARED_FRESH.toLowerCase()), `${n}: the shared line, verbatim`);
@@ -335,12 +337,12 @@ test('fresh-session cache 2026-10-28: each flow skill carries the shared line, a
     }
     for (const n of ['loop-code-quality', 'loop-architecture-quality', 'loop-test-coverage-quality']) {
         const round = asks(raw(n)).find((a) => /^Round <N>: LOOP/.test(a.question));
-        assert.deepStrictEqual(round.options, ['Continue here (Recommended)', 'Resume in a fresh session'], `${n}: the round ask`);
+        assert.deepStrictEqual(round?.options, ['Continue here (Recommended)', 'Resume in a fresh session'], `${n}: the round ask`);
         assert.match(skill(n), /when the hook refuses the ask because a fresh session does not pay back, start the next round here/, `${n}: the refused round`);
     }
     const diag = asks(raw('issue-diagnoser'));
-    assert.deepStrictEqual(diag.find((a) => /^<The report is written/.test(a.question)).options, ['Stop here (Recommended)', 'Resume from <findings path> in a fresh session']);
-    assert.deepStrictEqual(diag.find((a) => /^The fix is planned in/.test(a.question)).options,
+    assert.deepStrictEqual(diag.find((a) => /^<The report is written/.test(a.question))?.options, ['Stop here (Recommended)', 'Resume from <findings path> in a fresh session']);
+    assert.deepStrictEqual(diag.find((a) => /^The fix is planned in/.test(a.question))?.options,
         ['Build it here: /task-solve <findings path> (Recommended)', 'Build it in a fresh session: /task-solve <findings path>', 'Stop here']);
     assert.doesNotMatch(skill('issue-diagnoser'), /or spans hours|Recommend it once the chat has run for hours|the fresh-session option takes the mark/);
     assert.doesNotMatch(skill('task-solve'), /recommends the fresh-session hand-off/);

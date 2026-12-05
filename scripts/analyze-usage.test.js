@@ -2876,7 +2876,7 @@ test('4c usage: the store rules join the inventory, a loader block names its rul
 
 // --- W2 Task 2: the analyzer reads the usage scope (scripts/usage-scope.js) ---
 
-const usageFx = require('./usage-fixture.js');
+const usageFx = require('./usage-fixture.mts');
 const { usageScope } = require('./usage-scope.js');
 const { startFolderOf, sessionsOf } = require('./analyze-usage.js');
 const SCOPE_HEAD = 1048576;
