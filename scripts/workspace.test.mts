@@ -1,20 +1,95 @@
 // The workspace file (scripts/install/workspace.js, spec 2.1): a root's children list, a child's parent line and its
 // ignores, one machine-local file per project under its data root, written under a lock so two sibling inits never
 // overwrite each other's `child` line.
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const ws = require('./install/workspace.js');
-const { samePath } = require('./test-paths.mts');
-const { putWorkspace, readWorkspaceRecord, readWorkspaceValues } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import { execFileSync, execFileSync as run, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import wfLib from '../stack/hooks/workspace-file.js';
+import layoutLib from '../stack/hooks/layout.js';
+import wsModule from './install/workspace.js';
+import stampLib from './install/stamp.js';
+import library from './install/library.js';
+import * as runtime from './install/runtime.mts';
+import { compareVersions } from './install/source.mts';
+import { samePath } from './test-paths.mts';
+import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
+
+const require = createRequire(import.meta.url);
+type Env = Record<string, string | undefined>;
+type Log = (line: string) => void;
+type Exec = (cmd: string, args: string[], opts: { cwd: string }) => string;
+interface IgnoreRow { category: string; name: string }
+interface Member { root: string; rel: string; dataRoot: string; ignores?: IgnoreRow[] | undefined; view?: { ignores?: IgnoreRow[] | undefined } | undefined; kept?: unknown }
+interface Chain { notes: string[]; members: Member[] }
+interface TreeRow { root: string; rel: string; depth: number; parentRel: string | null; state: string }
+interface View { parent: string | null; children: string[]; ignores: IgnoreRow[]; ignoredChildren: string[]; [key: string]: unknown }
+interface WorkspaceRead { state: string; file: string | undefined; why?: string; ok?: boolean; view: View; [key: string]: unknown }
+// Every option object the library takes, named once: its inferred shapes drop the keys the suite passes.
+interface Opts
+{
+    env?: Env | undefined; log?: Log | undefined; exec?: Exec | undefined; dataRoot?: string | undefined; runRoot?: string | undefined;
+    plural?: boolean | undefined; now?: (() => number) | undefined; sleep?: ((ms: number) => void) | undefined; retryMs?: number | undefined;
+    staleMs?: number | undefined; maxDepth?: number | undefined; ownDataRoot?: string | undefined; when?: string | undefined;
+    ignored?: string | null | undefined; seeds?: boolean | undefined; write?: boolean | undefined; stale?: unknown; above?: boolean | undefined;
+    approval?: boolean | undefined; seatsRoute?: string | undefined; childIgnores?: IgnoreRow[] | undefined; nearer?: unknown[] | undefined;
+}
+interface Result { ok: boolean; why?: string; changed?: boolean; wrote?: boolean; lines: string[]; view: View; [key: string]: unknown }
+type Rec = WorkspaceRecord;
+type AtFn = (rel?: string) => string;
+interface RulesSession { rulesFor(root: string, env: Env, opts: { host: string }): { always: { name: string }[] } }
+interface TreeSpec { stamp?: boolean | string; git?: boolean; record?: Partial<WorkspaceRecord>; legacy?: boolean; vars?: string }
+interface Ask { case: string; rel: string; options: string[]; answers: string[]; why: string }
+interface Role { kind: string; [key: string]: unknown }
+interface Overrides
+{
+    writeWorkspace(root: string, mutate: (record: Rec) => unknown, opts?: Opts): Result;
+    readWorkspace(root: string, opts?: Opts): WorkspaceRead;
+    chain(root: string, opts?: Opts): Chain;
+    roleOf(root: string, opts?: Opts): Role;
+    roleAsk(root: string, opts?: Opts): Ask | null;
+    rescan(root: string, opts?: Opts): string[];
+    subtree(root: string, opts?: Opts): TreeRow[];
+    keepOnLeave(root: string, opts?: Opts): Result & { written: string[]; carry?: unknown; defaults: string[] };
+    keepRules(root: string, opts?: Opts): string[];
+    pruneChained(root: string, opts?: Opts): { own: string[]; dropped: string[] };
+    releaseChildren(opts: Opts & { projectRoot: string; only?: string | null; keepRules?: boolean; note?: Log }): string[];
+    joinVerdict(root: string, opts?: Opts): { parent?: { root: string; rel: string } | null; ok: boolean; why?: string; by?: string };
+    stampedAncestors(root: string, opts?: Opts): string[] & { ignored: string | null; cut: string[] };
+    effectiveLists(input: { parentLines: string[]; ignores?: IgnoreRow[]; own?: string[] }): { lines: string[]; [key: string]: unknown };
+    ancestorExcludes(root: string, opts?: Opts): string[];
+    mcpJsonIgnores(ancestors: unknown, ignores: IgnoreRow[], self: string): string[];
+    olderProjectLines(input: { conversions: unknown; release: string; compare: unknown; env: Env }): string[];
+    leaveParent(input: Opts & { projectRoot: string; note?: Log }): { left?: boolean; why?: string; line?: string };
+    convertOwn(input: Opts & { projectRoot: string }): { lines: string[]; [key: string]: unknown };
+    hintLine(name: string, rel: string, opts?: Opts): string;
+    markRefusal(root: string, rel: string, opts?: Opts): string | null;
+    chainExcludes(ancestors: unknown, child: string, ignores: IgnoreRow[]): string[];
+    chainValues(root: string, opts?: Opts): Record<string, string>;
+    garbageOnLeave(input: { projectRoot: string; env?: Env; dataRoot?: string }): string[];
+    ownPicksAfter(input: { prior: string[] | null; final: string[]; parentLines: string[] | null; added?: string[]; blind?: boolean }): string[];
+    memberPicks(root: string, opts?: Opts): { lines: string[]; notes: string[] };
+    isCheckout(root: string, opts?: Opts): boolean;
+    sameRepo(child: string, parent: string, opts?: Opts): boolean;
+    workspaceOn(input: { env?: Env; projectRoot: string }): boolean;
+    ignoredBy(root: string, opts?: Opts): unknown;
+    addChild(record: Rec, rel: string): Rec;
+    addIgnore(record: Rec, category: string, name: string): Rec;
+    addIgnoredChild(record: Partial<Rec>, rel: string, fold?: unknown): Partial<Rec>;
+    instructionsBothLine(state: string): string | null;
+    excludeGlobs(paths: string[], platform?: string): string[];
+    setParent(record: Rec, rel: string | null): Rec;
+}
+type Workspace = Omit<typeof wsModule, keyof Overrides> & Overrides;
+const ws = wsModule as unknown as Workspace;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 // `content`: a record, written through the fixture - or a string, the old file's own text, where that text is the subject.
-const project = (content) =>
+const project = (content?: Partial<WorkspaceRecord> | string) =>
 {
     const root = fs.mkdtempSync(path.join(TMP, 'p-'));
     if (content !== null && typeof content === 'object') putWorkspace(root, content);
@@ -26,36 +101,39 @@ const project = (content) =>
     return root;
 };
 // The file the project's record is read from (workspace.json's path when neither exists).
-const fileOf = (root, dataRoot = '.alfred') => readWorkspaceRecord(root, { dataRoot }).file;
-const wfLib = require('../stack/hooks/workspace-file.js');
-const jsonOf = (root, dataRoot = '.alfred') => path.join(root, ...dataRoot.split('/'), 'workspace.json');
-const legacyOf = (root, dataRoot = '.alfred') => path.join(root, ...dataRoot.split('/'), 'workspace');
+const fileOf = (root: string, dataRoot = '.alfred') => readWorkspaceRecord(root, { dataRoot }).file;
+const jsonOf = (root: string, dataRoot = '.alfred') => path.join(root, ...dataRoot.split('/'), 'workspace.json');
+const legacyOf = (root: string, dataRoot = '.alfred') => path.join(root, ...dataRoot.split('/'), 'workspace');
 // The file's own text is the subject: workspace.json written byte for byte as given.
-const putJson = (root, text, dataRoot = '.alfred') =>
+const putJson = (root: string, text: string, dataRoot = '.alfred') =>
 {
     fs.mkdirSync(path.dirname(jsonOf(root, dataRoot)), { recursive: true });
     fs.writeFileSync(jsonOf(root, dataRoot), text);
     return root;
 };
-const putOld = (root, text, dataRoot = '.alfred') =>
+const putOld = (root: string, text: string, dataRoot = '.alfred') =>
 {
     fs.mkdirSync(path.dirname(legacyOf(root, dataRoot)), { recursive: true });
     fs.writeFileSync(legacyOf(root, dataRoot), text);
     return root;
 };
 // The file's mtime set a minute back, returned - a rewrite moves it.
-const aged = (file) => { const t = (Date.now() - 60000) / 1000; fs.utimesSync(file, t, t); return fs.statSync(file).mtimeMs; };
-const sink = () => { const lines = []; return { lines, log: (l) => lines.push(l) }; };
-const GARBAGE = (rel) => `!! workspace: ${rel} is not valid JSON - fix it by hand; the workspace pass neither reads nor writes it until then`;
-const lockOf = (root) => path.join(root, '.alfred', 'workspace.lock');
+const aged = (file: string) => { const t = (Date.now() - 60000) / 1000; fs.utimesSync(file, t, t); return fs.statSync(file).mtimeMs; };
+const sink = () => { const lines: string[] = []; return { lines, log: (l: string) => lines.push(l) }; };
+const valuesOf = (root: string) => { const values = readWorkspaceValues(root); assert.ok(values !== null); return values; };
+interface Ledger { env: Record<string, Record<string, string>> }
+const ledgerOf = (file: string): Ledger => { const ledger = stampLib.readLedger(file) as Ledger | null; assert.ok(ledger !== null); return ledger; };
+const varValues = (root: string, env: Env) => layoutLib.variablesOf(root, { env }).values as Record<string, string | undefined>;
+const GARBAGE = (rel: string) => `!! workspace: ${rel} is not valid JSON - fix it by hand; the workspace pass neither reads nor writes it until then`;
+const lockOf = (root: string) => path.join(root, '.alfred', 'workspace.lock');
 // A fake clock whose sleep advances it, so a 2 s lock wait runs in no time; `onSleep` sees the clock after each step.
-const clock = (start = Date.now(), onSleep = () => {}) =>
+const clock = (start = Date.now(), onSleep: (elapsed: number) => void = () => {}) =>
 {
     const state = { t: start, sleeps: 0 };
     return {
         state,
         now: () => state.t,
-        sleep: (ms) => { state.t += ms; state.sleeps += 1; onSleep(state.t - start); },
+        sleep: (ms: number) => { state.t += ms; state.sleeps += 1; onSleep(state.t - start); },
     };
 };
 
@@ -84,7 +162,7 @@ test('a lock released at 1.9 s is waited for; one held 2.1 s gives up with why l
 
 test('a lock aged 29 s is waited on; one aged 31 s is taken over', () =>
 {
-    const aged = (seconds) =>
+    const aged = (seconds: number) =>
     {
         const root = project({});
         fs.writeFileSync(lockOf(root), '');
@@ -145,7 +223,7 @@ test('readWorkspace states: absent and ok', () =>
 
 test('the mutators set, add and remove on a record; setParent and setRole exclude each other', () =>
 {
-    const record = { ...wfLib.emptyRecord(), role: 'standalone', parentNone: true };
+    const record: Rec = { ...wfLib.emptyRecord(), role: 'standalone', parentNone: true };
     ws.setParent(record, '../..');
     assert.deepStrictEqual([record.parent, record.role, record.parentNone], ['../..', null, false]);
     ws.addChild(record, 'api');
@@ -182,11 +260,10 @@ test('the mutators set, add and remove on a record; setParent and setRole exclud
 
 // ------------------------------------------------------------------ the tree (Task 3)
 
-const { execFileSync } = require('node:child_process');
 const STAMP = 'sha: x\n';
 // A tree under TMP: `spec` maps a relative folder to { stamp, git, record, legacy } - `record` is its workspace record,
 // written in the old line format when `legacy` (a test whose subject is that format or its conversion).
-const tree = (spec) =>
+const tree = (spec: Record<string, TreeSpec>) =>
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -199,8 +276,7 @@ const tree = (spec) =>
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 };
-const runtime = require('./install/runtime.mts');
-const exec = runtime.execCommand;
+const exec = runtime.execCommand as unknown as Exec;
 const env0 = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account'), ALFRED_CODE_WORKSPACE: '1' };   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
 
 test('findParent finds the nearest stamped ancestor and skips the account dir', () =>
@@ -293,14 +369,15 @@ test('chain refuses a parent line that is not a strict ancestor, has no stamp, o
 
 test('chain depth 7, 8 and 9', () =>
 {
-    for (const [depth, want] of [[7, 7], [8, 8], [9, 8]])
+    const depths: [number, number][] = [[7, 7], [8, 8], [9, 8]];
+    for (const [depth, want] of depths)
     {
-        const spec = {};
+        const spec: Record<string, TreeSpec> = {};
         const names = Array.from({ length: depth + 1 }, (_, i) => `d${i}`);
         for (let i = 0; i <= depth; i++)
         {
             const rel = names.slice(0, i + 1).join('/');
-            spec[rel] = { stamp: true, record: { parent: i > 0 ? '..' : null, children: i < depth ? [names[i + 1]] : [] } };
+            spec[rel] = { stamp: true, record: { parent: i > 0 ? '..' : null, children: i < depth ? names.slice(i + 1, i + 2) : [] } };
         }
         const at = tree(spec);
         const got = ws.chain(at(names.join('/')), { env: env0 });
@@ -363,8 +440,8 @@ test('the /tmp spelling and the real spelling are one member', { skip: process.p
 
 // ------------------------------------------------------------------ lists, env and excludes (Task 4)
 
-const { valueHash } = require('./install/stamp.js');
-const { hashItem } = require('./install/library.js');
+const { valueHash } = stampLib;
+const { hashItem } = library;
 
 test('planLines spells every category the way --add takes it', () =>
 {
@@ -472,7 +549,7 @@ test('ancestorExcludes: an ignored instructions folder is a folder row, its glob
     fs.writeFileSync(path.join(root, 'team-notes', 'a.md'), '# a\n');
     const got = ws.ancestorExcludes(root, { childIgnores: [{ category: 'instructions', name: 'team-notes' }] });
     assert.ok(got.includes(path.join(root, 'team-notes') + path.sep), JSON.stringify(got));
-    assert.match(ws.excludeGlobs([path.join(root, 'team-notes') + path.sep])[0], /\/\*\*$/);
+    assert.match(ws.excludeGlobs([path.join(root, 'team-notes') + path.sep])[0] ?? '', /\/\*\*$/);
 });
 
 // 3.12, a W3 deferred minor: the mark folds a children entry by the disk's own case rule, not the platform's.
@@ -489,7 +566,7 @@ test('addIgnoredChild folds a children entry by the fold it is handed; diskFolds
 // Workspace stage 4c: a library rule of an ancestor is a row only while it sits natively in that ancestor's .claude/rules
 // and the child ignores it or a nearer member (the child included) holds a file of that name in either folder.
 const LIB_STAMP = `sha: x\nlibrary-rules: alfred-house=${'a'.repeat(64)}\nmanaged-env: \n`;
-const putRule = (dir, folder, name = 'alfred-house') => { fs.mkdirSync(path.join(dir, ...folder.split('/')), { recursive: true }); fs.writeFileSync(path.join(dir, ...folder.split('/'), `${name}.md`), `# ${name}\n`); };
+const putRule = (dir: string, folder: string, name = 'alfred-house') => { fs.mkdirSync(path.join(dir, ...folder.split('/')), { recursive: true }); fs.writeFileSync(path.join(dir, ...folder.split('/'), `${name}.md`), `# ${name}\n`); };
 const rulesTree = () =>
 {
     const at = tree({ 'ws': { stamp: true }, 'ws/mid': { stamp: true }, 'ws/mid/kid': { stamp: true } });
@@ -509,8 +586,8 @@ test('ancestorExcludes: a moved ancestor gets no library row', () =>
 
 test('ancestorExcludes: of two ancestors not yet moved only the farther one\'s rows are written, and a name the child ignores or holds itself is excluded at the nearer one too', () =>
 {
-    const row = (root) => path.join(root, '.claude', 'rules', 'alfred-house.md');
-    const rows = (at, ignores = []) => [at('ws/mid'), at('ws')].flatMap((a, i, all) => ws.ancestorExcludes(a, { childIgnores: ignores, nearer: [at('ws/mid/kid'), ...all.slice(0, i)] }));
+    const row = (root: string) => path.join(root, '.claude', 'rules', 'alfred-house.md');
+    const rows = (at: AtFn, ignores: IgnoreRow[] = []) => [at('ws/mid'), at('ws')].flatMap((a, i, all) => ws.ancestorExcludes(a, { childIgnores: ignores, nearer: [at('ws/mid/kid'), ...all.slice(0, i)] }));
     let at = rulesTree();
     for (const r of ['ws', 'ws/mid']) putRule(at(r), '.claude/rules');
     assert.deepStrictEqual(rows(at), [row(at('ws'))], 'the nearer copy keeps loading, the farther one is excluded');
@@ -540,7 +617,7 @@ test('workspaceOn reads the launch env first, then settings.local.json over sett
     const root = project();
     const claude = path.join(root, '.claude');
     fs.mkdirSync(claude, { recursive: true });
-    const put = (name, value) => fs.writeFileSync(path.join(claude, name), value === undefined ? '{}' : JSON.stringify({ env: { ALFRED_CODE_WORKSPACE: value } }));
+    const put = (name: string, value?: string) => fs.writeFileSync(path.join(claude, name), value === undefined ? '{}' : JSON.stringify({ env: { ALFRED_CODE_WORKSPACE: value } }));
     assert.strictEqual(ws.workspaceOn({ env: { CLAUDE_CONFIG_DIR: path.join(root, 'no-account') }, projectRoot: root }), true, 'no value anywhere: on since 3.0.0');
     assert.strictEqual(ws.workspaceOn({ env: { ALFRED_CODE_WORKSPACE: '1' }, projectRoot: root }), true, 'a launch 1 turns it on');
     assert.strictEqual(ws.workspaceOn({ env: { ALFRED_CODE_WORKSPACE: '0' }, projectRoot: root }), false, 'the launch env 0 freezes it');
@@ -559,7 +636,7 @@ test('workspaceOn reads the launch env first, then settings.local.json over sett
 // ------------------------------------------------------------------ D5, the account instruction key (Task 10)
 
 // A joined child under a stamped root inside a folder that stands for HOME, with the account folder there.
-const d5 = ({ md = 'ws/CLAUDE.md', joined = true } = {}) =>
+const d5 = ({ md = 'ws/CLAUDE.md', joined = true }: { md?: string | null; joined?: boolean } = {}) =>
 {
     const at = tree({ 'home': {}, 'home/ws': { stamp: true, record: joined ? { children: ['api'] } : {} }, 'home/ws/api': { stamp: true, record: joined ? { parent: '..' } : {} } });
     if (md)
@@ -571,10 +648,11 @@ const d5 = ({ md = 'ws/CLAUDE.md', joined = true } = {}) =>
     const configDir = path.join(at('home'), '.claude');
     return { at, configDir, accountFile: path.join(configDir, '.claude.json'), env: { CLAUDE_CONFIG_DIR: configDir, ALFRED_CODE_WORKSPACE: '1' } };
 };
-const stateOf = (f, root = f.at('home/ws/api')) => ws.instructionsBothState({ projectRoot: root, env: f.env, configDir: f.configDir, accountFile: f.accountFile });
-const accountSettings = (f, data) => { fs.mkdirSync(f.configDir, { recursive: true }); fs.writeFileSync(path.join(f.configDir, 'settings.json'), typeof data === 'string' ? data : JSON.stringify(data)); };
-const listProjects = (file, roots) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ projects: Object.fromEntries(roots.map((r) => [r, {}])) })); };
-const markStamp = (root, line) => fs.appendFileSync(path.join(root, '.claude', 'alfred-code.stamp'), `${line}\n`);
+type D5 = ReturnType<typeof d5>;
+const stateOf = (f: D5, root = f.at('home/ws/api')) => ws.instructionsBothState({ projectRoot: root, env: f.env, configDir: f.configDir, accountFile: f.accountFile });
+const accountSettings = (f: D5, data: unknown) => { fs.mkdirSync(f.configDir, { recursive: true }); fs.writeFileSync(path.join(f.configDir, 'settings.json'), typeof data === 'string' ? data : JSON.stringify(data)); };
+const listProjects = (file: string, roots: string[]) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ projects: Object.fromEntries(roots.map((r) => [r, {}])) })); };
+const markStamp = (root: string, line: string) => fs.appendFileSync(path.join(root, '.claude', 'alfred-code.stamp'), `${line}\n`);
 
 test('the state is ask only in a child with a CLAUDE.md on its path (its own included, so a claude-named joined child is asked), no decline on the account and no key under either id', () =>
 {
@@ -600,7 +678,7 @@ test('the state is ask only in a child with a CLAUDE.md on its path (its own inc
     fs.writeFileSync(garbled.accountFile, '{ not json');
     assert.strictEqual(stateOf(garbled), 'unreadable');
     assert.strictEqual(ws.instructionsBothLine('ask'), 'instructions-both: ask');
-    assert.match(ws.instructionsBothLine('unreadable'), /^instructions-both: not asked - .*could not be read/);
+    assert.match(ws.instructionsBothLine('unreadable') ?? '', /^instructions-both: not asked - .*could not be read/);
     for (const s of ['set', 'declined', 'not-needed', 'standalone']) assert.strictEqual(ws.instructionsBothLine(s), null, s);
 });
 
@@ -619,7 +697,7 @@ test('release: the rule loader sends a released child the names it sent before (
     const at = tree({ ws: { stamp: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     fs.mkdirSync(path.join(at('ws'), '.alfred', 'stack', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(at('ws'), '.alfred', 'stack', 'rules', 'alfred-one.md'), '# one\n');
-    const sent = () => require('../stack/hooks/rules-session.js').rulesFor(at('ws/api'), env0, { host: 'claude' }).always.map((r) => r.name);
+    const sent = () => (require('../stack/hooks/rules-session.js') as RulesSession).rulesFor(at('ws/api'), env0, { host: 'claude' }).always.map((r) => r.name);
     const before = sent();
     assert.ok(before.includes('alfred-one'), JSON.stringify(before));
     // W3 Task 6: re-pointed at the mark's route - one project released, the rules it read kept as its own.
@@ -640,10 +718,10 @@ test('release under only: a failed keep says the next update retries; an unstamp
         'ws/fresh': { git: true, record: { parent: '..' } } });
     fs.mkdirSync(path.join(at('ws/api'), '.alfred'), { recursive: true });
     fs.writeFileSync(lockOf(at('ws/api')), '');
-    const notes = [];
+    const notes: string[] = [];
     assert.deepStrictEqual(ws.releaseChildren({ projectRoot: at('ws'), only: at('ws/api'), keepRules: true, env: env0, note: (l) => notes.push(l) }), []);
     assert.deepStrictEqual(notes, ['workspace: api could not be released (locked) - the next update retries']);
-    const logs = [];
+    const logs: string[] = [];
     assert.deepStrictEqual(ws.releaseChildren({ projectRoot: at('ws'), only: at('ws/fresh'), keepRules: true, env: env0, log: (l) => logs.push(l) }), []);
     assert.deepStrictEqual(logs, ['workspace: fresh is ignored by this workspace and its record still names a parent - this first install leaves the workspace part as it is; the next update releases it']);
 });
@@ -657,8 +735,8 @@ test('release: with no option no rule is copied - a root\'s uninstall, as today'
     const stampBefore = fs.readFileSync(path.join(at('ws/api'), '.claude', 'alfred-code.stamp'), 'utf8');
     assert.deepStrictEqual(ws.releaseChildren({ projectRoot: at('ws'), env: env0 }), ['api']);
     assert.ok(!fs.existsSync(path.join(at('ws/api'), '.alfred', 'stack', 'rules', 'alfred-one.md')));
-    assert.strictEqual(readWorkspaceValues(at('ws/api')).parent, undefined);
-    assert.deepStrictEqual(readWorkspaceValues(at('ws')).children || [], []);
+    assert.strictEqual(valuesOf(at('ws/api')).parent, undefined);
+    assert.deepStrictEqual(valuesOf(at('ws')).children || [], []);
     assert.strictEqual(fs.readFileSync(path.join(at('ws/api'), '.claude', 'alfred-code.stamp'), 'utf8'), stampBefore.replace(/^own-picks: .*\n/m, ''));
 });
 
@@ -668,7 +746,7 @@ const keepTree = () =>
 {
     const at = tree({ top: { stamp: true, record: { role: 'root', children: ['ws'] } }, 'top/ws': { stamp: true, record: { parent: '..', children: ['api'] } },
         'top/ws/api': { stamp: true, git: true, record: { parent: '..', ignore: { rule: ['alfred-two'] } } } });
-    const put = (rel, name, text = `# ${name}\n`) => { const d = path.join(at(rel), '.alfred', 'stack', 'rules'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${name}.md`), text); };
+    const put = (rel: string, name: string, text = `# ${name}\n`) => { const d = path.join(at(rel), '.alfred', 'stack', 'rules'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${name}.md`), text); };
     for (const n of ['alfred-one', 'alfred-two', 'alfred-three']) put('top/ws', n);
     put('top/ws', 'alfred-path', '---\npaths:\n  - "src/**"\n---\n# path\n');
     put('top', 'alfred-top');
@@ -681,7 +759,7 @@ test('keepRules: an ignored rule, a name the child holds, a rule two members up,
 {
     const at = keepTree();
     const api = at('top/ws/api');
-    const logs = [];
+    const logs: string[] = [];
     assert.deepStrictEqual(ws.keepRules(api, { env: env0, log: (l) => logs.push(l) }), ['alfred-one', 'alfred-path', 'alfred-top']);
     const store = path.join(api, '.alfred', 'stack', 'rules');
     assert.ok(!fs.existsSync(path.join(store, 'alfred-two.md')), 'an ignored rule is not copied');
@@ -697,7 +775,7 @@ test('keepRules: no chain copies nothing and prints nothing', () =>
     const at = tree({ ws: { stamp: true, record: { role: 'root' } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     fs.mkdirSync(path.join(at('ws'), '.alfred', 'stack', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(at('ws'), '.alfred', 'stack', 'rules', 'alfred-one.md'), '# one\n');
-    const logs = [];
+    const logs: string[] = [];
     assert.deepStrictEqual(ws.keepRules(at('ws/api'), { env: env0, log: (l) => logs.push(l) }), []);
     assert.deepStrictEqual(logs, []);
     assert.ok(!fs.existsSync(path.join(at('ws/api'), '.alfred', 'stack', 'rules', 'alfred-one.md')));
@@ -709,7 +787,7 @@ test('keepRules: the process environment is untouched', () =>
     fs.writeFileSync(path.join(at('top/ws'), '.alfred', '.variables'), 'ALFRED_CODE_SCORING=1\n');
     const script = path.join(at('top'), 'probe.js');
     fs.writeFileSync(script, [
-        `const ws = require(${JSON.stringify(path.join(__dirname, 'install', 'workspace.js'))});`,
+        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.js'))});`,
         'const before = JSON.stringify(process.env);',
         `const got = ws.keepRules(${JSON.stringify(at('top/ws/api'))}, { env: ${JSON.stringify(env0)} });`,
         'const after = JSON.stringify(process.env);',
@@ -730,21 +808,21 @@ test('release: only releases the one project and leaves the holder\'s record alo
     const bytes = fs.readFileSync(file, 'utf8');
     assert.deepStrictEqual(ws.releaseChildren({ projectRoot: at('ws'), only: at('ws/api'), env: env0 }), ['api']);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), bytes);
-    assert.strictEqual(readWorkspaceValues(at('ws/api')).parent, undefined);
+    assert.strictEqual(valuesOf(at('ws/api')).parent, undefined);
     assert.strictEqual(ws.chain(at('ws/web'), { env: env0 }).members.length, 1, 'the other child still chains');
 });
 
 test('keepOnLeave: the ignored line', () =>
 {
-    const layout = require('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
     const at = tree({ ws: { stamp: true, record: { role: 'root' } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     fs.writeFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'ALFRED_CODE_SCORING=1\n');
     const keys = layout.VARIABLE_KEYS.filter((k) => !layout.MEMBER_NEVER.has(k) && k !== 'ALFRED_CODE_SCORING');
     assert.ok(keys.includes('ALFRED_CODE_DOCS_VERSIONING') && !keys.includes('ALFRED_CODE_WORKSPACE'), 'the docs mode reads its default too (D3b)');
-    const logs = [];
+    const logs: string[] = [];
     ws.keepOnLeave(at('ws/api'), { env: env0, log: (l) => logs.push(l), ignored: '..' });
     assert.deepStrictEqual(logs, [`workspace: .. ignores this project - ${keys.length} values it does not hold read the stack's defaults (${keys.join(', ')}); a rule that workspace sent arrives only from this project's own store now - /alfred-code:configure adds one back`]);
-    const plain = [];
+    const plain: string[] = [];
     ws.keepOnLeave(at('ws/api'), { env: env0, log: (l) => plain.push(l) });
     assert.deepStrictEqual(plain, [`workspace: .. is gone - ${keys.length} values read the stack's defaults here now (${keys.join(', ')}); the next update seeds them`]);
 });
@@ -755,20 +833,21 @@ test('releaseChildren leaves a listed child that names another parent as it was 
     const at = tree({ 'home': {}, 'home/ws': { stamp: true, record: { children: ['g', 'g/x'] } }, 'home/ws/g': { stamp: true, record: { parent: '..', children: ['x'] } }, 'home/ws/g/x': { stamp: true, record: { parent: '..' } } });
     markStamp(at('home/ws/g/x'), 'own-picks: skill/npm');
     markStamp(at('home/ws/g/x'), 'own-env: ALFRED_CODE_SCORING');
-    const logs = [];
+    const logs: string[] = [];
     const released = ws.releaseChildren({ projectRoot: at('home/ws'), env: {}, log: (l) => logs.push(l) });
     assert.deepStrictEqual(released, ['g']);
     const xStamp = fs.readFileSync(path.join(at('home/ws/g/x'), '.claude', 'alfred-code.stamp'), 'utf8');
     assert.match(xStamp, /^own-picks: skill\/npm$/m);
     assert.match(xStamp, /^own-env: ALFRED_CODE_SCORING$/m);
-    assert.strictEqual(readWorkspaceValues(at('home/ws/g/x')).parent, '..');
+    assert.strictEqual(valuesOf(at('home/ws/g/x')).parent, '..');
     assert.ok(!logs.some((l) => /released g\/x/.test(l)), logs.join('\n'));
 });
 
 test('apply keeps every other key value-equal and keeps the indent, CRLF and BOM', () =>
 {
     const other = { model: 'opus', pluginConfigs: { other: { options: { a: 1 } } }, env: { X: '1' } };
-    for (const [indent, eol, bom] of [['\t', '\r\n', '\uFEFF'], ['    ', '\n', ''], ['  ', '\r\n', '']])
+    const shapes: [string, string, string][] = [['\t', '\r\n', '\uFEFF'], ['    ', '\n', ''], ['  ', '\r\n', '']];
+    for (const [indent, eol, bom] of shapes)
     {
         const f = d5();
         accountSettings(f, bom + JSON.stringify(other, null, indent).replace(/\n/g, eol) + eol);
@@ -777,7 +856,7 @@ test('apply keeps every other key value-equal and keeps the indent, CRLF and BOM
         const text = fs.readFileSync(path.join(f.configDir, 'settings.json'), 'utf8');
         assert.strictEqual(text.startsWith('\uFEFF'), Boolean(bom), JSON.stringify(indent));
         assert.strictEqual(text.includes('\r\n'), eol === '\r\n');
-        assert.strictEqual(text.replace(/^\uFEFF/, '').split(/\r?\n/)[1].match(/^\s*/)[0], indent);
+        assert.strictEqual(text.replace(/^\uFEFF/, '').split(/\r?\n/)[1]?.match(/^\s*/)?.[0], indent);
         const data = JSON.parse(text.replace(/^\uFEFF/, ''));
         assert.strictEqual(data.pluginConfigs['cc-plugin-agents-md@builtin'].options.instructionFiles, 'claude-md-and-agents-md');
         delete data.pluginConfigs['cc-plugin-agents-md@builtin'];
@@ -796,8 +875,8 @@ test('writeLike writes through a symlink: the link stays, the real file gets the
 {
     const at = tree({ 'acct': {}, 'dots/real': {}, 'linked-acct-target': {} });
     const real = path.join(at('dots/real'), 'settings.json');
-    const write = (file, data, text = '{\n  "a": 1\n}\n') => ws.writeLike(file, text, data);
-    const tmpsIn = (...dirs) => dirs.flatMap((d) => fs.readdirSync(d)).filter((n) => n.endsWith('.tmp'));
+    const write = (file: string, data: unknown, text = '{\n  "a": 1\n}\n') => ws.writeLike(file, text, data);
+    const tmpsIn = (...dirs: string[]) => dirs.flatMap((d) => fs.readdirSync(d)).filter((n) => n.endsWith('.tmp'));
     // an absolute link
     fs.writeFileSync(real, '{\n  "a": 1\n}\n');
     const link = path.join(at('acct'), 'settings.json');
@@ -835,7 +914,7 @@ test('writeLike writes through a symlink: the link stays, the real file gets the
     const l2 = path.join(at('acct'), 'loop2.json');
     fs.symlinkSync(l2, l1);
     fs.symlinkSync(l1, l2);
-    assert.throws(() => write(l1, { f: 6 }), (e) => e.code === 'ELOOP');
+    assert.throws(() => write(l1, { f: 6 }), (e: NodeJS.ErrnoException) => e.code === 'ELOOP');
     assert.ok(fs.lstatSync(l1).isSymbolicLink() && fs.lstatSync(l2).isSymbolicLink(), 'the loop is untouched');
     // a plain file is written as before
     const plain = path.join(at('acct'), 'plain.json');
@@ -876,14 +955,14 @@ test('a value the user set is never replaced; garbage JSON is refused and named'
         accountSettings(f, text);
         const got = ws.applyAccountInstructions({ configDir: f.configDir });
         assert.strictEqual(got.written, false);
-        assert.match(got.why, /agents-md/);
+        assert.match(got.why ?? '', /agents-md/);
         assert.strictEqual(fs.readFileSync(path.join(f.configDir, 'settings.json'), 'utf8'), text);
     }
     const f = d5();
     accountSettings(f, '{ garbage');
     const got = ws.applyAccountInstructions({ configDir: f.configDir });
     assert.strictEqual(got.written, false);
-    assert.match(got.why, /settings\.json/);
+    assert.match(got.why ?? '', /settings\.json/);
     assert.strictEqual(fs.readFileSync(path.join(f.configDir, 'settings.json'), 'utf8'), '{ garbage');
 });
 
@@ -899,7 +978,7 @@ test('remove takes the key away only at its hash', () =>
     accountSettings(changed, { pluginConfigs: { 'cc-plugin-agents-md@builtin': { options: { instructionFiles: 'agents-md' } } } });
     const kept = ws.removeAccountInstructions({ configDir: changed.configDir, hash });
     assert.strictEqual(kept.removed, false);
-    assert.match(kept.why, /changed/);
+    assert.match(kept.why ?? '', /changed/);
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(changed.configDir, 'settings.json'), 'utf8')).pluginConfigs['cc-plugin-agents-md@builtin'].options.instructionFiles, 'agents-md');
 });
 
@@ -943,7 +1022,7 @@ test('with CLAUDE_CONFIG_DIR unset, the projects list is read from <HOME>/.claud
         assert.deepStrictEqual(paths, { configDir: path.join(home, '.claude'), accountFile: path.join(home, '.claude.json') });
         assert.deepStrictEqual(ws.accountPaths({ CLAUDE_CONFIG_DIR: '/x/acct' }), { configDir: '/x/acct', accountFile: path.join('/x/acct', '.claude.json') });
         listProjects(paths.accountFile, [one.at('home/ws/api'), two.at('home/ws/api')]);
-        const state = (root) => ws.instructionsBothState({ projectRoot: root, env: { ALFRED_CODE_WORKSPACE: '1' }, ...paths });
+        const state = (root: string) => ws.instructionsBothState({ projectRoot: root, env: { ALFRED_CODE_WORKSPACE: '1' }, ...paths });
         assert.strictEqual(state(two.at('home/ws/api')), 'ask');
         markStamp(one.at('home/ws/api'), 'instructions-both: declined');
         assert.strictEqual(state(two.at('home/ws/api')), 'declined');
@@ -966,7 +1045,7 @@ test('parentRegistrations finds the parent\'s key case-folded with \\ as /, and 
     const root = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'reg-')));
     const file = path.join(root, '.claude.json');
     const servers = { a: { type: 'stdio', command: 'node', args: [] } };
-    const read = (data) => { fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); return ws.parentRegistrations({ accountFile: file, parentRoot: root }); };
+    const read = (data: unknown) => { fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); return ws.parentRegistrations({ accountFile: file, parentRoot: root }); };
     assert.deepStrictEqual(read({ projects: { [root]: { mcpServers: servers } }, mcpServers: { u: {} } }), { state: 'ok', servers, keys: [root], user: { u: {} } });
     const typed = root.toUpperCase().split('/').join('\\');
     assert.strictEqual(read({ projects: { [typed]: { mcpServers: servers } } }).state, 'ok', 'a key typed in another case with backslashes is the folder');
@@ -997,12 +1076,9 @@ test('hintLine names the server and its folder, with the approve-once clause onl
 
 // ------------------------------------------------------------------ T13: the role (roles spec D1, D2, D5's join and leave)
 
-const { execFileSync: run } = require('node:child_process');
-const layoutLib = require('../stack/hooks/layout.js');
-const stampLib = require('./install/stamp.js');
 const ON = { CLAUDE_CONFIG_DIR: path.join(TMP, 'acct'), ALFRED_CODE_WORKSPACE: '1' };
 // { rel: { stamp, git, record, legacy, vars } } under a fresh folder (`legacy` as in `tree`); returns rel -> real path.
-const roleTree = (spec) =>
+const roleTree = (spec: Record<string, TreeSpec>) =>
 {
     const top = fs.mkdtempSync(path.join(TMP, 'r-'));
     for (const [rel, o] of Object.entries(spec))
@@ -1017,7 +1093,9 @@ const roleTree = (spec) =>
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 };
-const asked = (root, when, env = ON) => { const a = ws.roleAsk(root, { env, when }); return a && { case: a.case, rel: a.rel, options: a.options }; };
+const asked = (root: string, when: string, env: Env = ON) => { const a = ws.roleAsk(root, { env, when }); return a && { case: a.case, rel: a.rel, options: a.options }; };
+const askOf = (root: string, opts: Opts): Ask => { const a = ws.roleAsk(root, opts); assert.ok(a !== null); return a; };
+const askedOf = (root: string, when: string, env: Env = ON) => { const a = asked(root, when, env); assert.ok(a !== null); return a; };
 
 test('AC1: a parent none record reads as role standalone, and its next write converts it to role standalone', () =>
 {
@@ -1069,7 +1147,7 @@ test('AC2: init\'s options - Child first under a root, Root first in a plain fol
     assert.deepStrictEqual(asked(at('ws/api'), 'init'), { case: 'init-child', rel: '..', options: ['Child of .. (ws) (Recommended)', 'Standalone', 'Root'] });
     assert.deepStrictEqual(asked(at('plain'), 'init'), { case: 'init-none', rel: null, options: ['Root (Recommended)', 'Standalone'] });
     assert.deepStrictEqual(asked(at('repo'), 'init'), { case: 'init-none', rel: null, options: ['Standalone (Recommended)', 'Root'] });
-    const why = ws.roleAsk(at('top/sub'), { env: ON, when: 'init' });
+    const why = askOf(at('top/sub'), { env: ON, when: 'init' });
     assert.deepStrictEqual([why.case, why.rel, why.options], ['init-why', '..', ['Standalone (Recommended)', 'Root']]);
     assert.match(why.why, /^\.\. \(top\) is the same git repository/);
     assert.strictEqual(ws.roleAsk(at('ws/api'), { env: { ...ON, ALFRED_CODE_WORKSPACE: '0' }, when: 'init' }), null, 'at 0 nothing is asked');
@@ -1091,7 +1169,7 @@ test('AC4: a stamped folder above a standalone asks once, Keep quiets it; a dele
     assert.deepStrictEqual(asked(at('gone/kid'), 'update'), { case: 'parent-gone', rel: '..', options: ['Become standalone (Recommended)'] });
     assert.deepStrictEqual(asked(at('ws/mid/deep'), 'update'), { case: 'between', rel: '..', options: ['Stay child of ../.. (ws) (Recommended)', 'Join .. (mid)'] });
     assert.strictEqual(asked(at('ws/fresh'), 'update', { ...ON, ALFRED_CODE_WORKSPACE: '0' }), null);
-    const a = ws.roleAsk(at('ws/lost'), { env: ON, when: 'update' });
+    const a = askOf(at('ws/lost'), { env: ON, when: 'update' });
     assert.deepStrictEqual(a.answers, ['rejoin', 'leave:standalone'], 'each option carries the --answer it runs');
 });
 
@@ -1101,10 +1179,10 @@ test('AC5 asks: configure lists Keep first for a standalone, a root and a child'
         ws: { stamp: true, record: { children: ['kid'] } }, 'ws/kid': { stamp: true, git: true, record: { parent: '..' } },
         'ws/alone': { stamp: true, git: true, record: { role: 'standalone', above: '..' } }, 'ws/boss': { stamp: true, git: true, record: { role: 'root', above: '..' } },
     });
-    assert.deepStrictEqual(asked(at('ws/alone'), 'configure').options, ['Keep (Recommended)', 'Join .. (ws)', 'Become a root']);
-    assert.deepStrictEqual(asked(at('ws/boss'), 'configure').options, ['Keep (Recommended)', 'Join .. (ws)', 'Become standalone']);
-    assert.deepStrictEqual(asked(at('ws/kid'), 'configure').options, ['Keep (Recommended)', 'Leave and become standalone', 'Leave and become a root']);
-    assert.deepStrictEqual(asked(at('ws'), 'configure').options, ['Keep (Recommended)', 'Become standalone'], 'nothing above to join');
+    assert.deepStrictEqual(askedOf(at('ws/alone'), 'configure').options, ['Keep (Recommended)', 'Join .. (ws)', 'Become a root']);
+    assert.deepStrictEqual(askedOf(at('ws/boss'), 'configure').options, ['Keep (Recommended)', 'Join .. (ws)', 'Become standalone']);
+    assert.deepStrictEqual(askedOf(at('ws/kid'), 'configure').options, ['Keep (Recommended)', 'Leave and become standalone', 'Leave and become a root']);
+    assert.deepStrictEqual(askedOf(at('ws'), 'configure').options, ['Keep (Recommended)', 'Become standalone'], 'nothing above to join');
 });
 
 // D5's join and leave: a joiner's stack seeds leave its own file (they would beat the members); what it typed stays.
@@ -1113,12 +1191,12 @@ test('pruneChained (join) drops each key still at its ledger hash, keeps a typed
     const H = stampLib.valueHash;
     const stampText = `sha: x\nmanaged-env: .variables:ALFRED_CODE_SCORING_LEVEL=${H('80')},.variables:ALFRED_CODE_HISTORY=${H('5')},.variables:ALFRED_CODE_DOCS_VERSIONING=${H('git')},settings.json:ALFRED_CODE_DATA_PATH=${H('.alfred')}\n`;
     const at = roleTree({ p: { stamp: stampText, git: true, vars: '# mine\nALFRED_CODE_SCORING_LEVEL=80\nALFRED_CODE_HISTORY=9\nALFRED_CODE_DOCS_VERSIONING=git\nALFRED_CODE_CORRECTION_NUDGE=inject\n' } });
-    const lines = [];
+    const lines: string[] = [];
     const got = ws.pruneChained(at('p'), { env: ON, log: (l) => lines.push(l), seeds: true });
     assert.deepStrictEqual(got, { dropped: ['ALFRED_CODE_SCORING_LEVEL'], own: ['ALFRED_CODE_HISTORY', 'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_CORRECTION_NUDGE'] });
     assert.strictEqual(fs.readFileSync(path.join(at('p'), '.alfred', '.variables'), 'utf8'), '# mine\nALFRED_CODE_HISTORY=9\nALFRED_CODE_DOCS_VERSIONING=git\nALFRED_CODE_CORRECTION_NUDGE=inject\n');
-    const ledger = stampLib.readLedger(path.join(at('p'), '.claude', 'alfred-code.stamp'));
-    assert.deepStrictEqual(Object.keys(ledger.env['.variables']).sort(), ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HISTORY'], 'the dropped key\'s row goes with it');
+    const ledger = ledgerOf(path.join(at('p'), '.claude', 'alfred-code.stamp'));
+    assert.deepStrictEqual(Object.keys(ledger.env['.variables'] ?? {}).sort(), ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HISTORY'], 'the dropped key\'s row goes with it');
     assert.deepStrictEqual(lines, ['workspace: 1 stack seeds and values equal to the workspace\'s removed from .alfred/.variables (ALFRED_CODE_SCORING_LEVEL) - 3 kept as this project\'s own (ALFRED_CODE_HISTORY, ALFRED_CODE_DOCS_VERSIONING, ALFRED_CODE_CORRECTION_NUDGE)']);
 });
 
@@ -1150,18 +1228,18 @@ test('keepOnLeave writes each value read through the chain into the child\'s fil
         ws: { stamp: `sha: x\nmanaged-env: .variables:ALFRED_CODE_HISTORY=${H('5')}\n`, record: { children: ['api'] }, vars: 'ALFRED_CODE_SCORING_LEVEL=90\nALFRED_CODE_HISTORY=5\n' },
         'ws/api': { stamp: 'sha: x\nmanaged-env: \n', git: true, record: { parent: '..' }, vars: 'ALFRED_CODE_CORRECTION_NUDGE=inject\n' },
     });
-    const before = layoutLib.variablesOf(at('ws/api'), { env: { ...ON } }).values;
+    const before = varValues(at('ws/api'), { ...ON });
     const got = ws.keepOnLeave(at('ws/api'), { env: ON, log: () => {} });
     assert.deepStrictEqual(got.written.sort(), ['ALFRED_CODE_HISTORY', 'ALFRED_CODE_SCORING_LEVEL']);
     assert.deepStrictEqual(got.defaults, []);
     assert.strictEqual(fs.readFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'utf8'), 'ALFRED_CODE_CORRECTION_NUDGE=inject\nALFRED_CODE_SCORING_LEVEL=90\nALFRED_CODE_HISTORY=5\n');
-    const ledger = stampLib.readLedger(path.join(at('ws/api'), '.claude', 'alfred-code.stamp'));
+    const ledger = ledgerOf(path.join(at('ws/api'), '.claude', 'alfred-code.stamp'));
     assert.deepStrictEqual(ledger.env['.variables'], { ALFRED_CODE_HISTORY: H('5') }, 'the root\'s seed stays a seed; its typed 90 is the child\'s own now');
     const own = { ...ON, ALFRED_CODE_WORKSPACE: '0' };
-    assert.deepStrictEqual(layoutLib.variablesOf(at('ws/api'), { env: own }).values.ALFRED_CODE_SCORING_LEVEL, before.ALFRED_CODE_SCORING_LEVEL, 'the value reads the same with the chain cut');
+    assert.deepStrictEqual(varValues(at('ws/api'), own).ALFRED_CODE_SCORING_LEVEL, before.ALFRED_CODE_SCORING_LEVEL, 'the value reads the same with the chain cut');
 
     const gone = roleTree({ kid: { stamp: 'sha: x\n', git: true, record: { parent: '..' }, vars: '# mine\n' } });
-    const lines = [];
+    const lines: string[] = [];
     const g = ws.keepOnLeave(gone('kid'), { env: ON, log: (l) => lines.push(l) });
     assert.deepStrictEqual(g.written, []);
     assert.ok(g.defaults.includes('ALFRED_CODE_SCORING_LEVEL') && g.defaults.includes('ALFRED_CODE_DOCS_VERSIONING') && !g.defaults.includes('ALFRED_CODE_WORKSPACE'), g.defaults.join(','));
@@ -1174,19 +1252,20 @@ test('keepOnLeave writes each value read through the chain into the child\'s fil
 const W1 = { LEVEL: 'ALFRED_CODE_SCORING_LEVEL', HISTORY: 'ALFRED_CODE_HISTORY', NUDGE: 'ALFRED_CODE_CORRECTION_NUDGE', DOCS: 'ALFRED_CODE_DOCS_VERSIONING' };
 const W1_ROOT = `${W1.LEVEL}=90\n${W1.HISTORY}=5\n${W1.NUDGE}=inject\n${W1.DOCS}=git\n`;
 // ws (root) over ws/api (child) and, with `lib`, ws/api/lib (grandchild); returns the `at` of roleTree.
-const w1Tree = ({ api, root = W1_ROOT, stamp = 'sha: x\nmanaged-env: \n', lib, apiRecord } = {}) => roleTree({
+interface W1Args { api?: string; root?: string; stamp?: string; lib?: string; apiRecord?: Partial<WorkspaceRecord> }
+const w1Tree = ({ api, root = W1_ROOT, stamp = 'sha: x\nmanaged-env: \n', lib, apiRecord }: W1Args = {}) => roleTree({
     ws: { stamp: 'sha: x\nmanaged-env: \n', record: { children: ['api'] }, vars: root },
     'ws/api': { stamp, git: true, record: apiRecord || (lib === undefined ? { parent: '..' } : { parent: '..', children: ['lib'] }), ...(api === undefined ? {} : { vars: api }) },
     ...(lib === undefined ? {} : { 'ws/api/lib': { stamp: 'sha: x\nmanaged-env: \n', git: true, record: { parent: '..' }, vars: lib } }),
 });
-const varsText = (dir) => { try { return fs.readFileSync(path.join(dir, '.alfred', '.variables'), 'utf8'); } catch { return null; } };
-const stampText = (dir) => fs.readFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'utf8');
+const varsText = (dir: string) => { try { return fs.readFileSync(path.join(dir, '.alfred', '.variables'), 'utf8'); } catch { return null; } };
+const stampText = (dir: string) => fs.readFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'utf8');
 // One call, the read checked unchanged unless `seeds` (a join may drop a seed the members answer otherwise).
-const prune = (dir, { env = ON, seeds = false } = {}) =>
+const prune = (dir: string, { env = ON, seeds = false }: { env?: Env; seeds?: boolean } = {}) =>
 {
-    const lines = [];
+    const lines: string[] = [];
     const before = layoutLib.variablesOf(dir, { env }).values;
-    const got = ws.pruneChained(dir, { env, log: (l) => lines.push(l), ...(seeds ? { seeds } : {}) });
+    const got = ws.pruneChained(dir, { env, log: (l: string) => lines.push(l), ...(seeds ? { seeds } : {}) });
     if (!seeds) assert.deepStrictEqual(layoutLib.variablesOf(dir, { env }).values, before, 'the read never changes');
     return { ...got, lines };
 };
@@ -1199,7 +1278,7 @@ test('pruneChained: an equal value leaves with its row, a different one stays', 
     const r = prune(at('ws/api'));
     assert.deepStrictEqual([r.dropped, r.own], [[W1.LEVEL], [W1.HISTORY]]);
     assert.strictEqual(varsText(at('ws/api')), `# mine\n${W1.HISTORY}=9\nMY_OWN=1\nALFRED_CODE_HOOKS_OFF=x\n\nnot a line\n`);
-    assert.deepStrictEqual(Object.keys(stampLib.readLedger(path.join(at('ws/api'), '.claude', 'alfred-code.stamp')).env['.variables']), [W1.HISTORY]);
+    assert.deepStrictEqual(Object.keys(ledgerOf(path.join(at('ws/api'), '.claude', 'alfred-code.stamp')).env['.variables'] ?? {}), [W1.HISTORY]);
     assert.deepStrictEqual(r.lines, [`workspace: 1 values equal to the workspace's removed from .alfred/.variables (${W1.LEVEL}) - 1 kept as this project's own (${W1.HISTORY})`]);
     // a second call changes nothing (Review Focus 3)
     const [text, st] = [varsText(at('ws/api')), stampText(at('ws/api'))];
@@ -1221,7 +1300,7 @@ test('pruneChained: equal is the same string (D1)', () =>
 
 test('pruneChained: never removed (D3) - DOCS_VERSIONING, WORKSPACE, an ignore env key, one a member between ignores', () =>
 {
-    const keep = (at, rel) => { const text = varsText(at(rel)); const r = prune(at(rel)); assert.deepStrictEqual([r.dropped, r.lines, varsText(at(rel))], [[], [], text]); };
+    const keep = (at: AtFn, rel: string) => { const text = varsText(at(rel)); const r = prune(at(rel)); assert.deepStrictEqual([r.dropped, r.lines, varsText(at(rel))], [[], [], text]); };
     const docs = w1Tree({ api: `${W1.DOCS}=git\nALFRED_CODE_WORKSPACE=1\n`, root: `${W1.DOCS}=git\nALFRED_CODE_WORKSPACE=1\n` });
     assert.strictEqual(ws.chainValues(docs('ws/api'), { env: ON })[W1.DOCS], 'git', 'the key is chained now, and still kept: CHAIN_PRUNE_NEVER');
     assert.ok(!Object.hasOwn(ws.chainValues(docs('ws/api'), { env: ON }), 'ALFRED_CODE_WORKSPACE'));
@@ -1236,7 +1315,7 @@ test('pruneChained: never removed (D3) - DOCS_VERSIONING, WORKSPACE, an ignore e
 
 test('pruneChained: doubt keeps (D5) - the switch off, a garbage or missing record, a member file absent, a folder or empty', () =>
 {
-    const doubt = [
+    const doubt: [string, (at: AtFn) => unknown, Env?][] = [
         ['the switch off in the launch env', () => {}, { ...ON, ALFRED_CODE_WORKSPACE: '0' }],
         ['the child\'s own WORKSPACE=0', (at) => fs.appendFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'ALFRED_CODE_WORKSPACE=0\n')],
         ['the root\'s record garbage', (at) => fs.writeFileSync(jsonOf(at('ws')), '{')],
@@ -1292,7 +1371,7 @@ test('pruneChained: a write that fails removes nothing and says so', () =>
 {
     const H = stampLib.valueHash;
     const at = w1Tree({ api: `${W1.LEVEL}=90\n${W1.HISTORY}=9\n`, stamp: `sha: x\nmanaged-env: .variables:${W1.LEVEL}=${H('90')}\n` });
-    const vars = require('./install/variables.js');
+    const vars = require('./install/variables.js') as typeof import('./install/variables.js');
     const real = vars.write;
     const [text, st] = [varsText(at('ws/api')), stampText(at('ws/api'))];
     vars.write = () => ({ changed: false, why: 'locked' });
@@ -1323,30 +1402,33 @@ test('pruneChained: the join\'s two rules in one call, and a run\'s one', () =>
     const join = w1Tree(spec);
     const j = prune(join('ws/api'), { seeds: true });
     assert.deepStrictEqual([j.dropped, j.own], [[W1.HISTORY, W1.LEVEL], [W1.NUDGE]]);
-    assert.ok(j.lines[0].startsWith(`workspace: 2 stack seeds and values equal to the workspace's removed from .alfred/.variables (${W1.HISTORY}, ${W1.LEVEL})`), j.lines[0]);
+    assert.ok(j.lines[0]?.startsWith(`workspace: 2 stack seeds and values equal to the workspace's removed from .alfred/.variables (${W1.HISTORY}, ${W1.LEVEL})`), j.lines[0]);
     const run = w1Tree(spec);
     const r = prune(run('ws/api'));
     assert.deepStrictEqual([r.dropped, r.own], [[W1.LEVEL], [W1.HISTORY, W1.NUDGE]]);
 });
 
 // Task 2: a layer the loader reads between the own file and the members keeps the line (layout.js ownLayers' order).
-const layers = (spec = {}) =>
+interface LayerSpec { tree?: Partial<W1Args>; project?: unknown; local?: unknown; account?: unknown; env?: Env }
+const layers = (spec: LayerSpec = {}) =>
 {
     const at = w1Tree({ api: `${W1.LEVEL}=90\n`, ...(spec.tree || {}) });
     const acct = fs.mkdtempSync(path.join(TMP, 'acct-'));
-    const put = (file, v) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v)); };
+    const put = (file: string, v: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v)); };
     if (spec.project !== undefined) put(path.join(at('ws/api'), '.claude', 'settings.json'), spec.project);
     if (spec.local !== undefined) put(path.join(at('ws/api'), '.claude', 'settings.local.json'), spec.local);
     if (spec.account !== undefined) put(path.join(acct, 'settings.json'), spec.account);
-    return { child: at('ws/api'), env: { ...ON, CLAUDE_CONFIG_DIR: acct, ...(spec.env || {}) } };
+    const env: Env = { ...ON, CLAUDE_CONFIG_DIR: acct, ...(spec.env || {}) };
+    return { child: at('ws/api'), env };
 };
-const stays = (name) => `workspace: 0 values equal to the workspace's removed from .alfred/.variables (none) - 1 kept as this project's own (${W1.LEVEL}); `
+const stays = (name: string) => `workspace: 0 values equal to the workspace's removed from .alfred/.variables (none) - 1 kept as this project's own (${W1.LEVEL}); `
     + `${W1.LEVEL} equals the workspace's and stays: ${name} holds another value`;
-const lv = (v) => ({ env: { [W1.LEVEL]: v } });
+const lv = (v: string | number | null) => ({ env: { [W1.LEVEL]: v } });
 
 test('pruneChained layers: each layer alone at another value keeps the line and names it (Review Focus 1)', () =>
 {
-    for (const [spec, name] of [[{ project: lv('70') }, 'settings.json'], [{ account: lv('70') }, 'account settings'], [{ env: { [W1.LEVEL]: '70' } }, 'the run\'s environment']])
+    const cases: [LayerSpec, string][] = [[{ project: lv('70') }, 'settings.json'], [{ account: lv('70') }, 'account settings'], [{ env: { [W1.LEVEL]: '70' } }, 'the run\'s environment']];
+    for (const [spec, name] of cases)
     {
         const { child, env } = layers(spec);
         const r = prune(child, { env });
@@ -1371,10 +1453,12 @@ test('pruneChained layers: the run\'s environment is the launch value, not what 
 // has no value, in every layer and member - so a layer or member holding only the old name answers once the line leaves.
 test('pruneChained layers: a 3.10 key name in any layer, the own file or a member keeps the line (until 4.0.0)', () =>
 {
-    const OLD = layoutLib.OLD_KEYS[W1.LEVEL];
+    const OLD = (layoutLib.OLD_KEYS as Record<string, string>)[W1.LEVEL] ?? '';
+    assert.ok(OLD !== '');
     const old70 = { env: { [OLD]: '70' } };
-    for (const [spec, name] of [[{ project: old70 }, 'settings.json'], [{ account: old70 }, 'account settings'], [{ env: { [OLD]: '70' } }, 'the run\'s environment'],
-        [{ tree: { api: `${W1.LEVEL}=90\n${OLD}=70\n` } }, 'this file\'s 3.10 name']])
+    const olds: [LayerSpec, string][] = [[{ project: old70 }, 'settings.json'], [{ account: old70 }, 'account settings'], [{ env: { [OLD]: '70' } }, 'the run\'s environment'],
+        [{ tree: { api: `${W1.LEVEL}=90\n${OLD}=70\n` } }, 'this file\'s 3.10 name']];
+    for (const [spec, name] of olds)
     {
         const { child, env } = layers(spec);
         const r = prune(child, { env });
@@ -1411,9 +1495,9 @@ test('pruneChained layers: the first holder decides', () =>
 test('pruneChained layers: settings.local.json is no layer, and a layer that cannot be read holds nothing', () =>
 {
     const local = layers({ local: lv('70') });
-    assert.strictEqual(layoutLib.variablesOf(local.child, { env: local.env }).values[W1.LEVEL], '70');
+    assert.strictEqual(varValues(local.child, local.env)[W1.LEVEL], '70');
     assert.deepStrictEqual(prune(local.child, { env: local.env }).dropped, [W1.LEVEL]);
-    assert.strictEqual(layoutLib.variablesOf(local.child, { env: local.env }).values[W1.LEVEL], '70');
+    assert.strictEqual(varValues(local.child, local.env)[W1.LEVEL], '70');
     for (const spec of [{ project: '{ garbage' }, { project: 'null' }, {}, { project: { env: [1] } }, { project: { env: 'x' } }])
     {
         const { child, env } = layers(spec);
@@ -1441,8 +1525,8 @@ test('releaseChildren writes each value a child read from the parent into the ch
         ws: { stamp: 'sha: x\nmanaged-env: \n', record: { children: ['api'] }, vars: 'ALFRED_CODE_SCORING_LEVEL=90\nALFRED_CODE_HISTORY=5\n' },
         'ws/api': { stamp: 'sha: x\nmanaged-env: \n', git: true, record: { parent: '..' }, vars: 'ALFRED_CODE_CORRECTION_NUDGE=inject\n' },
     });
-    const before = layoutLib.variablesOf(at('ws/api'), { env: ON }).values;
-    const logs = [];
+    const before = varValues(at('ws/api'), ON);
+    const logs: string[] = [];
     assert.deepStrictEqual(ws.releaseChildren({ projectRoot: at('ws'), env: ON, log: (l) => logs.push(l) }), ['api']);
     assert.deepStrictEqual(readWorkspaceValues(at('ws/api')), {});
     assert.strictEqual(fs.readFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'utf8'), 'ALFRED_CODE_CORRECTION_NUDGE=inject\nALFRED_CODE_SCORING_LEVEL=90\nALFRED_CODE_HISTORY=5\n');
@@ -1452,7 +1536,6 @@ test('releaseChildren writes each value a child read from the parent into the ch
 
 // ------------------------------------------------------------------ workspace.json: the writer, the conversion, garbage
 
-const { compareVersions } = require('./install/source.mts');
 
 test('writer: key order, empty keys left out, an unknown key after the known ones, an invalid value back in its key and never applied', () =>
 {
@@ -1584,20 +1667,20 @@ test('convertOwn writes with ALFRED_CODE_WORKSPACE=0 and writes nothing on a con
 
 test('older-project lines: named for an older child of a converted record, for the older parent a converted record names, and for an older parent or child whose own record this run converted, on either route; silent for a current one and for the run\'s own project', () =>
 {
-    const stamped = (version, route) => `version: ${version}\nhooks-route: ${route}\n`;
+    const stamped = (version: string, route: string) => `version: ${version}\nhooks-route: ${route}\n`;
     const spec = () => ({
         ws: { stamp: stamped('3.9.2', 'plugin'), record: { children: ['api', 'web', 'kid'] }, legacy: true },
         'ws/api': { stamp: stamped('3.9.2', 'copy'), record: { parent: '..' }, legacy: true },
         'ws/web': { stamp: stamped('3.10.0', 'plugin'), record: { parent: '..' }, legacy: true },
         'ws/kid': { stamp: stamped('3.9.2', 'plugin'), record: { parent: '..' }, legacy: true },
     });
-    const lines = (at, runRel, rels) =>
+    const lines = (at: AtFn, runRel: string, rels: string[]) =>
     {
         ws.takeConversions();
         for (const rel of rels) assert.ok(ws.writeWorkspace(at(rel), (r) => r, { runRoot: at(runRel) }).converted, rel);
         return ws.olderProjectLines({ conversions: ws.takeConversions(), release: '3.10.0', compare: compareVersions, env: env0 });
     };
-    const older = (p, child) => `!! workspace: ${p} runs an older release - it reads the old workspace file, which is now workspace.json; update ${p} next${child ? " (or take 'the children too')" : ''}`;
+    const older = (p: string, child?: boolean) => `!! workspace: ${p} runs an older release - it reads the old workspace file, which is now workspace.json; update ${p} next${child ? " (or take 'the children too')" : ''}`;
     // the root converts its own record: its older children are named (api on the copy route, kid on the plugin route), the current one and the root itself not
     const a = roleTree(spec());
     assert.deepStrictEqual(lines(a, 'ws', ['ws']), [older('api', true), older('kid', true)]);
@@ -1635,7 +1718,7 @@ test('garbage reads ask nothing: roleOf, roleAsk, rescan, subtree and the status
     assert.deepStrictEqual(ws.rescan(at('ws'), { env: ON, log: out.log }), [], 'a garbage record is no unjoined project to offer');
     assert.deepStrictEqual(ws.subtree(at('ws'), { env: ON, log: out.log }).map((r) => r.rel), ['.', 'api'], 'nothing below a garbage record is read');
     assert.deepStrictEqual(out.lines.sort(), [GARBAGE('.alfred/workspace.json'), GARBAGE('api/.alfred/workspace.json')].sort(), 'one line per file, once');
-    const cliRun = (...argv) => require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'workspace.js'), ...argv], { encoding: 'utf8', env: { ...process.env, ...ON } });
+    const cliRun = (...argv: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, 'workspace.js'), ...argv], { encoding: 'utf8', env: { ...process.env, ...ON } });
     for (const argv of [['status'], ['role', '--when', 'update']])
     {
         const r = cliRun(...argv, '--root', at('ws/free'));
@@ -1667,8 +1750,8 @@ test('chain refuses a hop to a garbage parent', () =>
     const got = ws.chain(at('ws/api'), { env: env0 });
     assert.deepStrictEqual(got.members, []);
     assert.strictEqual(got.notes.length, 1, got.notes.join('\n'));
-    assert.match(got.notes[0], /\.\.\/\.alfred\/workspace\.json is not valid JSON/);
-    assert.doesNotMatch(got.notes[0], /does not list/);
+    assert.match(got.notes[0] ?? '', /\.\.\/\.alfred\/workspace\.json is not valid JSON/);
+    assert.doesNotMatch(got.notes[0] ?? '', /does not list/);
 });
 
 test('garbageOnLeave names each garbage record uninstall would write', () =>
@@ -1732,7 +1815,7 @@ test('review I2: under a garbage parent record roleOf reads unknown, no role ask
 
 test('Section 7: the writer keeps a file\'s spelling - a new file and a plural file are written plural, any other existing file singular, plural: true rewrites it', () =>
 {
-    const fileJson = (root) => JSON.parse(fs.readFileSync(jsonOf(root), 'utf8'));
+    const fileJson = (root: string) => JSON.parse(fs.readFileSync(jsonOf(root), 'utf8'));
     const fresh = project();
     assert.ok(ws.writeWorkspace(fresh, (r) => ws.addIgnore(r, 'rule', 'a')).wrote);
     assert.deepStrictEqual(fileJson(fresh), { ignore: { rules: ['a'] } }, 'no file yet: plural');
@@ -1786,7 +1869,7 @@ test('Section 7: the writer keeps a file\'s spelling - a new file and a plural f
 // Workspace stage 3, Task 3: memberPicks - the skill and seat lines the joined members below a root picked themselves.
 test('memberPicks: joined members\' own skill and seat picks, 8 folders deep, a garbage or line-less stamp named, a non-member silent', () =>
 {
-    const deep = (n) => Array.from({ length: n }, (_, i) => `d${i + 1}`).join('/');
+    const deep = (n: number) => Array.from({ length: n }, (_, i) => `d${i + 1}`).join('/');
     const at = tree({
         'ws': { stamp: true, record: { children: ['api', 'web', 'bad', 'bare', deep(8), deep(9)] } },
         'ws/api': { stamp: true, record: { parent: '..' } }, 'ws/web': { stamp: true, record: { parent: '..' } },
@@ -1795,7 +1878,7 @@ test('memberPicks: joined members\' own skill and seat picks, 8 folders deep, a 
         [`ws/${deep(8)}`]: { stamp: true, record: { parent: Array(8).fill('..').join('/') } },
         [`ws/${deep(9)}`]: { stamp: true, record: { parent: Array(9).fill('..').join('/') } },
     });
-    const put = (rel, text) => fs.writeFileSync(path.join(at(rel), '.claude', 'alfred-code.stamp'), text);
+    const put = (rel: string, text: string) => fs.writeFileSync(path.join(at(rel), '.claude', 'alfred-code.stamp'), text);
     put('ws/api', 'seats-route: plugin\nown-picks: skill/csharp,agent/evidence-gatherer,rule/r\n');
     put('ws/web', 'seats-route: copy\nown-picks: skill/devops,agent/wpf-verifier\n');
     put('ws/bad', '\u0000\u0001 not a stamp');
@@ -1815,7 +1898,7 @@ const wsTree = (extra = {}, rootRecord = { role: 'root', children: ['api'], igno
     'ws/api': { stamp: true, git: true, record: { parent: '..' } },
     ...extra,
 });
-const ownTop = (calls) => (cmd, args, opts) => { calls.push(opts.cwd); return `${opts.cwd}\n`; };
+const ownTop = (calls: string[]) => (cmd: string, args: string[], opts: { cwd: string }) => { calls.push(opts.cwd); return `${opts.cwd}\n`; };
 
 test('addIgnoredChild: adds once, takes the covered children out, refuses a path outside', () =>
 {
@@ -1878,9 +1961,9 @@ test('ignoredBy: a third folder\'s entry and a garbage holder answer null', () =
 test('ignoredBy: a covered folder of the holder\'s repository answers not ignored, why same-repo; no list covers: git is never asked', () =>
 {
     const at = wsTree({ 'ws/legacy': {} });
-    const oneTop = (cmd, args, opts) => `${at('ws')}\n`;
+    const oneTop = (cmd: string, args: string[], opts: { cwd: string }) => `${at('ws')}\n`;
     assert.deepStrictEqual(ws.ignoredBy(at('ws/legacy'), { env: env0, exec: oneTop }), { root: at('ws'), rel: '..', ignored: false, why: 'same-repo' });
-    const calls = [];
+    const calls: string[] = [];
     assert.strictEqual(ws.ignoredBy(at('ws/api'), { env: env0, exec: ownTop(calls) }), null);
     assert.strictEqual(calls.length, 0);
 });
@@ -1907,9 +1990,9 @@ test('joinVerdict: same-repo, then ignored, then not-a-checkout', () =>
 test('roleAsk: an ignored project is offered no join', () =>
 {
     const at = wsTree({ 'ws/legacy': { git: true } });
-    const init = ws.roleAsk(at('ws/legacy'), { env: env0, exec: ownTop([]), when: 'init', log: () => {} });
+    const init = askOf(at('ws/legacy'), { env: env0, exec: ownTop([]), when: 'init', log: () => {} });
     assert.deepStrictEqual([init.case, init.options, init.why], ['init-why', ['Standalone (Recommended)', 'Root'], ws.WHY.ignored('.. (ws)')]);
-    const conf = ws.roleAsk(at('ws/legacy'), { env: env0, exec: ownTop([]), when: 'configure', log: () => {} });
+    const conf = askOf(at('ws/legacy'), { env: env0, exec: ownTop([]), when: 'configure', log: () => {} });
     assert.deepStrictEqual(conf.options, ['Keep (Recommended)', 'Become a root']);
     assert.strictEqual(ws.roleAsk(at('ws/legacy'), { env: env0, exec: ownTop([]), when: 'update', log: () => {} }), null, 'never answered');
     putWorkspace(at('ws/legacy'), { parent: '..' });
@@ -1964,14 +2047,14 @@ test('stampedAncestors: ignored and cut', () =>
 });
 
 // ------------------------------------------------------------------ W3 Task 4: D16's wide rows
-const WIDE_OF = (dir) => [
+const WIDE_OF = (dir: string) => [
     path.join(dir, 'CLAUDE.md'), path.join(dir, 'CLAUDE.local.md'), path.join(dir, '.claude', 'CLAUDE.md'),
     path.join(dir, 'AGENTS.md'), path.join(dir, '.claude', 'AGENTS.md'), path.join(dir, '.claude', 'rules') + path.sep,
 ];
-const putMcp = (dir, names) => fs.writeFileSync(path.join(dir, '.mcp.json'),
+const putMcp = (dir: string, names: string[]) => fs.writeFileSync(path.join(dir, '.mcp.json'),
     `${JSON.stringify({ mcpServers: Object.fromEntries(names.map((n) => [n, { command: 'node', args: [`${n}.js`] }])) }, null, 2)}\n`);
 // The root holds a generated rule and its seeded AGENTS.md, so F3 has rows for it.
-const f3Root = (at, root = 'ws') =>
+const f3Root = (at: AtFn, root = 'ws') =>
 {
     const dir = at(root);
     fs.mkdirSync(path.join(dir, '.claude', 'rules'), { recursive: true });
@@ -2018,7 +2101,7 @@ test('chainExcludes: nothing ignored - the rows are today\'s', () =>
     const at = tree({ ws: { stamp: true, git: true, record: { role: 'root', children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } },
         'ws/solo': { stamp: true, git: true } });
     f3Root(at);
-    const base = (anc, self, ignores) => anc.flatMap((root, i) => ws.ancestorExcludes(root, { childIgnores: ignores, nearer: [self, ...anc.slice(0, i)] }));
+    const base = (anc: string[], self: string, ignores: IgnoreRow[]) => anc.flatMap((root, i) => ws.ancestorExcludes(root, { childIgnores: ignores, nearer: [self, ...anc.slice(0, i)] }));
     for (const rel of ['ws/api', 'ws/solo'])
         for (const ignores of [[], [{ category: 'instructions', name: 'CLAUDE.md' }]])
         {
@@ -2066,7 +2149,7 @@ test('mcpJsonIgnores: an unmarked project is as today', () =>
 
 // ------------------------------------------------------------------ W3 Task 7: the verb's refusals
 const noGit = () => { throw new Error('not a git repository'); };
-const SAME_REPO_LINE = (rel) => `${rel} is part of this folder's git repository, not a project of its own - it cannot be isolated: this repository's skills, agents and local settings reach it`;
+const SAME_REPO_LINE = (rel: string) => `${rel} is part of this folder's git repository, not a project of its own - it cannot be isolated: this repository's skills, agents and local settings reach it`;
 
 test('markRefusal: each refusal and its sentence', () =>
 {

@@ -630,7 +630,7 @@
         },
         {
           "path": "scripts/install/docs.js",
-          "reason": "(c) a test replaces its export docsVersioningAdvice (scripts/workspace-versioning.test.mts:517, scripts/install-versioning.test.mts:281) - the row 'a test that replaces an export'"
+          "reason": "(c) a test replaces its export docsVersioningAdvice (scripts/workspace-versioning.test.mts:596, scripts/install-versioning.test.mts:281) - the row 'a test that replaces an export'"
         },
         {
           "path": "scripts/install/json-file.js",
@@ -670,11 +670,11 @@
         },
         {
           "path": "scripts/install/variables.js",
-          "reason": "(c) tests replace its exports write and read (scripts/workspace.test.js:1298, scripts/workspace-versioning.test.mts:507)"
+          "reason": "(c) tests replace its exports write and read (scripts/workspace.test.mts:1377, scripts/workspace-versioning.test.mts:586)"
         },
         {
           "path": "scripts/install/versioning/effects.js",
-          "reason": "(c) a test replaces its export effectiveVersioning (scripts/workspace-versioning.test.mts:494)"
+          "reason": "(c) a test replaces its export effectiveVersioning (scripts/workspace-versioning.test.mts:573)"
         },
         {
           "path": "scripts/install/workspace-modes.js",

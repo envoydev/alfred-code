@@ -589,7 +589,7 @@ test('plan at a root carries a child\'s role-ask row from its preflight, never a
 // row is there, the case update-workspace.md is read in.
 test('renderPlanTable: a header, one row per project, then the total', () =>
 {
-    const { renderPlanTable } = require('./workspace.js');
+    const { renderPlanTable } = require('./workspace-command.mts');
     const lines = renderPlanTable([
         { rel: '.', scope: 'project', version: '3.2.1->3.3.0', add: '-', drop: '-', asks: [] },
         { rel: 'api', scope: 'local', version: '3.2.1->3.3.0', add: 'skill x', drop: '-', asks: ['docs-move: offer', 'workspace: role-ask between ..'] },
