@@ -10,7 +10,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const { CLAUDE_IGNORE } = require('../stack/mcp/data-root.js');
-const { OWN_COMMENT } = require('./git-hygiene.js');
+const { OWN_COMMENT } = require('./git-hygiene-command.mts');
 
 const SEL = 'skill csharp\nrule markdown-docs\n';
 // The docs versioning is named: at local scope the seed becomes `local` only with the default-scope change beside this one.

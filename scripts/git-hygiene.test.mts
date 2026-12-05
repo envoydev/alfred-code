@@ -1,22 +1,22 @@
-'use strict';
 // THE DATA ROOT'S GIT LINE (scripts/git-hygiene.js) - the user's report of 2026-10-06: '.alfred/ is not suggested to
 // be added to git ignore or git exclude'. Offered only where nothing under the root is meant to be committed, written
 // only on the user's answer, never twice, and never over a root that holds committed docs.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
-
-const { dataRootOffer, toolIgnoreOffer, applyIgnore, rewriteOwnLine, OWN_COMMENT } = require('./git-hygiene.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { putWorkspace } from './workspace-fixture.mts';
+import type { WorkspaceRecord } from './workspace-fixture.mts';
+import { dataRootOffer, toolIgnoreOffer, applyIgnore, rewriteOwnLine, OWN_COMMENT } from './git-hygiene-command.mts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'git-hygiene-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let n = 0;
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-function repo({ env = {}, files = {}, init = true, workspace } = {})
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+interface RepoOptions { env?: Record<string, string>; files?: Record<string, string>; init?: boolean; workspace?: Partial<WorkspaceRecord> }
+function repo({ env = {}, files = {}, init = true, workspace }: RepoOptions = {}): string
 {
     const root = path.join(TMP, `r-${n += 1}`);
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
@@ -30,7 +30,7 @@ function repo({ env = {}, files = {}, init = true, workspace } = {})
     if (init) git(root, 'init', '-q');
     return root;
 }
-const ignored = (root, rel) => { try { git(root, 'check-ignore', '-q', '--', rel); return true; } catch { return false; } };
+const ignored = (root: string, rel: string): boolean => { try { git(root, 'check-ignore', '-q', '--', rel); return true; } catch { return false; } };
 
 const DATA_IGNORE = '/*\n!/.gitignore\n!/docs/\n';
 
@@ -147,7 +147,7 @@ test('--local-child in a local workspace child: the data root is offered with co
     assert.match(o.why, /local install in a workspace/);
     const t = toolIgnoreOffer({ projectRoot: root, localChild: true });
     assert.deepStrictEqual([t.state, t.file], ['offer', '.prettierignore']);
-    const out = execFileSync(process.execPath, [path.join(__dirname, 'git-hygiene.js'), '--root', root, '--local-child'], { encoding: 'utf8' });
+    const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'git-hygiene.js'), '--root', root, '--local-child'], { encoding: 'utf8' });
     assert.match(out, /^git-hygiene: offer \.alfred\/\t.*\ngit-hygiene: offer \.prettierignore\t/);
     assert.strictEqual(applyIgnore({ projectRoot: root, home: 'exclude' }).state, 'none', 'without the flag nothing is written');
     const r = applyIgnore({ projectRoot: root, home: 'exclude', localChild: true });
@@ -176,9 +176,9 @@ test('--local-child at project scope, without a parent line, or with the .pretti
 test('cli: one line, a usage error on an unknown home', () =>
 {
     const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' } });
-    const out = execFileSync(process.execPath, [path.join(__dirname, 'git-hygiene.js'), '--root', root], { encoding: 'utf8' });
+    const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'git-hygiene.js'), '--root', root], { encoding: 'utf8' });
     assert.match(out, /^git-hygiene: offer \.alfred\/\t/);
-    assert.throws(() => execFileSync(process.execPath, [path.join(__dirname, 'git-hygiene.js'), '--root', root, '--apply', 'nowhere'], { stdio: 'ignore' }));
+    assert.throws(() => execFileSync(process.execPath, [path.join(import.meta.dirname, 'git-hygiene.js'), '--root', root, '--apply', 'nowhere'], { stdio: 'ignore' }));
 });
 
 // Workspace source stage 1: at local scope the folder's own .gitignore hides the data root, so the exclude file's lines go.
@@ -188,9 +188,9 @@ test('stage 1: drop removes this project\'s own comment and lines from the exclu
     const exclude = path.join(root, '.git', 'info', 'exclude');
     fs.mkdirSync(path.dirname(exclude), { recursive: true });
     const all = ['keep-me', OWN_COMMENT, '/.alfred/', OWN_COMMENT, '/web/.alfred/', OWN_COMMENT, '/api/.alfred/*', '!/api/.alfred/.variables', '/other/.alfred/'];
-    const minus = (...gone) => `${all.filter((_, i) => !gone.includes(i)).join('\n')}\n`;
+    const minus = (...gone: number[]): string => `${all.filter((_, i) => !gone.includes(i)).join('\n')}\n`;
     fs.writeFileSync(exclude, minus());
-    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred', drop: true }).map((f) => fs.realpathSync.native(f)), [fs.realpathSync.native(exclude)]);
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred', drop: true }).map((f: string) => fs.realpathSync.native(f)), [fs.realpathSync.native(exclude)]);
     assert.strictEqual(fs.readFileSync(exclude, 'utf8'), minus(1, 2), 'the root project: its comment and its line');
     assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred', drop: true }), [], 'a re-run rewrites nothing');
     assert.strictEqual(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), `${OWN_COMMENT}\n/.alfred/\n`, 'the committed .gitignore is never touched');
