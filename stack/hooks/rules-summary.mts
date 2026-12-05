@@ -1,51 +1,60 @@
 #!/usr/bin/env node
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 //
-// rules-summary.js - the native rules summary line the prompt reminder carries (communication-reminder.js requires it):
+// rules-summary.mts - the native rules summary line the prompt reminder carries (communication-reminder.js requires it):
 // how many `.claude/rules` files Claude Code holds in context, a count pair per level from the topmost ancestor below the
 // home folder down to the session folder, then each touched child's total. A module, never a hook: no `main`, nothing wired.
 // `noteTouch` and `editNote` have their caller in rules-session.js's PreToolUse branch, which file-guards folds onto the
 // file tools. Every function fails open.
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const { pathGlob, pathsOf, keyLine, mdFiles, RULE_FILES } = require(path.join(__dirname, 'rules-session.js'));
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+type Env = Record<string, string | undefined>;
+type PathModule = Pick<typeof path, 'relative' | 'sep' | 'isAbsolute'>;
+interface RuleCounts { always: number; scoped: number }
+interface RuleLevel extends RuleCounts { root: string; name: string }
+interface ToolInput { cwd?: string; session_id?: string; agent_id?: string; tool_name?: string; tool_input?: { file_path?: string; notebook_path?: string } }
+
+const require = createRequire(import.meta.url);
+const { pathGlob, pathsOf, keyLine, mdFiles, RULE_FILES } = require(path.join(import.meta.dirname, 'rules-session.js')) as typeof import('./rules-session.js');
 
 // THE SUMMARY LINE (card 'Layered native rules', 2026-11-23): how many native rules Claude Code holds in context, one count
 // pair per level from the topmost ancestor below the home folder down to the session folder, then each touched child's total.
 const SUMMARY_HEAD = 'Native rules, full text in context - follow them: ';
 // THE EDIT-TIME REMINDER: the key lines of the path rules that match a file about to change, sent once per session, actor and file.
-const EDIT_HEAD = (relative) => `Rules for ${relative} (key lines - the full text is in context):`;
+const EDIT_HEAD = (relative: string): string => `Rules for ${relative} (key lines - the full text is in context):`;
 const EDIT_TOOLS = Object.freeze(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const AWARENESS_RULE = 'alfred-awareness.md';
 const EDIT_PREFIX = 'rules-edit-';
 const TOUCH_PREFIX = 'rules-touched-';
 // State hygiene when a record is written: this hook's session files past 7 days go (hook-prelude.js sweepStale); no prelude, no sweep.
-const sweepOld = (dir, prefix) => { try { require(path.join(__dirname, 'hook-prelude.js')).sweepStale(dir, prefix); } catch { /* no prelude */ } };
-const editFile = (session, actor) => `${EDIT_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}-${String(actor || 'main').replace(/[^\w.-]/g, '_')}.json`;
+const sweepOld = (dir: string, prefix: string): void => { try { (require(path.join(import.meta.dirname, 'hook-prelude.js')) as typeof import('./hook-prelude.js')).sweepStale(dir, prefix); } catch { /* no prelude */ } };
+const editFile = (session: unknown, actor: unknown): string => `${EDIT_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}-${String(actor || 'main').replace(/[^\w.-]/g, '_')}.json`;
 const SETTINGS_FILES = ['settings.local.json', 'settings.json'];
-const touchFile = (session) => `${TOUCH_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}.json`;
-const homeOf = (env) => path.resolve(env.HOME || env.USERPROFILE || require('node:os').homedir());
-const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
-const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+const touchFile = (session: unknown): string => `${TOUCH_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}.json`;
+const homeOf = (env: Env): string => path.resolve(env.HOME || env.USERPROFILE || os.homedir());
+const realOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+const readJson = (file: string): unknown => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
 // The claudeMdExcludes patterns of the given folders' settings files (local first; the callers pass the session folder alone), each as a RegExp; a pattern that
 // is no glob is dropped. They match an absolute path without its leading separator.
-function excludesOf(folders)
+function excludesOf(folders: readonly string[]): RegExp[]
 {
     const patterns = folders.flatMap((dir) => SETTINGS_FILES.flatMap((f) =>
     {
-        const list = (readJson(path.join(dir, '.claude', f)) || {}).claudeMdExcludes;
-        return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+        const list = ((readJson(path.join(dir, '.claude', f)) || {}) as { claudeMdExcludes?: unknown }).claudeMdExcludes;
+        return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
     }));
-    return patterns.map(pathGlob).filter(Boolean);
+    return patterns.map(pathGlob).filter((re): re is RegExp => Boolean(re));
 }
-const asGlobPath = (file) => file.split(path.sep).join('/').replace(/^\//, '');
+const asGlobPath = (file: string): string => file.split(path.sep).join('/').replace(/^\//, '');
 
 // The rule files of one folder that count, as { always, scoped }: a `paths:` frontmatter makes a rule scoped; an excluded one is out.
-function countRules(root, excludes)
+function countRules(root: string, excludes: readonly RegExp[]): RuleCounts
 {
-    const counts = { always: 0, scoped: 0 };
+    const counts: RuleCounts = { always: 0, scoped: 0 };
     const dir = path.join(root, ...RULE_FILES);
     for (const f of mdFiles(dir))
     {
@@ -59,16 +68,16 @@ function countRules(root, excludes)
 }
 
 // Every folder from the topmost ancestor below the home folder (or the filesystem root) down to `start`, top first.
-function ancestorsOf(start, env)
+function ancestorsOf(start: string, env: Env): string[]
 {
     const home = realOf(homeOf(env));
-    const out = [];
+    const out: string[] = [];
     for (let at = realOf(start); at !== path.dirname(at) && at !== home; at = path.dirname(at)) out.unshift(at);
     return out;
 }
 
 // The levels that hold native rules: [{ root, name, always, scoped }], top first, after the settings' claudeMdExcludes.
-function levelsOf(start, env = process.env)
+export function levelsOf(start: string, env: Env = process.env): RuleLevel[]
 {
     const folders = ancestorsOf(start, env);
     const excludes = excludesOf([realOf(start)]);
@@ -77,28 +86,28 @@ function levelsOf(start, env = process.env)
 
 // The touched-children record of a session: the child roots (folders below the project holding their own `.claude/rules`)
 // a file was touched in. Never throws.
-function touchedOf(project, sessionId, env = process.env)
+export function touchedOf(project: string, sessionId: unknown, env: Env = process.env): string[]
 {
     try
     {
-        const list = readJson(require(path.join(__dirname, 'layout.js')).statePath(project, 'sessions', touchFile(sessionId), env));
-        return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+        const list = readJson((require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).statePath(project, 'sessions', touchFile(sessionId), env));
+        return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
     }
     catch { return []; }
 }
 
 // True when `at` sits strictly below `top` on the same drive: the relative path is no parent step and no absolute path
 // (a file on another Windows drive relates to `top` as an absolute path). `pathModule` lets a test use path.win32.
-function isBelow(top, at, pathModule = path)
+export function isBelow(top: string, at: string, pathModule: PathModule = path): boolean
 {
     const rel = pathModule.relative(top, at);
     return rel !== '' && rel !== '..' && !rel.startsWith(`..${pathModule.sep}`) && !pathModule.isAbsolute(rel);
 }
 
 // The real path of `file`'s folder, or of its nearest existing ancestor with the rest appended as given.
-function realFolderOf(file)
+function realFolderOf(file: string): string
 {
-    const tail = [];
+    const tail: string[] = [];
     let at = path.dirname(path.resolve(file));
     for (; at !== path.dirname(at); at = path.dirname(at))
     {
@@ -109,18 +118,18 @@ function realFolderOf(file)
 }
 
 // Add to the record each child root `file` sits in below `project` (both real-pathed, the roots stored real). Never throws.
-function noteTouch(project, sessionId, file, env = process.env)
+export function noteTouch(project: string, sessionId: unknown, file: string, env: Env = process.env): void
 {
     try
     {
         const top = realOf(project);
         const kept = touchedOf(project, sessionId, env);
-        const found = [];
+        const found: string[] = [];
         for (let at = realFolderOf(file); isBelow(top, at); at = path.dirname(at))
             if (mdFiles(path.join(at, ...RULE_FILES)).length) found.push(at);
         const fresh = found.filter((root) => !kept.includes(root));
         if (!fresh.length) return;
-        const target = require(path.join(__dirname, 'layout.js')).statePath(project, 'sessions', touchFile(sessionId), env);
+        const target = (require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).statePath(project, 'sessions', touchFile(sessionId), env);
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, JSON.stringify([...kept, ...fresh]));
         sweepOld(path.dirname(target), TOUCH_PREFIX);
@@ -129,7 +138,7 @@ function noteTouch(project, sessionId, file, env = process.env)
 }
 
 // The one line the prompt reminder carries; '' when no level holds a rule. Never throws.
-function summaryLine(start, sessionId, env = process.env)
+export function summaryLine(start: string, sessionId: unknown, env: Env = process.env): string
 {
     try
     {
@@ -147,14 +156,14 @@ function summaryLine(start, sessionId, env = process.env)
     catch { return ''; }
 }
 
-const posixRelative = (from, to) => path.relative(from, to).split(path.sep).join('/');
+const posixRelative = (from: string, to: string): string => path.relative(from, to).split(path.sep).join('/');
 
 // The path rules of `folder` that match `real` (the file's real path), as '- <name>: <key line>' lines; an excluded rule is out.
-function matchingRules(folder, real, excludes)
+function matchingRules(folder: string, real: string, excludes: readonly RegExp[]): string[]
 {
     const dir = path.join(folder, ...RULE_FILES);
     const rel = posixRelative(folder, real);
-    const lines = [];
+    const lines: string[] = [];
     for (const f of mdFiles(dir))
     {
         const file = path.join(dir, f);
@@ -170,7 +179,7 @@ function matchingRules(folder, real, excludes)
 // The reminder for one file: the matching rules' key lines from every level between the topmost ancestor (the summary's top level)
 // and the file's folder, top first (a file at or below the session folder only), and the line naming the nearest child folder below the session folder that holds its own
 // alfred-awareness rule. '' when no path rule matched, the file sits outside the session folder, or anything throws.
-function editReminder(file, start, env = process.env)
+export function editReminder(file: string, start: string, env: Env = process.env): string
 {
     try
     {
@@ -180,7 +189,7 @@ function editReminder(file, start, env = process.env)
         const real = path.join(realFolderOf(file), path.basename(file));
         if (!isBelow(session, real)) return '';   // a file outside the session folder: Claude Code loaded none of that tree's rules
         const excludes = excludesOf([session]);
-        const lines = [];
+        const lines: string[] = [];
         let child = '';
         for (let at = path.dirname(real); at === top || isBelow(top, at); at = path.dirname(at))
         {
@@ -195,13 +204,13 @@ function editReminder(file, start, env = process.env)
 }
 
 // `editReminder` once per session, actor and file: the record is `rules-edit-<session>-<actor>.json`, the real paths already sent.
-function editNote(project, sessionId, actor, file, env = process.env)
+export function editNote(project: string, sessionId: unknown, actor: unknown, file: string, env: Env = process.env): string
 {
     try
     {
-        const target = require(path.join(__dirname, 'layout.js')).statePath(project, 'sessions', editFile(sessionId, actor), env);
+        const target = (require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).statePath(project, 'sessions', editFile(sessionId, actor), env);
         const kept = readJson(target);
-        const sent = Array.isArray(kept) ? kept.filter((x) => typeof x === 'string') : [];
+        const sent = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : [];
         const real = path.join(realFolderOf(file), path.basename(file));
         if (sent.includes(real)) return '';
         const text = editReminder(file, project, env);
@@ -216,16 +225,16 @@ function editNote(project, sessionId, actor, file, env = process.env)
 
 // B16: a file under the data root (`.alfred/`) other than the docs root is the plugin's own state, no project file: the docs root holds
 // the user's own docs, so its rules attach. A copy without layout.js attaches as before.
-function isPluginState(project, file)
+function isPluginState(project: string, file: string): boolean
 {
-    try { return require(path.join(__dirname, 'layout.js')).underStateOnly(project, file); }
+    try { return (require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).underStateOnly(project, file); }
     catch { return false; }
 }
 
 // A PreToolUse call on a file tool (file-guards folds rules-session.js onto the file tools): the touch is recorded for the summary
 // line, and an edit tool hears the key lines of the path rules that match its file, once per session, actor and file. Prints the
 // hook answer itself; a payload with no file prints nothing.
-function onFileTool(input, env = process.env)
+export function onFileTool(input: ToolInput, env: Env = process.env): void
 {
     const given = input.tool_input && (input.tool_input.file_path || input.tool_input.notebook_path);
     if (typeof given !== 'string' || !given) return;
@@ -237,5 +246,3 @@ function onFileTool(input, env = process.env)
     const text = editNote(start, input.session_id, String(input.agent_id || 'main'), file, env);
     if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } }));
 }
-
-module.exports = { levelsOf, touchedOf, noteTouch, summaryLine, isBelow, editReminder, editNote, onFileTool };

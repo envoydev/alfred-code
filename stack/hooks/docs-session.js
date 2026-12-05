@@ -1231,7 +1231,7 @@ function scratchOnly(command, root, cwd) {
   return words.map(real).every((p) => !under(p, project) && temps.some((d) => under(p, d)));
 }
 // B16 (session audit 2026-11-27, S13 and S15): the plugin's own state - the data root, `.alfred/`, apart from its docs root, which
-// holds the user's own docs (`layout.underStateOnly`, as rules-summary.js reads it) - is no project change. A write whose targets all
+// holds the user's own docs (`layout.underStateOnly`, as rules-summary.mts reads it) - is no project change. A write whose targets all
 // sit there draws no docs hold, and no path rule attaches to it. A target that is the unknown-write marker, or empty, is never
 // state; a copy with no layout.js, or an older one with no `underStateOnly`, reads none as state.
 function pluginStateOnly(targets, root) {

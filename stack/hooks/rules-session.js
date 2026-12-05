@@ -7,7 +7,7 @@
 // `--part 2`-`5` SessionStart rows print nothing there, and SubagentStart has none. A Cursor payload, which reads no .claude/rules and sends no touch event, gets every rule
 // (path rules with their globs named) and each member's rules in up to five parts at SessionStart; two members sharing a
 // rule name get no note about each other. No store: nothing. Its PreToolUse branch (folded into file-guards, Claude Code only)
-// calls rules-summary.js: the touch record behind the prompt reminder's summary line, and on an edit tool the key lines of the
+// calls rules-summary.mts: the touch record behind the prompt reminder's summary line, and on an edit tool the key lines of the
 // path rules matching the file.
 // The plugin copy yields to a copied twin by event and matcher only, never by `--part` (hook-prelude.js).
 'use strict';
@@ -380,7 +380,7 @@ function main(argv = process.argv, env = process.env)
     if (prelude && prelude.cursorStandDown(input, __filename)) return;
     if (input.hook_event_name === 'PreToolUse')
     {
-        if (!(prelude && prelude.cursorHost(input))) require(path.join(__dirname, 'rules-summary.js')).onFileTool(input, env);   // the touch record and the edit-time reminder
+        if (!(prelude && prelude.cursorHost(input))) require(path.join(__dirname, 'rules-summary.mts')).onFileTool(input, env);   // the touch record and the edit-time reminder
         return;
     }
     const at = argv.indexOf('--part');

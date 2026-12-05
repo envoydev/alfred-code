@@ -1,16 +1,16 @@
-// Behavior tests for stack/hooks/reply-budget.js - the check of the last reply against the answer budget.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { replyCheckOf, noteFor } = require('../stack/hooks/reply-budget.js');
+// Behavior tests for stack/hooks/reply-budget.mts - the check of the last reply against the answer budget.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { replyCheckOf, noteFor } from '../stack/hooks/reply-budget.mts';
 
-const entry = (value) => JSON.stringify(value);
-const typed = (text, extra = {}) => entry({ type: 'user', message: { role: 'user', content: text }, ...extra });
-const reply = (text) => entry({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
-const lines = (...rows) => rows.join('\n') + '\n';
-const check = (replyText, request = 'what changed?') => replyCheckOf(lines(typed(request), reply(replyText)));
+const entry = (value: unknown): string => JSON.stringify(value);
+const typed = (text: string, extra: Record<string, unknown> = {}): string => entry({ type: 'user', message: { role: 'user', content: text }, ...extra });
+const reply = (text: string): string => entry({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+const lines = (...rows: string[]): string => rows.join('\n') + '\n';
+const check = (replyText: string, request = 'what changed?'): ReturnType<typeof replyCheckOf> => replyCheckOf(lines(typed(request), reply(replyText)));
 const SHORT = 'Done - the build is green.';
 
 test('a short reply gets no note and the request counts as found', () => {
@@ -24,7 +24,7 @@ test('prose of exactly 900 characters gets no note, 901 gets one naming both num
 
 test('characters are counted as code points: an emoji is one', () => {
     assert.strictEqual(check('\u{1F600}'.repeat(900)).note, null);
-    assert.match(check('\u{1F600}'.repeat(901)).note, /^Last reply: 901 characters/);
+    assert.match(check('\u{1F600}'.repeat(901)).note ?? '', /^Last reply: 901 characters/);
 });
 
 test('code blocks, table rows and inline code are not prose', () => {
@@ -39,7 +39,7 @@ test('code blocks, table rows and inline code are not prose', () => {
 test('inline code counts as one character', () => {
     const text = `${'a'.repeat(898)} \`one two three\``;
     assert.strictEqual(check(text).note, null);
-    assert.match(check(`${text}b`).note, /^Last reply: 901 characters/);
+    assert.match(check(`${text}b`).note ?? '', /^Last reply: 901 characters/);
 });
 
 test('three lead sentences get no note, four get one', () => {
@@ -53,7 +53,7 @@ test('three lead sentences get no note, four get one', () => {
 test('a sentence of fewer than three words does not count, a colon does not end a sentence', () => {
     assert.strictEqual(check('Done. Fixed. Green. Merged. Shipped.').note, null);
     assert.strictEqual(check('Result is here: it works fine now. Cause is known: a bad path.').note, null);
-    assert.match(check('Result is here: it works fine now. Cause is known: a bad path. Fix is small now. Test is added too.').note, /lead sentences: 4/);
+    assert.match(check('Result is here: it works fine now. Cause is known: a bad path. Fix is small now. Test is added too.').note ?? '', /lead sentences: 4/);
 });
 
 test('bullets and their indented continuation lines are not lead sentences', () => {
@@ -63,7 +63,7 @@ test('bullets and their indented continuation lines are not lead sentences', () 
 
 test('an indented line after a blank line is a lead line again', () => {
     const text = 'The build is green.\n- A bullet goes here.\n\n  This line is lead now. And this one. And one more.';
-    assert.match(check(text).note, /lead sentences: 4/);
+    assert.match(check(text).note ?? '', /lead sentences: 4/);
 });
 
 test('heading lines are skipped', () => {
@@ -75,7 +75,7 @@ test('a Checks line exempts the reply', () => {
     for (const closer of ['Checks: lint passed', '- Checks: lint passed', '**Checks:** lint passed', '  * Checks: ok']) {
         assert.strictEqual(check(`${long}\n${closer}`).note, null, closer);
     }
-    assert.match(check(`${long}\nNo Checks: here in the line`).note, /^Last reply/);
+    assert.match(check(`${long}\nNo Checks: here in the line`).note ?? '', /^Last reply/);
 });
 
 test('each lift phrase in the typed request exempts the reply', () => {
@@ -84,13 +84,13 @@ test('each lift phrase in the typed request exempts the reply', () => {
         const result = check(long, `explain this ${phrase}`);
         assert.deepStrictEqual(result, { requestFound: true, note: null }, phrase);
     }
-    assert.match(check(long, 'planning ahead, in details').note, /^Last reply/);
+    assert.match(check(long, 'planning ahead, in details').note ?? '', /^Last reply/);
 });
 
 test('origin.kind human is a typed request, any other kind is not', () => {
     const long = 'a'.repeat(1200);
     const human = replyCheckOf(lines(typed('what changed?', { origin: { kind: 'human' } }), reply(long)));
-    assert.match(human.note, /^Last reply/);
+    assert.match(human.note ?? '', /^Last reply/);
     const other = replyCheckOf(lines(typed('what changed?', { origin: { kind: 'task-notification' } }), reply(long)));
     assert.deepStrictEqual(other, { requestFound: false, note: null });
 });
@@ -98,17 +98,17 @@ test('origin.kind human is a typed request, any other kind is not', () => {
 test('a later turn nobody typed does not move the request', () => {
     const long = 'a'.repeat(1200);
     const rows = lines(typed('what changed?', { origin: { kind: 'human' } }), typed('summary', { origin: { kind: 'system' } }), reply(long));
-    assert.match(replyCheckOf(rows).note, /^Last reply/);
+    assert.match(replyCheckOf(rows).note ?? '', /^Last reply/);
 });
 
 test('a queued command attachment is read from its prompt and origin', () => {
     const long = 'a'.repeat(1200);
-    const queued = (prompt, kind) => entry({ type: 'attachment', attachment: { type: 'queued_command', prompt, origin: { kind } } });
-    assert.match(replyCheckOf(lines(queued('what changed?', 'human'), reply(long))).note, /^Last reply/);
+    const queued = (prompt: string, kind: string): string => entry({ type: 'attachment', attachment: { type: 'queued_command', prompt, origin: { kind } } });
+    assert.match(replyCheckOf(lines(queued('what changed?', 'human'), reply(long))).note ?? '', /^Last reply/);
     assert.strictEqual(replyCheckOf(lines(queued('explain in detail', 'human'), reply(long))).note, null);
     assert.deepStrictEqual(replyCheckOf(lines(queued('what changed?', 'system'), reply(long))), { requestFound: false, note: null });
     const noOrigin = entry({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'what changed?' } });
-    assert.match(replyCheckOf(lines(noOrigin, reply(long))).note, /^Last reply/);
+    assert.match(replyCheckOf(lines(noOrigin, reply(long))).note ?? '', /^Last reply/);
 });
 
 test('with no origin the opening of the text decides', () => {
@@ -116,7 +116,7 @@ test('with no origin the opening of the text decides', () => {
     for (const opening of ['<task-notification>x', '<cross-session-message>', 'Another Claude session sent a note', '[SYSTEM NOTIFICATION] hi', 'This session is being continued from']) {
         assert.deepStrictEqual(replyCheckOf(lines(typed(`  ${opening}`), reply(long))), { requestFound: false, note: null }, opening);
     }
-    assert.match(replyCheckOf(lines(typed('what changed?'), reply(long))).note, /^Last reply/);
+    assert.match(replyCheckOf(lines(typed('what changed?'), reply(long))).note ?? '', /^Last reply/);
 });
 
 test('empty, meta and compaction-summary user entries are no request', () => {
@@ -129,7 +129,7 @@ test('empty, meta and compaction-summary user entries are no request', () => {
 test('text parts of a content array are joined, tool results are not a request', () => {
     const long = 'a'.repeat(1200);
     const user = entry({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'what' }, { type: 'text', text: 'changed?' }] } });
-    assert.match(replyCheckOf(lines(user, reply(long))).note, /^Last reply/);
+    assert.match(replyCheckOf(lines(user, reply(long))).note ?? '', /^Last reply/);
 });
 
 test('no note while the turn runs: a tool_use or tool_result part follows the last text', () => {
@@ -138,14 +138,14 @@ test('no note while the turn runs: a tool_use or tool_result part follows the la
     const toolResult = entry({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } });
     assert.deepStrictEqual(replyCheckOf(lines(typed('go'), reply(long), toolUse)), { requestFound: true, note: null });
     assert.deepStrictEqual(replyCheckOf(lines(typed('go'), reply(long), toolUse, toolResult)), { requestFound: true, note: null });
-    assert.match(replyCheckOf(lines(typed('go'), toolUse, toolResult, reply(long))).note, /^Last reply/);
+    assert.match(replyCheckOf(lines(typed('go'), toolUse, toolResult, reply(long))).note ?? '', /^Last reply/);
 });
 
 test('no request in the lines means no note and requestFound false; a cut first line is skipped', () => {
     assert.deepStrictEqual(replyCheckOf(lines(reply('a'.repeat(1200)))), { requestFound: false, note: null });
     assert.deepStrictEqual(replyCheckOf(''), { requestFound: false, note: null });
     const cut = '"cut":"half a line"}\n' + lines(typed('go'), reply('a'.repeat(1200)));
-    assert.match(replyCheckOf(cut).note, /^Last reply/);
+    assert.match(replyCheckOf(cut).note ?? '', /^Last reply/);
 });
 
 test('a request with no reply yet is not found, so no note', () => {
@@ -196,7 +196,7 @@ test('noteFor gives no note when no tail holds the request', () => {
 test('after a bullet only a space- or tab-indented line continues it, as in claude-kit; other leading space is a lead line', () => {
     const sentence = 'This line has enough words to count.';
     assert.strictEqual(check(`- a bullet point here\n  ${sentence} ${sentence} ${sentence} ${sentence}`).note, null);
-    assert.match(check(`- a bullet point here\n\u00a0${sentence} ${sentence} ${sentence} ${sentence}`).note, /lead sentences: 4 /);
+    assert.match(check(`- a bullet point here\n\u00a0${sentence} ${sentence} ${sentence} ${sentence}`).note ?? '', /lead sentences: 4 /);
 });
 
 test('noteFor: a 512 KB cut inside a multi-byte character of the request line skips that line and finds it in the next tail', () => {
@@ -243,7 +243,7 @@ test('the audited replies with their field lines get no note', () => {
 
 test('the field lines Result:, Progress:, Leftovers:, Deferred by you:, Checks:, Cleanup: are not counted', () => {
     const lead = 'The build is green. The tests pass now. Lint is clean too.';
-    const field = (label) => `${label} ${'a'.repeat(300)}. And one more sentence is here.`;
+    const field = (label: string): string => `${label} ${'a'.repeat(300)}. And one more sentence is here.`;
     for (const label of FIELD_LABELS) {
         const text = `${lead}\n${field(label)}\n${field(label)}\n${field(label)}`;
         assert.strictEqual(check(text).note, null, label);
@@ -255,19 +255,19 @@ test('the field lines Result:, Progress:, Leftovers:, Deferred by you:, Checks:,
 });
 
 test('a label inside a line is no field line, so that prose still counts', () => {
-    assert.match(check(`The Result: ${'a'.repeat(1000)}`).note, /^Last reply: 1\d{3} characters/);
-    assert.match(check(`See Cleanup: ${'a'.repeat(1000)}`).note, /^Last reply/);
-    assert.match(check(`Results: ${'a'.repeat(1000)}`).note, /^Last reply/);
+    assert.match(check(`The Result: ${'a'.repeat(1000)}`).note ?? '', /^Last reply: 1\d{3} characters/);
+    assert.match(check(`See Cleanup: ${'a'.repeat(1000)}`).note ?? '', /^Last reply/);
+    assert.match(check(`Results: ${'a'.repeat(1000)}`).note ?? '', /^Last reply/);
 });
 
 test('a 950-character reply of plain prose and a 4-sentence lead still get the note, field lines beside them or not', () => {
     const plain = `${'word '.repeat(189)}end.`;
     assert.ok(plain.length >= 940 && plain.length <= 960, String(plain.length));
-    assert.match(check(plain).note, /^Last reply: 9\d\d characters/);
-    assert.match(check(`${plain}\nResult: it works fine now.`).note, /^Last reply: 9\d\d characters/);
+    assert.match(check(plain).note ?? '', /^Last reply: 9\d\d characters/);
+    assert.match(check(`${plain}\nResult: it works fine now.`).note ?? '', /^Last reply: 9\d\d characters/);
     const four = 'The build is green. The tests pass now. Lint is clean too. The docs are fresh.';
-    assert.match(check(four).note, /lead sentences: 4/);
-    assert.match(check(`${four}\nProgress: done with all of it.`).note, /lead sentences: 4/);
+    assert.match(check(four).note ?? '', /lead sentences: 4/);
+    assert.match(check(`${four}\nProgress: done with all of it.`).note ?? '', /lead sentences: 4/);
 });
 
 test('bold, numbered, plus-marked, underscored and lowercase field lines are not counted', () => {
@@ -276,7 +276,7 @@ test('bold, numbered, plus-marked, underscored and lowercase field lines are not
     for (const form of forms) {
         assert.strictEqual(check(`${lead}\n${form}${'a'.repeat(1000)}`).note, null, form);
     }
-    assert.match(check(`${lead}\nResults: ${'a'.repeat(1000)}`).note, /^Last reply/);
+    assert.match(check(`${lead}\nResults: ${'a'.repeat(1000)}`).note ?? '', /^Last reply/);
 });
 
 test('bullets right after a bare field label belong to the field, indented or not, up to a blank or non-bullet line', () => {
@@ -287,13 +287,13 @@ test('bullets right after a bare field label belong to the field, indented or no
         assert.strictEqual(check(`${lead}\n${label}\n${items}`).note, null, label);
         assert.strictEqual(check(`${lead}\n${label}\n${indented}`).note, null, label);
     }
-    assert.match(check(`${lead}\nLeftovers:\n${items}\n\n- ${'b'.repeat(900)}`).note, /^Last reply/);
-    assert.match(check(`${lead}\nLeftovers:\n- one\nA plain line follows.\n- ${'b'.repeat(900)}`).note, /^Last reply/);
-    assert.match(check(`${lead}\nNotes:\n${items}`).note, /^Last reply/);
+    assert.match(check(`${lead}\nLeftovers:\n${items}\n\n- ${'b'.repeat(900)}`).note ?? '', /^Last reply/);
+    assert.match(check(`${lead}\nLeftovers:\n- one\nA plain line follows.\n- ${'b'.repeat(900)}`).note ?? '', /^Last reply/);
+    assert.match(check(`${lead}\nNotes:\n${items}`).note ?? '', /^Last reply/);
 });
 
 test('a Checks line inside a code block does not exempt the reply', () => {
     const long = 'a'.repeat(1200);
-    assert.match(check(`${long}\n\`\`\`\nChecks: lint passed\n\`\`\``).note, /^Last reply/);
+    assert.match(check(`${long}\n\`\`\`\nChecks: lint passed\n\`\`\``).note ?? '', /^Last reply/);
     assert.strictEqual(check(`${long}\nChecks: lint passed\n\`\`\`\ncode\n\`\`\``).note, null);
 });

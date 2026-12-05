@@ -1294,7 +1294,9 @@
       "guard-answer.js",
       "memory-session.js",
       "guard-desktop-exec.js",
-      "cross-read.js"
+      "cross-read.js",
+      "reply-budget.js",
+      "rules-summary.js"
     ],
     "mcps": [
       "angular-cli",

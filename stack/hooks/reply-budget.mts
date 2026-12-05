@@ -1,8 +1,21 @@
-'use strict';
 // The last-reply check communication-reminder.js uses: the size of Claude's last reply, read from the end of the transcript.
 // `replyCheckOf(text)` is pure; `noteFor(path)` reads the file in growing tails and returns the note, or ''.
 // No dependency on hook-prelude: a missing module or a failed read adds no note.
-const fs = require('fs');
+import fs from 'fs';
+
+interface ContentPart { type?: unknown; text?: unknown }
+interface Origin { kind?: unknown }
+interface TranscriptEntry {
+  type?: unknown;
+  message?: { content?: unknown };
+  attachment?: { type?: unknown; prompt?: unknown; origin?: Origin };
+  origin?: Origin;
+  isMeta?: unknown;
+  isCompactSummary?: unknown;
+}
+interface Exchange { reply: string; request: string | null; turnRunning: boolean }
+interface ReplyCheck { requestFound: boolean; note: string | null }
+interface Tail { text: string; reachedStart: boolean }
 
 const REPLY_MAX_PROSE_CHARS = 900;
 const REPLY_MAX_LEAD_SENTENCES = 3;
@@ -16,7 +29,7 @@ const FIELD_LABELS = Object.freeze(['Result', 'Progress', 'Leftovers', 'Deferred
 const CLOSE_LABEL = 'Checks';
 const LABEL_HEAD = String.raw`^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+|\|[ \t]*)?(?:\*\*|__)?`;
 const LABEL_TAIL = String.raw`(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*`;
-const labelPattern = (labels, flags, end = '') => new RegExp(`${LABEL_HEAD}(?:${labels.join('|')})${LABEL_TAIL}${end}`, flags);
+const labelPattern = (labels: readonly string[], flags: string, end = ''): RegExp => new RegExp(`${LABEL_HEAD}(?:${labels.join('|')})${LABEL_TAIL}${end}`, flags);
 const FIELD_LINE_PATTERN = labelPattern(FIELD_LABELS, 'i');
 const BARE_FIELD_LINE_PATTERN = labelPattern(FIELD_LABELS, 'i', '$');
 const CLOSE_LINE_PATTERN = labelPattern([CLOSE_LABEL], 'im');
@@ -41,7 +54,7 @@ const TRANSCRIPT_TAIL_STEPS = Object.freeze([512 * 1024, 2 * 1024 * 1024, 8 * 10
 
 // The lines that are not field lines; a field line's wrapped lines - indented, up to the next blank line - go with it,
 // and so do the bullet lines right after a field label that stands alone on its line.
-function withoutFieldLines(text) {
+function withoutFieldLines(text: string): string {
   let inField = false;
   let bareField = false;
   return text.split(NEWLINE).filter((line) => {
@@ -52,16 +65,16 @@ function withoutFieldLines(text) {
   }).join(NEWLINE);
 }
 
-function proseOf(reply) {
+function proseOf(reply: string): string {
   const withoutBlocks = reply.replace(CODE_BLOCK_PATTERN, '');
   const withoutTables = withoutBlocks.split(NEWLINE).filter((line) => !line.trimStart().startsWith(TABLE_ROW_START)).join(NEWLINE);
   return withoutFieldLines(withoutTables).replace(INLINE_CODE_PATTERN, INLINE_CODE_STAND_IN);
 }
 
 // The sentences outside the bullets; a bullet's wrapped lines - indented, up to the next blank line - are the bullet's.
-function leadSentenceCount(prose) {
+function leadSentenceCount(prose: string): number {
   let inBullet = false;
-  const leadLines = [];
+  const leadLines: string[] = [];
   for (const line of prose.split(NEWLINE)) {
     if (line.trim() === '') inBullet = false;
     else if (BULLET_PATTERN.test(line)) inBullet = true;
@@ -74,33 +87,34 @@ function leadSentenceCount(prose) {
     .length;
 }
 
-function parseEntry(line) {
+function parseEntry(line: string): TranscriptEntry | null {
   try {
     const entry = JSON.parse(line);
-    return entry !== null && typeof entry === 'object' ? entry : null;
+    return entry !== null && typeof entry === 'object' ? entry as TranscriptEntry : null;
   } catch { return null; }
 }
 
-function textOf(entry) {
+function textOf(entry: TranscriptEntry): string {
   const content = entry.message && entry.message.content;
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
-  return content.filter((part) => part && part.type === TEXT_PART && typeof part.text === 'string').map((part) => part.text).join(NEWLINE);
+  return (content as (ContentPart | null)[]).filter((part): part is ContentPart & { text: string } => Boolean(part) && part?.type === TEXT_PART && typeof part.text === 'string').map((part) => part.text).join(NEWLINE);
 }
 
-function hasPart(entry, types) {
+function hasPart(entry: TranscriptEntry, types: readonly string[]): boolean {
   const content = entry.message && entry.message.content;
-  return Array.isArray(content) && content.some((part) => part && types.includes(part.type));
+  return Array.isArray(content) && (content as (ContentPart | null)[]).some((part) => part && types.includes(part.type as string));
 }
 
 // The text of a request nobody but a person typed, or null: a user turn, or a prompt queued while a turn ran. Where the
 // entry records an origin the origin decides - a queued prompt's sits inside 'attachment' - else its opening does.
-function typedRequestOf(entry) {
-  const queued = entry.type === ENTRY_TYPE.attachment && entry.attachment && entry.attachment.type === QUEUED_COMMAND;
+function typedRequestOf(entry: TranscriptEntry): string | null {
+  const { attachment } = entry;
+  const queued = entry.type === ENTRY_TYPE.attachment && attachment && attachment.type === QUEUED_COMMAND;
   if (entry.type !== ENTRY_TYPE.user && !queued) return null;
-  const said = queued ? entry.attachment.prompt : textOf(entry);
+  const said = queued ? attachment.prompt : textOf(entry);
   if (typeof said !== 'string' || said.trim() === '' || entry.isMeta || entry.isCompactSummary) return null;
-  const origin = queued ? entry.attachment.origin : entry.origin;
+  const origin = queued ? attachment.origin : entry.origin;
   const kind = origin && origin.kind;
   if (typeof kind === 'string') return kind === TYPED_ORIGIN ? said : null;
   return NOT_TYPED_OPENINGS.some((opening) => said.trimStart().startsWith(opening)) ? null : said;
@@ -109,9 +123,9 @@ function typedRequestOf(entry) {
 // The last reply in the transcript's lines, the typed request it answered (null where the lines hold none) and whether a
 // tool call or result follows the reply's text - then the text was interim and the turn is still running. A later turn
 // nobody typed does not move the request. A first line cut by the tail read fails to parse and is skipped.
-function lastExchangeOf(transcriptText) {
-  let request = null;
-  const exchange = { reply: '', request: null, turnRunning: false };
+function lastExchangeOf(transcriptText: string): Exchange {
+  let request: string | null = null;
+  const exchange: Exchange = { reply: '', request: null, turnRunning: false };
   for (const line of transcriptText.split(NEWLINE)) {
     const entry = parseEntry(line);
     if (entry === null) continue;
@@ -127,7 +141,7 @@ function lastExchangeOf(transcriptText) {
 
 // What the last reply in the transcript's lines gets: `requestFound` says whether the typed request it answered is in
 // them, `note` is the text to tell Claude, or null. With no request in view the lift is unknown, so there is no note.
-function replyCheckOf(transcriptText) {
+export function replyCheckOf(transcriptText: string): ReplyCheck {
   const { reply, request, turnRunning } = lastExchangeOf(transcriptText);
   if (request === null) return { requestFound: false, note: null };
   if (reply === '' || turnRunning || CLOSE_LINE_PATTERN.test(reply.replace(CODE_BLOCK_PATTERN, '')) || LIFT_PATTERN.test(request)) return { requestFound: true, note: null };
@@ -140,8 +154,8 @@ function replyCheckOf(transcriptText) {
 
 // The last byteCount bytes of a file, and whether they reach its start (the first line may be cut where they do not).
 // Any failure is an empty read from the start: no note.
-function readTail(file, byteCount) {
-  let descriptor;
+function readTail(file: string, byteCount: number): Tail {
+  let descriptor: number | undefined;
   try {
     descriptor = fs.openSync(file, 'r');
     const { size } = fs.fstatSync(descriptor);
@@ -158,7 +172,7 @@ function readTail(file, byteCount) {
 
 // The note on the last reply, from growing tails of the transcript: the first tail that holds the typed request the
 // reply answered decides. No path, no request in the largest tail or the whole file, or a read failure: ''.
-function noteFor(transcriptPath) {
+export function noteFor(transcriptPath: unknown): string {
   if (typeof transcriptPath !== 'string' || transcriptPath === '') return '';
   for (const byteCount of TRANSCRIPT_TAIL_STEPS) {
     const { text, reachedStart } = readTail(transcriptPath, byteCount);
@@ -168,5 +182,3 @@ function noteFor(transcriptPath) {
   }
   return '';
 }
-
-module.exports = { replyCheckOf, noteFor };

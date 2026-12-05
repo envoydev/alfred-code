@@ -1,16 +1,19 @@
-'use strict';
-const test = require('node:test');
-// No inherited stack env, entrypoint or project dir (hook-test-env.mts): the hook cases below spawn the real hook.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const { spawnSync } = require('node:child_process');
-const os = require('node:os');
-const path = require('node:path');
-const { realLong } = require('./test-paths.mts');
+import { test } from 'node:test';
+import { createRequire } from 'node:module';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
 
-const LOADER = path.join(__dirname, '..', 'stack', 'hooks', 'rules-summary.js');
-const loader = () => require(LOADER);
+// No inherited stack env, entrypoint or project dir (hook-test-env.mts): the hook cases below spawn the real hook.
+isolateHookSuite();
+
+const require = createRequire(import.meta.url);
+const LOADER = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'rules-summary.mts');
+const loader = () => require(LOADER) as typeof import('../stack/hooks/rules-summary.mts');
 const SESSION = 'sess-1';
 
 // A throwaway home holding the workspace; the walk stops below it. The env has no stack variable in it.
@@ -20,7 +23,7 @@ function fixture()
     return { home, env: { HOME: home, USERPROFILE: home }, done: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 // `always` rules with no frontmatter and `scoped` rules with a `paths:` list, under <folder>/.claude/rules.
-function rules(folder, always, scoped)
+function rules(folder: string, always: number, scoped: number): void
 {
     const dir = path.join(folder, '.claude', 'rules');
     fs.mkdirSync(dir, { recursive: true });
@@ -186,15 +189,15 @@ test('isBelow: a path counts only strictly below the project, on one drive (win3
 });
 
 // ---- the edit-time reminder (card 'Layered native rules', Task 5) ------------------------------------------------
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'rules-session.js');
-const RULE_BODY = (text) => (paths) => `---\npaths:\n${paths.map((g) => `  - "${g}"`).join('\n')}\n---\n\n# Heading\n\n${text}\n`;
-function writeRule(folder, name, text)
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'rules-session.js');
+const RULE_BODY = (text: string) => (paths: string[]): string => `---\npaths:\n${paths.map((g) => `  - "${g}"`).join('\n')}\n---\n\n# Heading\n\n${text}\n`;
+function writeRule(folder: string, name: string, text: string): void
 {
     fs.mkdirSync(path.join(folder, '.claude', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(folder, '.claude', 'rules', `${name}.md`), text);
 }
 // A root with a `**/*.cs` rule, a child `api` with a `/src/**` rule and its own alfred-awareness rule.
-function workspace(home)
+function workspace(home: string)
 {
     const root = path.join(home, 'ws-root');
     const child = path.join(root, 'api');
@@ -270,7 +273,7 @@ test('an excluded rule is no line, and a garbage edit record changes nothing', (
     finally { done(); }
 });
 
-function hook(root, home, payload)
+function hook(root: string, home: string, payload: Record<string, unknown>): string
 {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: SESSION, cwd: root, hook_event_name: 'PreToolUse', ...payload }),
         encoding: 'utf8', cwd: root, env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: root } });
@@ -286,7 +289,7 @@ test('B16: an Edit of a file under .alfred/ attaches no path rule, while the sam
     {
         const { root } = workspace(home);
         writeRule(root, 'md-style', RULE_BODY('Write docs in plain words. More words follow.')(['**/*.md']));
-        const edit = (file) => hook(root, home, { tool_name: 'Edit', tool_input: { file_path: file } });
+        const edit = (file: string): string => hook(root, home, { tool_name: 'Edit', tool_input: { file_path: file } });
         assert.match(JSON.parse(edit(path.join(root, 'notes', 'readme.md'))).hookSpecificOutput.additionalContext, /- md-style: Write docs in plain words\./, 'a project doc gets its rule');
         assert.strictEqual(edit(path.join(root, '.alfred', 'state', 'sessions', 'scoring', 'x.draft.md')), '', 'a state file gets none');
         assert.match(JSON.parse(edit(path.join(root, '.alfred', 'docs', 'guide.md'))).hookSpecificOutput.additionalContext, /md-style/, 'the docs root holds the user\'s own docs: its rules still attach');
@@ -363,7 +366,7 @@ test('a write sweeps the hook\'s own session files past 7 days, and no others', 
         const state = path.join(root, '.alfred', 'state', 'sessions');
         fs.mkdirSync(state, { recursive: true });
         const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
-        const make = (name, when) => { fs.writeFileSync(path.join(state, name), '[]'); fs.utimesSync(path.join(state, name), when, when); };
+        const make = (name: string, when: Date): void => { fs.writeFileSync(path.join(state, name), '[]'); fs.utimesSync(path.join(state, name), when, when); };
         for (const name of ['rules-edit-old-main.json', 'rules-touched-old.json', 'other-old.json']) make(name, old);
         make('rules-edit-fresh-main.json', new Date());
         hook(root, home, { tool_name: 'Edit', tool_input: { file_path: file } });

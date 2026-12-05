@@ -98,7 +98,7 @@ test('UserPromptSubmit injects the answer budget as additionalContext', () => {
     assert.match(fs.readFileSync(path.join(__dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8'), /'write a plan', the same ask in any language\)/, 'the rule it copies');
 });
 
-// The last-reply note (reply-budget.js): UserPromptSubmit adds it right after the budget when the LAST reply passed it.
+// The last-reply note (reply-budget.mts): UserPromptSubmit adds it right after the budget when the LAST reply passed it.
 const NOTE_SHAPE = /Last reply: \d+ characters of prose, lead sentences: \d+ - over the limit\. Make this one fit\./;
 const submit = (transcriptPath, extra = {}) => run({ hook_event_name: 'UserPromptSubmit', prompt: 'what changed?', ...(transcriptPath === undefined ? {} : { transcript_path: transcriptPath }), ...extra });
 
@@ -133,11 +133,11 @@ test('a request beyond the first 512 KB tail is found by the growing tail', () =
     assert.match(JSON.parse(submit(file).stdout).hookSpecificOutput.additionalContext, NOTE_SHAPE);
 });
 
-test('a hooks folder without reply-budget.js still sends the budget, adds no note and exits 0', () => {
+test('a hooks folder without reply-budget.mts still sends the budget, adds no note and exits 0', () => {
     const dir = fs.mkdtempSync(path.join(TMP, 'no-module-'));
     const hooks = path.dirname(HOOK);
     for (const name of fs.readdirSync(hooks)) {
-        if (name !== 'reply-budget.js' && fs.statSync(path.join(hooks, name)).isFile()) fs.copyFileSync(path.join(hooks, name), path.join(dir, name));
+        if (name !== 'reply-budget.mts' && fs.statSync(path.join(hooks, name)).isFile()) fs.copyFileSync(path.join(hooks, name), path.join(dir, name));
     }
     const file = transcript('note-no-module', 'did the build pass?', [{ type: 'text', text: WALL }]);
     const r = spawnSync(process.execPath, [path.join(dir, 'communication-reminder.js')], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'what changed?', transcript_path: file }), encoding: 'utf8', env: process.env });
