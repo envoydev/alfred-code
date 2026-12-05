@@ -4619,14 +4619,14 @@ function inventoryMarkdown(invUse, out) {
   }
 }
 
-// ---------- the Conformance section: each claim the stack makes, graded by conformance.js ----------
+// ---------- the Conformance section: each claim the stack makes, graded by conformance.mts ----------
 // The verdict cites these rows; it never recounts them. One parse of the session, its seats and the state the claims
 // read (data/ beside the transcript, else --data-root), graded against meta/conformance.json and every expect.json.
 const cell = (s) => maskSecrets(String(s)).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
 function conformanceOf(transcript, { dataRoot, hookBlocks, window } = {}) {
   const started = Date.now();
   try {
-    const cf = require('./conformance.js');
+    const cf = require('./conformance.mts');
     const sc = require('./skill-comply.js');
     const whole = cf.loadBundle(transcript, { ...(dataRoot ? { dataRoot } : {}), hookBlocks: hookBlocks || undefined });
     // a windowed report grades the span it reports, never the whole session around it
@@ -4653,7 +4653,7 @@ function conformanceOf(transcript, { dataRoot, hookBlocks, window } = {}) {
 function conformanceSection(c) {
   const out = ['## Conformance - expected vs observed (machine-written)', ''];
   if (c.error) return [...out, `_Not computed: ${cell(c.error)} - no claim is graded, so none may be cited as held._`, ''];
-  out.push('_Each claim the stack makes, graded over this session by `scripts/conformance.js`: `applied` counts the windows it opened, each `held`, `violated` or `not visible` (its evidence absent - never read as held). The verdict cites these rows; it never recounts them._', '');
+  out.push('_Each claim the stack makes, graded over this session by `scripts/conformance.mts`: `applied` counts the windows it opened, each `held`, `violated` or `not visible` (its evidence absent - never read as held). The verdict cites these rows; it never recounts them._', '');
   out.push('| id | area | claim | source | applied | held | violated | not visible | missing | locators |', '|---|---|---|---|---|---|---|---|---|---|');
   for (const r of c.rows) {
     const src = `\`${r.source}\`${Array.isArray(r.evidence) ? ` (state: ${r.evidence.join(', ')})` : ''}`;

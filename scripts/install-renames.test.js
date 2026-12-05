@@ -1007,7 +1007,7 @@ test('no surface names an old skill or seat outside the rename\'s own homes', ()
         // recorded transcripts are what a session wrote at the time, and the conformance readers match the name they hold
         // (the stack-modes spec of 2026-10-27, AC10) - only that one old name, nowhere else; the review_load matcher in
         // meta/conformance.json also keeps the capture names merged into capture-quality, which old transcripts hold (2026-10-29)
-        const recorded = /^scripts\/fixtures\/conformance\//.test(rel) || rel === 'scripts/conformance.test.js' || rel === 'meta/conformance.json';
+        const recorded = /^scripts\/fixtures\/conformance\//.test(rel) || rel === 'scripts/conformance.test.mts' || rel === 'meta/conformance.json';
         const buf = fs.readFileSync(full);
         if (buf.includes(0)) return;
         let text = buf.toString('utf8');

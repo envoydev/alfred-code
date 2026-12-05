@@ -1650,7 +1650,7 @@ test('check 68: lint-skills.js runs the conformance marker check, and the live c
     const src = fs.readFileSync(path.join(__dirname, 'lint-skills.js'), 'utf8');
     assert.match(src, /\/\/ 68\. [^\n]*meta\/conformance\.json/);
     assert.match(src, /lintConformance\(/);
-    const cf = require('./conformance.js');
+    const cf = require('./conformance.mts');
     assert.deepStrictEqual(cf.lintConformance(cf.loadClaims()), []);
 });
 

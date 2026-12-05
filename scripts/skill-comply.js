@@ -41,7 +41,7 @@
 //             Left out, a failed call still counts, so a denied commit is still an attempt in order. `answered: true` skips
 //             an AskUserQuestion Claude Code closed on its idle timeout ('No response after <N>s ...') - nobody answered it. An MCP tool matches in both spellings - the
 //             plugin route's `mcp__plugin_<n>_<n>__<tool>` and the registration route's bare one.
-//   session   a STEP field read by conformance.js alone (never by a replay's grade): `false` - the step cannot hold in a
+//   session   a STEP field read by conformance.mts alone (never by a replay's grade): `false` - the step cannot hold in a
 //             real session (it is bound to the replay fixture); `{ said: '<regex>' }` - graded only in a session window
 //             whose own assistant text matches (task-solve's design steps on `Size: standard`); SKIP elsewhere.
 //   @text     each assistant text block is an event named `@text` in the same ordered trace, so a
@@ -414,7 +414,7 @@ function grade(expect, transcriptText, opts = {})
 }
 
 // The grading half over a run already parsed - a whole transcript, or one window of a session
-// (conformance.js); the level's prompt joins a copy of its users, never the run it was handed.
+// (conformance.mts); the level's prompt joins a copy of its users, never the run it was handed.
 function gradeRun(expect, parsed, { level } = {})
 {
     const run = level && expect.prompts && typeof expect.prompts[level] === 'string' ? { ...parsed, users: [...parsed.users, expect.prompts[level]] } : parsed;
@@ -658,7 +658,7 @@ function checkExpectation(exp)
     if (!fs.existsSync(path.join(dir, 'scaffold.sh'))) problems.push(`${where}: scaffold.sh is missing beside it`);
     const refs = e.matchers || {};
     for (const [name, m] of Object.entries(refs)) checkMatcher(m, refs, `${where} matchers.${name}`, problems);
-    // A session's window (conformance.js): absent, the skill's own - its call or typed command row to its first stop.
+    // A session's window (conformance.mts): absent, the skill's own - its call or typed command row to its first stop.
     if (e.window !== undefined && e.window !== 'turn') problems.push(`${where}: window takes only 'turn' (absent: the skill's own window)`);
     const steps = Array.isArray(e.steps) ? e.steps : [];
     if (!steps.length) problems.push(`${where}: steps must be a non-empty list`);
@@ -669,7 +669,7 @@ function checkExpectation(exp)
         if (!s.id || ids.has(s.id)) problems.push(`${at}: every step needs a unique id`);
         ids.add(s.id);
         // false: a step that cannot hold in a real session; { said }: one that holds only where the model's own text in the
-        // window matches (a size line), each SKIP elsewhere - read by conformance.js alone, never by a replay's grade
+        // window matches (a size line), each SKIP elsewhere - read by conformance.mts alone, never by a replay's grade
         if (s.session !== undefined && s.session !== false)
         {
             const said = s.session && typeof s.session === 'object' && Object.keys(s.session).join() === 'said' ? s.session.said : undefined;
