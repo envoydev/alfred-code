@@ -53,7 +53,7 @@ const RETIRED_ROWS = [{ name: 'angular-cli', retiredIn: '2.0.0', addBack: 'claud
 
 test('retired servers: pruned while the last install predates the retirement, never after', () =>
 {
-    const { compareVersions } = require('./install/source.js');
+    const { compareVersions } = require('./install/source.mts');
     const due = (lastVersion) => mcp.dueRetired({ names: ['angular-cli', 'old-server'], rows: RETIRED_ROWS, lastVersion, compare: compareVersions });
     assert.deepStrictEqual(due('1.3.0'), ['angular-cli', 'old-server'], 'a 1.x install still carries the stack\'s registration');
     assert.deepStrictEqual(due('1.10.0'), ['angular-cli', 'old-server'], 'compared as versions, not strings');

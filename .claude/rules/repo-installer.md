@@ -39,7 +39,7 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     2026-11-03 usage audit: `install/marketplace-autoupdate.js` - the stack's marketplace being the one the account's
     `installed_plugins.json` records the core from, a local folder one too (D10), else the one `brand.marketOf` matches - reads it in the docs' order (a settings file's
     `extraKnownMarketplaces` entry, the highest file's whole, then `known_marketplaces.json` - it and `installed_plugins.json`
-    under the plugins root `CLAUDE_CODE_PLUGIN_CACHE_DIR` may move, `source.js pluginsBase` (E-batch READER-3) - then off; the DISABLE_* env
+    under the plugins root `CLAUDE_CODE_PLUGIN_CACHE_DIR` may move, `source.mts pluginsBase` (E-batch READER-3) - then off; the DISABLE_* env
     switches), and the answer writes `autoUpdate` true or false on the stack's entry in the ACCOUNT settings.json alone, a
     no too so no later init asks; through `workspace.js writeLike`, which, like D5's apply and remove, writes a LINKED
     file's real target - the temp file and the rename in that file's folder, the link kept, review fix pass, run B, m7: a
@@ -370,14 +370,14 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   store first (`copyIn`). Uninstall takes the listed links and the store items still at their hash. Readers follow a
   link (`links-readers.test.js`): the listers turn a symlink dirent into what it points at, and the four skill scripts
   that look for a hook engine beside the skills folder fall back to `<project>/.claude/hooks`.
-- **Everything installs from ONE source snapshot** per run (`install/source.js`, `createSource`), resolved in
+- **Everything installs from ONE source snapshot** per run (`install/source.mts`, `createSource`), resolved in
   this order: a handed `--source`; the PLUGIN CACHE; the release archive
   (`releases/latest/download`, with a `RELEASE-SOURCE` file naming commit + version); a shallow clone
   of `main`. A change ships only once merged to `main`; until then the per-file fail-soft keeps
   existing copies. Never reintroduce a raw fetch of a repo-owned file (per-file, stale, mixes
   revisions).
 - **The plugin cache IS the snapshot, so the common run downloads nothing but a newer release**
-  (`pluginCache`, `scripts/install/source.js`): `<config>/plugins/cache/<marketplace>/alfred-code/<version>/` - under the
+  (`pluginCache`, `scripts/install/source.mts`): `<config>/plugins/cache/<marketplace>/alfred-code/<version>/` - under the
   plugins root `CLAUDE_CODE_PLUGIN_CACHE_DIR` moves (`pluginsBase`, through the snapshot's own
   `capture-preferences/scripts/plugins-root.mts`; a snapshot without it reads `<config>/plugins`, E-batch READER-1; the
   protocol's two snippets read the same root, `${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$CFG/plugins}`, run C item 4) -
@@ -387,9 +387,9 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   marketplaces wins (`sort -V`); one counts only with `stack/skills` + `stack/agents`, so a
   half-written one is rejected. It is by construction the revision the enabled plugins run from. The
   stack writes no cache of its own (the old `stack-source` cache, its promote, the release probe and
-  `STACK_SOURCE_CACHE` are RETIRED). A shape change is a THREE-site edit (`scripts/install/source.js`,
+  `STACK_SOURCE_CACHE` are RETIRED). A shape change is a THREE-site edit (`scripts/install/source.mts`,
   the protocol's two snippets), covered by `scripts/source-cache.test.js` and
-  `scripts/install-source.test.js`. A first run BOOTSTRAPS: no cache on a plugin route installs the
+  `scripts/install-source.test.mts`. A first run BOOTSTRAPS: no cache on a plugin route installs the
   core first so its cache serves the same run. Every run takes the LATEST: the seed (no `--source`)
   and both protocol snippets refresh the catalog and `plugin update` the installed CORE at each of
   its scopes BEFORE the cache is read - a refreshed catalog alone never moves the cache. Only the core:
@@ -397,7 +397,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   session-inspector) is the user's, never updated by the stack (the user's ruling of 2026-10-27). `--print-plan` changes no
   plugin.
 - **One download per RUN.** The plugin commands resolve the snapshot themselves and pass it with
-  `--source`; the script never deletes a borrowed source (`owned` in `scripts/install/source.js` is
+  `--source`; the script never deletes a borrowed source (`owned` in `scripts/install/source.mts` is
   false for `--source` and the plugin cache), and the commands remove their `$TMP` on every exit path.
   Standalone (no `--source`) still resolves and cleans up what it fetched; keep that path working.
   Never `rm -rf` a plugin-cache entry: that is the CLI's own plugin install. The bash snippet keeps its

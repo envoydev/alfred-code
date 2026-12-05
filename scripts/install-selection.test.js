@@ -827,7 +827,7 @@ test('read-back: an install under another marketplace key is the same install, a
 // install picked is named on the first update past the release that dropped it only.
 test('former picks: dropped from the lines with one line, the listed copy named only past its release', () =>
 {
-    const { compareVersions } = require('./install/source.js');
+    const { compareVersions } = require('./install/source.mts');
     const said = new Set();
     const logs = [];
     const log = (m) => logs.push(m);

@@ -1,4 +1,3 @@
-'use strict';
 // THE SOURCE SNAPSHOT - one per run, so an install is a single revision.
 //
 // Four routes, in this order, and the order is the whole design:
@@ -18,13 +17,32 @@
 //
 // Both OUTCOMES are memoised. Five layers call this, and without the failure latch an offline run
 // would pay five download timeouts and report five failures for one root cause.
-const fs = require('node:fs');
-const path = require('node:path');
-const { BRAND } = require('./brand.mts');
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { BRAND } from './brand.mts';
+
+type PluginsRootReader = typeof import('../../stack/skills/capture-preferences/scripts/plugins-root.mts');
+type Env = NodeJS.ProcessEnv;
+interface Revision { sha: string; ref: string }
+export interface Snapshot
+{
+    dir: string; owned: boolean; route: 'provided' | 'plugin-cache' | 'release-archive' | 'clone'; sha: string; ref: string; repoUrl: string | undefined;
+}
+export interface SourceOptions
+{
+    configDir: string; sourceDir?: string | undefined; repoUrl: string; env?: Env | undefined;
+    log?: ((line: string) => void) | undefined; note?: ((line: string) => void) | undefined;
+    fetchArchive?: (() => string | null) | undefined;
+    clone?: (() => { dir: string; sha?: string; ref?: string } | null) | undefined;
+    gitRevision?: ((dir: string) => { sha: string; ref: string; remote: string } | null) | undefined;
+}
+
+const require = createRequire(import.meta.url);
 
 // The one validity test every route shares: a directory counts as the stack only when it carries
 // BOTH trees, so an interrupted cache write is passed over rather than half-installed.
-function isValidSource(dir)
+export function isValidSource(dir: string | null | undefined): boolean
 {
     if (!dir) return false;
     try
@@ -37,7 +55,7 @@ function isValidSource(dir)
 
 // Release versions, so `0.10.0` is NEWER than `0.9.0`. A lexical sort gets that backwards and would
 // pin every machine to its oldest cached entry the day a minor number reaches double digits.
-function compareVersions(a, b)
+export function compareVersions(a: unknown, b: unknown): number
 {
     const pa = String(a).split(/[.-]/);
     const pb = String(b).split(/[.-]/);
@@ -59,12 +77,12 @@ function compareVersions(a, b)
 
 // `sha:` / `ref:` out of the RELEASE-SOURCE file an extracted release archive carries.
 // A missing or unreadable file is not an error: readRevision falls back to the version tag.
-function readReleaseSource(dir)
+export function readReleaseSource(dir: string): Revision
 {
     try
     {
         const text = fs.readFileSync(path.join(dir, 'RELEASE-SOURCE'), 'utf8');
-        const field = (k) => (text.match(new RegExp(`^${k}:\\s*(.+)$`, 'm')) || [])[1]?.trim() || '';
+        const field = (k: string) => (text.match(new RegExp(`^${k}:\\s*(.+)$`, 'm')) || [])[1]?.trim() || '';
         return { sha: field('sha'), ref: field('ref') };
     }
     catch { return { sha: '', ref: '' }; }
@@ -74,18 +92,18 @@ function readReleaseSource(dir)
 // plugin.json. A GitHub marketplace writes its cache entry from the repo tree, which carries no
 // RELEASE-SOURCE and no .git (measured on real installs), so this is the one revision such an entry
 // can name - without it the run writes no stamp. '' when the snapshot names no version.
-function versionTag(dir)
+export function versionTag(dir: string): string
 {
     try
     {
-        const version = JSON.parse(fs.readFileSync(path.join(dir, 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+        const version = (JSON.parse(fs.readFileSync(path.join(dir, 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')) as { version?: string }).version;
         return version ? `v${version}` : '';
     }
     catch { return ''; }
 }
 
 // RELEASE-SOURCE's exact commit when the snapshot carries one, else its version tag.
-function readRevision(dir)
+export function readRevision(dir: string): Revision
 {
     const release = readReleaseSource(dir);
     if (release.sha) return release;
@@ -102,28 +120,28 @@ function readRevision(dir)
 // unless CLAUDE_CODE_PLUGIN_CACHE_DIR moves it (E-batch READER-1 / READER-3). The one reader is plugins-root.mts, which sits
 // in every snapshot the installer runs from (the plugin cache, the release archive and a clean export are the whole repo);
 // a snapshot without it reads <config>/plugins, the reading before.
-const PLUGINS_ROOT_JS = path.join(__dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.mts');
-function pluginsBase(configDir, env = process.env)
+const PLUGINS_ROOT_JS = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.mts');
+export function pluginsBase(configDir: string, env: Env = process.env): string
 {
-    let reader = null;
-    try { reader = require(PLUGINS_ROOT_JS); }
+    let reader: PluginsRootReader | null = null;
+    try { reader = require(PLUGINS_ROOT_JS) as PluginsRootReader; }
     catch { /* an older or partial snapshot */ }
     return reader && typeof reader.pluginsRoot === 'function' ? reader.pluginsRoot(env, configDir) : path.join(configDir, 'plugins');
 }
 
-function pluginCache(configDir, env = process.env)
+export function pluginCache(configDir: string, env: Env = process.env): string | null
 {
     const base = path.join(pluginsBase(configDir, env), 'cache');
-    let best = null;
-    let bestVersion = null;
-    let marketplaces;
+    let best: string | null = null;
+    let bestVersion: string | null = null;
+    let marketplaces: fs.Dirent[];
     try { marketplaces = fs.readdirSync(base, { withFileTypes: true }); }
     catch { return null; }
     for (const mkt of marketplaces)
     {
         if (!mkt.isDirectory()) continue;
         const entryDir = path.join(base, mkt.name, BRAND.core);
-        let versions;
+        let versions: fs.Dirent[];
         try { versions = fs.readdirSync(entryDir, { withFileTypes: true }); }
         catch { continue; }
         for (const v of versions)
@@ -138,14 +156,14 @@ function pluginCache(configDir, env = process.env)
 }
 
 // An SSH remote is no browsable URL for the stamp's compare line - spell it as https.
-function httpsRemote(url)
+export function httpsRemote(url: unknown): string
 {
     return String(url || '')
         .replace(/^(?:ssh:\/\/)?git@([^:/]+)[:/](.+)$/, 'https://$1/$2')
         .replace(/\.git$/, '');
 }
 
-function createSource(opts)
+export function createSource(opts: SourceOptions)
 {
     const {
         configDir, sourceDir, repoUrl, env = process.env,
@@ -155,12 +173,12 @@ function createSource(opts)
         fetchArchive, clone, gitRevision,
     } = opts;
 
-    let resolved = null;
+    let resolved: Snapshot | null = null;
     let tried = false;
 
-    function fromProvided()
+    function fromProvided(): Snapshot | null
     {
-        if (!isValidSource(sourceDir))
+        if (!sourceDir || !isValidSource(sourceDir))
         {
             // A wrong --source would otherwise 'install' nothing and report one failure per file,
             // which reads as 117 problems instead of the one that is actually there.
@@ -177,7 +195,7 @@ function createSource(opts)
         return { dir: sourceDir, owned: false, route: 'provided', sha, ref, repoUrl: httpsRemote(git?.remote || repoUrl) };
     }
 
-    function fromCache()
+    function fromCache(): Snapshot | null
     {
         const dir = pluginCache(configDir, env);
         if (!dir) return null;
@@ -187,7 +205,7 @@ function createSource(opts)
         return { dir, owned: false, route: 'plugin-cache', sha, ref, repoUrl };
     }
 
-    function fromArchive()
+    function fromArchive(): Snapshot | null
     {
         const dir = fetchArchive ? fetchArchive() : null;
         if (!dir || !isValidSource(dir)) return null;
@@ -196,7 +214,7 @@ function createSource(opts)
         return { dir, owned: true, route: 'release-archive', sha, ref, repoUrl };
     }
 
-    function fromClone()
+    function fromClone(): Snapshot | null
     {
         const got = clone ? clone() : null;
         if (!got || !isValidSource(got.dir)) return null;
@@ -204,7 +222,7 @@ function createSource(opts)
         return { dir: got.dir, owned: true, route: 'clone', sha: got.sha || '', ref: got.ref || '', repoUrl };
     }
 
-    function resolve()
+    function resolve(): Snapshot | null
     {
         if (resolved) return resolved;
         if (tried) return null;
@@ -228,5 +246,3 @@ function createSource(opts)
 
     return { resolve, cleanup, get current() { return resolved; } };
 }
-
-module.exports = { createSource, isValidSource, pluginCache, pluginsBase, compareVersions, readReleaseSource, readRevision, versionTag, httpsRemote };

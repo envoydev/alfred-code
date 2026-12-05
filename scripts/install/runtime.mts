@@ -264,7 +264,7 @@ export function runNode(script: string, argv: readonly string[], { cwd, env, tim
 // curl + tar rather than Node's own fetch: the twin uses exactly these two, a machine without them
 // has no archive route on either route, and reimplementing gzip extraction here would be a second
 // behaviour to keep in step. The tarball is downloaded into its own scratch dir and that dir is
-// removed as soon as it is extracted, because `source.js` cleans up the ONE directory it is handed.
+// removed as soon as it is extracted, because `source.mts` cleans up the ONE directory it is handed.
 export function fetchArchive({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions = {} as SourceOptions): string | null
 {
     if (!which('curl') || !which('tar')) return null;

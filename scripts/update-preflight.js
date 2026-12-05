@@ -474,7 +474,7 @@ function runLogMode(logFile)
     console.log(tallyLine('renamed', text, RENAMED_LINE, false));
     console.log(tallyLine('pruned', text, PRUNED_LINE, true));
     const changed = SESSION_CHANGED.some((re) => re.test(text));
-    const { versionTag } = require('./install/source.js');
+    const { versionTag } = require('./install/source.mts');
     const given = String(arg('--running') || '').trim();
     const running = !given || given === '?' ? '' : /^v?\d+\.\d+\.\d+/.test(given) ? `v${given.replace(/^v/, '')}` : versionTag(given);
     const snapshot = versionTag(path.join(__dirname, '..'));

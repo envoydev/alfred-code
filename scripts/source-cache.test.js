@@ -11,7 +11,7 @@
 // the copy route (both VIA_PLUGIN switches off) and a machine with no `claude` CLI.
 //
 // The plugin-cache/archive/clone resolution ORDER and its fallbacks are unit-tested directly against
-// scripts/install/source.js in install-source.test.js (resolveSource / fetchArchive / cloneMain, each
+// scripts/install/source.mts in install-source.test.mts (resolveSource / fetchArchive / cloneMain, each
 // called with a fixture repoUrl - no subprocess, no HTTP fixture server). Phase 7b (R33) deleted the
 // frozen shell and PowerShell twins, which is what the tests below used to drive as a REAL installer
 // subprocess against a local HTTP fixture that speaks the release endpoints and counts asset hits;
@@ -485,7 +485,7 @@ test('the capabilities script resolves to the NEWEST cached entry', () => {
 // The core is cached at cache/<key>/alfred-code/<v>, and a machine can hold it under more than one key.
 // A dir the CLI no longer serves is marked `.orphaned_at` with its files KEPT (S3). So every lookup reads
 // every key, newest valid first, and never takes an orphaned one - a stale copy must never serve a run.
-const { pluginCache } = require('./install/source.js');
+const { pluginCache } = require('./install/source.mts');
 const OTHER_KEY = 'other-key';
 
 // A bare cache entry: the two trees the validity test reads, and the RELEASE-SOURCE the snippets print.
@@ -687,15 +687,15 @@ test('READER-1: the snapshot reads a moved plugins root; unset, empty or blank r
         // a snapshot without plugins-root.mts reads <config>/plugins as before
         const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'srccache-noroot-'));
         fs.mkdirSync(path.join(bare, 'scripts', 'install'), { recursive: true });
-        for (const f of ['source.js', 'brand.mts']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(bare, 'scripts', 'install', f));
-        try { assert.strictEqual(require(path.join(bare, 'scripts', 'install', 'source.js')).pluginCache(cfg, { [VAR]: moved }), home, 'no plugins-root.mts: <config>/plugins/cache'); }
+        for (const f of ['source.mts', 'brand.mts']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(bare, 'scripts', 'install', f));
+        try { assert.strictEqual(require(path.join(bare, 'scripts', 'install', 'source.mts')).pluginCache(cfg, { [VAR]: moved }), home, 'no plugins-root.mts: <config>/plugins/cache'); }
         finally { fs.rmSync(bare, { recursive: true, force: true }); }
     }
     finally { fs.rmSync(cfg, { recursive: true, force: true }); fs.rmSync(moved, { recursive: true, force: true }); }
 });
 
 // Run C item 4 (Task 12 ruling 87): CLAUDE_CODE_PLUGIN_CACHE_DIR moves the whole plugins root, cache/ included, so both
-// snippets read the cache there - as source.js pluginsBase does - instead of falling through to the release archive.
+// snippets read the cache there - as source.mts pluginsBase does - instead of falling through to the release archive.
 function movedRootFixture(home) {
     plantThree(home);
     const moved = path.join(home, 'moved-plugins');

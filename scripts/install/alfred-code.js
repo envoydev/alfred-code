@@ -25,7 +25,7 @@ const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 
 const { parseArgs, FLAG_LIST, ENUMS } = require('./args.mts');
-const { createSource, compareVersions } = require('./source.js');
+const { createSource, compareVersions } = require('./source.mts');
 const { loadManifest, stackNames, stackOwnName } = require('./manifest.mts');
 const selection = require('./selection.js');
 const plugins = require('./plugins.js');

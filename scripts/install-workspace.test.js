@@ -1791,7 +1791,7 @@ test('fixed root: a child\'s run reads its parent\'s unmoved folder', POSIX_ONLY
 // refreshBelow called as the update calls it, on a root holding a stamp and a record; a project below is a folder with a
 // stamp naming its release. The launch 0 keeps each project below out of the excludes pass, which is not the subject.
 {
-    const { compareVersions } = require('./install/source.js');
+    const { compareVersions } = require('./install/source.mts');
     const HOLD = (rel, version) => `  workspace.json keeps its singular keys: ${rel} is at ${version}`;
     const tree = (t, record) =>
     {

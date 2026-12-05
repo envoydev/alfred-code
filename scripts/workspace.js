@@ -775,7 +775,7 @@ function main()
     // workspace.json: each project an older release would now misread, the records this verb converted - against the
     // snapshot the CLI runs from.
     const { releaseVersion } = require('./install/alfred-code.js');
-    const { compareVersions } = require('./install/source.js');
+    const { compareVersions } = require('./install/source.mts');
     for (const line of ws.olderProjectLines({ conversions: ws.takeConversions(), release: releaseVersion(path.join(__dirname, '..')), compare: compareVersions, env })) out(line);
     return code;
 }

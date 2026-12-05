@@ -1452,7 +1452,7 @@ test('releaseChildren writes each value a child read from the parent into the ch
 
 // ------------------------------------------------------------------ workspace.json: the writer, the conversion, garbage
 
-const { compareVersions } = require('./install/source.js');
+const { compareVersions } = require('./install/source.mts');
 
 test('writer: key order, empty keys left out, an unknown key after the known ones, an invalid value back in its key and never applied', () =>
 {

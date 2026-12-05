@@ -106,7 +106,7 @@ function layersOf({ projectRoot, env, managedFile }: { projectRoot: string; env:
     const user: Layer = { kind: 'user', label: userFile, file: userFile, read: readFile(userFile) };
     layers.push(user);
     // The plugins root CLAUDE_CODE_PLUGIN_CACHE_DIR may move (READER-3): known_marketplaces.json and installed_plugins.json sit in it.
-    return { layers, user, userFile, knownFile: path.join(require('./source.js').pluginsBase(configDir, env), 'known_marketplaces.json') };
+    return { layers, user, userFile, knownFile: path.join(require('./source.mts').pluginsBase(configDir, env), 'known_marketplaces.json') };
 }
 
 // D10 (the U01 live check, 2026-11-03; the user's design): the marketplace the CORE is installed from is the stack's,
