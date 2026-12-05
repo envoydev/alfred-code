@@ -1062,7 +1062,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     chained `git add` takes in; a commit NAMING paths, the working tree of those paths - alone under
     `--only`, on top of the index under `--include`; at most 2MB, a binary file or one past the cap
     skipped, and past the total the scan stops reading but keeps its hits): a conflict marker, a debugger, a focused test (a comment-only line and an ordinary call such as `fit(...)` never count), a
-    credential-shaped literal or a hidden character (`hidden-chars.js`, the lint's class; a byte-0 BOM
+    credential-shaped literal or a hidden character (`hidden-chars.mts`, the lint's class; a byte-0 BOM
     passes, and so does a joiner or direction mark a script needs) asks, and no COMMIT-GATE receipt opens it - a hit meant to land is the user's Yes at that prompt, each
     time (no `STAGED-SCAN-ALLOW` file is read since 2026-11-25). A message-only
     amend (`--amend --only` or `-o`, no path, no `-a`) takes nothing from the index, so nothing staged is scanned or

@@ -613,7 +613,7 @@ test('guard-ungated-commit: a binary or oversize file is skipped, and a hit besi
 });
 
 test('guard-ungated-commit: a joiner or mark a script needs is text, and the rest of the hidden class still blocks', () => {
-  // `hidden-chars.js` flagged a README emoji built with a ZWJ and a Persian ZWNJ as 'write it as an
+  // `hidden-chars.mts` flagged a README emoji built with a ZWJ and a Persian ZWNJ as 'write it as an
   // escape', which Markdown and JSON prose cannot do. The commit scan and lint check 32 share the class.
   const { dir, git, write } = scanRepo();
   write('README.md', 'Built by a \u{1F468}\u200D\u{1F4BB}.\n');

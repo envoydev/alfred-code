@@ -12,7 +12,7 @@ const { parseHookWirings, hooksBlock, coreEntry } = build;
 
 const dispatcher = require('../stack/hooks/shell-guards.js');
 const fileDispatcher = require('../stack/hooks/file-guards-command.mts');
-const historySession = require('../stack/hooks/history-session.js');
+const historySession = require('../stack/hooks/history-session-command.mts');
 const wirings = parseHookWirings();
 const block = hooksBlock(wirings);
 // A hook's launch line - exec form's command and args (build-marketplace.js launch) - and the script it names under stack/hooks/.

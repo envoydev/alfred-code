@@ -350,7 +350,7 @@ test('guard-read-whole-file: a shell write to any delivery surface devops-conven
 
 test('the Git Bash mount-path translation has ONE home, shell-writes.js, which every path-resolving guard requires (2.1.5 M8)', () => {
   // It was inlined in five guards and pinned as a shared rule on the premise that 'each hook is a standalone
-  // file with no shared module' - shell-writes.js, hook-prelude.js and hidden-chars.js are exactly such modules.
+  // file with no shared module' - shell-writes.js, hook-prelude.js and hidden-chars.mts are exactly such modules.
   const sw = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/c/Users/a/x.ts', 'win32')), 'C:\\Users\\a\\x.ts', 'a drive mount');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/cygdrive/d/work', 'win32')), 'D:\\work', 'a Cygwin mount');

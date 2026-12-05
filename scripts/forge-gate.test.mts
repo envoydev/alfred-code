@@ -1,54 +1,63 @@
-'use strict';
 // The publish gate on every transport: a merge or a branch write through an MCP server or a CLI other than `gh` needs the
 // same PUSH-GATE receipt `gh pr merge` and `git push` do; a forge call the lexicon cannot read is an ask (a deny when
 // nobody is at the terminal); a read, a quoted merge and a non-forge tool pass. Nothing is ledgered: the act ledger and the
 // ref watch that read it left in complexity stage 1 (B9).
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { reviewedTranscript, legacyBlock, blockText, askText, verdictOf: verdictOfHook } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { askText, blockText, isolateHookSuite, legacyBlock, reviewedTranscript, verdictOf as verdictOfHook } from './hook-test-env.mts';
+isolateHookSuite();
+const require = createRequire(import.meta.url);
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+type Payload = Record<string, unknown>;
+interface HookRun { status: number | null; stdout: string; stderr: string }
+type Git = (...a: string[]) => SpawnSyncReturns<string>;
+interface PushRepo { dir: string; git: Git; remote: string }
+interface FeatureRepo extends PushRepo { reviewed: string }
+interface AmendedRepo extends FeatureRepo { amended: string }
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-gate-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // the user typed the quote the receipt carries: an authorized: quote counts only as the user's own words (C3)
-const typed = (text) => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
+const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
 const REVIEWED = reviewedTranscript(TMP, [typed('merge it')]);
 
-function pushRepo() {
+function pushRepo(): PushRepo {
   const base = fs.mkdtempSync(path.join(TMP, 'push-'));
   spawnSync('git', ['init', '-q', '--bare', path.join(base, 'remote.git')], { encoding: 'utf8' });
   const dir = path.join(base, 'repo');
   spawnSync('git', ['clone', '-q', path.join(base, 'remote.git'), dir], { encoding: 'utf8' });
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
   return { dir, git, remote: path.join(base, 'remote.git') };
 }
-const headOf = (dir) => spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-const receipt = (dir, head, quote = 'merge it') => {
+const headOf = (dir: string): string => spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+const receipt = (dir: string, head: string, quote = 'merge it'): void => {
   const file = path.join(dir, '.alfred', 'state', 'approvals', 'PUSH-GATE');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, ['VERIFIED the merge', `authorized: "${quote}"`, `head: ${head}`, 'spec: 1 commit', 'live-probe: `npm test` 12/12'].join('\n') + '\n');
 };
-const runRaw = (dir, payload, env = {}) => spawnSync(process.execPath, [path.join(HOOKS, 'guard-ungated-commit.js')], {
+const runRaw = (dir: string, payload: Payload, env: Record<string, string> = {}) => spawnSync(process.execPath, [path.join(HOOKS, 'guard-ungated-commit.js')], {
   input: JSON.stringify({ transcript_path: REVIEWED, session_id: 'forge-s1', cwd: dir, ...payload }), encoding: 'utf8',
   env: { ...process.env, CLAUDE_PROJECT_DIR: dir, CLAUDE_CODE_ENTRYPOINT: 'cli', ...env }, cwd: dir,
 });
 // A block is an ask or a deny now (guards ask, D3); `legacyBlock` reads it as the exit 2 these cases were written for.
 // The forge guard's own ask for an unclassified call carries no model text and stays an ask.
-const run = (...args) => { const r = runRaw(...args); return blockText(r) ? legacyBlock(r) : r; };
-const mcp = (tool, input) => ({ tool_name: `mcp__gitlab__${tool}`, tool_input: input, mcp_server: { name: 'gitlab', source: 'user' } });
-const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
-const decision = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision; } catch { return null; } };
+const run = (...args: Parameters<typeof runRaw>): HookRun => { const r = runRaw(...args); return blockText(r) ? legacyBlock(r) as HookRun : r; };
+const mcp = (tool: string, input: Payload) => ({ tool_name: `mcp__gitlab__${tool}`, tool_input: input, mcp_server: { name: 'gitlab', source: 'user' } });
+const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+const decision = (r: HookRun): string | null => { try { return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision; } catch { return null; } };
 
 test('stage 1 B9: forge.mts carries no act ledger', () => {
-  const f = require('../stack/hooks/forge.mts');
+  const f = require('../stack/hooks/forge.mts') as typeof import('../stack/hooks/forge.mts');
   assert.deepEqual(['sessionFile', 'actsPath', 'ledgerRoot', 'recordAct', 'ledgerRows', 'readActs', 'confirmAct'].filter((n) => n in f), []);
 });
 
@@ -136,7 +145,7 @@ test('the push switch turns the transport-neutral half off too', () => {
 // --- the PR-head check: a merge lands the CHANGE's head, so the receipt must have reviewed it -----------------------------
 // The head is read with plain git (refs/pull/<n>/head, refs/merge-requests/<n>/head, refs/pull/<n>/merge), so it holds on
 // every forge and every transport; no ref or no network falls back to the local-HEAD rule.
-const pushHead = (git, sha, ref) => git('push', '-q', 'origin', `${sha}:${ref}`);
+const pushHead = (git: Git, sha: string, ref: string) => git('push', '-q', 'origin', `${sha}:${ref}`);
 
 test('a merge of the reviewed head passes', () => {
   const { dir, git } = pushRepo();
@@ -288,18 +297,18 @@ test('opening a change request from a branch no remote holds needs the publish r
 // --- R015: a merge with no number reads the head of its branch -----------------------------------------------------------
 // `gh pr merge --squash` merges the current branch's change, `gh pr merge feature-x` names one: the branch's tip on the
 // remote (or a `gh pr checkout` branch's refs/pull/<n>/head) is the change's head, so the unseen-head check runs.
-const featureRepo = () => {
-  const r = pushRepo();
-  r.git('checkout', '-qb', 'feature');
-  r.git('config', 'branch.feature.remote', 'origin');
-  r.git('config', 'branch.feature.merge', 'refs/heads/feature');
-  r.reviewed = headOf(r.dir);
+const featureRepo = (): FeatureRepo => {
+  const base = pushRepo();
+  base.git('checkout', '-qb', 'feature');
+  base.git('config', 'branch.feature.remote', 'origin');
+  base.git('config', 'branch.feature.merge', 'refs/heads/feature');
+  const r = { ...base, reviewed: headOf(base.dir) };
   pushHead(r.git, r.reviewed, 'refs/heads/feature');
   receipt(r.dir, r.reviewed);
   return r;
 };
 // One commit the review never saw, left in the checkout's objects; the work tree goes back to the reviewed head.
-const unreviewedCommit = (r) => {
+const unreviewedCommit = (r: FeatureRepo): string => {
   fs.writeFileSync(path.join(r.dir, 'b.txt'), 'later\n');
   r.git('add', '-A'); r.git('commit', '-qm', 'later');
   const sha = headOf(r.dir);
@@ -347,14 +356,13 @@ test('R015: a branch tracking a fork reads the fork\'s tip, not origin\'s', () =
 // runs, so it judges only a merge nothing runs ahead of. Six reviews broke every reading of what runs first - a push's join,
 // remote, refspec and sources, a pull, reset, checkout or config write, an exported HOME, a function, a carried script, an
 // expansion - so anything before or beside the merge refuses the pair, and the denial names it. After the merge, anything.
-const amendedRepo = () => {
+const amendedRepo = (): AmendedRepo => {
   const r = featureRepo();
   fs.writeFileSync(path.join(r.dir, 'a.txt'), 'amended\n');
   r.git('add', '-A'); r.git('commit', '-q', '--amend', '-m', 'amended');
-  r.amended = headOf(r.dir);
-  return r;
+  return { ...r, amended: headOf(r.dir) };
 };
-const verdictOf = (r, cmd) => { receipt(r.dir, headOf(r.dir)); return run(r.dir, bash(cmd)); };
+const verdictOf = (r: FeatureRepo, cmd: string): HookRun => { receipt(r.dir, headOf(r.dir)); return run(r.dir, bash(cmd)); };
 const RUNS_FIRST = /so it judges only a merge that runs first/;
 test('R015 reviews: a merge with anything run before or beside it in its command is refused, naming what runs first', () => {
   const r = featureRepo();
@@ -417,7 +425,7 @@ test('push gate: a push is let out as nothing ahead only when git says no ref wo
   const r = featureRepo();
   const later = unreviewedCommit(r);
   const gateFile = path.join(r.dir, '.alfred', 'state', 'approvals', 'PUSH-GATE');
-  const bare = (cmd) => { fs.rmSync(gateFile, { force: true }); return run(r.dir, bash(cmd)); };
+  const bare = (cmd: string): HookRun => { fs.rmSync(gateFile, { force: true }); return run(r.dir, bash(cmd)); };
   assert.strictEqual(bare('git push').status, 0, 'control: a level push alone');
   r.git('branch', 'other', later);
   r.git('push', '-q', 'origin', `${r.reviewed}:refs/heads/other`);
@@ -440,7 +448,7 @@ test('push gate: a dry run or a push with nothing ahead goes ungated only as the
   const r = featureRepo();
   r.git('branch', 'wip', unreviewedCommit(r));
   const gateFile = path.join(r.dir, '.alfred', 'state', 'approvals', 'PUSH-GATE');
-  const bare = (cmd) => { fs.rmSync(gateFile, { force: true }); return run(r.dir, bash(cmd)); };
+  const bare = (cmd: string): HookRun => { fs.rmSync(gateFile, { force: true }); return run(r.dir, bash(cmd)); };
   for (const cmd of ['git push -n origin feature; git push -f origin wip:feature', 'git push origin feature && git push -f origin wip:feature',
     'S=push; git $S -f origin wip:feature', 'echo push -f origin wip:feature | xargs git', 'GIT_SSH_COMMAND=true git push -n origin feature',
     'git -c core.sshCommand=true push -n origin feature', 'git push -n --exec=true origin feature', 'git push -n --receive-pack=true origin feature',
@@ -475,7 +483,7 @@ test('push gate: a command the shared reader leaves unread is gated as a push, w
   const r = featureRepo();
   r.git('branch', 'wip', unreviewedCommit(r));
   const gateFile = path.join(r.dir, '.alfred', 'state', 'approvals', 'PUSH-GATE');
-  const bare = (cmd) => { fs.rmSync(gateFile, { force: true }); return run(r.dir, bash(cmd)); };
+  const bare = (cmd: string): HookRun => { fs.rmSync(gateFile, { force: true }); return run(r.dir, bash(cmd)); };
   // zsh pushes the first, bash 5 the second; each is unread
   for (const cmd of ["x=$(( (a) <<'E'\nit's\nE\n) ); git push -f origin wip:feature", "x=$(cat <<E)\nit's\nE\ngit push -f origin wip:feature"]) {
     const got = bare(cmd);

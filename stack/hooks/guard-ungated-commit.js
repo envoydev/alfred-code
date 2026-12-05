@@ -1911,7 +1911,7 @@ if (!commitMatch) { if (askMatch) forgeAsk(askMatch); process.exit(0); }
 
 // --- staged-diff scan: facts a verifier misses and a formatter never sees ------------------------
 // Conflict markers, a debugger, a focused test, a credential-shaped literal and a hidden character
-// (hidden-chars.js beside this hook, the lint's own class) on an ADDED line of what THIS act commits. It runs before the trivial-diff exemption and before every commit-gate
+// (hidden-chars.mts beside this hook, the lint's own class) on an ADDED line of what THIS act commits. It runs before the trivial-diff exemption and before every commit-gate
 // receipt - the review receipt is a different claim - and a hit the user means to keep is asked about through
 // the permission prompt each time. What the act commits: the index; plus the unstaged
 // tracked changes under `commit -a` or a chained `git add` (nothing is staged yet when this hook
@@ -1927,7 +1927,7 @@ const SCAN_LIMIT = 2 * 1024 * 1024;
 const TEST_FILE = /(^|\/)(__tests__|e2e|cypress)\/|\.(spec|test|cy|e2e)\.[cm]?[jt]sx?$/;
 // Any file may open with a byte-order mark (Visual Studio writes one on a new .cs); past byte 0 it is hidden text.
 let hiddenChars = null;
-try { hiddenChars = require(path.join(__dirname, 'hidden-chars.js')); } catch { /* a copy that runs before it lands scans without the class */ }
+try { hiddenChars = require(path.join(__dirname, 'hidden-chars.mts')); } catch { /* a copy that runs before it lands scans without the class */ }
 function lineFinding(file, text, lineNo) {
   if (/^(<{7}|>{7}) /.test(text)) return 'a conflict marker';
   if (SECRET_SHAPE.test(text) || PEM_PRIVATE.test(text)) return 'a credential-shaped literal';

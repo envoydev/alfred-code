@@ -1299,7 +1299,8 @@
       "rules-summary.js",
       "secret-chain.js",
       "discard-consent.js",
-      "forge.js"
+      "forge.js",
+      "hidden-chars.js"
     ],
     "mcps": [
       "angular-cli",

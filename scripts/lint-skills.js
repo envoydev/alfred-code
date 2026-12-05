@@ -597,9 +597,9 @@ function absentAgentsFor(closures, kind, name, agentNames)
 // actually uses comes from meta/evidence.json matched against ITS OWN manifests; what a stack
 // always needs is a meta/recommendations.json seed. What a seat loads at RUNTIME stays a body
 // matter, by description (checks 25 and 26), and reaches no install decision.
-// Characters a reader cannot see - the class lives in stack/hooks/hidden-chars.js, where the commit
+// Characters a reader cannot see - the class lives in stack/hooks/hidden-chars.mts, where the commit
 // gate scans a commit's added lines with it too. A BOM at byte 0 of a .ps1 is kept (the default).
-const { hiddenChars } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hidden-chars.js'));
+const { hiddenChars } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hidden-chars.mts'));
 
 // 55. Our own workflows are checked the way a PR reviewer would not bother to: an event field
 // spliced into a `run` script is shell the PR author writes (a title of `"; curl ... | sh #` runs);
@@ -3445,8 +3445,8 @@ function lintHooksEntry(liveIn)
         out.push(`the \`${wanted.name}\` plugin manifest's hooks are STALE against the manifest's hooks table - run \`npm run plugin-manifest\` (\`node scripts/build-marketplace.js --hooks-entry\` prints the wanted block).`);
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
-    const ENGINES = new Set(['docs.js', 'history.js', 'layout.js', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.js', 'forge.mts', 'agent-cap.js', 'agent-models.js', 'session-status.js', 'workspace-file.js', 'plan-status.js', 'history-command.mts',
-        'mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.js', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts']);
+    const ENGINES = new Set(['docs.js', 'history.js', 'layout.js', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'agent-cap.js', 'agent-models.js', 'session-status.js', 'workspace-file.js', 'plan-status.js', 'history-command.mts',
+        'mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.js', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts']);
     const wired = new Set();
     for (const [event, blocks] of Object.entries(stack))
         for (const block of blocks)

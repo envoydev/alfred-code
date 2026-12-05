@@ -286,7 +286,7 @@ test('the README trust surface counts what the core entry carries', () =>
     if (fileDispatched) for (const g of fileDispatcher.NAMES) files.add(`stack/hooks/${g}.js`);
     // So is a hook history-session's Stop process runs (the turn build check, 2026-10-16).
     const ridden = (core.hooks.Stop || []).some((g) => g.hooks.some((h) => /history-session\.js$/.test(line(h))));
-    if (ridden) for (const g of require('../stack/hooks/history-session.js').RIDERS) files.add(`stack/hooks/${g}.js`);
+    if (ridden) for (const g of require('../stack/hooks/history-session-command.mts').RIDERS) files.add(`stack/hooks/${g}.js`);
     const own = [...files].filter((f) => f.startsWith('setup-plugin/')).length;
     const UNITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
         'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];

@@ -33,7 +33,7 @@ const { loadManifest } = require('./install/manifest.mts');
 const { HOOK_PROFILES } = require('../stack/hooks/hook-prelude.js');
 const { wiringRows } = require('../stack/hooks/shell-guards.js');
 const fileGuards = require('../stack/hooks/file-guards-command.mts');
-const historySession = require('../stack/hooks/history-session.js');
+const historySession = require('../stack/hooks/history-session-command.mts');
 
 const { BRAND } = require('./install/brand.mts');
 

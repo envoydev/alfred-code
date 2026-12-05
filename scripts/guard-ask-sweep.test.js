@@ -62,7 +62,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'setup-plugin/hooks/guard-layer-table-command.mts': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
   // the Stop block of the turn build check, and the usage exits of the handoff CLI
   'stack/hooks/check-turn-build-command.mts': { [MARKER.stop]: 1 },
-  'stack/hooks/handoff.js': { [MARKER.cli]: 7 },
+  'stack/hooks/handoff-command.mts': { [MARKER.cli]: 7 },
   // each guard's own blockCall: its exit is the code the prelude chose, 2 only where the prelude is missing
   'stack/hooks/guard-catastrophic-rm.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-config-protection.js': { [MARKER.blockCall]: 1 },
