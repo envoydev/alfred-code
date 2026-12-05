@@ -1,28 +1,53 @@
 // The read half of guard-cross-project-write.js: a Read, Grep or Glob past the workspace, inside the project zone under
 // HOME, asks the user first (plan outside-workspace-reads, task 1). Every case runs the guard as its own process under a
 // fake HOME, so what is pinned is the verdict a session would see.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { scrubbed, verdictOf, askText, blockText } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { isolateHookSuite, scrubbed, verdictOf, askText, blockText } from './hook-test-env.mts';
+import { putWorkspace } from './workspace-fixture.mts';
+isolateHookSuite({ ownTmp: true });
+const require = createRequire(import.meta.url);
 
-const GUARD = path.join(__dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
-const PLUGIN_ROOT = path.join(__dirname, '..');
+const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
+const PLUGIN_ROOT = path.join(import.meta.dirname, '..');
 const STRIPPED = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE'];
-const git = (cwd, ...args) => spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
-const keyOf = (dir) => fs.realpathSync.native(dir).normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
+interface Fixture
+{
+  outer: string;
+  home: string;
+  at: (...parts: string[]) => string;
+  put: (rel: string, text?: string) => string;
+  proj: string;
+  other: string;
+  own: string;
+  foreign: string;
+  tmp: string;
+  rm: () => void;
+}
+type Payload = Record<string, unknown>;
+type EnvExtra = Record<string, string>;
+type Run = SpawnSyncReturns<string>;
+interface BlockRow { detail: { branch?: string; names?: string[] } }
+interface CrossRead
+{
+  globPrefix: (pattern: string) => string;
+  firstSegmentApart: (segments: string[], platform: string) => boolean;
+  readText: (hits: { tool: string; path: string }[], options: { boundary: string; homes: string[]; seat: boolean; platform: string }) => string;
+}
+const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
+const keyOf = (dir: string): string => fs.realpathSync.native(dir).normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
 
 // A fake home holding the project (work/proj) and the folders the zone rules tell apart.
-function fixture() {
+function fixture(): Fixture {
   const outer = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'xread-')));
   const home = path.join(outer, 'home');
-  const at = (...parts) => path.join(home, ...parts);
-  const put = (rel, text = 'x\n') => { const file = at(...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
+  const at = (...parts: string[]) => path.join(home, ...parts);
+  const put = (rel: string, text = 'x\n'): string => { const file = at(...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return file; };
   const proj = at('work', 'proj');
   fs.mkdirSync(proj, { recursive: true });
   git(proj, 'init', '-q');
@@ -33,7 +58,7 @@ function fixture() {
   const foreign = put('.claude/projects/-elsewhere-other-key/memory/MEMORY.md');
   return { outer, home, at, put, proj, other, own, foreign, tmp: at('tmp-area'), rm: () => fs.rmSync(outer, { recursive: true, force: true }) };
 }
-function envOf(fx, extra = {}) {
+function envOf(fx: Fixture, extra: EnvExtra = {}): NodeJS.ProcessEnv {
   const env = scrubbed();
   for (const k of STRIPPED) delete env[k];
   // Windows names are case-free, and a child handed two spellings of one name ('PROGRAMFILES', 'ProgramFiles') keeps the
@@ -41,29 +66,29 @@ function envOf(fx, extra = {}) {
   // Windows also sets a 64-bit child's ProgramFiles from ProgramW6432 as it starts it (measured on a Windows 11 VM, x64
   // node 26), so a test value for ProgramFiles reaches the hook only beside the same ProgramW6432
   const programFiles = Object.keys(extra).find((x) => x.toLowerCase() === 'programfiles');
-  if (process.platform === 'win32' && programFiles) extra = { ProgramW6432: extra[programFiles], ...extra };
+  if (process.platform === 'win32' && programFiles) extra = { ProgramW6432: extra[programFiles] as string, ...extra };
   if (process.platform === 'win32') for (const k of Object.keys(env)) if (Object.keys(extra).some((x) => x.toLowerCase() === k.toLowerCase())) delete env[k];
   return { ...env, HOME: fx.home, USERPROFILE: fx.home, TMPDIR: fx.tmp, TEMP: fx.tmp, TMP: fx.tmp, CLAUDE_PROJECT_DIR: fx.proj, ...extra };
 }
-function run(fx, payload, env = {}, session = 'xr') {
+function run(fx: Fixture, payload: Payload, env: EnvExtra = {}, session = 'xr'): Run {
   return spawnSync(process.execPath, [GUARD], {
     cwd: fx.proj, encoding: 'utf8', env: envOf(fx, env),
     input: JSON.stringify({ cwd: fx.proj, session_id: session, hook_event_name: 'PreToolUse', ...payload }),
   });
 }
-const read = (file, more = {}) => ({ tool_name: 'Read', tool_input: { file_path: file }, ...more });
-const grep = (dir, more = {}) => ({ tool_name: 'Grep', tool_input: { pattern: 'x', ...(dir ? { path: dir } : {}) }, ...more });
-const glob = (pattern, dir, more = {}) => ({ tool_name: 'Glob', tool_input: { pattern, ...(dir ? { path: dir } : {}) }, ...more });
-const blockRows = (fx, session) => {
+const read = (file: string, more: Payload = {}) => ({ tool_name: 'Read', tool_input: { file_path: file }, ...more });
+const grep = (dir?: string, more: Payload = {}) => ({ tool_name: 'Grep', tool_input: { pattern: 'x', ...(dir ? { path: dir } : {}) }, ...more });
+const glob = (pattern: string, dir?: string, more: Payload = {}) => ({ tool_name: 'Glob', tool_input: { pattern, ...(dir ? { path: dir } : {}) }, ...more });
+const blockRows = (fx: Fixture, session: string): BlockRow[] => {
   const file = path.join(fx.proj, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`);
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as BlockRow) : [];
 };
-function passes(fx, payload, env, why) {
+function passes(fx: Fixture, payload: Payload, env: EnvExtra, why: string): void {
   const r = run(fx, payload, env);
   assert.strictEqual(r.status, 0, `${why}: ${r.stderr}`);
   assert.strictEqual(r.stdout, '', `${why}: ${r.stdout}`);
 }
-function asks(fx, payload, env, why) {
+function asks(fx: Fixture, payload: Payload, env: EnvExtra, why: string): Run {
   const r = run(fx, payload, env);
   assert.strictEqual(verdictOf(r), 'ask', `${why}: ${r.stdout}${r.stderr}`);
   return r;
@@ -72,12 +97,12 @@ function asks(fx, payload, env, why) {
 // Guard prompt classes (2026-12-03): a seat is never asked, and an unreadable script is a route block - both deny at the default level.
 // Guard level 'high' keeps today's ask, which the cases that read the prompt's text run under.
 const HIGH = { ALFRED_CODE_GUARD_LEVEL: 'high' };
-function denies(fx, payload, env, why) {
+function denies(fx: Fixture, payload: Payload, env: EnvExtra, why: string): Run {
   const r = run(fx, payload, env);
   assert.strictEqual(verdictOf(r), 'deny', `${why}: ${r.stdout}${r.stderr}`);
   return r;
 }
-const withFixture = (body) => () => { const fx = fixture(); try { body(fx); } finally { fx.rm(); } };
+const withFixture = (body: (fx: Fixture) => void) => (): void => { const fx = fixture(); try { body(fx); } finally { fx.rm(); } };
 
 test('read of another project asks, naming the workspace end', withFixture((fx) => {
   const r = asks(fx, read(fx.other), {}, 'a Read of a sibling project');
@@ -88,7 +113,7 @@ test('read of another project asks, naming the workspace end', withFixture((fx) 
   assert.ok(shown.includes('~'), 'the home folder is shown as ~');
   assert.match(blockText(r), /Stay inside the workspace, or ask the user in chat/, 'the model is told what to do after a No');
   assert.match(blockText(r), /join that project to the workspace, or list it in ALFRED_CODE_ALLOW_WRITE_OUTSIDE/, 'the model is told the two levers');
-  assert.strictEqual(blockRows(fx, 'xr')[0].detail.branch, 'read-outside');
+  assert.strictEqual(blockRows(fx, 'xr')[0]?.detail.branch, 'read-outside');
 }));
 
 test('the same read is denied where nobody can answer', withFixture((fx) => {
@@ -173,7 +198,7 @@ test('a linked worktree of this repository passes', withFixture((fx) => {
 
 test('Grep at home searches outside', withFixture((fx) => {
   asks(fx, grep(fx.home), {}, 'the home folder');
-  assert.strictEqual(blockRows(fx, 'xr')[0].detail.branch, 'search-outside');
+  assert.strictEqual(blockRows(fx, 'xr')[0]?.detail.branch, 'search-outside');
   asks(fx, grep(path.parse(fx.home).root), {}, 'the filesystem root');
   asks(fx, grep(path.dirname(fx.home)), {}, 'the folder holding the home folder');
   asks(fx, grep(path.dirname(fx.other)), {}, 'a project folder');
@@ -213,7 +238,7 @@ test('stand-downs never ask about a read', withFixture((fx) => {
 }));
 
 test('long paths keep the required words on the prompt', withFixture((fx) => {
-  const long = (name) => fx.put(`${name}${'d'.repeat(120 - name.length)}/f.txt`);
+  const long = (name: string) => fx.put(`${name}${'d'.repeat(120 - name.length)}/f.txt`);
   const first = long('first-');
   const second = long('second-');
   const r = asks(fx, glob(`${path.dirname(second)}/*.txt`, path.dirname(first)), {}, 'two long zone paths in one Glob');
@@ -234,7 +259,7 @@ test('malformed input never throws, and a HOME unset falls back to the account h
 
 test('Grep at ~/.claude searches every other project\'s memory', withFixture((fx) => {
   asks(fx, grep(fx.at('.claude')), {}, 'the account dir holds projects/');
-  assert.strictEqual(blockRows(fx, 'xr')[0].detail.branch, 'search-outside');
+  assert.strictEqual(blockRows(fx, 'xr')[0]?.detail.branch, 'search-outside');
   asks(fx, glob('*.md', fx.at('.claude')), {}, 'a Glob at the account dir');
   asks(fx, glob(`${fx.at('.claude')}/**/MEMORY.md`), {}, 'a pattern prefix at the account dir');
   asks(fx, grep(fx.at('.claude', 'projects')), {}, 'projects/ itself');
@@ -268,7 +293,7 @@ test('HOME set to a filesystem root is no home: nothing is in the zone', { skip:
 }));
 
 test('cross-read.mts: the pure parts of the read half', () => {
-  const cross = require('../stack/hooks/cross-read.mts');
+  const cross = require('../stack/hooks/cross-read.mts') as CrossRead;
   assert.strictEqual(cross.globPrefix('C:/**/*.db'), 'C:\\', 'a bare drive is the drive root, not the drive\'s cwd');
   assert.strictEqual(cross.globPrefix('c:\\**\\x'), 'c:\\');
   assert.strictEqual(cross.globPrefix('C:/Users/**/x'), 'C:/Users');
@@ -277,7 +302,7 @@ test('cross-read.mts: the pure parts of the read half', () => {
   assert.strictEqual(cross.globPrefix('~/**/*.db'), '~');
   assert.strictEqual(cross.globPrefix('**/*.js'), '');
   assert.strictEqual(cross.globPrefix('src/{a,b}/x'), 'src');
-  const apart = (rel, platform) => cross.firstSegmentApart(rel.split('/'), platform);
+  const apart = (rel: string, platform: string) => cross.firstSegmentApart(rel.split('/'), platform);
   assert.ok(apart('.nvm/x', 'linux') && apart('go/pkg/mod', 'linux') && apart('Android/Sdk', 'linux') && apart('development/flutter/bin', 'linux'));
   assert.ok(!apart('go/src/x', 'linux') && !apart('other-proj/x', 'linux') && !apart('go', 'linux'));
   assert.ok(apart('Library/x', 'darwin') && !apart('Library/x', 'linux') && apart('AppData/x', 'win32') && !apart('AppData/x', 'darwin'));
@@ -291,8 +316,8 @@ test('cross-read.mts: the pure parts of the read half', () => {
 });
 
 test('cross-read.mts ships with the copied hooks, and a guard beside no copy of it reads nothing', withFixture((fx) => {
-  assert.ok(require('./install/alfred-code.js').HOOK_MODULES.includes('cross-read.mts'), 'the copy route carries it');
-  const hooks = path.join(__dirname, '..', 'stack', 'hooks');
+  assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('cross-read.mts'), 'the copy route carries it');
+  const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
   const copy = path.join(fx.outer, 'hooks-copy');
   fs.mkdirSync(copy);
   for (const f of fs.readdirSync(hooks)) if (fs.statSync(path.join(hooks, f)).isFile() && f !== 'cross-read.mts') fs.copyFileSync(path.join(hooks, f), path.join(copy, f));
@@ -307,17 +332,17 @@ test('cross-read.mts ships with the copied hooks, and a guard beside no copy of 
 }));
 
 // ---- the shell route and the one-prompt join (plan outside-workspace-reads, task 2) ----------------------------------
-const bash = (command, more = {}) => ({ tool_name: 'Bash', tool_input: { command }, ...more });
-const reasonOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
-const contextOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
-const count = (text, part) => text.split(part).length - 1;
+const bash = (command: string, more: Payload = {}) => ({ tool_name: 'Bash', tool_input: { command }, ...more });
+const reasonOf = (r: Run) => JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
+const contextOf = (r: Run) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+const count = (text: string, part: string) => text.split(part).length - 1;
 
 test('a database opened by name asks', withFixture((fx) => {
   const db = fx.put('other-proj/mem.db');
   const r = asks(fx, bash(`sqlite3 ${db} "delete from t"`), {}, 'a database by its path');
   assert.match(askText(r), /^alfred-code guard-cross-project-write: Bash reads outside this workspace/);
-  assert.strictEqual(blockRows(fx, 'xr')[0].detail.branch, 'read-outside');
-  assert.deepStrictEqual(blockRows(fx, 'xr')[0].detail.names, ['mem.db'], 'basenames only');
+  assert.strictEqual(blockRows(fx, 'xr')[0]?.detail.branch, 'read-outside');
+  assert.deepStrictEqual(blockRows(fx, 'xr')[0]?.detail.names, ['mem.db'], 'basenames only');
   asks(fx, bash(`cat ${fx.other}`), {}, 'a plain cat');
   asks(fx, bash(`cat ${path.dirname(fx.other)}/*.md`), {}, 'a glob names the folder it starts in');
   asks(fx, bash('cat "$HOME/other-proj/notes.md"'), {}, 'a $HOME spelling');
@@ -331,7 +356,7 @@ test('a home search asks', withFixture((fx) => {
   for (const command of ["find ~ -name '*.db'", `find ${outer} -name x`, 'find / -name x', `rg x ${outer}`, `grep -r x ${fx.home}`]) {
     asks(fx, bash(command), {}, command);
     const rows = blockRows(fx, 'xr');
-    assert.strictEqual(rows[rows.length - 1].detail.branch, 'search-outside', command);
+    assert.strictEqual(rows[rows.length - 1]?.detail.branch, 'search-outside', command);
   }
   passes(fx, bash(`ls ${fx.home}`), {}, 'a listing of the home folder names no project');
   passes(fx, bash('find . -name x'), {}, 'a search in the project');
@@ -371,7 +396,7 @@ test('system paths and missing paths pass', withFixture((fx) => {
 }));
 
 test('an unread script beside a zone read names the read', withFixture((fx) => {
-  const { SCAN_LIMITS } = require('../stack/hooks/hook-prelude.js');
+  const { SCAN_LIMITS } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
   const huge = fx.put('scratch/huge.sh', `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
   const command = bash(`sqlite3 ${fx.put('other-proj/mem.db')} 'select 1'; bash ${huge}`);
   assert.match(reasonOf(denies(fx, command, {}, 'an unreadable script and a zone read, default level')), /^Not asked - take this route instead: run a smaller piece of the command that the guard can read\n/);
@@ -394,7 +419,7 @@ test('a drive path is a candidate on win32', { skip: process.platform !== 'win32
 }));
 
 test('the also-reads clause survives long write paths', withFixture((fx) => {
-  const long = (name) => fx.put(`${name}${'d'.repeat(120 - name.length)}/f.txt`);
+  const long = (name: string) => fx.put(`${name}${'d'.repeat(120 - name.length)}/f.txt`);
   const first = long('first-');
   const r = asks(fx, bash(`cat ${first} > ${path.join(path.dirname(first), 'out'.padEnd(120, 'o'))}`), {}, 'long paths');
   assert.match(reasonOf(r), /also reads outside this workspace/);
@@ -428,7 +453,7 @@ test('65 path words judge only 64', withFixture((fx) => {
 }));
 
 test('long zone paths in one shell call keep both required phrases before the paths', withFixture((fx) => {
-  const long = (name) => fx.put(`${name}${'d'.repeat(200 - name.length)}/f.txt`);
+  const long = (name: string) => fx.put(`${name}${'d'.repeat(200 - name.length)}/f.txt`);
   const files = ['aa-', 'bb-', 'cc-', 'dd-'].map(long);
   const r = asks(fx, bash(`cat ${files.join(' ')}`), {}, 'four long zone paths');
   const shown = askText(r);
@@ -508,7 +533,7 @@ test('the plugin\'s own root is open to read, a sibling folder is not', withFixt
 
 test('the dispatcher gives ONE ask for a write past the project and a read past the workspace', withFixture((fx) => {
   fx.put('other-proj/a');
-  const dispatcher = path.join(__dirname, '..', 'stack', 'hooks', 'shell-guards.js');
+  const dispatcher = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'shell-guards.js');
   const r = spawnSync(process.execPath, [dispatcher], {
     cwd: fx.proj, encoding: 'utf8', env: envOf(fx),
     input: JSON.stringify({ cwd: fx.proj, session_id: 'xr', hook_event_name: 'PreToolUse', ...bash(`cat ${fx.at('other-proj', 'a')} > ${fx.at('other-proj', 'b')}`) }),
@@ -579,7 +604,7 @@ test('a session launched in a linked worktree or a subfolder reads its own tool-
 
 test('a directory the user granted Claude Code opens for reads, from the account settings file only', withFixture((fx) => {
   const granted = path.dirname(fx.other);
-  const grant = (...dirs) => JSON.stringify({ permissions: { additionalDirectories: dirs } });
+  const grant = (...dirs: string[]) => JSON.stringify({ permissions: { additionalDirectories: dirs } });
   const account = fx.at('.claude', 'settings.json');
   asks(fx, read(fx.other), {}, 'no grant');
   fx.put('.claude/settings.json', grant(granted));
@@ -622,14 +647,14 @@ test('ls -r is a reverse sort, not a recursive search, outside PowerShell', with
   asks(fx, bash('ls --recursive ~'), {}, 'ls --recursive');
   asks(fx, bash(`Get-ChildItem -recurse ${path.dirname(fx.other)}`), {}, 'Get-ChildItem -recurse');
   asks(fx, bash('gci -r ~'), {}, 'gci -r');
-  const powershell = (command) => ({ tool_name: 'PowerShell', tool_input: { command } });
+  const powershell = (command: string) => ({ tool_name: 'PowerShell', tool_input: { command } });
   asks(fx, powershell('ls -r ~'), {}, 'ls -r is Get-ChildItem -Recurse under PowerShell');
   asks(fx, powershell(`dir -Recurse ${path.dirname(fx.other)}`), {}, 'dir -Recurse under PowerShell');
   passes(fx, powershell('ls ~'), {}, 'a plain listing under PowerShell');
 }));
 
 test('a grant of the account folder, or of one holding it, opens no other project\'s folder under projects/', withFixture((fx) => {
-  const grant = (...dirs) => JSON.stringify({ permissions: { additionalDirectories: dirs } });
+  const grant = (...dirs: string[]) => JSON.stringify({ permissions: { additionalDirectories: dirs } });
   const lib = fx.put('lib/x');
   fx.put('.claude/settings.json', grant('~/lib'));
   passes(fx, read(lib), {}, 'a grant of a plain folder opens its files');
@@ -646,7 +671,7 @@ test('a grant of the account folder, or of one holding it, opens no other projec
 // ---- sqlite3 and interpreter calls on a path past the workspace (session audit fixes, B6) ---------------------------
 // The sibling sits beside the fake home, outside the project zone, so only the write half can judge it.
 const WINDOWS = process.platform === 'win32';
-function outsideDb(fx) {
+function outsideDb(fx: Fixture): { db: string; relative: string } {
   const dir = path.join(fx.outer, 'Other');
   fs.mkdirSync(dir, { recursive: true });
   const db = path.join(dir, 'db');

@@ -2475,7 +2475,7 @@ test('guard-cross-project-write: the shell routes around the file tools the same
 
 test("guard-cross-project-write: a read outside the home folder's project area stays open", () => {
   // The handoff card must be SPECIFIC, which takes reading B. This fixture's other project sits under the temp dir, not the
-  // home folder, so the read half (guard-cross-read.test.js) leaves it alone.
+  // home folder, so the read half (guard-cross-read.test.mts) leaves it alone.
   assert.equal(xpBash(`cat ${path.join(XP_OTHER, 'src', 'a.ts')}`), 0, 'reading a file there');
   assert.equal(xpBash(`grep -rn "Foo" ${XP_OTHER}`), 0, 'searching there');
   assert.equal(xpBash(`git -C ${XP_OTHER} log --oneline -5`), 0, 'read-only git in the other checkout');
