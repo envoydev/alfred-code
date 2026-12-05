@@ -1,7 +1,7 @@
 // plugins-root.mts - the folder Claude Code keeps its plugins under: installed_plugins.json, known_marketplaces.json, cache/
 // and marketplaces/. It is <config dir>/plugins unless CLAUDE_CODE_PLUGIN_CACHE_DIR moves it - despite its name the variable
 // sets that whole root, the cache in its cache/ folder (code.claude.com/docs/en/plugins/loading, 'Find plugins on disk';
-// code.claude.com/docs/en/env-vars). One home: lsp-coverage.js beside it and scripts/hud-statusline.js read the root here.
+// code.claude.com/docs/en/env-vars). One home: lsp-coverage.mts beside it and scripts/hud-statusline.js read the root here.
 import os from 'node:os';
 import path from 'node:path';
 

@@ -39,7 +39,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   receipt the model writes cost a prompt, and a headless run could not write them at all. Since 2.8.0 it
   is always `<data root>/docs` (the user's ruling of 2026-10-20): `ALFRED_CODE_DOCS_PATH` is retired - no run writes it,
   every reader still reads a leftover one first for the 2.x line, and every code home of the fallback spells
-  `<data root>/docs` (`scripts/docs-root-default.test.js` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
+  `<data root>/docs` (`scripts/docs-root-default.test.mts` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
   by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.js dataIgnoreText`, `alfred-code.js ignoreStep`), and an update removes the
   docs root's own file and the nested ones earlier releases wrote (`history/`, the run book's `project-capabilities/`, the
   project memory folder) while each holds exactly the stack's text (`docs.pruneNestedIgnores`). A docs root OUTSIDE the data root, or under a data root whose file is

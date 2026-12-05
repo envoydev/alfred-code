@@ -31,7 +31,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const prefs = require('./preferences-command.mts');
 const client = require('./mcp-client.mts');
-const lsp = require('./lsp-coverage.js');
+const lsp = require('./lsp-coverage.mts');
 const { pluginsRoot } = require('./plugins-root.mts');
 // A hook engine beside the skills folder (the plugin, a real copy in .claude), else in the project's .claude/hooks: a
 // script reached through a link runs from the store, .alfred/stack, where no engine sits.
@@ -672,7 +672,7 @@ const defaultEntries = (adapters) => Object.entries(adapters.jobs || {}).filter(
 // deny list narrows the ranks, and a job left with no rank is left out whole - a seat is told only its own jobs. A job the
 // user's doc ranks with nothing this actor reaches takes the stack's order for it (spec N1, N3): a seat would otherwise
 // lose the job's line, and the main session its order.
-// No enabled plugin's language server, on PATH, maps a file type the project holds (lsp-coverage.js).
+// No enabled plugin's language server, on PATH, maps a file type the project holds (lsp-coverage.mts).
 const NO_LSP = 'no language server covers this project';
 function resolveOrder({ entries, adapters = readAdapters(), inventory = null, reach, agent = false })
 {

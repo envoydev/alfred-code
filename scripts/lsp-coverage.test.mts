@@ -1,25 +1,36 @@
-'use strict';
 // Whether a language server covers the project (spec N2): the enabled plugins' declared servers, each on PATH or not,
 // against the file types the project holds. Checked at install time, read at every start, so LSP leaves the tool order
 // only where it would answer nothing.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const lsp = require(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'lsp-coverage.js'));
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const lsp = require(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'lsp-coverage.mts')) as typeof import('../stack/skills/capture-preferences/scripts/lsp-coverage.mts');
 
 delete process.env.ALFRED_CODE_DATA_PATH;
 // A moved plugins root in the developer's shell would move every sandbox's records; the cases that test it set it themselves.
 delete process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR;
 
-const writeJson = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
-const writeText = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const writeJson = (file: string, value: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
+const writeText = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
 // A config dir with one installed plugin per entry of `plugins` ({ name, decl: 'manifest' | 'market' | 'file', projectPath }),
 // each declaring one server, `command` mapping `exts`; a project dir; and a bin dir for stub commands.
-function sandbox({ plugins = [] } = {})
+interface SandboxPlugin
+{
+    name: string;
+    command: string;
+    exts: string[];
+    decl: string;
+    projectPath?: string | null;
+    enabled?: boolean;
+}
+function sandbox({ plugins = [] }: { plugins?: SandboxPlugin[] } = {})
 {
     const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lsp-coverage-')));
     const config = path.join(work, 'config');
@@ -28,13 +39,13 @@ function sandbox({ plugins = [] } = {})
     fs.mkdirSync(root, { recursive: true });
     fs.mkdirSync(bin, { recursive: true });
     const market = path.join(work, 'market');
-    const records = {};
-    const entries = [];
+    const records: Record<string, unknown[]> = {};
+    const entries: unknown[] = [];
     for (const p of plugins)
     {
         const installPath = path.join(work, 'cache', p.name);
         fs.mkdirSync(installPath, { recursive: true });
-        const servers = { [p.name]: { command: p.command, extensionToLanguage: Object.fromEntries(p.exts.map((e) => [e, 'lang'])) } };
+        const servers = { [p.name]: { command: p.command, extensionToLanguage: Object.fromEntries(p.exts.map((e): [string, string] => [e, 'lang'])) } };
         if (p.decl === 'manifest') writeJson(path.join(installPath, '.claude-plugin', 'plugin.json'), { name: p.name, lspServers: servers });
         if (p.decl === 'file') writeJson(path.join(installPath, '.lsp.json'), servers);
         if (p.decl === 'market') entries.push({ name: p.name, source: `./plugins/${p.name}`, lspServers: servers });
@@ -45,10 +56,10 @@ function sandbox({ plugins = [] } = {})
     writeJson(path.join(config, 'plugins', 'installed_plugins.json'), { version: 2, plugins: records });
     writeJson(path.join(config, 'plugins', 'known_marketplaces.json'), { demo: { installLocation: market } });
     const env = { ...process.env, CLAUDE_CONFIG_DIR: config, PATH: bin };
-    const enabled = new Map(plugins.map((p) => [p.name, p.enabled !== false]));
-    const stub = (name) => { const f = path.join(bin, name); writeText(f, '#!/bin/sh\n'); fs.chmodSync(f, 0o755); return f; };
-    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-    const commit = (files) =>
+    const enabled = new Map(plugins.map((p): [string, boolean] => [p.name, p.enabled !== false]));
+    const stub = (name: string) => { const f = path.join(bin, name); writeText(f, '#!/bin/sh\n'); fs.chmodSync(f, 0o755); return f; };
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    const commit = (files: string[]) =>
     {
         git('init', '-q');
         for (const f of files) writeText(path.join(root, f), 'x\n');
@@ -108,7 +119,7 @@ test('a server on PATH whose extensions match a tracked file covers them', () =>
         s.commit(['src/a.ts', 'README.md']);
         const r = lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled: s.enabled });
         assert.deepStrictEqual(r.covered, ['.ts']);
-        assert.strictEqual(r.servers[0].onPath, true);
+        assert.strictEqual(r.servers[0]?.onPath, true);
         assert.strictEqual(lsp.coverageLine(r), 'lsp: covers .ts (ts-lsp)');
     }
     finally { s.done(); }
@@ -121,7 +132,7 @@ test('a declared server whose command is not on PATH covers nothing, and the lin
     {
         s.commit(['a.ts']);
         const r = lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled: s.enabled });
-        assert.strictEqual(r.servers[0].onPath, false);
+        assert.strictEqual(r.servers[0]?.onPath, false);
         assert.deepStrictEqual(r.covered, []);
         assert.deepStrictEqual(r.missing, [{ plugin: 'ts-lsp', command: 'tsls' }]);
         assert.strictEqual(lsp.coverageLine(r), "lsp: none covers this project's files - navigation starts at the grep; ts-lsp's tsls is not on PATH; /alfred-code:update checks again");
@@ -149,7 +160,7 @@ test('outside git the walk skips .git, node_modules, .claude and the data root, 
     try
     {
         for (const f of ['node_modules/x.n', '.claude/x.c', '.alfred/docs/x.d', '.git/x.g']) writeText(path.join(s.root, f), 'x');
-        const exts = (cap) => [...lsp.projectExtensions({ projectRoot: s.root, walkCap: cap })].sort();
+        const exts = (cap: number) => [...lsp.projectExtensions({ projectRoot: s.root, walkCap: cap })].sort();
         writeText(path.join(s.root, 'a.a'), 'x');
         writeText(path.join(s.root, 'b.b'), 'x');
         assert.deepStrictEqual(exts(3), ['.a', '.b'], 'one under the cap');
@@ -236,7 +247,7 @@ test('an empty project and a capped walk that found nothing are not settled', ()
         const none = lsp.computeCoverage({ projectRoot: s.root, env: { ...s.env, PATH: '' }, enabled: s.enabled });
         assert.deepStrictEqual([none.settled, none.covered], [true, []], 'a whole walk that found nothing is settled');
         assert.strictEqual(lsp.writeCoverage(s.root, capped), true);
-        assert.strictEqual(lsp.readCoverage(s.root).settled, false);
+        assert.strictEqual(lsp.readCoverage(s.root)?.settled, false);
     }
     finally { s.done(); }
 });
@@ -303,7 +314,7 @@ test('a plugin the settings do not name follows its defaultEnabled, the marketpl
     {
         s.stub('tsls');
         writeText(path.join(s.root, 'a.ts'), 'x');
-        const covered = (enabled) => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled }).covered;
+        const covered = (enabled: Map<string, boolean>) => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled }).covered;
         assert.deepStrictEqual(covered(new Map()), ['.ts'], 'no entry and no defaultEnabled: on');
         const manifest = path.join(s.work, 'cache', TS.name, '.claude-plugin', 'plugin.json');
         writeJson(manifest, { ...JSON.parse(fs.readFileSync(manifest, 'utf8')), defaultEnabled: false });
@@ -324,8 +335,8 @@ test('a plugin an enabled plugin depends on is on, whatever its defaultEnabled',
     {
         s.stub('tsls');
         writeText(path.join(s.root, 'a.ts'), 'x');
-        const edit = (name, change) => { const file = path.join(s.work, 'cache', name, '.claude-plugin', 'plugin.json'); writeJson(file, { ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change }); };
-        const covered = (enabled) => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled }).covered;
+        const edit = (name: string, change: Record<string, unknown>) => { const file = path.join(s.work, 'cache', name, '.claude-plugin', 'plugin.json'); writeJson(file, { ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change }); };
+        const covered = (enabled: Map<string, boolean>) => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled }).covered;
         edit(TS.name, { defaultEnabled: false });
         assert.deepStrictEqual(covered(new Map([['host', true]])), [], 'no dependency yet: off by its default');
         for (const dep of [TS.name, `${TS.name}@demo`, { name: TS.name }, { name: TS.name, marketplace: 'demo', version: '^1.0.0' }])
@@ -413,7 +424,7 @@ test('in git the untracked files are read beside the tracked ones, whatever the 
 // known_marketplaces.json with the cache (code.claude.com/docs/en/plugins/loading, 'Find plugins on disk').
 test('pluginsRoot: CLAUDE_CODE_PLUGIN_CACHE_DIR when set, else <config dir>/plugins', () =>
 {
-    const { pluginsRoot } = require(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.mts'));
+    const { pluginsRoot } = require(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.mts')) as typeof import('../stack/skills/capture-preferences/scripts/plugins-root.mts');
     const config = path.resolve('acct');
     assert.strictEqual(pluginsRoot({ CLAUDE_CONFIG_DIR: config }), path.join(config, 'plugins'));
     assert.strictEqual(pluginsRoot({}, config), path.join(config, 'plugins'), 'the caller\'s own account dir');
@@ -432,7 +443,7 @@ test('a moved plugins root: the records are read there - unset reads the config 
         s.commit(['a.ts']);
         const moved = path.join(s.work, 'moved-plugins');
         fs.renameSync(path.join(s.config, 'plugins'), moved);
-        const at = (env) => lsp.computeCoverage({ projectRoot: s.root, env, enabled: s.enabled }).covered;
+        const at = (env: NodeJS.ProcessEnv) => lsp.computeCoverage({ projectRoot: s.root, env, enabled: s.enabled }).covered;
         assert.deepStrictEqual(at({ ...s.env, CLAUDE_CODE_PLUGIN_CACHE_DIR: moved }), ['.ts']);
         assert.deepStrictEqual(at(s.env), [], 'unset: the config dir holds no records now');
         assert.deepStrictEqual(at({ ...s.env, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(s.work, 'nowhere') }), []);

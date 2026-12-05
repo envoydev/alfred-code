@@ -613,7 +613,7 @@ function toolsRefreshLines(projectRoot, log, { spawn = spawnSync } = {})
     return out;
 }
 
-// Whether a language server covers the project (lsp-coverage.js, spec N2), checked on EVERY run - an inventory or not, a
+// Whether a language server covers the project (lsp-coverage.mts, spec N2), checked on EVERY run - an inventory or not, a
 // docs root pending or not (alfred-code.js runLayers calls it outside the docs block, final review M8) - by the snapshot's
 // tools.js in its own process, so a huge tree costs the run at most its cap; the tool order reads the file.
 // It speaks only when the result changed, so a re-run is quiet.
