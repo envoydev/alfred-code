@@ -1424,7 +1424,7 @@ test('seed: on the plugin route the copied engines still run, with no copy-route
         });
         return { files: fs.readdirSync(path.join(repo, '.claude', 'hooks')).sort(), runs };
     } });
-    assert.deepStrictEqual(result.files, ['docs.js', 'handoff-command.mts', 'handoff.js', 'history-command.mts', 'history.js', 'layout.js', 'model-windows.json', 'package.json', 'plan-status-command.mts', 'plan-status.js', 'secret-chain.mts', 'secrets-run.js', 'workspace-file.js'], 'only the engines, the window table and the CommonJS marker');
+    assert.deepStrictEqual(result.files, ['docs.js', 'handoff-command.mts', 'handoff.js', 'history-command.mts', 'history.js', 'layout.js', 'model-windows.json', 'package.json', 'plan-status-command.mts', 'plan-status.js', 'secret-chain.mts', 'secrets-run-command.mts', 'secrets-run.js', 'workspace-file.js'], 'only the engines, the window table and the CommonJS marker');
     for (const run of result.runs)
     {
         assert.strictEqual(run.status, 0, `${run.file}: ${run.stderr}`);

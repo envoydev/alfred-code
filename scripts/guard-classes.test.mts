@@ -31,7 +31,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-read-whole-file.js': { route: 12, critical: 0, routine: 0 },
   'stack/hooks/guard-secret-value.js': { route: 9, critical: 1, routine: 0 },
   'stack/hooks/guard-stop-contract.js': { route: 3, critical: 0, routine: 0 },
-  'stack/hooks/guard-unapproved-dispatch.js': { route: 7, critical: 0, routine: 0 },
+  'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 7, critical: 0, routine: 0 },
   'stack/hooks/guard-ungated-commit.js': { route: 7, critical: 2, routine: 0 },
   'stack/hooks/shell-guards.js': { route: 4, critical: 0, routine: 0 },
   'stack/hooks/docs-session.js': { route: 1, critical: 0, routine: 0 },

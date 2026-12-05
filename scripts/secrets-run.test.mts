@@ -1,28 +1,31 @@
-'use strict';
 // secrets-run.js - the MCP server launcher (workspace layering release 2, T5, AC21): a server registered through it gets
 // the workspace chain's values in its environment, stdout passes untouched (it is the protocol), stderr is masked.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const runtime = require('./install/runtime.mts');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import * as runtime from './install/runtime.mts';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const require = createRequire(import.meta.url);
+type EnvVars = Record<string, string | undefined>;
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'secrets-run-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ENV = (() =>
 {
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
+    const env: EnvVars = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
     for (const k of Object.keys(env)) if (/^ALFRED_CODE_|^CLAUDE_PROJECT_DIR$/.test(k)) delete env[k];
     env.ALFRED_CODE_WORKSPACE = '1';   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
     return env;
 })();
 // `spec` maps a folder to { file, store, data, local } (secret-chain.test.mts's tree); every folder is stamped and gets
 // the runner with the two engines it requires beside it, as an install copies them.
-const tree = (spec) =>
+interface TreeNode { data?: string; record?: Partial<WorkspaceRecord>; store?: string; local?: string }
+const tree = (spec: Record<string, TreeNode>): ((rel?: string) => string) =>
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -31,7 +34,7 @@ const tree = (spec) =>
         const data = path.join(dir, ...(o.data || '.alfred').split('/'));
         fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
-        for (const f of ['secrets-run.js', 'secret-chain.mts', 'layout.js', 'workspace-file.js']) ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
+        for (const f of ['secrets-run.js', 'secret-chain.mts', 'layout.js', 'workspace-file.js']) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
         fs.mkdirSync(data, { recursive: true });
         if (o.record !== undefined) putWorkspace(dir, o.record, { dataRoot: o.data || '.alfred' });
         if (o.store !== undefined) fs.writeFileSync(path.join(data, '.secrets'), o.store);
@@ -40,7 +43,7 @@ const tree = (spec) =>
     return (rel = '.') => path.join(top, ...rel.split('/'));
 };
 const VALUES = { kid: 'kid-a1', rootA: 'root-a', rootB: 'root-b' };
-const three = (extra = {}) => tree({
+const three = (extra: { ws?: TreeNode; api?: TreeNode } = {}) => tree({
     'ws': { record: { children: ['api'] }, store: `A=${VALUES.rootA}\nB=${VALUES.rootB}\n`, ...extra.ws },
     'ws/api': { record: { parent: '..' }, store: `A=${VALUES.kid}\n`, ...extra.api },
 });
@@ -56,9 +59,9 @@ fs.writeFileSync(SERVER, [
     "if (how === 'exit') process.exit(Number(rest[0]));",
     '',
 ].join('\n'));
-const runner = (proj) => path.join(proj, '.claude', 'hooks', 'secrets-run.js');
-const launch = (proj, cwd, args, env = {}) => spawnSync(process.execPath, [runner(proj), '--', process.execPath, SERVER, ...args], { cwd, env: { ...ENV, ...env }, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+const runner = (proj: string) => path.join(proj, '.claude', 'hooks', 'secrets-run.js');
+const launch = (proj: string, cwd: string, args: string[], env: EnvVars = {}) => spawnSync(process.execPath, [runner(proj), '--', process.execPath, SERVER, ...args], { cwd, env: { ...ENV, ...env }, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+const filesUnder = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 
 test('the server gets the chain\'s keys, presence printed, no value (AC21)', () =>
 {
@@ -113,7 +116,7 @@ test('cwd in an unrelated folder passes no chain value and says so in one stderr
     assert.strictEqual(r.stdout.replace(/\r/g, ''), 'A undefined -\nB undefined -\n');
     const lines = r.stderr.split(/\r?\n/).filter((l) => l.startsWith('# secrets-run: '));
     assert.strictEqual(lines.length, 1, r.stderr);
-    assert.match(lines[0], /no chain value/);
+    assert.match(lines[0] ?? '', /no chain value/);
     const sibling = launch(at('ws/api'), at('ws'), ['presence', 'A']);
     assert.strictEqual(sibling.stdout.replace(/\r/g, ''), 'A undefined -\n', 'a parent is no descendant of the child\'s runner');
 });
@@ -141,19 +144,21 @@ test('the exit code is the command\'s; a missing command exits 1 with one line',
 
 test('on win32 the command line is runtime.mts commandPlan\'s', () =>
 {
-    const run = require('../stack/hooks/secrets-run.js');
-    for (const [bin, full] of [['tool', 'C:\\bin\\tool.exe'], ['shim', 'C:\\bin\\shim.cmd']])
+    const run = require('../stack/hooks/secrets-run-command.mts') as typeof import('../stack/hooks/secrets-run-command.mts');
+    const binaries: [string, string][] = [['tool', 'C:\\bin\\tool.exe'], ['shim', 'C:\\bin\\shim.cmd']];
+    for (const [bin, full] of binaries)
         for (const argv of [['--stdio'], ['{"k":"a&b"}'], ['%PATH%', 'x y'], ['a\nb'], []])
         {
-            const seams = { platform: 'win32', resolve: () => full };
+            const seams: { platform: NodeJS.Platform; resolve: () => string } = { platform: 'win32', resolve: () => full };
             const opts = { env: { ComSpec: 'C:\\Windows\\system32\\cmd.exe' } };
             assert.deepStrictEqual(run.commandPlan(bin, argv, opts, seams), runtime.commandPlan(bin, argv, opts, seams), `${bin} ${JSON.stringify(argv)}`);
         }
     assert.ok(run.commandPlan('shim', ['a\nb'], {}, { platform: 'win32', resolve: () => 'C:\\bin\\shim.cmd' }).why, 'a line break is refused');
     assert.deepStrictEqual(run.commandPlan('node', ['x'], {}, { platform: 'darwin' }), { cmd: 'node', args: ['x'], opts: { windowsHide: true } });
-    for (const [cmd, pathEnv] of [['tool', 'C:\\a;C:\\b'], ['C:\\b\\tool.cmd', '']])
+    const lookups: [string, string][] = [['tool', 'C:\\a;C:\\b'], ['C:\\b\\tool.cmd', '']];
+    for (const [cmd, pathEnv] of lookups)
     {
-        const isFile = (p) => p === 'C:\\b\\tool.cmd';
+        const isFile = (p: string) => p === 'C:\\b\\tool.cmd';
         assert.strictEqual(run.resolveWin(cmd, { PATH: pathEnv }, isFile), runtime.resolveWin(cmd, { PATH: pathEnv }, isFile));
     }
 });

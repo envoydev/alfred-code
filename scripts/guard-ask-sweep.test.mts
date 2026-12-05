@@ -58,7 +58,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-stop-contract.js': { [MARKER.stop]: 12, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
   'stack/hooks/shell-guards.js': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
   'stack/hooks/guard-secret-value.js': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
-  'stack/hooks/secrets-run.js': { [MARKER.cli]: 1 },
+  'stack/hooks/secrets-run-command.mts': { [MARKER.cli]: 1 },
   'stack/hooks/docs-session.js': { [MARKER.fallback]: 1, [MARKER.stop]: 2 },
   'stack/hooks/preferences-session.js': { [MARKER.fallback]: 1 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
@@ -72,7 +72,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-fresh-session-start.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-protected-force-push.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-read-whole-file.js': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-unapproved-dispatch.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-unapproved-dispatch-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-ungated-commit.js': { [MARKER.blockCall]: 1 },
   // the verdict builder and its answer; emit asks through the helper, so each site only names the verdict
   'scripts/run-dir-gate/verdict.mts': { [MARKER.runDir]: 2 },
