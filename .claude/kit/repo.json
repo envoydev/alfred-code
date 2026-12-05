@@ -206,9 +206,9 @@
       ],
       "notes": [
         "Agents are called seats in this repo; the audit's 'agent' means a seat.",
-        "PROFILES are listed by `node scripts/profile-fixture.js --help`: every `stacks` key of `meta/recommendations.json` plus `bare`; a key with no markers fails its test, and each profile's marker files are the script's `MARKERS`.",
-        "The fixture tool is `node scripts/profile-fixture.js <profile> <WORKDIR>`: it exports the tree once, registers the export as the stack's marketplace on an isolated account dir (through a one-entry stand-in catalog it writes into the export), installs the always seed plus the profile's selection as setup would accept, and prints the map command.",
-        "The fixture clean step is `node scripts/profile-fixture.js --clean <WORKDIR>`, which removes only what the fixture script writes and prints `removed:` and `left:`.",
+        "PROFILES are listed by `node scripts/profile-fixture.mts --help`: every `stacks` key of `meta/recommendations.json` plus `bare`; a key with no markers fails its test, and each profile's marker files are the script's `MARKERS`.",
+        "The fixture tool is `node scripts/profile-fixture.mts <profile> <WORKDIR>`: it exports the tree once, registers the export as the stack's marketplace on an isolated account dir (through a one-entry stand-in catalog it writes into the export), installs the always seed plus the profile's selection as setup would accept, and prints the map command.",
+        "The fixture clean step is `node scripts/profile-fixture.mts --clean <WORKDIR>`, which removes only what the fixture script writes and prints `removed:` and `left:`.",
         "The session-surface tool is `HOME=<home> node scripts/session-surface.js <project> --config-dir <account> --run-hooks --listing-fraction <f> --window <WINDOW> --json`; its JSON prints no machine path, and exit 1 means a hook wrote outside the project (a S4 finding with the path).",
         "`scripts/session-surface.js` leaves `session-surface-*` folders in the OS temp dir; the cleanup proves none remain with `find <tmp> -maxdepth 1 -name 'session-surface-*'`.",
         "`scripts/session-surface.js` encodes currency rows and its comments name the page each came from: a DRIFTED row is corrected there too; it reads `skillListingMaxDescChars` from the fixture's settings with `LISTING_MAX_DESC` as the fallback, and models only the default Project instructions value (`AGENTS_FILES`).",

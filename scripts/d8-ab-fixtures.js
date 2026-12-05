@@ -1,6 +1,6 @@
 'use strict';
 // THE D8 A/B FIXTURES - the tracked builder the billed D8 A/B of 2026-11-03 stands on.
-// `scripts/profile-fixture.js` writes only a stack's marker files; this lays a task's real code over a profile-fixture
+// `scripts/profile-fixture.mts` writes only a stack's marker files; this lays a task's real code over a profile-fixture
 // project: a shared base (`common/angular`, `common/dotnet`), then the task's own `files/`. A task's `reference/` (one
 // correct answer) is laid only by `check` and shown to the grader - never by `build`.
 //
@@ -118,7 +118,7 @@ function writeGitignore(project, task)
 // use) would be stray code in the run's base, so they go.
 function removeStrayMarkers(profile, project, entries)
 {
-    const { MARKERS } = require('./profile-fixture.js');
+    const { MARKERS } = require('./profile-fixture.mts');
     const laid = new Set(entries.map((e) => e.rel));
     const removed = [];
     for (const rel of Object.keys(MARKERS[profile] || {}))
@@ -305,7 +305,7 @@ function git(project, args)
 function buildFixture(id, workdir, { exportDir, cacheDir = defaultCache() } = {})
 {
     const task = loadTask(id);
-    const { fixture } = require('./profile-fixture.js');
+    const { fixture } = require('./profile-fixture.mts');
     const made = fixture(task.profile, workdir, { exportDir, out: () => {} });
     const { project, account, home } = made;
     const entries = layout(id);
@@ -313,7 +313,7 @@ function buildFixture(id, workdir, { exportDir, cacheDir = defaultCache() } = {}
     removeStrayMarkers(task.profile, project, entries);
     writeGitignore(project, task);
     generate(task, project);
-    // profile-fixture's own install.log, so `profile-fixture.js --clean` takes it with the rest.
+    // profile-fixture's own install.log, so `profile-fixture.mts --clean` takes it with the rest.
     install(task, project, toolEnv(cacheDir, home), made.log);
     git(project, ['config', 'user.name', 'Fixture Dev']);
     git(project, ['config', 'user.email', 'dev@fixture.invalid']);

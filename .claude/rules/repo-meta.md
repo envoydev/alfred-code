@@ -101,7 +101,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
   status, and a named file or folder is read whole as before. The collector's `context.json` lists a key a member's
   `.variables` answers with that member's `rel` as its `from`.
   `scripts/agents-md-check.js` - a project's AGENTS.md (and CLAUDE.md) files against the tree they describe, read-only
-  and no model call. `scripts/profile-fixture.js` - one throwaway project per tech profile (a `stacks` key or `bare`), installed
+  and no model call. `scripts/profile-fixture.mts` - one throwaway project per tech profile (a `stacks` key or `bare`), installed
   from this tree on an isolated account dir: the export is registered as the stack's marketplace BEFORE the installer runs, or the
   installer takes the released core from GitHub (measured 2026-10-16) - through a one-entry `envoydev` catalog the run writes into the
   export (`standInCatalog`; the real catalog lives in envoydev/plugins-marketplaces since 2026-11-14, never a git checkout); its `MARKERS` must cover every `stacks` key (its test fails
