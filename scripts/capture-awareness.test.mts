@@ -1,4 +1,3 @@
-'use strict';
 // capture-awareness - one capture for what a session cannot read off the code: what this install carries
 // (AGENTS-AWARENESS.md, the script's), how to build, start, reach, log into and hand-check the app (the run book),
 // the sibling repos it is bound to (RELATED-PROJECTS-AWARENESS.md), all under <docs-path>/awareness/ and imported by
@@ -7,21 +6,33 @@
 // no-secret rule (the doc names WHERE a credential lives, never a value), the rule's copy target, the seats that read
 // the run book before running the app, and the docs engine taking the one domain. The script's own cases are
 // scripts/awareness-state.test.mts and scripts/capabilities-inventory.test.mts.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { repo } = require('./docs-fixture.mts');
-const { lintAskTemplates } = require('./lint-skills.js');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { repo } from './docs-fixture.mts';
+import lintSkills from './lint-skills.js';
 
-const ROOT = path.join(__dirname, '..');
+const { lintAskTemplates } = lintSkills;
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
 const SKILL = 'capture-awareness';
 const DIR = path.join(ROOT, 'stack', 'skills', SKILL);
-const read = (rel) => fs.readFileSync(path.join(DIR, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+// A capture group or a split part the pattern always fills: its text, a failure where it is missing.
+const groupAt = (parts: readonly (string | undefined)[], index = 1): string =>
+{
+    const part = parts[index];
+    assert.ok(part !== undefined, `part ${index} of the match is there`);
+    return part;
+};
+const read = (rel: string) => fs.readFileSync(path.join(DIR, rel), 'utf8');
+const squash = (s: string) => s.replace(/\s+/g, ' ');
 const body = () => read('SKILL.md');
-const asksOf = (text) => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1]);
+const asksOf = (text: string) => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => groupAt(m));
 const REFS = ['agents.md', 'architecture-doc-shapes.md', 'architecture-evidence.md', 'architecture-hazards.md', 'architecture-report-fields.md',
     'architecture-vocabulary-roles.md', 'architecture.md', 'project-code-style-doc-shape.md', 'project-code-style.md', 'project.md', 'related-projects.md'];
 const PARTS = ['project', 'related-projects', 'project-code-style', 'architecture', 'agents'];
@@ -31,14 +42,14 @@ const skeleton = () =>
 {
     const m = read('references/project.md').match(/```markdown\n(Captured: [\s\S]*?)\n```/);
     assert.ok(m, 'references/project.md carries the doc skeleton as a ```markdown block opening with the Captured: stamp');
-    return m[1];
+    return groupAt(m);
 };
 // The sibling doc's shape sits in a four-backtick fence, since it holds a yaml block of its own.
 const relatedShape = () =>
 {
     const m = read('references/related-projects.md').match(/````markdown\n([\s\S]*?)\n````/);
     assert.ok(m, 'references/related-projects.md carries the doc shape in a ````markdown block');
-    return m[1];
+    return groupAt(m);
 };
 // The value check the capture runs over the run book before it reports: a credential key (env or YAML shape, or a
 // lower-case password key) followed by anything but an empty value or a <placeholder> is a value in the doc.
@@ -46,7 +57,7 @@ const VALUE_RE = /(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|password|passwd)[A-Za-z
 
 test('one skill, five parts: the model may load it, and the fresh-session guard lists it as an orchestration run', () =>
 {
-    const front = body().split('---')[1];
+    const front = groupAt(body().split('---'));
     assert.match(front, /^name: capture-awareness$/m);
     assert.doesNotMatch(front, /disable-model-invocation/, 'a description match loads it (spec 1.5)');
     // the 2026-10-30 billed probe: 'note where our Jira and Sentry live' hand-edited the resources doc and one 'document the
@@ -57,7 +68,7 @@ test('one skill, five parts: the model may load it, and the fresh-session guard 
     for (const part of PARTS)
         assert.ok(text.includes(`- ${part}: read \`references/${part}.md\` and follow it.`), `SKILL.md sends the ${part} part to its reference`);
     const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start.js'), 'utf8');
-    const src = /^const ORCHESTRATION = \/(.*)\/;$/m.exec(hook)[1];
+    const src = groupAt(/^const ORCHESTRATION = \/(.*)\/;$/m.exec(hook) ?? []);
     assert.ok(new RegExp(src).test(SKILL), 'guard-fresh-session-start.js ORCHESTRATION matches the capture');
 });
 
@@ -107,8 +118,9 @@ test('the close: one RULE call after the last part, on one part and on the chain
         assert.match(text, new RegExp(`^${field} +<`, 'm'), `the router's close carries ${field}`);
     assert.match(text, /^Live from: +next session - the rule is read at session start/m);
     // Each part's own field template lives in its reference (spec 1.3 step 5).
-    for (const [ref, fields] of [['agents.md', ['Agents:', 'Inventory:', 'Flags:']], ['project.md', ['Project:', 'From repo:', 'Asked:', 'Unknown:', 'Credentials:', 'Value check:', 'Watch:']],
-        ['related-projects.md', ['Related:']], ['project-code-style.md', ['Doc:', 'Verify:', 'Landed:']]])
+    const fieldLists: [string, string[]][] = [['agents.md', ['Agents:', 'Inventory:', 'Flags:']], ['project.md', ['Project:', 'From repo:', 'Asked:', 'Unknown:', 'Credentials:', 'Value check:', 'Watch:']],
+        ['related-projects.md', ['Related:']], ['project-code-style.md', ['Doc:', 'Verify:', 'Landed:']]];
+    for (const [ref, fields] of fieldLists)
         for (const field of fields) assert.match(read(`references/${ref}`), new RegExp(`^${field} +<`, 'm'), `${ref} carries ${field}`);
 });
 
@@ -136,7 +148,7 @@ test('the run book: the eight sections in reading order, each addressable by a s
     for (const h of SECTIONS)
     {
         const at = doc.indexOf(`## ${h}\n`);
-        assert.match(doc.slice(at).split('\n')[1], /^<!-- id: [a-z-]+ -->$/, `${h} carries its id on the line under the heading`);
+        assert.match(doc.slice(at).split('\n')[1] ?? '', /^<!-- id: [a-z-]+ -->$/, `${h} carries its id on the line under the heading`);
     }
 });
 
@@ -161,14 +173,15 @@ test('credentials: never asked for in chat, never in the doc - the doc names whe
     // The keys the user fills by hand: empty, in the project's sensitive data, which the data root's .gitignore covers.
     const tpl = ref.match(/```dotenv\n([\s\S]*?)\n```/);
     assert.ok(tpl, 'the keys are spelled in references/project.md');
-    assert.ok(!VALUE_RE.test(tpl[1]), 'every template key is empty');
-    assert.match(tpl[1], /^[A-Z_]*PASSWORD=$/m, 'a password key, empty');
+    const template = groupAt(tpl);
+    assert.ok(!VALUE_RE.test(template), 'every template key is empty');
+    assert.match(template, /^[A-Z_]*PASSWORD=$/m, 'a password key, empty');
     assert.match(ref, /`<data root>\/\.secrets`, key `<NAME>`/, 'the doc names the store and the key');
     assert.match(skill, /after proving it is ignored: `git check-ignore -q <data root>\/\.secrets` exits 0/, 'the ignore is proven before the write, not assumed');
     assert.match(skill, /never read, rewritten or appended to/, 'a store that exists is the user\'s');
     // One credential home: the old file is named only as what the next install moves into the store.
     assert.doesNotMatch(body(), /credentials\.local\.env/);
-    assert.deepStrictEqual(skill.match(/[^.]*credentials\.local\.env[^.]*/g).map((s) => /is moved into the store by the next install or update/.test(s)), [true]);
+    assert.deepStrictEqual(skill.match(/[^.]*credentials\.local\.env[^.]*/g)?.map((s) => /is moved into the store by the next install or update/.test(s)), [true]);
 });
 
 // M14: the value check is the reference's own command, run as written over a doc holding every shape a credential
@@ -177,7 +190,6 @@ test('credentials: never asked for in chat, never in the doc - the doc names whe
 // no value ever reaches the screen.
 test('M14 the value check catches env, YAML and lower-case password keys, and never prints a value', () =>
 {
-    const { spawnSync } = require('node:child_process');
     // -H: one file is grepped, and a hit still names it.
     const block = read('references/project.md').match(/```bash\n(grep -HnE [^\n]*)\n/);
     assert.ok(block, 'references/project.md carries the value check as a bash grep line');
@@ -198,7 +210,7 @@ test('M14 the value check catches env, YAML and lower-case password keys, and ne
             'SMTP_PASSWORD: <in the vault>',
             '- Credentials live in: `.alfred/.secrets`, key `ADMIN_PASSWORD` - checked for presence',
         ].join('\n') + '\n');
-        const cmd = block[1].split('<docs-path>').join(dir);
+        const cmd = groupAt(block).split('<docs-path>').join(dir);
         const r = spawnSync('bash', ['-c', cmd], { encoding: 'utf8' });
         const hits = r.stdout.split('\n').filter(Boolean);
         for (const v of values) assert.ok(!r.stdout.includes(v), `the value '${v}' reached the screen:\n${r.stdout}`);
@@ -216,22 +228,22 @@ test('the asks: every template marks one recommended option first; each run-book
     assert.deepStrictEqual(lintAskTemplates([{ file: 'SKILL.md', text }, { file: 'references/project.md', text: project }, { file: 'references/related-projects.md', text: related }]), []);
     const router = asksOf(text);
     assert.strictEqual(router.length, 3, 'the part pick, the chain ask and the mode ask');
-    for (const ask of router) assert.match(ask.split('\n').find((l) => /^\s*- /.test(l)), /\(Recommended\)' - /, 'each router ask marks its first option');
-    assert.match(router[0], /^\s*Which awareness part should run\?/);
-    assert.match(router[1], /^\s*Run the awareness capture\? <n> of the five parts need it/);
-    assert.match(router[2], /^\s*Run the seat parts through their analyzer seats or in this session\?/);
+    for (const ask of router) assert.match(ask.split('\n').find((l) => /^\s*- /.test(l)) ?? '', /\(Recommended\)' - /, 'each router ask marks its first option');
+    assert.match(router[0] ?? '', /^\s*Which awareness part should run\?/);
+    assert.match(router[1] ?? '', /^\s*Run the awareness capture\? <n> of the five parts need it/);
+    assert.match(router[2] ?? '', /^\s*Run the seat parts through their analyzer seats or in this session\?/);
     const asks = asksOf(project);
     assert.strictEqual(asks.length, 8, 'the refresh gate, the four gap asks, the anything-else ask, the project-info and resources asks');
-    assert.match(asks[0], /^\s*The project docs exist/);
+    assert.match(asks[0] ?? '', /^\s*The project docs exist/);
     for (const ask of asks.slice(1, 5)) assert.match(ask, /- 'Unknown for now' - /, 'a gap ask lets the answer be unknown - the unattended rule lands there');
-    assert.match(asks[6], /^\s*What is this project, who uses it, and where does it run\?/);
-    assert.match(asks[7], /^\s*Where are this project's tracker, wiki, error monitor and CI\?/);
+    assert.match(asks[6] ?? '', /^\s*What is this project, who uses it, and where does it run\?/);
+    assert.match(asks[7] ?? '', /^\s*Where are this project's tracker, wiki, error monitor and CI\?/);
     const siblings = asksOf(related);
-    assert.match(siblings[0], /^\s*Does this project depend on sibling repos the capture should map\? Each is a local path or a git URL/);
+    assert.match(siblings[0] ?? '', /^\s*Does this project depend on sibling repos the capture should map\? Each is a local path or a git URL/);
     // The ask hook denies a question that tells the user to type into Other (stack/hooks/guard-stop-contract.js OTHER_RE,
     // read over the question since usage audit U11), so no question of the capture names it (audit 2026-11-18 SET-01).
-    for (const ask of [...router, ...asks, ...siblings]) assert.doesNotMatch(ask.trim().split('\n')[0], /\bOther\b/, 'a question that names Other is denied at run time');
-    assert.match(siblings[0], /- 'None - a standalone repo \(Recommended\)' - the doc records the answer with no entry/, 'an unattended run records a standalone repo, never invents siblings');
+    for (const ask of [...router, ...asks, ...siblings]) assert.doesNotMatch(groupAt(ask.trim().split('\n'), 0), /\bOther\b/, 'a question that names Other is denied at run time');
+    assert.match(siblings[0] ?? '', /- 'None - a standalone repo \(Recommended\)' - the doc records the answer with no entry/, 'an unattended run records a standalone repo, never invents siblings');
     assert.match(squash(related), /never options scraped from a filesystem scan/);
     // Spec 1.4: two calls - the gap call holds at most four, the second at most three, 'Anything else?' rides call 1
     // only while it holds three or fewer.
@@ -246,10 +258,11 @@ test('the rule: a pathless copy target the script fills with one import per doc,
     const text = body();
     const target = /COPY TARGET[^\n]*\n\n```markdown\n([\s\S]*?)\n```/.exec(text);
     assert.ok(target, 'SKILL.md carries the rule\'s copy target');
-    const front = target[1].split('---')[1];
+    const ruleText = groupAt(target);
+    const front = groupAt(ruleText.split('---'));
     assert.match(front, /^description: Project awareness - generated by \/capture-awareness; /m);
     assert.ok(!/^paths:/m.test(front), 'pathless - loads in every session and every subagent');
-    assert.match(target[1], /follow it before you build, start, log into or hand-check the app/, 'the rule keeps build');
+    assert.match(ruleText, /follow it before you build, start, log into or hand-check the app/, 'the rule keeps build');
     const { composeAwarenessRule } = require(path.join(DIR, 'scripts', 'awareness-state.js'));
     for (const root of ['.alfred/docs', 'docs/generated/by-alfred'])
     {
@@ -264,11 +277,11 @@ test('the rule: a pathless copy target the script fills with one import per doc,
             const out = composeAwarenessRule({ projectRoot: dir, docs: root });
             assert.strictEqual(out.error, null);
             assert.ok(out.text.includes(`from \`${root}/awareness/\``));
-            assert.deepStrictEqual(out.text.split('\n').filter((l) => l.startsWith('@')),
+            assert.deepStrictEqual(out.text.split('\n').filter((l: string) => l.startsWith('@')),
                 ['AGENTS-AWARENESS.md', 'PROJECT-AWARENESS.md', 'RELATED-PROJECTS-AWARENESS.md'].map((n) => `@../../${root}/awareness/${n}`));
             // The docs it imports are the project's own size, and their import lines grow with the split (2026-10-29: up
             // to six, then the map's line); the rule's own text is the stack's fixed cost - 522 bytes measured 2026-10-30.
-            const fixed = out.text.split('\n').filter((l) => !l.startsWith('@') && !l.startsWith('Architecture map:')).join('\n');
+            const fixed = out.text.split('\n').filter((l: string) => !l.startsWith('@') && !l.startsWith('Architecture map:')).join('\n');
             assert.ok(Buffer.byteLength(fixed) <= 560, `${root}: ${Buffer.byteLength(fixed)} bytes of fixed text, over the 560-byte budget`);
         }
         finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -300,13 +313,13 @@ test('the docs engine: one awareness domain - the run book sectioned and watched
     // `run book: `; the `notOwned` row that keeps the script's doc out of the engine is the script's own.
     const block = read('references/project.md').match(/```json\n([\s\S]*?)\n```/);
     assert.ok(block, 'references/project.md spells the run book\'s watch entries');
-    const entries = JSON.parse(block[1]);
-    assert.ok(entries.length && entries.every((e) => e.kind.startsWith('run book: ') && e.sections.every((s) => s.startsWith('RUN-AND-DEBUG-AWARENESS#'))), 'every entry is a run book entry');
+    const entries = JSON.parse(groupAt(block));
+    assert.ok(entries.length && entries.every((e: { kind: string; sections: string[] }) => e.kind.startsWith('run book: ') && e.sections.every((s) => s.startsWith('RUN-AND-DEBUG-AWARENESS#'))), 'every entry is a run book entry');
     assert.match(squash(read('references/project.md')), /The `notOwned` entry for `AGENTS-AWARENESS\.md` is the script's/, 'the shape keeps the script\'s doc out of the engine');
     // Spec 1.4: the two new docs merge their own entries beside the run book's, each under its own kind prefix.
     for (const call of ["watch-merge awareness --kinds 'project info: ' --doc PROJECT-INFO-AWARENESS", "watch-merge awareness --kinds 'resources: ' --doc RESOURCES-AWARENESS"])
         assert.ok(read('references/project.md').includes(`node .claude/hooks/docs.js ${call} <<'EOF'`), call);
-    const watch = [null, `${JSON.stringify({ notOwned: ['AGENTS-AWARENESS.md'], watch: entries }, null, 2)}\n`];
+    const watch: [null, string] = [null, `${JSON.stringify({ notOwned: ['AGENTS-AWARENESS.md'], watch: entries }, null, 2)}\n`];
     // Filled the way a run fills it: the stamp, and each covers line with the files DISCOVER read -
     // package.json under Build, the compose file under the others that declare one.
     let heading = '';
@@ -349,10 +362,10 @@ test('team notes: one ask beyond the preset tabs, its own dated section, kept by
 {
     const text = read('references/project.md');
     const asks = asksOf(text);
-    assert.match(asks[5], /^\s*Anything else the run book should hold that the questions above did not cover\?/);
-    assert.match(asks[5], /- 'Nothing to add \(Recommended\)' - /, 'an unattended run adds nothing');
-    assert.match(asks[5], /- 'Add my own notes' - I ask for them next, in plain text/, 'the typed route is a plain-text follow-up, never type-into-Other');
-    assert.match(asks[5], /- 'I will write it myself' - nothing is written; your own notes go in <docs-path>\/awareness\/USER-AWARENESS\.md, which only you edit/, 'the user\'s own file is offered');
+    assert.match(asks[5] ?? '', /^\s*Anything else the run book should hold that the questions above did not cover\?/);
+    assert.match(asks[5] ?? '', /- 'Nothing to add \(Recommended\)' - /, 'an unattended run adds nothing');
+    assert.match(asks[5] ?? '', /- 'Add my own notes' - I ask for them next, in plain text/, 'the typed route is a plain-text follow-up, never type-into-Other');
+    assert.match(asks[5] ?? '', /- 'I will write it myself' - nothing is written; your own notes go in <docs-path>\/awareness\/USER-AWARENESS\.md, which only you edit/, 'the user\'s own file is offered');
     const flat = squash(text);
     assert.match(flat, /rides the gap call while it holds three questions or fewer, else it is the next call/, 'four gaps fill the call; the tool caps it at four');
     assert.match(flat, /a fact that fits no section lands in Team notes/, 'a NOTE argument with no section has a home');

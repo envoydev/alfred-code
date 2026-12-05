@@ -1,18 +1,27 @@
-'use strict';
 // Audit 2026-10-08 (skills): how the captures write their docs and when they may run at all.
 // - C9 / BLOCKER 3: two captures said both 'MERGE writes the file directly' and 'MERGE calls `set`
 //   unconditionally', and `docs.js set` refuses a file that does not exist yet - so a first capture on an
 //   overlay branch failed. Every capture now states one route: a first capture writes whole, a re-run goes
 //   through `set`, and the engine picks the target. The engine half is exercised on a real fixture.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { repo } = require('./docs-fixture.mts');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import { repo } from './docs-fixture.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+// A capture group or a split part the pattern always fills: its text, a failure where it is missing.
+const groupAt = (parts: readonly (string | undefined)[], index = 1): string =>
+{
+    const part = parts[index];
+    assert.ok(part !== undefined, `part ${index} of the match is there`);
+    return part;
+};
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string) => s.replace(/\s+/g, ' ');
 
 const ROUTE_FILES = [
     'stack/skills/capture-awareness/references/project.md',
@@ -33,7 +42,7 @@ test('C9: every capture states one docs-engine write route - whole on a first ca
     }
     const entry = JSON.parse(read('meta/shared-rules.json')).rules['capture-docs-engine-write-route'];
     assert.ok(entry, 'the route is registered as a shared rule');
-    assert.deepStrictEqual([entry.owner.file, ...entry.sites.map((s) => s.file)].sort(), [...ROUTE_FILES].sort(), 'owner + both sites');
+    assert.deepStrictEqual([entry.owner.file, ...entry.sites.map((s: { file: string }) => s.file)].sort(), [...ROUTE_FILES].sort(), 'owner + both sites');
 });
 
 test('C9: the engine refuses `set` on a missing doc on an overlay branch, and takes it once the file exists', () => {
@@ -57,15 +66,15 @@ test('C9: the engine refuses `set` on a missing doc on an overlay branch, and ta
 // asks first unless its loop invoked it, and its doc-shape no longer claims 'no write gate'. Since 2026-10-29 each is
 // a part of capture-quality - a reference beside the router, which carries the frontmatter.
 const QUALITY = 'stack/skills/capture-quality';
-const part = (name) => `${QUALITY}/references/${name}.md`;
+const part = (name: string) => `${QUALITY}/references/${name}.md`;
 const RUN_GATES = {
     'architecture-quality': { doc: 'ARCHITECTURE-ASSESSMENT.md', before: '### 1. ORIENT' },
     'code-quality': { doc: 'CODE-ASSESSMENT.md', before: '### 1. ORIENT' },
     'test-coverage-quality': { doc: 'COVERAGE-QUALITY.md', before: '### 3. MEASURE' },
 };
 test('audit 2026-10-08: the three model-invocable captures gate an unrequested run behind one ask', () => {
-    const { lintAskTemplates } = require('./lint-skills.js');
-    assert.ok(!/^disable-model-invocation:/m.test(read(`${QUALITY}/SKILL.md`).split('---')[1]), 'capture-quality stays model-invocable - the loops call it');
+    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    assert.ok(!/^disable-model-invocation:/m.test(groupAt(read(`${QUALITY}/SKILL.md`).split('---'))), 'capture-quality stays model-invocable - the loops call it');
     for (const [name, { doc, before }] of Object.entries(RUN_GATES))
     {
         const text = read(part(name));
@@ -74,7 +83,7 @@ test('audit 2026-10-08: the three model-invocable captures gate an unrequested r
         assert.ok(gate > -1 && gate < flat.indexOf(before), `${name}: the run gate sits before ${before}`);
         assert.match(flat, /No answer, no run\./, `${name}: no answer means no run`);
         const block = text.match(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/m);
-        assert.ok(block && block[1].includes(doc), `${name}: the gate is an ask template naming ${doc}`);
+        assert.ok(block && groupAt(block).includes(doc), `${name}: the gate is an ask template naming ${doc}`);
         assert.deepStrictEqual(lintAskTemplates([{ file: name, text }]), [], `${name}: lint 61 holds`);
         // The coverage doc shape was folded into its part's step 5 (audit 2026-10-30 SKC-05).
         const shape = name === 'test-coverage-quality' ? part(name) : part(`${name}-doc-shape`);
@@ -88,13 +97,13 @@ test('audit 2026-10-08: the three model-invocable captures gate an unrequested r
 // Stack audit 2026-10-20 row 10: a FIRST coverage capture ran the instrumented suites (Docker / Testcontainers) before
 // any ask. It now asks 'Measure now' before MEASURE, joined with the bar and mode asks in one call.
 test('stack audit 2026-10-20: a first coverage capture asks before it measures', () => {
-    const { lintAskTemplates } = require('./lint-skills.js');
+    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     const text = read(part('test-coverage-quality'));
     const flat = squash(text);
     const gate = flat.indexOf('Run gate on a FIRST capture no calling flow started.');
     assert.ok(gate > -1 && gate < flat.indexOf('### 3. MEASURE'), 'the first-capture gate sits before MEASURE');
     assert.match(flat, /in the SAME AskUserQuestion call as the first capture's other asks \(the % bar, the analysis mode\)/);
-    const asks = [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1]);
+    const asks = [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => groupAt(m));
     const first = asks.find((a) => /No COVERAGE-QUALITY\.md yet\. Measure every surface now\?/.test(a));
     assert.ok(first, 'the first-capture gate is a template');
     assert.match(first, /^\s*- 'Measure now \(Recommended\)'/m);
@@ -128,11 +137,11 @@ test('audit 2026-10-08: each capture close is a literal template with its post-w
 // read from the one env catalog - a drifted figure judged every unlisted-model claim against the wrong bar.
 test('audit 2026-10-08: the usage audit quotes the fresh-session seeds the env catalog holds', () => {
     const rows = JSON.stringify(JSON.parse(read('meta/environment.json')));
-    const seed = (key) =>
+    const seed = (key: string) =>
     {
         const m = new RegExp(`"key":"${key}","default":"(\\d+)"`).exec(rows);
         assert.ok(m, `meta/environment.json seeds ${key}`);
-        return Number(m[1]).toLocaleString('en-US');
+        return Number(groupAt(m)).toLocaleString('en-US');
     };
     const line = squash(read('stack/skills/capture-usage-report/references/diagnosis-discipline.md'));
     assert.ok(line.includes(`\`ALFRED_CODE_CONTEXT_WINDOW_DEFAULT\` itself (${seed('ALFRED_CODE_CONTEXT_WINDOW_DEFAULT')} seeded - a trigger, never a window)`), 'the default trigger');
@@ -150,12 +159,12 @@ test('audit 2026-10-08: the usage audit quotes the fresh-session seeds the env c
 test('audit 2026-10-08: the inventory marks every capture a loop invokes as model-invocable by design', () => {
     const inv = read('stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const set = /const MODEL_INVOCABLE_BY_DESIGN = new Set\(\[([^\]]*)\]\)/.exec(inv);
-    const names = [...set[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    const names = [...groupAt(set ?? []).matchAll(/'([^']+)'/g)].map((m) => m[1]);
     for (const loop of ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'])
     {
         const body = read(`stack/skills/${loop}/SKILL.md`);
         for (const cap of ['capture-awareness', 'capture-quality'])
-            if (body.includes(`\`${cap}\``) && !/^disable-model-invocation:/m.test(read(`stack/skills/${cap}/SKILL.md`).split('---')[1]))
+            if (body.includes(`\`${cap}\``) && !/^disable-model-invocation:/m.test(groupAt(read(`stack/skills/${cap}/SKILL.md`).split('---'))))
                 assert.ok(names.includes(cap), `${loop} names ${cap}, so the generated rule lists it as orchestration`);
     }
     assert.ok(names.includes('capture-quality') && names.includes('capture-awareness'), 'the loops\' captures are in the set');
@@ -196,7 +205,7 @@ test('audit 2026-10-14 SKC05: the login ask names the KEY= handoff, never a writ
     const ask = (raw.match(/```ask\nHow does an agent log in\?[\s\S]*?```/) || [''])[0];
     assert.ok(ask, 'the login ask is a template');
     const first = ask.split('\n').find((l) => l.startsWith('- '));
-    assert.match(first, /\(Recommended\)' - the report hands one `KEY=` line per key for `<data root>\/\.secrets`/, 'the recommended option names the handoff');
+    assert.match(first ?? '', /\(Recommended\)' - the report hands one `KEY=` line per key for `<data root>\/\.secrets`/, 'the recommended option names the handoff');
     assert.doesNotMatch(ask, /its keys, empty, in/, 'no promised write');
     const ref = squash(read('stack/skills/capture-awareness/references/project.md'));
     assert.ok(ref.includes('The capture writes it only when the login answer asked for the keys and it is absent (an install older than that)') && ref.includes('every value EMPTY'), 'the absent-file write stays the stated exception');
