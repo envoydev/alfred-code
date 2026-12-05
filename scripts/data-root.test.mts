@@ -381,21 +381,21 @@ test('renameSecrets: renames where git ignores the new name, refuses both / expo
 {
     const dir = fresh('secrets-rename');
     put(path.join(dir, '.alfred', '.sensitive-data'), 'K=v\n');
-    assert.strictEqual(dr.renameSecrets({ projectDir: dir, roots: ['.alfred'], check: () => true })[0].state, 'renamed');
+    assert.strictEqual(dr.renameSecrets({ projectDir: dir, roots: ['.alfred'], check: () => true })[0]?.state, 'renamed');
     assert.strictEqual(fs.readFileSync(path.join(dir, '.alfred', '.secrets'), 'utf8'), 'K=v\n');
     assert.ok(!fs.existsSync(path.join(dir, '.alfred', '.sensitive-data')));
     put(path.join(dir, '.alfred', '.sensitive-data'), 'X=y\n');
-    assert.strictEqual(dr.renameSecrets({ projectDir: dir, roots: ['.alfred'], check: () => true })[0].state, 'both');
+    assert.strictEqual(dr.renameSecrets({ projectDir: dir, roots: ['.alfred'], check: () => true })[0]?.state, 'both');
     assert.strictEqual(fs.readFileSync(path.join(dir, '.alfred', '.sensitive-data'), 'utf8'), 'X=y\n', 'neither file changes');
     const open = fresh('secrets-exposed');
     put(path.join(open, '.alfred', '.sensitive-data'), 'K=v\n');
-    assert.strictEqual(dr.renameSecrets({ projectDir: open, roots: ['.alfred'], check: () => false })[0].state, 'exposed');
+    assert.strictEqual(dr.renameSecrets({ projectDir: open, roots: ['.alfred'], check: () => false })[0]?.state, 'exposed');
     assert.ok(fs.existsSync(path.join(open, '.alfred', '.sensitive-data')));
     const folder = fresh('secrets-folder');
     put(path.join(folder, '.alfred', '.sensitive-data'), 'K=v\n');
     fs.mkdirSync(path.join(folder, '.alfred', '.secrets'));
-    assert.strictEqual(dr.renameSecrets({ projectDir: folder, roots: ['.alfred'], check: () => true })[0].state, 'blocked');
-    assert.strictEqual(dr.renameSecrets({ projectDir: fresh('secrets-empty'), roots: ['.alfred'], check: () => true })[0].state, 'none');
+    assert.strictEqual(dr.renameSecrets({ projectDir: folder, roots: ['.alfred'], check: () => true })[0]?.state, 'blocked');
+    assert.strictEqual(dr.renameSecrets({ projectDir: fresh('secrets-empty'), roots: ['.alfred'], check: () => true })[0]?.state, 'none');
 });
 
 test('repointRunBooks: both run-book line shapes under the given docs root, never another path or a store not renamed (item 3)', () =>
