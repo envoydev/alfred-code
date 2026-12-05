@@ -1,3 +1,4 @@
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // ALFRED_CODE_MAXIMUM_RUN_AGENTS (the user's task of 2026-10-27): how many of a session's agents may run at once. Not a
 // hook - a module the dispatch guard, the stop contract and the answer hook require inside a try, so a copy without it
@@ -16,6 +17,15 @@
 
 const fs = require('fs');
 const path = require('path');
+
+/** @typedef {NodeJS.ProcessEnv} Env */
+/** @typedef {Record<string, unknown>} Payload */
+/** @typedef {(kind: string, reason: string) => void} Probe */
+/** @typedef {{ dir: string, sid: string, transcript?: string }} Registry */
+/** @typedef {{ type?: string, at?: number, parent?: string, transcript?: string, stop?: number, asked?: boolean, tool_use_id?: string, running?: number, cap?: number }} EntryBody */
+/** @typedef {{ kind: string, id: string, name: string, file: string, body: EntryBody | null, activity?: number }} Entry */
+/** @typedef {Entry & { body: EntryBody }} LiveEntry */
+/** @typedef {{ running: number, types: string[], counted: Set<string>, live: LiveEntry[] }} Count */
 
 const CAP_DEFAULT = 5;
 const CAP_MAX = 50;
@@ -39,6 +49,10 @@ const AGENT_ID = /^a[0-9a-f]{16}$/;
 const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;   // docs-session.js's test
 
 // The one parse rule: the value, trimmed, is a whole-string integer, else 5; 0 is off; past 50 reads as 50.
+/**
+ * @param {Env | null} [env]
+ * @returns {number}
+ */
 function capOf(env = process.env)
 {
     const s = String((env || {}).ALFRED_CODE_MAXIMUM_RUN_AGENTS ?? '').trim();
@@ -48,6 +62,11 @@ function capOf(env = process.env)
 
 // An id as part of a file name: every character outside [A-Za-z0-9_-] becomes `_`, cut to 64; an agent id loses a
 // leading `agent-` (the docs spell it both ways). '' when no letter or digit survives - no such id names a file.
+/**
+ * @param {unknown} id
+ * @param {{ agent?: boolean | undefined }} [options]
+ * @returns {string}
+ */
 function cleanId(id, { agent = false } = {})
 {
     let s = String(id === undefined || id === null ? '' : id);
@@ -56,6 +75,12 @@ function cleanId(id, { agent = false } = {})
     return /[A-Za-z0-9]/.test(s) ? s : '';
 }
 
+/**
+ * @param {string | null | undefined} root
+ * @param {unknown} sessionId
+ * @param {Env} [env]
+ * @returns {Registry | null}
+ */
 function openRegistry(root, sessionId, env = process.env)
 {
     try
@@ -71,10 +96,25 @@ function openRegistry(root, sessionId, env = process.env)
     catch { return null; }
 }
 
+/**
+ * @param {Registry} reg
+ * @param {string} kind
+ * @param {string} id
+ * @returns {string}
+ */
 const fileOf = (reg, kind, id) => path.join(reg.dir, `AGENT-CAP-${reg.sid}-${kind}-${id}`);
+/** @param {Registry} reg */
 const lockOf = (reg) => path.join(reg.dir, `AGENT-CAP-${reg.sid}.lock`);
+/**
+ * @param {Registry} reg
+ * @returns {string}
+ */
 const deniedOf = (reg) => path.join(reg.dir, `AGENT-CAP-${reg.sid}.denied`);
 
+/**
+ * @param {string} file
+ * @returns {EntryBody | null}
+ */
 function readEntry(file)
 {
     try
@@ -84,6 +124,10 @@ function readEntry(file)
     }
     catch { return null; }
 }
+/**
+ * @param {string} file
+ * @param {object} body
+ */
 function writeEntry(file, body)
 {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -91,15 +135,24 @@ function writeEntry(file, body)
     fs.writeFileSync(tmp, JSON.stringify(body) + '\n');
     fs.renameSync(tmp, file);
 }
+/** @param {string} file */
 const remove = (file) => { try { fs.rmSync(file, { force: true }); } catch { /* gone */ } };
+/** @param {number} ms */
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** @param {string | undefined} file */
 const mtimeOf = (file) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } };
 
 // Every entry of this session: { kind: 'P' | 'R', id, name, file, body } - a temp file never matches.
+/**
+ * @param {Registry} reg
+ * @returns {Entry[]}
+ */
 function entries(reg)
 {
     const re = new RegExp(`^AGENT-CAP-${reg.sid}-([PR])-([A-Za-z0-9_-]+)$`);
+    /** @type {Entry[]} */
     const out = [];
+    /** @type {string[]} */
     let listed = [];
     try { listed = fs.readdirSync(reg.dir); } catch { return out; }
     for (const name of listed)
@@ -107,7 +160,7 @@ function entries(reg)
         const m = re.exec(name);
         if (!m) continue;
         const file = path.join(reg.dir, name);
-        out.push({ kind: m[1], id: m[2], name, file, body: readEntry(file) });
+        out.push({ kind: /** @type {string} */ (m[1]), id: /** @type {string} */ (m[2]), name, file, body: readEntry(file) });
     }
     return out;
 }
@@ -116,7 +169,14 @@ function entries(reg)
 // never taken; a throw inside `fn` still releases it and reads as no value. On Windows a lock being deleted while another
 // process stats it is 'delete pending', and its create fails EPERM (EBUSY on a sharing violation): held, not absent
 // (CI windows-2025, 2026-10-27: 6 of 8 dispatches passed a cap of 5).
+/** @type {Set<string | undefined>} */
 const LOCK_HELD = new Set(['EEXIST', 'EPERM', 'EBUSY']);
+/**
+ * @template T
+ * @param {Registry} reg
+ * @param {() => T} fn
+ * @returns {{ ok: boolean, value?: T | undefined }}
+ */
 function withLock(reg, fn)
 {
     const lock = lockOf(reg);
@@ -127,7 +187,7 @@ function withLock(reg, fn)
         try { fs.closeSync(fs.openSync(lock, 'wx')); break; }
         catch (err)
         {
-            if (!err || !LOCK_HELD.has(err.code)) return { ok: false };
+            if (!err || !LOCK_HELD.has(/** @type {NodeJS.ErrnoException} */ (err).code)) return { ok: false };
             // A failed stat (released in between, or a dangling link) waits like a held lock: read as infinitely old, it
             // deleted the lock a third process had just taken (final review I1).
             const m = mtimeOf(lock);
@@ -148,12 +208,19 @@ function withLock(reg, fn)
 // An `asked` pending file - a dispatch whose prompt the user may still answer - counts only while the transcript
 // (`reg.transcript`, set by capGates) holds no result for its call: a result of any kind, a decline or an error included,
 // releases it at once; a start takes it over before that. With no transcript it counts for its 10 minutes (ASKED_MS).
+/**
+ * @param {Registry} reg
+ * @param {{ now?: number | undefined, probe?: Probe | undefined }} [options]
+ * @returns {Count}
+ */
 function count(reg, { now = Date.now(), probe = () => {} } = {})
 {
+    /** @type {Count} */
     const none = { running: 0, types: [], counted: new Set(), live: [] };
     try
     {
         const all = entries(reg);
+        /** @type {Map<string, LiveEntry>} */
         const alive = new Map();
         for (const e of all)
         {
@@ -162,7 +229,7 @@ function count(reg, { now = Date.now(), probe = () => {} } = {})
             if (e.kind === 'P')
             {
                 const asked = e.body.asked === true;
-                if (now - at < (asked ? ASKED_MS : PENDING_MS) && !(asked && resultOfAsked(reg, e.body))) alive.set(e.name, e);
+                if (now - at < (asked ? ASKED_MS : PENDING_MS) && !(asked && resultOfAsked(reg, e.body))) alive.set(e.name, /** @type {LiveEntry} */ (e));
                 else remove(e.file);
                 continue;
             }
@@ -170,9 +237,9 @@ function count(reg, { now = Date.now(), probe = () => {} } = {})
             e.activity = Math.max(at, written);
             const stop = Number(e.body.stop) || 0;
             const fresh = now - e.activity < ACTIVE_MS;
-            if (fresh && (!stop || written > stop + SENT_BACK_MS)) alive.set(e.name, e);
+            if (fresh && (!stop || written > stop + SENT_BACK_MS)) alive.set(e.name, /** @type {LiveEntry} */ (e));
         }
-        const started = new Map(all.filter((e) => e.kind === 'R' && e.body).map((e) => [e.id, e]));
+        const started = /** @type {Map<string, LiveEntry>} */ (new Map(all.filter((e) => e.kind === 'R' && e.body).map((e) => [e.id, e])));
         for (let grew = true; grew;)
         {
             grew = false;
@@ -181,7 +248,7 @@ function count(reg, { now = Date.now(), probe = () => {} } = {})
                 const parent = started.get(cleanId(e.body.parent, { agent: true }));
                 // A parent that stopped and was not sent back has ended: its child counts alone (R084).
                 const pStop = parent ? Number(parent.body.stop) || 0 : 0;
-                if (pStop && !(mtimeOf(parent.body.transcript) > pStop + SENT_BACK_MS)) continue;
+                if (pStop && !(mtimeOf(/** @type {LiveEntry} */ (parent).body.transcript) > pStop + SENT_BACK_MS)) continue;
                 if (parent && !alive.has(parent.name)) { alive.set(parent.name, parent); grew = true; }
             }
         }
@@ -200,6 +267,11 @@ function count(reg, { now = Date.now(), probe = () => {} } = {})
 }
 
 // Whether the session transcript already holds the result of an asked dispatch's call. A copy without the prelude reads none.
+/**
+ * @param {Registry} reg
+ * @param {EntryBody} body
+ * @returns {boolean}
+ */
 function resultOfAsked(reg, body)
 {
     try
@@ -208,11 +280,17 @@ function resultOfAsked(reg, body)
         // A seat's own call lands in the seat's transcript, beside the session's, not in it.
         const parent = cleanId(body.parent, { agent: true });
         const file = parent ? subagentTranscript(reg.transcript, reg.sid, parent) : reg.transcript;
-        return Boolean(file) && require('./hook-prelude.js').toolResultOf(file, String(body.tool_use_id)).found === true;
+        return Boolean(file) && /** @type {{ found: boolean }} */ (require('./hook-prelude.js').toolResultOf(file, String(body.tool_use_id))).found === true;
     }
     catch { return false; }
 }
 
+/**
+ * @param {Registry} reg
+ * @param {unknown} toolUseId
+ * @param {{ type?: unknown, parent?: unknown, now?: number | undefined }} [options]
+ * @returns {string}
+ */
 function addPending(reg, toolUseId, { type = '', parent = '', now = Date.now() } = {})
 {
     try
@@ -225,6 +303,12 @@ function addPending(reg, toolUseId, { type = '', parent = '', now = Date.now() }
 }
 // The dispatch guard's ask kept the call's pending file: it is marked, so the count can read the call's result. False when the
 // file is not there to mark.
+/**
+ * @param {Registry} reg
+ * @param {unknown} toolUseId
+ * @param {unknown} rawToolUseId
+ * @returns {boolean}
+ */
 function markAsked(reg, toolUseId, rawToolUseId)
 {
     try
@@ -237,6 +321,10 @@ function markAsked(reg, toolUseId, rawToolUseId)
     }
     catch { return false; }
 }
+/**
+ * @param {Registry} reg
+ * @param {unknown} toolUseId
+ */
 function dropPending(reg, toolUseId)
 {
     const id = cleanId(toolUseId);
@@ -247,14 +335,19 @@ function dropPending(reg, toolUseId)
 // oldest one - carrying its parent only when it was the one pending file left, since among several of other types the
 // oldest may be another dispatch's (R085); a start with none writes its running file all the same - whatever runs,
 // counts. A resume starts the same id again and clears `stop`.
+/** @param {unknown} t */
 const typeKey = (t) => String(t || '').replace(/^alfred-code:/i, '').toLowerCase();
+/**
+ * @param {Registry} reg
+ * @param {{ agentId?: unknown, type?: unknown, transcript?: unknown, now?: number | undefined }} [options]
+ */
 function startAgent(reg, { agentId, type = '', transcript = '', now = Date.now() } = {})
 {
     try
     {
         const id = cleanId(agentId, { agent: true });
         if (!id) return;
-        const pending = entries(reg).filter((e) => e.kind === 'P' && e.body).sort((a, b) => (Number(a.body.at) || 0) - (Number(b.body.at) || 0));
+        const pending = /** @type {LiveEntry[]} */ (entries(reg).filter((e) => e.kind === 'P' && e.body)).sort((a, b) => (Number(a.body.at) || 0) - (Number(b.body.at) || 0));
         const ofType = pending.find((e) => typeKey(e.body.type) === typeKey(type));
         const taken = ofType || pending[0];
         const before = readEntry(fileOf(reg, 'R', id));
@@ -268,6 +361,10 @@ function startAgent(reg, { agentId, type = '', transcript = '', now = Date.now()
 
 // A stop sets `stop`, and the transcript the payload reports when it sits inside the session's folder; nothing is
 // deleted, so a seat a hold sends back is still found.
+/**
+ * @param {Registry} reg
+ * @param {{ agentId?: unknown, transcriptPath?: unknown, sessionDir?: unknown, now?: number | undefined }} [options]
+ */
 function stopAgent(reg, { agentId, transcriptPath = '', sessionDir = '', now = Date.now() } = {})
 {
     try
@@ -289,6 +386,12 @@ function stopAgent(reg, { agentId, transcriptPath = '', sessionDir = '', now = D
 // The main session's Stop, with the payload's background_tasks: every main-session pending file goes (by its Stop each
 // dispatch started or was refused), then the counted started files are matched to the agents still in flight - by id
 // when any id matches, else the N most recently active are kept. No registry of tasks: nothing is touched.
+/**
+ * @param {Registry} reg
+ * @param {unknown} backgroundTasks
+ * @param {{ now?: number | undefined, probe?: Probe | undefined }} [options]
+ * @returns {number}
+ */
 function reconcile(reg, backgroundTasks, { now = Date.now(), probe = () => {} } = {})
 {
     try
@@ -304,7 +407,7 @@ function reconcile(reg, backgroundTasks, { now = Date.now(), probe = () => {} } 
         const started = count(reg, { now, probe }).live.filter((e) => e.kind === 'R');
         const byId = started.some((e) => ids.has(e.id));
         const keep = byId ? new Set(started.filter((e) => ids.has(e.id)).map((e) => e.id))
-            : new Set([...started].sort((a, b) => b.activity - a.activity).slice(0, inflight.length).map((e) => e.id));
+            : new Set([...started].sort((a, b) => /** @type {number} */ (b.activity) - /** @type {number} */ (a.activity)).slice(0, inflight.length).map((e) => e.id));
         for (const e of started) if (!keep.has(e.id)) { remove(e.file); removed++; }
         if (removed) probe('agent-cap-reconciled', `probe: the Stop reconcile dropped ${removed} agent-cap file(s) - ${byId ? 'matched by id' : 'kept the most recently active'} against ${inflight.length} agent(s) in flight`);
         return removed;
@@ -315,6 +418,12 @@ function reconcile(reg, backgroundTasks, { now = Date.now(), probe = () => {} } 
 // The ONE gate both halves read, so they cannot drift: the cap stands down - writing nothing - with no session id, its
 // part or either hook switched off, `minimal`, a repo never set up, a Cursor payload or a cap of 0. `canContinue` is the
 // Stop half's extra gate: communication-reminder scopes `.denied` to its prompt, so with it off a Stop never continues for the cap.
+/**
+ * @param {Payload | null | undefined} payload
+ * @param {Env} [env]
+ * @param {{ stop?: boolean | undefined }} [options]
+ * @returns {{ n: number, reg: Registry, root: string, canContinue: boolean } | null}
+ */
 function capGates(payload, env = process.env, { stop = false } = {})
 {
     try
@@ -329,7 +438,7 @@ function capGates(payload, env = process.env, { stop = false } = {})
         if (pre.partOff('guard-unapproved-dispatch', 'cap', env) || pre.neverSetUp(env)) return null;
         const n = capOf(env);
         if (!n) return null;
-        const root = env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+        const root = /** @type {string} */ (env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd());
         const reg = openRegistry(root, payload.session_id, env);
         if (!reg) return null;
         reg.transcript = typeof payload.transcript_path === 'string' ? payload.transcript_path : '';
@@ -342,6 +451,12 @@ function capGates(payload, env = process.env, { stop = false } = {})
 // and whose the setting is. It never says how to lift the cap: a model told so could write 0 into the shared settings.
 // `byName`: a SendMessage naming its agent - the cap cannot tell a resume of a stopped one from a message to a running
 // one or a teammate, so at the cap it is refused (R087, the user's ruling of 2026-11-05).
+/**
+ * @param {{ running: number, types: string[] }} c
+ * @param {number} n
+ * @param {{ seat?: boolean | undefined, byName?: boolean | undefined }} [options]
+ * @returns {string}
+ */
 function denialText(c, n, { seat = false, byName = false } = {})
 {
     const types = c.types.slice(0, TYPES_SHOWN).join(', ') + (c.types.length > TYPES_SHOWN ? ` and ${c.types.length - TYPES_SHOWN} more` : '');
@@ -353,6 +468,12 @@ function denialText(c, n, { seat = false, byName = false } = {})
 }
 
 // Where a seat's transcript lands before its SubagentStop reports it: <session folder>/<session id>/subagents/agent-<id>.jsonl.
+/**
+ * @param {unknown} transcriptPath
+ * @param {unknown} sessionId
+ * @param {unknown} agentId
+ * @returns {string}
+ */
 function subagentTranscript(transcriptPath, sessionId, agentId)
 {
     const sid = cleanId(sessionId);
@@ -362,11 +483,21 @@ function subagentTranscript(transcriptPath, sessionId, agentId)
 }
 
 // `.denied`: a main-session denial the Stop half continues once; a passing main-session dispatch or a typed prompt clears it.
+/**
+ * @param {Registry} reg
+ * @param {{ running: number }} c
+ * @param {number} n
+ */
 const markDenied = (reg, c, n) => { try { writeEntry(deniedOf(reg), { at: Date.now(), running: c.running, cap: n }); } catch { /* fail open */ } };
+/** @param {Registry} reg */
 const clearDenied = (reg) => remove(deniedOf(reg));
 
 // The line a session's context and a seat's start carry so a flow knows its number before it fans out - '' at the
 // default 5, so a session on the default pays nothing.
+/**
+ * @param {Env} [env]
+ * @returns {string}
+ */
 function startLine(env = process.env)
 {
     const n = capOf(env);
@@ -377,7 +508,15 @@ function startLine(env = process.env)
 // The main session's Stop, in the stop contract's Stop block and behind the same gates as the deny: `stopReconcile`
 // right after its state sweep (it never decides), `stopContinue` after the scoring backstop - once per `.denied` file, the
 // turn goes on when the count is under the cap again. Neither acts with no task registry on the payload.
+/**
+ * @param {Payload | null | undefined} payload
+ * @param {Env} env
+ */
 const stopGates = (payload, env) => (!payload || payload.agent_id || !Array.isArray(payload.background_tasks) ? null : capGates(payload, env, { stop: true }));
+/**
+ * @param {Payload} payload
+ * @param {Env} [env]
+ */
 function stopReconcile(payload, env = process.env)
 {
     try
@@ -390,6 +529,11 @@ function stopReconcile(payload, env = process.env)
     catch { /* fail open */ }
 }
 // Returns the continuation's text, or ''.
+/**
+ * @param {Payload} payload
+ * @param {Env} [env]
+ * @returns {string}
+ */
 function stopContinue(payload, env = process.env)
 {
     try
@@ -413,6 +557,12 @@ function stopContinue(payload, env = process.env)
 }
 
 // One `mode: probe` row in the hook-blocks ledger, the shape the guards' ledgerRow writes.
+/**
+ * @param {string} root
+ * @param {Payload | null | undefined} payload
+ * @param {string} hookName
+ * @returns {Probe}
+ */
 function probeWriter(root, payload, hookName)
 {
     return (kind, reason) =>
