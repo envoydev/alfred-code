@@ -13,7 +13,7 @@
 // deny is answered at once; its ask lets every later guard judge the call, so the one prompt names every harm.
 //
 // Each guard runs only for the tools its own manifest row named - the table below, which the manifest's rows are
-// held to (scripts/shell-guards.test.js) - so a guard never judges a tool it was never wired on. instrument-tool-
+// held to (scripts/shell-guards.test.mts) - so a guard never judges a tool it was never wired on. instrument-tool-
 // usage is not here: it is wired on every tool (`.*`).
 //
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them; each guard runs its own.

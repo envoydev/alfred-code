@@ -3,29 +3,38 @@
 // keeps its own file, entry and tests (they spawn the files standalone); these cases pin the COMBINATION -
 // every guard's block reaching the one answer, the ledger row per blocking guard, the gates applied per
 // guard, a throwing guard failing open alone - and the wiring both routes generate.
-'use strict';
-const test = require('node:test');
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-const { verdictOf, blockText, askText } = require('./hook-test-env.mts');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // RU04: the background note's once-per-actor marker sits in the hook temp dir
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const crypto = require('node:crypto');
-const vm = require('node:vm');
-const { realLong } = require('./test-paths.mts');
+import { askText, blockText, isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const require = createRequire(import.meta.url);
+isolateHookSuite({ ownTmp: true }); // RU04: the background note's once-per-actor marker sits in the hook temp dir
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 const shell = require(DISPATCH);
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-guards-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-const BIG = path.join(__dirname, 'lint-skills.js');
+const BIG = path.join(import.meta.dirname, 'lint-skills.js');
 const ROUTE_LEAD = 'Not asked - take this route instead: ';
-const { blockVerdict } = require('../stack/hooks/hook-prelude.js');
+// hook-prelude.js adds most of its exports through Object.assign, which its inferred type leaves out: the members this file uses.
+interface HookPrelude
+{
+  blockVerdict(input: object, reason: string, opts: { env: object; guard: string }): { hookSpecificOutput: unknown };
+  parkAct(input: object, who: { guard: string; cls: string; reason: string }, env: NodeJS.ProcessEnv): { first: boolean; act: string };
+  parkedFile(input: object, env: NodeJS.ProcessEnv): string;
+}
+const { blockVerdict } = require('../stack/hooks/hook-prelude.js') as HookPrelude;
 
 // The containment every guard suite applies: an empty account dir, no ambient stack settings from the
 // session this suite may run inside (an installed checkout exports ALFRED_CODE_* into every tool call).
@@ -36,7 +45,7 @@ for (const k of Object.keys(process.env))
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 
-const git = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+const git = (dir: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
 
 // A set-up project (its stamp is the install record GATE 4 looks for) holding a non-trivial dirty diff,
@@ -58,7 +67,16 @@ function project(prefix = 'proj-') {
 // A plugin root the prelude reads as the 2.x core's cache entry, never the 1.x alias.
 const PLUGIN_ROOT = path.join(TMP, 'cache', 'envoydev', 'alfred-code', '2.0.0');
 
-function run(file, payload, { cwd, env = {}, args = [] } = {})
+interface WiredHook { command: string; timeout?: number }
+interface WiredGroup { matcher?: string; hooks: WiredHook[] }
+interface RunOptions { cwd?: string; env?: Record<string, string>; args?: string[] }
+interface HookSpecific { updatedInput?: { command?: string }; additionalContext?: string }
+interface LedgerRow
+{
+  mode?: string; hook?: string; kind?: string; tool?: string; decision?: string; tool_use_id?: string;
+  detail?: { branch?: string; count?: number; total_ms?: number; guards?: Record<string, number>; startup_ms?: number; own_ms?: number; permissionMode?: string };
+}
+function run(file: string, payload: object, { cwd, env = {}, args = [] }: RunOptions = {})
 {
   const r = spawnSync(process.execPath, [file, ...args], {
     input: JSON.stringify(payload), encoding: 'utf8', cwd: cwd || process.env.CLAUDE_PROJECT_DIR,
@@ -66,23 +84,26 @@ function run(file, payload, { cwd, env = {}, args = [] } = {})
   });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
-const bashPayload = (command, cwd, tool = 'Bash') => ({ session_id: 'sg', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd });
-const ledgerRows = (dir, session = 'sg') =>
+type RunResult = ReturnType<typeof run>;
+// The process globals the dispatcher's block code sets and clears; the cases below read them.
+const globals = globalThis as { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: { cls?: string }; PARK_ONCE?: Set<string> };
+const bashPayload = (command: string, cwd: string, tool = 'Bash') => ({ session_id: 'sg', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd });
+const ledgerRows = (dir: string, session = 'sg'): LedgerRow[] =>
 {
   const f = path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`);
   return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 };
-const hooksOf = (rows) => rows.filter((r) => !r.mode).map((r) => r.hook).sort();
+const hooksOf = (rows: LedgerRow[]) => rows.filter((r) => !r.mode).map((r) => r.hook).sort();
 
 // ---- the combination rule, as a pure function ---------------------------------------------------
 // Claude Code merges the hooks matching one PreToolUse call (code.claude.com/docs/en/hooks, PreToolUse
 // decision control): a deny from any hook blocks, updatedInput objects merge, additionalContext and
 // systemMessage concatenate. Measured on CLI 2.1.283 with separate probe hooks: two blocks show the model
 // ONE reason, picked non-deterministically; context still arrives beside a block.
-const r = (guard, code, stdout = '', stderr = '') => ({ guard, code, stdout, stderr });
-const deny = (reason) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
-const ctx = (text) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } });
-const rewrite = (command) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command, description: 'd' } } });
+const r = (guard: string, code: number, stdout = '', stderr = '') => ({ guard, code, stdout, stderr });
+const deny = (reason: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
+const ctx = (text: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } });
+const rewrite = (command: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command, description: 'd' } } });
 
 test('combine: nothing to say is exit 0 and no output', () => {
   assert.deepStrictEqual(shell.combine([r('a.js', 0), r('b.js', 0, 'plain text goes to the debug log')]), { code: 0, stdout: '', stderr: '' });
@@ -110,7 +131,7 @@ test('combine: a JSON deny alone stays a JSON deny; beside an exit-2 block it jo
   assert.strictEqual(mixed.stderr, 'Blocked: a\n\nDocs not read yet\n');
 });
 
-const ask = (reason) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } });
+const ask = (reason: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } });
 
 test('combine: a block beside an ask keeps the ask reason after it, prefixed Also', () => {
   const exit = shell.combine([r('a.js', 0, ask('Read of data/x.csv: a data dump')), r('b.js', 2, '', 'Blocked: b\n')]);
@@ -165,7 +186,7 @@ test('wiringRows: every dispatched Bash|PowerShell|Monitor row folds into ONE di
   assert.deepStrictEqual(shell.wiringRows(rows), ['a.js::@Stop', 'shell-guards.js::Bash|PowerShell|Monitor', 'guard-read-whole-file.js::Read', 'guard-read-whole-file.js::Bash', 'instrument-tool-usage.js::.*']);
   // The copy route names its selection when it is a strict subset; the whole set needs no list.
   assert.deepStrictEqual(shell.wiringRows(rows, { listGuards: true }), ['a.js::@Stop', 'shell-guards.js::Bash|PowerShell|Monitor::guard-protected-force-push guard-catastrophic-rm', 'guard-read-whole-file.js::Read', 'guard-read-whole-file.js::Bash', 'instrument-tool-usage.js::.*']);
-  const all = shell.GUARDS.map((g) => `${g}.js::Bash|PowerShell|Monitor`);
+  const all = shell.GUARDS.map((g: string) => `${g}.js::Bash|PowerShell|Monitor`);
   assert.deepStrictEqual(shell.wiringRows(all, { listGuards: true }), ['shell-guards.js::Bash|PowerShell|Monitor'], 'all eight: no list');
   assert.deepStrictEqual(shell.wiringRows(all.slice(1), { listGuards: true }), [`shell-guards.js::Bash|PowerShell|Monitor::${shell.GUARDS.slice(1).join(' ')}`], 'seven of eight: listed');
   assert.deepStrictEqual(shell.wiringRows(all.slice(-1), { listGuards: true }), [`shell-guards.js::Bash|PowerShell|Monitor::${shell.GUARDS.slice(-1)[0]}`], 'one: listed');
@@ -174,30 +195,32 @@ test('wiringRows: every dispatched Bash|PowerShell|Monitor row folds into ONE di
 });
 
 test('the manifest wires every dispatched guard on the shell tools, and nothing else on them but instrumentation', () => {
-  const { loadManifest } = require('./install/manifest.mts');
-  const rows = loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((row) => row.replace(/::$/, ''));
+  const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+  const rows = loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((row) => row.replace(/::$/, ''));
   for (const g of shell.GUARDS) assert.ok(rows.includes(`${g}.js::Bash|PowerShell|Monitor`), `${g} keeps its own Bash|PowerShell|Monitor catalog row`);
   const onShell = rows.filter((row) => { const m = row.split('::')[1] || ''; return !m.startsWith('@') && /(^|\|)(Bash|PowerShell|Monitor)(\||$)/.test(m); });
-  assert.deepStrictEqual(onShell.filter((row) => !shell.GUARDS.includes(row.split('::')[0].replace(/\.js$/, ''))), [], 'a shell-tool wiring outside the dispatcher is a second process per Bash call');
+  assert.deepStrictEqual(onShell.filter((row) => !shell.GUARDS.includes(row.split('::')[0]?.replace(/\.js$/, ''))), [], 'a shell-tool wiring outside the dispatcher is a second process per Bash call');
   for (const g of shell.GUARDS) assert.ok(fs.existsSync(path.join(HOOKS, `${g}.js`)), `${g}.js exists`);
 });
 
 test('the core entry launches the dispatcher once on the shell tools, with the summed timeout', () => {
-  const build = require('./build-marketplace.mts');
+  const build = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
   const block = build.hooksBlock(build.parseHookWirings());
-  const shellGroups = block.PreToolUse.filter((g) => /(^|\|)(Bash|PowerShell)(\||$)/.test(g.matcher || ''));
+  const preToolUse = block.PreToolUse;
+  assert.ok(preToolUse !== undefined, 'the entry wires PreToolUse');
+  const shellGroups = preToolUse.filter((g) => /(^|\|)(Bash|PowerShell)(\||$)/.test(g.matcher || ''));
   const commands = shellGroups.flatMap((g) => g.hooks.map((h) => [h.command, ...(h.args || [])].join(' ')));
   assert.deepStrictEqual(commands, ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/shell-guards.js']);
-  assert.strictEqual(shellGroups[0].hooks[0].timeout, 10 * shell.GUARDS.length, 'every guard keeps the 10s it had as its own hook');
-  const settings = require('./install/settings.js');
+  assert.strictEqual(shellGroups[0]?.hooks[0]?.timeout, 10 * shell.GUARDS.length, 'every guard keeps the 10s it had as its own hook');
+  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
   assert.strictEqual(settings.timeoutFor('shell-guards.js', 'PreToolUse'), 10 * shell.GUARDS.length);
 });
 
 test('copy route: the dispatcher replaces the per-guard shell rows an older install wrote, and a re-run changes nothing', () => {
-  const settings = require('./install/settings.js');
+  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
   const dir = fs.mkdtempSync(path.join(TMP, 'copy-'));
   const file = path.join(dir, 'settings.json');
-  const cmd = (f) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
+  const cmd = (f: string) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
   // What c727385's copy route wrote for the shell tools, beside the user's own Bash hook.
   fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [
     { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: cmd('guard-catastrophic-rm.js'), timeout: 10 }] },
@@ -208,7 +231,7 @@ test('copy route: the dispatcher replaces the per-guard shell rows an older inst
   const specs = ['guard-catastrophic-rm.js::Bash|PowerShell|Monitor', 'guard-ungated-commit.js::Bash|PowerShell|Monitor', 'guard-config-protection.js::Write|Edit|MultiEdit|NotebookEdit', 'guard-config-protection.js::Bash|PowerShell|Monitor'];
   settings.writeSettings({ file, hookSpecs: specs, log: () => {}, note: () => {} });
   const pre = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse;
-  const wired = pre.flatMap((e) => e.hooks.map((h) => `${e.matcher}  ${h.command}  ${h.timeout}`));
+  const wired = pre.flatMap((e: WiredGroup) => e.hooks.map((h) => `${e.matcher}  ${h.command}  ${h.timeout}`));
   assert.deepStrictEqual(wired.sort(), [
     `Bash  node ./my-own-hook.js  5`,
     `Bash|PowerShell|Monitor  ${cmd('shell-guards.js')} guard-catastrophic-rm guard-ungated-commit guard-config-protection  ${10 * shell.GUARDS.length}`,
@@ -224,17 +247,17 @@ test('copy route: the dispatcher replaces the per-guard shell rows an older inst
 // I1 (2.1.4 audit): the shell route gained Monitor. A 2.1.3 copy-route install wired the dispatcher on
 // `Bash|PowerShell`; the update rewires it on the widened matcher, once, and keeps the user's own hook.
 test('copy route: a dispatcher wired on the old Bash|PowerShell matcher is rewired onto the Monitor route, once', () => {
-  const settings = require('./install/settings.js');
+  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
   const dir = fs.mkdtempSync(path.join(TMP, 'copy-monitor-'));
   const file = path.join(dir, 'settings.json');
-  const cmd = (f) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
+  const cmd = (f: string) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
   fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [
     { matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: `${cmd('shell-guards.js')} guard-catastrophic-rm`, timeout: 80 }] },
     { matcher: 'Bash', hooks: [{ type: 'command', command: 'node ./my-own-hook.js', timeout: 5 }] },
   ] } }, null, 2));
   const specs = [`guard-catastrophic-rm.js::${shell.MATCHER}`];
   settings.writeSettings({ file, hookSpecs: specs, log: () => {}, note: () => {} });
-  const wired = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e) => e.hooks.map((h) => `${e.matcher}  ${h.command}`));
+  const wired = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e: WiredGroup) => e.hooks.map((h) => `${e.matcher}  ${h.command}`));
   assert.deepStrictEqual(wired.sort(), [
     'Bash  node ./my-own-hook.js',
     `Bash|PowerShell|Monitor  ${cmd('shell-guards.js')} guard-catastrophic-rm`,
@@ -245,16 +268,16 @@ test('copy route: a dispatcher wired on the old Bash|PowerShell matcher is rewir
 });
 
 test('copy route: the ledger keeps the dispatcher wiring this run wrote', () => {
-  const settings = require('./install/settings.js');
+  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
   const dir = fs.mkdtempSync(path.join(TMP, 'ledger-'));
   const file = path.join(dir, 'settings.json');
   const specs = ['guard-catastrophic-rm.js::Bash|PowerShell|Monitor', 'guard-read-whole-file.js::Read'];
-  const catalog = [...shell.GUARDS.map((g) => `${g}.js::Bash|PowerShell|Monitor`), 'guard-read-whole-file.js::Read'];
+  const catalog = [...shell.GUARDS.map((g: string) => `${g}.js::Bash|PowerShell|Monitor`), 'guard-read-whole-file.js::Read'];
   const first = settings.writeSettings({ file, hookSpecs: specs, ledger: { releaseHooks: catalog }, log: () => {}, note: () => {} });
-  const prior = { hooks: first.managed.hooks };
+  const prior = { hooks: first.managed?.hooks };
   settings.writeSettings({ file, hookSpecs: specs, ledger: { prior, releaseHooks: catalog }, log: () => {}, note: () => {} });
-  const commands = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e) => e.hooks.map((h) => h.command));
-  assert.ok(commands.some((c) => c.includes('shell-guards.js') && c.endsWith(' guard-catastrophic-rm')), commands.join(' | '));
+  const commands = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e: WiredGroup) => e.hooks.map((h) => h.command));
+  assert.ok(commands.some((c: string) => c.includes('shell-guards.js') && c.endsWith(' guard-catastrophic-rm')), commands.join(' | '));
 });
 
 // ---- the dispatcher, end to end -----------------------------------------------------------------
@@ -263,7 +286,7 @@ test('each guard\'s block reaches the combined answer, with its own ledger row',
   const dir = project();
   const other = fs.mkdtempSync(path.join(TMP, 'other-'));
   const FAKE_JWT = ['eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIn0', 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'].join('.');
-  const cases = [
+  const cases: [string, string][] = [
     ['guard-protected-force-push', 'git push --force origin main'],
     ['guard-catastrophic-rm', 'rm -rf ~'],
     ['guard-read-whole-file', `cat ${BIG}`],
@@ -290,14 +313,14 @@ test('each guard\'s block reaches the combined answer, with its own ledger row',
     const both = run(DISPATCH, payload, { cwd: dir, env });
     // a force push is also a push without the publish gate: both guards ask, and the one prompt carries both reasons
     assert.strictEqual(verdictOf(both), verdict, `${guard}: the dispatcher blocks too`);
-    const said = (x) => (verdict === 2 ? x.stderr : blockText(x));
+    const said = (x: RunResult) => (verdict === 2 ? x.stderr : blockText(x));
     assert.ok(said(both).includes(said(alone).trim()), `${guard}: its own message reaches the model\n--- alone\n${said(alone)}\n--- dispatched\n${said(both)}`);
     assert.ok(hooksOf(ledgerRows(dir, session)).includes(`${guard}.js`), `${guard}: one ledger row under its own name`);
   }
 });
 
 test('docs-session\'s hold reaches the combined answer as one JSON ask, and a deny where nobody can answer', () => {
-  const { repo, section } = require('./docs-fixture.mts');
+  const { repo, section } = require('./docs-fixture.mts') as typeof import('./docs-fixture.mts');
   const docs = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', '.claude/alfred-code.stamp': 'version: 2.0.0\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') } });
   // docs-session keeps its session state in the temp dir by session id, so every run needs its own.
   const session = `docs-hold-${process.pid}-${Date.now()}`;
@@ -326,7 +349,7 @@ test('several guards blocking one command: every reason, one ledger row per bloc
   // Two NON-protective blocks: a protective one ends the run where it stands (2.1.5 M2, below).
   const payload = bashPayload(`cat ${BIG} && git commit -am "wip"`, dir);
   // What the separate hooks do with it: each guard standalone, its ledger cleared after.
-  const alone = shell.GUARDS.map((g) => ({ g, ...run(path.join(HOOKS, `${g}.js`), payload, { cwd: dir, env }) })).filter((x) => verdictOf(x) !== 0);
+  const alone: (RunResult & { g: string })[] = shell.GUARDS.map((g: string) => ({ g, ...run(path.join(HOOKS, `${g}.js`), payload, { cwd: dir, env }) })).filter((x: RunResult) => verdictOf(x) !== 0);
   for (const d of ['docs', 'state', 'statistics']) fs.rmSync(path.join(dir, '.alfred', d), { recursive: true, force: true });
   assert.ok(alone.length >= 2 && alone.some((x) => x.g === 'guard-read-whole-file') && alone.some((x) => x.g === 'guard-ungated-commit'), alone.map((x) => x.g).join(', '));
   const out = run(DISPATCH, payload, { cwd: dir, env });
@@ -361,10 +384,10 @@ test('a guard\'s ledger detail never leaks into the next guard\'s row', () => {
 
   const probe = path.join(TMP, 'detail-probe.js');
   fs.writeFileSync(probe, "process.stdout.write(global.BLOCK_DETAIL === undefined ? 'clean' : 'leaked');\nglobal.BLOCK_DETAIL = { from: 'probe' };\nprocess.exit(2);\n");
-  global.BLOCK_DETAIL = { stale: true };
+  globals.BLOCK_DETAIL = { stale: true };
   const first = shell.runGuard(probe, Buffer.from('{}'));
   assert.strictEqual(first.stdout, 'clean', 'a guard starts with no detail');
-  assert.strictEqual(global.BLOCK_DETAIL, undefined, 'and leaves none behind');
+  assert.strictEqual(globals.BLOCK_DETAIL, undefined, 'and leaves none behind');
 });
 
 test('an ordinary command passes silently', () => {
@@ -411,7 +434,7 @@ test('a protective block is answered at once - a guard that stalls after it cann
   assert.doesNotMatch(blockText(res), /COMMIT-GATE/, 'a guard after the protective block never ran');
   assert.deepStrictEqual(hooksOf(ledgerRows(dir)), ['guard-catastrophic-rm.js'], 'one row, the protective guard\'s own');
   const prelude = require(path.join(HOOKS, 'hook-prelude.js'));
-  assert.deepStrictEqual([...shell.PROTECTIVE].sort(), shell.GUARDS.filter((g) => prelude.PROTECTIVE.has(g)).sort(),
+  assert.deepStrictEqual([...shell.PROTECTIVE].sort(), shell.GUARDS.filter((g: string) => prelude.PROTECTIVE.has(g)).sort(),
     'the dispatcher\'s protective set is the prelude\'s, on the shell route');
 });
 
@@ -429,7 +452,7 @@ test('a protective ask lets every guard judge; a protective deny is answered at 
   assert.deepStrictEqual(hooksOf(ledgerRows(dir, 'prot-ask')), ['guard-catastrophic-rm.js', 'guard-protected-force-push.js'], 'one ledger row per guard');
   const denied = run(DISPATCH, { ...bashPayload(command, dir), session_id: 'prot-deny', permission_mode: 'dontAsk' }, { cwd: dir, env });
   assert.strictEqual(verdictOf(denied), 'deny');
-  const first = shell.RUN_ORDER.find((g) => ['guard-catastrophic-rm', 'guard-protected-force-push'].includes(g));
+  const first = shell.RUN_ORDER.find((g: string) => ['guard-catastrophic-rm', 'guard-protected-force-push'].includes(g));
   assert.deepStrictEqual(hooksOf(ledgerRows(dir, 'prot-deny')), [`${first}.js`], 'a deny ends the run at the first protective guard that blocks');
 });
 
@@ -501,7 +524,8 @@ test('in-process, every guard\'s stand-down ends it where it stands - no exit is
   try {
     process.env.CLAUDE_PROJECT_DIR = dir;
     Object.assign(process.env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude') });
-    for (const [label, env] of [['csv', { ALFRED_CODE_HOOKS_OFF: shell.GUARDS.join(',') }], ['minimal', { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }]]) {
+    const standDowns: [string, Record<string, string>][] = [['csv', { ALFRED_CODE_HOOKS_OFF: shell.GUARDS.join(',') }], ['minimal', { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }]];
+    for (const [label, env] of standDowns) {
       Object.assign(process.env, env);
       for (const g of shell.GUARDS) {
         const res = shell.runGuard(path.join(HOOKS, `${g}.js`), stdin);
@@ -561,7 +585,8 @@ test('the secret guard\'s denial reaches the call through the dispatcher, and no
 // The file tools paid one process per guard - a Read three, an Edit or a Write three - through a shell. The
 // same in-process runtime now runs them as ONE hook; each guard judges only the tools its own row named.
 const FILES = path.join(HOOKS, 'file-guards.js');
-const filePayload = (tool, input, cwd, session = 'fg') => ({ session_id: session, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, cwd });
+const fileCaseVerdict = (guard: string): 'deny' | 'ask' | 2 => (guard === 'guard-secret-value' ? 'deny' : 'ask');
+const filePayload = (tool: string, input: object, cwd: string, session = 'fg') => ({ session_id: session, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, cwd });
 
 test('file-guards wiringRows: every guard\'s own file-tool row folds into ONE dispatcher row, on the tools the folded guards match', () => {
   const fg = require(FILES);
@@ -581,34 +606,36 @@ test('file-guards wiringRows: every guard\'s own file-tool row folds into ONE di
 
 test('file-guards: the table is the manifest\'s own file-tool rows, and nothing else PreToolUse sits on a file tool but instrumentation', () => {
   const fg = require(FILES);
-  const { loadManifest } = require('./install/manifest.mts');
-  const rows = loadManifest(path.join(__dirname, '..')).catalogs.hooks.map((row) => row.replace(/::$/, ''));
+  const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+  const rows = loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((row) => row.replace(/::$/, ''));
   for (const [g, tools] of fg.GUARDS)
   {
-    const own = rows.filter((r) => r.startsWith(`${g}.js::`) && !/::@/.test(r)).map((r) => r.split('::')[1]).filter((m) => m.split('|').every((t) => fg.MATCHER.split('|').includes(t)));
+    const own = rows.filter((r) => r.startsWith(`${g}.js::`) && !/::@/.test(r)).map((r) => r.split('::')[1] ?? '').filter((m) => m.split('|').every((t) => fg.MATCHER.split('|').includes(t)));
     assert.deepStrictEqual([...new Set(own.flatMap((m) => m.split('|')))].sort(), [...tools].sort(), `${g}: the table matches its manifest rows`);
   }
   const onFiles = rows.filter((row) => { const m = row.split('::')[1] || ''; return !m.startsWith('@') && m.split('|').some((t) => fg.MATCHER.split('|').includes(t)); });
-  assert.deepStrictEqual(onFiles.filter((row) => !fg.NAMES.includes(row.split('::')[0].replace(/\.js$/, ''))), [], 'a file-tool wiring outside the dispatcher is a second process per call');
+  assert.deepStrictEqual(onFiles.filter((row) => !fg.NAMES.includes(row.split('::')[0]?.replace(/\.js$/, ''))), [], 'a file-tool wiring outside the dispatcher is a second process per call');
 });
 
 test('file-guards: the core entry launches ONE process per file-tool call, with the summed timeout, beside the shell dispatcher', () => {
   const fg = require(FILES);
-  const build = require('./build-marketplace.mts');
+  const build = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
   const block = build.hooksBlock(build.parseHookWirings());
-  const onFile = (tool) => block.PreToolUse.filter((g) => g.matcher === undefined || new RegExp(`^(?:${g.matcher})$`).test(tool)).flatMap((g) => g.hooks.map((h) => [h.command, ...(h.args || [])].join(' ')));
+  const preToolUse = block.PreToolUse;
+  assert.ok(preToolUse !== undefined, 'the entry wires PreToolUse');
+  const onFile = (tool: string) => preToolUse.filter((g) => g.matcher === undefined || new RegExp(`^(?:${g.matcher})$`).test(tool)).flatMap((g) => g.hooks.map((h) => [h.command, ...(h.args || [])].join(' ')));
   for (const tool of ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep'])
     assert.deepStrictEqual(onFile(tool), ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/file-guards.js', 'node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/instrument-tool-usage.js'], `${tool}: the dispatcher and instrumentation only`);
   assert.deepStrictEqual(onFile('Glob'), ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/file-guards.js', 'node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/instrument-tool-usage.js'], 'a Glob starts the dispatcher, which runs one guard on it');
-  const group = block.PreToolUse.find((g) => g.matcher === fg.MATCHER);
-  assert.strictEqual(group.hooks[0].timeout, 10 * fg.GUARDS.length, 'every guard keeps the 10s it had as its own hook');
-  assert.strictEqual(require('./install/settings.js').timeoutFor('file-guards.js', 'PreToolUse'), 10 * fg.GUARDS.length);
+  const group = preToolUse.find((g) => g.matcher === fg.MATCHER);
+  assert.strictEqual(group?.hooks[0]?.timeout, 10 * fg.GUARDS.length, 'every guard keeps the 10s it had as its own hook');
+  assert.strictEqual((require('./install/settings.js') as typeof import('./install/settings.js')).timeoutFor('file-guards.js', 'PreToolUse'), 10 * fg.GUARDS.length);
 });
 
 test('the file dispatcher runs only guard-cross-project-write on a Glob', () => {
   const fg = require(FILES);
-  assert.deepStrictEqual(fg.GUARDS.filter(([, tools]) => tools.includes('Glob')).map(([g]) => g), ['guard-cross-project-write'], 'the table: Glob appears in that row alone');
-  assert.deepStrictEqual(fg.GUARDS.filter(([, tools]) => tools.includes('Glob') && tools.includes('Read')).map(([g]) => g), ['guard-cross-project-write'], 'and that row also holds Read and Grep');
+  assert.deepStrictEqual(fg.GUARDS.filter(([, tools]: [string, string[]]) => tools.includes('Glob')).map(([g]: [string, string[]]) => g), ['guard-cross-project-write'], 'the table: Glob appears in that row alone');
+  assert.deepStrictEqual(fg.GUARDS.filter(([, tools]: [string, string[]]) => tools.includes('Glob') && tools.includes('Read')).map(([g]: [string, string[]]) => g), ['guard-cross-project-write'], 'and that row also holds Read and Grep');
   assert.ok(fg.MATCHER.split('|').includes('Glob'));
 });
 
@@ -619,7 +646,7 @@ test('file-guards: each guard\'s block reaches the combined answer through the d
   // inside the project: a Read of a file past it is the cross-project guard's own ask now (the read half, 2026-11-26)
   const big = path.join(dir, 'big.js');
   fs.copyFileSync(BIG, big);
-  const cases = [
+  const cases: [guard: string, tool: string, input: object, more?: object][] = [
     ['guard-read-whole-file', 'Read', { file_path: big }],
     ['guard-secret-value', 'Read', { file_path: path.join(dir, 'settings.local.json') }, { permission_mode: 'bypassPermissions' }], // where nobody can answer the ask: a block
     ['guard-config-protection', 'Write', { file_path: path.join(dir, '.claude', 'settings.local.json'), content: '{ "disableAllHooks": true }' }], // stage 1 B11: its switch-off half
@@ -632,12 +659,12 @@ test('file-guards: each guard\'s block reaches the combined answer through the d
     const payload = { ...filePayload(tool, input, dir, session), ...more };
     const alone = run(path.join(HOOKS, `${guard}.js`), payload, { cwd: dir, env });
     // the secret case runs under bypassPermissions: a deny, one JSON object; the read, config and cross-project guards ask (D1, D2)
-    const verdict = guard === 'guard-secret-value' ? 'deny' : 'ask';
+    const verdict = fileCaseVerdict(guard);
     assert.strictEqual(verdictOf(alone), verdict, `${guard} blocks ${tool} on its own: ${alone.stderr}${alone.stdout}`);
     for (const d of ['docs', 'state', 'statistics']) fs.rmSync(path.join(dir, '.alfred', d), { recursive: true, force: true });
     const both = run(FILES, payload, { cwd: dir, env });
     assert.strictEqual(verdictOf(both), verdict, `${guard}: the dispatcher blocks too`);
-    const said = (x) => (verdict === 2 ? x.stderr : blockText(x));
+    const said = (x: RunResult) => (verdict === 2 ? x.stderr : blockText(x));
     assert.ok(said(both).includes(said(alone).trim()), `${guard}: its own message reaches the model\n--- alone\n${said(alone)}\n--- dispatched\n${said(both)}`);
     assert.deepStrictEqual(hooksOf(ledgerRows(dir, session)), [`${guard}.js`], `${guard}: one ledger row, its own`);
   }
@@ -681,7 +708,7 @@ test('file-guards sends one additionalContext for an edit that two guards note',
   const copy = path.join(TMP, 'fg-two-notes');
   fs.cpSync(HOOKS, copy, { recursive: true });
   fs.writeFileSync(path.join(copy, 'docs-session.js'), "'use strict';\nprocess.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'docs note' } }));\n");
-  const home = require('./test-paths.mts').realLong(fs.mkdtempSync(path.join(TMP, 'fg-home-')));
+  const home = (require('./test-paths.mts') as typeof import('./test-paths.mts')).realLong(fs.mkdtempSync(path.join(TMP, 'fg-home-')));
   const dir = path.join(home, 'ws');
   fs.mkdirSync(path.join(dir, '.claude', 'rules'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'rules', 'cs-style.md'), '---\npaths:\n  - "**/*.cs"\n---\n\nWrite C# in the house style. More.\n');
@@ -723,10 +750,10 @@ test('both dispatchers run every protective guard before any other, the rest in 
   for (const [name, table, order, protective] of [['shell-guards', shell.GUARDS, shell.RUN_ORDER, shell.PROTECTIVE], ['file-guards', fg.NAMES, fg.RUN_ORDER, fg.PROTECTIVE]])
   {
     assert.deepStrictEqual([...order].sort(), [...table].sort(), `${name}: the run order holds every guard once`);
-    const firstOther = order.findIndex((g) => !protective.has(g));
-    assert.ok(order.slice(firstOther).every((g) => !protective.has(g)), `${name}: no protective guard runs after another guard: ${order.join(', ')}`);
-    assert.deepStrictEqual(order.slice(firstOther), table.filter((g) => !protective.has(g)), `${name}: the rest keep the manifest order`);
-    assert.deepStrictEqual([...protective].sort(), table.filter((g) => prelude.PROTECTIVE.has(g)).sort(), `${name}: its protective set is the prelude's`);
+    const firstOther = order.findIndex((g: string) => !protective.has(g));
+    assert.ok(order.slice(firstOther).every((g: string) => !protective.has(g)), `${name}: no protective guard runs after another guard: ${order.join(', ')}`);
+    assert.deepStrictEqual(order.slice(firstOther), table.filter((g: string) => !protective.has(g)), `${name}: the rest keep the manifest order`);
+    assert.deepStrictEqual([...protective].sort(), table.filter((g: string) => prelude.PROTECTIVE.has(g)).sort(), `${name}: its protective set is the prelude's`);
   }
 });
 
@@ -736,7 +763,7 @@ test('a stalled guard ahead of the secret guard in the manifest cannot drop its 
   fs.writeFileSync(path.join(copy, 'guard-read-whole-file.js'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n");
   const dir = project();
   fs.writeFileSync(path.join(dir, '.env'), 'API_KEY=abc123abc123abc123\n');
-  const spawnIt = (file, payload) => spawnSync(process.execPath, [path.join(copy, file)], {
+  const spawnIt = (file: string, payload: object) => spawnSync(process.execPath, [path.join(copy, file)], {
     input: JSON.stringify(payload), encoding: 'utf8', cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, timeout: 15000,
   });
   const read = spawnIt('file-guards.js', { ...filePayload('Read', { file_path: path.join(dir, '.env') }, dir, 'stall-read'), permission_mode: 'bypassPermissions' });
@@ -750,11 +777,11 @@ test('a stalled guard ahead of the secret guard in the manifest cannot drop its 
 });
 
 test('file-guards copy route: the dispatcher replaces the per-guard file rows an older install wrote, and a re-run changes nothing', () => {
-  const settings = require('./install/settings.js');
+  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
   const fg = require(FILES);
   const dir = fs.mkdtempSync(path.join(TMP, 'fg-copy-'));
   const file = path.join(dir, 'settings.json');
-  const cmd = (f) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
+  const cmd = (f: string) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
   fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [
     { matcher: 'Read', hooks: [{ type: 'command', command: cmd('guard-read-whole-file.js'), timeout: 10 }] },
     { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: cmd('guard-config-protection.js'), timeout: 10 }] },
@@ -762,7 +789,7 @@ test('file-guards copy route: the dispatcher replaces the per-guard file rows an
   ] } }, null, 2));
   const specs = ['guard-read-whole-file.js::Read', 'guard-config-protection.js::Write|Edit|MultiEdit|NotebookEdit', 'guard-config-protection.js::Bash|PowerShell|Monitor'];
   settings.writeSettings({ file, hookSpecs: specs, log: () => {}, note: () => {} });
-  const wired = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e) => e.hooks.map((h) => `${e.matcher}  ${h.command}  ${h.timeout}`));
+  const wired = JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e: WiredGroup) => e.hooks.map((h) => `${e.matcher}  ${h.command}  ${h.timeout}`));
   assert.deepStrictEqual(wired.sort(), [
     `Read  node ./my-own-read-hook.js  5`,
     `Bash|PowerShell|Monitor  ${cmd('shell-guards.js')} guard-config-protection  ${10 * shell.GUARDS.length}`,
@@ -776,30 +803,30 @@ test('file-guards copy route: the dispatcher replaces the per-guard file rows an
 test('the docs label every shell guard with the shell route, never Bash alone (2.1.5 final review R2)', () => {
   // CLAUDE.md said `(PreToolUse \`Bash\`)` for the rm and commit guards beside siblings saying 'the shell route', and
   // the HTML matcher cells read `Bash` / `Read + Bash` for all eight (no PowerShell, no Monitor, no Grep row).
-  const md = require('./claude-docs.mts').readClaudeDocs();
+  const md = (require('./claude-docs.mts') as typeof import('./claude-docs.mts')).readClaudeDocs();
   for (const g of ['guard-catastrophic-rm', 'guard-ungated-commit'])
     assert.match(md, new RegExp(`\`${g}\\.js\` \\(PreToolUse, the shell route\\)`), `CLAUDE.md: ${g}`);
-  const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'alfred-code.html'), 'utf8');
+  const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'docs', 'alfred-code.html'), 'utf8');
   for (const g of shell.GUARDS) {
     const cell = (html.match(new RegExp(`\\["${g}", "([^"]*)"`)) || [])[1];
     assert.ok(cell !== undefined, `the HTML has a ${g} row`);
     assert.match(cell, /the shell route/, `${g}: the matcher cell names the shell route - ${cell}`);
   }
-  assert.match((html.match(/\["guard-secret-value", "([^"]*)"/) || [])[1], /Grep/, 'the secret guard\'s Grep row is named');
+  assert.match((html.match(/\["guard-secret-value", "([^"]*)"/) || [])[1] ?? '', /Grep/, 'the secret guard\'s Grep row is named');
 });
 
 // ---------------------------------------------------------------------------------------------
 // audit 2026-10-10 (C14, C25, T5 cross-track): the dispatcher's own checks - zsh quoting, the foreground poll loop,
 // an unaddressed sed -i over several lines
 // ---------------------------------------------------------------------------------------------
-const own = (dir, command, { env = {}, extra = {}, mode } = {}) => {
+const own = (dir: string, command: string, { env = {}, extra = {}, mode }: { env?: Record<string, string>; extra?: object; mode?: string } = {}) => {
   const r = run(DISPATCH, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command, ...extra }, session_id: 'own', cwd: dir, ...(mode ? { permission_mode: mode } : {}) }, { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir, ...env } });
-  let h = {};
+  let h: HookSpecific = {};
   try { h = JSON.parse(r.stdout).hookSpecificOutput || {}; } catch { h = {}; }
   return { status: r.status, stderr: r.stderr, verdict: verdictOf(r), text: blockText(r), asked: askText(r), command: h.updatedInput ? h.updatedInput.command : null, context: h.additionalContext || '' };
 };
 const ZSH = { env: { SHELL: '/bin/zsh' } };
-const rowsIn = (dir) => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'own.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
+const rowsIn = (dir: string): LedgerRow[] => { try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', 'own.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
 
 test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quoted before any guard reads the command', () => {
   const dir = project('zsh-');
@@ -811,10 +838,10 @@ test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quo
   for (const c of ["grep -n --include='*.ts' foo a.txt", '[[ $a == b ]] && echo y', '(( 1 == 1 )) && echo y', 'echo "====="', 'X=1; echo $X', "cat <<'EOF'\n=====\n--include=*.ts\nEOF"])
     assert.equal(own(dir, c, ZSH).command, null, `left as written: ${c}`);
   assert.equal(own(dir, 'grep -n --include=*.ts foo a.txt', { env: { SHELL: '/bin/bash' } }).command, null, 'bash leaves an unmatched glob as written');
-  assert.ok(rowsIn(dir).some((r) => r.mode === 'rewrite' && r.detail.branch === 'zsh-quote'), 'each rewrite is one rewrite row');
+  assert.ok(rowsIn(dir).some((r) => r.mode === 'rewrite' && r.detail?.branch === 'zsh-quote'), 'each rewrite is one rewrite row');
   // audit 2026-10-10 C09: the permission mode a rewrite met is counted
   run(DISPATCH, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo =====' }, session_id: 'own', cwd: dir, permission_mode: 'auto' }, { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir, SHELL: '/bin/zsh' } });
-  assert.equal(rowsIn(dir).filter((r) => r.detail && r.detail.branch === 'zsh-quote').pop().detail.permissionMode, 'auto');
+  assert.equal(rowsIn(dir).filter((r) => r.detail && r.detail.branch === 'zsh-quote').pop()?.detail?.permissionMode, 'auto');
   // the guards judge the fixed command: the commit gate still blocks an unreceipted commit, and nothing else changes
   assert.equal(own(dir, 'echo ===== && git commit -am x', ZSH).verdict, 'ask', 'a block wins over the quoting');
 });
@@ -855,7 +882,7 @@ test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is block
 // read and the words inside a string or a comment pass.
 test('B13-RG1: a foreground PowerShell poll loop or Get-Content -Wait is blocked like the Bash one', () => {
   const dir = project('poll-ps-');
-  const ps = (command, extra = {}) => {
+  const ps = (command: string, extra: object = {}) => {
     const r = run(DISPATCH, { hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command, ...extra }, session_id: 'own', cwd: dir }, { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir } });
     return { verdict: verdictOf(r), text: blockText(r) };
   };
@@ -880,9 +907,9 @@ test('audit 2026-10-14 RU04: the first background Bash call of each actor carrie
   const dir = project('bg-');
   const marks = fs.mkdtempSync(path.join(TMP, 'marks-'));
   const env = { CLAUDE_PROJECT_DIR: dir, ALFRED_CODE_HOOK_LOG_DIR: marks };
-  const call = (session, input, { tool = 'Bash', agent } = {}) => {
+  const call = (session: string, input: object, { tool = 'Bash', agent }: { tool?: string; agent?: string } = {}) => {
     const r = run(DISPATCH, { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, session_id: session, cwd: dir, ...(agent ? { agent_id: agent, agent_type: 'alfred-code:implementer' } : {}) }, { cwd: dir, env });
-    let h = {};
+    let h: HookSpecific = {};
     try { h = JSON.parse(r.stdout).hookSpecificOutput || {}; } catch { h = {}; }
     return { status: r.status, context: h.additionalContext || '' };
   };
@@ -909,7 +936,7 @@ test('audit 2026-10-14 RU04: the first background Bash call of each actor carrie
   assert.ok(fs.readdirSync(marks).some((f) => f === 'alfred-bg-note-bg1-main') && fs.readdirSync(marks).some((f) => f === 'alfred-bg-note-bg1-a1'), 'one marker per actor, in the hook temp dir');
   const rows = ledgerRows(dir, 'bg1').filter((x) => x.detail && x.detail.branch === 'bg-note');
   assert.deepEqual(rows.map((x) => x.mode), ['probe', 'probe'], 'one probe row per note');
-  assert.strictEqual(rows[0].kind, 'bg-note', 'the probe row names its kind (item 7)');
+  assert.strictEqual(rows[0]?.kind, 'bg-note', 'the probe row names its kind (item 7)');
   // a marker dir that cannot be written: silent, never a note on every call
   const gone = { ...env, ALFRED_CODE_HOOK_LOG_DIR: path.join(marks, 'missing', 'deeper') };
   const r = run(DISPATCH, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: bg, session_id: 'bg3', cwd: dir }, { cwd: dir, env: gone });
@@ -926,9 +953,9 @@ test('audit 2026-10-20 C32: the first Monitor call of each actor carries the per
   const dir = project('mon-');
   const marks = fs.mkdtempSync(path.join(TMP, 'marks-'));
   const env = { CLAUDE_PROJECT_DIR: dir, ALFRED_CODE_HOOK_LOG_DIR: marks };
-  const call = (session, tool, input, agent) => {
+  const call = (session: string, tool: string, input: object, agent?: string) => {
     const r = run(DISPATCH, { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, session_id: session, cwd: dir, ...(agent ? { agent_id: agent, agent_type: 'alfred-code:implementer' } : {}) }, { cwd: dir, env });
-    let h = {};
+    let h: HookSpecific = {};
     try { h = JSON.parse(r.stdout).hookSpecificOutput || {}; } catch { h = {}; }
     return { status: r.status, context: h.additionalContext || '' };
   };
@@ -950,7 +977,7 @@ test('audit 2026-10-20 C32: the first Monitor call of each actor carries the per
   assert.ok(fs.readdirSync(marks).includes('alfred-bg-note-mon-m1-main'), 'its own marker, under the swept prefix');
   const rows = ledgerRows(dir, 'm1').filter((x) => x.detail && x.detail.branch === 'monitor-note');
   assert.deepEqual(rows.map((x) => x.mode), ['probe', 'probe'], 'one probe row per note (main, a1)');
-  assert.strictEqual(rows[0].kind, 'monitor-note', 'the probe row names its kind (item 7)');
+  assert.strictEqual(rows[0]?.kind, 'monitor-note', 'the probe row names its kind (item 7)');
 });
 
 test('audit 2026-10-10: an unaddressed sed -i s/// over several lines of its file gets a note naming them', () => {
@@ -962,7 +989,7 @@ test('audit 2026-10-10: an unaddressed sed -i s/// over several lines of its fil
   assert.equal(own(dir, "sed -i '' 's/^# plan$/# Plan/' plan.md").context, '', 'one line matches');
   assert.equal(own(dir, "sed -i '' 's/(/[/' plan.md").context, '', 'a pattern that is not a regex in JS is skipped, never thrown');
   const sedRow = rowsIn(dir).find((x) => x.detail && x.detail.branch === 'sed-multi-match');
-  assert.strictEqual(sedRow.kind, 'sed-multi-match', 'the probe row names its kind (item 7)');
+  assert.strictEqual(sedRow?.kind, 'sed-multi-match', 'the probe row names its kind (item 7)');
 });
 
 test('stage 1 A3: a recursive symbol grep in the main session writes no probe row', () => {
@@ -1005,13 +1032,16 @@ test('HK15: a dispatcher run past 1s writes one slow row naming each guard\'s ms
   assert.strictEqual(res.status, 0, res.stderr);
   const slow = ledgerRows(dir).filter((r) => r.kind === 'slow');
   assert.strictEqual(slow.length, 1, JSON.stringify(ledgerRows(dir)));
-  assert.strictEqual(slow[0].mode, 'probe');
-  assert.strictEqual(slow[0].hook, 'shell-guards.js');
-  assert.strictEqual(slow[0].tool, 'Bash');
-  assert.ok(slow[0].detail.total_ms > 1000, `total ${slow[0].detail.total_ms}`);
-  assert.ok(slow[0].detail.guards['guard-read-whole-file'] >= 1000, 'the stalled guard is named with its own ms');
-  assert.deepStrictEqual(Object.keys(slow[0].detail.guards).sort(), [...shell.GUARDS].sort(), 'every guard that ran');
-  assert.ok(Number.isInteger(slow[0].detail.startup_ms) && Number.isInteger(slow[0].detail.own_ms));
+  const slowRow = slow[0];
+  assert.ok(slowRow?.detail, 'the slow probe row carries its detail');
+  const slowDetail = slowRow.detail;
+  assert.strictEqual(slowRow.mode, 'probe');
+  assert.strictEqual(slowRow.hook, 'shell-guards.js');
+  assert.strictEqual(slowRow.tool, 'Bash');
+  assert.ok((slowDetail.total_ms ?? 0) > 1000, `total ${slowDetail.total_ms}`);
+  assert.ok((slowDetail.guards?.['guard-read-whole-file'] ?? 0) >= 1000, 'the stalled guard is named with its own ms');
+  assert.deepStrictEqual(Object.keys(slowDetail.guards ?? {}).sort(), [...shell.GUARDS].sort(), 'every guard that ran');
+  assert.ok(Number.isInteger(slowDetail.startup_ms) && Number.isInteger(slowDetail.own_ms));
   // the real dispatcher on an ordinary command stays under the line and writes nothing
   const fast = project('fast-');
   assert.strictEqual(run(DISPATCH, bashPayload('ls', fast), { cwd: fast, env: { CLAUDE_PROJECT_DIR: fast } }).status, 0);
@@ -1126,7 +1156,7 @@ test('the cache save never writes through a link at its tmp name, and saves once
 test('A-T1: a read-only seat may not write through the shell; a writing seat, the main session and a scratch write may', () => {
   const dir = project('seat-');
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'seat-tmp-')));
-  const fire = (command, agent_type, tool = 'Bash') => spawnSync(process.execPath, [DISPATCH], {
+  const fire = (command: string, agent_type?: string, tool = 'Bash') => spawnSync(process.execPath, [DISPATCH], {
     input: JSON.stringify({ tool_name: tool, tool_input: { command }, session_id: 'seat', cwd: dir, ...(agent_type ? { agent_id: 'a1', agent_type } : {}) }),
     encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, TMPDIR: scratch, TEMP: scratch, TMP: scratch },
   });
@@ -1149,14 +1179,15 @@ test('A-T1: a read-only seat may not write through the shell; a writing seat, th
     assert.equal(verdictOf(fire(c, verifier)), 0, `${verifier}: ${c} must pass`);
   }
   assert.equal(verdictOf(fire('Set-Content -Path notes.txt -Value x', verifier, 'PowerShell')), 'ask', 'PowerShell: a write cmdlet');
-  for (const [c, a] of [['git reset -q', 'alfred-code:aspnet-implementer'], ['echo x > notes.txt', undefined], ['git add .', 'dotnet-build-error-resolver'],
-    ['git reset -q', 'other-plugin:aspnet-verifier']]) {
+  const passes: [string, string | undefined][] = [['git reset -q', 'alfred-code:aspnet-implementer'], ['echo x > notes.txt', undefined], ['git add .', 'dotnet-build-error-resolver'],
+    ['git reset -q', 'other-plugin:aspnet-verifier']];
+  for (const [c, a] of passes) {
     assert.equal(verdictOf(fire(c, a)), 0, `${a || 'the main session'}: ${c} must pass`);
   }
   // a project that itself lives in a temp dir is never scratch (the gate's Linux leg: /tmp held the project, and every
   // write in it passed as a temp-dir write)
   const inTmp = fs.realpathSync(fs.mkdtempSync(path.join(scratch, 'proj-')));
-  const fireIn = (command) => spawnSync(process.execPath, [DISPATCH], {
+  const fireIn = (command: string) => spawnSync(process.execPath, [DISPATCH], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'seat', cwd: inTmp, agent_id: 'a1', agent_type: verifier }),
     encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: inTmp, TMPDIR: scratch, TEMP: scratch, TMP: scratch },
   });
@@ -1173,7 +1204,7 @@ test('agents T1-2: a read-only seat may not bisect the project; a bisect read an
   const dir = project('seat-bisect-');
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'seat-bisect-tmp-')));
   const seat = 'alfred-code:issue-diagnoser-runtime';
-  const fire = (command, cwd = dir) => spawnSync(process.execPath, [DISPATCH], {
+  const fire = (command: string, cwd = dir) => spawnSync(process.execPath, [DISPATCH], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'seat', cwd, agent_id: 'a1', agent_type: seat }),
     encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, TMPDIR: scratch, TEMP: scratch, TMP: scratch },
   });
@@ -1218,9 +1249,9 @@ test('audit 2026-10-30 HK-01: the --with-sensitive runner carries its command li
   const dir = project('hk01-');
   fs.writeFileSync(path.join(dir, '.env'), 'API_KEY=sk-live-abcdef1234567890abcdef12\n');
   const other = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'hk01-other-')));
-  const runner = (line) => `node "${path.join(HOOKS, 'guard-secret-value.js')}" --with-sensitive -- ${line}`;
-  const fire = (command) => run(DISPATCH, bashPayload(command, dir), { env: { CLAUDE_PROJECT_DIR: dir } });
-  const blocked = (command, why, re) => {
+  const runner = (line: string) => `node "${path.join(HOOKS, 'guard-secret-value.js')}" --with-sensitive -- ${line}`;
+  const fire = (command: string) => run(DISPATCH, bashPayload(command, dir), { env: { CLAUDE_PROJECT_DIR: dir } });
+  const blocked = (command: string, why: string, re?: RegExp) => {
     const r = fire(command);
     assert.strictEqual(verdictOf(r), 'ask', `${why}: ${command} -> ${verdictOf(r)}\n${r.stderr}${r.stdout}`);
     if (re) assert.match(`${r.stderr}${r.stdout}`, re, why);
@@ -1250,7 +1281,7 @@ test('audit 2026-10-30 HK-01: the --with-sensitive runner carries its command li
 
 // ---- guards ask instead of block (2026-11-25): the dispatcher's combine step, its protective stop and its own blocks ----
 // A block ask as a guard writes it: the verdict the helper builds for a payload nobody has stopped from asking.
-const blockAsk = (reason, guard) => JSON.stringify({ hookSpecificOutput: blockVerdict({ tool_name: 'Bash' }, reason, { env: {}, guard }).hookSpecificOutput });
+const blockAsk = (reason: string, guard: string) => JSON.stringify({ hookSpecificOutput: blockVerdict({ tool_name: 'Bash' }, reason, { env: {}, guard }).hookSpecificOutput });
 const DECLINED = 'If the user declined: ';
 
 test('combine: two block asks are one prompt with both user texts and both model texts', () => {
@@ -1269,7 +1300,7 @@ test('combine: two block asks are one prompt with both user texts and both model
 });
 
 test('combine: a missing-helper ask keeps its own mid-line Recommended advice when two asks join (final re-review)', () => {
-  const plainAsk = (reason) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } });
+  const plainAsk = (reason: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason } });
   const out = shell.combine([
     r('guard-a.js', 0, plainAsk('alfred-code guard-a: a force push of main. Recommended: approve only if you meant to rewrite main.')),
     r('guard-b.js', 0, plainAsk('alfred-code guard-b: a script piped into a shell. Recommended: approve only if you trust where the script comes from.')),
@@ -1292,7 +1323,7 @@ test('combine: two block asks join their prompts with a blank line, and a plain 
   const out = shell.combine([r('guard-a.js', 0, blockAsk('Blocked: first harm. Fix one.', 'guard-a')), r('guard-b.js', 0, blockAsk('Blocked: second harm. Fix two.', 'guard-b'))]);
   assert.strictEqual(askText(out).split('\n\n').length, 2, askText(out));
   // the recommendation comes once, after the joined texts, and the model's two contexts are a blank line apart (T7 Minor 7)
-  assert.strictEqual(askText(out).match(/Recommended: /g).length, 1, askText(out));
+  assert.strictEqual(askText(out).match(/Recommended: /g)?.length, 1, askText(out));
   assert.match(askText(out), /second harm\.\nRecommended: No, unless you meant this call/, askText(out));
   assert.ok(!/first harm\.\nRecommended/.test(askText(out)), 'not after the first text');
   const contexts = JSON.parse(out.stdout).hookSpecificOutput.additionalContext;
@@ -1325,7 +1356,8 @@ test('blockResult: a verdict as a dispatcher result - ask or deny by the payload
 
 // The four own blocks, each by the fixture the older tests use. B5 and B6 name the secret and read guards, whose own
 // runs find nothing in these lines.
-const OWN_BLOCKS = [
+interface OwnBlock { name: string; branch: string; re: RegExp; guard: string; command: () => string; extra: object }
+const OWN_BLOCKS: OwnBlock[] = [
   { name: 'a read-only seat write', branch: 'read-only-seat', re: /read-only seat/, guard: 'shell-guards',
     command: () => 'git reset -q', extra: { agent_id: 'a1', agent_type: 'alfred-code:aspnet-verifier' } },
   { name: 'a foreground wait', branch: 'poll-loop', re: /FOREGROUND wait/, guard: 'shell-guards',
@@ -1337,7 +1369,7 @@ const OWN_BLOCKS = [
 ];
 // These fixtures name this repo's guard files by path: the plugin root is the hooks folder, as a loaded plugin's is, so the read
 // half leaves them open and the tests judge the own block alone.
-function fireOwn(dir, block, session, mode)
+function fireOwn(dir: string, block: OwnBlock, session: string, mode?: string)
 {
   fs.writeFileSync(path.join(dir, 'big.ts'), 'const a = 1;\n'.repeat(500));
   return run(DISPATCH, { ...bashPayload(block.command(), dir), session_id: session, ...block.extra, ...(mode ? { permission_mode: mode } : {}) }, { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir, CLAUDE_PLUGIN_ROOT: HOOKS } });
@@ -1370,9 +1402,10 @@ test('own checks deny where nobody can answer', () => {
     assert.match(reason, block.re, block.name);
     // An own block is a route (guard prompt classes, 2026-12-03): one lead on line 1, then the full text. The runner line's lead is its inner guard's own.
     const [lead, ...rest] = reason.split('\n');
+    assert.ok(lead !== undefined, `${block.name}: the reason has a first line`);
     assert.ok(lead.startsWith(ROUTE_LEAD) && lead.length > ROUTE_LEAD.length, `${block.name}: the route lead on line 1 (${lead})`);
     assert.strictEqual(reason.split('\n').filter((line) => line.startsWith(ROUTE_LEAD)).length, 1, `${block.name}: one lead`);
-    assert.ok(rest[0].startsWith('Blocked: '), `${block.name}: the full text follows the lead`);
+    assert.ok(rest[0]?.startsWith('Blocked: '), `${block.name}: the full text follows the lead`);
     const tail = blockText(asked);
     assert.strictEqual(rest.join('\n'), tail.slice(tail.indexOf(DECLINED) + DECLINED.length), `${block.name}: the deny reason is the ask's full text after its lead, byte for byte`);
     assert.strictEqual(ledgerRows(dir, session).filter((x) => !x.mode && x.detail && x.detail.branch === block.branch).length, 1, `${block.name}: the row is written on a deny too`);
@@ -1381,14 +1414,14 @@ test('own checks deny where nobody can answer', () => {
 
 // ---- guard prompt classes (2026-12-03, Task 5): the dispatcher's own blocks are routes, and the runner wrap carries the child's class ----
 const MEDIUM = { ALFRED_CODE_GUARD_LEVEL: 'medium' };
-const parkedRowsIn = (dir, session) =>
+const parkedRowsIn = (dir: string, session: string) =>
 {
   const file = path.join(dir, '.alfred', 'state', 'sessions', `PARKED-${session}.jsonl`);
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 };
 // A throwaway project under standing auto-run with the user present: the stamp names the session, and the transcript holds the
 // typed prompt a minute old. Home and the account dir are the project's own.
-function autoRunProject(session)
+function autoRunProject(session: string)
 {
   const outer = realLong(fs.mkdtempSync(path.join(TMP, 'autorun-')));
   const home = path.join(outer, 'home');
@@ -1401,7 +1434,7 @@ function autoRunProject(session)
   fs.writeFileSync(path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL'),
     `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${session}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
   const at = new Date(Date.now() - 60 * 1000).toISOString();
-  const typedRow = (content) => ({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content } });
+  const typedRow = (content: unknown) => ({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content } });
   const transcript = path.join(dir, 't.jsonl');
   fs.writeFileSync(transcript, [
     typedRow('<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>'),
@@ -1416,10 +1449,10 @@ test('an own block is a route: the foreground wait denies with the route lead on
   const res = run(DISPATCH, { ...bashPayload('until grep -q READY run.log; do sleep 5; done', dir), session_id: 'route-wait' }, { cwd: dir, env: { ...MEDIUM, CLAUDE_PROJECT_DIR: dir, CLAUDE_PLUGIN_ROOT: HOOKS } });
   assert.strictEqual(verdictOf(res), 'deny', res.stdout);
   const lines = blockText(res).split('\n');
-  assert.ok(lines[0].startsWith(ROUTE_LEAD), lines[0]);
-  assert.ok(lines[0].length > ROUTE_LEAD.length, 'the lead carries a route');
+  assert.ok(lines[0]?.startsWith(ROUTE_LEAD), lines[0]);
+  assert.ok((lines[0]?.length ?? 0) > ROUTE_LEAD.length, 'the lead carries a route');
   assert.strictEqual(lines.filter((l) => l.startsWith(ROUTE_LEAD)).length, 1, 'one lead');
-  assert.ok(lines[1].startsWith('Blocked: a FOREGROUND wait'), lines[1]);
+  assert.ok(lines[1]?.startsWith('Blocked: a FOREGROUND wait'), lines[1]);
 });
 
 test('a runner line the secret guard refuses is one deny: its own route lead on line 1, the child text once, at most one list row', () => {
@@ -1432,8 +1465,8 @@ test('a runner line the secret guard refuses is one deny: its own route lead on 
   assert.strictEqual(res.status, 0, res.stderr);
   assert.strictEqual(verdictOf(res), 'deny', res.stdout);
   const lines = blockText(res).split('\n');
-  assert.ok(lines[0].startsWith(ROUTE_LEAD), lines[0]);
-  assert.match(lines[0], /--redacted|--presence/, 'the secret guard\'s own runnable route');
+  assert.ok(lines[0]?.startsWith(ROUTE_LEAD), lines[0]);
+  assert.match(lines[0] ?? '', /--redacted|--presence/, 'the secret guard\'s own runnable route');
   assert.strictEqual(lines.filter((l) => l.startsWith(ROUTE_LEAD)).length, 1, 'one lead, none left mid-text from the child');
   assert.ok(parkedRowsIn(dir, session).length <= 1, 'at most one list row');
 });
@@ -1447,8 +1480,8 @@ test('a runner line the read guard refuses: the child route lead stands alone on
   assert.strictEqual(res.status, 0, res.stderr);
   assert.strictEqual(verdictOf(res), 'deny', res.stdout);
   const lines = blockText(res).split('\n');
-  assert.ok(lines[0].startsWith(`${ROUTE_LEAD}locate what you need first`), lines[0]);
-  assert.ok(lines[1].startsWith('Blocked: the --with-sensitive runner runs'), lines[1]);
+  assert.ok(lines[0]?.startsWith(`${ROUTE_LEAD}locate what you need first`), lines[0]);
+  assert.ok(lines[1]?.startsWith('Blocked: the --with-sensitive runner runs'), lines[1]);
   assert.strictEqual(lines.filter((l) => l.startsWith(ROUTE_LEAD)).length, 1, 'one lead');
   assert.ok(lines.includes('Blocked: whole-file dump of big.ts (500 lines) via Bash.'), 'the child text, once');
   assert.strictEqual(parkedRowsIn(dir, session).length, 0, 'a route is never parked');
@@ -1481,7 +1514,7 @@ test('runGuard: a nested run restores ALFRED_CODE_GUARD_NESTED and reports the v
     assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, undefined, 'unset before, unset after');
     assert.strictEqual(first.verdict && first.verdict.cls, 'route', JSON.stringify(first.verdict));
     assert.ok(first.verdict.route, 'the verdict carries the route');
-    assert.strictEqual(global.BLOCK_VERDICT, undefined);
+    assert.strictEqual(globals.BLOCK_VERDICT, undefined);
     process.env.ALFRED_CODE_GUARD_NESTED = 'kept';
     shell.runGuard(guard, payload, { nested: true });
     assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, 'kept', 'a value set before comes back');
@@ -1491,7 +1524,8 @@ test('runGuard: a nested run restores ALFRED_CODE_GUARD_NESTED and reports the v
     const quiet = shell.runGuard(guard, Buffer.from(JSON.stringify({ ...bashPayload('ls', dir), session_id: 'nested' })), { nested: true });
     assert.strictEqual(quiet.verdict, null, 'no block, no verdict');
   } finally {
-    for (const [key, value] of [['ALFRED_CODE_GUARD_NESTED', saved.nested], ['ALFRED_CODE_GUARD_LEVEL', saved.level], ['CLAUDE_PROJECT_DIR', saved.project]])
+    const restores: [string, string | undefined][] = [['ALFRED_CODE_GUARD_NESTED', saved.nested], ['ALFRED_CODE_GUARD_LEVEL', saved.level], ['CLAUDE_PROJECT_DIR', saved.project]];
+    for (const [key, value] of restores)
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
 });
@@ -1503,14 +1537,14 @@ test('blockResult: a class and a route reach the verdict; a missing class reads 
   try {
     const routed = shell.blockResult(payload, 'Blocked: x.', 'shell-guards.js', 'route', 'do y');
     assert.strictEqual(blockText(routed), `${ROUTE_LEAD}do y\nBlocked: x.`);
-    assert.strictEqual(global.BLOCK_VERDICT.cls, 'route');
+    assert.strictEqual(globals.BLOCK_VERDICT?.cls, 'route');
     shell.blockResult(payload, 'Blocked: x.', 'shell-guards.js');
-    assert.strictEqual(global.BLOCK_VERDICT.cls, 'routine');
+    assert.strictEqual(globals.BLOCK_VERDICT?.cls, 'routine');
   } finally { if (prior === undefined) delete process.env.ALFRED_CODE_GUARD_LEVEL; else process.env.ALFRED_CODE_GUARD_LEVEL = prior; }
 });
 
 test('parkAct: a nested guard writes no list row and no push marker', () => {
-  const { parkAct, parkedFile } = require('../stack/hooks/hook-prelude.js');
+  const { parkAct, parkedFile } = require('../stack/hooks/hook-prelude.js') as HookPrelude;
   const { dir, env } = autoRunProject('nested-park');
   const input = { ...bashPayload('cat /somewhere/else', dir), session_id: 'nested-park' };
   const nested = parkAct(input, { guard: 'guard-x', cls: 'routine', reason: 'a reason' }, { ...env, ALFRED_CODE_GUARD_NESTED: '1' });
@@ -1528,7 +1562,7 @@ test('two blocks of one call park its outer act once: one list row, and the seco
   const saved = { project: process.env.CLAUDE_PROJECT_DIR, level: process.env.ALFRED_CODE_GUARD_LEVEL };
   process.env.CLAUDE_PROJECT_DIR = dir;
   process.env.ALFRED_CODE_GUARD_LEVEL = 'medium';
-  global.PARK_ONCE = new Set();
+  globals.PARK_ONCE = new Set();
   try {
     const first = shell.blockResult(payload, 'Blocked: first.\n', 'guard-a.js', 'routine');
     const second = shell.blockResult(payload, 'Blocked: second.\n', 'guard-b.js', 'routine');
@@ -1537,7 +1571,7 @@ test('two blocks of one call park its outer act once: one list row, and the seco
     assert.doesNotMatch(second.stdout, /First parked act of this run/);
     assert.strictEqual(parkedRowsIn(dir, session).length, 1, 'one list row for one call');
   } finally {
-    delete global.PARK_ONCE;
+    delete globals.PARK_ONCE;
     for (const [key, value] of Object.entries({ CLAUDE_PROJECT_DIR: saved.project, ALFRED_CODE_GUARD_LEVEL: saved.level })) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 });

@@ -124,7 +124,7 @@ test('M69: the quality gates drop the generic simplicity line and name Monitor a
     assert.ok(!gates.includes('Keep it simple') && !gates.includes('speculative'), 'a generic line with no measured miss');
     assert.ok(gates.includes('Comments: none by default; a why only when the code cannot say it'), 'the implementer bar cites this comments line by name');
     assert.ok(!gates.includes('the wait tool is deferred'), 'the tool is named');
-    // audit 2026-10-14 RU04: the Monitor load line moved to the first background call's note (shell-guards.test.js RU04)
+    // audit 2026-10-14 RU04: the Monitor load line moved to the first background call's note (shell-guards.test.mts RU04)
     assert.ok(!gates.includes('select:Monitor'), 'the load line left the always-on rule');
 });
 
@@ -196,7 +196,7 @@ test('hooks #14: an ask with no options to name still goes through the tool - th
 test('rules F4: background output is polled from one home, the quality gates', () =>
 {
     assert.ok(!/Monitor/.test(injected('alfred-navigation')), 'the navigation copy is folded away');
-    // audit 2026-10-14 RU04: the polling line rides the first background call's note now (shell-guards.test.js RU04)
+    // audit 2026-10-14 RU04: the polling line rides the first background call's note now (shell-guards.test.mts RU04)
     assert.ok(!/whole-log/.test(injected('alfred-quality-gates')), 'one home: the dispatcher note');
     assert.match(injected('alfred-quality-gates'), /runs in the background while you do work that does not depend on it; the first background call's note says how to watch it\./);
 });
@@ -330,7 +330,7 @@ test('C14: no shipped instruction prescribes the bash-only PIPESTATUS read; the 
     assert.deepStrictEqual(hits, [], 'a shipped text tells the model to read ${PIPESTATUS[0]}');
     const nav = injected('alfred-navigation');
     assert.match(nav, /Read `\$\?` on the very next line, with `set -o pipefail` before a pipe/);
-    // audit 2026-10-14 RU05: shell-guards.js quotes a tool-owned glob and a bare `=word` under zsh (shell-guards.test.js C14), so the rule drops both
+    // audit 2026-10-14 RU05: shell-guards.js quotes a tool-owned glob and a bare `=word` under zsh (shell-guards.test.mts C14), so the rule drops both
     assert.ok(!/opening with `=`|a glob the TOOL owns/.test(nav), 'a hook-held clause left the rule');
     // audit 2026-10-14 RU13: the two zsh traps ride preferences-session.js on a zsh host only
     assert.ok(!/word-splits|bare path glob/.test(nav), 'the zsh lines left the always-on rule');
@@ -462,9 +462,9 @@ test('C12: a pasted secret serves its one call only, and a documented seed is ci
 test('C25 / C31 / C07: one background command needs no Monitor, a red run is logged once, a completeness verdict scopes itself', () =>
 {
     const gates = injected('alfred-quality-gates');
-    // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards.test.js RU04)
+    // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards.test.mts RU04)
     assert.match((require('../stack/hooks/shell-guards.js') as typeof import('../stack/hooks/shell-guards.js')).BACKGROUND_NOTE, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. .*a condition inside a run or across several arms takes the `Monitor` tool when you start it/);
-    // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards.test.js poll-loop), so the rule drops the clause
+    // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards.test.mts poll-loop), so the rule drops the clause
     assert.ok(!gates.includes('sleep loop'), 'a hook-held clause left the rule');
     assert.match(gates, /A red test or build run is captured once to a scratch log \(`<cmd> > <scratch>\/run\.log 2>&1; tail -n 60 <scratch>\/run\.log`\); every later look greps that log, never a re-run\./);
     assert.match(gates, /A verdict that something is complete against a reference \(parity with another app, everything a spec lists\) leads with what its evidence covers/);

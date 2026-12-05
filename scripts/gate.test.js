@@ -428,8 +428,8 @@ test('the win leg stage script sweeps old runs, copies the share\'s files into t
 
 test('--tests names only committed test files: a bare name, a missing file or a non-test file is refused before a run', () =>
 {
-    const committed = new Set(['scripts/shell-guards.test.js', 'scripts/gate.js']);
-    assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/shell-guards.test.js'], committed), []);
+    const committed = new Set(['scripts/shell-guards.test.mts', 'scripts/gate.js']);
+    assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/shell-guards.test.mts'], committed), []);
     assert.deepStrictEqual(testsArg.unknownTestFiles(['shell-guards'], committed), ['shell-guards'], 'a bare name ran the whole suite');
     assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/gone.test.js'], committed), ['scripts/gone.test.js']);
     assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/gate.js'], committed), ['scripts/gate.js'], 'not a test file');
