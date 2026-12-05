@@ -1,20 +1,20 @@
-'use strict';
 // hud-statusline.js - /alfred-code:init's claude-hud item: the ACCOUNT statusLine claude-hud 0.8.0's
 // own setup writes for a Node runtime, plus the claude-hud row of meta/plugin-settings.json (the
 // Compact layout among it), add-only. Every case runs against a throwaway account dir.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import * as hud from './hud-statusline-command.mts';
+// This machine's own plugins root, read before the delete below: the PL7 version check reads its cache.
+import { pluginsRoot } from '../stack/skills/capture-preferences/scripts/plugins-root.mts';
 
-const hud = require('./hud-statusline.js');
 const { SHAPES, LAUNCHER, fill, planHud, applyHud, resolveConfigDir, nodeOnPath } = hud;
 
-const SCRIPT = path.join(__dirname, 'hud-statusline.js');
-// This machine's own plugins root, read before the delete below: the PL7 version check reads its cache.
-const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.mts');
+const SCRIPT = path.join(import.meta.dirname, 'hud-statusline.js');
 const MACHINE_PLUGINS = pluginsRoot(process.env);
 // A moved plugins root in the developer's shell would move every throwaway account's cache; the cases that test it set it.
 delete process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR;
@@ -23,7 +23,8 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
 // A throwaway account dir: claude-hud registered and cached at each version, and a settings.json when given.
-function account({ versions = ['0.8.0'], registry = true, settings, enabled, config } = {})
+interface AccountOptions { versions?: string[]; registry?: boolean; settings?: Record<string, unknown> | string; enabled?: boolean; config?: Record<string, unknown> }
+function account({ versions = ['0.8.0'], registry = true, settings, enabled, config }: AccountOptions = {}): string
 {
     const dir = path.join(TMP, `acct-${seq++}`);
     fs.mkdirSync(dir, { recursive: true });
@@ -42,7 +43,7 @@ function account({ versions = ['0.8.0'], registry = true, settings, enabled, con
         fs.writeFileSync(path.join(dir, 'plugins', 'installed_plugins.json'),
             JSON.stringify({ version: 2, plugins: { 'claude-hud@claude-hud': [{ scope: 'user', installPath, version: versions[0] }] } }));
     }
-    const doc = settings === undefined && enabled === undefined ? undefined : { ...(settings || {}), ...(enabled === undefined ? {} : { enabledPlugins: { 'claude-hud@claude-hud': enabled } }) };
+    const doc = settings === undefined && enabled === undefined ? undefined : { ...(typeof settings === 'string' ? {} : settings || {}), ...(enabled === undefined ? {} : { enabledPlugins: { 'claude-hud@claude-hud': enabled } }) };
     if (typeof settings === 'string') fs.writeFileSync(path.join(dir, 'settings.json'), settings);
     else if (doc) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(doc, null, 2));
     if (config)
@@ -52,28 +53,39 @@ function account({ versions = ['0.8.0'], registry = true, settings, enabled, con
     }
     return dir;
 }
-const read = (dir, file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
-const hudConfig = (dir) => read(dir, path.join('plugins', 'claude-hud', 'config.json'));
+// The files the cases read back: the account's settings.json, claude-hud's own config and the plugin registry.
+interface SettingsFile { model?: string; statusLine: { type: string; command: string; refreshInterval?: number; padding?: number }; enabledPlugins: Record<string, boolean> }
+interface HudConfigFile { lineLayout: string; showSeparators: boolean; display: { showCost: boolean }; [key: string]: unknown }
+interface RegistryFile { plugins: Record<string, unknown> }
+const read = <T = SettingsFile,>(dir: string, file: string): T => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as T;
+const hudConfig = (dir: string): HudConfigFile => read<HudConfigFile>(dir, path.join('plugins', 'claude-hud', 'config.json'));
 const NODE = process.execPath;
-const run = (dir, opts = {}) => applyHud(planHud({ configDir: dir, platform: 'darwin', runtime: NODE, ...opts }));
-const baks = (dir) => fs.readdirSync(dir).filter((n) => n.startsWith('settings.json.bak.')).sort();
+// The last line of a run's output, which a case reads.
+const lastLine = (lines: string[]): string =>
+{
+    const last = lines[lines.length - 1];
+    assert.ok(last !== undefined);
+    return last;
+};
+const run = (dir: string, opts: Partial<hud.PlanOptions> = {}) => applyHud(planHud({ configDir: dir, platform: 'darwin', runtime: NODE, ...opts }));
+const baks = (dir: string) => fs.readdirSync(dir).filter((n) => n.startsWith('settings.json.bak.')).sort();
 
 const WIN_NODE = 'C:\\Program Files\\nodejs\\node.exe';
 const CMD_EXE = 'C:\\Windows\\System32\\cmd.exe';
 const WIN_ENV = { SystemRoot: 'C:\\Windows' };
 // A mocked Windows disk: the paths named (compared with backslashes), plus the real files a case wrote
 // under TMP (a launcher) - never the machine's own, so a Windows runner's real Git Bash stays out.
-const winDisk = (...present) => (p) => present.includes(String(p).replace(/\//g, '\\')) || (String(p).startsWith(TMP) && fs.existsSync(p));
-const cmdLine = (node, wrapper) => `${CMD_EXE} /d /s /c ""${node}" "${wrapper}""`;
+const winDisk = (...present: string[]) => (p: string): boolean => present.includes(String(p).replace(/\//g, '\\')) || (String(p).startsWith(TMP) && fs.existsSync(p));
+const cmdLine = (node: string, wrapper: string): string => `${CMD_EXE} /d /s /c ""${node}" "${wrapper}""`;
 
 // The exact 0.8.0 text (commands/setup.md:199), pinned here independently of the script's own copy.
-const SORT_V_FOR = (rt) => 'cols=${COLUMNS:-}; case "$cols" in ""|*[!0-9]*) cols=$(stty size 2>/dev/null </dev/tty | awk \'{print $2}\');; esac; '
+const SORT_V_FOR = (rt: string): string => 'cols=${COLUMNS:-}; case "$cols" in ""|*[!0-9]*) cols=$(stty size 2>/dev/null </dev/tty | awk \'{print $2}\');; esac; '
     + 'case "$cols" in ""|*[!0-9]*) cols=120;; esac; export COLUMNS=$(( cols > 4 ? cols - 4 : 1 )); '
     + 'plugin_dir=$(ls -1d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/claude-hud/*/ 2>/dev/null | sort -V | tail -1); '
     + `exec "${rt}" "\${plugin_dir}dist/index.js"`;
 // What this script writes (audit 2026-11-03 PL-05): the same line, its cache glob under the plugins root Claude Code uses -
 // CLAUDE_CODE_PLUGIN_CACHE_DIR, else <account>/plugins.
-const SORT_V_ROOT_FOR = (rt) => SORT_V_FOR(rt).replace('"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/',
+const SORT_V_ROOT_FOR = (rt: string): string => SORT_V_FOR(rt).replace('"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/',
     '"${CLAUDE_CODE_PLUGIN_CACHE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins}"/cache/');
 
 test('macOS / Linux: no statusLine - the 0.8.0 Node shape is written (sort -V glob under the plugins root, COLUMNS exported, exec, no bash -c), then the hud row', () =>
@@ -92,7 +104,7 @@ test('macOS / Linux: no statusLine - the 0.8.0 Node shape is written (sort -V gl
     assert.strictEqual(c.showSeparators, false);
     assert.strictEqual(c.display.showCost, true, 'the whole claude-hud row, not only the layout');
     assert.ok(res.lines.includes('hud: statusLine written - claude-hud\'s own shape for this platform'), res.lines.join('\n'));
-    assert.match(res.lines[res.lines.length - 1], /^hud-statusline: \d+ change\(s\)$/);
+    assert.match(lastLine(res.lines), /^hud-statusline: \d+ change\(s\)$/);
     assert.strictEqual(fill(SHAPES.sortV, { RUNTIME_PATH: NODE, SOURCE: 'dist/index.js' }), SORT_V_FOR(NODE));
     assert.strictEqual(fill(SHAPES.sortVRoot, { RUNTIME_PATH: NODE, SOURCE: 'dist/index.js' }), SORT_V_ROOT_FOR(NODE));
 });
@@ -107,7 +119,7 @@ test('a re-run changes nothing: both files byte-identical, the plan reports no c
     assert.strictEqual(plan.changes, 0);
     const res = applyHud(plan);
     assert.ok(res.lines.includes('hud: statusLine current - left as it is'));
-    assert.match(res.lines[res.lines.length - 1], /^hud-statusline: 0 change\(s\)$/);
+    assert.match(lastLine(res.lines), /^hud-statusline: 0 change\(s\)$/);
     assert.deepStrictEqual([fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'), fs.readFileSync(path.join(dir, 'plugins', 'claude-hud', 'config.json'), 'utf8')], before);
 });
 
@@ -139,7 +151,7 @@ test('Windows: a claude-hud line of another shape is stale - the old PowerShell 
 {
     const nodeExe = WIN_NODE;
     const exists = winDisk(nodeExe);
-    const opts = { platform: 'win32', runtime: nodeExe, env: WIN_ENV, exists };
+    const opts: Partial<hud.PlanOptions> = { platform: 'win32', runtime: nodeExe, env: WIN_ENV, exists };
     const ps1 = account({ settings: { statusLine: { type: 'command', command: 'powershell -NoProfile -File C:\\Users\\u\\.claude\\plugins\\claude-hud\\statusline.ps1', refreshInterval: 3 } } });
     assert.strictEqual(planHud({ configDir: ps1, ...opts }).statusLine.state, 'stale');
     applyHud(planHud({ configDir: ps1, ...opts }));
@@ -159,14 +171,13 @@ test('Windows: a claude-hud line of another shape is stale - the old PowerShell 
 // else's - claude-hud's own install copies its statusline.mjs to the same path - is kept (PL-10's one writer per file).
 test('m2: an older launcher of ours is rewritten; a foreign one is kept', () =>
 {
-    const crypto = require('node:crypto');
-    const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
-    const OLD = fs.readFileSync(path.join(__dirname, 'fixtures', 'hud-launcher-1.0.0.txt'));
+    const sha = (t: Buffer | string): string => crypto.createHash('sha256').update(t).digest('hex');
+    const OLD = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'hud-launcher-1.0.0.txt'));
     assert.ok(hud.OWN_LAUNCHER_SHAS.has(sha(OLD)), 'the 1.0.0 launcher is one of ours');
     assert.ok(hud.OWN_LAUNCHER_SHAS.has(sha(LAUNCHER)), 'the current launcher is listed - a new text adds its sha');
-    const opts = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE) };
+    const opts: Partial<hud.PlanOptions> = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE) };
     const stale = { statusLine: { type: 'command', command: 'powershell -NoProfile -File C:\\Users\\u\\.claude\\plugins\\claude-hud\\statusline.ps1' } };
-    const at = (dir) => path.join(dir, 'plugins', 'claude-hud', 'statusline.mjs');
+    const at = (dir: string): string => path.join(dir, 'plugins', 'claude-hud', 'statusline.mjs');
     const ours = account({ settings: stale });
     fs.mkdirSync(path.dirname(at(ours)), { recursive: true });
     fs.writeFileSync(at(ours), OLD);
@@ -205,11 +216,12 @@ test('a statusLine that is not claude-hud\'s is kept, reported with claude-hud\'
     const res = applyHud(plan);
     assert.deepStrictEqual(read(dir, 'settings.json').statusLine, mine, 'kept byte for byte - no refreshInterval invented on someone else\'s line');
     const kept = res.lines.find((l) => l.startsWith('hud: statusLine kept'));
+    assert.ok(kept !== undefined);
     assert.match(kept, /not claude-hud's \(source: statusline script\); \/claude-hud:setup replaces it/);
     assert.ok(!kept.includes('statusline.sh'), 'the command itself is never printed - it may carry a token');
     assert.strictEqual(hudConfig(dir).lineLayout, 'compact', 'the layout still lands - it is the hud\'s own file');
     // The other upstream labels.
-    const label = (command) => planHud({ configDir: account({ settings: { statusLine: { type: 'command', command } } }), platform: 'darwin', runtime: NODE }).statusLine.label;
+    const label = (command: string) => planHud({ configDir: account({ settings: { statusLine: { type: 'command', command } } }), platform: 'darwin', runtime: NODE }).statusLine.label;
     assert.strictEqual(label('npx ccstatusline'), 'cc-statusline');
     assert.strictEqual(label('claude-pace --x'), 'claude-pace');
     assert.strictEqual(label('echo hi'), 'custom');
@@ -224,6 +236,7 @@ test('a statusLine that is not claude-hud\'s is kept, reported with claude-hud\'
     assert.strictEqual(p15.item.detail, 'the account statusLine is not claude-hud\'s (source: statusline script) - kept; /claude-hud:hud replaces it');
     assert.ok(applyHud(p15).lines.includes('hud: statusLine kept - it is not claude-hud\'s (source: statusline script); /claude-hud:hud replaces it, backing yours up first'));
     const p12 = planHud({ configDir: account({ versions: ['0.12.1'], settings: { statusLine: mine }, config }), platform: 'darwin', runtime: NODE });
+    assert.ok(p12.item.detail !== null);
     assert.match(p12.item.detail, /- kept; \/claude-hud:setup replaces it$/);
 });
 
@@ -257,19 +270,21 @@ test('a stale claude-hud line is refreshed, its other keys kept; claude-hud\'s o
 
 test('claude-hud absent or switched off: one skip line, nothing written', () =>
 {
-    for (const [dir, why] of [
+    for (const [dir, why] of ([
         [account({ registry: false }), /claude-hud is not installed/],
         [account({ versions: [], registry: true }), /claude-hud is not installed/],
         [account({ enabled: false }), /claude-hud is switched off/],
-    ])
+    ] as [string, RegExp][]))
     {
         const before = fs.existsSync(path.join(dir, 'settings.json')) ? fs.readFileSync(path.join(dir, 'settings.json'), 'utf8') : null;
         const plan = planHud({ configDir: dir, platform: 'darwin', runtime: NODE });
         assert.strictEqual(plan.install.ok, false);
         const res = applyHud(plan);
         assert.strictEqual(res.lines.length, 1, res.lines.join('\n'));
-        assert.match(res.lines[0], /^hud: skipped - /);
-        assert.match(res.lines[0], why);
+        const [skipLine] = res.lines;
+        assert.ok(skipLine !== undefined);
+        assert.match(skipLine, /^hud: skipped - /);
+        assert.match(skipLine, why);
         assert.strictEqual(fs.existsSync(path.join(dir, 'settings.json')) ? fs.readFileSync(path.join(dir, 'settings.json'), 'utf8') : null, before);
         assert.ok(!fs.existsSync(path.join(dir, 'plugins', 'claude-hud', 'config.json')));
     }
@@ -290,6 +305,7 @@ test('a malformed account settings.json blocks: nothing is written, exit 1 throu
 {
     const dir = account({ settings: '{ "statusLine": ' });
     const plan = planHud({ configDir: dir, platform: 'darwin', runtime: NODE });
+    assert.ok(plan.error !== undefined);
     assert.match(plan.error, /settings\.json is not valid JSON/);
     const r = spawnSync(process.execPath, [SCRIPT, '--config-dir', dir], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: TMP } });
     assert.strictEqual(r.status, 1, r.stdout + r.stderr);
@@ -351,7 +367,7 @@ test('the Windows launcher body runs under node: newest version, main() called, 
 test('Windows + Git Bash (MSYSTEM): the setup.md:199 sort -V line, node in forward slashes, no launcher', () =>
 {
     const dir = account();
-    const opts = { platform: 'win32', runtime: WIN_NODE, env: { ...WIN_ENV, MSYSTEM: 'MINGW64' }, exists: winDisk(WIN_NODE, CMD_EXE) };
+    const opts: Partial<hud.PlanOptions> = { platform: 'win32', runtime: WIN_NODE, env: { ...WIN_ENV, MSYSTEM: 'MINGW64' }, exists: winDisk(WIN_NODE, CMD_EXE) };
     const plan = planHud({ configDir: dir, ...opts });
     assert.strictEqual(plan.statusLine.command, SORT_V_ROOT_FOR('C:/Program Files/nodejs/node.exe'));
     assert.strictEqual(plan.statusLine.launcher, null);
@@ -367,7 +383,7 @@ test('Windows + Git Bash (MSYSTEM): the setup.md:199 sort -V line, node in forwa
 
 test('Windows: Git Bash is found as Claude Code finds it - OSTYPE, CLAUDE_CODE_GIT_BASH_PATH (bash / sh names only), Program Files, the git on PATH', () =>
 {
-    const line = (env, present) => planHud({ configDir: account(), platform: 'win32', runtime: WIN_NODE, env: { ...WIN_ENV, ...env }, exists: winDisk(WIN_NODE, CMD_EXE, ...present) }).statusLine;
+    const line = (env: Record<string, string>, present: string[]) => planHud({ configDir: account(), platform: 'win32', runtime: WIN_NODE, env: { ...WIN_ENV, ...env }, exists: winDisk(WIN_NODE, CMD_EXE, ...present) }).statusLine;
     const bash = SORT_V_ROOT_FOR('C:/Program Files/nodejs/node.exe');
     const CMD_FORM = /^C:\\Windows\\System32\\cmd\.exe \/d \/s \/c ""/;
     const none = line({}, []);
@@ -392,7 +408,7 @@ test('Windows: the git on PATH is skipped as Claude Code skips it - in the launc
     // code.claude.com/docs/en/troubleshoot-install: 'Claude Code skips a git that sits in the folder you
     // launched Claude Code from, or below it in a path that contains node_modules or a virtual-environment
     // folder such as .venv or env, for example C:\dev\env\myproject\Git when you launched from C:\dev\env\myproject'.
-    const line = (cwd, PATH, present) => planHud({ configDir: account(), platform: 'win32', runtime: WIN_NODE, env: { ...WIN_ENV, PATH }, exists: winDisk(WIN_NODE, CMD_EXE, ...present), cwd }).statusLine.command;
+    const line = (cwd: string, PATH: string, present: string[]) => planHud({ configDir: account(), platform: 'win32', runtime: WIN_NODE, env: { ...WIN_ENV, PATH }, exists: winDisk(WIN_NODE, CMD_EXE, ...present), cwd }).statusLine.command;
     const bash = SORT_V_ROOT_FOR('C:/Program Files/nodejs/node.exe');
     const CMD_FORM = /^C:\\Windows\\System32\\cmd\.exe \/d \/s \/c ""/;
     assert.match(line('D:\\proj', 'D:\\proj', ['D:\\proj\\git.exe', 'D:\\bin\\bash.exe']), CMD_FORM, 'a git in the launch folder itself');
@@ -437,10 +453,10 @@ test('Windows: only the detected shell\'s form is current - claude-hud\'s own Gi
 test('Windows cmd line: current only with a live node AND this account\'s own launcher', () =>
 {
     const dir = account();
-    const opts = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE, CMD_EXE) };
+    const opts: Partial<hud.PlanOptions> = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE, CMD_EXE) };
     applyHud(planHud({ configDir: dir, ...opts }));
     const wrapper = path.win32.join(dir, 'plugins', 'claude-hud', 'statusline.mjs');
-    const state = (command) =>
+    const state = (command: string): string =>
     {
         const s = read(dir, 'settings.json');
         s.statusLine.command = command;
@@ -454,7 +470,7 @@ test('Windows cmd line: current only with a live node AND this account\'s own la
 
 test('the runtime is the first node on PATH as found (command -v), never symlink-resolved; process.execPath only when PATH has none', { skip: process.platform === 'win32' && 'posix exec bits' }, () =>
 {
-    const d = (n) => { const p = path.join(TMP, `${n}-${seq++}`); fs.mkdirSync(p, { recursive: true }); return p; };
+    const d = (n: string): string => { const p = path.join(TMP, `${n}-${seq++}`); fs.mkdirSync(p, { recursive: true }); return p; };
     const empty = d('bin-empty');
     const noexec = d('bin-noexec');
     fs.writeFileSync(path.join(noexec, 'node'), '', { mode: 0o644 });
@@ -537,21 +553,23 @@ test('the plan: refresh for a stale line, and the keys the row adds named - what
 test('claude-hud registered twice with one row switched off is still installed - the off wins only when every row is off', () =>
 {
     const dir = account({ settings: { enabledPlugins: { 'claude-hud@claude-hud': false } } });
-    const reg = read(dir, path.join('plugins', 'installed_plugins.json'));
+    const reg = read<RegistryFile>(dir, path.join('plugins', 'installed_plugins.json'));
     reg.plugins['claude-hud@mirror'] = reg.plugins['claude-hud@claude-hud'];
     fs.writeFileSync(path.join(dir, 'plugins', 'installed_plugins.json'), JSON.stringify(reg));
     assert.strictEqual(planHud({ configDir: dir, platform: 'darwin', runtime: NODE }).install.ok, true);
     const off = read(dir, 'settings.json');
     off.enabledPlugins['claude-hud@mirror'] = false;
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(off));
-    assert.match(planHud({ configDir: dir, platform: 'darwin', runtime: NODE }).install.why || '', /switched off/);
+    const { install } = planHud({ configDir: dir, platform: 'darwin', runtime: NODE });
+    assert.ok(!install.ok);
+    assert.match(install.why, /switched off/);
 });
 
 // I-4: a malformed flag never falls back to the env account. CLAUDE_CONFIG_DIR names an installed
 // stand-in account; each shape exits 2 and neither account is written. The run's cwd is an empty dir
 // that must stay empty: read as a value, a flag is a relative path (C14 - '--config-dir --project'
 // parses cleanly without the value guard, so it is the shape that proves the guard).
-for (const [name, args] of [
+for (const [name, args] of ([
     ['an unknown argument', (iso) => ['--confg-dir', iso]],
     ['a stray positional', (iso) => ['--config-dir', iso, 'extra']],
     ['--config-dir with an empty value', () => ['--config-dir', '']],
@@ -561,7 +579,7 @@ for (const [name, args] of [
     ['the removed --space flag (2026-10-23)', () => ['--space', 'work']],
     ['a flag given twice', (iso) => ['--config-dir', iso, '--config-dir', iso]],
     ['an unreadable --catalog', (iso) => ['--config-dir', iso, '--catalog', path.join(TMP, 'no-such-catalog.json')]],
-])
+] as [string, (iso: string) => string[]][]))
 {
     test(`CLI: ${name} exits 2 and writes nothing - never the env account`, () =>
     {
@@ -588,17 +606,17 @@ for (const [name, args] of [
 // the cmd.exe line 0.8.0 wrote. Each is claude-hud's own and current: init must leave it, or the two writers undo each other.
 test('PL7 claude-hud 0.11\'s own launcher lines read as current on darwin, linux and win32 (Git Bash, PowerShell), and are left as they are', () =>
 {
-    const quote = (v) => `'${v.split("'").join("'\\''")}'`;
+    const quote = (v: string): string => `'${v.split("'").join("'\\''")}'`;
     const dir = account();
     const hudDir = path.join(dir, 'plugins', 'claude-hud');
     const launcher = path.join(hudDir, 'statusline.mjs');
     fs.mkdirSync(hudDir, { recursive: true });
     fs.writeFileSync(launcher, '// claude-hud 0.11 launcher\n');
     const own = `${quote(NODE)} ${quote(launcher)}`;
-    for (const platform of ['darwin', 'linux'])
+    for (const platform of ['darwin', 'linux'] as const)
     {
         const want = hud.expected({ platform, configDir: dir, runtime: NODE, env: {}, exists: fs.existsSync, bash: false });
-        const state = (command, exists = fs.existsSync) => hud.classify({ type: 'command', command }, { platform, want, exists }).state;
+        const state = (command: string, exists: (file: string) => boolean = fs.existsSync): string | undefined => hud.classify({ type: 'command', command }, { platform, want, exists }).state;
         assert.strictEqual(state(own), 'current', `${platform}: node`);
         assert.strictEqual(state(`${quote(NODE)} --env-file /dev/null ${quote(launcher)}`), 'current', `${platform}: bun's form`);
         assert.strictEqual(state(`${quote('/gone/node')} ${quote(launcher)}`), 'stale', `${platform}: a runtime that is gone`);
@@ -641,13 +659,13 @@ test('PL7 claude-hud 0.11\'s own launcher lines read as current on darwin, linux
 // one included); with no claude-hud cached there (CI), nothing to compare.
 test('PL7 the claude-hud row was verified on a version no older than the newest claude-hud cached in this account', (t) =>
 {
-    const row = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'plugin-settings.json'), 'utf8')).plugins['claude-hud'];
+    const row = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-settings.json'), 'utf8')).plugins['claude-hud'];
     const verified = (/^claude-hud (\d+\.\d+\.\d+)\b/.exec(row.verified) || [])[1];
     assert.ok(verified, `the row's verified line names no version: ${row.verified}`);
     const cache = path.join(MACHINE_PLUGINS, 'cache');
-    const parts = (v) => v.split('.').map(Number);
-    const newer = (a, b) => { const [x, y] = [parts(a), parts(b)]; for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
-    let markets = [];
+    const parts = (v: string): number[] => v.split('.').map(Number);
+    const newer = (a: string, b: string): boolean => { const [x, y] = [parts(a), parts(b)]; for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return (x[i] ?? NaN) > (y[i] ?? NaN); return false; };
+    let markets: string[] = [];
     try { markets = fs.readdirSync(cache); } catch { /* no cache */ }
     const cached = markets.flatMap((m) => { try { return fs.readdirSync(path.join(cache, m, 'claude-hud')); } catch { return []; } })
         .filter((v) => /^\d+\.\d+\.\d+$/.test(v));
@@ -687,7 +705,7 @@ test('a moved plugins root: claude-hud is found there, the written line reads it
     const moved = path.join(TMP, `moved-${seq++}`);
     fs.renameSync(path.join(dir, 'plugins'), moved);
     const env = { CLAUDE_CODE_PLUGIN_CACHE_DIR: moved };
-    const plan = (e) => planHud({ configDir: dir, platform: 'darwin', runtime: NODE, env: e });
+    const plan = (e: Record<string, string>) => planHud({ configDir: dir, platform: 'darwin', runtime: NODE, env: e });
     assert.strictEqual(plan({}).item.state, 'skip', 'unset: <account>/plugins holds nothing now');
     assert.strictEqual(plan({ CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(TMP, 'nowhere') }).item.state, 'skip', 'a missing folder');
     const res = applyHud(plan(env));
@@ -723,7 +741,7 @@ test('a moved plugins root: claude-hud is found there, the written line reads it
 // wrote it - 0.15.0's hud.mjs reads no launcher's text, and every launcher imports the newest cached dist/index.js.
 test('Windows cmd route: a launcher already at <account>/plugins/claude-hud/statusline.mjs is left as it is; a missing one is written', () =>
 {
-    const opts = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE, CMD_EXE) };
+    const opts: Partial<hud.PlanOptions> = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE, CMD_EXE) };
     const theirs = '// claude-hud 0.15.0 scripts/statusline.mjs, as `hud install` copies it\n';
     const dir = account();
     const launcher = path.join(dir, 'plugins', 'claude-hud', 'statusline.mjs');
@@ -756,7 +774,7 @@ test('Windows cmd route: a launcher already at <account>/plugins/claude-hud/stat
 // floor, and a miss is said - never silently written.
 test('the runtime written is checked against the cached claude-hud\'s engines.node: at and over pass quietly, under is said', () =>
 {
-    const at = (version, engines, opts = {}) =>
+    const at = (version: string | null, engines: string | undefined, opts: Partial<hud.PlanOptions> = {}) =>
     {
         const dir = account({ versions: ['0.12.1', '0.15.0'] });
         const pkg = path.join(dir, 'plugins', 'cache', 'claude-hud', 'claude-hud', '0.15.0', 'package.json');
@@ -764,11 +782,12 @@ test('the runtime written is checked against the cached claude-hud\'s engines.no
         const plan = planHud({ configDir: dir, platform: 'darwin', runtime: '/opt/node/bin/node', exists: () => true, runtimeVersion: () => version, ...opts });
         return { plan, lines: applyHud(plan).lines };
     };
-    const miss = (l) => l.startsWith('hud: runtime ');
+    const miss = (l: string): boolean => l.startsWith('hud: runtime ');
     for (const v of ['22.18.0', '22.19.0', '24.0.0', '23.0.0'])
         assert.ok(!at(v, '>=22.18.0').lines.some(miss), v);
     const under = at('22.17.1', '>=22.18.0');
     assert.ok(under.lines.includes('hud: runtime too old - /opt/node/bin/node is node 22.17.1; claude-hud 0.15.0 needs node >=22.18.0 (its package.json engines), so its status line prints an upgrade line instead of the HUD - put a newer node first on PATH and run this again, or let /claude-hud:hud point the line at one'), under.lines.join('\n'));
+    assert.ok(under.plan.item.note !== undefined);
     assert.match(under.plan.item.note, /; node 22\.17\.1 is under claude-hud 0\.15\.0's >=22\.18\.0$/, 'the init plan says it before the ask');
     assert.ok(JSON.parse(fs.readFileSync(under.plan.settingsFile, 'utf8')).statusLine, 'the line is still written');
     assert.ok(at('20.11.0', '>=22.18.0').lines.some((l) => l.startsWith('hud: runtime too old - /opt/node/bin/node is node 20.11.0;')));
@@ -798,9 +817,9 @@ test('the runtime\'s version is asked of the runtime itself (a node on PATH), pr
 // E-batch final review M4: a pre-3.7.0 Windows install without Git Bash holds a CURRENT line (the CMD shape never changed)
 // and the 1.0.0 launcher, blind to a moved plugins root - m2's own population, refreshed with the line left as it is.
 test('final review M4: an older launcher of ours under a current line is refreshed, the line untouched', () => {
-    const OLD = fs.readFileSync(path.join(__dirname, 'fixtures', 'hud-launcher-1.0.0.txt'));
-    const opts = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE) };
-    const at = (dir) => path.join(dir, 'plugins', 'claude-hud', 'statusline.mjs');
+    const OLD = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'hud-launcher-1.0.0.txt'));
+    const opts: Partial<hud.PlanOptions> = { platform: 'win32', runtime: WIN_NODE, env: WIN_ENV, exists: winDisk(WIN_NODE) };
+    const at = (dir: string): string => path.join(dir, 'plugins', 'claude-hud', 'statusline.mjs');
     const dir = account({});
     applyHud(planHud({ configDir: dir, ...opts }));
     const settingsBefore = fs.readFileSync(path.join(dir, 'settings.json'), 'utf8');
