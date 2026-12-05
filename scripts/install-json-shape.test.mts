@@ -82,7 +82,7 @@ test('the account writer writes through a link and keeps the target\'s CRLF and 
 });
 
 // The installer, plus the two init scripts that write a person's settings file (the account settings.json among them).
-const PERSON_FILE_WRITERS = ['hud-statusline.js', 'plugin-settings.js', 'plugin-settings-command.mts'];
+const PERSON_FILE_WRITERS = ['hud-statusline.js', 'hud-statusline-command.mts', 'plugin-settings.js', 'plugin-settings-command.mts'];
 test('every indented JSON write in the installer and the init settings writers goes through stringifyLike', () =>
 {
     const dir = path.join(import.meta.dirname, 'install');
