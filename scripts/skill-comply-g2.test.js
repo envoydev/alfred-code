@@ -3,7 +3,7 @@
 // the markdown path rule and the navigation rule's large-JSON clause, each graded offline on synthetic transcripts.
 const test = require('node:test');
 const assert = require('node:assert');
-const sc = require('./skill-comply.js');
+const sc = require('./skill-comply.mts');
 
 let seq = 0;
 const call = (name, input) => ({ name, input, id: `t${++seq}` });

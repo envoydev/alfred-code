@@ -4,7 +4,7 @@
 // its machine-written Conformance section.
 import fs from 'node:fs';
 import path from 'node:path';
-import sc from './skill-comply.js';
+import * as sc from './skill-comply.mts';
 
 export interface RunEvent { tool: string; input: { skill?: unknown; text?: string } & Record<string, unknown>; ts?: number | null }
 export interface Mark { at: number; kind: string; text: string; compact?: boolean }

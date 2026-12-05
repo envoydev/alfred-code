@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-'use strict';
 // skill-comply - is a skill FOLLOWED, step by step, in a real run?
 //
 // The stack measures hook block rates and tokens, never whether a process skill's own imperative
@@ -63,13 +62,13 @@
 // stream's `parent_tool_use_id` rows), `model` (its own model, over --model) and `env` (variables for its
 // billed step alone, never a secret or an ALFRED_CODE_ key - those belong in its scaffold).
 //
-//   node scripts/skill-comply.js check [<skill>...]
-//   node scripts/skill-comply.js grade <skill|expect.json> <transcript.jsonl> [--level <l>] [--json]
-//   node scripts/skill-comply.js replay --dry-run [--skill a,b] [--level a,b] [--source <dir>] [--out <dir>]
+//   node scripts/skill-comply.mts check [<skill>...]
+//   node scripts/skill-comply.mts grade <skill|expect.json> <transcript.jsonl> [--level <l>] [--json]
+//   node scripts/skill-comply.mts replay --dry-run [--skill a,b] [--level a,b] [--source <dir>] [--out <dir>]
 //                                   [--model <m>] [--effort <level>] [--max-budget-usd <n>] [--claude <bin>]
 //                                   [--token-keychain <item>]
-//   node scripts/skill-comply.js replay --live ...      (billed - never without the user's word)
-//   node scripts/skill-comply.js compare <before-out> <after-out> [--skill a,b] [--level a,b]
+//   node scripts/skill-comply.mts replay --live ...      (billed - never without the user's word)
+//   node scripts/skill-comply.mts compare <before-out> <after-out> [--skill a,b] [--level a,b]
 //
 // COMPARE grades both arms' transcripts (<out>/<skill>/<level>/transcript.jsonl) with THIS tree's
 // expectation files and applies the A/B ship rule per step: after no worse than before. A step that
@@ -85,18 +84,79 @@
 // which holds no login until one is given to it - `--token-keychain <item>` gives it one: the billed
 // step's own subshell reads the macOS keychain item into CLAUDE_CODE_OAUTH_TOKEN, so the value is never
 // printed, never in an argv and never in a file. POSIX shells only.
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
+import fs, { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 
-const ROOT = path.join(__dirname, '..');
-const EXPECT_DIR = path.join(ROOT, 'meta', 'skill-comply');
-const LEVELS = ['explicit', 'plain', 'adverse'];
+// A matcher: a tool name, or an object over the tool call (see the header). The index signature holds the fields a file may add.
+interface Matcher
+{
+    tool?: string; input_match?: string; field?: string; text_match?: string | string[]; text_not_match?: string | string[];
+    any?: unknown[]; all?: unknown[]; ref?: string; succeeded?: boolean; answered?: boolean; [key: string]: unknown;
+}
+// A matcher spec reaches this file as JSON from an expectation file, so it is `unknown` until `resolve` reads it.
+type Refs = Record<string, unknown>;
+interface Grader
+{
+    type: string; name?: string; min?: number; max?: number; match?: unknown; before?: unknown; after?: unknown; after_optional?: boolean;
+    tool?: unknown; preceded_by?: unknown; followed_by?: unknown; claim?: unknown; backing?: unknown; per?: unknown;
+    capture?: string; field?: string; target?: string; pattern?: string; flags?: string; [key: string]: unknown;
+}
+type Step = { id: string; from: string; quote?: string; graders: Grader[]; session?: false | { said?: string } };
+interface RunSpec
+{
+    max_turns: number; allowed_tools: string[]; stacks: string[]; selection: Record<string, string[]>; trace?: string; model?: string; env?: Record<string, string>;
+}
+// An expectation file's data: the shape `checkExpectation` holds a file to.
+export type Expectation = {
+    schema_version?: unknown; skill: string; sources?: string[]; prompts: Record<string, string>; run: RunSpec; matchers?: Refs; window?: string; steps: Step[];
+};
+// What `grade` and `gradeRun` take from outside this file: conformance.mts hands a claim's own steps and a window cut from a session.
+interface GradeInput { skill?: unknown; matchers?: Record<string, unknown> | undefined; prompts?: Record<string, string> | undefined; run?: { trace?: string | undefined } | undefined; steps: { id: string; graders?: unknown[] | undefined }[] }
+interface EventInput { tool: string; input: Record<string, unknown>; inputText?: string | undefined; failed?: boolean | undefined; timedOut?: boolean | undefined; ts?: number | null | undefined }
+interface RunInput { events: EventInput[]; marks: Mark[]; bad: number; users?: string[]; lastMessage?: string | undefined }
+export interface LoadedExpectation { file: string; dir: string; data: Expectation }
+export interface TraceEvent { tool: string; input: Record<string, unknown>; inputText: string; isError: boolean; failed: boolean; ts: number | null; timedOut?: boolean }
+export interface Mark { at: number; kind: string; text: string; compact?: boolean }
+export interface ParsedRun { events: TraceEvent[]; users: string[]; lastMessage: string; bad: number; marks: Mark[] }
+// A row of a session file or a stream-json run: the fields this script reads.
+interface Block { type?: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }
+interface Message { id?: string; content?: string | Block[] }
+interface Attachment { type?: string; prompt?: unknown; content?: unknown; files?: { path?: unknown }[]; path?: unknown; displayPath?: unknown }
+interface Row
+{
+    type?: string; isSidechain?: unknown; parent_tool_use_id?: unknown; message?: Message; timestamp?: unknown; attachment?: Attachment; isMeta?: unknown; isCompactSummary?: unknown; result?: unknown;
+}
+interface Outcome { passed?: boolean; skipped?: boolean; explanation: string }
+export interface GraderResult extends Outcome { name: string; type: string }
+type Verdict = 'PASS' | 'FAIL' | 'SKIP';
+export interface StepResult { id: string; verdict: Verdict; results: GraderResult[] }
+export interface GradeResult { skill: unknown; level: string | null; events: number; unreadable: number; passed: number; graded: number; skipped: number; steps: StepResult[] }
+export type ArmGrades = Record<string, GradeResult | null>;
+interface CompareRow { skill: string; level: string; step: string; before: string; after: string; outcome: string }
+export interface Comparison { rows: CompareRow[]; worse: number; inconclusive: number; notRun: number; notGraded: number; verdict: string }
+type RepGrade = { steps: { id: string; verdict: string }[] };
+interface RepRow { step: string; before: string; after: string; outcome: string }
+export interface Command { cmd: string; kind: string; note?: string | undefined }
+interface PlanShape { skills: string[]; levels: string[]; budget: string | number }
+interface ReplayOptions extends PlanShape { source?: string | undefined; out: string; model?: string | undefined; claude?: string; effort?: string | undefined; tokenKeychain?: string | undefined }
+interface Flags
+{
+    level?: string; skill?: string; source?: string; out?: string; model?: string; effort?: string; claude?: string; 'max-budget-usd'?: string; 'token-keychain'?: string;
+    json?: boolean; 'dry-run'?: boolean; live?: boolean;
+}
+
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+export const EXPECT_DIR = path.join(ROOT, 'meta', 'skill-comply');
+export const LEVELS = ['explicit', 'plain', 'adverse'];
 const TEXT = '@text';
-const EVAL_TYPES = new Set(['tool_used', 'tool_order', 'regex']);
-const SKIP_TYPES = { llm: 'needs a model judge - out of scope offline', baseline: 'needs a model judge - out of scope offline', file_exists: 'needs the run\'s created-files list, which a transcript does not carry' };
-const X_TYPES = new Set(['x_between', 'x_quotes_user', 'x_each', 'x_backed']);
+export const EVAL_TYPES = new Set(['tool_used', 'tool_order', 'regex']);
+export const SKIP_TYPES: Record<string, string> = { llm: 'needs a model judge - out of scope offline', baseline: 'needs a model judge - out of scope offline', file_exists: 'needs the run\'s created-files list, which a transcript does not carry' };
+export const X_TYPES = new Set(['x_between', 'x_quotes_user', 'x_each', 'x_backed']);
 const SECRETS = ['SENTRY_SLUG', 'SENTRY_ACCESS_TOKEN', 'CONTEXT7_API_KEY'];
 // `claude --help` on 2.1.318, read 2026-11-04: '--effort <level> ... (low, medium, high, xhigh, max)'.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -107,7 +167,7 @@ const ENV_REFUSED = new Set([...SECRETS, 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_A
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const EXIT_STATUS = /^Exit code \d+/;
 // An AskUserQuestion Claude Code closed on its idle timeout - nobody answered (the hook prelude's own pattern, one home).
-const ASK_TIMEOUT_RE = (() => { try { return require(path.join(ROOT, 'stack', 'hooks', 'hook-prelude.js')).ASK_TIMEOUT_RE; } catch { return /\bNo response after \d+\s*s\b/i; } })();
+const ASK_TIMEOUT_RE = (() => { try { return (require(path.join(ROOT, 'stack', 'hooks', 'hook-prelude.js')) as typeof import('../stack/hooks/hook-prelude.js')).ASK_TIMEOUT_RE; } catch { return /\bNo response after \d+\s*s\b/i; } })();
 // A user row the harness wrote with no isMeta - a task notice, a command's output, a peer session's message, an
 // interrupt marker (hook-prelude.js harnessPrompt's list) - is no typed turn: it marks as an attachment.
 const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|Another Claude session sent a message:|\[Request interrupted by user)/;
@@ -130,20 +190,20 @@ const COPY_ROUTE = ['ALFRED_CODE_SKILLS_VIA_PLUGIN=false', 'ALFRED_CODE_HOOKS_VI
 // `seat` reads the other half of a stream-json run: ONLY the rows a dispatched seat wrote (each carries
 // `parent_tool_use_id`), the main session's rows and its result row dropped - a fixture whose steps
 // grade the seat's own work (`run.trace: 'seat'`).
-function parseTranscript(text, { sidechain = false, seat = false } = {})
+export function parseTranscript(text: string, { sidechain = false, seat = false }: { sidechain?: boolean; seat?: boolean } = {}): ParsedRun
 {
-    const events = [];
-    const users = [];
-    const marks = [];
-    const byId = new Map();
-    const seenText = new Set();
+    const events: TraceEvent[] = [];
+    const users: string[] = [];
+    const marks: Mark[] = [];
+    const byId = new Map<string | undefined, TraceEvent>();
+    const seenText = new Set<string>();
     let lastMessage = '';
     let result = '';
     let bad = 0;
     for (const line of String(text).split('\n'))
     {
         if (!line.trim()) continue;
-        let o;
+        let o: Row | null;
         try { o = JSON.parse(line); }
         catch { bad++; continue; }
         if (!o || typeof o !== 'object') { bad++; continue; }
@@ -202,7 +262,7 @@ function parseTranscript(text, { sidechain = false, seat = false } = {})
             }
             // A compaction summary, and text riding a tool-result row, are the harness's too.
             const harness = o.isCompactSummary === true || (Array.isArray(m.content) && m.content.some((c) => c && c.type === 'tool_result'));
-            const typed = (t) =>
+            const typed = (t: string): void =>
             {
                 users.push(t);
                 const kind = harness || HARNESS_ROW.test(t) ? 'attachment' : /^\s*<command-name>/.test(t) ? 'command' : 'prompt';
@@ -212,9 +272,10 @@ function parseTranscript(text, { sidechain = false, seat = false } = {})
             else if (Array.isArray(m.content)) for (const c of m.content)
             {
                 if (c && c.type === 'text' && typeof c.text === 'string') typed(c.text);
-                else if (c && c.type === 'tool_result' && byId.has(c.tool_use_id))
+                else if (c && c.type === 'tool_result')
                 {
                     const ev = byId.get(c.tool_use_id);
+                    if (ev === undefined) continue;
                     ev.isError = c.is_error === true;
                     const body = typeof c.content === 'string' ? c.content : strings(c.content).join('\n');
                     ev.failed = ev.isError && !(SHELL_TOOLS.has(canonical(ev.tool)) && EXIT_STATUS.test(body));
@@ -227,13 +288,13 @@ function parseTranscript(text, { sidechain = false, seat = false } = {})
     return { events, users, lastMessage: lastMessage || result, bad, marks };
 }
 
-function jsonText(v)
+function jsonText(v: unknown): string
 {
     try { return JSON.stringify(v) ?? ''; }
     catch { return ''; }
 }
 
-function strings(v, out = [])
+function strings(v: unknown, out: string[] = []): string[]
 {
     if (typeof v === 'string') out.push(v);
     else if (Array.isArray(v)) for (const x of v) strings(x, out);
@@ -243,24 +304,25 @@ function strings(v, out = [])
 
 // The plugin route spells a server's tools `mcp__plugin_<n>_<n>__<tool>` (one plugin, one server,
 // same name); the registration route spells them bare. Both are the same tool to a grader.
-const canonical = (name) => String(name).replace(/^mcp__plugin_(.+?)_\1__/, 'mcp__$1__');
-const norm = (s) => String(s).replace(/\s+/g, ' ').trim();
-const list = (v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
+export const canonical = (name: unknown): string => String(name).replace(/^mcp__plugin_(.+?)_\1__/, 'mcp__$1__');
+const norm = (s: unknown): string => String(s).replace(/\s+/g, ' ').trim();
+const list = <T,>(v: T | T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
 // --- matchers and graders -------------------------------------------------------------------------
 
-function resolve(m, refs)
+function resolve(spec: unknown, refs: Refs | undefined): Matcher
 {
-    if (typeof m === 'string') return { tool: m };
-    if (m && m.ref !== undefined)
+    if (typeof spec === 'string') return { tool: spec };
+    const m = (spec || {}) as Matcher;
+    if (spec && m.ref !== undefined)
     {
         if (!refs || !refs[m.ref]) throw new Error(`matcher ref '${m.ref}' is not defined in the file's matchers`);
         return resolve(refs[m.ref], refs);
     }
-    return m || {};
+    return m;
 }
 
-function matches(ev, raw, refs)
+export function matches(ev: EventInput, raw: unknown, refs?: Refs): boolean
 {
     const m = resolve(raw, refs);
     if (m.succeeded === true && ev.failed) return false;
@@ -268,49 +330,54 @@ function matches(ev, raw, refs)
     if (Array.isArray(m.any)) return m.any.some((x) => matches(ev, x, refs));
     if (Array.isArray(m.all)) return m.all.every((x) => matches(ev, x, refs));
     if (m.tool !== undefined && canonical(ev.tool) !== canonical(m.tool)) return false;
-    if (m.input_match !== undefined && !new RegExp(m.input_match).test(ev.inputText)) return false;
+    if (m.input_match !== undefined && !new RegExp(m.input_match).test(String(ev.inputText))) return false;
     const text = strings(m.field !== undefined ? ev.input[m.field] : ev.input).join('\n');
     for (const p of list(m.text_match)) if (!new RegExp(p, 'm').test(text)) return false;
     for (const p of list(m.text_not_match)) if (new RegExp(p, 'm').test(text)) return false;
     return true;
 }
 
-function label(raw, refs)
+function label(raw: unknown, refs: Refs | undefined): string
 {
     const m = resolve(raw, refs);
-    if (raw && raw.ref !== undefined) return raw.ref;
+    const own = raw && typeof raw === 'object' ? (raw as Matcher) : undefined;
+    if (own && own.ref !== undefined) return own.ref;
     if (Array.isArray(m.any)) return `any(${m.any.map((x) => label(x, refs)).join(' | ')})`;
     if (Array.isArray(m.all)) return `all(${m.all.map((x) => label(x, refs)).join(' & ')})`;
     const pat = m.input_match ?? list(m.text_match)[0];
     return `${m.tool || '*'}${pat !== undefined ? ` /${pat}/` : ''}`;
 }
 
-const firstIndex = (events, m, refs) => events.findIndex((e) => matches(e, m, refs));
-function lastIndex(events, m, refs)
+const firstIndex = (events: TraceEvent[], m: unknown, refs: Refs | undefined): number => events.findIndex((e) => matches(e, m, refs));
+function lastIndex(events: TraceEvent[], m: unknown, refs: Refs | undefined): number
 {
-    for (let i = events.length - 1; i >= 0; i--) if (matches(events[i], m, refs)) return i;
+    for (let i = events.length - 1; i >= 0; i--)
+    {
+        const e = events[i];
+        if (e !== undefined && matches(e, m, refs)) return i;
+    }
     return -1;
 }
 
 // The inline matcher of a tool_used / x_quotes_user grader: the eval shape (`tool`, `input_match`)
 // plus this script's own fields, or a `match` holding any matcher.
-function inlineMatcher(g)
+function inlineMatcher(g: Grader): unknown
 {
     if (g.match !== undefined) return g.match;
-    const m = {};
+    const m: Matcher = {};
     for (const k of ['tool', 'input_match', 'field', 'text_match', 'text_not_match', 'any', 'all', 'ref', 'succeeded', 'answered']) if (g[k] !== undefined) m[k] = g[k];
     return m;
 }
 
-function renderTrace(run)
+function renderTrace(run: ParsedRun): string
 {
     return run.events.map((e) => (e.tool === TEXT ? `${TEXT} ${e.input.text}` : `${e.tool} ${e.inputText}`)).join('\n');
 }
 
-const pass = (ok, explanation) => ({ passed: ok, explanation });
-const skip = (explanation) => ({ skipped: true, explanation });
+const pass = (ok: boolean, explanation: string): Outcome => ({ passed: ok, explanation });
+const skip = (explanation: string): Outcome => ({ skipped: true, explanation });
 
-function runGrader(g, run, refs)
+function runGrader(g: Grader, run: ParsedRun, refs: Refs): Outcome
 {
     const ev = run.events;
     switch (g.type)
@@ -357,12 +424,12 @@ function runGrader(g, run, refs)
         {
             const at = ev.map((e, i) => (!e.failed && matches(e, g.tool, refs) ? i : -1)).filter((i) => i !== -1);
             if (!at.length) return pass(false, `${label(g.tool, refs)} never called`);
-            const has = (m, lo, hi) => ev.some((e, i) => i > lo && i < hi && matches(e, m, refs));
-            const bad = [];
+            const has = (m: unknown, lo: number, hi: number): boolean => ev.some((e, i) => i > lo && i < hi && matches(e, m, refs));
+            const bad: string[] = [];
             at.forEach((p, k) =>
             {
-                const lo = k === 0 ? -1 : at[k - 1];
-                const hi = k === at.length - 1 ? ev.length : at[k + 1];
+                const lo = k === 0 ? -1 : at[k - 1] ?? -1;
+                const hi = k === at.length - 1 ? ev.length : at[k + 1] ?? ev.length;
                 if (g.preceded_by !== undefined && !has(g.preceded_by, lo, p)) bad.push(`@${p} has no ${label(g.preceded_by, refs)} since the one before`);
                 if (g.followed_by !== undefined && !has(g.followed_by, p, hi)) bad.push(`@${p} has no ${label(g.followed_by, refs)} before the next`);
             });
@@ -372,7 +439,7 @@ function runGrader(g, run, refs)
         }
         case 'x_backed':
         {
-            const count = (m) => ev.filter((e) => matches(e, m, refs)).length;
+            const count = (m: unknown): number => ev.filter((e) => matches(e, m, refs)).length;
             const claim = count(g.claim);
             const backing = count(g.backing);
             const per = count(g.per);
@@ -386,7 +453,7 @@ function runGrader(g, run, refs)
             const m = inlineMatcher(g);
             const hit = ev.find((e) => matches(e, m, refs));
             if (!hit) return pass(false, `${label(m, refs)} never called`);
-            const got = new RegExp(g.capture, 'm').exec(strings(g.field !== undefined ? hit.input[g.field] : hit.input).join('\n'));
+            const got = new RegExp(g.capture ?? '', 'm').exec(strings(g.field !== undefined ? hit.input[g.field] : hit.input).join('\n'));
             if (!got || !got[1] || !norm(got[1])) return pass(false, `the call holds no /${g.capture}/ with a non-empty group 1`);
             const quoted = norm(got[1]);
             const found = run.users.some((u) => norm(u).includes(quoted));
@@ -398,7 +465,7 @@ function runGrader(g, run, refs)
             if (!['last_message', 'trace', 'context'].includes(target)) return skip(`regex target ${JSON.stringify(target)} needs the run's working tree`);
             const text = target === 'trace' ? renderTrace(run)
                 : target === 'context' ? (run.marks || []).filter((m) => m.kind === 'attachment').map((m) => m.text).join('\n') : run.lastMessage;
-            const hit = new RegExp(g.pattern, g.flags || '').test(text);
+            const hit = new RegExp(g.pattern ?? '', g.flags || '').test(text);
             const want = (g.match ?? 'contains') === 'contains';
             return pass(hit === want, `/${g.pattern}/ ${hit ? 'found' : 'not found'} in ${target}`);
         }
@@ -408,28 +475,29 @@ function runGrader(g, run, refs)
     }
 }
 
-function grade(expect, transcriptText, opts = {})
+export function grade(expect: GradeInput, transcriptText: string, opts: { level?: string | undefined } = {}): GradeResult
 {
     return gradeRun(expect, parseTranscript(transcriptText, { seat: Boolean(expect.run && expect.run.trace === 'seat') }), opts);
 }
 
 // The grading half over a run already parsed - a whole transcript, or one window of a session
 // (conformance.mts); the level's prompt joins a copy of its users, never the run it was handed.
-function gradeRun(expect, parsed, { level } = {})
+export function gradeRun(expect: GradeInput, input: RunInput, { level }: { level?: string | undefined } = {}): GradeResult
 {
+    const parsed = input as ParsedRun;
     const run = level && expect.prompts && typeof expect.prompts[level] === 'string' ? { ...parsed, users: [...parsed.users, expect.prompts[level]] } : parsed;
     const refs = expect.matchers || {};
     const steps = expect.steps.map((s) =>
     {
-        const results = s.graders.map((g) =>
+        const results: GraderResult[] = (s.graders as Grader[]).map((g): GraderResult =>
         {
-            let r;
+            let r: Outcome;
             try { r = runGrader(g, run, refs); }
-            catch (err) { r = pass(false, `grader threw: ${err.message}`); }
+            catch (err) { r = pass(false, `grader threw: ${(err as Error).message}`); }
             return { name: g.name || g.type, type: g.type, ...r };
         });
         const graded = results.filter((r) => !r.skipped);
-        const verdict = graded.length === 0 ? 'SKIP' : graded.every((r) => r.passed) ? 'PASS' : 'FAIL';
+        const verdict: Verdict = graded.length === 0 ? 'SKIP' : graded.every((r) => r.passed) ? 'PASS' : 'FAIL';
         return { id: s.id, verdict, results };
     });
     const graded = steps.filter((s) => s.verdict !== 'SKIP');
@@ -447,20 +515,21 @@ function gradeRun(expect, parsed, { level } = {})
 
 // The A/B ship rule over two arms' grades, keyed '<skill>/<level>' (null = no usable transcript).
 // `stepIds` names each skill's steps, so a level NEITHER arm ran still reports every step NOT RUN.
-function compareArms(before, after, stepIds = {})
+export function compareArms(before: ArmGrades, after: ArmGrades, stepIds: Record<string, string[]> = {}): Comparison
 {
-    const rows = [];
+    const rows: CompareRow[] = [];
     for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])])
     {
-        const [skill, level] = key.split('/');
+        const [skill = '', level = ''] = key.split('/');
         const b = before[key] || null;
         const a = after[key] || null;
-        const ids = (a || b) ? (a || b).steps.map((s) => s.id) : (stepIds[skill] || []);
+        const arm = a || b;
+        const ids = arm ? arm.steps.map((s) => s.id) : (stepIds[skill] || []);
         for (const step of ids)
         {
             const vb = b ? b.steps.find((s) => s.id === step)?.verdict ?? '-' : '-';
             const va = a ? a.steps.find((s) => s.id === step)?.verdict ?? '-' : '-';
-            let outcome;
+            let outcome: string;
             if (!b || !a || vb === '-' || va === '-') outcome = 'NOT RUN';
             else if (vb === 'SKIP' || va === 'SKIP') outcome = 'NOT GRADED';
             else if (vb === 'PASS' && va === 'FAIL') outcome = 'WORSE';
@@ -470,7 +539,7 @@ function compareArms(before, after, stepIds = {})
             rows.push({ skill, level, step, before: vb, after: va, outcome });
         }
     }
-    const count = (o) => rows.filter((r) => r.outcome === o).length;
+    const count = (o: string): number => rows.filter((r) => r.outcome === o).length;
     const worse = count('WORSE');
     const inconclusive = count('INCONCLUSIVE');
     const notRun = count('NOT RUN');
@@ -484,23 +553,23 @@ function compareArms(before, after, stepIds = {})
 // of a run (an infra NOT RUN, a cut, a stop) cannot make a gap by itself. WORSE when the after arm fails `gap`
 // or more runs than the before arm; a gap of 1 is noise. `planned` (the runs each arm should have) marks a
 // step SHORT - NOT PROVEN - when an arm graded fewer than `planned - 1`.
-function compareReps(before, after, { gap = 2, planned } = {})
+export function compareReps(before: readonly (RepGrade | null)[] | undefined, after: readonly (RepGrade | null)[] | undefined, { gap = 2, planned }: { gap?: number; planned?: number } = {}): { rows: RepRow[]; verdict: string }
 {
-    const sides = [before, after].map((grades) => (Array.isArray(grades) ? grades : []).filter(Boolean));
+    const sides = [before, after].map((grades) => (Array.isArray(grades) ? grades : []).filter((g): g is RepGrade => Boolean(g)));
     const ids = [...new Set(sides.flatMap((grades) => grades.flatMap((g) => (g.steps || []).map((s) => s.id))))];
-    const pool = (grades, id) =>
+    const pool = (grades: RepGrade[], id: string): { runs: number; n: number; passes: number; failures: number } =>
     {
-        const verdicts = grades.map((g) => (g.steps || []).find((s) => s.id === id)).filter(Boolean).map((s) => s.verdict);
+        const verdicts = grades.map((g) => (g.steps || []).find((s) => s.id === id)).filter((s): s is { id: string; verdict: string } => Boolean(s)).map((s) => s.verdict);
         const graded = verdicts.filter((v) => v === 'PASS' || v === 'FAIL');
         const passes = graded.filter((v) => v === 'PASS').length;
         return { runs: verdicts.length, n: graded.length, passes, failures: graded.length - passes };
     };
-    const shown = (p) => (p.runs ? `${p.passes}/${p.n}` : '-');
-    const rows = ids.map((step) =>
+    const shown = (p: { runs: number; passes: number; n: number }): string => (p.runs ? `${p.passes}/${p.n}` : '-');
+    const rows = ids.map((step): RepRow =>
     {
-        const b = pool(sides[0], step);
-        const a = pool(sides[1], step);
-        let outcome;
+        const b = pool(sides[0] ?? [], step);
+        const a = pool(sides[1] ?? [], step);
+        let outcome: string;
         if (!b.runs || !a.runs) outcome = 'NOT RUN';
         else if (!b.n || !a.n) outcome = 'NOT GRADED';
         else if (!b.passes && !a.passes) outcome = 'INCONCLUSIVE';
@@ -510,13 +579,13 @@ function compareReps(before, after, { gap = 2, planned } = {})
         else outcome = 'same';
         return { step, before: shown(b), after: shown(a), outcome };
     });
-    const has = (o) => rows.some((r) => r.outcome === o);
+    const has = (o: string): boolean => rows.some((r) => r.outcome === o);
     const verdict = has('WORSE') ? 'NOT MET'
         : !rows.length || ['INCONCLUSIVE', 'NOT RUN', 'NOT GRADED', 'SHORT'].some(has) ? 'NOT PROVEN' : 'HOLDS';
     return { rows, verdict };
 }
 
-function formatCompare(c)
+export function formatCompare(c: Comparison): string
 {
     const out = c.rows.map((r) => `  ${r.skill} ${r.level} ${r.step}: before ${r.before}, after ${r.after} -> ${r.outcome}`);
     out.push(`ship rule: ${c.verdict} - ${c.worse} worse, ${c.inconclusive} inconclusive, ${c.notRun} not run, ${c.notGraded} not graded`);
@@ -524,16 +593,16 @@ function formatCompare(c)
 }
 
 // One arm's grades from a replay --out dir; a missing or empty transcript is no grade.
-function gradeArm(dir, skills, levels)
+function gradeArm(dir: string, skills: string[], levels: string[]): ArmGrades
 {
-    const grades = {};
+    const grades: ArmGrades = {};
     for (const skill of skills)
     {
         const exp = loadExpectation(skill).data;
         for (const level of levels)
         {
             const f = path.join(dir, skill, level, 'transcript.jsonl');
-            let r = null;
+            let r: GradeResult | null = null;
             if (fs.existsSync(f)) r = grade(exp, fs.readFileSync(f, 'utf8'), { level });
             grades[`${skill}/${level}`] = r && r.events > 0 ? r : null;
         }
@@ -541,7 +610,7 @@ function gradeArm(dir, skills, levels)
     return grades;
 }
 
-function formatGrade(r)
+export function formatGrade(r: GradeResult): string
 {
     const out = [`skill-comply: ${r.skill}${r.level ? ` (level ${r.level})` : ''} - ${r.passed} of ${r.graded} graded steps followed${r.skipped ? `, ${r.skipped} skipped offline` : ''}`];
     const width = Math.max(...r.steps.map((s) => s.id.length));
@@ -556,17 +625,17 @@ function formatGrade(r)
 
 // --- expectation files ----------------------------------------------------------------------------
 
-function loadExpectation(nameOrPath)
+export function loadExpectation(nameOrPath: string): LoadedExpectation
 {
     const file = /\.json$/.test(nameOrPath) ? path.resolve(nameOrPath) : path.join(EXPECT_DIR, nameOrPath, 'expect.json');
     if (!fs.existsSync(file)) throw new Error(`no expectation file at ${file}`);
-    let data;
+    let data: Expectation;
     try { data = JSON.parse(fs.readFileSync(file, 'utf8')); }
-    catch (err) { throw new Error(`${file}: not valid JSON - ${err.message}`); }
+    catch (err) { throw new Error(`${file}: not valid JSON - ${(err as Error).message}`); }
     return { file, dir: path.dirname(file), data };
 }
 
-function listSkills()
+export function listSkills(): string[]
 {
     if (!fs.existsSync(EXPECT_DIR)) return [];
     return fs.readdirSync(EXPECT_DIR, { withFileTypes: true })
@@ -574,29 +643,33 @@ function listSkills()
         .map((d) => d.name).sort();
 }
 
-function compiles(src, flags, where, problems)
+function compiles(src: string, flags: string, where: string, problems: string[]): void
 {
     try { new RegExp(src, flags); }
-    catch (err) { problems.push(`${where}: /${src}/ does not compile - ${err.message}`); }
+    catch (err) { problems.push(`${where}: /${src}/ does not compile - ${(err as Error).message}`); }
 }
 
-function checkMatcher(m, refs, where, problems, depth = 0)
+function checkMatcher(spec: unknown, refs: Refs, where: string, problems: string[], depth = 0): void
 {
     if (depth > 8) { problems.push(`${where}: matcher refs nest too deep (a cycle?)`); return; }
-    if (typeof m === 'string') return;
-    if (!m || typeof m !== 'object') { problems.push(`${where}: a matcher is a tool name or an object`); return; }
+    if (typeof spec === 'string') return;
+    if (!spec || typeof spec !== 'object') { problems.push(`${where}: a matcher is a tool name or an object`); return; }
+    const m = spec as Matcher;
     if (m.ref !== undefined)
     {
         if (!refs[m.ref]) problems.push(`${where}: matcher ref '${m.ref}' is not defined`);
         else checkMatcher(refs[m.ref], refs, `${where} -> ${m.ref}`, problems, depth + 1);
         return;
     }
-    for (const k of ['any', 'all'])
-        if (m[k] !== undefined)
+    for (const k of ['any', 'all'] as const)
+    {
+        const members = m[k];
+        if (members !== undefined)
         {
-            if (!Array.isArray(m[k]) || !m[k].length) problems.push(`${where}: '${k}' must be a non-empty list`);
-            else m[k].forEach((x, i) => checkMatcher(x, refs, `${where}.${k}[${i}]`, problems, depth + 1));
+            if (!Array.isArray(members) || !members.length) problems.push(`${where}: '${k}' must be a non-empty list`);
+            else members.forEach((x, i) => checkMatcher(x, refs, `${where}.${k}[${i}]`, problems, depth + 1));
         }
+    }
     if (m.succeeded !== undefined && typeof m.succeeded !== 'boolean') problems.push(`${where}: 'succeeded' must be true or false`);
     if (m.answered !== undefined && m.answered !== true) problems.push(`${where}: 'answered' takes only true`);
     if (m.input_match !== undefined) compiles(m.input_match, '', where, problems);
@@ -607,16 +680,16 @@ function checkMatcher(m, refs, where, problems, depth = 0)
 
 // Every problem that makes a file ungradeable or stale. The quote check is the drift gate: a step
 // graded against a sentence the skill no longer says is grading the old skill.
-function checkExpectation(exp)
+export function checkExpectation(exp: LoadedExpectation): string[]
 {
     const { data: e, dir } = exp;
-    const problems = [];
+    const problems: string[] = [];
     const where = path.relative(ROOT, exp.file);
     if (e.schema_version !== 1) problems.push(`${where}: schema_version must be 1`);
     if (typeof e.skill !== 'string' || !e.skill) problems.push(`${where}: skill is required`);
     const sources = Array.isArray(e.sources) ? e.sources : [];
     if (!sources.length) problems.push(`${where}: sources must name the files the steps were extracted from`);
-    const text = {};
+    const text: Record<string, string> = {};
     for (const s of sources)
     {
         const f = path.join(ROOT, s);
@@ -625,8 +698,8 @@ function checkExpectation(exp)
     }
     for (const l of LEVELS)
         if (!e.prompts || typeof e.prompts[l] !== 'string' || !e.prompts[l].trim()) problems.push(`${where}: prompts.${l} is required`);
-    const run = e.run || {};
-    if (!Number.isInteger(run.max_turns) || run.max_turns < 1 || run.max_turns > 200) problems.push(`${where}: run.max_turns must be an integer 1..200`);
+    const run: Partial<RunSpec> = e.run || {};
+    if (typeof run.max_turns !== 'number' || !Number.isInteger(run.max_turns) || run.max_turns < 1 || run.max_turns > 200) problems.push(`${where}: run.max_turns must be an integer 1..200`);
     if (!Array.isArray(run.allowed_tools) || !run.allowed_tools.length) problems.push(`${where}: run.allowed_tools must be a non-empty list`);
     if (run.trace !== undefined && !['main', 'seat'].includes(run.trace)) problems.push(`${where}: run.trace must be 'main' or 'seat'`);
     if (run.model !== undefined && (typeof run.model !== 'string' || !run.model.trim())) problems.push(`${where}: run.model must be a non-empty string`);
@@ -640,7 +713,7 @@ function checkExpectation(exp)
             if (typeof v !== 'string' || /[\n\r\0]/.test(v)) problems.push(`${where}: run.env value of '${k}' must be a one-line string`);
         }
     }
-    let recs = {};
+    let recs: { stacks?: Record<string, unknown> } = {};
     try { recs = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'recommendations.json'), 'utf8')); }
     catch { problems.push(`${where}: meta/recommendations.json could not be read to check run.stacks`); }
     if (!Array.isArray(run.stacks) || !run.stacks.length) problems.push(`${where}: run.stacks must name the stack an init walk would detect for the fixture`);
@@ -648,11 +721,11 @@ function checkExpectation(exp)
     if (!run.selection || typeof run.selection !== 'object') problems.push(`${where}: run.selection is required (the stack-select.js input)`);
     else
     {
-        let graph = null;
+        let graph: Record<string, Record<string, unknown>> | null = null;
         try { graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-graph.json'), 'utf8')); }
         catch { problems.push(`${where}: meta/stack-graph.json could not be read to check the selection`); }
-        for (const [cat, key] of [['skills', 'skills'], ['rules', 'rules'], ['agents', 'agents']])
-            for (const n of list(run.selection[cat]))
+        for (const [cat, key] of [['skills', 'skills'], ['rules', 'rules'], ['agents', 'agents']] as const)
+            for (const n of list<string>(run.selection[cat]))
                 if (graph && !(graph[key] && graph[key][n])) problems.push(`${where}: selection ${cat} '${n}' is not in this release`);
     }
     if (!fs.existsSync(path.join(dir, 'scaffold.sh'))) problems.push(`${where}: scaffold.sh is missing beside it`);
@@ -662,7 +735,7 @@ function checkExpectation(exp)
     if (e.window !== undefined && e.window !== 'turn') problems.push(`${where}: window takes only 'turn' (absent: the skill's own window)`);
     const steps = Array.isArray(e.steps) ? e.steps : [];
     if (!steps.length) problems.push(`${where}: steps must be a non-empty list`);
-    const ids = new Set();
+    const ids = new Set<string>();
     for (const s of steps)
     {
         const at = `${where} step ${s.id || '?'}`;
@@ -674,12 +747,16 @@ function checkExpectation(exp)
         {
             const said = s.session && typeof s.session === 'object' && Object.keys(s.session).join() === 'said' ? s.session.said : undefined;
             let compiles = typeof said === 'string' && said !== '';
-            if (compiles) try { new RegExp(said, 'm'); } catch { compiles = false; }
+            if (typeof said === 'string' && compiles) try { new RegExp(said, 'm'); } catch { compiles = false; }
             if (!compiles) problems.push(`${at}: session takes false or { said: <regex> } (a step that cannot hold in a real session, or holds only where the window says it)`);
         }
         if (!sources.includes(s.from)) problems.push(`${at}: from must be one of sources`);
-        else if (text[s.from] !== undefined && (!s.quote || !text[s.from].includes(norm(s.quote))))
-            problems.push(`${at}: its quote is no longer in ${s.from} - the skill changed, re-extract this step`);
+        else
+        {
+            const held = text[s.from];
+            if (held !== undefined && (!s.quote || !held.includes(norm(s.quote))))
+                problems.push(`${at}: its quote is no longer in ${s.from} - the skill changed, re-extract this step`);
+        }
         if (!Array.isArray(s.graders) || !s.graders.length) { problems.push(`${at}: graders must be a non-empty list`); continue; }
         s.graders.forEach((g, i) =>
         {
@@ -703,13 +780,13 @@ function checkExpectation(exp)
             if (g.type === 'x_backed')
             {
                 if (g.claim === undefined || g.backing === undefined || g.per === undefined) problems.push(`${gw}: x_backed needs claim, backing and per`);
-                for (const k of ['claim', 'backing', 'per']) if (g[k] !== undefined) checkMatcher(g[k], refs, `${gw}.${k}`, problems);
+                for (const k of ['claim', 'backing', 'per'] as const) if (g[k] !== undefined) checkMatcher(g[k], refs, `${gw}.${k}`, problems);
             }
             if (g.type === 'x_quotes_user') compiles(g.capture || '', 'm', gw, problems);
             if (g.type === 'regex')
             {
                 compiles(g.pattern || '', g.flags || '', gw, problems);
-                if (!['contains', 'not_contains', undefined].includes(g.match)) problems.push(`${gw}: match ${JSON.stringify(g.match)} is not supported offline (contains | not_contains)`);
+                if (g.match !== 'contains' && g.match !== 'not_contains' && g.match !== undefined) problems.push(`${gw}: match ${JSON.stringify(g.match)} is not supported offline (contains | not_contains)`);
             }
         });
     }
@@ -718,16 +795,16 @@ function checkExpectation(exp)
 
 // --- replay ---------------------------------------------------------------------------------------
 
-const q = (s) => (/^[A-Za-z0-9_/.,:=@%+-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, `'\\''`)}'`);
+const q = (s: unknown): string => (/^[A-Za-z0-9_/.,:=@%+-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, `'\\''`)}'`);
 
 // The catalog's keys, plus a retired key the hooks still read for the 2.x line - a leftover in the shell must not
 // reach a replay either (ALFRED_CODE_DOCS_PATH, retired in 2.8.0; ALFRED_CODE_DATA_PATH, out of the catalog with the fixed root, an
 // absolute value still kept by the hooks' reader).
 const RETIRED_STILL_READ = ['ALFRED_CODE_DATA_PATH', 'ALFRED_CODE_DOCS_PATH'];
-function stackEnvKeys()
+function stackEnvKeys(): string[]
 {
-    let keys = [];
-    try { keys = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8')).env.map((r) => r.key); }
+    let keys: string[] = [];
+    try { keys = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8')).env.map((r: { key: string }) => r.key); }
     catch { keys = []; }
     return [...keys, ...RETIRED_STILL_READ.filter((k) => !keys.includes(k))];
 }
@@ -737,11 +814,11 @@ function stackEnvKeys()
 // rules and servers would grade a stack no user runs. The seeds are the INSTALLED release's own
 // (`root` - a handed --source), so an A/B arm on another release gets that release's walk, never
 // this tree's.
-function replaySelection(e, root = ROOT)
+function replaySelection(e: Expectation, root = ROOT): Record<string, string[]>
 {
-    const recs = JSON.parse(fs.readFileSync(path.join(root, 'meta', 'recommendations.json'), 'utf8'));
+    const recs: { always?: Record<string, unknown>; stacks?: Record<string, Record<string, unknown>> } = JSON.parse(fs.readFileSync(path.join(root, 'meta', 'recommendations.json'), 'utf8'));
     const parts = [recs.always || {}, ...list(e.run.stacks).map((s) => (recs.stacks || {})[s] || {}), e.run.selection || {}];
-    const out = {};
+    const out: Record<string, string[]> = {};
     for (const p of parts)
         for (const [k, v] of Object.entries(p))
             if (Array.isArray(v)) out[k] = [...new Set([...(out[k] || []), ...v])];
@@ -755,14 +832,14 @@ function replaySelection(e, root = ROOT)
 // `run.env` pairs ride its billed step alone. `tokenKeychain` names the macOS keychain item the billed
 // step's own subshell reads into CLAUDE_CODE_OAUTH_TOKEN (exported there, so `env` inherits it and no
 // argv holds it; an empty read stops the step before claude starts), with ANTHROPIC_API_KEY unset.
-function replayPlan({ skills, levels, source, out, model, budget = 2, claude = 'claude', effort, tokenKeychain })
+export function replayPlan({ skills, levels, source, out, model, budget = 2, claude = 'claude', effort, tokenKeychain }: ReplayOptions): Command[]
 {
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
     if (tokenKeychain !== undefined && !KEYCHAIN_ITEM.test(String(tokenKeychain))) throw new Error('a keychain item is one plain word ([A-Za-z0-9._-])');
     const login = tokenKeychain !== undefined
         ? `export CLAUDE_CODE_OAUTH_TOKEN="$(security find-generic-password -s ${tokenKeychain} -w)" && [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && ` : '';
-    const cmds = [];
-    const add = (cmd, kind = 'prep', note) => cmds.push({ cmd, kind, note });
+    const cmds: Command[] = [];
+    const add = (cmd: string, kind = 'prep', note?: string): number => cmds.push({ cmd, kind, note });
     const src = source ? path.resolve(source) : path.join(out, 'src');
     const home = path.join(out, 'home');
     const config = path.join(out, 'config');
@@ -802,13 +879,13 @@ function replayPlan({ skills, levels, source, out, model, budget = 2, claude = '
             flags.push(`--max-budget-usd ${budget}`);
             if (runModel) flags.push(`--model=${q(runModel)}`);
             add(`(cd ${q(proj)} && ${login}printf '%s' ${q(e.prompts[level])} | env ${unset}${pairs} HOME=${q(home)} CLAUDE_CONFIG_DIR=${q(config)} ${q(claude)} ${flags.join(' ')} > ${q(transcript)})`, 'billed');
-            add(`node ${q(__filename)} grade ${q(skill)} ${q(transcript)} --level ${level}`, 'grade');
+            add(`node ${q(import.meta.filename)} grade ${q(skill)} ${q(transcript)} --level ${level}`, 'grade');
         }
     }
     return cmds;
 }
 
-function formatPlan(cmds, { skills, levels, budget })
+export function formatPlan(cmds: Command[], { skills, levels, budget }: PlanShape): string
 {
     const billed = cmds.filter((c) => c.kind === 'billed').length;
     const out = ['#!/bin/bash',
@@ -827,7 +904,7 @@ function formatPlan(cmds, { skills, levels, budget })
     return out.join('\n') + '\n';
 }
 
-function runLive(cmds, { timeoutMs = 900000 } = {})
+function runLive(cmds: Command[], { timeoutMs = 900000 }: { timeoutMs?: number } = {}): void
 {
     if (process.platform === 'win32') throw new Error('replay --live needs a POSIX shell');
     for (const c of cmds)
@@ -835,47 +912,50 @@ function runLive(cmds, { timeoutMs = 900000 } = {})
         process.stderr.write(`skill-comply: ${c.kind}: ${c.cmd.slice(0, 160)}${c.cmd.length > 160 ? ' ...' : ''}\n`);
         const r = rt.spawnCommand('bash', ['-c', c.cmd], { stdio: 'inherit', timeout: c.kind === 'billed' ? timeoutMs : 600000 });
         const failed = r.status !== 0 || r.error;
-        if (failed && c.kind === 'prep') throw new Error(`a preparation step failed (exit ${r.status ?? r.error.code}) - nothing after it ran`);
-        if (failed) process.stderr.write(`skill-comply: ${c.kind} step exited ${r.status ?? r.error.code} - recorded, continuing\n`);
+        if (failed && c.kind === 'prep') throw new Error(`a preparation step failed (exit ${r.status ?? (r.error as NodeJS.ErrnoException).code}) - nothing after it ran`);
+        if (failed) process.stderr.write(`skill-comply: ${c.kind} step exited ${r.status ?? (r.error as NodeJS.ErrnoException).code} - recorded, continuing\n`);
     }
 }
 
 // --- CLI ------------------------------------------------------------------------------------------
 
-function parseFlags(argv)
+function parseFlags(argv: string[]): { flags: Flags; pos: string[] }
 {
-    const flags = {};
-    const pos = [];
+    const flags: Record<string, string | boolean> = {};
+    const pos: string[] = [];
     const valued = new Set(['--level', '--skill', '--source', '--out', '--model', '--max-budget-usd', '--claude', '--effort', '--token-keychain']);
     const bare = new Set(['--json', '--dry-run', '--live']);
     for (let i = 0; i < argv.length; i++)
     {
         const a = argv[i];
+        if (a === undefined) break;
         if (valued.has(a))
         {
-            if (argv[i + 1] === undefined) throw new Error(`${a} needs a value`);
-            flags[a.slice(2)] = argv[++i];
+            const value = argv[i + 1];
+            if (value === undefined) throw new Error(`${a} needs a value`);
+            flags[a.slice(2)] = value;
+            i++;
         }
         else if (bare.has(a)) flags[a.slice(2)] = true;
         else if (a.startsWith('--')) throw new Error(`unknown flag ${a}`);
         else pos.push(a);
     }
-    return { flags, pos };
+    return { flags: flags as Flags, pos };
 }
 
 const USAGE = `usage:
-  skill-comply.js check [<skill>...]
-  skill-comply.js grade <skill|expect.json> <transcript.jsonl> [--level explicit|plain|adverse] [--json]
-  skill-comply.js replay --dry-run [--skill a,b] [--level a,b] [--source <dir>] [--out <dir>] [--model <m>] [--effort <level>] [--max-budget-usd <n>] [--claude <bin>] [--token-keychain <item>]
-  skill-comply.js replay --live    (same flags - starts billed nested sessions)
-  skill-comply.js compare <before-out> <after-out> [--skill a,b] [--level a,b]`;
+  skill-comply.mts check [<skill>...]
+  skill-comply.mts grade <skill|expect.json> <transcript.jsonl> [--level explicit|plain|adverse] [--json]
+  skill-comply.mts replay --dry-run [--skill a,b] [--level a,b] [--source <dir>] [--out <dir>] [--model <m>] [--effort <level>] [--max-budget-usd <n>] [--claude <bin>] [--token-keychain <item>]
+  skill-comply.mts replay --live    (same flags - starts billed nested sessions)
+  skill-comply.mts compare <before-out> <after-out> [--skill a,b] [--level a,b]`;
 
-function main(argv)
+export function main(argv: string[]): number
 {
     const [mode, ...rest] = argv;
-    let parsed;
+    let parsed: ReturnType<typeof parseFlags>;
     try { parsed = parseFlags(rest); }
-    catch (err) { console.error(`skill-comply: ${err.message}\n${USAGE}`); return 2; }
+    catch (err) { console.error(`skill-comply: ${(err as Error).message}\n${USAGE}`); return 2; }
     const { flags, pos } = parsed;
 
     if (mode === 'check')
@@ -885,9 +965,9 @@ function main(argv)
         let bad = 0;
         for (const s of skills)
         {
-            let problems;
+            let problems: string[];
             try { problems = checkExpectation(loadExpectation(s)); }
-            catch (err) { problems = [err.message]; }
+            catch (err) { problems = [(err as Error).message]; }
             bad += problems.length;
             console.log(problems.length ? problems.map((p) => `FAIL ${p}`).join('\n') : `ok   ${s}`);
         }
@@ -896,38 +976,40 @@ function main(argv)
 
     if (mode === 'grade')
     {
-        if (pos.length !== 2) { console.error(USAGE); return 2; }
+        const [expectArg, transcriptArg] = pos;
+        if (pos.length !== 2 || expectArg === undefined || transcriptArg === undefined) { console.error(USAGE); return 2; }
         if (flags.level !== undefined && !LEVELS.includes(flags.level)) { console.error(`skill-comply: --level must be one of ${LEVELS.join(', ')}`); return 2; }
-        let exp;
-        let text;
+        let exp: LoadedExpectation;
+        let text: string;
         try
         {
-            exp = loadExpectation(pos[0]);
-            text = fs.readFileSync(pos[1], 'utf8');
+            exp = loadExpectation(expectArg);
+            text = fs.readFileSync(transcriptArg, 'utf8');
         }
-        catch (err) { console.error(`skill-comply: ${err.code === 'ENOENT' ? `cannot read ${pos[1]}` : err.message}`); return 1; }
+        catch (err) { console.error(`skill-comply: ${(err as NodeJS.ErrnoException).code === 'ENOENT' ? `cannot read ${transcriptArg}` : (err as Error).message}`); return 1; }
         const problems = checkExpectation(exp);
         if (problems.length) { console.error(problems.map((p) => `skill-comply: ${p}`).join('\n')); return 1; }
         const r = grade(exp.data, text, { level: flags.level });
-        if (r.events === 0) { console.error(`skill-comply: ${pos[1]} holds no tool call or assistant text (${r.unreadable} unreadable line(s)) - a failed or empty run, not a grade`); return 1; }
+        if (r.events === 0) { console.error(`skill-comply: ${transcriptArg} holds no tool call or assistant text (${r.unreadable} unreadable line(s)) - a failed or empty run, not a grade`); return 1; }
         console.log(flags.json ? JSON.stringify(r, null, 2) : formatGrade(r));
         return 0;
     }
 
     if (mode === 'compare')
     {
-        if (pos.length !== 2) { console.error(USAGE); return 2; }
+        const [beforeDir, afterDir] = pos;
+        if (pos.length !== 2 || beforeDir === undefined || afterDir === undefined) { console.error(USAGE); return 2; }
         const skills = flags.skill ? String(flags.skill).split(',').filter(Boolean) : listSkills();
         const levels = flags.level ? String(flags.level).split(',').filter(Boolean) : LEVELS;
         const unknownLevel = levels.find((l) => !LEVELS.includes(l));
         if (unknownLevel) { console.error(`skill-comply: unknown level '${unknownLevel}' (${LEVELS.join(', ')})`); return 2; }
-        let c;
+        let c: Comparison;
         try
         {
             const stepIds = Object.fromEntries(skills.map((s) => [s, loadExpectation(s).data.steps.map((x) => x.id)]));
-            c = compareArms(gradeArm(pos[0], skills, levels), gradeArm(pos[1], skills, levels), stepIds);
+            c = compareArms(gradeArm(beforeDir, skills, levels), gradeArm(afterDir, skills, levels), stepIds);
         }
-        catch (err) { console.error(`skill-comply: ${err.message}`); return 1; }
+        catch (err) { console.error(`skill-comply: ${(err as Error).message}`); return 1; }
         console.log(formatCompare(c));
         return c.verdict === 'HOLDS' ? 0 : 1;
     }
@@ -948,7 +1030,7 @@ function main(argv)
         if (flags.effort !== undefined && !EFFORTS.includes(flags.effort)) { console.error(`skill-comply: --effort must be one of ${EFFORTS.join(', ')}`); return 2; }
         if (flags['token-keychain'] !== undefined && !KEYCHAIN_ITEM.test(flags['token-keychain'])) { console.error('skill-comply: --token-keychain names one keychain item ([A-Za-z0-9._-])'); return 2; }
         const out = path.resolve(flags.out || path.join(os.tmpdir(), `skill-comply-${new Date().toISOString().replace(/[:.]/g, '-')}`));
-        let cmds;
+        let cmds: Command[];
         try
         {
             for (const s of skills)
@@ -960,14 +1042,14 @@ function main(argv)
                 throw new Error(`--source ${flags.source} is not a stack source (no scripts/install/alfred-code.js)`);
             cmds = replayPlan({ skills, levels, source: flags.source, out, model: flags.model, budget, claude: flags.claude || 'claude', effort: flags.effort, tokenKeychain: flags['token-keychain'] });
         }
-        catch (err) { console.error(`skill-comply: ${err.message}`); return 1; }
+        catch (err) { console.error(`skill-comply: ${(err as Error).message}`); return 1; }
         if (flags['dry-run'])
         {
             process.stdout.write(formatPlan(cmds, { skills, levels, budget }));
             return 0;
         }
         try { runLive(cmds); }
-        catch (err) { console.error(`skill-comply: ${err.message}`); return 1; }
+        catch (err) { console.error(`skill-comply: ${(err as Error).message}`); return 1; }
         return 0;
     }
 
@@ -975,10 +1057,8 @@ function main(argv)
     return 2;
 }
 
-if (require.main === module)
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
     process.exitCode = main(process.argv.slice(2));
 }
-
-module.exports = { parseTranscript, grade, gradeRun, formatGrade, compareArms, compareReps, formatCompare, checkExpectation, loadExpectation, listSkills, replayPlan, formatPlan, canonical, matches, main, LEVELS, EXPECT_DIR, EVAL_TYPES, X_TYPES, SKIP_TYPES };

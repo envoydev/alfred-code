@@ -45,7 +45,7 @@
         "Lint check 15c caps each skill description plus when_to_use at 160 chars (since 2.1.2), and check 15 caps any description at 1,000.",
         "Lint check 33 prints the always-on budget every run: skill descriptions, pathless rules and agent descriptions summed under 80,000 chars - quote it under Dimension 3.",
         "Skills trigger mainly through the convention rules in stack/rules, which tell the model to call the skill (the rule-forced trigger path).",
-        "Offline step grader: where meta/skill-comply/<skill>/expect.json exists, node scripts/skill-comply.js grade scores a transcript step by step offline; its replay --live is a billed nested session the user must approve first, and compare applies the A/B ship rule over two replay outputs.",
+        "Offline step grader: where meta/skill-comply/<skill>/expect.json exists, node scripts/skill-comply.mts grade scores a transcript step by step offline; its replay --live is a billed nested session the user must approve first, and compare applies the A/B ship rule over two replay outputs.",
         "Every stack skill is installed as a project copy (since 2.1.0), so the skillOverrides visibility override reaches it for the with/without evaluation.",
         "No plugin carries a stack skill (since 2.1.0), so claude plugin eval cannot see them directly: npm run eval-bundle -- <out> builds one plugin holding the core and the whole library; meta/evals/library/ holds one case per stack profile graded arm: both; the run is billed.",
         "The session analyzer is the capture-usage-report skill (stack/skills/capture-usage-report): its SKILLS table and scorecard give per-skill activation counts per session - record the pre-edit numbers beside an edit.",

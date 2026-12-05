@@ -5,7 +5,7 @@
 // run. Its fixture ships or leaves with the run's verdict: 'task-solve-cross-trio'.
 const test = require('node:test');
 const assert = require('node:assert');
-const sc = require('./skill-comply.js');
+const sc = require('./skill-comply.mts');
 
 let seq = 0;
 const tool = (name, input) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });

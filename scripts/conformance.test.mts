@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import sc from './skill-comply.js';
+import * as sc from './skill-comply.mts';
 import * as cf from './conformance.mts';
 
 type TranscriptRow = Record<string, unknown>;
@@ -223,7 +223,7 @@ test('A1 / A2: a session reading the run book under its new name holds too', () 
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('lint: a claim whose marker left its file fails, naming the claim id (A7.5)', () => {
-    assert.match(cf.lintConformance([{ id: 'N1', source: { file: 'scripts/skill-comply.js', marker: 'no such line' } }]).join('\n'), /N1/);
+    assert.match(cf.lintConformance([{ id: 'N1', source: { file: 'scripts/skill-comply.mts', marker: 'no such line' } }]).join('\n'), /N1/);
     assert.deepStrictEqual(cf.lintConformance(cf.loadClaims()), []);
 });
 test('event windows: the lookback counts tool calls, a from anchor starts the window, unless reads the typed turns inside, a seat is graded on its own run', () => {

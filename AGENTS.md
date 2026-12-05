@@ -158,7 +158,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
 
 - Editing a consuming project's installed copy is local-only; mirror it into `scripts/install/` here.
 - Authoring a skill in `stack/skills/`: the method is this repo's own `skill-authoring` skill (`.claude/skills/`,
-  beside `plugin-packaging`; this repo's `skill-authoring.md` rule loads it; its A/B is `scripts/skill-comply.js`). It
+  beside `plugin-packaging`; this repo's `skill-authoring.md` rule loads it; its A/B is `scripts/skill-comply.mts`). It
   left the stack on 2026-10-22 - it serves authoring the stack, so no install carries it. Both skills, with
   the rest of the shared set and their rules, come from
   [claude-kit](https://github.com/envoydev/claude-kit) (`.claude/kit/lock.json` lists them): change them there and

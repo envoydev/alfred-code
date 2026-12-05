@@ -4627,7 +4627,7 @@ function conformanceOf(transcript, { dataRoot, hookBlocks, window } = {}) {
   const started = Date.now();
   try {
     const cf = require('./conformance.mts');
-    const sc = require('./skill-comply.js');
+    const sc = require('./skill-comply.mts');
     const whole = cf.loadBundle(transcript, { ...(dataRoot ? { dataRoot } : {}), hookBlocks: hookBlocks || undefined });
     // a windowed report grades the span it reports, never the whole session around it
     const bundle = window ? cf.windowBundle(whole, window.from, window.to) : whole;
