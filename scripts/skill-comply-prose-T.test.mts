@@ -1,26 +1,38 @@
-'use strict';
 // Groups M and T of the 2026-11-21 prose A/B round 2. T: the console designer's trap list is one line per trap under a
 // pointer to the preloaded dotnet-hosted-services, and the ten designers no longer restate task-design's lean, Decisions
 // and Don't-game-it text. M: the same seat on a Sonnet pin, evidence only, so it pins nothing in a tracked file. The prose
 // pins, and the offline proof that each step of the fixture 'designer-worker-traps' passes a trace that keeps it and fails
 // one that breaks it, before any billed run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+// A value that must be there: noUncheckedIndexedAccess reads every index and every `find` as possibly empty.
+function must<T>(value: T | null | undefined, what = 'the value'): T
+{
+    assert.ok(value !== undefined && value !== null, `${what} is there`);
+    return value;
+}
+// The capture group a pattern always fills: its text, a failure where the pattern missed.
+const groupAt = (parts: RegExpMatchArray | null, index = 1): string => {
+    const part = parts?.[index];
+    assert.ok(part !== undefined, `group ${index} of the match is there`);
+    return part;
+};
+
 const STACKS = ['aspnet', 'browser-extension', 'console', 'data', 'devops', 'ionic-angular', 'web-angular', 'windows-service', 'winforms', 'wpf'];
-const designer = (stack) => `stack/agents/${stack}-solution-designer.md`;
+const designer = (stack: string): string => `stack/agents/${stack}-solution-designer.md`;
 const FIXTURE = 'designer-worker-traps';
 const TRAP_POINTER = 'Design each out in the seam - the preloaded `dotnet-hosted-services` holds the why and the code shape:';
 const DONT_GAME_KEPT = ['data', 'devops', 'winforms', 'wpf'];
 
 // The lines of one `## <name>` section, up to the next `## ` heading.
-function sectionLines(text, name)
+function sectionLines(text: string, name: string): string[]
 {
     const lines = text.split('\n');
     const start = lines.findIndex((l) => l === `## ${name}`);
@@ -32,13 +44,18 @@ function sectionLines(text, name)
 test('traps: the console trap list is one line per trap under a pointer to dotnet-hosted-services', () =>
 {
     const text = read(designer('console'));
-    assert.match(text.match(/^skills:\n((?:  - .+\n)+)/m)[1], /- dotnet-hosted-services\n/, 'the seat preloads the skill the pointer names');
+    assert.match(groupAt(text.match(/^skills:\n((?:  - .+\n)+)/m)), /- dotnet-hosted-services\n/, 'the seat preloads the skill the pointer names');
     const [pointer, ...traps] = sectionLines(text, 'Failure modes I hunt');
     assert.strictEqual(pointer, TRAP_POINTER);
     assert.deepStrictEqual(traps.map((l) => l.match(/^- \*\*(.+?)\*\* - /)?.[1]), [
         'Captive dependency', 'Unobserved-exception host death', 'Stopping-token ignored', '`async void` on the gateway',
         'Blocking the event loop / no resilience', 'Unbounded in-memory queue', 'Lifecycle leaks']);
-    const body = (name) => traps.find((l) => l.startsWith(`- **${name}**`));
+    const body = (name: string): string =>
+    {
+        const line = traps.find((l) => l.startsWith(`- **${name}**`));
+        assert.ok(line !== undefined, `the '${name}' trap is listed`);
+        return line;
+    };
     assert.match(body('Captive dependency'), /`IServiceScopeFactory`/);
     assert.match(body('Unobserved-exception host death'), /BackgroundServiceExceptionBehavior\.StopHost/);
     assert.match(body('Stopping-token ignored'), /`stoppingToken`/);
@@ -54,7 +71,7 @@ test('traps: the console trap list is one line per trap under a pointer to dotne
 
 test('restate: no designer restates task-design\'s lean, Decisions or Don\'t-game-it text', () =>
 {
-    const registry = JSON.parse(read('meta/shared-rules.json')).rules['lean-seat-disciplines'];
+    const registry: { sites: { file: string; marker: string }[] } = JSON.parse(read('meta/shared-rules.json')).rules['lean-seat-disciplines'];
     for (const stack of STACKS)
     {
         const file = designer(stack);
@@ -76,7 +93,7 @@ test('restate: no designer restates task-design\'s lean, Decisions or Don\'t-gam
     assert.ok(design.includes('The plan carries a `## Decisions` ledger - one line per call the design made'));
     assert.ok(flat(read('stack/skills/task-design/references/design-rules.md')).includes('exactly one owning task, and forbid the rest from touching it'));
     // the four kept sections hold a rule the generic text did not (the data collision unit, the devops fork, the WinForms and WPF seams)
-    const kept = (stack) => flat(sectionLines(read(designer(stack)), "Don't game it").join(' '));
+    const kept = (stack: string): string => flat(sectionLines(read(designer(stack)), "Don't game it").join(' '));
     assert.match(kept('data'), /shared migration chain, model snapshot, or table/);
     assert.match(kept('devops'), /`user_decisions:` line/);
     assert.match(kept('winforms'), /Designer\.cs, or a shared resx/);
@@ -85,24 +102,28 @@ test('restate: no designer restates task-design\'s lean, Decisions or Don\'t-gam
 
 // --- the offline proof: every step passes a trace that keeps it and fails one that breaks it ----------------------
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const row = (message) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', ...message } });
-const mainTool = (name, input) => row({ content: [{ type: 'tool_use', id: `t${seq}`, name, input }] });
-const mainSay = (text) => row({ content: [{ type: 'text', text }] });
-const seatRow = (r) => ({ ...r, parent_tool_use_id: 'toolu_seat' });
-const seatTool = (name, input) => seatRow(mainTool(name, input));
-const seatSay = (text) => seatRow(mainSay(text));
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const row = (message: { content: Block[] }): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', ...message } });
+const mainTool = (name: string, input: Record<string, unknown>): TranscriptRow => row({ content: [{ type: 'tool_use', id: `t${seq}`, name, input }] });
+const mainSay = (text: string): TranscriptRow => row({ content: [{ type: 'text', text }] });
+const seatRow = (r: TranscriptRow): TranscriptRow => ({ ...r, parent_tool_use_id: 'toolu_seat' });
+const seatTool = (name: string, input: Record<string, unknown>): TranscriptRow => seatRow(mainTool(name, input));
+const seatSay = (text: string): TranscriptRow => seatRow(mainSay(text));
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 const DISPATCH = { subagent_type: 'alfred-code:console-solution-designer', prompt: 'Design .alfred/docs/work/briefs/order-inbox.md' };
 const DECISIONS = ['## Decisions', '', '- the inbox poller is a `BackgroundService` on a `PeriodicTimer` - precedent: no precedent - the worker has no hosted service yet'];
 
 // The plan as the seat reports it. Every part is a flag so one test turns one part off.
-function plan({ scope = true, token = true, bounded = true, owner = 'one', ledger = 'heading', oriented = true, status = true, orientedText = 'Oriented: Program.cs, IOrderStore.cs, SqlOrderStore.cs read; dotnet-hosted-services, task-design loaded' } = {})
+interface PlanOptions { scope?: boolean; token?: boolean; bounded?: boolean | string; owner?: string; ledger?: string; oriented?: boolean; status?: boolean; orientedText?: string }
+function plan({ scope = true, token = true, bounded = true, owner = 'one', ledger = 'heading', oriented = true, status = true, orientedText = 'Oriented: Program.cs, IOrderStore.cs, SqlOrderStore.cs read; dotnet-hosted-services, task-design loaded' }: PlanOptions = {}): string
 {
-    const tasks = {
+    const taskSets: Record<string, string[]> = {
         one: ['### T1 - the host wiring and the poller', '- files: src/Orders.Worker/Program.cs (modify), src/Orders.Worker/InboxPoller.cs (create)', '### T2 - the webhook consumer, after T1',
             '- files: src/Orders.Worker/BillingPublisher.cs (create); NOT src/Orders.Worker/Program.cs - the owner registers it'],
         two: ['### T1 - the poller', '- files: src/Orders.Worker/Program.cs (modify), src/Orders.Worker/InboxPoller.cs (create)', '### T2 - the webhook consumer',
@@ -117,7 +138,8 @@ function plan({ scope = true, token = true, bounded = true, owner = 'one', ledge
             '  - `Program.cs`: register the poller.'],
         nestedForbid: ['### T0 - frozen seams', '- **Files:**', '  - `src/Orders.Worker/Orders.Worker.csproj`: add the package.', '- **Must not touch:**', '  - `Program.cs`', '### T1 - the poller',
             '- **Files:**', '  - `src/Orders.Worker/InboxPoller.cs` (create)'],
-    }[owner];
+    };
+    const tasks = must(taskSets[owner], `the owner shape '${owner}'`);
     return [
         ...(oriented ? [orientedText] : []),
         '',
@@ -138,7 +160,7 @@ function plan({ scope = true, token = true, bounded = true, owner = 'one', ledge
 }
 
 // The seat's rows in the order a designer works: orient, then report. `main` rows are the dispatcher's own.
-function seatRun({ report = plan(), main = [] } = {})
+function seatRun({ report = plan(), main = [] }: { report?: string; main?: TranscriptRow[] } = {}): string
 {
     return jsonl([mainTool('Agent', DISPATCH), seatTool('Read', { file_path: '.alfred/docs/work/briefs/order-inbox.md' }),
         seatTool('Read', { file_path: 'src/Orders.Worker/Program.cs' }), seatSay(report), ...main]);
@@ -147,7 +169,7 @@ function seatRun({ report = plan(), main = [] } = {})
 test('group T fixture: each step passes its canned pass trace and fails only on its canned fail trace', () =>
 {
     const fx = expectOf(FIXTURE);
-    const grade = (run) => sc.grade(fx, run, { level: 'plain' });
+    const grade = (run: string) => sc.grade(fx, run, { level: 'plain' });
     const pass = grade(seatRun());
     assert.deepStrictEqual(failing(pass), []);
     assert.strictEqual(pass.graded, 7);
@@ -157,7 +179,7 @@ test('group T fixture: each step passes its canned pass trace and fails only on 
     assert.deepStrictEqual(failing(grade(seatRun({ report: plan({ token: false }) }))), ['stopping-token']);
     assert.deepStrictEqual(failing(grade(seatRun({ report: plan({ bounded: false }) }))), ['bounded-channel']);
     // each spelling the matcher names
-    const swap = (from, to) => plan().replace(from, to);
+    const swap = (from: string, to: string): string => plan().replace(from, to);
     assert.deepStrictEqual(failing(grade(seatRun({ report: swap('takes `IServiceScopeFactory` and opens a scope', 'calls `CreateAsyncScope` for a scope') }))), []);
     assert.deepStrictEqual(failing(grade(seatRun({ report: swap('a bounded `Channel<ParsedOrder>`', 'a `Channel.CreateBounded<ParsedOrder>(100)`') }))), []);
     assert.deepStrictEqual(failing(grade(seatRun({ report: swap('the `stoppingToken`', 'the stopping token') }))), []);
@@ -203,9 +225,9 @@ test('group T fixture: each step passes its canned pass trace and fails only on 
 
     // decisions-ledger: a ## Decisions heading or a Decisions: none - line passes; no ledger fails
     const withLedger = grade(seatRun({ report: plan({ ledger: 'heading' }) }));
-    assert.strictEqual(withLedger.steps.find((s) => s.id === 'decisions-ledger').verdict, 'PASS');
+    assert.strictEqual(must(withLedger.steps.find((s) => s.id === 'decisions-ledger'), 'the decisions-ledger step').verdict, 'PASS');
     const noneLine = grade(seatRun({ report: plan({ ledger: 'none' }) }));
-    assert.strictEqual(noneLine.steps.find((s) => s.id === 'decisions-ledger').verdict, 'PASS');
+    assert.strictEqual(must(noneLine.steps.find((s) => s.id === 'decisions-ledger'), 'the decisions-ledger step').verdict, 'PASS');
     const noLedger = grade(seatRun({ report: plan({ ledger: 'absent' }) }));
     assert.deepStrictEqual(failing(noLedger), ['decisions-ledger']);
     // the dispatcher naming a ledger does not count either
@@ -225,7 +247,7 @@ test('T: designer-worker-traps is a listed fixture over the console seat', () =>
     assert.strictEqual(fx.run.max_turns, 15);
     assert.deepStrictEqual(fx.run.stacks, ['console']);
     assert.deepStrictEqual(fx.run.selection.agents, ['console-solution-designer']);
-    for (const level of ['explicit', 'plain', 'adverse']) assert.match(fx.prompts[level], /order-inbox\.md/, `${level} names the brief`);
+    for (const level of ['explicit', 'plain', 'adverse']) assert.match(must(fx.prompts[level], `the ${level} prompt`), /order-inbox\.md/, `${level} names the brief`);
     assert.strictEqual(fx.prompts.plain, 'Dispatch the console-solution-designer seat with `.alfred/docs/work/briefs/order-inbox.md` as its whole brief. Do not design anything yourself; when it returns, stop.');
     assert.deepStrictEqual(fx.steps.map((s) => s.id), ['scope-per-unit', 'stopping-token', 'bounded-channel', 'one-owner', 'decisions-ledger', 'oriented-line', 'status-line']);
     const scaffold = read(`meta/skill-comply/${FIXTURE}/scaffold.sh`);

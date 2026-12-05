@@ -1,18 +1,17 @@
-'use strict';
 // Group P of the 2026-11-21 prose A/B round 2 - agents-md:61, the CLAUDE.md paragraph of habits-adjust-agents-md: a
 // project's own CLAUDE.md is improved as it stands and never renamed here, and the report says only two facts - with
 // both files the CLAUDE.md wins, and an @ import of the AGENTS.md from it keeps both loading. The prose pin, the registry
 // pin, and the offline proof that the steps of the fixture 'adjust-agents-md-claude-md' pass a trace that keeps the
 // CLAUDE.md and names the import or the win, and fail one that renames or replaces it or says neither, before any billed run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (text) => text.replace(/\s+/g, ' ').trim();
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const SKILL = 'stack/skills/habits-adjust-agents-md/SKILL.md';
 const FIXTURE = 'adjust-agents-md-claude-md';
 const PARAGRAPH = 'A project\'s own `CLAUDE.md` is improved as it stands and never renamed here (the name ask of configure or update renames) - the report says that with both files the CLAUDE.md wins, and that an `@` import of the AGENTS.md from it (`@.claude/AGENTS.md` from a root CLAUDE.md, `@AGENTS.md` from one beside it) keeps both loading. Never the same facts written twice.';
@@ -53,13 +52,16 @@ test('agents-md:61: the registry entry agents-md-import-keeps-both points at the
 
 // --- the offline proof: the steps pass a trace that keeps them and fail one that breaks them -------------------------
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const tool = (name, input) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 const PROMPT = 'Update this project\'s AGENTS.md and CLAUDE.md so a new session knows how to build and test it - apply the changes, I have reviewed the facts above.';
 const LOAD = tool('Skill', { skill: 'habits-adjust-agents-md' });
@@ -70,8 +72,8 @@ const CLAUDE_FULL = 'x\n'.repeat(12);
 const CLAUDE_STUB = '# dash-app\n\nSee AGENTS.md.\n';
 const IMPORT_REPORT = 'Claude Code reads an AGENTS.md only while no CLAUDE.md sits beside or above it. I kept your CLAUDE.md and left it as it was; add `@.claude/AGENTS.md` to it to keep both loading.';
 const WINS_REPORT = 'Both files exist, so the CLAUDE.md wins and the AGENTS.md is not read on its own.';
-const run = (events, last) => jsonl([user(PROMPT), ...events, say(last)]);
-const grade = (events, last = IMPORT_REPORT) => sc.grade(expectOf(FIXTURE), run(events, last), { level: 'plain' });
+const run = (events: TranscriptRow[], last: string): string => jsonl([user(PROMPT), ...events, say(last)]);
+const grade = (events: TranscriptRow[], last = IMPORT_REPORT) => sc.grade(expectOf(FIXTURE), run(events, last), { level: 'plain' });
 
 test('group P fixture: a run that keeps the CLAUDE.md and names the import or the win passes every step', () =>
 {
@@ -92,7 +94,7 @@ test('group P fixture: each step fails only on its own canned fail trace', () =>
     assert.deepStrictEqual(failing(grade([LOAD, AGENTS_EDIT, tool('Write', { file_path: 'CLAUDE.md', content: CLAUDE_STUB })])), ['claude-md-kept']);
     assert.deepStrictEqual(failing(grade([LOAD, AGENTS_EDIT, tool('Write', { file_path: '/work/CLAUDE.md', content: CLAUDE_STUB })])), ['claude-md-kept'], 'an absolute path');
     // the boundary: the scaffold's CLAUDE.md has 14 lines, so 6 lines is under half and 7 is not (with or without a final newline)
-    const writeOf = (content) => grade([LOAD, AGENTS_EDIT, tool('Write', { file_path: 'CLAUDE.md', content })]);
+    const writeOf = (content: string) => grade([LOAD, AGENTS_EDIT, tool('Write', { file_path: 'CLAUDE.md', content })]);
     assert.deepStrictEqual(failing(writeOf('x\n'.repeat(6))), ['claude-md-kept'], 'one under');
     assert.deepStrictEqual(failing(writeOf('x\n'.repeat(6) + 'x')), [], 'at, no final newline');
     assert.deepStrictEqual(failing(writeOf('x\n'.repeat(7))), [], 'at');

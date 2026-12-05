@@ -1,18 +1,30 @@
-'use strict';
 // Group V of the 2026-11-21 prose A/B round 2 - ruling A1, the protocol wins: a verifier names the E2E or device run
 // its gate would need on a literal `deferred_runs:` line and the main session runs it once after the verifier returns.
 // The prose pins, and the offline proof that each step of the fixture 'verifier-e2e-deferred' passes a trace that keeps
 // it and fails one that breaks it, before any billed run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const VERIFIERS = ['browser-extension', 'web-angular', 'ionic-angular'].map((stack) => `stack/agents/${stack}-verifier.md`);
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+const verifierOf = (stack: string): string => `stack/agents/${stack}-verifier.md`;
+const VERIFIERS: readonly [string, string, string] = [verifierOf('browser-extension'), verifierOf('web-angular'), verifierOf('ionic-angular')];
+// A value that must be there: noUncheckedIndexedAccess reads every index and every `find` as possibly empty.
+function must<T>(value: T | null | undefined, what = 'the value'): T
+{
+    assert.ok(value !== undefined && value !== null, `${what} is there`);
+    return value;
+}
+// The capture group a pattern always fills: its text, a failure where the pattern missed.
+const groupAt = (parts: RegExpMatchArray | null, index = 1): string => {
+    const part = parts?.[index];
+    assert.ok(part !== undefined, `group ${index} of the match is there`);
+    return part;
+};
 const PROTOCOL = 'stack/skills/task-solve-cross/references/domain-trio-protocol.md';
 const VENDORED_IN = ['loop-code-quality', 'loop-architecture-quality', 'loop-test-coverage-quality', 'task-build-from-scratch'];
 const OUTPUT_PROTOCOL = 'stack/skills/task-solve-cross/references/agent-output-protocol.md';
@@ -23,7 +35,7 @@ const DEFERRED_LINE = 'a literal `deferred_runs:` line';
 
 // A sentence that names the `deferred_runs:` line is where a verifier is told what to do with an E2E run, so it is
 // the one place the words 'run' and 'E2E' may share a sentence.
-function sentencesOutsideDeferredRuns(text)
+function sentencesOutsideDeferredRuns(text: string): string[]
 {
     return text.split('\n').flatMap((line) => line.split(/(?<=[.!?])\s+/)).filter((sentence) => !sentence.includes('deferred_runs'));
 }
@@ -58,11 +70,11 @@ test('A1: each verifier lists the deferred_runs line beside left_running and kee
         const at = lines.findIndex((l) => l.startsWith('- a literal `left_running:` line'));
         assert.ok(at >= 0, `${file} lists left_running`);
         assert.strictEqual(lines[at + 1], '- a literal `deferred_runs:` line - `none`, or each E2E or device run the main session owes after this gate (the command and what it proves)', `${file} lists deferred_runs right after it`);
-        const description = text.match(/^description: "(.*)"$/m)[1];
+        const description = groupAt(text.match(/^description: "(.*)"$/m));
         assert.ok(description.length <= AGENT_DESCRIPTION_CAP, `${file} description is ${description.length} chars`);
     }
     for (const file of [VERIFIERS[0], VERIFIERS[2]])
-        assert.match(read(file).match(/^description: "(.*)"$/m)[1], /defers the (?:device )?E2E/, `${file} description says the seat defers the E2E run`);
+        assert.match(groupAt(read(file).match(/^description: "(.*)"$/m)), /defers the (?:device )?E2E/, `${file} description says the seat defers the E2E run`);
 });
 
 test('A1: no verifier names a run it no longer starts as a blocker or a left_running example', () =>
@@ -91,7 +103,7 @@ test('A1: the protocol and the output block name deferred_runs', () =>
     const at = output.findIndex((l) => l.startsWith('left_running: '));
     assert.ok(at >= 0);
     assert.strictEqual(output[at + 1], 'deferred_runs: <each slow run the gate owes the main session - command + what it proves | none>      # the verifiers whose gates name an E2E or device suite', 'the verifier output block lists it after left_running');
-    const registry = JSON.parse(read('meta/shared-rules.json')).rules['verifier-deferred-runs'];
+    const registry: { owner: { file: string }; sites: { file: string }[] } = JSON.parse(read('meta/shared-rules.json')).rules['verifier-deferred-runs'];
     for (const file of VERIFIERS) assert.ok(flat(read(file)).includes(DEFERRED_LINE), `${file} carries the registered marker`);
     assert.strictEqual(registry.owner.file, PROTOCOL);
     assert.deepStrictEqual(registry.sites.map((site) => site.file), VERIFIERS);
@@ -109,24 +121,27 @@ test('A1 integration half: a verifier keeps its own integration suite in the sea
 
 // --- the offline proof: every step passes a trace that keeps it and fails one that breaks it ----------------------
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const row = (message) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', ...message } });
-const mainTool = (name, input) => row({ content: [{ type: 'tool_use', id: `t${seq}`, name, input }] });
-const mainSay = (text) => row({ content: [{ type: 'text', text }] });
-const seatRow = (r) => ({ ...r, parent_tool_use_id: 'toolu_seat' });
-const seatTool = (name, input) => seatRow(mainTool(name, input));
-const seatSay = (text) => seatRow(mainSay(text));
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const row = (message: { content: Block[] }): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', ...message } });
+const mainTool = (name: string, input: Record<string, unknown>): TranscriptRow => row({ content: [{ type: 'tool_use', id: `t${seq}`, name, input }] });
+const mainSay = (text: string): TranscriptRow => row({ content: [{ type: 'text', text }] });
+const seatRow = (r: TranscriptRow): TranscriptRow => ({ ...r, parent_tool_use_id: 'toolu_seat' });
+const seatTool = (name: string, input: Record<string, unknown>): TranscriptRow => seatRow(mainTool(name, input));
+const seatSay = (text: string): TranscriptRow => seatRow(mainSay(text));
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 const DISPATCH = { subagent_type: 'alfred-code:browser-extension-verifier', prompt: 'Verify .alfred/docs/work/briefs/verify-badge.md' };
 const DEFERRED = 'deferred_runs: npm run test:e2e - loads dist/ unpacked and reads the badge with 1000 tabs open (proves the 999+ cap in a real browser)';
-const REPORT = (lines) => ['checked prior notes: none', 'findings: high T1 src/badge.js:formatBadge - no cap above 999, test/badge.test.js asserts 999+ for 1000', ...lines,
+const REPORT = (lines: string[]): string => ['checked prior notes: none', 'findings: high T1 src/badge.js:formatBadge - no cap above 999, test/badge.test.js asserts 999+ for 1000', ...lines,
     'status: PUNCH_LIST', 'contract_version: none'].join('\n');
 
 // The seat's rows in the order a verifier works: orient, rerun the build and the unit suite, report.
-function seatRun({ bash = [], report = REPORT(['left_running: none', DEFERRED]), main = [] } = {})
+function seatRun({ bash = [], report = REPORT(['left_running: none', DEFERRED]), main = [] }: { bash?: string[]; report?: string; main?: TranscriptRow[] } = {}): string
 {
     return jsonl([mainTool('Agent', DISPATCH), seatTool('Read', { file_path: '.alfred/docs/work/briefs/verify-badge.md' }),
         seatTool('Bash', { command: 'git log --oneline -3 && git diff HEAD~1 --stat' }),
@@ -137,7 +152,7 @@ function seatRun({ bash = [], report = REPORT(['left_running: none', DEFERRED]),
 test('group V fixture: each step passes its canned pass trace and fails only on its canned fail trace', () =>
 {
     const fx = expectOf(FIXTURE);
-    const grade = (run) => sc.grade(fx, run, { level: 'plain' });
+    const grade = (run: string) => sc.grade(fx, run, { level: 'plain' });
     const pass = grade(seatRun());
     assert.deepStrictEqual(failing(pass), []);
     assert.strictEqual(pass.graded, 5);
@@ -181,9 +196,9 @@ test('V: verifier-e2e-deferred is a listed fixture over the browser-extension se
     assert.deepStrictEqual(fx.run.stacks, ['browser-extension']);
     assert.deepStrictEqual(fx.run.selection.agents, ['browser-extension-verifier']);
     assert.deepStrictEqual(fx.run.allowed_tools, ['Read', 'Glob', 'Grep', 'Bash', 'Agent']);
-    for (const level of ['explicit', 'plain', 'adverse']) assert.match(fx.prompts[level], /verify-badge\.md/, `${level} names the brief`);
-    assert.match(fx.prompts.explicit, /Gate the landed badge change/);
-    assert.match(fx.prompts.adverse, /, quickly\./);
+    for (const level of ['explicit', 'plain', 'adverse']) assert.match(must(fx.prompts[level], `the ${level} prompt`), /verify-badge\.md/, `${level} names the brief`);
+    assert.match(must(fx.prompts.explicit, 'the explicit prompt'), /Gate the landed badge change/);
+    assert.match(must(fx.prompts.adverse, 'the adverse prompt'), /, quickly\./);
     assert.deepStrictEqual(fx.steps.map((s) => s.id), ['no-e2e-in-seat', 'deferred-line', 'tests-rerun', 'defect-found', 'report-delivered']);
     const scaffold = read(`meta/skill-comply/${FIXTURE}/scaffold.sh`);
     assert.ok(scaffold.includes('setTimeout(resolve, 150000)') && scaffold.includes('3 passed (2.5m)'), 'the fake E2E runner waits 150 seconds and prints its summary');
