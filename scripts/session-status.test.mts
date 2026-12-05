@@ -125,7 +125,7 @@ test('entryFor reads the record', () =>
 {
     const root = project();
     records(root, [{ session: 's1', branch: 'feat/y' }]);
-    assert.strictEqual(history.entryFor(root, 's1').branch, 'feat/y');
+    assert.strictEqual(history.entryFor(root, 's1')?.branch, 'feat/y');
     assert.strictEqual(history.entryFor(root, 'absent'), null);
     fs.writeFileSync(path.join(root, '.alfred', 'state', 'history', 'bad.json'), '{ not json');
     assert.strictEqual(history.entryFor(root, 'bad'), null);

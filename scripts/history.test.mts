@@ -1,28 +1,31 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const H = require('../stack/hooks/history.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import * as H from '../stack/hooks/history-command.mts';
+import { planFolder, PLANS } from './plan-folder-fixture.mts';
+
+// A record read back from disk, as upsert wrote it: every field there.
+type Stored = Required<H.HistoryEntry>;
 
 // Every folder a case makes is removed after the file: none was, and 1,410 were found in os.tmpdir() on 2026-10-28.
-const made = [];
-const tmpDir = (prefix) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); made.push(dir); return dir; };
+const made: string[] = [];
+const tmpDir = (prefix: string): string => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); made.push(dir); return dir; };
 test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
 function project() {
   const root = tmpDir('hist-');
-  const git = (...a) => execFileSync('git', a, { cwd: root, stdio: 'ignore' });
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: root, stdio: 'ignore' });
   git('init', '-q', '-b', 'feature/x'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
   fs.writeFileSync(path.join(root, 'seed.txt'), 'seed'); git('add', '.'); git('commit', '-qm', 'seed');
   return { root, git };
 }
-const row = (o) => JSON.stringify(o) + '\n';
+const row = (o: unknown): string => JSON.stringify(o) + '\n';
 // the transcript lives OUTSIDE the project, as a real one does - inside it, it would count as a dirty file
-const transcriptFile = () => path.join(tmpDir('hist-tr-'), 't.jsonl');
-const ruling = (q, a, ts = '2026-09-20T10:00:00.000Z') => row({ type: 'user', timestamp: ts, toolUseResult: { questions: [], answers: { [q]: a } }, message: { content: [{ type: 'tool_result', content: 'x' }] } });
-const planWrite = (p) => row({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: p } }] } });
+const transcriptFile = (): string => path.join(tmpDir('hist-tr-'), 't.jsonl');
+const ruling = (q: string, a: string, ts = '2026-09-20T10:00:00.000Z'): string => row({ type: 'user', timestamp: ts, toolUseResult: { questions: [], answers: { [q]: a } }, message: { content: [{ type: 'tool_result', content: 'x' }] } });
+const planWrite = (p: string): string => row({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: p } }] } });
 
 test('upsert records rulings, the live plan, commits and dirty files - and reads only NEW transcript bytes', () => {
   const { root, git } = project();
@@ -34,12 +37,12 @@ test('upsert records rulings, the live plan, commits and dirty files - and reads
   fs.writeFileSync(path.join(root, 'b.txt'), 'uncommitted');
   fs.appendFileSync(tr, ruling('Which version?', '1.1.0'));
   H.upsert(root, payload);
-  const e = JSON.parse(fs.readFileSync(path.join(H.historyDir(root), 's1.json'), 'utf8'));
+  const e = JSON.parse(fs.readFileSync(path.join(H.historyDir(root), 's1.json'), 'utf8')) as Stored;
   assert.deepStrictEqual(e.rulings.map((r) => r.answer), ['Migration first', '1.1.0'], 'the first ruling is not duplicated by the second pass');
   assert.strictEqual(e.branch, 'feature/x');
   assert.strictEqual(e.plan, 'docs/superpowers/plans/2026-09-20-x.md');
   assert.strictEqual(e.commits.length, 1);
-  assert.match(e.commits[0], /feat: a$/);
+  assert.match(e.commits[0] ?? '', /feat: a$/);
   assert.deepStrictEqual(e.dirty, { count: 1, files: ['b.txt'] });
   assert.strictEqual(e.offset, fs.statSync(tr).size);
 });
@@ -58,15 +61,15 @@ test('the plan is kept project- or home-relative, and every git call runs lock-f
   const PATH = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${PATH}`;
   try {
-    assert.strictEqual(H.upsert(root, { session_id: 'p1', transcript_path: tr, cwd: root }).plan, 'docs/plans/in-tree.md');
+    assert.strictEqual(H.upsert(root, { session_id: 'p1', transcript_path: tr, cwd: root })?.plan, 'docs/plans/in-tree.md');
     const lines = fs.readFileSync(calls, 'utf8').trim().split('\n');
     assert.ok(lines.length >= 3 && lines.every((l) => l.startsWith('locks=0 ')), lines.join('\n'));
   } finally { process.env.PATH = PATH; fs.rmSync(bin, { recursive: true, force: true }); }
   if (home) {
     fs.appendFileSync(tr, planWrite(path.join(home, '.claude', 'plans', 'from-plan-mode.md')));
-    assert.strictEqual(H.upsert(root, { session_id: 'p1', transcript_path: tr, cwd: root }).plan, '~/.claude/plans/from-plan-mode.md');
+    assert.strictEqual(H.upsert(root, { session_id: 'p1', transcript_path: tr, cwd: root })?.plan, '~/.claude/plans/from-plan-mode.md');
   }
-  assert.match(((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(__dirname, '..', 'stack', 'hooks', 'history.js')), /const GIT_MS = 1500;/);
+  assert.match(((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'history.js')), /const GIT_MS = 1500;/);
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(path.dirname(tr), { recursive: true, force: true });
 });
 
@@ -76,7 +79,7 @@ test('a half-written last line is left for the next pass', () => {
   const full = ruling('Q1?', 'A1');
   fs.writeFileSync(tr, full + '{"type":"user","toolUseRes');
   H.upsert(root, { session_id: 's2', transcript_path: tr, cwd: root });
-  const e = JSON.parse(fs.readFileSync(path.join(H.historyDir(root), 's2.json'), 'utf8'));
+  const e = JSON.parse(fs.readFileSync(path.join(H.historyDir(root), 's2.json'), 'utf8')) as Stored;
   assert.strictEqual(e.offset, Buffer.byteLength(full));
   assert.strictEqual(e.rulings.length, 1);
 });
@@ -93,7 +96,7 @@ test('the folder writes no .gitignore of its own (the data root\'s keeps it out)
 test('lastForBranch filters by branch, excludes the current session, newest first; the block holds its cap', () => {
   const { root } = project();
   const dir = H.historyDir(root); fs.mkdirSync(dir, { recursive: true });
-  const put = (s, branch, min, extra = {}) => { const p = path.join(dir, `${s}.json`); fs.writeFileSync(p, JSON.stringify({ session: s, branch, updatedAt: new Date(Date.now() - min * 60000).toISOString(), commits: [], dirty: { count: 0, files: [] }, rulings: [], stamps: [], blocks: {}, ...extra })); const t = new Date(Date.now() - min * 60000); fs.utimesSync(p, t, t); };
+  const put = (s: string, branch: string, min: number, extra: Record<string, unknown> = {}) => { const p = path.join(dir, `${s}.json`); fs.writeFileSync(p, JSON.stringify({ session: s, branch, updatedAt: new Date(Date.now() - min * 60000).toISOString(), commits: [], dirty: { count: 0, files: [] }, rulings: [], stamps: [], blocks: {}, ...extra })); const t = new Date(Date.now() - min * 60000); fs.utimesSync(p, t, t); };
   put('old', 'feature/x', 300); put('other', 'main', 10); put('mid', 'feature/x', 60); put('now', 'feature/x', 0);
   assert.deepStrictEqual(H.lastForBranch(root, 'feature/x', 3, 'now').map((e) => e.session), ['mid', 'old']);
   put('big', 'feature/x', 5, { rulings: Array.from({ length: 40 }, (_, i) => ({ ts: '', question: `Question number ${i}?`, answer: `Answer number ${i}` })) });
@@ -107,7 +110,7 @@ test('lastForBranch filters by branch, excludes the current session, newest firs
 test('the start block skips an empty entry and leaves out a plan no longer on disk', () => {
   const { root } = project();
   const dir = H.historyDir(root); fs.mkdirSync(dir, { recursive: true });
-  const put = (s, min, extra = {}) => { const p = path.join(dir, `${s}.json`); fs.writeFileSync(p, JSON.stringify({ session: s, branch: 'feature/x', updatedAt: new Date(Date.now() - min * 60000).toISOString(), offset: 900, commits: [], dirty: { count: 0, files: [] }, rulings: [], plan: null, ...extra })); const t = new Date(Date.now() - min * 60000); fs.utimesSync(p, t, t); };
+  const put = (s: string, min: number, extra: Record<string, unknown> = {}) => { const p = path.join(dir, `${s}.json`); fs.writeFileSync(p, JSON.stringify({ session: s, branch: 'feature/x', updatedAt: new Date(Date.now() - min * 60000).toISOString(), offset: 900, commits: [], dirty: { count: 0, files: [] }, rulings: [], plan: null, ...extra })); const t = new Date(Date.now() - min * 60000); fs.utimesSync(p, t, t); };
   fs.mkdirSync(path.join(root, 'docs', 'plans'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs', 'plans', 'kept.md'), '# kept');
   put('rich', 30, { rulings: [{ ts: '', question: 'Order?', answer: 'Migration first' }], plan: 'docs/plans/gone.md' });
@@ -144,9 +147,9 @@ test('prune keeps the newest N and drops entries past the age limit', () => {
 // Audit 2026-10-11 SD16, session e90a1845: trimming from the end cut every ruling of the older session (AGENTS.md rows
 // kept, a credential deferral) while the newest session's three stayed; the same rows were reviewed and answered again.
 test('the start block keeps each session\'s newest ruling before any older one, and shows a question once', () => {
-  const at = (min) => new Date(Date.now() - min * 60000).toISOString();
-  const r = (q, a) => ({ ts: '', question: q, answer: a });
-  const entry = (min, rulings) => ({ session: `s${min}`, branch: 'develop', updatedAt: at(min), commits: [], dirty: { count: 1, files: [] }, rulings });
+  const at = (min: number): string => new Date(Date.now() - min * 60000).toISOString();
+  const r = (q: string, a: string): H.Ruling => ({ ts: '', question: q, answer: a });
+  const entry = (min: number, rulings: H.Ruling[]) => ({ session: `s${min}`, branch: 'develop', updatedAt: at(min), commits: [], dirty: { count: 1, files: [] }, rulings });
   const newest = entry(10, [r('Run the reconcile now, or leave the plugin list as it is today?', 'Run the reconcile (Recommended)'),
     r('Install the C# language server plugin at project scope for this repository?', 'Install at project scope'),
     r('The AGENTS.md check reports three drift rows. Review them with the adjust skill?', 'Leave them as they are')]);
@@ -165,23 +168,23 @@ test('the start block keeps each session\'s newest ruling before any older one, 
   assert.doesNotMatch(both, /-> Review them/);
   // under the cap nothing moves; garbage rulings never throw
   assert.match(H.renderStartBlock([entry(5, [r('Order?', 'Migration first')])], 600), /- .*: 0 commit\(s\), 1 file\(s\) left uncommitted\n  ruled: Order\? -> Migration first\nMore:/);
-  assert.ok(H.renderStartBlock([entry(5, [null, { question: null, answer: 7 }])], 600).length > 0);
+  assert.ok(H.renderStartBlock([entry(5, [null, { question: null, answer: 7 }] as unknown as H.Ruling[])], 600).length > 0);
 });
 
 // The plan's state in the start block (the user's run order, 2026-10-28): read from the plan at render time - its
 // habits-plan-writing cards and its Resume: line - so the next session knows the next task without opening the plan.
-const card = (n, status) => `### Task ${n} - slice ${n}\n\n- status: ${status}\n- files: src/a${n}.ts (modify)\n`;
-const planText = ({ cards = [], resume = null, completed = false, eol = '\n' } = {}) => ['# Feature - plan', '', 'Asked: "x"',
+const card = (n: number, status: string): string => `### Task ${n} - slice ${n}\n\n- status: ${status}\n- files: src/a${n}.ts (modify)\n`;
+const planText = ({ cards = [], resume = null, completed = false, eol = '\n' }: { cards?: string[]; resume?: string | null; completed?: boolean; eol?: string } = {}): string => ['# Feature - plan', '', 'Asked: "x"',
   resume === null ? null : `Resume: ${resume}`, '', '## Tasks', '', ...cards.map((st, i) => card(i + 1, st)), completed ? 'Completed: 2026-10-28' : null]
   .filter((l) => l !== null).join('\n').split('\n').join(eol);
-function planBlock(text, opts = {}) {
+function planBlock(text: string | null, opts: { cap?: number; noRoot?: boolean } = {}): string {
   const { root } = project();
   fs.mkdirSync(path.join(root, 'docs', 'plans'), { recursive: true });
   if (text !== null) fs.writeFileSync(path.join(root, 'docs', 'plans', 'x.md'), text);
   const e = { session: 's1', branch: 'feature/x', updatedAt: new Date().toISOString(), offset: 9, commits: [], dirty: { count: 0, files: [] }, rulings: [], plan: 'docs/plans/x.md' };
   return H.renderStartBlock([e], opts.cap || 600, opts.noRoot ? null : root);
 }
-const planLine = (block) => (block.split('\n').find((l) => l.startsWith('- ')) || '');
+const planLine = (block: string): string => (block.split('\n').find((l) => l.startsWith('- ')) || '');
 test('the start block shows a plan\'s cards done and its Resume: line', () => {
   const block = planBlock(planText({ cards: ['DONE (`npm test` - 12 pass)', 'DONE (`npm test` - 14 pass)', 'IN_PROGRESS', 'TODO', 'TODO'], resume: 'next task 3 - tests written, code next' }));
   assert.match(planLine(block), /, plan docs\/plans\/x\.md \(2\/5 done; Resume: next task 3 - tests written, code next\)$/, block);
@@ -222,7 +225,7 @@ test('a CRLF plan parses like an LF one', () => {
 test('over the cap the older plan states go before their lines, and the newest session keeps its plan state longest', () => {
   const { root } = project();
   fs.mkdirSync(path.join(root, 'docs', 'plans'), { recursive: true });
-  const at = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const at = (min: number): string => new Date(Date.now() - min * 60000).toISOString();
   const entries = [0, 1, 2].map((i) => {
     fs.writeFileSync(path.join(root, 'docs', 'plans', `p${i}.md`), planText({ cards: ['DONE (ok)', 'TODO', 'TODO'], resume: `session ${i} ${'r'.repeat(70)}` }));
     return { session: `s${i}`, branch: 'feature/x', updatedAt: at(i * 10), offset: 9, commits: [], dirty: { count: 0, files: [] }, rulings: [{ ts: '', question: `Q${i}?`, answer: `A${i}` }], plan: `docs/plans/p${i}.md` };
@@ -270,7 +273,7 @@ test('the open receipts list a plan\'s stamp as <plan id>/APPROVAL', () => {
   const tr = transcriptFile();
   fs.writeFileSync(tr, '');
   H.upsert(root, { session_id: 'sp', transcript_path: tr, cwd: root });
-  const e = JSON.parse(fs.readFileSync(path.join(H.historyDir(root), 'sp.json'), 'utf8'));
+  const e = JSON.parse(fs.readFileSync(path.join(H.historyDir(root), 'sp.json'), 'utf8')) as Stored;
   assert.deepStrictEqual(e.stamps.map((x) => x.name).sort(), ['COMMIT-GATE', 'cart/APPROVAL']);
 });
 
@@ -284,15 +287,14 @@ test('historyCount reads the session count: 0 off, 1-10, above 10 is 10, garbage
 });
 
 // ---- PF1: a folder plan (status.json beside <id>.md) read by the record, the start block and openPlan ----
-const { planFolder, PLANS } = require('./plan-folder-fixture.js');
 const MD = `${PLANS}/csv/csv.md`;
 // One history record written as upsert stores it: <historyDir>/<session>.json.
-function recordFor(root, e) {
+function recordFor(root: string, e: { session: string; branch: string; plan: string }): void {
   const dir = H.historyDir(root);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${e.session}.json`), JSON.stringify({ offset: 1, rulings: [], commits: [], dirty: { count: 0, files: [] }, updatedAt: new Date().toISOString(), ...e }));
 }
-function folderBlock(opts, after = () => {}) {
+function folderBlock(opts: Parameters<typeof planFolder>[2], after: (plan: ReturnType<typeof planFolder>) => void = () => {}): string {
   const { root } = project();
   const plan = planFolder(root, 'csv', opts);
   after(plan);
@@ -328,8 +330,8 @@ test('PF1: openPlan gives a folder plan its dir and its resume text, skips a com
 // Final review finding 2: a read-only look at a plan (show, check) is no work on it - the record keeps the plan the session
 // works on, as the fresh-session hook's session plan does; resume and the writing verbs (complete included) name it.
 test('PF1: a show or check call naming a plan sets no record plan; resume and complete do', () => {
-  const bash = (command, cwd) => row({ type: 'assistant', cwd, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } });
-  const cases = [
+  const bash = (command: string, cwd: string): string => row({ type: 'assistant', cwd, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } });
+  const cases: [string, (root: string) => string, string | null][] = [
     ['show', (root) => bash('node .claude/hooks/plan-status.js show --plan csv', root), null],
     ['show --full', (root) => bash('node .claude/hooks/plan-status.js show --plan csv --full', root), null],
     ['check', (root) => bash('node .claude/hooks/plan-status.js check --plan csv', root), null],
@@ -350,8 +352,8 @@ test('PF1: a show or check call naming a plan sets no record plan; resume and co
 });
 
 test('PF1: the record keeps a folder plan from its Markdown write or a plan call; status.json, a list call and another file set nothing', () => {
-  const bash = (command, cwd) => row({ type: 'assistant', cwd, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } });
-  const cases = [
+  const bash = (command: string, cwd: string): string => row({ type: 'assistant', cwd, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } });
+  const cases: [(root: string) => string, string | null][] = [
     [(root) => planWrite(path.join(root, PLANS, 'csv', 'csv.md')), MD],
     [(root) => bash('node .claude/hooks/plan-status.js start --plan csv --task 1', root), MD],
     [(root) => planWrite(path.join(root, PLANS, 'csv', 'notes.md')) + planWrite(path.join(root, PLANS, 'csv', 'status.json')) + bash('node .claude/hooks/plan-status.js list', root), null],

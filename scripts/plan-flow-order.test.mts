@@ -1,15 +1,14 @@
-'use strict';
 // PF1 (plan 2, Task 9; R42): the order the raise-to-standard route sends the model through, run against the engine - a
 // later engine change that refuses one of its steps goes red here by name.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { planFolder } = require('./plan-folder-fixture.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { planFolder } from './plan-folder-fixture.mts';
 
-const project = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pf-order-'));
-const first = (r) => r.out.split('\n')[0] || r.err.split('\n')[0];
+const project = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pf-order-'));
+const first = (r: { out: string; err: string }): string => r.out.split('\n')[0] || r.err.split('\n')[0] || '';
 
 test('the raise-to-standard route (R42): sync, approve with words alone, start and done per task, complete', () => {
     const plan = planFolder(project(), 'csv', { cards: 2 });                       // written and synced, not approved

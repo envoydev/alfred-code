@@ -3688,7 +3688,7 @@ test('entry: the joined reply at 9,499 / 9,500 / 9,501 holds the note and both p
 });
 
 // ---- PF1 plan 2: a plan folder's JSON files are the scripts' alone, and an approved plan is not edited ----
-const { planFolder, PLANS: PLAN_ROOT } = require('./plan-folder-fixture.js');
+const { planFolder, PLANS: PLAN_ROOT } = require('./plan-folder-fixture.mts');
 const reasonOf = (r) => blockReason(r);
 
 test('PF1: status.json and scoring.json are written by their scripts only', () => {

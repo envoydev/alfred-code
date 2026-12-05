@@ -1783,7 +1783,7 @@ const layoutApproval = (root, id) => path.join(root, '.alfred', 'state', 'approv
 
 // PF1 (plan 2, Task 6): a folder plan completed after a hand-written AUTO waiver spends it, read from its status.json.
 test('PF1 D6: a folder plan completed after a hand-written AUTO waiver spends it', () => {
-  const { planFolder, putStatus } = require('./plan-folder-fixture.js');
+  const { planFolder, putStatus } = require('./plan-folder-fixture.mts');
   const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
   const disp = (seat) => runIn('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: seat, prompt: 'build task 1' } }, { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
   const ago = (f, s) => { const t = (Date.now() - s * 1000) / 1000; fs.utimesSync(f, t, t); };

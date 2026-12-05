@@ -448,7 +448,7 @@ test('Review Focus 7: the root\'s push switch-off reaches the child\'s hook', ()
 test('A10: every catalog row\'s reader resolves its default with no file, no settings key and no launch value', () =>
 {
     const prelude = require('../stack/hooks/hook-prelude.js');
-    const history = require('../stack/hooks/history.js');
+    const history = require('../stack/hooks/history-command.mts');
     const cap = require('../stack/hooks/agent-cap.js');
     const fresh = require('../stack/hooks/fresh-session.js');
     const tools = require('../stack/skills/capture-preferences/scripts/tools.js');

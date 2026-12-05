@@ -133,7 +133,7 @@ test('compact-state: with no plan in the transcript the newest plan under the do
 
     // PF1: a plan call names the live plan by its folder; with none in the transcript a folder plan newer than every flat
     // file is the newest, an older one leaves the flat pick
-    const { planFolder: pf } = require('./plan-folder-fixture.js');
+    const { planFolder: pf } = require('./plan-folder-fixture.mts');
     const call = project();
     pf(call.root, 'csv');
     call.run({ hook_event_name: 'PreCompact', trigger: 'manual', transcript_path: call.transcript([toolUse('Bash', { command: 'node .claude/hooks/plan-status.js start --plan csv --task 1' })]) });
@@ -1789,7 +1789,7 @@ test('R132: a row naming a Windows device (CON, nul) is kept and never read', ()
 });
 
 // ---- PF1 plan 2: a plan-status call sets the session plan and arms the tick hold on done; the hold passes plan calls ----
-const { planFolder, PLANS: PLAN_ROOT } = require('./plan-folder-fixture.js');
+const { planFolder, PLANS: PLAN_ROOT } = require('./plan-folder-fixture.mts');
 const ENGINE = 'node .claude/hooks/plan-status.js';
 const HOOKS_DIR = path.join(__dirname, '..', 'stack', 'hooks');
 const SHELL = path.join(HOOKS_DIR, 'shell-guards.js');

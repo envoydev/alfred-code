@@ -1,30 +1,44 @@
-'use strict';
 // A folder plan built through the engine, for the hook suites (PF1): the Markdown first, then the engine's verbs in
 // a fixed order - sync, approve, start, done, block, cursor, redesign, complete - each one required to exit 0.
-const fs = require('node:fs');
-const path = require('node:path');
-const P = require('../stack/hooks/plan-status-command.mts');
+import fs from 'node:fs';
+import path from 'node:path';
+import * as P from '../stack/hooks/plan-status-command.mts';
 
-const PLANS = '.alfred/docs/work/plans';
+export const PLANS = '.alfred/docs/work/plans';
 
-function markdown(cards)
+interface PlanFolderOptions
 {
-    const out = ['# Feature - plan', '', 'Oriented: none - fixture', 'Asked: "x"', '', '## Tasks', ''];
+    cards: number;
+    plans: string;
+    approve: boolean;
+    done: string[];
+    start: string[];
+    block: string[];
+    note: string | null;
+    complete: boolean;
+    redesign: boolean;
+    session: string | null;
+    sync: boolean;
+}
+
+function markdown(cards: number): string
+{
+    const out: string[] = ['# Feature - plan', '', 'Oriented: none - fixture', 'Asked: "x"', '', '## Tasks', ''];
     for (let n = 1; n <= cards; n++) out.push(`### Task ${n} - slice ${n}`, '', '- estimate: 10m', '');
     return out.join('\n');
 }
 
-function planFolder(root, id = 'csv', opts = {})
+export function planFolder(root: string, id = 'csv', opts: Partial<PlanFolderOptions> = {})
 {
-    const o = { cards: 3, plans: PLANS, approve: false, done: [], start: [], block: [], note: null, complete: false, redesign: false, session: null, sync: true, ...opts };
+    const o: PlanFolderOptions = { cards: 3, plans: PLANS, approve: false, done: [], start: [], block: [], note: null, complete: false, redesign: false, session: null, sync: true, ...opts };
     const rel = `${o.plans}/${id}/`;
     const dir = path.join(root, ...o.plans.split('/'), id);
     const md = path.join(dir, `${id}.md`);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(md, markdown(o.cards));
     const env = { CLAUDE_PROJECT_DIR: root, ...(o.session ? { CLAUDE_CODE_SESSION_ID: o.session } : {}) };
-    const run = (argv, stdin = '') => P.run(argv, { cwd: root, env, stdin });
-    const must = (argv, stdin = '') =>
+    const run = (argv: string[], stdin = '') => P.run(argv, { cwd: root, env, stdin });
+    const must = (argv: string[], stdin = '') =>
     {
         const r = run(argv, stdin);
         if (r.code !== 0) throw new Error(`plan-folder-fixture: ${argv.join(' ')} -> ${r.code} ${r.err}`);
@@ -44,13 +58,11 @@ function planFolder(root, id = 'csv', opts = {})
 }
 
 // Parse a status.json, change it in place, write it back as two-space JSON.
-function putStatus(dir, change)
+export function putStatus(dir: string, change: (status: Record<string, unknown>) => void): Record<string, unknown>
 {
     const file = path.join(dir, 'status.json');
-    const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const s = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
     change(s);
     fs.writeFileSync(file, `${JSON.stringify(s, null, 2)}\n`);
     return s;
 }
-
-module.exports = { planFolder, putStatus, PLANS };

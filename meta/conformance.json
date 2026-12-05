@@ -163,7 +163,7 @@
     {
       "id": "D2", "area": "decisions",
       "claim": "Every answered AskUserQuestion is in the session's history (state/history/<sid>.json rulings) - one the idle timeout closed was answered by nobody, and past the history's 60 rulings only the last 60 are owed.",
-      "source": { "file": "scripts/history.test.js", "marker": "upsert records rulings, the live plan, commits and dirty files" },
+      "source": { "file": "scripts/history.test.mts", "marker": "upsert records rulings, the live plan, commits and dirty files" },
       "window": { "opens": "session" },
       "steps": [ { "id": "answers-kept", "type": "x_state", "source": "history", "match": { "answer": "." }, "perEvent": { "tool": "AskUserQuestion", "succeeded": true, "answered": true }, "keeps": 60 } ]
     }
