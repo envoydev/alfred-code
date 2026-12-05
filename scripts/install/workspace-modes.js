@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // The installer's readers of a workspace member's mode file (mode inheritance D3b), beside workspace.js: `chainModes`, the
 // mode keys a member's MODE FILE wins in the loader, and the carry a leaving child takes into its own mode file. workspace.js
@@ -7,7 +8,10 @@ const path = require('node:path');
 const layout = require('../../stack/hooks/layout.js');
 const { readJson } = require('./json-file.js');
 
+/** @typedef {NodeJS.ProcessEnv} Env */
+
 const FOREIGN_FILE = 'the mode file is another checkout\'s';
+/** @param {unknown} o @returns {o is Record<string, unknown>} */
 const plain = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
 
 // chainValues' sibling for the mode keys: the keys a member's MODE FILE wins in the loader, with the loader's own order -
@@ -15,9 +19,11 @@ const plain = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
 // on - and a mode file read only where the member owns it. Only pruneChained reads it: chainValues stays on the members'
 // `.variables`, which envPlan and settings.js applyEnv compare an answer with, and neither may read one person's
 // untracked file.
+/** @param {string} projectRoot @param {{ env?: Env }} [options] @returns {Set<string>} */
 function chainModes(projectRoot, { env = process.env } = {})
 {
     const { chain, readWorkspace, realOf } = require('./workspace.js');
+    /** @type {Set<string>} */
     const won = new Set();
     if (!layout.workspaceOn({ env, projectRoot })) return won;
     const modeKeys = new Set(layout.MODE_KEYS);
@@ -46,6 +52,11 @@ function chainModes(projectRoot, { env = process.env } = {})
 // `carryModes` once the unlink holds: { updates, rels, writeEnv, autoRunFrom }, or null when there is nothing to carry.
 // Auto-run is no variable and is not carried: it ends at the leave, and `autoRunFrom` names the member whose own,
 // untracked `1` stood.
+/**
+ * @param {string} root
+ * @param {{ env: Env, values: Record<string, string | undefined>, from: Record<string, string>, modeUpdates: Record<string, string | null> }} input
+ * @returns {{ updates: Record<string, string | null>, rels: string, writeEnv: Env, autoRunFrom: string | null } | null}
+ */
 function modeCarryOf(root, { env, values, from, modeUpdates })
 {
     const { autoRunInherited } = require('../../stack/hooks/mode-settings.js');
@@ -59,6 +70,7 @@ function modeCarryOf(root, { env, values, from, modeUpdates })
 // The carry's write, run only after the child is unlinked: the keys go into the child's OWN mode file through the one
 // writer, never into the tracked `.variables`. A refused write (git tracks the file, or it cannot be read) keeps nothing
 // and says so; the leave goes on. Returns the keys written.
+/** @param {string} root @param {ReturnType<typeof modeCarryOf>} carry @param {{ log?: (line: string) => void }} [options] @returns {string[]} */
 function carryModes(root, carry, { log = () => {} } = {})
 {
     if (!carry) return [];
@@ -73,7 +85,7 @@ function carryModes(root, carry, { log = () => {} } = {})
         log(`!! workspace: ${keys.join(', ')} were inherited from ${carry.rels}'s mode file and could not be kept here (${WHY[r.why] || FOREIGN_FILE}) - they read the stack's defaults now`);
         return [];
     }
-    log(`workspace: ${keys.length} ${keys.length === 1 ? 'value' : 'values'} this project read from ${carry.rels}'s mode file written into its own .claude/settings.local.json (${keys.join(', ')}) - each reads the same after it leaves${said(r)}`);
+    log(`workspace: ${keys.length} ${keys.length === 1 ? 'value' : 'values'} this project read from ${carry.rels}'s mode file written into its own .claude/settings.local.json (${keys.join(', ')}) - each reads the same after it leaves${said(/** @type {ReturnType<typeof writeModes>} */ (r))}`);
     return keys;
 }
 
