@@ -1465,7 +1465,7 @@ test('qualityPart: whitespace around args', () => {
     assert.strictEqual(qualityPart('capture-quality', '\tcoverage\n'), 'test-coverage-quality');
 });
 
-// the old spelling's half lives in install-renames.test.js, the test home allowed to spell it
+// the old spelling's half lives in install-renames.test.mts, the test home allowed to spell it
 test('the coverage loop is a review skill of its own kind', () => {
     const { reviewKind, REVIEW_SKILL } = require(PRELUDE);
     assert.strictEqual(reviewKind('loop-test-coverage-quality'), 'loop-test-coverage-quality');

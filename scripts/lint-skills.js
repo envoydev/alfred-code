@@ -3153,7 +3153,7 @@ const REALPATH_PINS = {
     'scripts/init-plan.test.js': 1,
     'scripts/install-args.test.mts': 1,
     'scripts/install-mcp-migrate.test.mts': 3,
-    'scripts/install-renames.test.js': 2,
+    'scripts/install-renames.test.mts': 2,
     'scripts/install-runtime.test.js': 1,
     'scripts/install-uninstall.test.js': 1,
     'scripts/install-workspace.test.js': 5,
