@@ -260,7 +260,7 @@ test('the plugin name the prelude retypes is the one brand.mts owns', () => {
 test('every hook points at the prelude header for its gates instead of listing them', () => {
     const dir = path.dirname(PRELUDE);
     assert.ok((fs.readFileSync(PRELUDE, 'utf8').match(/^\/\/ GATE \d+ - /gm) || []).length >= 3, 'the prelude header lists the gates');
-    const hooks = fs.readdirSync(dir).filter((f) => f.endsWith('.js') && fs.readFileSync(path.join(dir, f), 'utf8').includes('STACK HOOK GATES'));
+    const hooks = fs.readdirSync(dir).filter((f) => /\.(js|mts)$/.test(f) && fs.readFileSync(path.join(dir, f), 'utf8').includes('STACK HOOK GATES'));
     assert.ok(hooks.length >= 17, `every wired hook carries the marker: ${hooks.length}`);
     for (const file of hooks)
     {
@@ -946,7 +946,7 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
     {
         const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').split(require('./install/node-floor-constants.js').NODE_FLOOR_INLINE).join('').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
         if (!/process\.exit\(/.test(code) || !/process\.std(?:out|err)\.write|console\.(?:log|error)/.test(code)) return false;
-        return !/blockingStdio\(\)/.test(code) && !/require\((?:'\.\/hook-prelude\.js'|PRELUDE)\)/.test(code);
+        return !/blockingStdio\(\)/.test(code) && !/require\((?:'\.\/hook-prelude\.js'|PRELUDE)\)|from '\.\/hook-prelude\.js'/.test(code);
     });
     assert.ok(files.length > 50, `the sweep found ${files.length} files`);
     assert.deepStrictEqual(missing, []);

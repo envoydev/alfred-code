@@ -3446,7 +3446,7 @@ function lintHooksEntry(liveIn)
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
     const ENGINES = new Set(['docs.js', 'history.js', 'layout.js', 'handoff.js', 'secret-chain.js', 'secrets-run.js', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.js', 'forge.js', 'agent-cap.js', 'agent-models.js', 'session-status.js', 'workspace-file.js', 'plan-status.js',
-        'mode-settings.js', 'json-file.js', 'reply-budget.js', 'rules-summary.js', 'cross-read.js', 'asked-calls.js', 'discard-consent.js']);
+        'mode-settings.js', 'json-file.js', 'reply-budget.js', 'rules-summary.js', 'cross-read.js', 'asked-calls.js', 'discard-consent.js', 'check-turn-build-command.mts']);
     const wired = new Set();
     for (const [event, blocks] of Object.entries(stack))
         for (const block of blocks)
@@ -3478,7 +3478,7 @@ function lintHooksEntry(liveIn)
         for (const rider of require(path.join(ROOT, 'stack/hooks/history-session.js')).RIDERS) wired.add(`${rider}.js`);
     for (const file of fs.readdirSync(path.join(ROOT, 'stack/hooks')))
     {
-        if (!file.endsWith('.js') || ENGINES.has(file) || wired.has(file)) continue;
+        if (!/\.(js|mts)$/.test(file) || ENGINES.has(file) || wired.has(file)) continue;
         out.push(`stack/hooks/${file} is wired by nothing - add it to the installer's HOOKS table or name it an engine.`);
     }
 

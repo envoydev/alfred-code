@@ -1,44 +1,47 @@
-'use strict';
 // check-turn-build.js (improvement plan 2.4; Stop only since the hooks review of 2026-10-16): at Stop the turn's
 // changed files come from git - every path git status lists whose mtime is past the previous Stop's marker, or the
 // session's start - and when they hold source files, ONE scoped check per root runs - tsc --noEmit -p for
 // TypeScript, dotnet build --no-restore -v q for C# - and the first 20 error lines go back as a Stop block, once per
 // turn. Seeded OFF: nothing runs unless ALFRED_CODE_TURN_CHECK=1.
-const test = require('node:test');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { Root } from '../stack/hooks/check-turn-build-command.mts';
+import { isolateHookSuite } from './hook-test-env.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+isolateHookSuite();
+const require = createRequire(import.meta.url);
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'check-turn-build.js');
-const { runChecks, groupRoots, commandFor, changedSince, sessionStartMs, MAX_LINES } = require(HOOK);
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'check-turn-build.js');
+const { runChecks, groupRoots, commandFor, changedSince, sessionStartMs, MAX_LINES } = require(HOOK) as typeof import('../stack/hooks/check-turn-build-command.mts');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-build-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const posix = process.platform !== 'win32';
 
-const BASE_ENV = { ...process.env };
+const BASE_ENV: NodeJS.ProcessEnv = { ...process.env };
 for (const k of ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_HOOKS_OFF', 'ALFRED_CODE_TURN_CHECK', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE']) delete BASE_ENV[k];
 
 let seq = 0;
 // A git repo whose session began a minute ago (its transcript's first timestamp); `write` is an edit made this turn -
 // its mtime set past any marker a Stop just wrote, so a same-millisecond write never reads as last turn's.
-function project({ git = true } = {})
+function project({ git = true }: { git?: boolean } = {})
 {
     const root = fs.mkdtempSync(path.join(TMP, `p${seq++}-`));
     if (git) spawnSync('git', ['init', '-q', root]);
     const log = path.join(root, 'spawned.log');
     const transcript = path.join(TMP, `t${seq}.jsonl`);
     fs.writeFileSync(transcript, `${JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - 60000).toISOString() })}\n`);
-    const run = (payload, env = {}) => spawnSync(process.execPath, [HOOK], {
+    const run = (payload: string | Record<string, unknown>, env: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [HOOK], {
         input: typeof payload === 'string' ? payload : JSON.stringify({ session_id: 'sess', cwd: root, transcript_path: transcript, ...payload }),
         // The Stop-chain marker (hook-prelude.js) lives in the project, so no case reads another's.
         encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_HOOK_LOG_DIR: root, ...env },
     });
     let tick = Date.now() / 1000 + 1;
-    const write = (rel) =>
+    const write = (rel: string) =>
     {
         const file = path.join(root, rel);
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -49,7 +52,7 @@ function project({ git = true } = {})
     // 2.8.0 layout: the marker is session scratch, <data root>/state/sessions/
     const marker = path.join(root, '.alfred', 'state', 'sessions', 'turn-check-sess');
     // A stub tsc: logs where and how it ran, prints `errors` error lines, exits 2 when there are any.
-    const tsc = (dir, errors) =>
+    const tsc = (dir: string, errors: number) =>
     {
         const bin = path.join(root, dir, 'node_modules', '.bin');
         fs.mkdirSync(bin, { recursive: true });
@@ -57,20 +60,20 @@ function project({ git = true } = {})
         fs.writeFileSync(path.join(bin, 'tsc'), `#!/bin/sh\necho "tsc $PWD $*" >> '${log}'\n${lines.map((l) => `echo '${l}'`).join('\n')}\n${errors ? 'exit 2' : 'exit 0'}\n`);
         fs.chmodSync(path.join(bin, 'tsc'), 0o755);
     };
-    const file = (rel, text = '') => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+    const file = (rel: string, text = '') => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
     const spawned = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
     return { root, run, write, marker, tsc, file, spawned, log, transcript };
 }
 
 // The user's ruling of 2026-10-16: the check rides history-session's Stop process - one node start fewer per turn - with
 // its OWN gates, so either hook switched off leaves the other running, and only the check can block.
-const HISTORY_HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'history-session.js');
+const HISTORY_HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'history-session.js');
 test('turn-build: history-session\'s Stop runs the check with its own gates; either one off leaves the other', { skip: !posix && 'stub binaries are shell scripts' }, () =>
 {
     const p = project();
     p.file('tsconfig.json', '{}');
     p.tsc('.', 3);
-    const viaHistory = (env = {}, event = 'Stop') => spawnSync(process.execPath, [HISTORY_HOOK], {
+    const viaHistory = (env: NodeJS.ProcessEnv = {}, event = 'Stop') => spawnSync(process.execPath, [HISTORY_HOOK], {
         input: JSON.stringify({ hook_event_name: event, session_id: 'sess', cwd: p.root, transcript_path: p.transcript }),
         encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_HOOK_LOG_DIR: p.root, ...env },
     });
@@ -96,7 +99,7 @@ test('turn-build: history-session\'s Stop runs the check with its own gates; eit
     assert.deepStrictEqual([viaHistory({}, 'SessionStart').status, runs()], [0, before], 'a start never runs it');
     // The plugin's copy steps aside for a copied history-session, which carries the check on the copy route - once, not twice.
     p.file('.claude/alfred-code.stamp', 'source: x\n');
-    const plugin = { CLAUDE_PLUGIN_ROOT: path.join(__dirname, '..') };
+    const plugin = { CLAUDE_PLUGIN_ROOT: path.join(import.meta.dirname, '..') };
     p.write('src/a.ts');
     assert.strictEqual(viaHistory(plugin).status, 2, 'the plugin route runs it');
     // HK-02: a twin is its file on disk, wired on every row the core wires it on (SessionStart and Stop)
@@ -110,7 +113,7 @@ test('turn-build: history-session\'s Stop runs the check with its own gates; eit
 
 test('turn-build: its Stop row folds into history-session\'s wherever that row is wired; alone it keeps its own', () =>
 {
-    const { wiringRows } = require(HISTORY_HOOK);
+    const { wiringRows } = require(HISTORY_HOOK) as typeof import('../stack/hooks/history-session.js');
     assert.deepStrictEqual(wiringRows(['history-session.js::@SessionStart', 'check-turn-build.js::@Stop', 'history-session.js::@Stop', 'docs-session.js::@Stop']),
         ['history-session.js::@SessionStart', 'history-session.js::@Stop', 'docs-session.js::@Stop']);
     assert.deepStrictEqual(wiringRows(['check-turn-build.js::@Stop', 'history-session.js::@SessionStart']), ['check-turn-build.js::@Stop', 'history-session.js::@SessionStart'],
@@ -119,11 +122,12 @@ test('turn-build: its Stop row folds into history-session\'s wherever that row i
         'the manifest\'s row shape');
     assert.deepStrictEqual(wiringRows(['history-session.js::@Stop', 'check-turn-build.js::@Stop::--x']), ['history-session.js::@Stop', 'check-turn-build.js::@Stop::--x'], 'a row with args is its own');
     // The generated core: no wiring of the check's own, and the Stop process that carries it at the check's 60s.
-    const entries = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'plugin-entries.json'), 'utf8'));
-    const hooks = [];
-    const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (typeof v.command === 'string') hooks.push(v); Object.values(v).forEach(walk); } };
+    const entries = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8'));
+    interface Launch { command: string; args?: string[]; timeout?: number }
+    const hooks: Launch[] = [];
+    const walk = (v: unknown): void => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') { if (typeof (v as { command?: unknown }).command === 'string') hooks.push(v as Launch); Object.values(v).forEach(walk); } };
     walk(entries);
-    const launch = (h) => [h.command, ...(h.args || [])].join(' ');
+    const launch = (h: Launch) => [h.command, ...(h.args || [])].join(' ');
     assert.ok(!hooks.some((h) => /check-turn-build\.js/.test(launch(h))), 'the check has no process of its own');
     assert.deepStrictEqual(hooks.filter((h) => /history-session\.js/.test(launch(h))).map((h) => h.timeout).sort(), [10, 60]);
 });
@@ -162,7 +166,7 @@ test('turn-build: a TypeScript error blocks the Stop with the first 20 error lin
     assert.doesNotMatch(r.stderr, /problem 21/);
     assert.match(r.stderr, /tsc --noEmit -p tsconfig\.json/);
     assert.deepStrictEqual(p.spawned().length, 1, 'one check for one root');
-    assert.match(p.spawned()[0], /--noEmit -p .*tsconfig\.json/);
+    assert.match(p.spawned()[0] as string, /--noEmit -p .*tsconfig\.json/);
     assert.ok(fs.existsSync(p.marker), 'the Stop set the next turn\'s start');
     assert.strictEqual(p.run({ hook_event_name: 'Stop', session_id: 'sess2' }).status, 2, 'another session, no marker yet: measured from its start');
     fs.utimesSync(path.join(p.root, 'src', 'a.ts'), new Date(Date.now() - 30000), new Date(Date.now() - 30000));
@@ -180,7 +184,7 @@ test('turn-build: a TypeScript error blocks the Stop with the first 20 error lin
 // the project's csv still switches it off, and minimal stands it down even where the project set it on.
 test('turn-build: profile strict runs the check over a seeded 0; the csv and profile minimal still keep it off', { skip: !posix && 'stub binaries are shell scripts' }, () =>
 {
-    const setUp = (env) =>
+    const setUp = (env: NodeJS.ProcessEnv) =>
     {
         const p = project();
         p.file('tsconfig.json', '{}');
@@ -281,7 +285,7 @@ test('turn-build: a C# file runs dotnet build --no-restore -v q on its nearest p
     p.write('src/Api/Controllers/A.cs');
     const r = p.run({ hook_event_name: 'Stop' }, { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
     assert.strictEqual(r.status, 2, r.stderr);
-    assert.match(p.spawned()[0], /^dotnet build --no-restore -v q .*src\/Api\/Api\.csproj$/);
+    assert.match(p.spawned()[0] as string, /^dotnet build --no-restore -v q .*src\/Api\/Api\.csproj$/);
     assert.strictEqual((r.stderr.match(/error CS0103/g) || []).length, 1, 'the duplicate summary line was repeated');
 });
 
@@ -293,7 +297,7 @@ test('turn-build: a C# project never restored is a pass with a probe row, and a 
     p.file('src/Api/Api.csproj', '<Project />');
     const bin = path.join(p.root, 'bin-stub');
     fs.mkdirSync(bin);
-    const stub = (extra) => fs.writeFileSync(path.join(bin, 'dotnet'), `#!/bin/sh\necho "dotnet $*" >> '${p.log}'\necho "/r/obj/x.targets(266,5): error NETSDK1004: Assets file '/r/src/Api/obj/project.assets.json' not found. Run a NuGet package restore to generate this file. [/r/src/Api/Api.csproj]"\n${extra}\necho 'Build FAILED.'\nexit 1\n`, { mode: 0o755 });
+    const stub = (extra: string) => fs.writeFileSync(path.join(bin, 'dotnet'), `#!/bin/sh\necho "dotnet $*" >> '${p.log}'\necho "/r/obj/x.targets(266,5): error NETSDK1004: Assets file '/r/src/Api/obj/project.assets.json' not found. Run a NuGet package restore to generate this file. [/r/src/Api/Api.csproj]"\n${extra}\necho 'Build FAILED.'\nexit 1\n`, { mode: 0o755 });
     const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
     stub('');
     p.write('src/Api/Controllers/A.cs');
@@ -308,9 +312,9 @@ test('turn-build: a C# project never restored is a pass with a probe row, and a 
 
 test('turn-build: runChecks - a timeout or a missing binary is a pass, and the budget is shared across roots', () =>
 {
-    const roots = [{ kind: 'ts', config: '/r/a/tsconfig.json', cwd: '/r/a', bin: '/r/node_modules/.bin/tsc' }, { kind: 'ts', config: '/r/b/tsconfig.json', cwd: '/r/b', bin: '/r/node_modules/.bin/tsc' }];
-    const seen = [];
-    const timedOut = runChecks(roots, { budgetMs: 1000, spawn: (bin, args, opts) => { seen.push(opts.timeout); return { status: null, signal: 'SIGTERM', error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: '', stderr: '' }; } });
+    const roots: Root[] = [{ kind: 'ts', config: '/r/a/tsconfig.json', cwd: '/r/a', bin: '/r/node_modules/.bin/tsc' }, { kind: 'ts', config: '/r/b/tsconfig.json', cwd: '/r/b', bin: '/r/node_modules/.bin/tsc' }];
+    const seen: number[] = [];
+    const timedOut = runChecks(roots, { budgetMs: 1000, spawn: (bin, args, opts) => { seen.push(opts.timeout as number); return { status: null, signal: 'SIGTERM', error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: '', stderr: '' }; } });
     assert.deepStrictEqual(timedOut.errors, []);
     assert.deepStrictEqual(timedOut.outcomes.map((o) => o.outcome), ['timeout', 'timeout']);
     assert.ok(seen.every((t) => t > 0 && t <= 1000), seen.join(','));
@@ -328,7 +332,7 @@ test('turn-build: groupRoots ignores a path outside the project and a non-source
     const outside = path.join(os.tmpdir(), 'elsewhere', 'x.ts');
     const roots = groupRoots([path.join(root, 'src', 'a.ts'), outside, path.join(root, 'README.md')], root);
     assert.strictEqual(roots.length, 1);
-    assert.strictEqual(roots[0].config, path.join(root, 'tsconfig.json'));
+    assert.strictEqual(roots[0]?.config, path.join(root, 'tsconfig.json'));
 });
 
 test('turn-build: garbage stdin, garbage list lines and the hooks-off switch never block', () =>
@@ -351,10 +355,10 @@ test('turn-build: on Windows the tsc.cmd shim runs through the shell QUOTED - a 
 {
     const app = path.join(path.sep, 'Users', 'First Last', 'app');
     const bin = path.join(app, 'node_modules', '.bin', 'tsc.cmd');
-    const ts = { kind: 'ts', config: path.join(app, 'tsconfig.json'), cwd: app, bin };
+    const ts: Root = { kind: 'ts', config: path.join(app, 'tsconfig.json'), cwd: app, bin };
     assert.deepStrictEqual(commandFor(ts, true), { cmd: `"${bin}"`, args: ['--noEmit', '-p', 'tsconfig.json'], shell: true });
     assert.deepStrictEqual(commandFor({ ...ts, bin: '/p q/node_modules/.bin/tsc' }, false), { cmd: '/p q/node_modules/.bin/tsc', args: ['--noEmit', '-p', 'tsconfig.json'], shell: false });
-    const cs = { kind: 'cs', config: 'C:\\a b\\App.csproj', cwd: 'C:\\a b', bin: 'dotnet' };
+    const cs: Root = { kind: 'cs', config: 'C:\\a b\\App.csproj', cwd: 'C:\\a b', bin: 'dotnet' };
     assert.deepStrictEqual(commandFor(cs, true), { cmd: 'dotnet', args: ['build', '--no-restore', '-v', 'q', 'C:\\a b\\App.csproj'], shell: false });
 });
 
@@ -363,7 +367,7 @@ test('turn-build: on Windows the tsc.cmd shim runs through the shell QUOTED - a 
 test('turn-build: git names the turn\'s files - untracked and renamed ones too; older, deleted and ignored ones are not this turn\'s', { skip: !posix && 'stub binaries are shell scripts' }, () =>
 {
     const p = project();
-    const g = (...a) => spawnSync('git', ['-C', p.root, '-c', 'user.email=t@e.x', '-c', 'user.name=t', ...a], { encoding: 'utf8' });
+    const g = (...a: string[]) => spawnSync('git', ['-C', p.root, '-c', 'user.email=t@e.x', '-c', 'user.name=t', ...a], { encoding: 'utf8' });
     p.file('web/tsconfig.json', '{}');
     p.file('api/tsconfig.json', '{}');
     p.file('lib/tsconfig.json', '{}');
@@ -384,7 +388,7 @@ test('turn-build: git names the turn\'s files - untracked and renamed ones too; 
     const files = changedSince(p.root, since).map((f) => path.relative(p.root, f)).sort();
     assert.deepStrictEqual(files, ['lib/src/new.ts', 'web/src/to.ts']);
     assert.strictEqual(p.run({ hook_event_name: 'Stop' }).status, 0);
-    const ran = p.spawned().map((l) => path.basename(l.split(' ')[1])).sort();
+    const ran = p.spawned().map((l) => path.basename(l.split(' ')[1] as string)).sort();
     assert.deepStrictEqual(ran, ['lib', 'web'], p.spawned().join('\n'));
     const sub = path.join(p.root, 'web', 'src');
     assert.deepStrictEqual(changedSince(sub, since).map((f) => path.relative(p.root, f)).filter((f) => f.endsWith('.ts')).sort(), files, 'from a subfolder too (the Stop has since written its marker - no source file)');

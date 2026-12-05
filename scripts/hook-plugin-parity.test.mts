@@ -76,7 +76,7 @@ test('every wired hook carries the gate block, and the engines do not', () => {
         assert.ok(text.includes('STACK HOOK GATES'), `${hook} must carry the gate block`);
         // Options may follow the name (the dispatch guard's `{ setUp: false }`, M9); the name is what is held.
         assert.ok(text.includes(`standDown('${hook}')`) || text.includes(`standDown('${hook}',`), `${hook} must name ITSELF in standDown`);
-        assert.ok(text.includes('require.main === module'), `${hook}'s gate must not fire when required by a test`);
+        assert.ok(text.includes('require.main === module') || /\bif \(IS_MAIN\)/.test(text), `${hook}'s gate must not fire when required by a test`);
     }
     for (const engine of ['docs', 'history', 'layout', 'handoff'])
         assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, engine + '.js'), 'utf8').includes('STACK HOOK GATES'),
@@ -120,7 +120,7 @@ test('a missing prelude leaves every hook running - the gate is fail-open', () =
     // Everything a real install carries EXCEPT the prelude: the engines and the window table are
     // copied beside the hooks, so their absence would be a different bug than the one under test.
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noprelude-'));
-    for (const hook of WIRED) fs.copyFileSync(path.join(HOOKS_DIR, hook + '.js'), path.join(tmp, hook + '.js'));
+    for (const hook of WIRED) for (const name of [hook + '.js', hook + '-command.mts']) if (fs.existsSync(path.join(HOOKS_DIR, name))) fs.copyFileSync(path.join(HOOKS_DIR, name), path.join(tmp, name));
     for (const extra of (require('./install/alfred-code.js') as { HOOK_ENGINES: string[] }).HOOK_ENGINES)
         fs.copyFileSync(path.join(HOOKS_DIR, extra), path.join(tmp, extra));
     const dir = fixture('guard-read-whole-file');

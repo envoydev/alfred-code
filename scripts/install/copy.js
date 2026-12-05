@@ -36,7 +36,7 @@ function sameContent(a, b)
 }
 
 // The text files a copy-time `render` applies to - the ones a shipped tool name or preload can sit in.
-const RENDER_EXT = ['.md', '.mdc', '.js', '.json', '.txt'];
+const RENDER_EXT = ['.md', '.mdc', '.js', '.mts', '.json', '.txt'];
 // `rel` is the file's path inside the tree syncTree copies (a skill's `SKILL.md`), for a render that touches one file.
 const rendered = (src, render, rel) => (render && RENDER_EXT.includes(path.extname(src)) ? Buffer.from(render(fs.readFileSync(src, 'utf8'), rel)) : null);
 const sameBytes = (body, dest) => { try { return fs.readFileSync(dest).equals(body); } catch { return false; } };

@@ -122,7 +122,7 @@ function status(payload, entry) {
 // The turn check's step, when its file ships beside this one; its own gates decide whether it runs at all.
 function turnCheck(payload) {
   let step;
-  try { step = require('./check-turn-build.js').stopCheck; } catch { return { code: 0, stderr: '' }; }
+  try { step = require('./check-turn-build-command.mts').stopCheck; } catch { return { code: 0, stderr: '' }; }
   try { return typeof step === 'function' ? step(payload) : { code: 0, stderr: '' }; } catch { return { code: 0, stderr: '' }; }
 }
 
