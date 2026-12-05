@@ -368,7 +368,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   the root's own kind is not linkable); no seat deny row exists to lift. The root's `refreshBelow` walk re-links
   each moved child (`relink`, under the child's lock); a released or leaving child copies every linked item into its own
   store first (`copyIn`). Uninstall takes the listed links and the store items still at their hash. Readers follow a
-  link (`links-readers.test.js`): the listers turn a symlink dirent into what it points at, and the four skill scripts
+  link (`links-readers.test.mts`): the listers turn a symlink dirent into what it points at, and the four skill scripts
   that look for a hook engine beside the skills folder fall back to `<project>/.claude/hooks`.
 - **Everything installs from ONE source snapshot** per run (`install/source.mts`, `createSource`), resolved in
   this order: a handed `--source`; the PLUGIN CACHE; the release archive
