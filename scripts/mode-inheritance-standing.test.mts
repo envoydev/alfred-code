@@ -155,7 +155,9 @@ test('the verdict is memoised per root for the process', { skip: SKIP_GIT }, () 
     assert.deepStrictEqual(inheritedFor(at), { held: 'own', from: '..' });
     fs.writeFileSync(modeFileOf(at('root')), JSON.stringify({ env: { [K('AUTO_RUN')]: '0' } }));
     assert.deepStrictEqual(inheritedFor(at), { held: 'own', from: '..' }, 'a null or a verdict is read once');
-    assert.strictEqual(inheritedFor(rootAndChild(RUN('0'))).held, '0', 'another root has its own verdict');
+    const another = inheritedFor(rootAndChild(RUN('0')));
+    assert.ok(another !== null);
+    assert.strictEqual(another.held, '0', 'another root has its own verdict');
 });
 
 // autoRunStanding is memoised per process, so each case loads the prelude in a child of its own. `calls` run in the
