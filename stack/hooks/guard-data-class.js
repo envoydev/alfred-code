@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // The data-class guard. The judges are pure functions with no effects. A Read of a data dump or a business document asks
 // the user; an outside query that carries project code is refused with the exact tokens to remove. `main` holds the
@@ -17,6 +18,32 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+
+/** @typedef {{ emails: number, cards: number, ibans: number, phones: number, total: number }} PiiCounts */
+/** @typedef {{ listed: string[], cleared: string[] }} SensitiveLists */
+/** @typedef {{ configDir: string, root: string, dataRoot: string }} SessionStores */
+/** @typedef {{ branch: string, why: string }} DumpVerdict */
+/** @typedef {{ branch: string, kind: string }} DocumentVerdict */
+/** @typedef {{ paths: string[], names: string[], codeLines: number, any: boolean }} EgressFindings */
+/** @typedef {{ token: string, rel: string }} Alias */
+/** @typedef {{ paths: string[], names: string[], aliases: Alias[], unjudged: boolean }} RepoFound */
+/** @typedef {{ kind: string, stdout: string, status?: number | null }} GitResult */
+/** @typedef {{ file_path?: unknown, query?: unknown, url?: unknown, [field: string]: unknown }} ToolInput */
+/** @typedef {{ tool_name?: string | undefined, tool_input?: ToolInput | null | undefined, cwd?: string | undefined, hook_event_name?: string | undefined, agent_id?: string | undefined, tool_use_id?: string | undefined, session_id?: string | undefined }} Payload */
+/**
+ * @typedef {object} Prelude
+ * @property {(hook: string, part: string) => boolean} partOff
+ * @property {(payload: Payload) => boolean} canAsk
+ * @property {(payload: Payload, reason: string, options: { guard: string, cls: string }) => { hookSpecificOutput?: unknown }} blockVerdict
+ * @property {(payload: Payload, reason: string, options: { guard: string, cls: string }) => unknown} askOrBlock
+ * @property {(payload: Payload, verdict: unknown) => number} blockExitCode
+ * @property {() => object} verdictFields
+ * @property {(hook: string) => boolean} standDown
+ * @property {(payload: Payload, file: string) => boolean} cursorStandDown
+ */
+/** @typedef {{ prelude: Prelude, payload: Payload, root: string }} Ctx */
+/** @typedef {{ mode: string, text?: string, branch: string, base: string, counts: Record<string, number> }} Outcome */
+/** @typedef {{ base?: unknown, ext?: unknown, bytes: number, tracked: boolean, head?: unknown }} DumpFacts */
 
 const DUMP_MIN_BYTES = 102400;
 const PII_MIN = 20;
@@ -56,27 +83,37 @@ const GIT_FATAL_STATUS = 128;
 const DEADLINE_ENV = 'ALFRED_CODE_EGRESS_DEADLINE_MS';
 const SERVERS_ENV = 'ALFRED_CODE_EGRESS_SERVERS';
 
+/** @param {string} c */
 const isLocal = (c) => /[A-Za-z0-9._%+-]/.test(c);
+/** @param {string} c */
 const isDomain = (c) => /[A-Za-z0-9.-]/.test(c);
 
+/**
+ * @param {string} domain
+ * @returns {boolean}
+ */
 function reservedDomain(domain) {
   if (domain === 'localhost') return true;
   if (RESERVED_DOMAINS.some((d) => domain === d || domain.endsWith('.' + d))) return true;
   return RESERVED_TLDS.has(domain.slice(domain.lastIndexOf('.') + 1));
 }
 
+/**
+ * @param {string} text
+ * @returns {number}
+ */
 function emailsIn(text) {
   const found = new Set();
   let at = text.indexOf('@');
   while (at !== -1) {
     let start = at;
-    while (start > 0 && at - start < 64 && isLocal(text[start - 1])) start--;
+    while (start > 0 && at - start < 64 && isLocal(/** @type {string} */ (text[start - 1]))) start--;
     let end = at + 1;
-    while (end < text.length && end - at < 256 && isDomain(text[end])) end++;
+    while (end < text.length && end - at < 256 && isDomain(/** @type {string} */ (text[end]))) end++;
     const local = text.slice(start, at);
     const domain = text.slice(at + 1, end).replace(/[.-]+$/, '').toLowerCase();
     const labels = domain.split('.');
-    if (local && labels.length > 1 && labels.every((l) => l) && /^[a-z]{2,}$/.test(labels[labels.length - 1]) && !reservedDomain(domain)) {
+    if (local && labels.length > 1 && labels.every((l) => l) && /^[a-z]{2,}$/.test(/** @type {string} */ (labels[labels.length - 1])) && !reservedDomain(domain)) {
       found.add(local.toLowerCase() + '@' + domain);
     }
     at = text.indexOf('@', at + 1);
@@ -84,6 +121,10 @@ function emailsIn(text) {
   return found.size;
 }
 
+/**
+ * @param {string} digits
+ * @returns {boolean}
+ */
 function luhn(digits) {
   let sum = 0;
   for (let i = 0; i < digits.length; i++) {
@@ -97,6 +138,10 @@ function luhn(digits) {
   return sum % 10 === 0;
 }
 
+/**
+ * @param {string} iban
+ * @returns {boolean}
+ */
 function mod97(iban) {
   if (iban.length < 15 || iban.length > 34) return false;
   const moved = iban.slice(4) + iban.slice(0, 4);
@@ -112,8 +157,13 @@ function mod97(iban) {
 // The card number in a run, or null: the longest span of whole groups that is unseparated or in a card grouping and
 // passes Luhn, so a number before or after a card ('qty 2 4111 ...', '... 1111 123') neither makes a card nor hides one.
 // A run holds at most 19 groups, so the spans tried stay under 200.
+/**
+ * @param {string} run
+ * @returns {string | null}
+ */
 function cardDigits(run) {
   const groups = run.split(CARD_SEPARATOR);
+  /** @param {string[]} span */
   const isCard = (span) => {
     const digits = span.join('');
     const grouped = span.length === 1 || CARD_GROUPINGS.includes(span.map((g) => g.length).join(','));
@@ -130,13 +180,23 @@ function cardDigits(run) {
 
 // Whether a file is one of the session stores the stack and Claude Code write for themselves: the account's transcripts
 // and the data root's statistics and state. Reading them is the stack's own tooling, never a data dump.
+/**
+ * @param {string} file
+ * @param {SessionStores} stores
+ * @returns {boolean}
+ */
 function sessionStore(file, { configDir, root, dataRoot }) {
+  /** @param {string} dir */
   const under = (dir) => insideRel(dir, file) !== null;
   if (configDir && under(path.join(configDir, SESSION_STORES.transcripts))) return true;
   const data = path.resolve(root, dataRoot);
   return [SESSION_STORES.statsDir, SESSION_STORES.stateDir].some((d) => under(path.join(data, d)));
 }
 
+/**
+ * @param {unknown} text
+ * @returns {PiiCounts}
+ */
 function piiCounts(text) {
   const src = String(text);
   const ibans = new Set();
@@ -171,8 +231,14 @@ function piiCounts(text) {
   return { emails, cards: cards.size, ibans: ibans.size, phones: phones.size, total: emails + cards.size + ibans.size + phones.size };
 }
 
+/**
+ * @param {unknown} text
+ * @returns {SensitiveLists}
+ */
 function parseSensitivePaths(text) {
+  /** @type {string[]} */
   const listed = [];
+  /** @type {string[]} */
   const cleared = [];
   if (typeof text !== 'string') return { listed, cleared };
   for (const raw of text.split(/\r?\n/)) {
@@ -188,10 +254,15 @@ function parseSensitivePaths(text) {
   return { listed, cleared };
 }
 
+/**
+ * @param {string} glob
+ * @param {string} rel
+ * @returns {boolean}
+ */
 function globMatch(glob, rel) {
   let re = glob.includes('/') ? '^' : '^(?:.*/)?';
   for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
+    const c = /** @type {string} */ (glob[i]);
     if (c === '*') {
       if (glob[i + 1] === '*' && glob[i + 2] === '/') {
         re += '(?:.*/)?';
@@ -211,16 +282,28 @@ function globMatch(glob, rel) {
   return new RegExp(re + '$', 'i').test(rel);
 }
 
+/**
+ * @param {string | null | undefined} rel
+ * @param {SensitiveLists | null | undefined} lists
+ * @returns {'cleared' | 'listed' | null}
+ */
 function pathState(rel, lists) {
   if (rel === null || rel === undefined) return null;
+  /** @param {string} g */
   const usable = (g) => !g.includes('..') && !g.startsWith('/');
+  /** @param {string[] | null | undefined} globs */
   const hit = (globs) => (globs || []).filter(usable).some((g) => globMatch(g, rel));
   if (hit(lists && lists.cleared)) return 'cleared';
   if (hit(lists && lists.listed)) return 'listed';
   return null;
 }
 
+/**
+ * @param {PiiCounts} c
+ * @returns {string}
+ */
 function counts(c) {
+  /** @type {string[]} */
   const parts = [];
   if (c.emails) parts.push(c.emails + (c.emails === 1 ? ' email' : ' emails'));
   if (c.cards) parts.push(c.cards + (c.cards === 1 ? ' card' : ' cards'));
@@ -229,11 +312,15 @@ function counts(c) {
   return parts.join(', ');
 }
 
+/**
+ * @param {DumpFacts} facts
+ * @returns {DumpVerdict | null}
+ */
 function dumpVerdict({ base, ext, bytes, tracked, head }) {
   const e = String(ext || '').toLowerCase();
   if (DATA_EXTS.includes(e)) {
     const word = DUMP_WORD.exec(String(base || ''));
-    if (word) return { branch: 'dump-name', why: `name says '${word[1].toLowerCase()}'` };
+    if (word) return { branch: 'dump-name', why: `name says '${/** @type {string} */ (word[1]).toLowerCase()}'` };
     if (bytes > DUMP_MIN_BYTES && !tracked) return { branch: 'dump-size', why: `${Math.round(bytes / 1024)} KB ${e}` };
   }
   if (TEXT_DATA_EXTS.includes(e) && typeof head === 'string') {
@@ -243,6 +330,10 @@ function dumpVerdict({ base, ext, bytes, tracked, head }) {
   return null;
 }
 
+/**
+ * @param {{ ext?: unknown, tracked?: boolean | undefined, listed?: boolean | undefined }} facts
+ * @returns {DocumentVerdict | null}
+ */
 function documentVerdict({ ext, tracked, listed }) {
   const e = String(ext || '').toLowerCase();
   if (listed) return { branch: 'document-listed', kind: `listed in ${LIST_FILE}` };
@@ -250,10 +341,14 @@ function documentVerdict({ ext, tracked, listed }) {
   return null;
 }
 
+/**
+ * @param {unknown} toolName
+ * @returns {string | null}
+ */
 function serverOf(toolName) {
   const m = /^mcp__(.+?)__.+$/.exec(String(toolName || ''));
   if (!m) return null;
-  const server = m[1];
+  const server = /** @type {string} */ (m[1]);
   if (server.startsWith('plugin_')) {
     const rest = server.slice('plugin_'.length);
     return rest.slice(rest.lastIndexOf('_') + 1) || null;
@@ -261,8 +356,14 @@ function serverOf(toolName) {
   return server;
 }
 
+/**
+ * @param {unknown} toolName
+ * @param {unknown} input
+ * @param {string[] | null} [extraServers]
+ * @returns {string[] | null}
+ */
 function judgedTexts(toolName, input, extraServers) {
-  const inp = input && typeof input === 'object' ? input : {};
+  const inp = /** @type {Record<string, unknown>} */ (input && typeof input === 'object' ? input : {});
   if (toolName === 'WebSearch') return typeof inp.query === 'string' && inp.query ? [inp.query] : [];
   if (toolName === 'WebFetch') {
     if (typeof inp.url !== 'string') return [];
@@ -272,6 +373,7 @@ function judgedTexts(toolName, input, extraServers) {
     } catch {
       return [];
     }
+    /** @type {string[]} */
     const values = [];
     for (const v of url.searchParams.values()) if (v) values.push(v);
     return values;
@@ -280,10 +382,15 @@ function judgedTexts(toolName, input, extraServers) {
   if (!server) return null;
   const known = DOC_SERVERS.concat(extraServers || []).map((s) => String(s).toLowerCase());
   if (!known.includes(server.toLowerCase())) return null;
-  return QUERY_FIELDS.filter((f) => typeof inp[f] === 'string' && inp[f]).map((f) => inp[f]);
+  return QUERY_FIELDS.filter((f) => typeof inp[f] === 'string' && inp[f]).map((f) => /** @type {string} */ (inp[f]));
 }
 
+/**
+ * @param {unknown} text
+ * @returns {string[]}
+ */
 function tokensOf(text) {
+  /** @type {string[]} */
   const out = [];
   for (const raw of String(text).split(SPLIT)) {
     if (!raw) continue;
@@ -293,7 +400,12 @@ function tokensOf(text) {
   return out;
 }
 
+/**
+ * @param {string[]} tokens
+ * @returns {string[]}
+ */
 function pathCandidates(tokens) {
+  /** @type {string[]} */
   const out = [];
   for (const t of tokens) {
     if (!t.includes('/') || !/\.[A-Za-z0-9]+$/.test(t)) continue;
@@ -305,10 +417,19 @@ function pathCandidates(tokens) {
   return out;
 }
 
+/**
+ * @param {string} token
+ * @returns {boolean}
+ */
 function isAbsoluteToken(token) {
   return token.startsWith('/') || WINDOWS_ABSOLUTE.test(token);
 }
 
+/**
+ * @param {string} token
+ * @param {string} root
+ * @returns {string | null}
+ */
 function insideRoot(token, root) {
   const flavour = WINDOWS_ABSOLUTE.test(token) ? path.win32 : path.posix;
   const rootIsWindows = WINDOWS_ABSOLUTE.test(root);
@@ -318,15 +439,22 @@ function insideRoot(token, root) {
   return rel.split(flavour.sep).join('/');
 }
 
+/**
+ * @param {string[]} tokens
+ * @param {string[]} roots
+ * @returns {{ tokens: string[], aliases: Alias[] }}
+ */
 function relativizeTokens(tokens, roots) {
+  /** @type {string[]} */
   const kept = [];
+  /** @type {Alias[]} */
   const aliases = [];
   for (const token of tokens) {
     if (!isAbsoluteToken(token)) {
       kept.push(token);
       continue;
     }
-    const rel = roots.map((root) => insideRoot(token, root)).find((r) => r !== null);
+    const rel = /** @type {string | undefined} */ (roots.map((root) => insideRoot(token, root)).find((r) => r !== null));
     if (rel === undefined) continue;
     kept.push(rel);
     aliases.push({ token, rel });
@@ -334,15 +462,27 @@ function relativizeTokens(tokens, roots) {
   return { tokens: kept, aliases };
 }
 
+/**
+ * @param {unknown} file
+ * @returns {string[]}
+ */
 function trackedArgv(file) {
   const parts = String(file).split(/[\\/]/);
-  return ['ls-files', '--error-unmatch', '--', parts[parts.length - 1]];
+  return ['ls-files', '--error-unmatch', '--', /** @type {string} */ (parts[parts.length - 1])];
 }
 
+/**
+ * @param {string[]} candidates
+ * @returns {string[]}
+ */
 function pathsArgv(candidates) {
   return ['ls-files', '-z', '--'].concat(candidates.map((c) => ':(top,glob)**/' + c));
 }
 
+/**
+ * @param {string[]} candidates
+ * @returns {string[]}
+ */
 function namesArgv(candidates) {
   const argv = ['grep', '-o', '-h', '-I', '-E'];
   for (const raw of candidates) {
@@ -355,21 +495,40 @@ function namesArgv(candidates) {
   return argv;
 }
 
+/**
+ * @param {unknown} lsOutput
+ * @param {string[]} candidates
+ * @returns {string[]}
+ */
 function pathsFound(lsOutput, candidates) {
   const listed = String(lsOutput).split('\0').filter(Boolean);
   return candidates.filter((c) => listed.some((p) => p === c || p.endsWith('/' + c)));
 }
 
+/**
+ * @param {string} line
+ * @param {string} name
+ * @returns {boolean}
+ */
 function wholeWord(line, name) {
   const escaped = name.replace(/\$/g, '\\$');
   return new RegExp('(?:^|[^A-Za-z0-9_$])' + escaped + '(?:[^A-Za-z0-9_$]|$)').test(line);
 }
 
+/**
+ * @param {unknown} grepOutput
+ * @param {string[]} candidates
+ * @returns {string[]}
+ */
 function namesFound(grepOutput, candidates) {
   const lines = String(grepOutput).split(/\r?\n/).filter(Boolean);
   return candidates.filter((c) => lines.some((l) => wholeWord(l, c)));
 }
 
+/**
+ * @param {unknown} text
+ * @returns {number}
+ */
 function codeLines(text) {
   const src = String(text);
   if (src.length < 40) return 0;
@@ -385,6 +544,11 @@ function codeLines(text) {
   return dense || total >= 3 ? withMarker : 0;
 }
 
+/**
+ * @param {unknown} text
+ * @param {{ paths?: string[] | undefined, names?: string[] | undefined } | null | undefined} found
+ * @returns {EgressFindings}
+ */
 function egressFindings(text, found) {
   const paths = (found && found.paths) || [];
   const names = (found && found.names) || [];
@@ -392,7 +556,12 @@ function egressFindings(text, found) {
   return { paths: paths.slice(), names: names.slice(), codeLines: lines, any: paths.length > 0 || names.length > 0 || lines > 0 };
 }
 
+/**
+ * @param {string[]} tokens
+ * @returns {string[]}
+ */
 function nameCandidates(tokens) {
+  /** @type {string[]} */
   const out = [];
   for (const t of tokens) {
     for (const part of t.split('.')) {
@@ -406,6 +575,10 @@ function nameCandidates(tokens) {
   return out;
 }
 
+/**
+ * @param {{ tool: string, text: unknown, paths: string[], names: string[], codeLines: number, aliases?: Alias[] | undefined }} brief
+ * @returns {string}
+ */
 function rewriteBrief({ tool, text, paths, names, codeLines: lines, aliases }) {
   const removed = paths.concat(names);
   if (lines > 0) removed.push(lines === 1 ? '1 code line' : `${lines} code lines`);
@@ -430,6 +603,13 @@ function rewriteBrief({ tool, text, paths, names, codeLines: lines, aliases }) {
   ].join('\n');
 }
 
+/**
+ * @param {string} route
+ * @param {string} path
+ * @param {string} detail
+ * @param {string | null | undefined} listFile
+ * @returns {string}
+ */
 function askText(route, path, detail, listFile) {
   const clear = listFile === null ? '' : ` a '!${path}' line in ${listFile === undefined ? LIST_FILE : listFile} clears it for good.`;
   if (route === 'document') {
@@ -438,6 +618,12 @@ function askText(route, path, detail, listFile) {
   return `Read of ${path}: it looks like a data dump (${detail}); real personal or production records should not enter this transcript - use a synthetic or anonymized sample; allow only if this data is cleared for this AI;${clear}`.replace(/;$/, '.');
 }
 
+/**
+ * @param {string} route
+ * @param {string} path
+ * @param {unknown} detail
+ * @returns {string}
+ */
 function denyText(route, path, detail) {
   const shown = String(detail).replace(/listed in \S*\.sensitive-paths/g, 'listed as sensitive').replace(/\S*\.sensitive-paths/g, 'listed as sensitive');
   const what = route === 'document' ? `it is a business document (${shown})` : `it looks like a data dump (${shown})`;
@@ -446,31 +632,51 @@ function denyText(route, path, detail) {
 
 const elapsedMs = () => Math.round(process.uptime() * 1000);
 
+/**
+ * @param {Record<string, string | undefined>} env
+ * @returns {number}
+ */
 function deadlineMs(env) {
   const raw = String(env[DEADLINE_ENV] || '').trim();
   return /^[1-9]\d*$/.test(raw) ? Number(raw) : EGRESS_DEADLINE_MS;
 }
 
+/**
+ * @param {string[]} argv
+ * @param {string} cwd
+ * @param {number} timeout
+ * @returns {GitResult}
+ */
 function runGit(argv, cwd, timeout) {
   let result;
   try {
-    result = spawnSync(...require('./hook-prelude.js').gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' }));
+    result = spawnSync(.../** @type {[string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding]} */ (require('./hook-prelude.js').gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' })));
   } catch {
     return { kind: 'fail', stdout: '' };
   }
   if (result.error) {
+    /** @type {Record<string, string>} */
     const kinds = { ETIMEDOUT: 'timeout', ENOENT: 'absent' };
-    return { kind: kinds[result.error.code] || 'fail', stdout: '' };
+    return { kind: kinds[/** @type {string} */ (/** @type {NodeJS.ErrnoException} */ (result.error).code)] || 'fail', stdout: '' };
   }
   if (result.status === GIT_FATAL_STATUS) return { kind: 'norepo', stdout: '' };
   return { kind: 'done', status: result.status, stdout: result.stdout || '' };
 }
 
+/**
+ * @param {string} file
+ * @returns {boolean}
+ */
 function isTracked(file) {
   const result = runGit(trackedArgv(file), path.dirname(file), GIT_READ_TIMEOUT_MS);
   return result.kind === 'done' && result.status === 0;
 }
 
+/**
+ * @param {string} file
+ * @param {number} size
+ * @returns {string | undefined}
+ */
 function readHead(file, size) {
   let fd;
   try {
@@ -485,6 +691,10 @@ function readHead(file, size) {
   }
 }
 
+/**
+ * @param {string} p
+ * @returns {string}
+ */
 const realOf = (p) => {
   try {
     return fs.realpathSync.native(p);
@@ -493,12 +703,22 @@ const realOf = (p) => {
   }
 };
 
+/**
+ * @param {string} base
+ * @param {string} target
+ * @returns {string | null}
+ */
 function insideRel(base, target) {
   const rel = path.relative(base, target);
   if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join('/');
 }
 
+/**
+ * @param {string} root
+ * @param {string} file
+ * @returns {string | null}
+ */
 function relativeTo(root, file) {
   const direct = insideRel(root, file);
   if (direct !== null) return direct;
@@ -507,6 +727,10 @@ function relativeTo(root, file) {
   return lexical !== null ? lexical : insideRel(realRoot, realOf(file));
 }
 
+/**
+ * @param {string} root
+ * @returns {string}
+ */
 function listFileOf(root) {
   let dataRoot = '.alfred';
   try {
@@ -517,6 +741,10 @@ function listFileOf(root) {
   return path.resolve(root, dataRoot, '.sensitive-paths');
 }
 
+/**
+ * @param {string} root
+ * @returns {SessionStores}
+ */
 function sessionStores(root) {
   let dataRoot = '.alfred';
   try {
@@ -528,6 +756,10 @@ function sessionStores(root) {
   return { configDir, root, dataRoot };
 }
 
+/**
+ * @param {string} listFile
+ * @returns {SensitiveLists}
+ */
 function readLists(listFile) {
   try {
     return parseSensitivePaths(fs.readFileSync(listFile, 'utf8'));
@@ -536,6 +768,11 @@ function readLists(listFile) {
   }
 }
 
+/**
+ * @param {Ctx} ctx
+ * @param {string} file
+ * @param {import('fs').Stats} stat
+ */
 function readFacts(ctx, file, stat) {
   const ext = path.extname(file).toLowerCase();
   const dumpsOn = !ctx.prelude.partOff(HOOK_NAME, PART.dumps);
@@ -545,10 +782,18 @@ function readFacts(ctx, file, stat) {
   return { ext, base: path.basename(file), bytes: stat.size, head, dumpsOn, docsOn, tracked: needsTracked ? isTracked(file) : true };
 }
 
+/**
+ * @param {Ctx} ctx
+ * @returns {boolean}
+ */
 function nobodyAnswers(ctx) {
   return !ctx.prelude.canAsk(ctx.payload);
 }
 
+/**
+ * @param {Ctx} ctx
+ * @returns {Outcome | null}
+ */
 function readOutcome(ctx) {
   const input = ctx.payload.tool_input;
   if (!input || typeof input.file_path !== 'string' || !input.file_path) return null;
@@ -570,15 +815,21 @@ function readOutcome(ctx) {
   const doc = facts.docsOn ? documentVerdict({ ext: facts.ext, tracked: facts.tracked, listed: state === 'listed' }) : null;
   if (!dump && !doc) return null;
   const route = doc ? 'document' : 'dump';
-  const detail = doc ? (dump ? `${doc.kind} (${dump.why})` : doc.kind) : dump.why;
+  const detail = doc ? (dump ? `${doc.kind} (${dump.why})` : doc.kind) : /** @type {DumpVerdict} */ (dump).why;
   const shown = rel === null ? file : rel;
   const counts = { bytes: facts.bytes, ...(dump && dump.branch === 'dump-pii' ? piiCounts(facts.head) : {}) };
   const mode = nobodyAnswers(ctx) ? 'deny' : 'ask';
   const listShown = insideRel(realOf(ctx.root), listFile) || insideRel(ctx.root, listFile) || listFile;
   const text = mode === 'deny' ? denyText(route, shown, detail) : askText(route, shown, detail.split(LIST_FILE).join(listShown), rel === null ? null : listShown);
-  return { mode, text, branch: (doc || dump).branch, base: facts.base, counts };
+  return { mode, text, branch: /** @type {{ branch: string }} */ (doc || dump).branch, base: facts.base, counts };
 }
 
+/**
+ * @param {string} root
+ * @param {string} cwd
+ * @param {number} budgetMs
+ * @returns {string[]}
+ */
 function projectRoots(root, cwd, budgetMs) {
   const roots = [root, realOf(root)];
   const top = runGit(['rev-parse', '--show-toplevel'], cwd, Math.max(budgetMs - elapsedMs(), 1));
@@ -587,13 +838,22 @@ function projectRoots(root, cwd, budgetMs) {
   return Array.from(new Set(roots));
 }
 
+/**
+ * @param {unknown} text
+ * @param {string} cwd
+ * @param {number} budgetMs
+ * @param {string} root
+ * @returns {RepoFound}
+ */
 function searchRepo(text, cwd, budgetMs, root) {
   const tokens = tokensOf(text);
   const relative = tokens.some(isAbsoluteToken) ? relativizeTokens(tokens, projectRoots(root, cwd, budgetMs)) : { tokens, aliases: [] };
+  /** @type {{ key: 'paths' | 'names', wanted: string[], argv: (candidates: string[]) => string[], okStatuses: (number | null | undefined)[], read: (output: unknown, candidates: string[]) => string[] }[]} */
   const steps = [
     { key: 'paths', wanted: pathCandidates(relative.tokens), argv: pathsArgv, okStatuses: [0], read: pathsFound },
     { key: 'names', wanted: nameCandidates(tokens), argv: namesArgv, okStatuses: [0, 1], read: namesFound },
   ];
+  /** @type {RepoFound} */
   const found = { paths: [], names: [], aliases: relative.aliases, unjudged: false };
   for (const step of steps) {
     if (!step.wanted.length) continue;
@@ -614,6 +874,10 @@ function searchRepo(text, cwd, budgetMs, root) {
   return found;
 }
 
+/**
+ * @param {Ctx} ctx
+ * @returns {Outcome | null}
+ */
 function egressOutcome(ctx) {
   const tool = String(ctx.payload.tool_name);
   const extra = String(process.env[SERVERS_ENV] || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -632,6 +896,10 @@ function egressOutcome(ctx) {
   return unjudged ? { mode: 'unjudged', branch: 'egress-unjudged', base: tool, counts: { elapsedMs: elapsedMs() } } : null;
 }
 
+/**
+ * @param {Ctx} ctx
+ * @returns {Outcome | null}
+ */
 function judgeCall(ctx) {
   const tool = String(ctx.payload.tool_name || '');
   if (tool === 'Read') return readOutcome(ctx);
@@ -640,10 +908,18 @@ function judgeCall(ctx) {
 }
 
 // The decision, class and run of the block just delivered; {} where the prelude holds no verdict.
+/**
+ * @param {Prelude} prelude
+ * @returns {object}
+ */
 function verdictFieldsOf(prelude) {
   try { return prelude.verdictFields(); } catch { return {}; }
 }
 
+/**
+ * @param {Ctx} ctx
+ * @param {Outcome} outcome
+ */
 function writeLedger(ctx, outcome) {
   const { payload } = ctx;
   try {
@@ -672,14 +948,18 @@ function writeLedger(ctx, outcome) {
 }
 
 // The row follows the verdict, so it carries the decision, the class and the run; a mode with no block writes its row alone.
+/**
+ * @param {Ctx} ctx
+ * @param {Outcome} outcome
+ */
 function deliver(ctx, outcome) {
   if (outcome.mode === 'ask') {
     // The helper's own prompt (its label, its recommendation, the model's context on a decline) around this guard's sentence.
-    const verdict = ctx.prelude.blockVerdict(ctx.payload, outcome.text, { guard: 'guard-data-class', cls: 'critical' });
+    const verdict = ctx.prelude.blockVerdict(ctx.payload, /** @type {string} */ (outcome.text), { guard: 'guard-data-class', cls: 'critical' });
     writeLedger(ctx, outcome);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   } else if (outcome.mode === 'deny') {
-    const verdict = ctx.prelude.askOrBlock(ctx.payload, outcome.text, { guard: 'guard-data-class', cls: 'critical' });
+    const verdict = ctx.prelude.askOrBlock(ctx.payload, /** @type {string} */ (outcome.text), { guard: 'guard-data-class', cls: 'critical' });
     writeLedger(ctx, outcome);
     process.exit(ctx.prelude.blockExitCode(ctx.payload, verdict));
   } else {
@@ -690,9 +970,11 @@ function deliver(ctx, outcome) {
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every hook. Fail-open: no
 // prelude leaves this hook silent.
 function main() {
+  /** @type {Prelude} */
   let prelude;
   try {
-    prelude = require('./hook-prelude.js');
+    // TypeScript cannot see the members hook-prelude.js adds with Object.assign, so the module is typed by the Prelude shape above.
+    prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
   } catch {
     return;
   }
