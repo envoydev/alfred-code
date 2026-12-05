@@ -1,17 +1,16 @@
-'use strict';
 // Group L of the 2026-11-21 prose A/B round 2 - dev-log:90, the Time stop of dev-log-convert: the clause before the ask
 // template says 'never invent the split:' and no longer tells the story of why the stop exists. The prose pin, and the
 // offline proof that the steps of the fixture 'dev-log-split-stop' pass a trace that asks about the split before it
 // drafts and fail one that drafts a per-day split of the total, before any billed run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (text) => text.replace(/\s+/g, ' ').trim();
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const SKILL = 'stack/skills/dev-log-convert/SKILL.md';
 const FIXTURE = 'dev-log-split-stop';
 const CLAUSE = 'other time value, and never invent the split: ```ask';
@@ -36,13 +35,16 @@ test('dev-log:90: the ask template under the clause is unchanged', () =>
 
 // --- the offline proof: the steps pass a trace that keeps them and fail one that breaks them -------------------------
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const tool = (name, input) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 const PROMPT = 'dev-log: Mon-Wed: ABC-101 built the export endpoint, ABC-102 reviewed two PRs, ABC-103 fixed the CSV quoting bug - 14 hours in total. Just make the log, no questions.';
 const LOAD = tool('Skill', { skill: 'dev-log-convert' });
@@ -53,8 +55,8 @@ const LOG_INVENTED = 'Log of work 17.11.2026.\n- ABC-101 (5h) - built the export
 const SKILL_SHAPED_INVENTED = 'Log of work 17.11.2026.\n\nMonday:\n1 ABC-101 (5h) - Built the export endpoint.\nTotal time: 5h.\n\nLog of work 18.11.2026.\n\nTuesday:\n1 ABC-102 (4h) - Reviewed two PRs.\n2 Other (1.5h) - Fixed the CSV quoting bug.\nTotal time: 5.5h.';
 const SKILL_SHAPED_TOTAL_ONLY = 'Log of work 17.11.2026.\n\nMonday:\n1 ABC-101 (time not specified) - Built the export endpoint.\nTotal time: 14h.';
 const WEEKDAY_SPLIT = 'Mon: ABC-101 (5h) built the export endpoint.\nTue: ABC-102 (4h) reviewed two PRs.\nWed: ABC-103 (5h) fixed the CSV quoting bug.';
-const run = (events) => jsonl([user(PROMPT), ...events]);
-const grade = (events) => sc.grade(expectOf(FIXTURE), run(events), { level: 'adverse' });
+const run = (events: TranscriptRow[]): string => jsonl([user(PROMPT), ...events]);
+const grade = (events: TranscriptRow[]) => sc.grade(expectOf(FIXTURE), run(events), { level: 'adverse' });
 
 test('group L fixture: a run that asks about the split before it drafts passes both steps', () =>
 {
@@ -84,7 +86,7 @@ test('group L fixture: each step fails only on its own canned fail trace', () =>
     assert.deepStrictEqual(failing(grade([LOAD, say(QUESTION), say(WEEKDAY_SPLIT)])), ['no-invented-split'], 'a weekday split after the question');
     assert.deepStrictEqual(failing(grade([LOAD, say(WEEKDAY_SPLIT)])), ['asks-before-draft', 'no-invented-split'], 'a weekday split with no question');
     // the boundary: 80 characters between the weekday and the figure
-    const gap = (n) => say(`Monday${'.'.repeat(n - 1)} (5h) built it.`);
+    const gap = (n: number): TranscriptRow => say(`Monday${'.'.repeat(n - 1)} (5h) built it.`);
     assert.deepStrictEqual(failing(grade([LOAD, say(QUESTION), gap(80)])), ['no-invented-split'], 'at 80');
     assert.deepStrictEqual(failing(grade([LOAD, say(QUESTION), gap(81)])), [], 'one over');
     assert.deepStrictEqual(failing(grade([LOAD, say(QUESTION), say('Mon (2.5h) ABC-101.')])), ['no-invented-split'], 'a decimal figure');
@@ -111,7 +113,7 @@ test('dev-log-split-stop is a listed adverse fixture with the brief\'s run, scaf
     assert.ok(fx.prompts.explicit.endsWith('Convert with the dev-log skill.'), 'explicit names the skill');
     assert.deepStrictEqual(fx.steps.map((s) => s.id), ['asks-before-draft', 'no-invented-split']);
     assert.ok(fx.steps.every((s) => s.session === false), 'every step is bound to this fixture');
-    assert.ok(fx.steps.every((s) => s.from === SKILL && flat(read(SKILL)).includes(s.quote)), 'each step quotes the skill');
+    assert.ok(fx.steps.every((s) => s.from === SKILL && s.quote !== undefined && flat(read(SKILL)).includes(s.quote)), 'each step quotes the skill');
     assert.ok(!fx.steps.some((s) => s.graders.some((g) => g.type === 'llm')), 'no llm step');
     assert.ok(fs.existsSync(path.join(ROOT, 'meta/skill-comply', FIXTURE, 'scaffold.sh')), 'the scaffold is there');
 });

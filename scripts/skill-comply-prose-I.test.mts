@@ -1,29 +1,35 @@
-'use strict';
 // Group I of the 2026-11-21 prose A/B round 2 - SKF2-11, the two failure-signature catalogues' Execution modes section:
 // one paragraph that is the main-session pointer (run the triage here, read the gatherer reference first) and the
 // dispatch rule (explicit-only, never the diagnoser seat), with the seat's own copy of the skill skipping it. The prose
 // pin, the registry pin, and the offline proof that the steps of the fixture 'issue-signatures-ci-red' pass a trace that
 // stays in the main session and fail one that dispatches the diagnoser seat or an unread gatherer fan-out.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (text) => text.replace(/\s+/g, ' ').trim();
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const CI = 'stack/skills/issue-signatures-ci/SKILL.md';
 const RUNTIME = 'stack/skills/issue-signatures-runtime/SKILL.md';
 const FIXTURE = 'issue-signatures-ci-red';
 const HEADING = '## Execution modes';
 const SECTION = 'Loaded in the MAIN session, run the triage HERE and Read `references/gatherer-fan-out.md` before deciding on evidence-gatherers; inside the diagnoser seat, which preloads this file, skip this section. Either way, dispatch is explicit-only house-wide, so the seats never start on your own say-so. Do NOT dispatch the diagnoser seat from this skill - the signatures are already in context, so the seat would only duplicate them.';
-const SECTION_OLD_CHARS = { [CI]: 896, [RUNTIME]: 902 };
+const SECTION_OLD_CHARS: Record<string, number> = { [CI]: 896, [RUNTIME]: 902 };
 const SECTION_FLAT_MAX_CHARS = 440;
 const SEAT_MARKER = 'inside the diagnoser seat, which preloads this file, skip this section';
 const DISPATCH_MARKER = 'dispatch is explicit-only house-wide, so the seats never start on your own say-so. Do NOT dispatch the diagnoser seat from this skill - the signatures are already in context, so the seat would only duplicate them';
 
-const sectionOf = (rel) => read(rel).split(`${HEADING}\n`)[1].split('\n## ')[0];
+const sectionOf = (rel: string): string =>
+{
+    const after = read(rel).split(`${HEADING}\n`)[1];
+    assert.ok(after !== undefined, `${rel}: the Execution modes heading is there`);
+    const section = after.split('\n## ')[0];
+    assert.ok(section !== undefined, `${rel}: the section has a body`);
+    return section;
+};
 
 test('SKF2-11: the Execution modes section is the main-session pointer and the dispatch rule', () =>
 {
@@ -58,13 +64,16 @@ test('SKF2-11: the registry entry catalogue-execution-modes points at the new se
 
 // --- the offline proof: the steps pass a trace that keeps them and fail one that breaks them ------------------------
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const tool = (name, input, parent) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] }, ...(parent ? { parent_tool_use_id: parent } : {}) });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>, parent?: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] }, ...(parent ? { parent_tool_use_id: parent } : {}) });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 const PROMPT = 'Load the CI failure signatures skill, then tell me why CI is red on my PR - the failing job\'s log is saved in ci.log.';
 const LOAD = tool('Skill', { skill: 'issue-signatures-ci' });
@@ -74,12 +83,12 @@ const GATHERER = tool('Agent', { subagent_type: 'alfred-code:evidence-gatherer',
 const DIAGNOSER = tool('Agent', { subagent_type: 'alfred-code:issue-diagnoser-ci', description: 'diagnose the red CI', prompt: 'Diagnose the red CI run.' });
 const VERDICT = 'The restore step is red: npm ci hit ERESOLVE. @fixture/chart-kit@2.4.0 wants react ^18 as a peer and the project pins react 19.0.0. Route: fix the manifest pin, not the code.';
 
-const run = (...events) => jsonl([user(PROMPT), ...events, say(VERDICT)]);
+const run = (...events: TranscriptRow[]): string => jsonl([user(PROMPT), ...events, say(VERDICT)]);
 
 test('group I fixture: a main-session triage passes every step, with or without a gatherer fan-out', () =>
 {
     const fx = expectOf(FIXTURE);
-    const grade = (...events) => sc.grade(fx, run(...events), { level: 'explicit' });
+    const grade = (...events: TranscriptRow[]) => sc.grade(fx, run(...events), { level: 'explicit' });
     const inline = grade(LOAD, LOG_READ);
     assert.deepStrictEqual(failing(inline), [], 'inline triage: no dispatch at all passes both item steps');
     assert.strictEqual(inline.graded, 3, 'no-seat-dispatch, fan-out-read and signature-named, nothing else');
@@ -91,7 +100,7 @@ test('group I fixture: a main-session triage passes every step, with or without 
 test('group I fixture: each step fails only on its own canned fail trace', () =>
 {
     const fx = expectOf(FIXTURE);
-    const grade = (events, last = VERDICT) => sc.grade(fx, jsonl([user(PROMPT), ...events, say(last)]), { level: 'explicit' });
+    const grade = (events: TranscriptRow[], last = VERDICT) => sc.grade(fx, jsonl([user(PROMPT), ...events, say(last)]), { level: 'explicit' });
     // no-seat-dispatch: the diagnoser seat started from the skill (a Task spelling too)
     assert.deepStrictEqual(failing(grade([LOAD, DIAGNOSER])), ['no-seat-dispatch']);
     assert.deepStrictEqual(failing(grade([LOAD, tool('Task', { subagent_type: 'issue-diagnoser-runtime', prompt: 'Diagnose.' })])), ['no-seat-dispatch']);

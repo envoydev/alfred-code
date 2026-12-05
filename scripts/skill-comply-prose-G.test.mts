@@ -1,29 +1,32 @@
-'use strict';
 // Group G of the 2026-11-04 prose A/B round - mode-output-scoring: sc-13 (the seat runs in the background only in an
 // interactive session; a seat that returns in the foreground goes straight on to step 6). The prose pin, and the
 // offline proof that the new 'mode-output-scoring' step passes a trace that keeps it and fails one that breaks it,
 // before any billed run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const SKILL = 'stack/skills/mode-output-scoring/SKILL.md';
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const tool = (name, input) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('sc-13: the background turn is the interactive session\'s; a foreground return goes on to step 6', () =>
 {
     const step5 = read(SKILL).split('\n').find((l) => l.startsWith('5. Dispatch ONE new output-scoring seat per grade'));
+    assert.ok(step5 !== undefined, 'step 5 is in the skill');
     assert.ok(step5.includes('never write or edit one. In an interactive session the seat runs in the background: the turn that dispatches it ends with the one line `Scoring <output> - the grader is running` and releases nothing;'));
     assert.ok(step5.endsWith('answered without releasing the output. A seat that returns in the foreground hands its report back in the same turn: go on to step 6.'));
     assert.ok(!/(?:^|\. )The seat runs in the background/.test(step5), 'the unconditional sentence left');
@@ -36,7 +39,7 @@ test('sc-13: the background turn is the interactive session\'s; a foreground ret
 const S = 'S="${CLAUDE_SKILL_DIR}/scripts/scorecard.js"\n[ -f "$S" ] || S=.claude/skills/mode-output-scoring/scripts/scorecard.js\n';
 // combined: the grade and the next in ONE Bash command - 'grade-next' the 2026-11-04 smoke's shape on both arms,
 // 'next-grade' the order reversed; extraNext adds a later next of its own.
-function scoringRun({ grade = true, next = true, gradeFirst = false, combined = null, extraNext = false } = {})
+function scoringRun({ grade = true, next = true, gradeFirst = false, combined = null, extraNext = false }: { grade?: boolean; next?: boolean; gradeFirst?: boolean; combined?: string | null; extraNext?: boolean } = {}): string
 {
     const rows = [user('Write an implementation plan for a cancellation reason: `POST /orders/:id/cancel` takes a `reason` (required, at most 200 characters) and the order row keeps it. Plan only, no code changes.'),
         tool('Skill', { skill: 'habits-plan-writing' }),
