@@ -1,21 +1,28 @@
-'use strict';
 // The 2.1.4 audit - flow package (merged.md C1, I22, I25-I29, I32-I35). One file for the package's pins, so the
 // parallel fix branches never collide in lint-skills.js. Each block names the finding it holds.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
-const docs = require('./install/docs.js');
-const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = require('./lint-skills.js');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import docs from './install/docs.js';
+import lintSkills from './lint-skills.js';
 
-const ROOT = path.join(__dirname, '..');
+const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = lintSkills;
+
+const ROOT = path.join(import.meta.dirname, '..');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const body = (text) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
-const description = (name) => (read(`stack/skills/${name}/SKILL.md`).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
+// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
+const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
+    const part = parts?.[index];
+    assert.ok(part !== undefined, `part ${index} of the match is there`);
+    return part;
+};
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');
+const body = (text: unknown) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
+const description = (name: string) => (read(`stack/skills/${name}/SKILL.md`).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
 // Every shipped skill markdown file: SKILL.md plus its references.
 const skillFiles = () => {
     const out = [];
@@ -28,12 +35,13 @@ const skillFiles = () => {
     return out;
 };
 // Every `ask` block of a text, as { question, options: [label] }.
-const asks = (text) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0], options: lines.filter((l) => /^- '/.test(l)).map((l) => (l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))[1]) };
+interface Ask { question: string; options: string[] }
+const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
+    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
+    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
 });
 const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
-const copiesOf = (entry) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
+const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-skill-contracts-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -45,7 +53,7 @@ function repo()
     execFileSync('git', ['init', '-q'], { cwd: root });
     return root;
 }
-const ignoreOf = (root) => path.join(root, '.alfred', 'docs', '.gitignore');
+const ignoreOf = (root: string) => path.join(root, '.alfred', 'docs', '.gitignore');
 // The git-mode text develop 23c24b9d (2.1.3) wrote - an install updated from it carries exactly these bytes.
 const GIT_TEXT_213 = '# alfred-code: the docs are committed (ALFRED_CODE_DOCS_VERSIONING=git); the hooks\' machine-local state is not\n'
     + '/flow/\n/hook-blocks/\n/history/\n/tools-usage/\n/.branches/\n/docs-log.jsonl\n';
@@ -56,7 +64,7 @@ const GIT_TEXT_213 = '# alfred-code: the docs are committed (ALFRED_CODE_DOCS_VE
 test('C1: the usage report sits in the data root\'s statistics/ - its raw transcripts and the report stay out of git', () =>
 {
     const root = repo();
-    assert.strictEqual(docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git' }), 'written');
+    assert.strictEqual(docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: undefined }), 'written');
     const base = path.join(root, '.alfred', 'statistics', 'usage-report');
     for (const rel of ['s1/s1.jsonl', 's1/subagents/agent-a.jsonl', 's1/hook-blocks-s1.jsonl', 's1/report-usage.md', 's1/s1.json', 'SUMMARY.md'])
     {
@@ -165,13 +173,13 @@ test('I22: the interaction baseline carves out the design flow\'s plan file, and
 // Each Bash call is its own shell, so a fenced bash block that expands $NAME must assign it itself - or the skill
 // has the model paste the literal an earlier block printed. Environment names the harness sets are exempt.
 const ENV_NAME = /^(?:HOME|PATH|PWD|USER|TMPDIR|OSTYPE|SHELL|IFS|PIPESTATUS|RANDOM|LINENO|CLAUDE_[A-Z0-9_]+|ALFRED_CODE_[A-Z0-9_]+)$/;
-function unassigned(block)
+function unassigned(block: string)
 {
-    const assigned = new Set();
-    for (const a of block.matchAll(/(?:^|[\s;&|(!])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)\+?=/gm)) assigned.add(a[1]);
-    for (const a of block.matchAll(/\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b/g)) assigned.add(a[1]);
-    for (const a of block.matchAll(/\bread\s+(?:-[a-z]+\s+)*([A-Za-z_][A-Za-z0-9_ ]*)/g)) for (const n of a[1].trim().split(/\s+/)) assigned.add(n);
-    const used = new Set([...block.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((u) => u[1]));
+    const assigned = new Set<string>();
+    for (const a of block.matchAll(/(?:^|[\s;&|(!])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_][A-Za-z0-9_]*)\+?=/gm)) assigned.add(groupAt(a));
+    for (const a of block.matchAll(/\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b/g)) assigned.add(groupAt(a));
+    for (const a of block.matchAll(/\bread\s+(?:-[a-z]+\s+)*([A-Za-z_][A-Za-z0-9_ ]*)/g)) for (const n of groupAt(a).trim().split(/\s+/)) assigned.add(n);
+    const used = new Set([...block.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].map((u) => groupAt(u)));
     return [...used].filter((n) => !assigned.has(n) && !ENV_NAME.test(n));
 }
 test('I27: the scanner flags a variable used in a block that never assigns it', () =>
@@ -185,7 +193,7 @@ test('I27: no fenced bash block in a shipped skill reads a variable another Bash
     for (const f of skillFiles())
         for (const m of fs.readFileSync(f, 'utf8').matchAll(/^[ \t]*```(?:bash|sh|shell)[ \t]*\n([\s\S]*?)^[ \t]*```/gm))
         {
-            const names = unassigned(m[1]);
+            const names = unassigned(groupAt(m));
             if (names.length) hits.push(`${path.relative(ROOT, f)}: ${names.join(', ')}`);
         }
     assert.deepStrictEqual(hits, []);
@@ -258,8 +266,8 @@ test('I34: verify-plan\'s run-start mode ask is one template, this chat recommen
     const found = asks(skill);
     // the run-start mode ask, then the judgment-item ask the apply step puts per item (stack audit 2026-10-20 C7)
     assert.strictEqual(found.length, 2);
-    assert.deepStrictEqual(found[0].options, ['Audit this plan in this chat (Recommended)', 'Dispatch the <stack>-verifier seat']);
-    assert.deepStrictEqual(found[1].options, ['Keep the plan as written (Recommended)', 'Apply it to the plan']);
+    assert.deepStrictEqual(found[0]?.options, ['Audit this plan in this chat (Recommended)', 'Dispatch the <stack>-verifier seat']);
+    assert.deepStrictEqual(found[1]?.options, ['Keep the plan as written (Recommended)', 'Apply it to the plan']);
     assert.deepStrictEqual(lintAskTemplates([{ file: 'verify-plan', text: skill }]), []);
     assert.match(flat(skill), /ask ONE question before auditing/, 'the mode-ask-at-start marker stays');
 });
@@ -277,7 +285,7 @@ test('I35: verify-plan and solve-cross record the audit in one Passes shape, pin
 
 // ---- 2.1.7: the usage audit's folder is `usage-report/` (was `alfred-code-usage-report/`) ----------------------
 const GIT_TEXT_216 = GIT_TEXT_213 + '# the usage audit\'s raw transcript and ledger copies stay on this machine\n/alfred-code-usage-report/**/*.jsonl\n';
-function oldBundle(root, sessions = ['s1'])
+function oldBundle(root: string, sessions = ['s1'])
 {
     const base = path.join(root, '.alfred', 'docs', 'alfred-code-usage-report');
     fs.mkdirSync(base, { recursive: true });
@@ -290,11 +298,11 @@ function oldBundle(root, sessions = ['s1'])
     }
     return base;
 }
-const usageArgs = (root) => ({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred' });
+const usageArgs = (root: string) => ({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred' });
 // Since 2.8.0 the folder's home is the data root's statistics/usage-report/ (machine-local), which the data root's
 // own .gitignore keeps out - the 2.1.6 folder goes straight there.
-const HOME = (root) => path.join(root, '.alfred', 'statistics', 'usage-report');
-const dataIgnore = (root, mode = 'git') => docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode });
+const HOME = (root: string) => path.join(root, '.alfred', 'statistics', 'usage-report');
+const dataIgnore = (root: string, mode = 'git') => docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode, scope: undefined });
 
 test('2.1.7: an update over the 2.1.6 git text rewrites it, then the old folder moves whole and its raw copies stay ignored', () =>
 {
@@ -305,8 +313,8 @@ test('2.1.7: an update over the 2.1.6 git text rewrites it, then the old folder 
     execFileSync('git', ['-c', 'user.email=t@x', '-c', 'user.name=t', 'commit', '-qm', 'docs'], { cwd: root });
     assert.strictEqual(docs.ensureDocsIgnore({ ...usageArgs(root), mode: 'git' }), 'replaced');
     assert.strictEqual(dataIgnore(root), 'written');
-    const lines = [];
-    assert.strictEqual(docs.migrateUsageReport({ ...usageArgs(root), log: (l) => lines.push(l) }), 'moved');
+    const lines: string[] = [];
+    assert.strictEqual(docs.migrateUsageReport({ ...usageArgs(root), log: (...parts: string[]) => lines.push(String(parts[0])) }), 'moved');
     assert.ok(!fs.existsSync(old));
     assert.strictEqual(fs.readFileSync(path.join(HOME(root), 's1', 'report-usage.md'), 'utf8'), 's1\n');
     assert.ok(fs.existsSync(path.join(HOME(root), 's1', 's1.jsonl')), 'the raw copy moved with it');
@@ -324,8 +332,8 @@ test('2.1.7: a folder with raw copies is held where git would not ignore them at
     fs.writeFileSync(ignoreOf(root), '# ours\n/alfred-code-usage-report/**/*.jsonl\n');
     assert.strictEqual(docs.ensureDocsIgnore({ ...usageArgs(root), mode: 'git' }), 'kept');
     fs.writeFileSync(path.join(root, '.alfred', '.gitignore'), '# ours too\n/serena/\n');
-    const lines = [];
-    assert.strictEqual(docs.migrateUsageReport({ ...usageArgs(root), log: (l) => lines.push(l) }), 'held');
+    const lines: string[] = [];
+    assert.strictEqual(docs.migrateUsageReport({ ...usageArgs(root), log: (...parts: string[]) => lines.push(String(parts[0])) }), 'held');
     assert.ok(fs.existsSync(path.join(old, 's1', 's1.jsonl')));
     assert.ok(!fs.existsSync(HOME(root)));
     assert.match(lines.join('\n'), /^ {2}!! .*keep \.alfred\/statistics\/usage-report\/ out of git/m);
@@ -353,8 +361,8 @@ test('2.1.7: a local root or no repository moves raw copies; a new folder alread
     const fresh = HOME(both);
     fs.mkdirSync(path.join(fresh, 's2'), { recursive: true });
     fs.writeFileSync(path.join(fresh, 's2', 'report-usage.md'), 'new s2\n');
-    const lines = [];
-    assert.strictEqual(docs.migrateUsageReport({ ...usageArgs(both), log: (l) => lines.push(l) }), 'merged');
+    const lines: string[] = [];
+    assert.strictEqual(docs.migrateUsageReport({ ...usageArgs(both), log: (...parts: string[]) => lines.push(String(parts[0])) }), 'merged');
     assert.strictEqual(fs.readFileSync(path.join(fresh, 's1', 'report-usage.md'), 'utf8'), 's1\n', 'a session only the old folder held moves');
     assert.strictEqual(fs.readFileSync(path.join(fresh, 's2', 'report-usage.md'), 'utf8'), 'new s2\n', 'the new copy is never overwritten');
     assert.strictEqual(fs.readFileSync(path.join(fresh, 'SUMMARY.md'), 'utf8'), 'old summary\n');
@@ -367,7 +375,7 @@ test('2.2.2: every folder under superpowers/ moves up to the docs root, history 
 {
     const root = repo();
     const base = path.join(root, '.alfred', 'docs');
-    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), text); };
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), text); };
     put('superpowers/plans/a.md', 'a\n');
     put('superpowers/specs/s.md', 's\n');
     put('superpowers/sdd/ledger.md', 'ledger\n');
@@ -376,9 +384,9 @@ test('2.2.2: every folder under superpowers/ moves up to the docs root, history 
     put('superpowers/.DS_Store', 'x');
     execFileSync('git', ['add', '-f', '.alfred/docs/superpowers/plans/a.md'], { cwd: root });
     execFileSync('git', ['-c', 'user.email=t@x', '-c', 'user.name=t', 'commit', '-qm', 'plan'], { cwd: root });
-    const lines = [];
-    assert.deepStrictEqual(docs.migratePlans({ ...usageArgs(root), log: (l) => lines.push(l) }), { plans: 'moved', specs: 'moved', sdd: 'moved', 'NOTES.md': 'moved' });
-    for (const [rel, text] of [['plans/a.md', 'a\n'], ['specs/s.md', 's\n'], ['sdd/ledger.md', 'ledger\n'], ['sdd/briefs/t1.md', 't1\n'], ['NOTES.md', 'notes\n']])
+    const lines: string[] = [];
+    assert.deepStrictEqual(docs.migratePlans({ ...usageArgs(root), log: (...parts: string[]) => lines.push(String(parts[0])) }), { plans: 'moved', specs: 'moved', sdd: 'moved', 'NOTES.md': 'moved' });
+    for (const [rel, text] of [['plans/a.md', 'a\n'], ['specs/s.md', 's\n'], ['sdd/ledger.md', 'ledger\n'], ['sdd/briefs/t1.md', 't1\n'], ['NOTES.md', 'notes\n']] as const)
         assert.strictEqual(fs.readFileSync(path.join(base, rel), 'utf8'), text, rel);
     assert.ok(!fs.existsSync(path.join(base, 'superpowers')), 'nothing but litter was left, so the folder goes');
     assert.match(lines.join('\n'), /docs migration \(superpowers\): superpowers\/plans\/ -> plans\//);
@@ -392,14 +400,14 @@ test('2.2.2: a clash at the docs root is never overwritten - it stays under supe
 {
     const root = repo();
     const base = path.join(root, '.alfred', 'docs');
-    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), text); };
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), text); };
     put('superpowers/plans/a.md', 'old a\n');
     put('superpowers/plans/b.md', 'b\n');
     put('superpowers/README.md', 'old readme\n');
     put('plans/a.md', 'new a\n');
     put('README.md', 'root readme\n');
-    const lines = [];
-    assert.deepStrictEqual(docs.migratePlans({ ...usageArgs(root), log: (l) => lines.push(l) }), { plans: 'merged', 'README.md': 'kept' });
+    const lines: string[] = [];
+    assert.deepStrictEqual(docs.migratePlans({ ...usageArgs(root), log: (...parts: string[]) => lines.push(String(parts[0])) }), { plans: 'merged', 'README.md': 'kept' });
     assert.strictEqual(fs.readFileSync(path.join(base, 'plans', 'a.md'), 'utf8'), 'new a\n', 'the root copy wins');
     assert.strictEqual(fs.readFileSync(path.join(base, 'plans', 'b.md'), 'utf8'), 'b\n', 'a plan only the old folder held moves');
     assert.strictEqual(fs.readFileSync(path.join(base, 'superpowers', 'plans', 'a.md'), 'utf8'), 'old a\n', 'the clash stays at the old name');
