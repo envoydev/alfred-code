@@ -236,7 +236,7 @@ const MIN_GIT_MS = 100;
 /** @type {number | null} */
 let DEADLINE = null;
 let OUT_OF_TIME = false;
-/** @param {number} at */
+/** @param {number | null} at */
 const setDeadline = (at) => { DEADLINE = Number.isFinite(at) ? at : null; OUT_OF_TIME = false; };
 const outOfTime = () => OUT_OF_TIME;
 // The timeout a git call gets: its own, cut to the time left; 0 when the budget is spent and the call must not run.
@@ -2122,7 +2122,7 @@ function integrity() {
 // which only the architecture part writes - 'no-map' every other row; a watch row naming no entry (a file that is not
 // JSON, a top-level key) prints under both.
 /**
- * @param {string | undefined} domain
+ * @param {string | undefined} [domain]
  * @param {{ part?: string | null }} [options]
  * @returns {{ problems: string[], notes: string[] }}
  */

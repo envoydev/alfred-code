@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // docs-session.js - makes the project's docs (every domain under the docs root) the starting point of a session
 // and keeps them honest at its end.
 //   SessionStart  -> folds merged branches' doc versions into mainline, then pushes the map's orientation block, this branch's
@@ -30,20 +31,101 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+/** @typedef {typeof import('./docs.js')} Docs */
+/** @typedef {typeof import('./layout.js')} Layout */
+/** @typedef {typeof import('./shell-writes.js')} ShellReader */
+/** @typedef {import('child_process').ExecFileSyncOptionsWithBufferEncoding} GitOptions */
+/** @typedef {'block' | 'gate' | 'ask'} Part The switchable parts of this hook. */
+/** @typedef {{ old_string?: string | undefined, new_string?: string | undefined, oldText?: string | undefined, newText?: string | undefined }} ToolEdit */
+/** @typedef {{ command?: string | undefined, file_path?: string | undefined, path?: string | undefined, relative_path?: string | undefined, notebook_path?: string | undefined, content?: string | undefined, old_string?: string | undefined, new_string?: string | undefined, edits?: ToolEdit[] | undefined, message?: string | undefined, source?: string | undefined, destination?: string | undefined, dryRun?: boolean | undefined }} ToolInput */
+/** @typedef {{ session_id?: string | undefined, agent_id?: string | undefined, agent_type?: string | undefined, hook_event_name?: string | undefined, tool_name?: string | undefined, tool_input?: ToolInput | null | undefined, mcpTool?: string | undefined, cwd?: string | undefined, source?: string | undefined, transcript_path?: string | undefined, stop_hook_active?: boolean | undefined, last_assistant_message?: string | undefined, background_tasks?: ({ status?: unknown } | null)[] | undefined }} HookInput */
+/** @typedef {NonNullable<ReturnType<Docs['snapshot']>>} Snapshot */
+/** @typedef {{ consults: string[], holds: number, candidates: boolean }} Gate One actor's first-change record. */
+/** @typedef {{ type: string, desc: string, agent?: string }} SeatOut */
+/** @typedef {{ at: number, out: Record<string, SeatOut> }} SeatScan */
+/** @typedef {{ key: string, dead: number, witnesses: string[] }} ScopeCache */
+/**
+ * @typedef {object} State The session's own state file.
+ * @property {string[]} consults
+ * @property {number} holds
+ * @property {number} edits
+ * @property {boolean} asked
+ * @property {Snapshot | null} snapshot
+ * @property {Record<string, Gate>} [gate]
+ * @property {boolean} [candidates]
+ * @property {SeatScan} [seatScan]
+ * @property {string[]} [seatHeld]
+ * @property {number} [snapshotTries]
+ * @property {number} [deferred]
+ * @property {ScopeCache} [scopes]
+ */
+/**
+ * @typedef {object} AgentState One actor's state file, beside the session's.
+ * @property {Snapshot | null} snapshot
+ * @property {string[]} asked
+ * @property {string[]} warned
+ * @property {string} askedAt
+ * @property {boolean} blocked
+ * @property {boolean} answered
+ * @property {string[]} [wrote]
+ * @property {string[]} [moved]
+ * @property {string} [root]
+ * @property {number} [ran]
+ * @property {string} [via]
+ */
+/** @typedef {{ kind: string, files: string[], sections: string[], domain: string }} Hit */
+/** @typedef {{ id: string, heading: string, file: string, first: string, hash?: string }} AskRow */
+/** @typedef {{ id: string, heading: string, file: string, first: string }} WarnRow */
+/** @typedef {{ warn: WarnRow, ask?: undefined } | { ask: AskRow, warn?: undefined } | null} Resolved */
+/** @typedef {{ member: { root: string, rel: string, key: string } | null, file: string, targets: string[], git: boolean } | null} Owner */
+/** @typedef {{ ownerOf: (input: HookInput, start: string) => Owner, pathLine: (target: string) => string, withPathLine: (reason: string, line: string) => string }} PreferencesSession What the hook reads of preferences-session.js, whose Object.assign members the compiler cannot see. */
+/** @typedef {{ readStatus: (dir: string) => { ok: false } | { ok: true, status: { approvedAt: string | null, reopenedAt: string | null, completedAt: string | null } } }} PlanStatusEngine */
+/** @typedef {{ sub: string | null, argv: string[], dirs: string[] }} GitCall */
+/** @typedef {{ name: string, argv: string[] }} ShellWord */
+/** @typedef {{ unknown?: boolean, raw?: unknown, verb: string }} ScanTarget */
+/** @typedef {{ targets: ScanTarget[], expandVars: (text: string) => string }} Scan */
+/** @typedef {{ file: string, id: string, glob: string }} DeadRow */
+/** @typedef {DeadRow & { matches: (file: string) => boolean }} DeadScope */
+/** @typedef {{ deadScopes: (root: string) => { doc?: { file?: unknown } | null, id: string, glob: string }[], scopeOf: (glob: string) => { test: (file: string) => boolean }[], scopeWitnesses?: (root: string) => { file: string, id: string, glob: string, witness: string | null }[], scopeDocsKey?: (root: string) => string }} PrefsReader */
+/**
+ * @typedef {object} Prelude What the hook reads of hook-prelude.js, whose Object.assign members the compiler cannot see.
+ * @property {(env: NodeJS.ProcessEnv, suffix: string) => string | undefined} envOf
+ * @property {(input?: HookInput, env?: NodeJS.ProcessEnv) => boolean} [unattended]
+ * @property {(hook: string, input: HookInput) => boolean} stopHeldThisCycle
+ * @property {(hook: string, input: HookInput) => void} markStopHeld
+ * @property {(hook: string) => boolean} standDown
+ * @property {(hook: string, part: Part) => boolean} [partOff]
+ * @property {(hook: string) => boolean} hookDisabled
+ * @property {(input: HookInput, file: string) => boolean} cursorStandDown
+ * @property {(input: HookInput, reason: string, options: { guard: string, cls: string, route: string }) => unknown} askOrBlock
+ * @property {() => object} verdictFields
+ * @property {(dir: string, prefix: string) => unknown} sweepStale
+ * @property {() => string[]} tempRoots
+ * @property {(sessionId: string | undefined) => string} askTimeoutMarker
+ * @property {(argv: string[], opts?: GitOptions) => [string, string[], GitOptions]} gitSafe
+ * @property {(dir: string, project: string | undefined) => boolean} leavesProject
+ */
+/** @type {(argv: string[], opts?: GitOptions) => [string, string[], GitOptions]} */
+const gitSafe = (argv, opts) => /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).gitSafe(argv, opts);
+
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way, so a skewed copy (this hook beside an older or missing engine/prelude) still orients instead
 // of crashing.
+/** @type {(env: NodeJS.ProcessEnv, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+/** @type {(input?: HookInput, env?: NodeJS.ProcessEnv) => boolean} */
 let unattended = () => false;
 // The Stop chain (hook-prelude.js stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
+/** @type {(input: HookInput) => boolean} */
 let stopHeld = (input) => !!(input && input.stop_hook_active);
+/** @type {(input: HookInput) => void} */
 let markHeld = () => {};
 if (require.main === module) {
   let off = false;
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
     if (prelude.stopHeldThisCycle) {
@@ -58,14 +140,17 @@ if (require.main === module) {
 
 // A part's off switch (hook-prelude.js partOff); with no prelude, the old per-part keys alone.
 const LEGACY_PART = { block: 'DOCS_BLOCK', gate: 'DOCS_GATE', ask: 'DOCS_ASK' };
+/** @type {(hook: string, part: Part) => boolean} */
 let partOff = (hook, part) => envOf(process.env, LEGACY_PART[part]) === '0';
-try { partOff = require('./hook-prelude.js').partOff || partOff; } catch { /* an install without the prelude reads the old keys */ }
+try { partOff = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).partOff || partOff; } catch { /* an install without the prelude reads the old keys */ }
+/** @param {Part} part */
 const docsOff = (part) => partOff('docs-session', part);
 
 // layout.js's reader when it is beside this file; an older copy route without layout.js reads the fixed root itself.
 const docsRootEnv = () => (layout && typeof layout.docsRoot === 'function' ? layout.docsRoot() : envOf(process.env, 'DOCS_PATH') || '.alfred/docs');
 // 2.8.0: the hooks' state lives under <data root>/state/ (layout.js); the pre-2.8.0 <docs-path>/flow/ is still read for
 // the 2.x line, and is the only path when layout.js is not beside this file.
+/** @type {Layout | null} */
 let layout = null;
 try { layout = require('./layout.js'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 const MAX_HOLDS = 2;
@@ -94,25 +179,36 @@ const DEFERRED_SNAPSHOT_MS = 4000;
 const DEFERRED_SNAPSHOT_TRIES = 2;
 const BUDGETED_EVENTS = new Set(['SessionStart', 'Stop', 'SubagentStart', 'SubagentStop']);
 const PROCESS_START = Date.now() - Math.round(process.uptime() * 1000);
+/** @type {number | null} */
 let DEADLINE = null;
+/** @type {Record<string, number>} */
 const PHASES = {};
 const budgetLeft = () => (DEADLINE === null ? Infinity : DEADLINE - Date.now());
 const gitTimeout = (own = 5000) => Math.max(0, Math.min(own, budgetLeft()));
+/** @template T @param {string} name @param {() => T} run @returns {T} */
 const phase = (name, run) => { const at = Date.now(); try { return run(); } finally { PHASES[name] = (PHASES[name] || 0) + Date.now() - at; } };
 const OUT_OF_TIME_LINE = `The docs hook ran out of its time on this start (a slow checkout): branch versions, conflicts and staleness were left out - \`${READ} status\` lists them.`;
 
+/** @returns {HookInput} */
 const readInput = () => { try { const v = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 // ONE spelling for every path this hook records, compares or matches against a source root: git answers in forward
 // slashes, and on win32 `path.relative` answers in backslashes, so an unnormalised path matches nothing git reports -
 // which silently took both the write attribution and the first-change gate's own root check down on every Windows
 // session. Only the platform's OWN separator is translated: on posix a backslash is a legal character in a file name.
+/** @param {string} p @param {string} [sep] @returns {string} */
 const toPosix = (p, sep = path.sep) => (sep === '/' ? p : String(p).split(sep).join('/'));
 // Stage 6: a call under a joined member keeps that member's gate in the session's `-m-<key>` file (MEMBER); HOME is the
 // start project, whose write record and ledgers the call still writes; PATH_LINE opens the member's denial.
-let MEMBER = '', HOME = null, MEMBER_REL = '', PATH_LINE = '', OWNER = null;
+let MEMBER = '', MEMBER_REL = '', PATH_LINE = '';
+/** @type {string | null} */
+let HOME = null;
+/** @type {Owner} */
+let OWNER = null;
+/** @param {string | undefined} s @param {string} [agent] @returns {string} */
 const statePath = (s, agent) => path.join(os.tmpdir(),
   `docs-session-${String(s || 'none').replace(/[^\w-]/g, '')}${agent ? `--${agent}` : MEMBER ? `-m-${MEMBER}` : ''}.json`);
-const loadState = (s) => { let v = {}; try { v = JSON.parse(fs.readFileSync(statePath(s), 'utf8')); } catch {} return { consults: [], holds: 0, edits: 0, asked: false, snapshot: null, ...v }; };
+/** @param {string | undefined} s @returns {State} */
+const loadState = (s) => { /** @type {Partial<State>} */ let v = {}; try { v = JSON.parse(fs.readFileSync(statePath(s), 'utf8')); } catch {} return { consults: [], holds: 0, edits: 0, asked: false, snapshot: null, ...v }; };
 // This hook's own litter: one state file per session plus one per actor, in a directory its sibling scan then reads.
 // Swept opportunistically when a NEW state file appears - once per process, so a busy session pays it once and a
 // tool call that only updates an existing file pays nothing. Bounded and fail-silent throughout: a slow, unreadable
@@ -133,6 +229,7 @@ function sweepOldState(now = Date.now(), dir = os.tmpdir()) {
     }
   } catch {}
 }
+/** @param {string | undefined} s @param {State | AgentState} v @param {string} [agent] */
 const saveState = (s, v, agent) => {
   const file = statePath(s, agent);
   let fresh = false;
@@ -150,12 +247,14 @@ const saveState = (s, v, agent) => {
 // A dispatched agent gets a state file of its OWN, beside the session's and named for it. Same store, one key finer:
 // agents run in parallel, and a shared file they all read-modify-write loses rows - a lost 'blocked' row is a SECOND
 // block on an agent that already answered, which is worse than never asking.
-const loadAgent = (s, agent) => { let v = {}; try { v = JSON.parse(fs.readFileSync(statePath(s, agent), 'utf8')); } catch {} return { snapshot: null, asked: [], warned: [], askedAt: '', blocked: false, answered: false, ...v }; };
+/** @param {string | undefined} s @param {string} agent @returns {AgentState} */
+const loadAgent = (s, agent) => { /** @type {Partial<AgentState>} */ let v = {}; try { v = JSON.parse(fs.readFileSync(statePath(s, agent), 'utf8')); } catch {} return { snapshot: null, asked: [], warned: [], askedAt: '', blocked: false, answered: false, ...v }; };
 // Both subagent payloads carry `agent_id` (documented on SubagentStart and SubagentStop alike) - that is the only
 // field that tells two seats of ONE type apart. The published examples spell the same field 'agent-abc123' at start
 // and 'def456' at stop, so the prefix is dropped before keying: a key that matched on only one of the two events
 // would snapshot an agent and then ask a different one. With no id at all the type is the best key left, and two
 // parallel seats of one type then share a snapshot and one block.
+/** @param {HookInput} input @returns {string} */
 const agentKey = (input) => String(input.agent_id || input.agent_type || 'agent').replace(/^agent-/, '').replace(/[^\w-]/g, '').slice(0, 64) || 'agent';
 // Who made a write. `agent_id` / `agent_type` are populated on a TOOL event only when the hook fires INSIDE a
 // subagent, so the main session - and every skill, whose work is main-session work - records under one key of its
@@ -163,10 +262,12 @@ const agentKey = (input) => String(input.agent_id || input.agent_type || 'agent'
 // The dot is load-bearing: agentKey strips every character outside [\w-], so no agent name can ever produce this
 // key and no seat can land in the main session's file. Structural, not a convention to remember.
 const MAIN_ACTOR = 'main.session';
+/** @param {HookInput} input @returns {string} */
 const actorKey = (input) => (input.agent_id || input.agent_type ? agentKey(input) : MAIN_ACTOR);
 // The first-change gate's record, per actor (loading audit 2026-10-21 G4): a section a seat was handed never reached the
 // main context, and the main session's read never reached a seat. A pre-2.8.x session file's top-level fields are the
 // main session's.
+/** @param {State} state @param {HookInput} input @returns {Gate} */
 function gateOf(state, input) {
   const key = actorKey(input);
   if (!state.gate || typeof state.gate !== 'object' || Array.isArray(state.gate)) state.gate = {};
@@ -177,13 +278,14 @@ function gateOf(state, input) {
       : { consults: [], holds: 0, candidates: false };
   }
   // A stored record with a malformed field reads as an empty one (fail open: a compact start once threw on it).
-  const gate = state.gate[key];
+  const gate = /** @type {Gate} */ (state.gate[key]);
   if (!Array.isArray(gate.consults)) gate.consults = [];
   if (typeof gate.holds !== 'number') gate.holds = Number(gate.holds) || 0;
   return gate;
 }
 // A /clear re-arms this actor's gate in each joined member's file of the session too (stage 6); a compaction only drops the
 // actor's entry claims, so its orientation is sent again (A4: the read marks stay).
+/** @param {HookInput} input @param {boolean} rearmGates */
 function rearmMembers(input, rearmGates) {
   const stem = `${path.basename(statePath(input.session_id), '.json')}-m-`;
   for (const f of rearmGates ? tmpEntries().filter((e) => e.startsWith(stem) && /^[0-9a-f]{12}\.json$/.test(e.slice(stem.length))) : []) {
@@ -196,8 +298,12 @@ function rearmMembers(input, rearmGates) {
 }
 // Stage 6 entry push: the member's orientation, once per actor and member - the claim an exclusive-create file
 // (EEXIST drops the piece; any other failure sends it), the text fitted to 5,000 with the path line by a lower block cap.
-let ENTRY = null, WROTE = false;
+/** @type {{ claim: string, text: string } | null} */
+let ENTRY = null;
+let WROTE = false;
+/** @param {HookInput} input @returns {string} */
 const claimKey = (input) => actorKey(input).replace(/[^\w.-]/g, '');
+/** @param {HookInput} input @param {string} root @param {Docs} docs @returns {{ claim: string, text: string } | null} */
 function entryOf(input, root, docs) {
   const claim = statePath(input.session_id).replace(/\.json$/, `-e-${claimKey(input)}.json`);
   if (fs.existsSync(claim)) return null;
@@ -205,21 +311,25 @@ function entryOf(input, root, docs) {
   for (let cap = 4096; cap >= 0; cap -= 200) { text = orientation(root, docs, cap).join('\n'); if (PATH_LINE.length + 1 + text.length <= 5000) break; }
   return { claim, text };
 }
-const claimed = () => { try { fs.writeFileSync(ENTRY.claim, '', { flag: 'wx' }); return true; } catch (e) { return e.code !== 'EEXIST'; } };
+const claimed = () => { try { fs.writeFileSync(/** @type {{ claim: string }} */ (ENTRY).claim, '', { flag: 'wx' }); return true; } catch (e) { return /** @type {NodeJS.ErrnoException} */ (e).code !== 'EEXIST'; } };
 const entryTail = () => { if (ENTRY && !WROTE && claimed()) emit('PreToolUse', `${PATH_LINE}\n${ENTRY.text}`); };
 // A worktree a seat was given under `.claude/worktrees/<n>/` mirrors the project: its paths are judged as the project's.
-const unWorktree = (p) => { const m = /^\.claude\/worktrees\/[^/]+\/(.+)$/.exec(p); return m ? m[1] : p; };
+/** @param {string} p @returns {string} */
+const unWorktree = (p) => { const m = /^\.claude\/worktrees\/[^/]+\/(.+)$/.exec(p); return m ? /** @type {string} */ (m[1]) : p; };
 // The checkout an actor's writes belong to, recorded beside them so another session on the same project can tell its
 // own paths from one of another project's (both are project-relative). On win32 the case is folded, as the file system does.
+/** @param {unknown} root @returns {string} */
 const rootKey = (root) => { const k = toPosix(path.resolve(String(root || '.'))); return process.platform === 'win32' ? k.toLowerCase() : k; };
 // The temp dir listed once per Stop and shared by both attribution reads below (52,840 entries cost 78ms to list twice).
+/** @returns {string[]} */
 const tmpEntries = () => { try { return fs.readdirSync(os.tmpdir()); } catch { return []; } };
 // A write, attributed to the actor that made it. Banked only where the call is allowed to PROCEED (see preToolUse):
 // a write this hook denies never lands, and crediting it would let a neighbour's change read as this seat's work.
 const WROTE_CAP = 500;
+/** @param {string} root @param {HookInput} input @param {string[]} wrote */
 function recordWrite(root, input, wrote) {
   if (docsOff('ask')) return; // the switch turns the part off, record included
-  if (HOME) wrote = wrote.map((p) => (isUnknown(p) ? p : toPosix(path.relative(layout.realpathOrSelf(HOME), path.resolve(root, p)))));
+  if (HOME) wrote = wrote.map((p) => (isUnknown(p) ? p : toPosix(path.relative(/** @type {Layout} */ (layout).realpathOrSelf(/** @type {string} */ (HOME)), path.resolve(root, p)))));
   root = HOME || root;
   const key = actorKey(input);
   const a = loadAgent(input.session_id, key);
@@ -238,6 +348,7 @@ function recordWrite(root, input, wrote) {
 // such a command (the 2026-10-17 usage audit: a session that only read was asked about another session's uncommitted
 // diff, which no claim of that session named). A read is every step one of READ_STEP.
 const READ_STEP = /^(?:git\s+(?:-C\s+\S+\s+)?(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|sort|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv|gh)\b|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
+/** @param {HookInput} input @param {string | undefined} command */
 function recordRun(input, command) {
   if (docsOff('ask') || !command) return;
   const steps = String(command).split(/\|\||&&|[;|\n]/).map((x) => x.trim().replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '')).filter(Boolean);
@@ -254,23 +365,28 @@ function recordRun(input, command) {
 // changed <file>' for a file it never touched (audit 2026-10-20 C25, c5287cc1) - and a stash this session
 // applied read as its own authoring (7c1af769). Moved is not authored: recorded apart from `wrote`, it claims the file for
 // its session against the others and is never asked about itself. 1.5s per git call; a failure records nothing.
+/** @param {string} command @param {string} base @param {string} root @returns {string[]} */
 function stashMoves(command, base, root) {
   if (!shellReader || !/\bstash\b/.test(command)) return [];
+  /** @param {string} dir @param {string[]} args @returns {string[]} */
   const lines = (dir, args) => {
     try {
-      return require('child_process').execFileSync(...require('./hook-prelude.js').gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: dir, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }))
+      return require('child_process').execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: dir, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }))
         .toString('utf8').split('\n').filter(Boolean);
     } catch { return []; }
   };
   const out = new Set();
+  /** @type {ReturnType<ShellReader['gitCalls']>} */
   let calls = [];
   try { calls = shellReader.gitCalls(command); } catch { return []; }
   for (const g of calls) {
     if (g.sub !== 'stash') continue;
     const dir = g.dirs && g.dirs.length ? path.resolve(base, ...g.dirs) : base;
+    /** @type {string[]} */
     const argv = g.argv || [];
     const verb = argv[0] && !argv[0].startsWith('-') ? argv[0] : 'push';
     const rest = verb === argv[0] ? argv.slice(1) : argv;
+    /** @type {string[]} */
     let files = [];
     if (verb === 'pop' || verb === 'apply') {
       const ref = rest.find((w) => !w.startsWith('-')) || 'stash@{0}';
@@ -286,6 +402,7 @@ function stashMoves(command, base, root) {
   }
   return [...out].filter((p) => p && !p.startsWith('..'));
 }
+/** @param {string} root @param {HookInput} input @param {string[]} moved */
 function recordMoved(root, input, moved) {
   if (docsOff('ask') || !moved.length) return;
   const key = actorKey(input);
@@ -296,8 +413,10 @@ function recordMoved(root, input, moved) {
 }
 // Every path the OTHER actors of this session recorded, written or moved. READ only: writing here would race preToolUse, and a file
 // that cannot be read simply leaves its paths unclaimed, which is the safe direction.
+/** @param {string | undefined} session @param {string} exceptKey @param {string[]} [entries] @returns {Set<string>} */
 function otherActorWrites(session, exceptKey, entries = tmpEntries()) {
   const prefix = `docs-session-${String(session || 'none').replace(/[^\w-]/g, '')}--`;
+  /** @type {Set<string>} */
   const out = new Set();
   for (const f of entries) {
     if (!f.startsWith(prefix) || !f.endsWith('.json') || f === `${prefix}${exceptKey}.json`) continue;
@@ -308,6 +427,7 @@ function otherActorWrites(session, exceptKey, entries = tmpEntries()) {
 // The paths a session rooted at a folder ABOVE this checkout recorded under it (`<sub>/...`), spelled from the checkout:
 // such a session's edit here was asked about as this session's own (2026-11-17, two recorded sessions on a workspace
 // folder holding several checkouts). `caseFold` is the root key's - folded on win32.
+/** @param {string[]} paths @param {string} sub @param {boolean} caseFold @returns {string[]} */
 function pathsUnder(paths, sub, caseFold) {
   const prefix = `${sub}/`;
   return paths.filter((p) => (caseFold ? String(p).toLowerCase() : String(p)).startsWith(prefix)).map((p) => String(p).slice(prefix.length));
@@ -318,9 +438,11 @@ function pathsUnder(paths, sub, caseFold) {
 // their own claimed, so a read-only session was asked about a migration the other session wrote (2026-10-16, an aspnet
 // project on 2.5.0). A state file last written before the snapshot, or one with no `root` (written before this record),
 // claims nothing: an unread claim leaves the change the session's, the safe direction. READ only, like the seats' read.
+/** @param {string | undefined} session @param {string} root @param {number} since @param {string[]} [entries] @returns {Set<string>} */
 function otherSessionWrites(session, root, since, entries = tmpEntries()) {
   const own = `docs-session-${String(session || 'none').replace(/[^\w-]/g, '')}--`;
   const key = rootKey(root);
+  /** @type {Set<string>} */
   const out = new Set();
   if (!Number.isFinite(since)) return out;
   for (const f of entries) {
@@ -340,6 +462,7 @@ function otherSessionWrites(session, root, since, entries = tmpEntries()) {
 }
 // The untracked-at-start line rides the SessionStart block when there is one, and goes out alone when there is not.
 let startNote = '';
+/** @param {string} event @param {string} text */
 const emit = (event, text) => {
   const body = event === 'SessionStart' && startNote ? `${text}\n\n${startNote}` : text;
   if (event === 'SessionStart') startNote = '';
@@ -349,9 +472,11 @@ const emit = (event, text) => {
 // shipped beside this hook on both routes. Judging only `Bash` left the first-change gate open on every Windows
 // session and earned a doc read through PowerShell no consult credit; a copy that runs before the module lands
 // judges the file tools alone.
+/** @type {(name: string | undefined) => boolean} */
 let isShellTool = () => false;
+/** @type {ShellReader | null} */
 let shellReader = null;
-try { shellReader = require(path.join(__dirname, 'shell-writes.js')); ({ isShellTool } = shellReader); } catch { /* see above */ }
+try { shellReader = require(path.join(__dirname, 'shell-writes.js')); ({ isShellTool } = /** @type {ShellReader} */ (shellReader)); } catch { /* see above */ }
 // A navigation server's two edit tools (Serena's, I12): each changes a source file, named in `tool_input.relative_path`
 // (toolPaths reads it), so its first change is held like an Edit's. The stack ships no server (2026-10-24): the tools are
 // matched by name under whatever server the user registered.
@@ -360,11 +485,14 @@ const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
 // (audit 2026-11-03 SYS-02): each writes a file in `tool_input.path` (a move: `source` to `destination`), so it is read as
 // the Write, MultiEdit or shell move it stands for, and every gate below judges it as it judges those (B2-S1).
 const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
+/** @param {string} word @returns {string} */
 const shellQuoted = (word) => `'${word.replace(/'/g, `'\\''`)}'`;
+/** @param {HookInput} input @returns {HookInput} */
 function asFileTool(input) {
   const name = input && input.tool_name;
   if (typeof name !== 'string' || !FS_WRITE.test(name)) return input;
   const args = input.tool_input || {};
+  /** @param {string} toolName @param {ToolInput} toolInput @returns {HookInput} */
   const as = (toolName, toolInput) => ({ ...input, mcpTool: name, tool_name: toolName, tool_input: toolInput });
   if (name.endsWith('__write_file')) return as('Write', { file_path: args.path, content: args.content });
   if (name.endsWith('__edit_file')) {
@@ -379,8 +507,11 @@ function asFileTool(input) {
 // One log file holds every session's rows, and two sessions interleave in it, so each row carries the id that
 // tells them apart. It lives beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.js) -
 // every ledger in this stack does, never committed; before 2.8.0, under the docs root, which is still read.
+/** @param {string} root @returns {string[]} */
 const planDirsOf = (root) => (layout ? layout.planDirs(root) : [path.resolve(root, docsRootEnv(), 'plans')]);
+/** @param {string} root @returns {string} */
 const docsLogFile = (root) => (layout ? layout.statsPath(root, ['docs-log.jsonl']) : path.join(path.resolve(root, docsRootEnv()), 'docs-log.jsonl'));
+/** @param {string} root @param {HookInput} input @param {Record<string, unknown>} row */
 const log = (root, input, row) => {
   try {
     const file = docsLogFile(HOME || root);
@@ -393,6 +524,7 @@ const log = (root, input, row) => {
 // R5 (release 3): each linked ancestor whose docs root holds a domain, nearest first, named read-only - main session
 // only, a seat works from its brief. The areas follow docs.js domains()'s rule, read here: that module is bound to
 // this project's own docs root.
+/** @param {HookInput} input @param {string} root @param {Docs} docs @returns {string[]} */
 function workspaceDocsLines(input, root, docs) {
   if (input.agent_id || !layout || typeof layout.ancestorPrefsDirs !== 'function') return [];
   let dirs = [];
@@ -401,6 +533,7 @@ function workspaceDocsLines(input, root, docs) {
   const out = [];
   for (const { dir, role } of dirs) {
     const docsRoot = path.dirname(dir);
+    /** @type {string[]} */
     let areas = [];
     try {
       areas = fs.readdirSync(docsRoot, { withFileTypes: true })
@@ -414,6 +547,7 @@ function workspaceDocsLines(input, root, docs) {
   return out;
 }
 
+/** @param {string} root @param {Docs} docs @param {number} [cap] @returns {string[]} */
 function orientation(root, docs, cap = 4096) {
   let block = '';
   try { block = fs.readFileSync(docs.BLOCK_FILE, 'utf8').trim(); } catch {}
@@ -428,6 +562,7 @@ function orientation(root, docs, cap = 4096) {
   // The orientation block stays the map's own file (BLOCK_FILE, at the map's home), read as before - a domain gets no per-domain twin.
   // The one line below is the part that used to name architecture/ as if it were the only docs folder; a
   // project whose docs are preferences/ and awareness/ (no architecture/ at all) is named correctly here.
+  /** @type {string[]} */
   let doms = [];
   try { doms = durableOf(docs); } catch {}
   const rootRel = path.relative(root, docs.DOCS_ROOT).split(path.sep).join('/');
@@ -448,13 +583,16 @@ function orientation(root, docs, cap = 4096) {
 
 // A4: the note a compact start carries in place of a re-armed hold: the sections this actor read before the compaction,
 // at most COMPACT_NOTE_IDS of them with a count for the rest, and what to do before a change they cover.
+/** @param {string[]} ids @returns {string} */
 function compactNote(ids) {
   const named = [...new Set(ids)];
   const list = `${named.slice(0, COMPACT_NOTE_IDS).join(', ')}${named.length > COMPACT_NOTE_IDS ? ` (+${named.length - COMPACT_NOTE_IDS} more)` : ''}`;
   return `A compaction dropped the text of the docs this session read: ${list}. Their read marks stay, so no hold repeats - `
     + `read a section again (\`${READ} show <file>#<id>\`) before you change what it documents.`;
 }
+/** @param {Docs} docs @returns {boolean} */
 const ranOutOfTime = (docs) => typeof docs.outOfTime === 'function' && docs.outOfTime();
+/** @param {HookInput} input @param {string} root @param {Docs} docs @param {State} state */
 function sessionStart(input, root, docs, state) {
   // A snapshot the budget cut short is none (docs.js snapshot): the next start - a compaction or resume, on a cache
   // warmed by this one - takes it again, where a cancelled hook used to leave nothing and every later start was
@@ -473,6 +611,7 @@ function sessionStart(input, root, docs, state) {
   // this session and not only the next one.
   const promoting = budgetLeft() >= PROMOTE_FLOOR_MS && !ranOutOfTime(docs);
   if (promoting) try { phase('refresh', () => docs.refreshBaseMeta()); } catch {}
+  /** @type {ReturnType<Docs['autoPromote']>} */
   let promoted = [];
   if (promoting) try { promoted = phase('promote', () => docs.autoPromote()); } catch {}
   // A row with changed=false is a standing, already-reported conflict - skip it, or it would be re-logged and
@@ -516,6 +655,7 @@ function sessionStart(input, root, docs, state) {
   if (st && st.overrides.length) extra.push(`You are on branch ${st.branch}. ${st.overrides.length} doc section(s) hold this branch's own decisions and replace mainline's in every read: ${st.overrides.slice(0, 6).join(', ')}${st.overrides.length > 6 ? ` ... (\`${READ} status\`)` : ''}.`);
   // Each list is cut at six names with a count and the command that lists the rest (audit 2026-10-20, the hooks track's
   // minor list: three lists here had no cap, so a long-lived branch could push the read lines past the start cap).
+  /** @param {string[]} list @returns {string} */
   const six = (list) => `${list.slice(0, 6).join(', ')}${list.length > 6 ? ` (+${list.length - 6} more: \`${READ} status\`)` : ''}`;
   if (st && st.conflicts.length) extra.push(`Conflicts: ${six(st.conflicts)} - mainline changed lines this branch also changed; \`${READ} show <id> --conflict\` shows both, \`${READ} set <id>\` saves the reconciled text.`);
   if (st && st.mainline && st.deletedUnmerged.length) extra.push(`Doc versions of deleted branches never detected as merged: ${six(st.deletedUnmerged)} - \`${READ} promote <branch>\` folds one in, \`${READ} prune <branch>\` drops it.`);
@@ -565,13 +705,18 @@ function main() {
   }
   // Stage 6: a call whose file sits in a joined member is judged by that member's docs and gate (preferences-session.js
   // ownerOf, loaded only when the start's chain lists a member); a member with no durable docs leaves it to the start.
-  let member = null, undo = null, rel = '';
+  /** @type {{ root: string, rel: string, key: string } | null | undefined} */
+  let member = null;
+  /** @type {(() => void) | null} */
+  let undo = null;
+  let rel = '';
   if (event === 'PreToolUse' && layout && typeof layout.hasMembers === 'function' && layout.hasMembers(start)) {
-    try { const ps = require('./preferences-session.js'); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
+    try { const ps = /** @type {PreferencesSession} */ (/** @type {unknown} */ (require('./preferences-session.js'))); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
       if (member) { rel = toPosix(path.relative(layout.realpathOrSelf(start), member.root)); PATH_LINE = ps.pathLine(rel); } } catch {}
     if (member) undo = layout.enterMember(member.root);
-    try { if (member && require('./hook-prelude.js').hookDisabled('docs-session')) return undo(); } catch {}
+    try { if (member && require('./hook-prelude.js').hookDisabled('docs-session')) return /** @type {() => void} */ (undo)(); } catch {}
   }
+  /** @param {{ root: string, key: string } | null} m @returns {Docs} */
   const bind = (m) => {
     root = m ? m.root : start; MEMBER = m ? m.key : ''; HOME = m ? start : null; MEMBER_REL = m ? rel : '';
     if (!m) { OWNER = null; PATH_LINE = ''; }
@@ -585,8 +730,8 @@ function main() {
   // like every other fail-open path here; a syntax error or any other load failure in a PRESENT
   // engine is a genuine bug and must surface on stderr, not be swallowed.
   let docs;
-  try { docs = member ? bind(member) : budgeted(require('./docs.js')); if (member && !durableOf(docs).length) { undo(); docs = bind(null); } }
-  catch (e) { if (e.code === 'MODULE_NOT_FOUND' && /docs\.js/.test(e.message)) return; throw e; }
+  try { docs = member ? bind(member) : budgeted(require('./docs.js')); if (member && !durableOf(docs).length) { /** @type {() => void} */ (undo)(); docs = bind(null); } }
+  catch (e) { if (/** @type {NodeJS.ErrnoException} */ (e).code === 'MODULE_NOT_FOUND' && /docs\.js/.test(/** @type {Error} */ (e).message)) return; throw e; }
   if (MEMBER && input.tool_name !== HANDBACK_TOOL && !docsOff('block')) ENTRY = entryOf(input, root, docs);
   // before the domain gate: a first capture writes architecture/ before any domain exists
   if (event === 'PreToolUse' && seatHold(input, root, docs)) return;
@@ -612,6 +757,7 @@ function main() {
 }
 
 // The engine cut to this run's deadline; an older engine with no budget runs as before.
+/** @param {Docs} docs @returns {Docs} */
 function budgeted(docs) {
   if (DEADLINE !== null && typeof docs.setDeadline === 'function') docs.setDeadline(DEADLINE);
   DOCS = docs;
@@ -619,7 +765,9 @@ function budgeted(docs) {
 }
 
 // One probe row for a run past SLOW_MS or cut by the budget: the script, the event and each phase's ms.
+/** @type {{ root: string, input: HookInput } | null} */
 let RUN = null;
+/** @type {Docs | null} */
 let DOCS = null;
 function slowRow() {
   if (DEADLINE === null || !RUN) return;
@@ -654,19 +802,22 @@ const LEGACY_DOCS_ROOT = '.claude/docs';
 const STATE_DIRS = new Set(['flow', 'hook-blocks', 'history', 'tools-usage']);
 const STATE_FILES = new Set(['docs-log.jsonl']);
 const OS_LITTER = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+/** @param {string} root @returns {number | null} */
 function sweepStrandedRoot(root) {
   const from = path.resolve(root, LEGACY_DOCS_ROOT);
   const to = path.resolve(root, docsRootEnv());
+  /** @param {string} a @param {string} b @returns {boolean} */
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
   if (inside(from, to) || inside(to, from)) return null;
   let entries;
   try { entries = fs.readdirSync(from, { withFileTypes: true }); } catch { return null; }
   // A case-insensitive file system answers both spellings of one folder: the same inode is the same root.
   try { const a = fs.statSync(from); const b = fs.statSync(to); if (a.ino === b.ino && a.dev === b.dev) return null; } catch { /* no live root yet */ }
+  /** @param {import('fs').Dirent} e @returns {boolean} */
   const state = (e) => (e.isDirectory() && STATE_DIRS.has(e.name)) || (e.isFile() && (STATE_FILES.has(e.name) || OS_LITTER.has(e.name)));
   if (!entries.every(state)) return null;
   try {
-    const tracked = require('child_process').execFileSync(...require('./hook-prelude.js').gitSafe(['ls-files', '-z', '--', LEGACY_DOCS_ROOT], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] }));
+    const tracked = require('child_process').execFileSync(...gitSafe(['ls-files', '-z', '--', LEGACY_DOCS_ROOT], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] }));
     if (tracked.length) return null;
   } catch { /* no repo: nothing is tracked */ }
   let files = 0;
@@ -674,20 +825,23 @@ function sweepStrandedRoot(root) {
   // state/sessions/, a session record in state/history/, a ledger in statistics/ - read the way the hooks read it
   // (findState / findStats: the live copy a pre-2.8.0 docs root still holds wins), so the fold never writes the docs root's
   // retired flow/ or hook-blocks/. Without layout.js beside this hook, the pre-2.8.0 docs root as before.
+  /** @param {string | null | undefined} top @param {string} name @returns {string} */
   const homeOf = (top, name) => {
     if (!layout) return path.join(to, ...(top ? [top] : []), name);
     if (top === 'flow') return layout.findState(root, layout.flowKind(name), name);
     if (top === 'history') return layout.findState(root, 'history', name);
     return layout.findStats(root, top ? [top, name] : [name]);
   };
+  /** @param {string} src @param {string | null} dst @param {string | null | undefined} top */
   const fold = (src, dst, top) => {
     for (const e of fs.readdirSync(src, { withFileTypes: true })) {
       const a = path.join(src, e.name);
       // the stranded root's own entries are the state folders; one level down each entry takes its layout home
-      const b = top === undefined ? (e.isDirectory() ? null : homeOf('', e.name)) : top === null ? path.join(dst, e.name) : homeOf(top, e.name);
+      const b = top === undefined ? (e.isDirectory() ? null : homeOf('', e.name)) : top === null ? path.join(/** @type {string} */ (dst), e.name) : homeOf(top, e.name);
       if (e.isDirectory()) { fold(a, b, top === undefined ? e.name : null); fs.rmdirSync(a); continue; }
       if (!e.isFile() || OS_LITTER.has(e.name)) { fs.rmSync(a, { force: true }); continue; }
       files++;
+      if (b === null) continue;
       if (!fs.existsSync(b)) { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.renameSync(a, b); continue; }
       if (e.name.endsWith('.jsonl')) fs.appendFileSync(b, `\n${fs.readFileSync(a, 'utf8')}`);
       fs.rmSync(a, { force: true });
@@ -702,6 +856,7 @@ function sweepStrandedRoot(root) {
 // workspace.json design, Section 1: each workspace record the chain read as not valid JSON - this project's own, a parent's,
 // or the main checkout's for a linked worktree - named once at the main session's start, its path from this project.
 // Fail-open: no layout, the switch off or any read error says nothing.
+/** @param {HookInput} input @param {string} root @returns {string[]} */
 function garbageRecordLines(input, root) {
   if (input.agent_id || !layout || typeof layout.workspaceOn !== 'function') return [];
   try {
@@ -714,11 +869,15 @@ function garbageRecordLines(input, root) {
   } catch { return []; }
 }
 
+/** @param {HookInput} input @param {string} root @returns {string} */
 function recordUntracked(input, root) {
+  /** @type {string | undefined} */
   let file;
+  /** @type {string[] | undefined} */
   let list;
   try {
     const legacyFlow = path.resolve(root, docsRootEnv(), 'flow');
+    /** @param {string} name @returns {string} */
     const find = (name) => (layout ? layout.findState(root, 'sessions', name) : path.join(legacyFlow, name));
     const sid = String(input.session_id || '').replace(/[^\w.-]/g, '_');
     const pointer = sid ? `untracked-session-${sid}` : '';
@@ -731,17 +890,18 @@ function recordUntracked(input, root) {
     }
     if (!file) {
       let head = '';
-      try { head = require('child_process').execFileSync(...require('./hook-prelude.js').gitSafe(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim(); } catch { /* no commit yet, or no repo - ls-files below tells them apart */ }
+      try { head = require('child_process').execFileSync(...gitSafe(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim(); } catch { /* no commit yet, or no repo - ls-files below tells them apart */ }
       file = find(`untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`);
     }
     if (fs.existsSync(file)) list = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
     else if (later) return '';
     else {
-      const out = require('child_process').execFileSync(...require('./hook-prelude.js').gitSafe(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'],
+      const out = require('child_process').execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'],
         { cwd: root, timeout: gitTimeout() || 1, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
       // The stack's own files are never the change: the docs root, and the data root's state/ and statistics/.
       const own = [docsRootEnv(), ...(layout ? ['state', 'statistics'].map((d) => path.join(layout.dataRoot(), d)) : [])]
         .map((d) => toPosix(path.relative(root, path.resolve(root, d)))).filter((d) => d && !d.startsWith('..'));
+      /** @param {string} f @returns {boolean} */
       const inDocs = (f) => own.some((d) => f === d || f.startsWith(`${d}/`));
       list = out.split('\0').filter((f) => f && !f.includes('\n') && !inDocs(f)).slice(0, UNTRACKED_CAP);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -758,6 +918,7 @@ function recordUntracked(input, root) {
   const rel = toPosix(path.relative(root, file));
   return `${list.length} path${list.length === 1 ? ' was' : 's were'} untracked when this change started (at this HEAD) - not its change: a commit stages ${list.length === 1 ? 'it' : 'them'} only when the user names ${list.length === 1 ? 'it' : 'them'} (${rel}).`;
 }
+/** @param {string} dir @param {number} [now] @param {{ project?: string | undefined }} [options] */
 function sweepRecords(dir, now = Date.now(), { project = process.env.CLAUDE_PROJECT_DIR } = {}) {
   try {
     // a state folder inside the project that a link takes outside it is never swept (hook-prelude.js sweepStale)
@@ -772,17 +933,20 @@ function sweepRecords(dir, now = Date.now(), { project = process.env.CLAUDE_PROJ
 
 // Claude Code's own seats that write no project code: the orientation block is ~1-4KB they never use and the snapshot
 // feeds an ask they never earn (deep hooks review 2026-10-16). A stack seat or general-purpose still gets both.
-const NO_DOCS_SEATS = new Set(['Explore', 'Plan', 'claude-code-guide', 'statusline-setup']);
+const NO_DOCS_SEATS = new Set(/** @type {(string | undefined)[]} */ (['Explore', 'Plan', 'claude-code-guide', 'statusline-setup']));
 
 // After a git merge of committed docs, or a hand edit: the two breakages that make a doc untrustworthy to read.
 // Read by the engine's own integrity pass - the two checks alone, one parse per file: the whole lint re-parsed every
 // doc per watch id (492ms at 40 docs, 2,301ms at 100, audit 2026-10-08). An older engine beside this hook has none.
+/** @param {Docs} docs @returns {string} */
 function integrityLine(docs) {
+  /** @type {string[]} */
   let broken = [];
   try { broken = typeof docs.integrity === 'function' ? docs.integrity() : docs.lint().problems.filter((p) => /^(merge conflict markers|duplicate id)/.test(p)); } catch {}
   return broken.length ? `The docs need a repair before they are trusted: ${broken.slice(0, 3).join('; ')}${broken.length > 3 ? ` (+${broken.length - 3} more: \`${READ} lint\`)` : ''}.` : '';
 }
 
+/** @param {HookInput} input @param {string} root @param {Docs} docs */
 function subagentStart(input, root, docs) {
   if (NO_DOCS_SEATS.has(input.agent_type)) return;
   // The snapshot is what makes the finish ask possible, and it is NOT the orientation block: the block's switch
@@ -800,6 +964,7 @@ function subagentStart(input, root, docs) {
 
 // A section ref is spelled three ways on the CLI ('patterns#orders', 'references/patterns#orders',
 // 'patterns.md#orders'), all resolving to the same section, so the ledger and the ask are compared in one spelling.
+/** @param {unknown} ref @returns {string} */
 const normRef = (ref) => {
   const i = String(ref).indexOf('#');
   return i < 0 ? '' : `${path.basename(String(ref).slice(0, i), '.md')}#${String(ref).slice(i + 1)}`;
@@ -809,6 +974,7 @@ const normRef = (ref) => {
 const LEDGER_TAIL = 256 * 1024;
 // One window of the ledger, newest rows last. Returns whether it reached back PAST the ask: a window that did not is
 // a window that may have cut the answer off, which is the only reason to read more.
+/** @param {string} file @param {number} size @param {number} len @param {string} since @param {Set<string>} want @param {Set<string>} done @returns {boolean} */
 function scanLedger(file, size, len, since, want, done) {
   let reachedOlder = len >= size;
   const buf = Buffer.alloc(len);
@@ -827,9 +993,11 @@ function scanLedger(file, size, len, since, want, done) {
 // the section it wrote. That is read here instead of the agent's prose, which says what it MEANT and can say the
 // opposite of what happened - a refusal quoting the phrase it is declining, a finished rewrite closing in its own
 // words. Only a set at or after the ask counts: a rewrite from before it answers a different question.
+/** @param {string} root @param {string} since @param {string[]} ids @returns {string[]} */
 function setsSince(root, since, ids) {
   const want = new Set(ids.map(normRef));
   if (!want.size || !since) return [];
+  /** @type {Set<string>} */
   const done = new Set();
   // statistics/ first, then the pre-2.8.0 log under the docs root, which an older docs.js copy still writes until the
   // update moves the folders - a set logged in either answers the ask
@@ -849,10 +1017,12 @@ function setsSince(root, since, ids) {
 // answered - the Stop ask named one the model had just rewritten. The newest doc-set row per section, from the ledger
 // tail (a set further back is no answer to this change); compared with the newest write of the files the ask is about,
 // so a set made between two changes leaves the section asked, the safe direction.
+/** @param {string} root @param {string[]} files @returns {(id: string) => boolean} */
 function setAfter(root, files) {
   let changedAt = 0;
   for (const f of files) { try { changedAt = Math.max(changedAt, fs.statSync(path.join(root, f)).mtimeMs); } catch { /* gone */ } }
   if (!changedAt) return () => false;
+  /** @type {Map<string, number>} */
   const newest = new Map();
   for (const file of new Set([docsLogFile(root), path.join(path.resolve(root, docsRootEnv()), 'docs-log.jsonl')])) {
     try {
@@ -874,6 +1044,7 @@ function setAfter(root, files) {
 // BE the reply - a line of its own, bare or quoted or bulleted - so a sentence that merely contains it, which is how
 // an agent declines ("I cannot truthfully reply 'docs ok'"), is not read as saying it.
 const DOCS_OK_LINE = /^[\s>*_`'"-]*docs ok[\s.!*_`'"]*$/i;
+/** @param {unknown} text @returns {boolean} */
 const saidDocsOk = (text) => String(text == null ? '' : text).split(/\r?\n/).some((l) => DOCS_OK_LINE.test(l));
 
 // A watch.json entry's sections are stored verbatim, and watchHits tags every hit with the domain that entry
@@ -888,6 +1059,7 @@ const saidDocsOk = (text) => String(text == null ? '' : text).split(/\r?\n/).som
 // protectedRef says no does the ordinary bare-then-qualified resolution run, unchanged from before - bare
 // first is still safe there, since a bare key that is genuinely ambiguous between two ordinary (non-protected)
 // files still throws in parseRef and askRef still catches it, same as always.
+/** @param {Docs} docs @param {Hit} h @param {string} id @returns {Resolved} */
 function resolveHit(docs, h, id) {
   // Guarded like askRef's own callers below: an older docs.js copy beside this hook has no protectedRef
   // at all, and the safe degradation there is the resolution this file already had, not a thrown error.
@@ -912,6 +1084,7 @@ function resolveHit(docs, h, id) {
 // A section whose own text names a file a watch entry hit, verbatim, answers before the entries' sections (audit
 // 2026-10-10 C23, session f6c591fa): each is a queue of its own ahead of theirs, so the round-robin below takes it
 // first. Only the files already hit are matched, so the ask fires exactly when it did before.
+/** @param {Docs} docs @param {Hit[]} hits @param {(hit: { id: string, domain: string, files: string[] }) => boolean} [keep] @returns {Hit[]} */
 function namedFirst(docs, hits, keep = () => true) {
   if (typeof docs.namingSections !== 'function') return hits;
   let named = [];
@@ -921,9 +1094,13 @@ function namedFirst(docs, hits, keep = () => true) {
 
 // A RECOMPUTED domain's sections (docs.js recomputed: rewritten from the code at each capture, so reading one is no
 // orientation and a seat never answers for one). Each reader is guarded, so an older engine reads every domain durable.
+/** @param {Docs} docs @param {string} d @returns {boolean} */
 const isRecomputedDomain = (docs, d) => { try { return typeof docs.recomputed === 'function' && docs.recomputed(d); } catch { return false; } };
+/** @param {Docs} docs @param {string} ref @returns {boolean} */
 const isRecomputedRef = (docs, ref) => { try { return typeof docs.refRecomputed === 'function' && docs.refRecomputed(ref); } catch { return false; } };
+/** @param {Docs} docs @returns {string[]} */
 const durableOf = (docs) => (typeof docs.durableDomains === 'function' ? docs.durableDomains() : docs.domains());
+/** @param {Docs} docs @returns {string[]} */
 function durableDocFiles(docs) {
   const dirs = durableOf(docs).map((d) => docs.domainDir(d));
   return docs.docFiles().filter((f) => dirs.some((d) => !path.relative(d, f).startsWith('..')));
@@ -932,6 +1109,7 @@ function durableDocFiles(docs) {
 // The close ask's two pools: the durable sections first, up to the cap, then the recomputed ones in the slots left -
 // a weakness section never takes a durable section's place, whichever names the file. `rcHits` is the recomputed
 // pool's own hit list (the close adds the seats' files to it); a section is placed by the domain its ref resolves to.
+/** @param {Docs} docs @param {Hit[]} hits @param {number} limit @param {(id: string) => boolean} [exclude] @param {Hit[]} [rcHits] @returns {{ asks: AskRow[], warnings: WarnRow[] }} */
 function askPools(docs, hits, limit, exclude = () => false, rcHits = hits) {
   const durable = sectionRefs(docs, namedFirst(docs, hits, (n) => !isRecomputedDomain(docs, n.domain)), limit, (id) => exclude(id) || isRecomputedRef(docs, id));
   const left = limit - durable.asks.length;
@@ -940,10 +1118,15 @@ function askPools(docs, hits, limit, exclude = () => false, rcHits = hits) {
   return { asks: [...durable.asks, ...rc.asks], warnings: [...durable.warnings, ...rc.warnings].slice(0, limit) };
 }
 
+/** @param {Docs} docs @param {Hit[]} hits @param {number} limit @param {(id: string) => boolean} [exclude] @returns {{ asks: AskRow[], warnings: WarnRow[] }} */
 function sectionRefs(docs, hits, limit, exclude = () => false) {
+  /** @type {Set<string>} */
   const seenAsk = new Set();
+  /** @type {Set<string>} */
   const seenWarn = new Set();
+  /** @type {AskRow[]} */
   const asks = [];
+  /** @type {WarnRow[]} */
   const warnings = [];
   const queues = hits.map((h) => ({ h, ids: [...h.sections] }));
   // Almost no install declares notOwned anywhere, so almost no run can ever fill the warning pool - and
@@ -961,6 +1144,7 @@ function sectionRefs(docs, hits, limit, exclude = () => false) {
   // and the loop then stops before a warning the expensive path would have produced - one idea spelled twice,
   // with the optimisation holding the shorter spelling. Guarded like resolveHit above: an older docs.js copy
   // beside this hook exports no notOwnedOf, and the safe degradation there is the declared list it does have.
+  /** @param {string} d @returns {string[]} */
   const effectiveNotOwned = (d) => (typeof docs.notOwnedOf === 'function' ? docs.notOwnedOf(d) : docs.unowned(d));
   const canWarn = [...new Set(queues.map((q) => q.h.domain))].some((d) => { try { return effectiveNotOwned(d).length > 0; } catch { return true; } });
   let more = true;
@@ -972,7 +1156,7 @@ function sectionRefs(docs, hits, limit, exclude = () => false) {
       if (asks.length >= limit && !(canWarn && warnings.length < limit)) break;
       if (!q.ids.length) continue;
       more = true;
-      const resolved = resolveHit(docs, q.h, q.ids.shift());
+      const resolved = resolveHit(docs, q.h, /** @type {string} */ (q.ids.shift()));
       if (!resolved) continue;
       if (resolved.warn) {
         if (warnings.length >= limit || seenWarn.has(resolved.warn.id) || exclude(resolved.warn.id)) continue;
@@ -1001,6 +1185,7 @@ const HANDBACK_TOOL = 'SubagentHandback';
 // The row an answered ask writes. It states what HAPPENED to the sections we asked about - which of them the agent
 // rewrote through `docs.js set` - and nothing claims to know what it meant. Logged once and nothing more: no dedupe rests
 // on it, because an agent that simply went on and one that rewrote every section are otherwise the same event.
+/** @param {string} root @param {HookInput} input @param {AgentState} a @param {string} key @param {unknown} reply */
 function answerRow(root, input, a, key, reply) {
   a.answered = true;
   saveState(input.session_id, a, key);
@@ -1020,13 +1205,16 @@ const HOLD_ROUTE = 'repeat the change now; the docs it needed are in the reason'
 // The one write of a PreToolUse block (guards ask, D1): the prelude decides (a route block - this guard's - is a deny with the route
 // lead at the default level, an ask only at level high where a person can answer) and writes the hook's one JSON object itself.
 // A SubagentHandback is denied in every mode (canAsk). With no prelude: today's deny.
+/** @param {HookInput} input @param {string} reason @param {string} [route] */
 function blockWrite(input, reason, route = HOLD_ROUTE) {
+  /** @type {Prelude | null} */
   let prelude = null;
-  try { prelude = require('./hook-prelude.js'); } catch { /* an install without the prelude denies as before */ }
+  try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { /* an install without the prelude denies as before */ }
   if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session', cls: 'route', route }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })); // guard-ask fallback: no prelude
 }
 
+/** @param {HookInput} input @param {string} root @param {Docs} docs */
 function handback(input, root, docs) {
   if (docsOff('ask') || !input.agent_id) return;
   const key = agentKey(input);
@@ -1040,6 +1228,7 @@ function handback(input, root, docs) {
   blockRow(root, input, reason);
 }
 
+/** @param {HookInput} input @param {string} root @param {Docs} docs */
 function subagentStop(input, root, docs) {
   if (docsOff('ask')) return;
   const key = agentKey(input);
@@ -1058,6 +1247,7 @@ function subagentStop(input, root, docs) {
 // The ask itself, shared by both routes: null when this agent owes none, else the reason - and the agent's state then
 // records it (blocked, the asked ids, the instant), so neither route asks it twice. Each route writes the block row after its
 // own verdict.
+/** @param {HookInput} input @param {string} root @param {Docs} docs @param {AgentState} a @param {string} key @param {string[]} closing @returns {string | null} */
 function seatAsk(input, root, docs, a, key, closing) {
   // One block per agent, whatever it answered, and never one for an agent whose start was never seen: with no
   // snapshot there is nothing that says what this agent changed, and a guess would ask the wrong seat.
@@ -1077,6 +1267,7 @@ function seatAsk(input, root, docs, a, key, closing) {
   }
   if (noWatch(docs)) return null;
   let changed;
+  /** @type {Hit[]} */
   let hits = [];
   try {
     changed = docs.changedSince(a.snapshot);
@@ -1126,6 +1317,7 @@ function seatAsk(input, root, docs, a, key, closing) {
 }
 
 // What the tool is about to touch, project-relative.
+/** @param {HookInput} input @param {string} root @returns {string[]} */
 function toolPaths(input, root) {
   const t = input.tool_input || {};
   const out = [];
@@ -1144,17 +1336,21 @@ function toolPaths(input, root) {
 // writes nothing, and neither does `dotnet test tests/Api > run.log`. A write whose target cannot be named counts as a
 // write under the first source root.
 const UNKNOWN_SOURCE_WRITE = '<unknown source write>';
+/** @param {string} command @returns {string[]} */
 function projectWrites(command) {
+  /** @type {string[]} */
   const out = [];
-  const flagged = (rest, ...names) => { const o = rest.findIndex((w) => names.includes(w)); return o >= 0 && rest[o + 1] ? rest[o + 1] : UNKNOWN_SOURCE_WRITE; };
-  for (const g of shellReader.gitCalls(command)) {
+  /** @param {string[]} rest @param {...string} names @returns {string} */
+  const flagged = (rest, ...names) => { const o = rest.findIndex((w) => names.includes(w)); return o >= 0 && rest[o + 1] ? /** @type {string} */ (rest[o + 1]) : UNKNOWN_SOURCE_WRITE; };
+  if (!shellReader) return out;
+  for (const g of /** @type {GitCall[]} */ (shellReader.gitCalls(command))) {
     if (g.sub === 'apply') out.push(UNKNOWN_SOURCE_WRITE);
     else if (g.sub === 'restore' || (g.sub === 'checkout' && g.argv.includes('--'))) {
       const at = g.argv.indexOf('--');
       out.push(...(at >= 0 ? g.argv.slice(at + 1) : g.argv).filter((w) => !w.startsWith('-')));
     }
   }
-  for (const w of shellReader.commandWords(command)) {
+  for (const w of /** @type {ShellWord[]} */ (shellReader.commandWords(command))) {
     if (w.name === 'dotnet' && w.argv[0] === 'new') out.push(flagged(w.argv, '-o', '--output'));
     else if (w.name === 'dotnet' && w.argv[0] === 'ef' && w.argv[1] === 'migrations' && /^(add|remove)$/.test(w.argv[2] || '')) out.push(flagged(w.argv, '-p', '--project'));
     else if (w.name === 'dd') out.push(...w.argv.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)));
@@ -1167,20 +1363,24 @@ function projectWrites(command) {
 // COMPACT-STATE's 'files written' with `$S/demo.pw` and `$G` (audit 2026-10-10, sessions 68da4b6b, 758ce661).
 const UNKNOWN_INTERPRETER_WRITE = '<unknown interpreter write>';
 const REMOVE_VERBS = new Set(['rm', 'unlink', 'rmdir']);
+/** @param {unknown} t @returns {boolean} */
 const isUnknown = (t) => t === UNKNOWN_SOURCE_WRITE || t === UNKNOWN_INTERPRETER_WRITE;
 // The paths a command removes (`rm`, `unlink`, `rmdir`) and the paths it writes any other way, as written; a `$NAME`
 // still unexpanded names none.
+/** @param {string} command @returns {{ removes: string[], others: string[] }} */
 function removedTargets(command) {
   if (!shellReader) return { removes: [], others: [] };
-  const scan = shellReader.scanShell(String(command), {});
+  const scan = /** @type {Scan} */ (/** @type {unknown} */ (shellReader.scanShell(String(command), {})));
+  /** @param {{ raw?: unknown }} t */
   const spell = (t) => scan.expandVars(String(t.raw || '')).replace(/^['"]|['"]$/g, '').replace(/\/+$/, '');
   const named = scan.targets.filter((t) => !t.unknown).map((t) => ({ verb: t.verb, at: spell(t) })).filter((t) => t.at && !t.at.includes('$'));
   return { removes: named.filter((t) => REMOVE_VERBS.has(t.verb)).map((t) => t.at),
     others: [...named.filter((t) => !REMOVE_VERBS.has(t.verb)).map((t) => t.at), ...projectWrites(command)] };
 }
+/** @param {string} command @returns {string[]} */
 function writeTargets(command) {
   if (!shellReader) return [];
-  const scan = shellReader.scanShell(String(command), {});
+  const scan = /** @type {Scan} */ (/** @type {unknown} */ (shellReader.scanShell(String(command), {})));
   const out = scan.targets.map((t) => (t.unknown ? UNKNOWN_INTERPRETER_WRITE : scan.expandVars(String(t.raw || ''))))
     .filter((t) => t && !t.startsWith('/dev/null') && (isUnknown(t) || !t.includes('$')));
   return [...new Set([...out, ...projectWrites(command)])];
@@ -1189,7 +1389,9 @@ function writeTargets(command) {
 // segment. A `node -e` writing to a computed `$TMP/final.json`, naming no root, writes no source (audit 2026-10-20 C25,
 // 4f2bfdee: held twice as 'Before changing src/*', five messages to clear). A root that is the project itself ('.', '')
 // is named by every command, as before.
+/** @param {string} command @param {string[]} roots @returns {string[]} */
 function unknownRoots(command, roots) {
+  /** @param {string} s */
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return roots.filter((r) => {
     const x = String(r).replace(/^\.\//, '').replace(/\/+$/, '');
@@ -1201,10 +1403,12 @@ function unknownRoots(command, roots) {
 // project is a scratch write, never a source write: a scratchpad path holding 'src/' named a source root, so the copy was
 // held, and its retry held again. A word holding `$` proves nothing, and with no path word the reading is as before.
 const INLINE_FLAG = /^-(?:e|c|p|-eval|-print)$/;
+/** @param {string} command @param {string} root @param {string | undefined} cwd @returns {boolean} */
 function scratchOnly(command, root, cwd) {
   if (!shellReader || typeof shellReader.commandWords !== 'function') return false;
   let temps;
   try { temps = require('./hook-prelude.js').tempRoots(); } catch { return false; }
+  /** @param {string} p @returns {string} */
   const real = (p) => {
     let at = path.resolve(cwd || root, p.replace(/^~(?=\/|$)/, process.env.HOME || process.env.USERPROFILE || '~'));
     const rest = [];
@@ -1212,18 +1416,21 @@ function scratchOnly(command, root, cwd) {
     try { at = fs.realpathSync.native(at); } catch { /* as resolved */ }
     return path.join(at, ...rest);
   };
+  /** @param {string} p @param {string} d @returns {boolean} */
   const under = (p, d) => p === d || p.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
   const project = real(root);
+  /** @param {string} w @returns {boolean} */
   const pathy = (w) => /[\\/]/.test(w) && !/^[a-z][\w+.-]*:\/\//i.test(w);
+  /** @type {string[]} */
   const words = [];
-  for (const w of shellReader.commandWords(command)) {
+  for (const w of /** @type {ShellWord[]} */ (shellReader.commandWords(command))) {
     const at = w.argv.findIndex((a) => INLINE_FLAG.test(a));
     if (at < 0 || typeof w.argv[at + 1] !== 'string') continue;
     // a literal after `+` is a suffix joined to a path the script holds elsewhere, and one interpolating `${` is built at
     // run time: neither names a path by itself
-    const script = w.argv[at + 1];
+    const script = /** @type {string} */ (w.argv[at + 1]);
     for (const m of script.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
-      if (pathy(m[2]) && !m[2].includes('${') && !/\+\s*$/.test(script.slice(0, m.index))) words.push(m[2]);
+      if (pathy(/** @type {string} */ (m[2])) && !/** @type {string} */ (m[2]).includes('${') && !/\+\s*$/.test(script.slice(0, m.index))) words.push(/** @type {string} */ (m[2]));
     }
     words.push(...w.argv.slice(at + 2).filter((a) => !a.startsWith('-') && pathy(a)));
   }
@@ -1234,16 +1441,19 @@ function scratchOnly(command, root, cwd) {
 // holds the user's own docs (`layout.underStateOnly`, as rules-summary.mts reads it) - is no project change. A write whose targets all
 // sit there draws no docs hold, and no path rule attaches to it. A target that is the unknown-write marker, or empty, is never
 // state; a copy with no layout.js, or an older one with no `underStateOnly`, reads none as state.
+/** @param {unknown} targets @param {string} root @returns {boolean} */
 function pluginStateOnly(targets, root) {
   if (!layout || typeof layout.underStateOnly !== 'function' || !Array.isArray(targets) || !targets.length) return false;
   return targets.every((target) => typeof target === 'string' && target && !isUnknown(target) && layout.underStateOnly(root, target.replace(/^['"]|['"]$/g, '')));
 }
 // The path words a stdin-script interpreter call names after its flags (`python3 -I - <path> <<'EOF'`): the heredoc body is
 // not an argument, so a 'tests/' inside it names no path. A call with an inline script (`-e`, `-c`) names none here.
+/** @param {string} command @returns {string[]} */
 function interpreterPathWords(command) {
   if (!shellReader || typeof shellReader.commandWords !== 'function') return [];
+  /** @type {string[]} */
   const words = [];
-  for (const w of shellReader.commandWords(command)) {
+  for (const w of /** @type {ShellWord[]} */ (shellReader.commandWords(command))) {
     if (w.argv.some((a) => INLINE_FLAG.test(a))) return [];
     // L1-17: a `--name=value` flag names its value as the next word would
     words.push(...w.argv.map((a) => (a.startsWith('--') ? a.replace(/^--[^=\s]*=/, '') : a))
@@ -1251,6 +1461,7 @@ function interpreterPathWords(command) {
   }
   return words;
 }
+/** @param {string} root @param {string[]} paths @returns {string[]} */
 const relative = (root, paths) => [...new Set(paths.map((p) => toPosix(path.relative(root, path.resolve(root, p.replace(/^['"]|['"]$/g, ''))))).filter((p) => p && !p.startsWith('..')))];
 
 // Only reading a section's text is a consult: `where`, `toc` and listings point at sections without reading them.
@@ -1268,6 +1479,7 @@ const relative = (root, paths) => [...new Set(paths.map((p) => toPosix(path.rela
 // resolves; a file read counts only for a doc file (`.md`), by Read or Grep, or by a shell command that READS (a reading
 // verb, no write) - never a listing.
 const SHELL_READ_VERB = /(?:^|[\s;&|(])(?:cat|head|tail|sed|awk|grep|rg|less|more|bat|nl|type|get-content|gc|select-string)\b/i;
+/** @param {HookInput} input @param {string[]} paths @param {string[]} docRoots @param {Docs} docs @param {string[]} [plansRels] @returns {string[]} */
 function consultedBy(input, paths, docRoots, docs, plansRels = []) {
   const name = input.tool_name || '';
   const t = input.tool_input || {};
@@ -1281,6 +1493,7 @@ function consultedBy(input, paths, docRoots, docs, plansRels = []) {
     }
   } catch { run = command; }
   if (/docs\.js["']?[ \t]+show[ \t]/.test(run)) {
+    /** @param {string} r @returns {boolean} */
     const resolves = (r) => {
       if (!docs || typeof docs.findFile !== 'function') return true;
       try { if (!docs.findFile(r.split('#')[0])) return false; } catch { return false; }
@@ -1294,6 +1507,7 @@ function consultedBy(input, paths, docRoots, docs, plansRels = []) {
       .filter((r) => !isRecomputedRef(docs, r));
   }
   if (/docs\.js[ \t]+(toc|where|files|status|lint|watch|stale)\b/.test(command)) return [];
+  /** @param {string} p @returns {boolean} */
   const underDocs = (p) => docRoots.some((d) => p === d || p.startsWith(`${d}/`));
   const reads = /^Read$/.test(name) || (isShellTool(name) && !writeTargets(command).length && SHELL_READ_VERB.test(run));
   // a Grep reads the text of what it searches, a doc folder included; a Read or a shell read names its file
@@ -1311,6 +1525,7 @@ function consultedBy(input, paths, docRoots, docs, plansRels = []) {
 // The section refs a plan's `Oriented:` lines name that the engine resolves - `project-structure#inventory, PROJECT-CAPABILITIES#build,
 // PROJECT-CODE-PREFERENCES.md lines 30-99` gives the first two. The first 64KB of the plan is read, where its header sits.
 const ORIENTED_LINE = /^[\s>*_-]*Oriented\**\s*:(.*)$/gim;
+/** @param {string} abs @param {Docs} docs @returns {string[]} */
 function orientedRefs(abs, docs) {
   if (!docs || typeof docs.askRef !== 'function') return [];
   let text = '';
@@ -1320,7 +1535,7 @@ function orientedRefs(abs, docs) {
   } catch { return []; }
   const out = new Set();
   for (const m of text.matchAll(ORIENTED_LINE)) {
-    for (const r of m[1].match(/[A-Za-z][\w.\/-]*#[\w-]+/g) || []) {
+    for (const r of /** @type {string} */ (m[1]).match(/[A-Za-z][\w.\/-]*#[\w-]+/g) || []) {
       try { if (docs.askRef(r) && !isRecomputedRef(docs, r)) out.add(r); } catch { /* an unresolved name earns nothing */ }
     }
   }
@@ -1328,6 +1543,7 @@ function orientedRefs(abs, docs) {
 }
 
 // No domain declares a watch entry or a new-module rule, so no change can hit one: watchHits() would return nothing.
+/** @param {Docs} docs @returns {boolean} */
 function noWatch(docs) {
   try { const w = docs.loadWatch(); return !w.watch.length && !w.newModule.length; } catch { return false; }
 }
@@ -1337,33 +1553,39 @@ function noWatch(docs) {
 // One row per kind per session (audit 2026-10-20 H11: a row on every Stop and every held write - 145 rows, 61 in one
 // session - said nothing the first did not): an exclusive marker in the hook temp dir claims the kind; a marker that
 // already stands skips the row, and a dir that takes no marker writes it, the old behaviour.
+/** @param {string} root @param {HookInput} input @param {string} kind */
 function unattendedRow(root, input, kind) {
   try {
+    /** @type {Prelude | null} */
     let prelude = null;
-    try { prelude = require('./hook-prelude.js'); } catch { /* no prelude */ }
+    try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { /* no prelude */ }
     const dir = (prelude && typeof prelude.envOf === 'function' && prelude.envOf(process.env, 'HOOK_LOG_DIR')) || os.tmpdir();
+    /** @param {unknown} v @returns {string} */
     const part = (v) => String(v || '').replace(/[^\w.-]/g, '_').slice(-80);
     try {
       fs.writeFileSync(path.join(dir, `alfred-docs-unattended-${part(input.session_id || 'nosession')}-${part(kind)}`), new Date().toISOString(), { flag: 'wx' });
       if (prelude && typeof prelude.sweepStale === 'function') prelude.sweepStale(dir, 'alfred-docs-unattended-');
-    } catch (e) { if (e && e.code === 'EEXIST') return; }
+    } catch (e) { if (e && /** @type {NodeJS.ErrnoException} */ (e).code === 'EEXIST') return; }
   } catch {}
   blockRow(root, input, `${kind} skipped - nobody at the terminal`, { mode: 'unattended', kind });
 }
+/** @returns {object} */
 function verdictFieldsOf() {
-  try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; }
+  try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; }
 }
 // A block row written after its verdict carries the decision, the class and the run (verdictFields); a row naming a `mode` is a
 // measurement and carries none, and a Stop hold, which no ask or deny answers, finds none set.
+/** @param {string} root @param {HookInput} input @param {string} reason @param {{ mode?: string, kind?: string, detail?: unknown }} [extra] */
 function blockRow(root, input, reason, extra = {}) {
   try {
     const home = HOME || root;
     const dir = layout ? layout.statsPath(home, ['hook-blocks']) : path.resolve(home, docsRootEnv(), 'hook-blocks');
     fs.mkdirSync(dir, { recursive: true });
+    /** @type {Record<string, unknown>} */
     const row = { ts: new Date().toISOString(), hook: 'docs-session.js', event: input.hook_event_name || '', tool: input.mcpTool || input.tool_name || '', ...(extra.mode ? {} : verdictFieldsOf()), ...extra };
     if (MEMBER_REL) row.member = MEMBER_REL;
     const file = path.join(dir, `${String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
-    fs.appendFileSync(file, `${JSON.stringify({ ...row, reason: String(reason).split('\n')[0].slice(0, 200) })}\n`);
+    fs.appendFileSync(file, `${JSON.stringify({ ...row, reason: /** @type {string} */ (String(reason).split('\n')[0]).slice(0, 200) })}\n`);
   } catch {}
 }
 
@@ -1378,11 +1600,13 @@ function blockRow(root, input, reason, extra = {}) {
 // AskUserQuestion answered, or a prompt typed, after the marker.
 const STAMP_LINE = /^\s*(?:[>*-]\s*)*\**\s*(?:Gated|Approved|Conformance|Completed|Status|Deviations|Result)\b/i;
 const COMPLETED_STAMP = /^\s*(?:[>*-]\s*)*\**\s*Completed\**\s*:/im;
+/** @param {HookInput} input @param {string} abs @returns {string} */
 function closeMarker(input, abs) {
   const id = `${input.session_id || 'nosession'}-${input.agent_id || 'main'}`.replace(/[^\w.-]/g, '_');
   const h = require('crypto').createHash('sha1').update(abs).digest('hex').slice(0, 12);
   return path.join(require('os').tmpdir(), `alfred-close-${id}-${h}`);
 }
+/** @param {HookInput} input @param {string} abs */
 function markClose(input, abs) {
   try {
     const size = input.transcript_path ? fs.statSync(input.transcript_path).size : 0;
@@ -1392,6 +1616,7 @@ function markClose(input, abs) {
   // .claude/rules/repo-hooks.md 'STATE HYGIENE'), spelled out so the store drift test maps it to the tmp row.
   try { require('./hook-prelude.js').sweepStale(os.tmpdir(), 'alfred-close-'); } catch { /* no prelude: no sweep */ }
 }
+/** @param {HookInput} input @param {string} abs @returns {boolean} */
 function closeStillOpen(input, abs) {
   let at;
   try { at = parseInt(fs.readFileSync(closeMarker(input, abs), 'utf8'), 10); } catch { return false; }
@@ -1424,6 +1649,7 @@ function closeStillOpen(input, abs) {
 // pre-2.8.0 `<docs-path>/flow/` a 2.7.0 skill copy names) - a file tool or a shell write that
 // carries the word - is denied, so no stamp records an approval nobody gave (the dispatch guard holds the gated
 // dispatch too). A seat's call, a delete of the stamp, and any other flow file pass.
+/** @param {HookInput} input @param {string} root @returns {boolean} */
 function stampAfterTimeoutWrite(input, root) {
   if (input.agent_id) return false;
   let marker = '';
@@ -1431,15 +1657,18 @@ function stampAfterTimeoutWrite(input, root) {
   if (!marker || !fs.existsSync(marker)) return false;
   const name = input.tool_name || '';
   const t = input.tool_input || {};
+  /** @param {string} p @returns {string} */
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
-  const stamps = [layout && layout.statePath(root, 'approvals', 'APPROVAL'), path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL')]
-    .filter(Boolean).map((f) => path.resolve(real(path.dirname(f)), path.basename(f)));
+  const stamps = /** @type {string[]} */ ([layout && layout.statePath(root, 'approvals', 'APPROVAL'), path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL')]
+    .filter(Boolean)).map((f) => path.resolve(real(path.dirname(f)), path.basename(f)));
   // a plan's own stamp, <data root>/state/approvals/<plan id>/APPROVAL (per-plan approvals, 2026-10-20) - its folder may
   // not exist yet, so it is judged by its parent's real path
   const approvalsDir = layout ? real(layout.statePath(root, 'approvals', '')) : null;
-  const planStamp = (at) => Boolean(approvalsDir) && path.basename(at) === 'APPROVAL' && Boolean(layout.PLAN_ID)
-    && layout.PLAN_ID.test(path.basename(path.dirname(at))) && real(path.dirname(path.dirname(at))) === approvalsDir;
-  let stamp = stamps[0];
+  /** @param {string} at @returns {boolean} */
+  const planStamp = (at) => Boolean(approvalsDir) && path.basename(at) === 'APPROVAL' && Boolean(/** @type {Layout} */ (layout).PLAN_ID)
+    && /** @type {Layout} */ (layout).PLAN_ID.test(path.basename(path.dirname(at))) && real(path.dirname(path.dirname(at))) === approvalsDir;
+  let stamp = /** @type {string} */ (stamps[0]);
+  /** @param {string} abs @returns {boolean} */
   const isStamp = (abs) => { const at = path.resolve(real(path.dirname(abs)), path.basename(abs)); if (!stamps.includes(at) && !planStamp(at)) return false; stamp = at; return true; };
   const STAMP_WORD = /^\s*(?:APPROVED|AUTO)\b/m;
   let hit = false;
@@ -1464,8 +1693,10 @@ function stampAfterTimeoutWrite(input, root) {
 // Markdown is frozen. By shape - <plans>/<id>/ holding <id>.md - so a workspace member's plan is held with no member
 // lookup, and for any actor. The JSON denial stands whatever the file holds (R31); the approval denial reads the status
 // and fails open on anything it cannot read. A folder with no Markdown is no plan (R32).
+/** @type {PlanStatusEngine | null | undefined} */
 let planStatusMod;
 const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts'); } catch { planStatusMod = null; } } return planStatusMod; };
+/** @param {HookInput} input @param {string} root @returns {boolean} */
 function planFolderWrite(input, root) {
   try {
     if (!layout || typeof layout.planOf !== 'function') return false;
@@ -1525,18 +1756,25 @@ function planFolderWrite(input, root) {
   return false;
 }
 // PF1 flat plan - until 4.0.0: the Completed: stamp of a single-file plan
+/** @param {HookInput} input @param {string} root @returns {boolean} */
 function stampedPlanWrite(input, root) {
   const name = input.tool_name || '';
   const t = input.tool_input || {};
+  /** @param {string} p @returns {string} */
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
   // work/plans/ since 2.8.0, the legacy plans/ until an update moves it (layout.js planDirs)
   const plansDirs = planDirsOf(root).map(real);
+  /** @param {string} abs @returns {boolean} */
   const isPlan = (abs) => /\.md$/i.test(abs) && plansDirs.includes(real(path.dirname(abs)));
+  /** @param {string} abs @returns {string | null} */
   const textOf = (abs) => { try { return fs.readFileSync(abs, 'utf8'); } catch { return null; } };
+  /** @param {string | undefined} str @returns {Map<string, number>} */
   const lineCounts = (str) => { const m = new Map(); for (const l of String(str || '').split(/\r?\n/)) m.set(l, (m.get(l) || 0) + 1); return m; };
+  /** @param {string | undefined} before @param {string | undefined} after @returns {boolean} */
   const onlyStamps = (before, after) => {
     const a = lineCounts(before);
     const b = lineCounts(after);
+    /** @param {Map<string, number>} x @param {Map<string, number>} y @returns {boolean} */
     const moved = (x, y) => [...x].every(([l, n]) => (y.get(l) || 0) >= n || !l.trim() || STAMP_LINE.test(l));
     return moved(a, b) && moved(b, a);
   };
@@ -1589,19 +1827,24 @@ const SEAT_HELD_CAP = 200;
 // run book's own sets
 const MAP_FILE = /^(?:ARCHITECTURE-AWARENESS\.md|ARCHITECTURE-ORIENTATION-AWARENESS\.md|BRANCH-DELTA\.md|references\/|history\/)/;
 const MAP_REF = /^(?:awareness\/)?(?:ARCHITECTURE-AWARENESS#|ARCHITECTURE-ORIENTATION-AWARENESS#|references\/|history\/)/;
+/** @param {HookInput} input @param {string} root @param {Docs} docs @returns {string[]} */
 function architectureWrites(input, root, docs) {
   const name = input.tool_name || '';
   const t = input.tool_input || {};
+  /** @param {string} p @returns {string | null} */
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
   const arch = path.resolve(root, docsRootEnv(), 'architecture'); // the legacy home, held until its move
   const aware = path.resolve(root, docsRootEnv(), 'awareness');
   const archs = [...new Set([arch, real(arch) || arch])];
   const awares = [...new Set([aware, real(aware) || aware])];
+  /** @param {string[]} dirs @param {string} abs @returns {string | undefined} */
   const within = (dirs, abs) => dirs.map((a) => path.relative(a, abs)).find((rel) => !rel.startsWith('..') && !path.isAbsolute(rel));
   // under awareness/ only the map's own files are held: the run book and the other parts write while a seat is out
+  /** @param {string} abs @returns {boolean} */
   const inside = (abs) => within(archs, abs) !== undefined
     || MAP_FILE.test((within(awares, abs) || '').split(path.sep).join('/'));
   // a new file has no real path yet: its folder's (macOS /tmp is /private/tmp) decides
+  /** @param {string} abs @returns {boolean} */
   const under = (abs) => inside(abs) || inside(real(abs) || path.join(real(path.dirname(abs)) || path.dirname(abs), path.basename(abs)));
   const out = [];
   if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) {
@@ -1611,8 +1854,8 @@ function architectureWrites(input, root, docs) {
     for (const w of writeTargets(t.command)) if (!isUnknown(w) && under(path.resolve(base, w.replace(/^['"]|['"]$/g, '')))) out.push(w);
     for (const m of t.command.matchAll(/docs\.js["']?[ \t]+set[ \t]+['"]?([\w#.\/-]+)/g)) {
       let file = null;
-      try { file = docs && typeof docs.findFile === 'function' ? docs.findFile(m[1].split('#')[0]) : null; } catch { /* an unresolved ref */ }
-      if (/^architecture\//.test(m[1]) || MAP_REF.test(m[1]) || (file && under(file))) out.push(m[1]);
+      try { file = docs && typeof docs.findFile === 'function' ? docs.findFile(/** @type {string} */ (/** @type {string} */ (m[1]).split('#')[0])) : null; } catch { /* an unresolved ref */ }
+      if (/^architecture\//.test(/** @type {string} */ (m[1])) || MAP_REF.test(/** @type {string} */ (m[1])) || (file && under(file))) out.push(/** @type {string} */ (m[1]));
     }
   }
   return out;
@@ -1622,6 +1865,7 @@ function architectureWrites(input, root, docs) {
 // ends with its tool_result unless the result says it went to the background; a background seat ends with a DELIVERED
 // task notification carrying a status, or its `[Subagent hand-back]` message (the stop contract's reading: a queue
 // `enqueue` row is not delivered yet), or a TaskStop naming it. null when the transcript cannot be read.
+/** @param {string} transcriptPath @param {SeatScan | undefined} scan @returns {SeatScan | null} */
 function seatsOut(transcriptPath, scan) {
   let at = scan && Number.isFinite(scan.at) ? scan.at : 0;
   let out = scan && scan.out && typeof scan.out === 'object' ? { ...scan.out } : {};
@@ -1641,14 +1885,16 @@ function seatsOut(transcriptPath, scan) {
   const start = from > at ? buf.indexOf(0x0a) + 1 : 0; // a window cut mid-row drops that row
   const end = buf.lastIndexOf(0x0a);
   if (end < start) return { at: from + start, out };
+  /** @param {(id: string) => boolean} named */
   const settle = (named) => { for (const [id, s] of Object.entries(out)) if (named(id) || (s.agent && named(s.agent))) delete out[id]; };
+  /** @param {unknown} c @returns {string} */
   const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '');
   for (const line of buf.toString('utf8', start, end + 1).split('\n')) {
     if (!line) continue;
     const dispatch = line.includes('-analyzer') && line.includes('"tool_use"');
     const notice = line.includes('<task-notification>') || line.includes('<agent-message');
     const ids = Object.keys(out);
-    const touches = ids.length > 0 && ids.some((id) => line.includes(id) || (out[id].agent && line.includes(out[id].agent)));
+    const touches = ids.length > 0 && ids.some((id) => line.includes(id) || (/** @type {SeatOut} */ (out[id]).agent && line.includes(/** @type {string} */ (/** @type {SeatOut} */ (out[id]).agent))));
     if (!dispatch && !notice && !touches) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
@@ -1673,7 +1919,7 @@ function seatsOut(transcriptPath, scan) {
         const r = textOf(b.content);
         const meta = o.toolUseResult && typeof o.toolUseResult === 'object' ? o.toolUseResult : {};
         if (!b.is_error && (meta.status === 'async_launched' || meta.isAsync === true || /\bAsync agent launched\b/i.test(r))) {
-          out[b.tool_use_id].agent = String(meta.agentId || (/\bagentId:\s*([\w-]+)/.exec(r) || [])[1] || '');
+          /** @type {SeatOut} */ (out[b.tool_use_id]).agent = String(meta.agentId || (/\bagentId:\s*([\w-]+)/.exec(r) || [])[1] || '');
         } else delete out[b.tool_use_id]; // its report, or a launch that failed
       }
     }
@@ -1682,14 +1928,15 @@ function seatsOut(transcriptPath, scan) {
     const note = o.type === 'user' ? textOf(content) : o.type === 'queue-operation' ? (o.operation === 'enqueue' ? '' : o.content) : att;
     if (typeof note !== 'string' || !note) continue;
     for (const n of note.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)) {
-      if (!/<status>[^<]+<\/status>/.test(n[1])) continue;
-      const named = [/<task-id>([^<]+)<\/task-id>/.exec(n[1]), /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(n[1])].filter(Boolean).map((m) => m[1].trim());
+      if (!/<status>[^<]+<\/status>/.test(/** @type {string} */ (n[1]))) continue;
+      const named = /** @type {RegExpExecArray[]} */ ([/<task-id>([^<]+)<\/task-id>/.exec(/** @type {string} */ (n[1])), /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(/** @type {string} */ (n[1]))].filter(Boolean)).map((m) => /** @type {string} */ (m[1]).trim());
       settle((id) => named.includes(id));
     }
     for (const m of note.matchAll(/<agent-message from="([\w-]+)">\s*\[Subagent hand-back\]/g)) settle((id) => id === m[1]);
   }
   return { at: from + end + 1, out };
 }
+/** @param {HookInput} input @param {string} root @param {Docs} docs @returns {boolean} */
 function seatHold(input, root, docs) {
   if (input.agent_id || docsOff('gate')) return false;
   const writes = architectureWrites(input, root, docs);
@@ -1720,10 +1967,11 @@ function seatHold(input, root, docs) {
   blockRow(root, input, reason);
   return true;
 }
+/** @param {HookInput} input @param {string} reason @param {string} [route] */
 const deny = (input, reason, route) => {
   // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
-  let text = PATH_LINE ? require('./preferences-session.js').withPathLine(reason, PATH_LINE) : reason;
+  let text = PATH_LINE ? /** @type {PreferencesSession} */ (/** @type {unknown} */ (require('./preferences-session.js'))).withPathLine(reason, PATH_LINE) : reason;
   if (ENTRY && text.length + 2 + ENTRY.text.length <= 7000 && claimed()) text += `\n\n${ENTRY.text}`;
   WROTE = true;
   blockWrite(input, text, route);
@@ -1731,6 +1979,7 @@ const deny = (input, reason, route) => {
 
 // Before this call runs, the tree is still the one the session found when the main session has written nothing and run
 // no command that may write: a snapshot taken now is the start's. A seat keeps its own.
+/** @param {HookInput} input @param {string} root @param {Docs} docs @param {State} state */
 function deferredSnapshot(input, root, docs, state) {
   if (state.snapshot || input.agent_id || typeof docs.setDeadline !== 'function') return;
   if ((state.snapshotTries || 0) >= DEFERRED_SNAPSHOT_TRIES) return;
@@ -1743,6 +1992,7 @@ function deferredSnapshot(input, root, docs, state) {
   log(root, input, { event: 'snapshot-deferred', taken: Boolean(state.snapshot), try: state.snapshotTries });
 }
 
+/** @param {HookInput} input @param {string} root @param {Docs} docs @param {State} state */
 function preToolUse(input, root, docs, state) {
   deferredSnapshot(input, root, docs, state);
   const home = HOME || root;
@@ -1758,19 +2008,21 @@ function preToolUse(input, root, docs, state) {
   const isWrite = fileWrite || isShellTool(name);
   let roots = ['src', 'tests'];
   if (isWrite) { try { roots = docs.loadWatch().sourceRoots; } catch {} }
-  const command = typeof (input.tool_input || {}).command === 'string' ? input.tool_input.command : '';
+  const command = typeof (input.tool_input || {}).command === 'string' ? /** @type {string} */ (/** @type {ToolInput} */ (input.tool_input).command) : '';
   if (isShellTool(name)) {
     recordRun(input, command);
     recordMoved(home, input, stashMoves(command, typeof input.cwd === 'string' && input.cwd ? input.cwd : home, home));
   }
   // a member call's named writes are the owner's, placed by the command's own cd; the unknown-write markers stay writeTargets'
-  const named = (c) => (MEMBER ? [...relative(root, OWNER.targets), ...writeTargets(c).filter(isUnknown)] : writeTargets(c));
+  /** @param {string} c @returns {string[]} */
+  const named = (c) => (MEMBER ? [...relative(root, /** @type {NonNullable<Owner>} */ (OWNER).targets), ...writeTargets(c).filter(isUnknown)] : writeTargets(c));
   const shellWrites0 = isShellTool(name) ? named(command) : null;
   // a computed interpreter write that only touches scratch paths is dropped here (U27-2), so it neither holds nor attributes
   // ... and so does one whose every path word is the plugin's own state (B16): its script body naming 'tests/' is no source write
   const shellWrites = shellWrites0 && shellWrites0.includes(UNKNOWN_INTERPRETER_WRITE)
     && (scratchOnly(command, root, input.cwd) || pluginStateOnly(interpreterPathWords(command), root))
     ? shellWrites0.filter((t) => t !== UNKNOWN_INTERPRETER_WRITE) : shellWrites0;
+  /** @type {string[]} */
   let wrote = [];
   if (fileWrite) wrote = paths;
   else if (shellWrites) {
@@ -1787,9 +2039,12 @@ function preToolUse(input, root, docs, state) {
   };
   // The preferences docs earn no credit here (audit 2026-10-21 PF-8): they carry no covers, and reading the personal doc
   // said nothing about the section that governs the target - preferences-session.js hands them over itself.
+  /** @type {string | null} */
   let prefsDir = null;
   try { prefsDir = docs.domainDir('preferences'); } catch {}
+  /** @param {string | null | undefined} f @returns {boolean} */
   const notPrefs = (f) => !prefsDir || !f || path.relative(prefsDir, f).startsWith('..');
+  /** @param {string} c @returns {boolean} */
   const prefsRef = (c) => {
     if (!prefsDir) return false;
     if (!String(c).includes('#') && /\.md$/i.test(String(c))) return !notPrefs(path.resolve(root, String(c)));
@@ -1807,6 +2062,7 @@ function preToolUse(input, root, docs, state) {
     return;
   }
   if (!isWrite) return;
+  /** @param {string} p @returns {boolean} */
   const inRoots = (p) => roots.some((x) => p === x || p.startsWith(`${x}/`));
   let targets = wrote.map(unWorktree).filter(inRoots).filter((p) => !pluginStateOnly([p], root));
   // A run artifact is no source change (audit 2026-10-11 SD09, session 5f9fec85: `rm -f` of a git-ignored `.trx` under
@@ -1837,14 +2093,16 @@ function preToolUse(input, root, docs, state) {
   if (unattended(input, { ...process.env, CLAUDE_PROJECT_DIR: home })) { log(root, input, { event: 'bypass', target: targets[0], why: 'unattended' }); unattendedRow(root, input, 'docs hold'); allow(); return; }
   gate.holds++;
   saveState(input.session_id, state);
+  /** @type {ReturnType<Docs['where']>} */
   let hits = [];
   try { hits = docs.where(targets, 3).filter((h) => notPrefs(h.file) && !isRecomputedRef(docs, h.id)); } catch {}
   // Only a section that DECLARES a cover of the target is pasted (audit 2026-10-10 C03 / C23: a word match on a
   // cover-less section was pasted as 'the convention this change follows' for a test helper - ab61627f, f24eb967 - and
   // a module-size inventory for a one-line fix - 8f44a003); word-only hits are named as candidates, and the hold does
   // not repeat. The code style is a preferences doc since 2026-10-21, handed over by preferences-session.js.
-  const covering = hits.filter((h) => { try { return h.covers && h.covers.length > 0 && docs.matches(h.covers, targets[0]); } catch { return false; } });
+  const covering = hits.filter((h) => { try { return h.covers && h.covers.length > 0 && docs.matches(h.covers, /** @type {string} */ (targets[0])); } catch { return false; } });
   const first = covering[0];
+  /** @param {{ id: string, chars: number }} h @returns {string} */
   const shown = (h) => `${h.id} (${h.chars} chars, \`${READ} show ${h.id}\`)`;
   let reason;
   if (!hits.length) {
@@ -1884,11 +2142,13 @@ function preToolUse(input, root, docs, state) {
 // against, and what each answer costs. The quoted line is ONE sentence (docs.js caps it at 200 chars), so the ask is
 // a fixed size whatever the section grew to. The --expect hash is of the text being shown here: a rewrite of a
 // section that moved meanwhile is refused instead of silently dropping whoever moved it.
+/** @param {Docs} docs @param {string[]} files @param {AskRow[]} refs @returns {string[]} */
 function askLines(docs, files, refs) {
   const one = refs.length === 1;
   const subject = files.length === 1 ? 'this file' : 'these files';
   let mode = 'git';
   let branch = '';
+  /** @type {boolean | undefined} */
   let mainline = true;
   try { mode = docs.docsMode(); branch = docs.branch() || ''; mainline = docs.isMainline(branch); } catch {}
   // What saving the doc costs, which is the whole difference between the two versioning modes. On mainline under
@@ -1908,7 +2168,7 @@ function askLines(docs, files, refs) {
       ];
   return [
     ...(one
-      ? [`One section documents ${subject} - '${refs[0].heading}', in ${refs[0].file}:`, `  "${refs[0].first}"`]
+      ? [`One section documents ${subject} - '${/** @type {AskRow} */ (refs[0]).heading}', in ${/** @type {AskRow} */ (refs[0]).file}:`, `  "${/** @type {AskRow} */ (refs[0]).first}"`]
       : [`${refs.length} sections document ${subject}:`, ...refs.flatMap((r) => ['', `  '${r.heading}', in ${r.file}:`, `    "${r.first}"`])]),
     '',
     one ? 'Does your change still leave that true?' : 'Do your changes still leave those true?',
@@ -1928,12 +2188,13 @@ function askLines(docs, files, refs) {
 // can save a rewrite of that file, so offering `set` would be a command nobody may act on. It has to be
 // readable without knowing any of this machinery: name what happened in plain words (a person owns this
 // text), quote it, and say what to do about a contradiction - report it, not fix it.
+/** @param {string[]} files @param {WarnRow[]} refs @returns {string[]} */
 function warnLines(files, refs) {
   const one = refs.length === 1;
   const subject = files.length === 1 ? 'this file' : 'these files';
   return [
     ...(one
-      ? [`A DECISION recorded by a person covers ${subject} - '${refs[0].heading}', in ${refs[0].file}:`, `  "${refs[0].first}"`]
+      ? [`A DECISION recorded by a person covers ${subject} - '${/** @type {WarnRow} */ (refs[0]).heading}', in ${/** @type {WarnRow} */ (refs[0]).file}:`, `  "${/** @type {WarnRow} */ (refs[0]).first}"`]
       : [`${refs.length} DECISIONS recorded by a person cover ${subject}:`, ...refs.flatMap((r) => ['', `  '${r.heading}', in ${r.file}:`, `    "${r.first}"`])]),
     '',
     one
@@ -1966,6 +2227,7 @@ const HANDBACK_LAST = [
   '(docs ok, or the section you rewrote), then your report unchanged - its status: and contract_version: lines,',
   'where it has them, as they were.',
 ];
+/** @param {Docs} docs @param {string[]} files @param {AskRow[]} asks @param {WarnRow[]} [warnings] @param {string[]} [closing] @param {DeadRow[]} [dead] @returns {string} */
 function finishAsk(docs, files, asks, warnings = [], closing = [], dead = []) {
   const named = `${files.slice(0, FILES_NAMED).join(', ')}${files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : ''}`;
   const parts = [`Docs check: you changed ${named}`];
@@ -1983,6 +2245,7 @@ function finishAsk(docs, files, asks, warnings = [], closing = [], dead = []) {
 // file written within 30s of either edge, or with no transcript, stays the session's.
 const IDLE_GAP_MS = 10 * 60 * 1000;
 const IDLE_EDGE_MS = 30 * 1000;
+/** @param {string} transcriptPath @returns {[number, number][]} */
 function idleSpans(transcriptPath) {
   try {
     const size = fs.statSync(transcriptPath).size;
@@ -1990,14 +2253,17 @@ function idleSpans(transcriptPath) {
     const fd = fs.openSync(transcriptPath, 'r');
     const buf = Buffer.alloc(size - from);
     try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); }
+    /** @type {number[]} */
     const times = [];
-    for (const m of buf.toString('utf8').matchAll(/"timestamp"\s*:\s*"([^"]+)"/g)) { const t = Date.parse(m[1]); if (Number.isFinite(t)) times.push(t); }
+    for (const m of buf.toString('utf8').matchAll(/"timestamp"\s*:\s*"([^"]+)"/g)) { const t = Date.parse(/** @type {string} */ (m[1])); if (Number.isFinite(t)) times.push(t); }
     times.sort((a, b) => a - b);
+    /** @type {[number, number][]} */
     const spans = [];
-    for (let i = 1; i < times.length; i++) if (times[i] - times[i - 1] >= IDLE_GAP_MS) spans.push([times[i - 1] + IDLE_EDGE_MS, times[i] - IDLE_EDGE_MS]);
+    for (let i = 1; i < times.length; i++) if (/** @type {number} */ (times[i]) - /** @type {number} */ (times[i - 1]) >= IDLE_GAP_MS) spans.push([/** @type {number} */ (times[i - 1]) + IDLE_EDGE_MS, /** @type {number} */ (times[i]) - IDLE_EDGE_MS]);
     return spans;
   } catch { return []; }
 }
+/** @param {string} root @param {string[]} files @param {string | undefined} transcriptPath @returns {Set<string>} */
 function changedWhileIdle(root, files, transcriptPath) {
   const spans = transcriptPath ? idleSpans(transcriptPath) : [];
   if (!spans.length) return new Set();
@@ -2016,16 +2282,20 @@ function changedWhileIdle(root, files, transcriptPath) {
 // registry in the payload (an older Claude Code) reads as none, the old behaviour.
 const MAX_DEFERS = 3;
 const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;
+/** @param {HookInput} input @returns {boolean} */
 const liveBackgroundWork = (input) => input.hook_event_name === 'Stop' && Array.isArray(input.background_tasks)
   && input.background_tasks.some((t) => t && typeof t === 'object' && !SETTLED_STATUS.test(String(t.status || '')));
 
 // A code or architecture preference entry whose Scope: reaches no file (D4 of the docs-watch spec): the capture's own
 // reader decides (preferences.js deadScopes, beside these hooks where preferences-session.js finds it). The user's words
 // are never rewritten - the close names the entry. No copy, a throw or no row adds nothing.
+/** @type {PrefsReader | null | undefined} */
 let prefsReader;
 // The dead rows the witness read of this same Stop found (scopesMayBeDead's miss): taken here instead of listing the
 // tree a second time (final review m8). Null on a cache hit, which reads the tree once below.
+/** @type {DeadRow[] | null} */
 let deadFromWitnesses = null;
+/** @param {string} root @returns {DeadScope[]} */
 function deadScopeRows(root) {
   deadScopeRows.load();
   if (!prefsReader || typeof prefsReader.deadScopes !== 'function' || typeof prefsReader.scopeOf !== 'function') return [];
@@ -2033,9 +2303,9 @@ function deadScopeRows(root) {
     // The vanished file is matched by the reader that found the Scope: dead, so every spelling it reads (a folder, a
     // bare path, a file-name glob, a rooted glob) is judged one way (final review I2).
     const rows = deadFromWitnesses || prefsReader.deadScopes(root).map((r) => ({ file: path.basename(String((r.doc && r.doc.file) || '')), id: r.id, glob: r.glob }));
-    return rows.map((r) => ({ ...r, part: prefsReader.scopeOf(r.glob)[0] }))
+    return rows.map((r) => ({ ...r, part: /** @type {PrefsReader} */ (prefsReader).scopeOf(r.glob)[0] }))
       .filter((r) => r.part && typeof r.part.test === 'function')
-      .map(({ part, ...r }) => ({ ...r, matches: part.test }));
+      .map(({ part, ...r }) => ({ ...r, matches: /** @type {{ test: (file: string) => boolean }} */ (part).test }));
   } catch { return []; }
 }
 deadScopeRows.load = () => {
@@ -2048,6 +2318,7 @@ deadScopeRows.load = () => {
 // reaches, and while the docs keep their times and each of those files still exists, no live Scope can have died since,
 // so the last count stands. A dead one can only revive (a new file), which costs a diff, never a missed name. An older
 // capture copy with no witness reader takes the old read.
+/** @param {string} root @param {State} state @param {string | undefined} sessionId @returns {boolean} */
 function scopesMayBeDead(root, state, sessionId) {
   deadScopeRows.load();
   if (!prefsReader || typeof prefsReader.scopeWitnesses !== 'function' || typeof prefsReader.scopeDocsKey !== 'function') return deadScopeRows(root).length > 0;
@@ -2057,15 +2328,16 @@ function scopesMayBeDead(root, state, sessionId) {
     if (c && c.key === key && Array.isArray(c.witnesses) && c.witnesses.every((f) => fs.existsSync(path.join(root, f)))) return c.dead > 0;
     const w = prefsReader.scopeWitnesses(root);
     deadFromWitnesses = w.filter((x) => !x.witness).map((x) => ({ file: x.file, id: x.id, glob: x.glob }));
-    state.scopes = { key, dead: deadFromWitnesses.length, witnesses: [...new Set(w.map((x) => x.witness).filter(Boolean))] };
+    state.scopes = { key, dead: deadFromWitnesses.length, witnesses: /** @type {string[]} */ ([...new Set(w.map((x) => x.witness).filter(Boolean))]) };
     saveState(sessionId, state);
-    return state.scopes.dead > 0;
+    return /** @type {ScopeCache} */ (state.scopes).dead > 0;
   } catch { return false; }
 }
 
 // A recomputed hit the capture already saw: its domain's watch.json was written after this session started and after
 // every file the hit names last changed (a deleted file has no time, so it keeps the hit). A quality loop recomputes the
 // assessment at its stop, after its fixes, so those fixes are not asked again; a fix made after the recompute is.
+/** @param {string} root @param {Docs} docs @param {Hit} h @param {number} startedAt @returns {boolean} */
 function captureSaw(root, docs, h, startedAt) {
   let w;
   try { w = fs.statSync(path.join(docs.domainDir(h.domain), 'watch.json')).mtimeMs; } catch { return false; }
@@ -2075,6 +2347,7 @@ function captureSaw(root, docs, h, startedAt) {
 
 // The same check for work done outside any subagent - and the only cover skills have, since a skill has no end
 // event of its own and its work lands here.
+/** @param {HookInput} input @param {string} root @param {Docs} docs @param {State} state */
 function stop(input, root, docs, state) {
   // Once per session (state.asked); a continuation a SIBLING Stop hook caused is judged, since what it rewrote is this
   // session's change too (hook-prelude.js, the Stop chain - audit 2026-10-08 S1).
@@ -2086,8 +2359,11 @@ function stop(input, root, docs, state) {
   let scopeRows = null;
   if (!watched && !scopesMayBeDead(root, state, input.session_id)) return;
   let changed;
+  /** @type {Hit[]} */
   let hits = [];
+  /** @type {Hit[]} */
   let rcHits = [];
+  /** @type {DeadScope[]} */
   let dead = [];
   try {
     changed = docs.changedSince(state.snapshot);
@@ -2112,6 +2388,7 @@ function stop(input, root, docs, state) {
     if (stashed.length) log(root, input, { event: 'changed-by-git-stash', files: stashed.slice(0, 5) });
     // an unclaimed change counts only when this session ran a command that may write (recordRun); in a session that only
     // read and edited through its tools, it is another writer's - logged, not asked
+    /** @param {string} f @returns {boolean} */
     const unclaimed = (f) => !seats.has(f) && !others.has(f) && !moved.has(f);
     const unrun = main.ran ? [] : changed.files.filter((f) => !mine.has(f) && unclaimed(f));
     if (unrun.length) log(root, input, { event: 'changed-unclaimed', files: unrun.slice(0, 5) });
@@ -2134,7 +2411,7 @@ function stop(input, root, docs, state) {
       if (typeof docs.refRecomputed === 'function') {
         const all = [...files, ...seatFiles];
         rcHits = docs.watchHits(all, changed.dirs.filter((d) => all.some((f) => f.startsWith(`${d}/`))))
-          .filter((h) => isRecomputedDomain(docs, h.domain) && !captureSaw(root, docs, h, state.snapshot.at));
+          .filter((h) => isRecomputedDomain(docs, h.domain) && !captureSaw(root, docs, h, /** @type {Snapshot} */ (state.snapshot).at));
       }
     }
   } catch { return; }
@@ -2174,5 +2451,5 @@ function stop(input, root, docs, state) {
 module.exports = { pluginStateOnly, writeTargets, consultedBy, toolPaths, toPosix, sweepOldState, sweepRecords, saveState, loadState, sectionRefs, otherSessionWrites, pathsUnder, unknownRoots, stashMoves, seatsOut, architectureWrites, docsRootEnv, asFileTool };
 if (require.main === module) {
   try { main(); entryTail(); if (startNote) { const note = startNote; startNote = ''; emit('SessionStart', note); } slowRow(); }
-  catch (error) { process.stderr.write(`docs-session: ${error.message}\n`); }
+  catch (error) { process.stderr.write(`docs-session: ${/** @type {Error} */ (error).message}\n`); }
 }
