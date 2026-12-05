@@ -1,5 +1,5 @@
 // The session status file (the session-status-file design of 2026-10-29): the plan
-// read's one home in history.js (openPlan, entryFor) and session-status.js, the file a main session keeps under its cwd.
+// read's one home in history.js (openPlan, entryFor) and session-status.mts, the file a main session keeps under its cwd.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -133,12 +133,12 @@ test('entryFor reads the record', () =>
     assert.strictEqual(history.entryFor(root, 'arr'), null, 'not a JSON object');
 });
 
-// --- session-status.js (plan task 3) -----------------------------------------------------------------------------
+// --- session-status.mts (plan task 3) -----------------------------------------------------------------------------
 const SLOW_HOST_GIT_TIMEOUT_MS = 30000;
-const STATUS = path.join(HOOKS, 'session-status.js');
+const STATUS = path.join(HOOKS, 'session-status.mts');
 // session-status.js infers writeStatus's options from their defaults (`{ when? }`, no `deps`, `gate` or `on`) and removeStatus's result
 // without `late`; this states those two, and the rest of the module keeps its inferred types.
-type StatusJs = typeof import('../stack/hooks/session-status.js');
+type StatusJs = typeof import('../stack/hooks/session-status.mts');
 interface SessionStatus extends Omit<StatusJs, 'writeStatus' | 'removeStatus'>
 {
     writeStatus(payload: Deps, fields: Deps, options?: { when?: string; deps?: Deps; gate?: unknown; on?: unknown }): ReturnType<StatusJs['writeStatus']>;
@@ -690,7 +690,7 @@ test('T11 probe rows and cost', (t) =>
     const rows = () => fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', 's1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.strictEqual(S().writeStatus({ session_id: 's1', cwd: root, hook_event_name: 'SessionStart' }, { entry: null }, { when: 'always', deps: { env: { CLAUDE_CONFIG_DIR: ACCOUNT } } }), 'written');
     const [ok] = rows();
-    assert.deepStrictEqual([ok.mode, ok.kind, ok.result, ok.event, ok.hook, typeof ok.ms], ['probe', 'status-write', 'ok', 'SessionStart', 'session-status.js', 'number']);
+    assert.deepStrictEqual([ok.mode, ok.kind, ok.result, ok.event, ok.hook, typeof ok.ms], ['probe', 'status-write', 'ok', 'SessionStart', 'session-status.mts', 'number']);
     const bad = project();
     fs.mkdirSync(path.join(bad, '.alfred', 'state', 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(bad, '.alfred', 'state', 'sessions', 'status'), 'a file');
@@ -1273,7 +1273,7 @@ test('the gate off: a start makes no status folder and leaves one status-gate ro
     const rows = gateRows(g.root, 'gate-off');
     assert.strictEqual(rows.filter((r) => r.kind === 'status-gate').length, 1, 'one row per session');
     const [row] = rows;
-    assert.deepStrictEqual([row.mode, row.kind, row.result, row.event, row.hook, typeof row.ms], ['probe', 'status-gate', 'off', 'SessionStart', 'session-status.js', 'number']);
+    assert.deepStrictEqual([row.mode, row.kind, row.result, row.event, row.hook, typeof row.ms], ['probe', 'status-gate', 'off', 'SessionStart', 'session-status.mts', 'number']);
     assert.strictEqual(rows.length, 1, 'nothing else was written');
 });
 

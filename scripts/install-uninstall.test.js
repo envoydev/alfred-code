@@ -266,12 +266,12 @@ test('uninstall: every stack file and managed entry goes, the user\'s own hook, 
     assert.match(outs[1], /stamp removed/);
 });
 
-// Audit 2026-11-03 SYS-03: the session status file and its exclude line are written in every install (session-status.js),
+// Audit 2026-11-03 SYS-03: the session status file and its exclude line are written in every install (session-status.mts),
 // so uninstall takes both back - the status files and their emptied folders, and only the exclude pair the stack added:
 // the user's own exclude lines and a file of session-inspector's own beside status/ stay.
 test('uninstall: the session status files and the exclude line the stack added go, the user\'s own lines and session-inspector\'s files stay', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.js');
+    const status = require('../stack/hooks/session-status.mts');
     const { result, outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING,
         each: (repo, i) =>
@@ -360,7 +360,7 @@ test('uninstall leaves status files behind a data-root link that leaves the proj
 // their bases, and says so: the stamp stays and uninstall can be run again.
 test('uninstall: past the exclude time limit the pairs and the list stay, and one line says to run it again', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.js');
+    const status = require('../stack/hooks/session-status.mts');
     const repo = path.join(TMP, `late-${seq++}`);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'pipe' });
@@ -387,7 +387,7 @@ test('uninstall: past the exclude time limit the pairs and the list stay, and on
 // repository with no status folder and no pair has nothing to be late for.
 test('uninstall: the installer\'s own uptime is no deadline - a run past 8 s of process age still takes the pair and the list', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.js');
+    const status = require('../stack/hooks/session-status.mts');
     const repo = path.join(TMP, `age-${seq++}`);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'pipe' });
@@ -422,7 +422,7 @@ test('uninstall: a fresh repository with no status folder and no pair is never l
 // folder is still there (another project's, in use) stays whole.
 test('uninstall: a dropped base\'s exclude pair is swept, a pair in use stays', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.js');
+    const status = require('../stack/hooks/session-status.mts');
     const pair = (rel) => `${status.EXCLUDE_COMMENT}\n/${rel}/.claude/session-inspector/status/\n`;
     const { result, outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING,

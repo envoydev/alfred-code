@@ -80,7 +80,7 @@ test('contract: the score file scorecard.js builds has the example\'s keys, in o
 
 test('contract: the session example carries the status file\'s keys, in order, plan last and in its form', () =>
 {
-    const S: { FIELDS: readonly string[] } = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'session-status.js'));
+    const S: { FIELDS: readonly string[] } = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'session-status.mts'));
     const { session } = examples();
     assert.deepStrictEqual([Object.keys(session), keyLines().session], [[...S.FIELDS], [...S.FIELDS]]);
     assert.strictEqual(S.FIELDS[S.FIELDS.length - 1], 'plan');

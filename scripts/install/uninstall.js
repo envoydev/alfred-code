@@ -220,7 +220,7 @@ function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPath, log
     try { if (!fs.readdirSync(rulesDir).length) fs.rmdirSync(rulesDir); } catch { /* none, or the user's files are there */ }
 }
 
-// The session status files session-status.js writes in every install: `<data root>/state/sessions/status/<id>.json` (the kept
+// The session status files session-status.mts writes in every install: `<data root>/state/sessions/status/<id>.json` (the kept
 // data root and the one the hook writes to, no exclude line covers them) and, from an older release, `.claude/session-inspector/status/<id>.json`
 // under the project root and each folder its list names, with the exclude pair it added to the common git dir's
 // `info/exclude` (audit 2026-11-03 SYS-03). That module owns every shape, so it takes them back; only the status files,
@@ -228,7 +228,7 @@ function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPath, log
 function removeSessionStatus({ projectRoot, dataRoot, log = () => {}, note = () => {}, deps = {} })
 {
     let status;
-    try { status = require(path.join(__dirname, '..', '..', 'stack', 'hooks', 'session-status.js')); }
+    try { status = require(path.join(__dirname, '..', '..', 'stack', 'hooks', 'session-status.mts')); }
     catch (e) { note(`session status: not removed - the module could not be loaded (${e.message})`); return; }
     const got = status.removeStatus(projectRoot, { env: { CLAUDE_PROJECT_DIR: projectRoot }, uptime: () => 0, ...deps, ...(dataRoot && dataRoot !== '.alfred' ? { dataRoot } : {}) });
     const rel = (p) => path.relative(projectRoot, p).split(path.sep).join('/');
@@ -246,7 +246,7 @@ function sweepSessionStatus({ projectRoot, dataRoot, log = () => {}, note = () =
     try
     {
         let status;
-        try { status = require(path.join(__dirname, '..', '..', 'stack', 'hooks', 'session-status.js')); }
+        try { status = require(path.join(__dirname, '..', '..', 'stack', 'hooks', 'session-status.mts')); }
         catch (e) { log(`  session status: not swept - the module could not be loaded (${e.message}) - the next session start sweeps them`); return; }
         const got = status.removeStatus(projectRoot, { env: { CLAUDE_PROJECT_DIR: projectRoot }, uptime: () => 0, ...deps, ...(dataRoot && dataRoot !== '.alfred' ? { dataRoot } : {}) }, { rootMinAgeMs: status.SWEEP_ROOT_MIN_AGE_MS });
         const rel = (p) => path.relative(projectRoot, p).split(path.sep).join('/');

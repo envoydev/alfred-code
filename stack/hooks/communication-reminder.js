@@ -587,9 +587,9 @@ if (payload.hook_event_name === 'UserPromptSubmit') {
     ...(modes.message ? { systemMessage: modes.message } : {}),
     hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: (modes.line ? `${modes.line}\n` : '') + BUDGET_TEXT + replyNote() + extra + repeat + nudge + refused + modes.context + rulesSummary() },
   }));
-  // The session status file (session-status.js): this prompt's autoRun and scoring, under history-session's own gates.
+  // The session status file (session-status.mts): this prompt's autoRun and scoring, under history-session's own gates.
   // The stand-down runs as the write's gate, only once the compare says a write is due (R137).
-  try { if (pre) require('./session-status.js').onPrompt(payload, modes, () => !pre.standDown('history-session')); } catch { /* the status file never costs the prompt */ }
+  try { if (pre) require('./session-status.mts').onPrompt(payload, modes, () => !pre.standDown('history-session')); } catch { /* the status file never costs the prompt */ }
   process.exit(0);
 }
 

@@ -288,7 +288,7 @@ test('a seat\'s own compaction start writes no entry and injects nothing', () =>
 
 // --- the session status file (2026-10-29, plan task 4): written at SessionStart and on a change at Stop, pruned and
 // kept out of git. Each git case hands the hook a HOME outside the project (P3): gitTopOf stops at the home folder.
-const { EXCLUDE_COMMENT } = require(path.join(HOOKS, 'session-status.js')) as typeof import('../stack/hooks/session-status.js');
+const { EXCLUDE_COMMENT } = require(path.join(HOOKS, 'session-status.mts')) as typeof import('../stack/hooks/session-status.mts');
 // The status file lives in the data root (the later-items design, Part 1); an older release's folder is the sweep's alone.
 const statusOf = (base: string, id: string): string => path.join(base, '.alfred', 'state', 'sessions', 'status', `${id}.json`);
 const legacyStatusOf = (base: string, id: string): string => path.join(base, '.claude', 'session-inspector', 'status', `${id}.json`);
@@ -396,7 +396,7 @@ test('T7 fail-open and change-only', () => {
   const bare = tmpDir('history-session-bare-');
   try {
     const extra = { HOME: home };
-    for (const f of fs.readdirSync(HOOKS)) if (f !== 'session-status.js' && !fs.statSync(path.join(HOOKS, f)).isDirectory()) fs.copyFileSync(path.join(HOOKS, f), path.join(bare, f));
+    for (const f of fs.readdirSync(HOOKS)) if (f !== 'session-status.mts' && !fs.statSync(path.join(HOOKS, f)).isDirectory()) fs.copyFileSync(path.join(HOOKS, f), path.join(bare, f));
     run(root, { hook_event_name: 'Stop', session_id: 's1', transcript_path: transcript(root, 's1', [['Ship it?', 'Yes']]) }, extra);
     const without = run(root, { hook_event_name: 'SessionStart', session_id: 's3', source: 'startup' }, extra, path.join(bare, 'history-session.js'));
     const folder = path.join(root, '.alfred', 'state', 'sessions', 'status');

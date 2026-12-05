@@ -1346,7 +1346,7 @@ test('PF-23: after a compaction the answer language follows the personal prefere
 
 // ---- 2026-10-30: Claude Code's idle compaction (about an hour after the last reply, before the prompt cache expires)
 // is no context limit, so it never lowers the fresh-session trigger nor the status file's resumeAt (the user's must-hold).
-const STATUS_JS = path.join(__dirname, '..', 'stack', 'hooks', 'session-status.js');
+const STATUS_JS = path.join(__dirname, '..', 'stack', 'hooks', 'session-status.mts');
 const FRESH_JS = path.join(__dirname, '..', 'stack', 'hooks', 'fresh-session.js');
 const MIN = 60000;
 const ago = (ms) => new Date(Date.now() - ms).toISOString();

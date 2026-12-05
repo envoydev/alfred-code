@@ -308,7 +308,7 @@ if (PLAN_CALL && (PLAN_CALL.verb === 'resume' || (planStatusEngine().VERBS.write
   try {
     let gate = () => true;
     try { const prelude = require('./hook-prelude.js'); gate = () => !prelude.standDown('history-session'); } catch { /* no prelude: the write stands */ }
-    require('./session-status.js').onPlan(payload, PLAN_CALL.dir, gate);
+    require('./session-status.mts').onPlan(payload, PLAN_CALL.dir, gate);
   } catch { /* the Stop's fallback sets it */ }
 }
 const ASK_GAP = IS_HOLD_CALL && !IS_SKILL_CALL ? askGapArm() : null;

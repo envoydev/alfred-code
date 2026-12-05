@@ -1557,7 +1557,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     PF1 (3.12; R27, R28): on a plan folder the tick is a shell call of `plan-status.js done`, judged BEFORE it runs,
     so it arms only when the task it names is `in_progress` or `blocked` in `status.json`; a hold whose task is not
     `done` on disk when the next change arrives is dropped with one `tick-hold` row, outcome `not-landed` (the done
-    was refused). Every shell call naming a plan also runs `session-status.js onPlan` here (THE STATUS FILE, under
+    was refused). Every shell call naming a plan also runs `session-status.mts onPlan` here (THE STATUS FILE, under
     history-session). Measured on macOS, `shell-guards.js` PreToolUse Bash, 20 runs each: a plain `git status --short`
     median 57.6 ms, a plan call with the status file already naming the plan 61.0 ms - 3.4 ms more. The flat
     Edit-of-a-card tick stays, marked.
@@ -1790,7 +1790,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read
     back after the start hook's write, since the two run in parallel; a compaction's start re-emits both context lines and
     no `systemMessage`. A seat's prompt carries none: the session that receives its report grades what it acts on.
-    After its stdout write it hands `modesText`'s own `autoRun` and `scoring` to `session-status.js onPrompt`, under
+    After its stdout write it hands `modesText`'s own `autoRun` and `scoring` to `session-status.mts onPrompt`, under
     `standDown('history-session')`, which rewrites the status file only when one of the two changed (spec section 4).
     The stand-down runs as the write's gate, after the compare (R137): every prompt pays the module's require and one
     small read (~2.5 ms measured, 2026-11-04) even where history-session is off - the trade for no stand-down stats on
@@ -2044,7 +2044,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     the writer script, required on first use; an unreadable one gives the path alone - PF1) - and prunes past 200 records or 180 days. No model call, fail-open, `ALFRED_CODE_HISTORY=0` off (nothing recorded or injected); an update moves the stack's
     old on seed `1` to `3` (`history-switch-is-a-count`).
     THE STATUS FILE (session-inspector, the user's contract of 2026-10-29; the sections cited are its spec's):
-    `session-status.js`, a module with
+    `session-status.mts`, a module with
     no stdin carried beside the hooks (`HOOK_MODULES`, lint's ENGINES), keeps `<root>/<data root>/state/sessions/status/<session
     id>.json` (`.alfred/...` unless an absolute `ALFRED_CODE_DATA_PATH` moves the data root; `statusFolder`), schema 1 - `schema`, `session`, `fullContext`, `updatedAt`, `model`, `window`, `resumeAt`, `autoRun`,
     `scorer`, `autoCompact`, `handoffPrompt`, `plan`, a public contract that only ever gains fields. It sat in `<root>/.claude/session-inspector/status/` through 3.12.1;

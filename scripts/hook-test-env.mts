@@ -151,7 +151,7 @@ export const userPick = (source: string | null = 'user_temporary'): { permission
     (source === null ? {} : { permissionDecision: { decision: 'accept', source, grantScope: 'once', reasonCode: 'unknown' } });
 
 // The account folder a suite hands a hook as CLAUDE_CONFIG_DIR when the hook must read the status-file gate as open: a
-// settings.json enabling `alfred-mods@test`, the one thing that opens it (session-status.js readerOn). One per process,
+// settings.json enabling `alfred-mods@test`, the one thing that opens it (session-status.mts readerOn). One per process,
 // made on first use and removed when the suite ends.
 const STATUS_ACCOUNT_SETTINGS = { enabledPlugins: { 'alfred-mods@test': true } };
 let statusAccountDir: string | null = null;

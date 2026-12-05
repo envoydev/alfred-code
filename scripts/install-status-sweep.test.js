@@ -11,7 +11,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const status = require('../stack/hooks/session-status.js');
+const status = require('../stack/hooks/session-status.mts');
 const { sweepSessionStatus } = require('./install/uninstall.js');
 
 const COPY_ENV = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };

@@ -29,7 +29,7 @@ interface Parts { name: string; matcher: unknown; args: string }
 interface Payload { hook_event_name?: string; cwd?: string; agent_id?: unknown; session_id?: unknown; transcript_path?: unknown }
 interface HistoryResult { entry: ReturnType<HistoryModule['upsert']>; block: string }
 type HistoryModule = typeof import('./history-command.mts');
-type StatusModule = typeof import('./session-status.js');
+type StatusModule = typeof import('./session-status.mts');
 type TurnCheckModule = typeof import('./check-turn-build-command.mts');
 
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
@@ -116,7 +116,7 @@ function history(payload: Payload): HistoryResult {
   return NONE;
 }
 
-// The session status file (session-status.js, 2026-10-29): written under this hook's own gates, after its output -
+// The session status file (session-status.mts, 2026-10-29): written under this hook's own gates, after its output -
 // ALFRED_CODE_HISTORY=0 is no gate, the file is written with no handoff prompt. Returns the session start's modes line.
 function status(payload: Payload, entry: HistoryResult['entry']): string {
   if (historyOff) return '';
@@ -124,7 +124,7 @@ function status(payload: Payload, entry: HistoryResult['entry']): string {
   try { cursorOff = (require('./hook-prelude.js') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
   if (cursorOff) return '';
   try {
-    const S = require(path.join(import.meta.dirname, 'session-status.js')) as StatusModule;
+    const S = require(path.join(import.meta.dirname, 'session-status.mts')) as StatusModule;
     const event = payload.hook_event_name || '';
     if (event === 'SessionStart' && !payload.agent_id) return S.onSessionStart(payload, entry) || '';
     if (event === 'Stop') S.onStop(payload, entry);
