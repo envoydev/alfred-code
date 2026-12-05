@@ -62,7 +62,7 @@ interface ServerDef
 
 // ---------------------------------------------------------------- starting a command on every OS
 // A copy of scripts/install/runtime.mts commandPlan and its helpers: a copied skill cannot reach scripts/, and a user's
-// server is often an npm shim (`npx.cmd`) that Node cannot start without cmd.exe. scripts/tools-mcp-client.test.js
+// server is often an npm shim (`npx.cmd`) that Node cannot start without cmd.exe. scripts/tools-mcp-client.test.mts
 // holds the two equal - change both or neither.
 const STARTABLE = ['.com', '.exe', '.bat', '.cmd'];
 const isFileOnDisk = (p: string): boolean => { try { return fs.statSync(p).isFile(); } catch { return false; } };

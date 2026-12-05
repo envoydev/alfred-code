@@ -1,14 +1,14 @@
-'use strict';
 // The MCP list client the tools capture and the pins refresh share: initialize, then tools/list, over stdio or HTTP,
 // with each tool's read-only / destructive hints and its first required string argument. A fixture server stands in.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const http = require('node:http');
-const { listStdio, listHttp, listServer, expand, commandPlan } = require('../stack/skills/capture-preferences/scripts/mcp-client.mts');
-const rt = require('./install/runtime.mts');
+import assert from 'node:assert';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { listStdio, listHttp, listServer, expand, commandPlan } from '../stack/skills/capture-preferences/scripts/mcp-client.mts';
+import * as rt from './install/runtime.mts';
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-client-'));
 const FIXTURE = path.join(DIR, 'fixture.js');
@@ -39,8 +39,8 @@ setInterval(() => {}, 1000);
 `);
 test.after(() => fs.rmSync(DIR, { recursive: true, force: true }));
 
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await new Promise((r) => setTimeout(r, 25)); } return fn(); };
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const until = async (fn: () => boolean, ms: number): Promise<boolean> => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await new Promise((r) => setTimeout(r, 25)); } return fn(); };
 
 test('listStdio returns names, hints and the first required string argument', async () =>
 {
@@ -98,7 +98,11 @@ test('a plugin server starts with CLAUDE_PLUGIN_ROOT', async () =>
 {
     const env = { ...process.env };
     delete env.CLAUDE_PLUGIN_ROOT;
-    const named = (r) => r.tools.map((t) => t.name).filter((n) => n.startsWith('root='));
+    const named = (r: Awaited<ReturnType<typeof listServer>>): string[] =>
+    {
+        assert.ok(r.ok, JSON.stringify(r));
+        return r.tools.map((t) => t.name).filter((n) => n.startsWith('root='));
+    };
     const plugin = await listServer({ command: process.execPath, args: [FIXTURE, 'rootenv'] }, { env, pluginRoot: DIR });
     assert.strictEqual(plugin.ok, true, JSON.stringify(plugin));
     assert.deepStrictEqual(named(plugin), [`root=${DIR}`]);
@@ -110,7 +114,7 @@ test('a plugin server starts with CLAUDE_PLUGIN_ROOT', async () =>
 
 test('listHttp initializes, echoes the session id and reads an SSE answer', async () =>
 {
-    const seen = [];
+    const seen: { method: string; session: string | string[] | null; auth: string | null }[] = [];
     const server = http.createServer((req, res) =>
     {
         let body = '';
@@ -131,14 +135,16 @@ test('listHttp initializes, echoes the session id and reads an SSE answer', asyn
             res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'search', annotations: { readOnlyHint: true }, inputSchema: { required: ['query'], properties: { query: { type: 'string' } } } }] } })}\n\n`);
         });
     });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
     try
     {
-        const url = `http://127.0.0.1:${server.address().port}/mcp`;
+        const address = server.address();
+        assert.ok(address !== null && typeof address === 'object', 'the fixture server listens on a port');
+        const url = `http://127.0.0.1:${address.port}/mcp`;
         const r = await listServer({ type: 'http', url, headers: { Authorization: 'Bearer ${TOKEN}' } }, { env: { TOKEN: 't0k' } });
         assert.deepStrictEqual(r, { ok: true, tools: [{ name: 'search', readOnly: true, destructive: null, target: 'query' }] });
         assert.deepStrictEqual(seen.map((s) => s.method), ['initialize', 'notifications/initialized', 'tools/list']);
-        assert.strictEqual(seen[2].session, 's1');
+        assert.strictEqual(seen[2]?.session, 's1');
         assert.ok(seen.every((s) => s.auth === 'Bearer t0k'));
     }
     finally { server.close(); }
@@ -158,8 +164,10 @@ test('an sse registration is not listed', async () =>
 
 test('commandPlan matches install/runtime.mts on win32', () =>
 {
-    const resolve = (bin) => ({ npx: 'C:\\n\\npx.cmd', uvx: 'C:\\u\\uvx.exe', node: 'C:\\n\\node.exe' })[bin] || '';
-    for (const [bin, argv] of [['npx', ['-y', 'a b&c', '%PATH%']], ['uvx', ['--from', 'x', 'y']], ['node', ['s.js']], ['missing', []], ['npx', ['two\nlines']]])
+    const known: Record<string, string> = { npx: 'C:\\n\\npx.cmd', uvx: 'C:\\u\\uvx.exe', node: 'C:\\n\\node.exe' };
+    const resolve = (bin: string): string => known[bin] || '';
+    const cases: [string, string[]][] = [['npx', ['-y', 'a b&c', '%PATH%']], ['uvx', ['--from', 'x', 'y']], ['node', ['s.js']], ['missing', []], ['npx', ['two\nlines']]];
+    for (const [bin, argv] of cases)
         assert.deepStrictEqual(commandPlan(bin, argv, { env: {} }, { platform: 'win32', resolve }), rt.commandPlan(bin, argv, { env: {} }, { platform: 'win32', resolve }));
     assert.deepStrictEqual(commandPlan('npx', ['-y'], {}, { platform: 'darwin' }), { cmd: 'npx', args: ['-y'], opts: { windowsHide: true } });
 });
@@ -194,9 +202,9 @@ test('a hung server under a wrapper is killed with its tree, and the caller exit
     const wrapper = WRAPPER;
     const pids = path.join(DIR, 'tree');
     fs.mkdirSync(pids, { recursive: true });
-    const client = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'mcp-client.mts');
+    const client = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'mcp-client.mts');
     const t0 = Date.now();
-    const r = require('node:child_process').spawnSync(process.execPath, ['-e', `require(${JSON.stringify(client)}).listStdio(process.execPath, [${JSON.stringify(wrapper)}], { timeoutMs: 1000 }).then((x) => console.log(JSON.stringify(x)))`],
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(client)}).listStdio(process.execPath, [${JSON.stringify(wrapper)}], { timeoutMs: 1000 }).then((x) => console.log(JSON.stringify(x)))`],
         { encoding: 'utf8', env: { ...process.env, TREE: pids }, timeout: 15000 });
     const took = Date.now() - t0;
     const living = [];
@@ -207,7 +215,7 @@ test('a hung server under a wrapper is killed with its tree, and the caller exit
             let pid = 0;
             try { pid = Number(fs.readFileSync(path.join(pids, who), 'utf8')); } catch { continue; }
             let alive = true;
-            for (let i = 0; i < 40 && alive; i++) { try { process.kill(pid, 0); require('node:child_process').spawnSync('sleep', ['0.05']); } catch { alive = false; } }
+            for (let i = 0; i < 40 && alive; i++) { try { process.kill(pid, 0); spawnSync('sleep', ['0.05']); } catch { alive = false; } }
             if (alive) living.push(`${who} ${pid}`);
         }
         assert.strictEqual(r.stdout.trim(), JSON.stringify({ ok: false, why: 'timed out at 1s' }), r.stderr);
@@ -229,9 +237,9 @@ test('tools.js stopped mid-listing takes the listed server and its tree with it'
     fs.mkdirSync(pids, { recursive: true });
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tools-stop-'));
     fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { slow: { command: process.execPath, args: [wrapper] } } }));
-    const tools = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
+    const tools = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
     const config = fs.mkdtempSync(path.join(os.tmpdir(), 'tools-stop-config-'));
-    const child = require('node:child_process').spawn(process.execPath, [tools, 'inventory', '--project', root],
+    const child = spawn(process.execPath, [tools, 'inventory', '--project', root],
         { env: { ...process.env, TREE: pids, CLAUDE_CONFIG_DIR: config, PATH: path.dirname(process.execPath), ALFRED_CODE_DATA_PATH: '' }, stdio: 'ignore' });
     const living = [];
     try

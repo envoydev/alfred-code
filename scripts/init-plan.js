@@ -39,7 +39,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
-const { probeTsServer } = require('./ts-server/effects.js');
+const { probeTsServer } = require('./ts-server/effects.mts');
 
 const REPO = path.join(__dirname, '..');
 const { resolveDocsRoot } = require(path.join(REPO, 'scripts', 'install', 'copy.js'));
