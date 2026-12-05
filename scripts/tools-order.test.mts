@@ -1,16 +1,20 @@
-'use strict';
 // The order each actor is told at its start: the tools doc's ranks - or the adapter table's defaults - resolved against
 // what this machine reaches (the enabled stack plugins, the project's registrations, the inventory) and, for a seat,
 // against what its tools grant. A rank that cannot be reached is named once and left out.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const TOOLS = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import layoutLib from '../stack/hooks/layout.js';
+import { putWorkspace } from './workspace-fixture.mts';
+
+const require = createRequire(import.meta.url);
+const TOOLS = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
 const tools = require(TOOLS);
-const { putWorkspace } = require('./workspace-fixture.mts');
 
 // The data root and docs root are read from the process env as the hooks read them; this machine's own must not leak in.
 delete process.env.ALFRED_CODE_DATA_PATH;
@@ -23,29 +27,57 @@ const MEMORY_LINE = 'ToolSearch select:mcp__plugin_alfred-memory_alfred-memory__
 const DOC_REL = '.alfred/docs/preferences/TOOLS-PREFERENCES.md';
 const STACK = { 'alfred-navigation@envoydev': true, 'alfred-documentation@envoydev': true, 'alfred-memory@envoydev': true };
 
-function sandbox()
+interface Sandbox
+{
+    work: string;
+    root: string;
+    config: string;
+    env: NodeJS.ProcessEnv;
+    write: (file: string, value: unknown) => void;
+    doc: (lines: string[]) => void;
+    inventory: (servers: Record<string, unknown>) => void;
+    line: (extra?: Record<string, unknown>) => string;
+    done: () => void;
+}
+interface DocsSandbox extends Sandbox
+{
+    vars: (text: string) => void;
+    want: string;
+    local: (value: unknown) => void;
+    stampRow: (value: unknown) => void;
+    defaultPlace: string;
+    memory: (dir: string, files: Record<string, string>) => void;
+    lines: (memory?: unknown) => string[];
+    rows: () => string[];
+}
+interface DocsWorktree extends DocsSandbox
+{
+    wt: string;
+}
+
+function sandbox(): Sandbox
 {
     const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tools-order-')));
     const root = path.join(work, 'repo');
     const config = path.join(work, 'config');
     fs.mkdirSync(config, { recursive: true });
-    const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+    const write = (file: string, value: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
     write(path.join(root, '.claude', 'settings.json'), { enabledPlugins: STACK });
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: config };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: config };
     // A session that exported the stack's own keys would steer the memory mode and the data root (fix-pass review).
     delete env.ALFRED_CODE_MEMORY;
     delete env.ALFRED_CODE_DATA_PATH;
-    const s = {
+    const s: Sandbox = {
         work, root, config, env, write,
-        doc: (lines) => write(path.join(root, DOC_REL), ['# Tools preferences', '', 'Updated: 2026-10-24', '', ...lines, ''].join('\n')),
-        inventory: (servers) => write(path.join(root, '.alfred', 'state', 'tools-inventory.json'), { version: 1, captured: '2026-10-24', servers }),
-        line: (extra = {}) => tools.toolsLine({ projectRoot: root, env, seat: null, suggest: false, ...extra }),
+        doc: (lines: string[]) => write(path.join(root, DOC_REL), ['# Tools preferences', '', 'Updated: 2026-10-24', '', ...lines, ''].join('\n')),
+        inventory: (servers: Record<string, unknown>) => write(path.join(root, '.alfred', 'state', 'tools-inventory.json'), { version: 1, captured: '2026-10-24', servers }),
+        line: (extra: Record<string, unknown> = {}) => tools.toolsLine({ projectRoot: root, env, seat: null, suggest: false, ...extra }),
         done: () => fs.rmSync(work, { recursive: true, force: true }),
     };
     return s;
 }
-const server = (prefix, type, names, extra = {}) => ({ [prefix]: { name: prefix.slice(5, -2), prefix, scope: 'user', type, version: null, registration: null, listed: 'exchange',
-    tools: Object.fromEntries(names.map((n) => [n, { readOnly: true, destructive: null, target: null }])), ...extra } });
+const server = (prefix: string, type: string, names: string[], extra: Record<string, unknown> = {}) => ({ [prefix]: { name: prefix.slice(5, -2), prefix, scope: 'user', type, version: null, registration: null, listed: 'exchange',
+    tools: Object.fromEntries(names.map((n: string) => [n, { readOnly: true, destructive: null, target: null }])), ...extra } });
 const JETBRAINS = server('mcp__jetbrains__', 'own:jetbrains', ['find_usages', 'get_symbol_info', 'execute_terminal_command']);
 const NAV_ENTRY = ['## T1 - Code navigation', '<!-- id: t1 -->', '- Job: navigation', '- Order: own:jetbrains find_usages > serena find_symbol > LSP > Grep'];
 
@@ -277,7 +309,7 @@ test('Job: Navigation replaces the default, Job: Deny is the deny entry', () =>
             '## T2 - Not for agents', '<!-- id: t2 -->', '- Job: Deny', '- Deny: own:jetbrains', '- Why: kept with the main session'];
         s.doc(body);
         const text = ['# Tools preferences', '', 'Updated: 2026-10-24', '', ...body, ''].join('\n');
-        assert.deepStrictEqual(tools.parseToolsDoc(text).entries.map((e) => e.job), ['navigation', 'deny']);
+        assert.deepStrictEqual(tools.parseToolsDoc(text).entries.map((e: { job: string }) => e.job), ['navigation', 'deny']);
         assert.deepStrictEqual(tools.lintToolsDoc(text).problems, []);
         const line = s.line();
         assert.strictEqual(line.split('\n').filter((l) => /^- navigation\b/i.test(l)).length, 1, line);
@@ -342,7 +374,7 @@ test('the order and validate commands', () =>
     const s = sandbox();
     try
     {
-        const run = (...args) => spawnSync(process.execPath, [TOOLS, ...args, '--project', s.root], { encoding: 'utf8', env: { ...s.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '' } });
+        const run = (...args: string[]) => spawnSync(process.execPath, [TOOLS, ...args, '--project', s.root], { encoding: 'utf8', env: { ...s.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '' } });
         let r = run('order');
         assert.strictEqual(r.status, 0, r.stderr);
         assert.match(r.stdout, /^Tool order - the stack's defaults/);
@@ -423,7 +455,7 @@ test('a long valid order drops its Load clauses to stay under the line cap', () 
     const s = sandbox();
     try
     {
-        const names = (n) => Array.from({ length: 10 }, (_, i) => `a_rather_long_tool_name_${n}_${String(i).padStart(2, '0')}`);
+        const names = (n: string) => Array.from({ length: 10 }, (_, i) => `a_rather_long_tool_name_${n}_${String(i).padStart(2, '0')}`);
         const jobs = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'];
         s.inventory(Object.assign({}, ...jobs.map((j) => server(`mcp__${j}__`, `own:${j}`, names(j)))));
         s.doc(jobs.flatMap((j, i) => [`## T${i + 1} - ${j}`, `<!-- id: t${i + 1} -->`, `- Job: ${j}`, `- Order: own:${j} ${names(j).join(', ')}`, '']));
@@ -439,7 +471,7 @@ test('a long valid order drops its Load clauses to stay under the line cap', () 
 
 test('a line still over the cap keeps its head and says where the rest is', () =>
 {
-    const rank = (i) => ({ label: `own:s${i} ${'t'.repeat(400)}`, names: [] });
+    const rank = (i: number) => ({ label: `own:s${i} ${'t'.repeat(400)}`, names: [] });
     const jobs = Array.from({ length: 20 }, (_, i) => ({ job: `job${i}`, purpose: '', ranks: [rank(i)], skipped: [], isDefault: false }));
     const text = tools.startLine({ jobs, docRel: 'TOOLS-PREFERENCES.md', load: true });
     assert.ok(text.length <= tools.TOOLS_LINE_CAP, `${text.length} chars`);
@@ -456,7 +488,7 @@ test('no server registered: the defaults name no absent server, at the main star
     try
     {
         s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {} });
-        const seat = { frontmatter: fs.readFileSync(path.join(__dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') };
+        const seat = { frontmatter: fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') };
         for (const text of [s.line(), s.line({ seat })])
         {
             assert.ok(text.includes(': LSP > Grep.'), text);
@@ -482,7 +514,7 @@ test('a deferred built-in rank carries its own load clause at the main start; a 
         const main = s.line();
         assert.ok(main.includes(': LSP > Grep. Load: ToolSearch select:LSP\n'), main);
         assert.ok(main.includes(': WebFetch. Load: ToolSearch select:WebFetch'), main);
-        const seat = s.line({ seat: { frontmatter: fs.readFileSync(path.join(__dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') } });
+        const seat = s.line({ seat: { frontmatter: fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') } });
         assert.ok(seat.includes(': LSP > Grep.'), seat);
         assert.ok(!seat.includes('Load:') && !seat.includes('Call them directly'), seat);
     }
@@ -494,14 +526,14 @@ test('the record\'s servers under their original names: the main session ranks t
     const s = sandbox();
     try
     {
-        const record = require('../stack/mcp/original-mcps.json').mcpServers;
+        const record = JSON.parse(fs.readFileSync(new URL('../stack/mcp/original-mcps.json', import.meta.url), 'utf8')).mcpServers;
         s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {} });
         s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: record.serena, context7: record.context7 } });
         const main = s.line();
         assert.ok(main.includes(`: serena find_symbol, find_referencing_symbols, get_symbols_overview > LSP > Grep. Load: ToolSearch select:${'mcp__serena__'}find_symbol,`), main); // mcp-fixture
         assert.ok(main.includes(`: context7 resolve-library-id, query-docs > WebFetch. Load: ToolSearch select:${'mcp__context7__'}resolve-library-id,`), main); // mcp-fixture
         assert.ok(!main.includes('Skipped here'), main);
-        const seat = s.line({ seat: { frontmatter: fs.readFileSync(path.join(__dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') } });
+        const seat = s.line({ seat: { frontmatter: fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') } });
         assert.ok(seat.includes(': LSP > Grep.') && !/serena|context7|Skipped here/.test(seat), seat);
     }
     finally { s.done(); }
@@ -510,7 +542,7 @@ test('the record\'s servers under their original names: the main session ranks t
 // The stack's order fills in a job whose own ranks reach nothing (spec N1, N3): a seat keeps the job's line, the main
 // session is told the stack's order stands in and why.
 const SERENA_ONLY = ['## T1 - Code navigation', '<!-- id: t1 -->', '- Job: navigation', '- Order: serena find_symbol'];
-const NO_PLUGINS = (s) => s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {} });
+const NO_PLUGINS = (s: Sandbox) => s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {} });
 const FILL_NAV = 'Filled in: navigation - your ranks reach nothing here, so the stack\'s order stands in; fix them with /capture-preferences tools.';
 
 test('a seat whose tools reach none of the user\'s navigation ranks is told the stack\'s order for it', () =>
@@ -548,7 +580,7 @@ test('a user\'s navigation entry ranking a server and a built-in: the main sessi
     try
     {
         NO_PLUGINS(s);
-        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: require('../stack/mcp/original-mcps.json').mcpServers.serena } });
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: JSON.parse(fs.readFileSync(new URL('../stack/mcp/original-mcps.json', import.meta.url), 'utf8')).mcpServers.serena } });
         s.doc(['## T1 - Code navigation', '<!-- id: t1 -->', '- Job: navigation', '- Order: serena find_symbol > Grep']);
         const main = s.line();
         assert.ok(main.includes(': serena find_symbol > Grep.'), main);
@@ -587,7 +619,7 @@ test('jobOrder: the ranks one job resolves to, whose they are and whether the st
 });
 
 // LSP only where a language server covers the project (spec N2): the install-time check's file, read at the start.
-const NO_LSP = (s) => s.write(path.join(s.root, '.alfred', 'state', 'lsp-coverage.json'), { version: 1, checked: '2026-10-24', servers: [], covered: [], missing: [] });
+const NO_LSP = (s: Sandbox) => s.write(path.join(s.root, '.alfred', 'state', 'lsp-coverage.json'), { version: 1, checked: '2026-10-24', servers: [], covered: [], missing: [] });
 
 test('no language server covers the project: the default navigation order starts at the grep, silently', () =>
 {
@@ -649,7 +681,7 @@ test('no coverage file, or one with a covering server, keeps LSP as today', () =
 });
 
 // What navigation each actor gets, said plainly for init, configure and status (spec N1-N3); the memory lines lead.
-const navLine = (s) => tools.modeLines({ projectRoot: s.root, env: s.env }).find((l) => l.startsWith('navigation: '));
+const navLine = (s: Sandbox) => tools.modeLines({ projectRoot: s.root, env: s.env }).find((l: string) => l.startsWith('navigation: '));
 const MEM_DEFAULT = "memory: default - Claude Code's own memory, at its default place";
 // The plan line after the memory lines (memory P3): whether docs mode could be written here.
 const PLAN_DOCS = 'memory-docs: can be written - .alfred/docs/memory/, committed with the docs';
@@ -704,7 +736,7 @@ test('the modes command prints the lines and --lsp refreshes the file', () =>
     try
     {
         NO_PLUGINS(s);
-        const run = (...args) => spawnSync(process.execPath, [TOOLS, ...args, '--project', s.root], { encoding: 'utf8', env: { ...s.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '', CLAUDE_PROJECT_DIR: s.root } });
+        const run = (...args: string[]) => spawnSync(process.execPath, [TOOLS, ...args, '--project', s.root], { encoding: 'utf8', env: { ...s.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '', CLAUDE_PROJECT_DIR: s.root } });
         const file = path.join(s.root, '.alfred', 'state', 'lsp-coverage.json');
         let r = run('modes');
         assert.strictEqual(r.status, 0, r.stderr);
@@ -713,7 +745,7 @@ test('the modes command prints the lines and --lsp refreshes the file', () =>
         r = run('modes', '--lsp');
         assert.strictEqual(r.status, 0, r.stderr);
         assert.ok(fs.existsSync(file), 'the check ran');
-        assert.match(r.stdout.split('\n')[3], /^lsp: (none covers|covers |not settled - the project holds no files yet)/);
+        assert.match(r.stdout.split('\n')[3] ?? '', /^lsp: (none covers|covers |not settled - the project holds no files yet)/);
     }
     finally { s.done(); }
 });
@@ -734,7 +766,7 @@ test('modes: a doc with problems states no navigation order, and the line says w
 
 // The memory mode (spec P2): ALFRED_CODE_MEMORY default or custom, and Claude's own memory switch in effect here.
 const MEM_TOOLS = 'memory-service memory_store, memory_search, memory_list';
-const settingsAt = (s, value, name = 'settings.json') => s.write(path.join(s.root, '.claude', name), value);
+const settingsAt = (s: Sandbox, value: unknown, name = 'settings.json') => s.write(path.join(s.root, '.claude', name), value);
 
 test('modes: memory default, custom with a rank, custom with none', () =>
 {
@@ -781,7 +813,7 @@ test('configure\'s memory area reports custom from .variables', () =>
     const s = sandbox();
     try
     {
-        const vars = (text) => s.write(path.join(s.root, '.alfred', '.variables'), text);
+        const vars = (text: string) => s.write(path.join(s.root, '.alfred', '.variables'), text);
         vars('ALFRED_CODE_MEMORY=custom\n');
         settingsAt(s, { enabledPlugins: STACK, autoMemoryEnabled: false });
         assert.strictEqual(tools.memoryMode({ projectRoot: s.root, env: s.env }), 'custom');
@@ -827,9 +859,9 @@ test('validate names custom memory with no reachable rank, and a switch-off unde
         settingsAt(s, { enabledPlugins: {}, autoMemoryEnabled: false });
         const rows = tools.validateRows(s.root, s.env);
         assert.ok(rows.includes("!! memory: native memory is chosen, but autoMemoryEnabled is false in .claude/settings.json - Claude's own memory stays off until you remove it"), rows.join('\n'));
-        assert.ok(!rows.some((r) => r.includes('is custom')), rows.join('\n'));
+        assert.ok(!rows.some((r: string) => r.includes('is custom')), rows.join('\n'));
         settingsAt(s, { enabledPlugins: STACK, env: { ALFRED_CODE_MEMORY: 'custom' }, autoMemoryEnabled: false });
-        assert.deepStrictEqual(tools.validateRows(s.root, s.env).filter((r) => r.startsWith('!! memory')), [], 'custom with a reachable rank is fine');
+        assert.deepStrictEqual(tools.validateRows(s.root, s.env).filter((r: string) => r.startsWith('!! memory')), [], 'custom with a reachable rank is fine');
     }
     finally { s.done(); }
 });
@@ -861,11 +893,11 @@ test('modes --lsp and lsp over an unwritable data root: one line, the modes line
     {
         NO_PLUGINS(s);
         s.write(path.join(s.root, '.alfred', 'state'), 'a file where the folder goes');
-        const run = (...args) => spawnSync(process.execPath, [TOOLS, ...args, '--project', s.root], { encoding: 'utf8', env: { ...s.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '' } });
+        const run = (...args: string[]) => spawnSync(process.execPath, [TOOLS, ...args, '--project', s.root], { encoding: 'utf8', env: { ...s.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '' } });
         const r = run('modes', '--lsp');
         assert.strictEqual(r.status, 0, r.stderr);
         const lines = r.stdout.trim().split('\n');
-        assert.match(lines[0], /^!! lsp: the language-server check could not write lsp-coverage\.json \([A-Z]+\) - the last result stands; the next run checks again$/, r.stdout);
+        assert.match(lines[0] ?? '', /^!! lsp: the language-server check could not write lsp-coverage\.json \([A-Z]+\) - the last result stands; the next run checks again$/, r.stdout);
         assert.strictEqual(lines[1], MEM_DEFAULT, r.stdout);
         assert.strictEqual(r.stderr, '');
         const l = run('lsp', '--changed-only');
@@ -882,7 +914,7 @@ test('validate names custom memory beside the user\'s own autoMemoryEnabled true
     const s = sandbox();
     try
     {
-        const own = (rows) => rows.filter((r) => r.includes('autoMemoryEnabled is true'));
+        const own = (rows: string[]) => rows.filter((r) => r.includes('autoMemoryEnabled is true'));
         settingsAt(s, { enabledPlugins: STACK, env: { ALFRED_CODE_MEMORY: 'custom' }, autoMemoryEnabled: true });
         assert.deepStrictEqual(own(tools.validateRows(s.root, s.env)), ["!! memory: ALFRED_CODE_MEMORY is custom, but autoMemoryEnabled is true in .claude/settings.json - Claude's own memory stays on beside your memory tool; remove the key from .claude/settings.json and /alfred-code:update switches it off"]);
         // Fix-pass review m3: the choice in settings.local.json - the next update's switch-off there outranks settings.json's true.
@@ -909,8 +941,8 @@ test('a switch-off the stamp records as the stack\'s is named as custom memory\'
     const s = sandbox();
     try
     {
-        const hash = require('node:crypto').createHash('sha256').update('false').digest('hex');
-        const stamp = (file) => s.write(path.join(s.root, '.claude', 'alfred-code.stamp'), `commit: x\nmanaged-settings: ${file}:attribution.commit=abc,${file}:autoMemoryEnabled=${hash}\n`);
+        const hash = crypto.createHash('sha256').update('false').digest('hex');
+        const stamp = (file: string) => s.write(path.join(s.root, '.claude', 'alfred-code.stamp'), `commit: x\nmanaged-settings: ${file}:attribution.commit=abc,${file}:autoMemoryEnabled=${hash}\n`);
         settingsAt(s, { enabledPlugins: {}, autoMemoryEnabled: false });
         stamp('settings.json');
         assert.strictEqual(tools.modeLines({ projectRoot: s.root, env: s.env })[1], "memory: autoMemoryEnabled is false in .claude/settings.json - custom memory's switch-off, which the next /alfred-code:update removes");
@@ -928,17 +960,17 @@ test('the team\'s custom switch-off under a personal default names settings.loca
     const s = sandbox();
     try
     {
-        const hash = require('node:crypto').createHash('sha256').update('false').digest('hex');
+        const hash = crypto.createHash('sha256').update('false').digest('hex');
         s.write(path.join(s.root, '.claude', 'alfred-code.stamp'), `commit: x\nversion: 2.10.1\nscope: project\nmanaged-settings: settings.json:autoMemoryEnabled=${hash}\n`);
         settingsAt(s, { enabledPlugins: {}, env: { ALFRED_CODE_MEMORY: 'custom' }, autoMemoryEnabled: false });
         settingsAt(s, { env: { ALFRED_CODE_MEMORY: 'default' } }, 'settings.local.json');
         assert.strictEqual(tools.memoryMode({ projectRoot: s.root, env: s.env }), 'default');
         assert.strictEqual(tools.modeLines({ projectRoot: s.root, env: s.env })[1], "memory: autoMemoryEnabled is false in .claude/settings.json - the team's custom memory switch-off, which every update keeps; set autoMemoryEnabled: true in .claude/settings.local.json to turn it on for you");
-        const rows = tools.validateRows(s.root, s.env).filter((r) => r.startsWith('!! memory:'));
+        const rows = tools.validateRows(s.root, s.env).filter((r: string) => r.startsWith('!! memory:'));
         assert.deepStrictEqual(rows, ["!! memory: native memory is chosen in .claude/settings.local.json, but the team's .claude/settings.json is on custom memory and its switch-off keeps Claude's own memory off for you - set autoMemoryEnabled: true in .claude/settings.local.json, or remove ALFRED_CODE_MEMORY there to follow the team"]);
         // The way out taken: the local true outranks it, and nothing is named.
         settingsAt(s, { env: { ALFRED_CODE_MEMORY: 'default' }, autoMemoryEnabled: true }, 'settings.local.json');
-        assert.deepStrictEqual(tools.validateRows(s.root, s.env).filter((r) => r.startsWith('!! memory:')), []);
+        assert.deepStrictEqual(tools.validateRows(s.root, s.env).filter((r: string) => r.startsWith('!! memory:')), []);
         // The team back on default: the ledgered false is the stack's again, which the next update removes.
         settingsAt(s, { env: { ALFRED_CODE_MEMORY: 'default' } }, 'settings.local.json');
         settingsAt(s, { enabledPlugins: {}, env: { ALFRED_CODE_MEMORY: 'default' }, autoMemoryEnabled: false });
@@ -954,7 +986,7 @@ test('a pre-2.10.1 stamp\'s switch-off in the run\'s own file is named as the ol
     const s = sandbox();
     try
     {
-        const stamp = (version, scope) => s.write(path.join(s.root, '.claude', 'alfred-code.stamp'), `commit: x\nversion: ${version}\nscope: ${scope}\n`);
+        const stamp = (version: string, scope: string) => s.write(path.join(s.root, '.claude', 'alfred-code.stamp'), `commit: x\nversion: ${version}\nscope: ${scope}\n`);
         const line = () => tools.modeLines({ projectRoot: s.root, env: s.env })[1];
         settingsAt(s, { enabledPlugins: {}, autoMemoryEnabled: false });
         stamp('2.10.0', 'project');
@@ -962,7 +994,8 @@ test('a pre-2.10.1 stamp\'s switch-off in the run\'s own file is named as the ol
         assert.ok(tools.validateRows(s.root, s.env).includes("!! memory: native memory is chosen, but the old memory server's switch-off is still in .claude/settings.json - run /alfred-code:update to remove it"));
         stamp('2.9.4', 'project');
         assert.match(line(), /the old memory server's switch-off/, 'any release before it');
-        for (const [version, scope, why] of [['2.10.1', 'project', 'the retirement release itself'], ['2.11.0', 'project', 'a later one'], ['2.10.0', 'local', 'the lift reads settings.local.json at local scope']])
+        const stampCases: [string, string, string][] = [['2.10.1', 'project', 'the retirement release itself'], ['2.11.0', 'project', 'a later one'], ['2.10.0', 'local', 'the lift reads settings.local.json at local scope']];
+        for (const [version, scope, why] of stampCases)
         {
             stamp(version, scope);
             assert.strictEqual(line(), 'memory: autoMemoryEnabled is false in .claude/settings.json - yours; native memory stays off until you remove it', why);
@@ -972,16 +1005,16 @@ test('a pre-2.10.1 stamp\'s switch-off in the run\'s own file is named as the ol
 });
 
 // Release 3, T4 (R3): a child reads its workspace root's TOOLS-PREFERENCES.md where it has none; no capture verb does.
-function wsTools({ childRecord = { parent: '..' } } = {})
+function wsTools({ childRecord = { parent: '..' } as { parent: string; ignore?: Record<string, string[]> } } = {})
 {
     // .native: Windows CI's temp is an 8.3 name (RUNNER~1) and the readers report the long one.
     const work = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tools-ws-')));
-    const put = (rel, text) => { const f = path.join(work, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+    const put = (rel: string, text: string) => { const f = path.join(work, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
     put('ws/.claude/alfred-code.stamp', 'sha: x\n'); putWorkspace(path.join(work, 'ws'), { children: ['api'] });
     put('ws/api/.claude/alfred-code.stamp', 'sha: x\n'); putWorkspace(path.join(work, 'ws', 'api'), childRecord);
     put('ws/api/.claude/settings.json', JSON.stringify({ enabledPlugins: STACK }));
     put(`ws/${DOC_REL}`, ['# Tools preferences', '', 'Updated: 2026-10-24', '', '## T7 - Code navigation', '<!-- id: t7 -->', '- Job: navigation', '- Order: LSP > Grep', ''].join('\n'));
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(work, 'config') };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(work, 'config') };
     delete env.ALFRED_CODE_MEMORY; delete env.ALFRED_CODE_DATA_PATH; delete env.ALFRED_CODE_WORKSPACE;
     return { work, api: path.join(work, 'ws', 'api'), rootDoc: path.join(work, 'ws', ...DOC_REL.split('/')), env, put, done: () => fs.rmSync(work, { recursive: true, force: true }) };
 }
@@ -1015,39 +1048,38 @@ test('capture lint, validate and tools.js next never read an ancestor\'s doc - n
 });
 
 // ---- memory P3: docs mode's lines, plan lines and validate rows (Task 5) -----------------------------------------------
-const layoutLib = require('../stack/hooks/layout.js');
 const REFUSAL = layoutLib.DOCS_MEMORY_REFUSAL;
 // An absolute place outside the project on every OS, and the 8.3-free spelling Claude Code's default place is named from.
 const OLD = path.resolve('/old/place/memory');
 const OLD_SHOWN = OLD.split(path.sep).join('/');
 // A place as the lines show it: resolved natively (an 8.3 temp parent long, windows-2025), its missing tail re-attached.
-const nativeOf = (p) => { try { return fs.realpathSync.native(p); } catch { const up = path.dirname(p); return up === p ? p : path.join(nativeOf(up), path.basename(p)); } };
-const shownAt = (p) =>
+const nativeOf = (p: string): string => { try { return fs.realpathSync.native(p); } catch { const up = path.dirname(p); return up === p ? p : path.join(nativeOf(up), path.basename(p)); } };
+const shownAt = (p: string) =>
 {
     const at = nativeOf(p);
     const rel = path.relative(fs.realpathSync.native(os.homedir()), at);
     return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.split(path.sep).join('/')}` : at.split(path.sep).join('/');
 };
-const rowHashOf = (value) => require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const rowHashOf = (value: unknown) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // The sandbox's env without any stack key the runner carries, so the mode and versioning are the sandbox's own.
-const bareEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('ALFRED_CODE_')));
+const bareEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('ALFRED_CODE_')));
 // A git repo on docs (or another mode), with the stack's row in place unless `row` is false.
-function docsSandbox({ mode = 'docs', row = true, versioning = null } = {})
+function docsSandbox({ mode = 'docs', row = true, versioning = null }: { mode?: string; row?: boolean; versioning?: string | null } = {}): DocsSandbox
 {
-    const s = sandbox();
-    spawnSync('git', ['init', '-q', s.root]);
-    s.env = bareEnv(s.env);
-    s.vars = (text) => s.write(path.join(s.root, '.alfred', '.variables'), text);
-    s.vars(`ALFRED_CODE_MEMORY=${mode}\n${versioning ? `ALFRED_CODE_DOCS_VERSIONING=${versioning}\n` : ''}`);
-    s.want = layoutLib.docsMemoryDir(s.root, { env: s.env });
-    s.local = (value) => settingsAt(s, value, 'settings.local.json');
-    s.stampRow = (value) => s.write(path.join(s.root, '.claude', 'alfred-code.stamp'), `managed-settings: settings.local.json:autoMemoryDirectory=${rowHashOf(value)}\n`);
-    s.defaultPlace = path.join(s.config, 'projects', fs.realpathSync.native(s.root).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
-    s.memory = (dir, files) => { for (const [name, text] of Object.entries(files)) s.write(path.join(dir, name), text); };
-    s.lines = (memory = null) => tools.modeLines({ projectRoot: s.root, env: s.env, memory });
-    s.rows = () => tools.validateRows(s.root, s.env).filter((r) => r.startsWith('!! memory'));
-    if (row) { s.local({ autoMemoryDirectory: s.want }); s.stampRow(s.want); }
-    return s;
+    const base = sandbox();
+    spawnSync('git', ['init', '-q', base.root]);
+    base.env = bareEnv(base.env);
+    const vars = (text: string) => base.write(path.join(base.root, '.alfred', '.variables'), text);
+    vars(`ALFRED_CODE_MEMORY=${mode}\n${versioning ? `ALFRED_CODE_DOCS_VERSIONING=${versioning}\n` : ''}`);
+    const want = layoutLib.docsMemoryDir(base.root, { env: base.env });
+    const local = (value: unknown) => settingsAt(base, value, 'settings.local.json');
+    const stampRow = (value: unknown) => base.write(path.join(base.root, '.claude', 'alfred-code.stamp'), `managed-settings: settings.local.json:autoMemoryDirectory=${rowHashOf(value)}\n`);
+    const defaultPlace = path.join(base.config, 'projects', fs.realpathSync.native(base.root).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
+    const memory = (dir: string, files: Record<string, string>) => { for (const [name, text] of Object.entries(files)) base.write(path.join(dir, name), text); };
+    const lines = (memoryArg: unknown = null): string[] => tools.modeLines({ projectRoot: base.root, env: base.env, memory: memoryArg });
+    const rows = (): string[] => tools.validateRows(base.root, base.env).filter((r: string) => r.startsWith('!! memory'));
+    if (row) { local({ autoMemoryDirectory: want }); stampRow(want); }
+    return Object.assign(base, { vars, want, local, stampRow, defaultPlace, memory, lines, rows });
 }
 const IN_GIT = "memory: docs - Claude Code's own memory, in .alfred/docs/memory/ (committed with the docs)";
 const CAN_GIT = 'memory-docs: can be written - .alfred/docs/memory/, committed with the docs';
@@ -1113,7 +1145,7 @@ test('plan lines: memory-docs can or cannot be written; memory-copy only for an 
     const s = docsSandbox({ mode: 'default', row: false });
     try
     {
-        const plan = (target) => tools.memoryPlanLines({ projectRoot: s.root, env: s.env, target });
+        const plan = (target: string | null) => tools.memoryPlanLines({ projectRoot: s.root, env: s.env, target });
         assert.deepStrictEqual(plan(null), [CAN_GIT]);
         assert.deepStrictEqual(plan('docs'), [CAN_GIT], 'no old memory: no copy line');
         s.memory(s.defaultPlace, { 'MEMORY.md': '# m\n', 'debugging.md': 'd\n' });
@@ -1176,7 +1208,7 @@ test('memory lines: a same-repo child sharing its member\'s docs memory - the sh
         putWorkspace(s.root, { children: ['api'] });
         const lines = () => tools.modeLines({ projectRoot: child, env: s.env });
         assert.deepStrictEqual(lines().slice(0, 2), [`memory: docs - shares ..'s docs memory, in ${shownAt(s.want)}/`, "memory-docs: shares ..'s docs memory - nothing to write here"], lines().join('\n'));
-        assert.deepStrictEqual(tools.validateRows(child, s.env).filter((r) => r.startsWith('!! memory')), []);
+        assert.deepStrictEqual(tools.validateRows(child, s.env).filter((r: string) => r.startsWith('!! memory')), []);
         // With the member's row gone the child is refused as before: it sits below its repository root.
         s.local({});
         assert.deepStrictEqual(lines().slice(0, 2), [`memory: docs, but ${REFUSAL.elsewhere} - Claude's own memory stays at its default place`, `memory-docs: cannot be written - ${REFUSAL.elsewhere}`], lines().join('\n'));
@@ -1185,16 +1217,16 @@ test('memory lines: a same-repo child sharing its member\'s docs memory - the sh
 });
 
 // R6: a linked worktree reads the main checkout's settings.local.json on darwin and linux, and its own on win32.
-function docsWorktree()
+function docsWorktree(): DocsWorktree
 {
     const s = docsSandbox();
-    const git = (...args) => spawnSync('git', args, { cwd: s.root, encoding: 'utf8' });
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: s.root, encoding: 'utf8' });
     s.write(path.join(s.root, 'README.md'), 'x\n');
     git('add', 'README.md');
     git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'init');
-    s.wt = path.join(s.work, 'wt');
-    git('worktree', 'add', '-q', s.wt);
-    return s;
+    const wt = path.join(s.work, 'wt');
+    git('worktree', 'add', '-q', wt);
+    return Object.assign(s, { wt });
 }
 
 test('start: a linked worktree reading the main checkout\'s row (darwin/linux) - no line', () =>
@@ -1256,7 +1288,7 @@ test('validate R7: a home path and a secret value are named by file:line and key
             '!! memory: .alfred/docs/memory/MEMORY.md:2 holds an absolute local path - it is committed with the docs; make it project-relative',
             '!! memory: .alfred/docs/memory/MEMORY.md:3 holds the value of API_TOKEN from the secrets store - it is committed with the docs; remove it',
         ]);
-        assert.ok(!tools.validateRows(s.root, s.env).some((r) => r.includes('abcdefghijkl')), 'the value is never printed');
+        assert.ok(!tools.validateRows(s.root, s.env).some((r: string) => r.includes('abcdefghijkl')), 'the value is never printed');
         s.memory(s.want, { 'MEMORY.md': `# Memory\n- the project at ${s.root}/src\n` });
         assert.deepStrictEqual(s.rows(), ['!! memory: .alfred/docs/memory/MEMORY.md:2 holds an absolute local path - it is committed with the docs; make it project-relative'], 'the project root too');
     }
@@ -1284,7 +1316,8 @@ test('validate R7: the 10-row cap - 9 and 10 findings print every row, 11 prints
     try
     {
         const COUNT = '!! memory: 1 more in .alfred/docs/memory/ - fix the ten above, then run /alfred-code:validate again';
-        for (const [n, rows, count] of [[9, 9, false], [10, 10, false], [11, 10, true]])
+        const countCases: [number, number, boolean][] = [[9, 9, false], [10, 10, false], [11, 10, true]];
+        for (const [n, rows, count] of countCases)
         {
             s.memory(s.want, { 'MEMORY.md': Array.from({ length: n }, (_, i) => `- /Users/someone/note${i}`).join('\n') + '\n' });
             const got = s.rows();

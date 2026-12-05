@@ -3175,7 +3175,7 @@ const REALPATH_PINS = {
     'scripts/source-cache.test.js': 2,
     'scripts/tools-doc.test.mts': 1,
     'scripts/tools-inventory.test.mts': 1,
-    'scripts/tools-order.test.js': 1,
+    'scripts/tools-order.test.mts': 1,
     'scripts/tools-refresh.test.mts': 1,
     'scripts/workspace.test.js': 1,
 };
