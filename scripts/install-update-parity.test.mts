@@ -1,13 +1,27 @@
-'use strict';
 // An update from an older release equals a fresh install of this tree (plugin route). `/alfred-code:update` is
 // `update --installed-only` with no --selection; whatever it leaves different from a fresh install of the same picks - a file,
 // a settings key, a stamp line - is a leftover the next reader trips on (an empty .claude/settings.json was the first).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { realLong } = require('./test-paths.mts');
-const { seedRun, releaseExport, skipWithout, updateInstalled } = require('./seed-sandbox.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import seedSandbox from './seed-sandbox.js';
+import { realLong } from './test-paths.mts';
+
+// The JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
+interface SeedRunOptions<Result>
+{
+    plugins?: string; source?: string; seed?: string; inspect?: (repo: string) => Result;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result>): { result: Result };
+    releaseExport(tag: string): string;
+    skipWithout(tag: string): TestOptions;
+    updateInstalled(repo: string): string;
+}
+const { seedRun, releaseExport, skipWithout, updateInstalled } = seedSandbox as SeedSandbox;
 
 const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
@@ -18,16 +32,16 @@ const STAMP_FILE = '.claude/alfred-code.stamp';
 const STAMP_KEYS_IGNORED = new Set(['source', 'installed', 'installed-ms', 'version', 'initialised', 'commit', 'action']);
 
 // A JSON value with its object keys sorted, so key order never counts.
-const sorted = (value) => (Array.isArray(value) ? value.map(sorted)
-    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, sorted(value[k])])) : value);
+const sorted = (value: unknown): unknown => (Array.isArray(value) ? value.map(sorted)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, sorted((value as Record<string, unknown>)[k])])) : value);
 
 // Every file under .claude/ and .alfred/ as { relative path -> comparable text }; the sandbox's own paths are named, not compared.
-function snapshotOf(repo)
+function snapshotOf(repo: string): Map<string, string>
 {
     const roots = [repo, realLong(repo), path.dirname(repo), realLong(path.dirname(repo))];
-    const neutral = (text) => roots.reduce((out, root) => out.split(root).join('<sandbox>'), text);
-    const files = new Map();
-    const walk = (dir) =>
+    const neutral = (text: string): string => roots.reduce((out, root) => out.split(root).join('<sandbox>'), text);
+    const files = new Map<string, string>();
+    const walk = (dir: string): void =>
     {
         for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
         {
@@ -47,25 +61,26 @@ function snapshotOf(repo)
     for (const line of stamp.split(/\r?\n/))
     {
         const key = /^([a-z-]+): /.exec(line);
-        if (key && !STAMP_KEYS_IGNORED.has(key[1])) files.set(`stamp line ${line}`, 'present');
+        const name = key?.[1];
+        if (name !== undefined && !STAMP_KEYS_IGNORED.has(name)) files.set(`stamp line ${line}`, 'present');
     }
     return files;
 }
 
-function differences(fresh, updated)
+function differences(fresh: Map<string, string>, updated: Map<string, string>): string[]
 {
-    const out = [];
+    const out: string[] = [];
     for (const key of new Set([...fresh.keys(), ...updated.keys()]).values())
     {
         if (fresh.get(key) === updated.get(key)) continue;
-        const show = (v) => (v === undefined ? 'absent' : String(v).slice(0, 160));
+        const show = (v: string | undefined): string => (v === undefined ? 'absent' : String(v).slice(0, 160));
         out.push(`${key}: fresh install ${show(fresh.get(key))} | update ${show(updated.get(key))}`);
     }
     return out.sort();
 }
 
-let freshInstall = null;
-const fresh = () => { freshInstall ||= seedRun(['install'], SELECTION, { plugins: PLUGINS, inspect: snapshotOf }).result; return freshInstall; };
+let freshInstall: Map<string, string> | null = null;
+const fresh = (): Map<string, string> => { freshInstall ||= seedRun(['install'], SELECTION, { plugins: PLUGINS, inspect: snapshotOf }).result; return freshInstall; };
 
 for (const tag of TAGS)
 {

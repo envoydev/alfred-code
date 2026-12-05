@@ -1,33 +1,78 @@
-'use strict';
 // Mode inheritance D3b: the installer's readers of a workspace root's mode file. An inherited mode-file value is read live
 // by the loader, so `modes.js refresh` never copies it into a child, `pruneChained` never takes a child's own line for it
 // away, and `keepOnLeave` carries it into the leaving child's own MODE FILE, never its tracked `.variables`.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const layout = require('../stack/hooks/layout.js');
-const wsLib = require('./install/workspace.js');
-const stampLib = require('./install/stamp.js');
-const modes = require('./install/modes.js');
-const { applyEnv } = require('./install/settings.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const { realLong } = require('./test-paths.mts');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import layoutModule from '../stack/hooks/layout.js';
+import { isolateHookSuite } from './hook-test-env.mts';
+import modesModule from './install/modes.js';
+import settingsModule from './install/settings.js';
+import stampModule from './install/stamp.js';
+import wsModule from './install/workspace.js';
+import { realLong } from './test-paths.mts';
+import { putWorkspace } from './workspace-fixture.mts';
+
+isolateHookSuite();
+
+// The JavaScript modules whose inferred types do not hold here (a default of `null` or `{}` reads as the only shape, a `log` default
+// as the only shape of one): the members this file uses.
+type Env = Record<string, string>;
+type Log = (line: string) => unknown;
+interface Carry { updates: Record<string, string>; rels: string; writeEnv: Env; autoRunFrom: string | null }
+interface LayoutApi { variablesOf(projectRoot: string, options?: { env?: Env }): { values: Record<string, string | undefined> } }
+interface ModesApi { refresh(options: { projectRoot: string; configDir: string; log: Log }): unknown }
+interface StampApi { valueHash(value: string): string }
+interface SettingsApi
+{
+    applyEnv(env: Env, options: { catalog: unknown[]; migrations: Record<string, unknown[]>; autoCompact: { value: string }; chain: { values: Env; ignored: unknown }; log: Log }): unknown;
+}
+interface WorkspaceApi
+{
+    chainModes(projectRoot: string, options: { env: Env }): Set<string>;
+    chainValues(projectRoot: string, options: { env: Env }): Env;
+    pruneChained(projectRoot: string, options: { env: Env; log: Log; seeds?: boolean }): { own: string[]; dropped: string[] };
+    chain(projectRoot: string, options: { env: Env }): { members: unknown[] };
+    envPlan(options: {
+        workspace: { on: boolean; members: unknown[]; ignores: unknown[] }; args: { action: string; scope: string }; projectRoot: string; env: Env; claudeDir: string; ledger: null;
+    }): { memberEnv: Env; ignored: unknown };
+    keepOnLeave(projectRoot: string, options: { env: Env; log: Log }): { carry: Carry; written: string[]; why?: string };
+    carryModes(projectRoot: string, carry: Carry, options: { log: Log }): string[];
+    locate(projectRoot: string): { lock: string };
+    applyRole(projectRoot: string, role: string, options: { env: Env }): { ok: boolean; code?: number; lines: string[] };
+    releaseChildren(options: { projectRoot: string; env: Env; log: Log }): string[];
+}
+const layout = layoutModule as unknown as LayoutApi;
+const modes = modesModule as unknown as ModesApi;
+const { applyEnv } = settingsModule as unknown as SettingsApi;
+const stampLib = stampModule as unknown as StampApi;
+const wsLib = wsModule as unknown as WorkspaceApi;
+// The text of a file the case reads: a failure where the file is not there.
+const textHeld = (text: string | null): string =>
+{
+    assert.ok(text !== null, 'the file is there');
+    return text;
+};
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'install-ws-modes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ACCT = path.join(TMP, 'acct');
 fs.mkdirSync(ACCT, { recursive: true });
 const ON = { CLAUDE_CONFIG_DIR: ACCT, ALFRED_CODE_WORKSPACE: '1' };
-const K = (s) => `ALFRED_CODE_${s}`;
-const [SCORING, LEVEL, COMPACT, AUTO_RUN, HISTORY] = ['SCORING', 'SCORING_LEVEL', 'AUTO_COMPACT', 'AUTO_RUN', 'HISTORY'].map(K);
+const K = (s: string): string => `ALFRED_CODE_${s}`;
+const SCORING = K('SCORING');
+const LEVEL = K('SCORING_LEVEL');
+const COMPACT = K('AUTO_COMPACT');
+const AUTO_RUN = K('AUTO_RUN');
+const HISTORY = K('HISTORY');
 
 // `spec` maps a folder to { stamp, git, ws, local, vars } - `ws` its workspace record, `vars` its .variables text, `local`
 // an object (or text) written as .claude/settings.local.json. The same shape as layout-mode-inheritance.test.mts's tree.
-function tree(spec)
+interface TreeEntry { stamp?: boolean; git?: boolean; ws?: Record<string, unknown>; local?: unknown; vars?: string }
+function tree(spec: Record<string, TreeEntry>): (rel?: string) => string
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -36,7 +81,7 @@ function tree(spec)
         fs.mkdirSync(dir, { recursive: true });
         if (o.git) execFileSync('git', ['init', '-q'], { cwd: dir });
         const claude = path.join(dir, '.claude');
-        const json = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
+        const json = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
         if (o.stamp) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'alfred-code.stamp'), 'sha: x\n'); }
         if (o.local !== undefined) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'settings.local.json'), json(o.local)); }
         if (o.ws !== undefined) putWorkspace(dir, o.ws);
@@ -44,15 +89,15 @@ function tree(spec)
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 }
-const rootAndChild = (root = {}, child = {}) => tree({
+const rootAndChild = (root: TreeEntry = {}, child: TreeEntry = {}): ((rel?: string) => string) => tree({
     'root': { stamp: true, git: true, ws: { children: ['child'] }, ...root },
     'root/child': { stamp: true, git: true, ws: { parent: '..' }, ...child },
 });
-const modeEnv = (env) => ({ local: { env } });
-const modeFileOf = (dir) => path.join(dir, '.claude', 'settings.local.json');
-const modeEnvOf = (dir) => { try { return JSON.parse(fs.readFileSync(modeFileOf(dir), 'utf8')).env || {}; } catch { return null; } };
-const textOf = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const varsTextOf = (dir) => textOf(path.join(dir, '.alfred', '.variables'));
+const modeEnv = (env: Env): TreeEntry => ({ local: { env } });
+const modeFileOf = (dir: string): string => path.join(dir, '.claude', 'settings.local.json');
+const modeEnvOf = (dir: string): Env | null => { try { return JSON.parse(fs.readFileSync(modeFileOf(dir), 'utf8')).env || {}; } catch { return null; } };
+const textOf = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const varsTextOf = (dir: string): string | null => textOf(path.join(dir, '.alfred', '.variables'));
 
 // ------------------------------------------------------------------ modes.js refresh
 
@@ -61,7 +106,7 @@ test('refresh leaves the child\'s mode file as it is when its compact 1 comes fr
     const at = rootAndChild(modeEnv({ [COMPACT]: '1' }), { local: `${JSON.stringify({ env: { [SCORING]: '0' } }, null, 2)}\n` });
     const child = at('root/child');
     const before = textOf(modeFileOf(child));
-    const lines = [];
+    const lines: string[] = [];
     modes.refresh({ projectRoot: child, configDir: ACCT, log: (l) => lines.push(l) });
     assert.strictEqual(textOf(modeFileOf(child)), before);
     assert.deepStrictEqual(lines, []);
@@ -79,7 +124,7 @@ test('refresh still copies a compact 1 a member\'s .variables holds (the team\'s
 {
     const at = rootAndChild({ vars: `${COMPACT}=1\n` });
     modes.refresh({ projectRoot: at('root/child'), configDir: ACCT, log: () => {} });
-    assert.strictEqual(modeEnvOf(at('root/child'))[COMPACT], '1');
+    assert.strictEqual(modeEnvOf(at('root/child'))?.[COMPACT], '1');
 });
 
 // ------------------------------------------------------------------ chainModes
@@ -136,7 +181,7 @@ test('envPlan with --auto-compact on keeps the child\'s own ALFRED_CODE_AUTO_COM
         projectRoot: child, env: ON, claudeDir: path.join(child, '.claude'), ledger: null });
     assert.ok(!Object.hasOwn(plan.memberEnv, COMPACT), 'memberEnv reads .variables alone');
     const env = { [COMPACT]: '1' };
-    const lines = [];
+    const lines: string[] = [];
     applyEnv(env, { catalog: [], migrations: { renames: [], reseed: [], retire: [], off: [] }, autoCompact: { value: '1' }, chain: { values: plan.memberEnv, ignored: plan.ignored }, log: (l) => lines.push(l) });
     assert.strictEqual(env[COMPACT], '1');
     assert.ok(!lines.some((l) => /comes from the workspace/.test(l)), lines.join('\n'));
@@ -145,9 +190,9 @@ test('envPlan with --auto-compact on keeps the child\'s own ALFRED_CODE_AUTO_COM
 // ------------------------------------------------------------------ keepOnLeave
 
 // The two halves of a leave: keepOnLeave reads, and the caller's carry writes once the unlink holds.
-const keep = (dir, env = ON) =>
+const keep = (dir: string, env: Env = ON) =>
 {
-    const lines = [];
+    const lines: string[] = [];
     const got = wsLib.keepOnLeave(dir, { env, log: (l) => lines.push(l) });
     wsLib.carryModes(dir, got.carry, { log: (l) => lines.push(l) });
     return { got, lines };
@@ -182,7 +227,9 @@ test('a leave logs that auto-run ends here when it was inherited as own, and wri
     const child = at('root/child');
     const { lines } = keep(child);
     assert.ok(lines.includes('workspace: auto-run was inherited from .. - it ends here; /alfred-code:mode:auto-run on in this project keeps it'), lines.join('\n'));
-    assert.ok(!Object.hasOwn(modeEnvOf(child), AUTO_RUN));
+    const held = modeEnvOf(child);
+    assert.ok(held !== null, 'the mode file is written');
+    assert.ok(!Object.hasOwn(held, AUTO_RUN));
 });
 
 test('a leave logs no auto-run line when the root\'s auto-run is 0', () =>
@@ -209,7 +256,7 @@ test('keepOnLeave alone writes no mode file and logs no carry line: the caller c
 {
     const at = rootAndChild(modeEnv({ [LEVEL]: '90', [AUTO_RUN]: '1' }));
     const child = at('root/child');
-    const lines = [];
+    const lines: string[] = [];
     wsLib.keepOnLeave(child, { env: ON, log: (l) => lines.push(l) });
     assert.strictEqual(fs.existsSync(modeFileOf(child)), false);
     assert.deepStrictEqual(lines, []);
@@ -247,7 +294,7 @@ test('a leave through the role answer carries the mode keys once the unlink hold
 test('the root\'s release of a child carries the mode keys once the child is unlinked', () =>
 {
     const at = rootAndChild(modeEnv({ [LEVEL]: '90' }));
-    const lines = [];
+    const lines: string[] = [];
     const released = wsLib.releaseChildren({ projectRoot: at('root'), env: ON, log: (l) => lines.push(l) });
     assert.deepStrictEqual(released, ['child']);
     assert.deepStrictEqual(modeEnvOf(at('root/child')), { [LEVEL]: '90' });
@@ -284,7 +331,7 @@ test('pruneChained with seeds drops a stack seed for a mode key the root\'s mode
     fs.writeFileSync(path.join(child, '.claude', 'alfred-code.stamp'), row);
     const got = wsLib.pruneChained(child, { env: ON, log: () => {}, seeds: true });
     assert.ok(got.dropped.includes(SCORING), JSON.stringify(got));
-    assert.doesNotMatch(varsTextOf(child), new RegExp(SCORING));
+    assert.doesNotMatch(textHeld(varsTextOf(child)), new RegExp(SCORING));
 });
 
 test('pruneChained keeps a line the user wrote for a mode key the root\'s mode file wins, seed-valued or not', () =>
@@ -320,7 +367,7 @@ test('a carry for a project whose mode file is another checkout\'s writes nothin
     const at = underForeignRepo();
     const top = at('top');
     const before = textOf(modeFileOf(top));
-    const lines = [];
+    const lines: string[] = [];
     const kept = wsLib.carryModes(at('top/mid'), { updates: { [LEVEL]: '90' }, rels: '..', writeEnv: ON, autoRunFrom: null }, { log: (l) => lines.push(l) });
     assert.deepStrictEqual(kept, []);
     assert.deepStrictEqual(lines, [`!! workspace: ${LEVEL} were inherited from ..'s mode file and could not be kept here (the mode file is another checkout's) - they read the stack's defaults now`]);

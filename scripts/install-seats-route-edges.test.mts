@@ -1,26 +1,55 @@
-'use strict';
 // Edges of the agents route switch the whole-branch review found: a flag against a shared key still lets a shell export
 // stand, the plan's seats-switch reason, a missing seat source, a relative --root, and an own seat equal to the render.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const P = require('./install/plugins.js');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const os = require('node:os');
-const { readLedger } = require('./install/stamp.js');
-const { cleanExport } = require('./clean-export.mts');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import { cleanExport } from './clean-export.mts';
+import plugins from './install/plugins.js';
+import stamp from './install/stamp.js';
+import seedSandbox from './seed-sandbox.js';
+
+// The JavaScript modules whose inferred types do not hold here (a default of `() => null` reads as the only shape, a `log` default
+// as the only shape of one): the members this file uses.
+// What a JSON file read from disk holds: the shape is the file's, not the type's.
+type Json = ReturnType<typeof JSON.parse>;
+interface RoutesInput { env?: Record<string, string>; shared?: Record<string, string>; personal?: Record<string, string>; scope?: string; flag?: string; log?: (message: string) => unknown }
+interface PluginsApi { committedRoutes(input: RoutesInput): { skills: boolean; skillsFrom?: string } }
+interface StampApi { readLedger(file: string): { env?: Record<string, Record<string, unknown>>; files?: Record<string, unknown> } }
+interface SeedRunOptions<Result, Step>
+{
+    plugins?: string; args?: string[] | string[][]; env?: Record<string, string>; source?: string[];
+    prepare?: (repo: string) => unknown; each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>):
+        { result: Result; out: string; outs: string[]; steps: Step[] };
+    POSIX_ONLY: TestOptions;
+}
+const P = plugins as PluginsApi;
+const { readLedger } = stamp as unknown as StampApi;
+const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
+// One step's output of a run: a failure where the run has no such step.
+const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outs[index];
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
 
 const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const SCOPE = ['--scope', 'project'];
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const SEAT = 'evidence-gatherer';
-const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const readJson = (file: string): Json => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 test('routes: --seats-route against a settings.json key still lets a shell export the local file does not hold stand', () =>
 {
-    const logs = [];
-    const out = P.committedRoutes({ env: { [KEY]: 'false' }, shared: { [KEY]: 'true' }, personal: {}, scope: 'project', flag: 'copy', log: (m) => logs.push(m) });
+    const logs: string[] = [];
+    const out = P.committedRoutes({ env: { [KEY]: 'false' }, shared: { [KEY]: 'true' }, personal: {}, scope: 'project', flag: 'copy', log: (message) => logs.push(message) });
     assert.deepStrictEqual({ skills: out.skills, skillsFrom: out.skillsFrom }, { skills: false, skillsFrom: 'env' });
     assert.deepStrictEqual(logs, [`!! seats route: settings.json sets ${KEY}=true for everyone - change it there`]);
 });
@@ -48,14 +77,14 @@ test('copy route: a picked seat whose stack source is missing prints no overwrit
     {
         cleanExport(ROOT, exportDir);
         fs.rmSync(path.join(exportDir, 'stack', 'agents', `${SEAT}.md`));
-        const seat = (repo) => path.join(repo, '.claude', 'agents', SEAT, `${SEAT}.md`);
+        const seat = (repo: string): string => path.join(repo, '.claude', 'agents', SEAT, `${SEAT}.md`);
         const { outs, result } = seedRun(['install', 'update'], `skill csharp\nagent ${SEAT}\n`, {
             env: { [KEY]: 'false' }, source: [ROOT, exportDir], args: [SCOPE, SCOPE],
             each: (repo, i) => { if (i === 0) fs.appendFileSync(seat(repo), '\nhand-edited line\n'); },
             inspect: (repo) => fs.readFileSync(seat(repo), 'utf8'),
         });
         assert.match(result, /hand-edited line/, 'the copy is not touched');
-        assert.doesNotMatch(outs[1], /overwriting a hand-edited copy: agent evidence-gatherer/);
+        assert.doesNotMatch(outAt(outs, 1), /overwriting a hand-edited copy: agent evidence-gatherer/);
     }
     finally { fs.rmSync(exportDir, { recursive: true, force: true }); }
 });
@@ -64,7 +93,7 @@ test('copy route: a picked seat whose stack source is missing prints no overwrit
 const OWN_LINE = /!! agent kept: evidence-gatherer\.md - a project seat of that name/;
 const LISTING = JSON.stringify(['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory']
     .map((name) => ({ id: `${name}@envoydev`, version: '2.0.0', scope: 'project', enabled: true })));
-const plantStackSeat = (repo) =>
+const plantStackSeat = (repo: string): void =>
 {
     fs.mkdirSync(path.join(repo, '.claude', 'agents'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'stack', 'agents', `${SEAT}.md`), path.join(repo, '.claude', 'agents', `${SEAT}.md`));
@@ -77,7 +106,7 @@ test('plugin route: an unrecorded seat file that equals the stack\'s text is pru
         each: (repo, i) => { if (i === 0) plantStackSeat(repo); },
         inspect: (repo) => fs.existsSync(path.join(repo, '.claude', 'agents', `${SEAT}.md`)),
     });
-    assert.doesNotMatch(outs[1], OWN_LINE);
+    assert.doesNotMatch(outAt(outs, 1), OWN_LINE);
     assert.equal(result, false, 'pruned: the core carries it');
 });
 
@@ -88,6 +117,6 @@ test('copy route: an unrecorded seat file that equals the stack\'s text is refre
         each: (repo, i) => { if (i === 0) { plantStackSeat(repo); fs.writeFileSync(path.join(repo, '..', 'sel.txt'), `skill csharp\nagent ${SEAT}\n`); } },
         inspect: (repo) => (readLedger(path.join(repo, '.claude', 'alfred-code.stamp')).files || {})[`agents/${SEAT}.md`] || null,
     });
-    assert.doesNotMatch(outs[1], OWN_LINE);
+    assert.doesNotMatch(outAt(outs, 1), OWN_LINE);
     assert.ok(result, 'the seat is recorded in managed-files');
 });
