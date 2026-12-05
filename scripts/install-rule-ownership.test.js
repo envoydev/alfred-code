@@ -7,8 +7,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { SOURCE, CHILD, TOP, at, join, demote, runSteps } = require('./child-world-fixture.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
+const { SOURCE, CHILD, TOP, at, join, demote, runSteps } = require('./child-world-fixture.mts');
 const stampLib = require('./install/stamp.js');
 const nativeRules = require('./install/native-rules.js');
 

@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const status = require('../stack/hooks/session-status.mts');
 const { sweepSessionStatus } = require('./install/uninstall.js');
 

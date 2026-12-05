@@ -1,31 +1,45 @@
-'use strict';
 // The 2.1.5 audit's agents package (merged.md M47-M58, M60): what the seat bodies claim, the shape every
 // seat keeps, and the shared-rules pins that hold a multi-home sentence in step. Each test names the
 // finding it holds, so a regression reads as the audit line it reopens.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const yaml = require('js-yaml');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+// @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
+import yaml from 'js-yaml';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
 const AGENTS = path.join(ROOT, 'stack', 'agents');
-const squash = (s) => s.replace(/\s+/g, ' ');
+// The front matter keys the cases below read.
+interface SeatMeta { model?: string; effort?: string; maxTurns?: number; description: string; tools?: string; skills?: string[]; [key: string]: unknown }
+// One place a shared rule's sentence lives: its file and the marker the sentence is found by.
+interface Site { file: string; marker: string }
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 const seats = fs.readdirSync(AGENTS).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
-const read = (seat) => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
-const readRel = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const split = (text) =>
+const read = (seat: string): string => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
+const readRel = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const split = (text: string): { meta: SeatMeta; body: string } =>
 {
     const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-    return { meta: yaml.load(m[1]), body: m[2] };
+    assert.ok(m !== null, 'the seat file opens with front matter');
+    const [, front = '', rest = ''] = m;
+    return { meta: yaml.load(front) as SeatMeta, body: rest };
 };
-const meta = (seat) => split(read(seat)).meta;
-const body = (seat) => split(read(seat)).body;
-const rules = () => JSON.parse(readRel('meta/shared-rules.json')).rules;
-const copiesOf = (id) => { const r = rules()[id]; return [r.owner, ...(r.sites || [])]; };
-const listedIn = (id) => new Set(copiesOf(id).map((c) => c.file));
+const meta = (seat: string): SeatMeta => split(read(seat)).meta;
+const body = (seat: string): string => split(read(seat)).body;
+const rules = (): Record<string, { owner: Site; sites?: Site[] }> => JSON.parse(readRel('meta/shared-rules.json')).rules;
+const copiesOf = (id: string): Site[] =>
+{
+    const r = rules()[id];
+    assert.ok(r !== undefined, `shared rule ${id} exists`);
+    return [r.owner, ...(r.sites || [])];
+};
+const listedIn = (id: string): Set<string> => new Set(copiesOf(id).map((c) => c.file));
 // The section a heading opens, up to the next `## ` heading.
-const section = (text, heading) =>
+const section = (text: string, heading: string): string =>
 {
     const at = text.indexOf(`\n## ${heading}`);
     if (at < 0) return '';
@@ -67,7 +81,7 @@ test('M49: every opus pin outside the designers is named, with its effort and re
     for (const seat of opus)
         assert.match(para, new RegExp(`\\b${seat} opus/${meta(seat).effort} \\(`), `${seat}: its pin and a parenthesised reason`);
     assert.match(para, /no A\/B against a sonnet pin/, 'the paragraph says the pins are unmeasured against the repo goal');
-    const pins = squash(require('./claude-docs.mts').readClaudeDocs()).match(/Pins: [^.]*\./);
+    const pins = squash((require('./claude-docs.mts') as typeof import('./claude-docs.mts')).readClaudeDocs()).match(/Pins: [^.]*\./);
     assert.ok(pins, 'the CLAUDE.md pins sentence');
     for (const seat of opus) assert.ok(pins[0].includes(seat), `CLAUDE.md's pins sentence names ${seat}`);
 });
@@ -166,7 +180,7 @@ test('M55: no seat body carries a trigger phrase - a body routes nothing', () =>
 
 test('M55: every seat has exactly one ## Scope and a description with its Do NOT use / Not for clause', () =>
 {
-    const { lintAgentShape } = require('./lint-skills.js');
+    const { lintAgentShape } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     const findings = seats.flatMap((s) => lintAgentShape(`agents/${s}.md`, meta(s).description, body(s)));
     assert.deepStrictEqual(findings, []);
     // code-style-analyzer's old Scope held its dispatch inputs; test-coverage-analyzer had two
@@ -186,6 +200,7 @@ test('M56: the three garbled sentences read once and cleanly', () =>
     assert.ok(web.includes('an area outside them (styling and theming, security hardening, a release or build concern)'), 'one list');
     // The Scope paragraph's Do NOT use clause said the ORM-vs-schema boundary three times over.
     const useWhen = body('data-solution-designer').split('\n').find((l) => l.startsWith('Use when'));
+    assert.ok(useWhen !== undefined, 'the seat body has a Use when line');
     assert.strictEqual((useWhen.match(/DbContext/g) || []).length, 1, 'the ORM-vs-schema boundary is stated once');
     assert.strictEqual((useWhen.match(/this seat owns/g) || []).length, 1);
 });
@@ -211,14 +226,14 @@ test('M58: the six support seats each return a literal status: line', () =>
 // re-measured: code-quality-analyzer 119 runs, max 75, so 150; integration-reviewer (no run) the verifiers' 350 by kind.
 test('M59: the turn caps sit where the measurement put them, and nowhere else', () =>
 {
-    const CAP = { implementer: 250, verifier: 350, resolver: 250, 'architecture-analyzer': 100, 'code-quality-analyzer': 150, 'integration-reviewer': 350 };
-    const kind = (s) => (/-implementer$/.test(s) ? 'implementer' : /-verifier$/.test(s) ? 'verifier'
+    const CAP: Record<string, number> = { implementer: 250, verifier: 350, resolver: 250, 'architecture-analyzer': 100, 'code-quality-analyzer': 150, 'integration-reviewer': 350 };
+    const kind = (s: string): string => (/-implementer$/.test(s) ? 'implementer' : /-verifier$/.test(s) ? 'verifier'
         : /-resolver$/.test(s) ? 'resolver' : s);
     const capped = seats.filter((s) => CAP[kind(s)]);
     assert.strictEqual(capped.length, 27, '10 implementers, 10 verifiers, 4 resolvers, architecture-analyzer, code-quality-analyzer, integration-reviewer');
     for (const s of seats) assert.strictEqual(meta(s).maxTurns, CAP[kind(s)], `${s}: maxTurns`);
     // Review B1: the transcript count is the de-duplicated one, and the cap's CLI floor is named.
-    const claude = squash(require('./claude-docs.mts').readClaudeDocs());
+    const claude = squash((require('./claude-docs.mts') as typeof import('./claude-docs.mts')).readClaudeDocs());
     assert.doesNotMatch(claude, /1,330/);
     assert.match(claude, /the most turns measured for the seat's kind over 802 local subagent transcripts/);
     assert.match(claude, /Claude Code returns the output marked partial \(2\.1\.246\+\)/);
@@ -231,7 +246,7 @@ const implementers = seats.filter((s) => s.endsWith('-implementer'));
 const resolvers = seats.filter((s) => s.endsWith('-resolver'));
 const diagnosers = ['issue-diagnoser-ci', 'issue-diagnoser-runtime'];
 // The `## Scope` section's first paragraph - the Use-when line.
-const scopeLine = (seat) => (section(body(seat), 'Scope').split('\n\n')[1] || '').replace(/\s+/g, ' ').trim();
+const scopeLine = (seat: string): string => (section(body(seat), 'Scope').split('\n\n')[1] || '').replace(/\s+/g, ' ').trim();
 
 test('agents F01: integration-reviewer runs migrations only on a disposable database, as data-verifier does', () =>
 {
@@ -297,7 +312,7 @@ test('agents F05: the trimmed Scopes keep the short Use-when shape, and no Scope
 
 test('agents F07: the colliding descriptions draw the sibling boundary, and no resolver claims a hand-off it cannot make', () =>
 {
-    const d = (s) => meta(s).description;
+    const d = (s: string): string => meta(s).description;
     assert.match(d('aspnet-implementer'), /schema\/migration tasks \(data-implementer\)/);
     assert.match(d('aspnet-solution-designer'), /schema-only change \(data-solution-designer\)/);
     assert.match(d('aspnet-verifier'), /schema is data-verifier/);
@@ -363,7 +378,7 @@ test('agents F15 + F17: no implementation product in a role line, and the review
 
 test('agents F06: every quoted skill-section pointer in a trap list resolves to a heading of a skill the seat preloads', () =>
 {
-    const headings = (skill) =>
+    const headings = (skill: string): string[] =>
     {
         try { return fs.readFileSync(path.join(ROOT, 'stack', 'skills', skill, 'SKILL.md'), 'utf8').split('\n').filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim()); }
         catch { return []; }
@@ -376,7 +391,9 @@ test('agents F06: every quoted skill-section pointer in a trap list resolves to 
         for (const m of traps.matchAll(/'## ([^']+)'/g))
         {
             pointers++;
-            assert.ok(preloads.some((k) => headings(k).some((h) => h.startsWith(m[1]))), `${s}: '## ${m[1]}' is no heading of ${preloads.join(', ')}`);
+            const pointer = m[1];
+            assert.ok(pointer !== undefined, `${s}: the pointer names a heading`);
+            assert.ok(preloads.some((k) => headings(k).some((h) => h.startsWith(pointer))), `${s}: '## ${pointer}' is no heading of ${preloads.join(', ')}`);
         }
     }
     assert.ok(pointers >= 20, `found ${pointers}`);
@@ -409,7 +426,7 @@ test('AG04: implementers and verifiers put the status and contract_version lines
         const lines = text.slice(text.indexOf('End with exactly this output contract')).split('\n');
         const start = lines.findIndex((l) => l.startsWith('- '));
         let end = start;
-        while (end < lines.length && lines[end].startsWith('- ')) end++;
+        while (end < lines.length && lines[end]?.startsWith('- ')) end++;
         const items = lines.slice(start, end);
         assert.ok(items.length >= 5, `${s}: the footer list`);
         assert.ok(text.includes("literal `status:` and `contract_version:` lines, the report's last two"), `${s}: the header says where they go`);
@@ -455,7 +472,9 @@ test('AG02: every verifier carries the direct-dispatch carve-out beside the rubr
     }
     const files = listedIn('verifier-direct-dispatch');
     assert.deepStrictEqual([...files].sort(), checking.map((s) => `stack/agents/${s}.md`).sort(), 'all 10 pinned');
-    assert.strictEqual(rules()['verifier-direct-dispatch'].owner.file, 'stack/agents/aspnet-verifier.md');
+    const dispatch = rules()['verifier-direct-dispatch'];
+    assert.ok(dispatch !== undefined, 'the verifier-direct-dispatch rule exists');
+    assert.strictEqual(dispatch.owner.file, 'stack/agents/aspnet-verifier.md');
     for (const c of copiesOf('verifier-direct-dispatch')) assert.ok(squash(readRel(c.file)).includes(squash(c.marker)), `${c.file}: the marker`);
 });
 

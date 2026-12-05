@@ -9,7 +9,7 @@ import type { TestOptions } from 'node:test';
 import { cleanExport } from './clean-export.mts';
 import plugins from './install/plugins.js';
 import stamp from './install/stamp.js';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 // The JavaScript modules whose inferred types do not hold here (a default of `() => null` reads as the only shape, a `log` default
 // as the only shape of one): the members this file uses.

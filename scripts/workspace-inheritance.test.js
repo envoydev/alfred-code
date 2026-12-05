@@ -11,7 +11,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { cleanExport } = require('./clean-export.mts');
-const { POSIX_ONLY, scrubStackEnv } = require('./seed-sandbox.js');
+const { POSIX_ONLY, scrubStackEnv } = require('./seed-sandbox.mts');
 const { realLong } = require('./test-paths.mts');
 
 const REPO = path.resolve(__dirname, '..');

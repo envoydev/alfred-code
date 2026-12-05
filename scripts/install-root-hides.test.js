@@ -9,7 +9,7 @@ const path = require('node:path');
 const rt = require('./install/runtime.mts');
 const wsLib = require('./install/workspace.js');
 const stampLib = require('./install/stamp.js');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const { putWorkspace } = require('./workspace-fixture.mts');
 const { realLong } = require('./test-paths.mts');
 

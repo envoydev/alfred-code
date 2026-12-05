@@ -11,7 +11,7 @@ const ws = require('./install/workspace.js');
 const stampLib = require('./install/stamp.js');
 const layout = require('../stack/hooks/layout.js');
 const { putWorkspace } = require('./workspace-fixture.mts');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const variablesLib = require('./install/variables.js');
 const { GENERATED_FILES } = require('./install/selection.js');
 

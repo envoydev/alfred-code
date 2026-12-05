@@ -11,7 +11,7 @@ const path = require('node:path');
 const rt = require('./install/runtime.mts');
 const wsLib = require('./install/workspace.js');
 const stampLib = require('./install/stamp.js');
-const { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } = require('./seed-sandbox.mts');
 const layoutLib = require('../stack/hooks/layout.js');
 const variablesLib = require('./install/variables.js');
 

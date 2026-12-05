@@ -165,7 +165,7 @@ test('selection: applySelection keeps both locked hooks when the picked set name
     assert.ok(lockedLines({}).has('hook rules-session') && lockedLines({}).has('hook guard-config-protection'));
 });
 
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const HOOKS_COPY = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
 const settingsText = (repo) => ['settings.json', 'settings.local.json'].map((f) => { try { return fs.readFileSync(path.join(repo, '.claude', f), 'utf8'); } catch { return ''; } }).join('\n');
 

@@ -7,7 +7,7 @@ import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import { nvmPathWarning } from './install/node-path.mts';
 import type { NvmPathInput } from './install/node-path.mts';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 // The JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
 interface SeedSandbox

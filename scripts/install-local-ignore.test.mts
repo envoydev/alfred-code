@@ -8,11 +8,11 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 import dataRoot from '../stack/mcp/data-root.js';
 import { OWN_COMMENT } from './git-hygiene-command.mts';
 
-// seed-sandbox.js's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
+// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
 interface SeedRunOptions<Result, Step>
 {
     args?: unknown; prepare?: (repo: string) => unknown;

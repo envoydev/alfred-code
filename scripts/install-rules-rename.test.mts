@@ -12,7 +12,7 @@ import retiredRuleTexts from './fixtures/retired-rules.js';
 import { shippedText } from './install/retired-rules.mts';
 import library from './install/library.js';
 import seeds from './install/seeds.js';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 const { hashItem } = library;

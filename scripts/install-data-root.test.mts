@@ -15,12 +15,12 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import stampLib from './install/stamp.js';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 const { valueHash } = stampLib;
 
-// seed-sandbox.js's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
+// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
 interface SeedRunOptions<Result, Step>
 {
     args?: unknown; env?: Record<string, string>; plugins?: string; failOk?: boolean;

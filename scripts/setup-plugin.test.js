@@ -1027,7 +1027,7 @@ test('a hand-edited library copy is reported before an apply overwrites it, and 
 // come from a real seed run, so a reworded log line or a narrowed pattern turns this red.
 test('update: the post-install grep passes every retirement line the installer writes', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.js');
+    const { seedRun } = require('./seed-sandbox.mts');
     const body = updateText();
     const m = body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/);
     assert.ok(m, 'update.md carries no post-install grep');
@@ -1063,7 +1063,7 @@ test('update: the post-install grep passes every retirement line the installer w
 // and the close reports them under its LAYOUT line, a kept one on the follow-ups card with the one action it leaves.
 test('update: the post-install grep passes every layout: line, and the close reports them as its LAYOUT line', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.js');
+    const { seedRun } = require('./seed-sandbox.mts');
     const body = updateText();
     const pattern = new RegExp(body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/)[1]);
     const put = (repo, rel) => { const f = path.join(repo, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${rel}\n`); };
@@ -1157,7 +1157,7 @@ function assertSurfaced(report, text, { firstRun = true, start = text } = {})
 // global), and the move fires only on a stamp that says local - so the current grep alone carries it.
 test('update: the kept and unreadable lines reach both update bodies; the local move reaches the current one (N1)', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.js');
+    const { seedRun } = require('./seed-sandbox.mts');
     const P = require('./install/plugins.js');
     const account = (work, text) => { fs.mkdirSync(path.join(work, 'acct'), { recursive: true }); fs.writeFileSync(path.join(work, 'acct', '.claude.json'), text); };
     const stale = seedRun('install', 'skill markdown-style\nrule markdown-docs\n', {
@@ -1198,7 +1198,7 @@ test('update: the kept and unreadable lines reach both update bodies; the local 
 // makes a project install write the file, so a local-scope update - whose own file it is - carries the case.
 test('update: a local install\'s update shows the settings.local.json gitignore advice through both update bodies (F7)', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.js');
+    const { seedRun } = require('./seed-sandbox.mts');
     const { out } = seedRun('update', 'skill markdown-style\nrule markdown-docs\n', {
         args: ['--scope', 'local'],
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '1.3.0', scope: 'local', enabled: true }]),

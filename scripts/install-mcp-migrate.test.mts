@@ -57,7 +57,7 @@ const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
 
 const require = createRequire(import.meta.url);
 const { entryHash } = stampLib;
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js') as SeedSandbox;
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 const RECORD: Record<string, McpEntry> = originalMcps.mcpServers;
 // A server the record holds: a failure where it has none of that name.
 const recordOf = (name: string): McpEntry =>

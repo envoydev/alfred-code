@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const { readLedger, readLibrary } = require('./install/stamp.js');
 const { hashItem } = require('./install/library.js');
 

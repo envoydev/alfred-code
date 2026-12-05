@@ -1077,9 +1077,9 @@ test('O4: a partial --selection on install is closed', () =>
 // Burn-down Task 5's finding: a hand-written partial --selection on install left out the locked always-on rules and
 // skills, which the first update then adopted - the install and its first update disagreed. The install adopts them as
 // the update does (labelled 'selection'); an always seat stays the selection's word, since its off-switch is the deny.
-test('a partial --selection on install takes the locked always-on rules and skills, and the first update adds none', require('./seed-sandbox.js').POSIX_ONLY, () =>
+test('a partial --selection on install takes the locked always-on rules and skills, and the first update adds none', require('./seed-sandbox.mts').POSIX_ONLY, () =>
 {
-    const { seedRun } = require('./seed-sandbox.js');
+    const { seedRun } = require('./seed-sandbox.mts');
     const always = require('../meta/recommendations.json').always;
     const missing = (repo) => [
         ...always.rules.filter((n) => !fs.existsSync(require('./install/copy.js').ruleAt(repo, n))).map((n) => `rule ${n}`),
@@ -1100,9 +1100,9 @@ test('a partial --selection on install takes the locked always-on rules and skil
 // Session audit 2 (C8): habits-evaluate-proposal is a new always skill. An install of the last release holds neither
 // its folder nor its name in the stamp's picked-skills and library-skills lines, so the update must add it: an install,
 // the skill dropped from disk and from both stamp lines (what an older install looks like), then the update.
-test('an update over an install that lacks a newly added always skill copies it back', require('./seed-sandbox.js').POSIX_ONLY, () =>
+test('an update over an install that lacks a newly added always skill copies it back', require('./seed-sandbox.mts').POSIX_ONLY, () =>
 {
-    const { seedRun } = require('./seed-sandbox.js');
+    const { seedRun } = require('./seed-sandbox.mts');
     const stamp = require('./install/stamp.js');
     const NEW = 'habits-evaluate-proposal';
     const shipped = fs.readFileSync(path.join(ROOT_DIR, 'stack', 'skills', NEW, 'SKILL.md'), 'utf8');

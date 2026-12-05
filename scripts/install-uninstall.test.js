@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { seedRun, POSIX_ONLY, plantOlderRoot } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY, plantOlderRoot } = require('./seed-sandbox.mts');
 const uninstall = require('./install/uninstall.js');
 const { hashItem } = require('./install/library.js');
 

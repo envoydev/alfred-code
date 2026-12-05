@@ -4,8 +4,8 @@
 // only when the run changed a rule or an agent.
 const test = require('node:test');
 const assert = require('node:assert');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { TOP, CHILD, join, demote, runSteps } = require('./child-world-fixture.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
+const { TOP, CHILD, join, demote, runSteps } = require('./child-world-fixture.mts');
 const { NEW_SESSION_LINE } = require('./install/report-constants.mts');
 
 const SEL = 'skill markdown-style\nskill javascript\nrule alfred-security\nagent evidence-gatherer\n';

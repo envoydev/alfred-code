@@ -17,7 +17,7 @@ import type { TestOptions } from 'node:test';
 
 import { which, cliRunner, capture, resolveWin, resolveOnce, cmdArg, commandPlan, spawnCommandAsync, execCommand, locate, unrunnable } from './install/runtime.mts';
 import type { CommandOptions, CommandResult } from './install/runtime.mts';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 // The JavaScript module whose inferred types do not hold here: the members this file uses.
 interface SeedRunOptions<Result>

@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const { seatsLine, countSeatFiles } = require('./install/seats-line.js');
 
 const ONE_SEAT = 'skill csharp\nrule markdown-docs\nagent evidence-gatherer\n';

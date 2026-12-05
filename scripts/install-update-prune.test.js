@@ -12,7 +12,7 @@ const rt = require('./install/runtime.mts');
 const wsLib = require('./install/workspace.js');
 const stampLib = require('./install/stamp.js');
 const { hashItem } = require('./install/library.js');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 
 const SEED = path.join(__dirname, 'install', 'alfred-code.js');
 const CLI = path.join(__dirname, 'workspace.js');

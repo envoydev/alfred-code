@@ -15,7 +15,7 @@ const layout = require('../stack/hooks/layout.js');
 const variables = require('./install/variables.js');
 const stampLib = require('./install/stamp.js');
 const { DATA_IGNORE_HEAD } = require('../stack/mcp/data-root.js');
-const { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } = require('./seed-sandbox.mts');
 
 const ROOT = path.join(__dirname, '..');
 const SEL = 'skill markdown-style\n';

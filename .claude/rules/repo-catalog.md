@@ -84,7 +84,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   - 30 per-domain seats - `<stack>-solution-designer` -> `<stack>-implementer` -> `<stack>-verifier`
     across 10 stacks (ASP.NET, web Angular, WPF, WinForms, console, Windows Service, Ionic Angular, data,
     DevOps, browser extension); the ten implementers record an in-chat decision through `plan-status.js decide` and
-    the ten verifiers read a `Build record` from their brief (PF1, pinned in `seat-prose.test.js`);
+    the ten verifiers read a `Build record` from their brief (PF1, pinned in `seat-prose.test.mts`);
   - seven read-only support seats: `evidence-gatherer`, `test-coverage-analyzer`,
     `architecture-analyzer`, `code-quality-analyzer`, `code-style-analyzer`, `related-project-analyzer`,
     `output-scoring` (mode-output-scoring's grader; both mode skills took their names in the stack-modes rename of

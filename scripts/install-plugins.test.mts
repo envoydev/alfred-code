@@ -785,7 +785,7 @@ test('update: a third-party marketplace is registered before an absent plugin fr
 // The cases above prove what each function does with what it is HANDED; these prove the seed hands
 // it. Measured on the 1.0.0 release check: the seed called installPlugins with no marketplaces, so a
 // fresh account failed claude-hud with 'not found in marketplace' while every unit case stayed green.
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js') as SeedSandbox;
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 
 const HUD_SELECTION = 'skill markdown-style\nrule markdown-docs\nplugin claude-hud\n';
 

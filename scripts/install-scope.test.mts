@@ -14,7 +14,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -344,7 +344,7 @@ test('install-scope: a local-scope update --installed-only keeps the hooks the u
 const OWN_SHARED = { env: { MY_OWN: 'x' }, permissions: { allow: ['Bash(ls)'] } };
 const plantWithOwn = (repo: string, extraEnv: Record<string, string> = {}) =>
 {
-    const file = (require('./seed-sandbox.js') as SeedSandbox).plantSharedInstall(repo);
+    const file = (require('./seed-sandbox.mts') as SeedSandbox).plantSharedInstall(repo);
     const s = JSON.parse(fs.readFileSync(file, 'utf8'));
     Object.assign(s.env, OWN_SHARED.env, extraEnv);
     s.permissions = { ...(s.permissions || {}), allow: [...OWN_SHARED.permissions.allow] };

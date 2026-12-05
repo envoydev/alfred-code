@@ -42,7 +42,7 @@ const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
     return step;
 };
 const require = createRequire(import.meta.url);
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js') as SeedSandbox;
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 const { formerCore } = placement;
 const { hashItem } = libraryLib;
 

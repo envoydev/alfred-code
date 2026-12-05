@@ -1,4 +1,3 @@
-'use strict';
 // The sandbox is hermetic by default. Until 2.0.0 the seed's pin lookups asked npm (`npm view <pkg>
 // version`) and PyPI (curl) for a version on every run, and a sandbox that left those two to the
 // machine's own tools sent every installer test to registry.npmjs.org and pypi.org; since R35 the seed
@@ -6,18 +5,19 @@
 // The proof is a PATH-level sentinel: recording stubs placed on the PATH the sandbox inherits, BEHIND
 // its own bin - a call that gets past the sandbox's stubs lands in the sentinel's record instead of
 // on the network.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
 const SELECTION = 'skill markdown-style\nrule markdown-docs\n';
 
 // Runs `fn` with a recording npm and curl first on process.env.PATH (which the sandbox appends after
 // its own bin), and returns what reached them.
-function withSentinel(fn)
+function withSentinel<Result>(fn: () => Result): { result: Result; reached: string[] }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-sentinel-'));
     const record = path.join(dir, 'reached.log');
@@ -55,11 +55,11 @@ const PW_ARGS = ['--playwright-browsers', 'firefox'];
 
 test('sandbox: with the sandbox stubs removed, the seed reaches no package tool - not even for an old browser pick', POSIX_ONLY, () =>
 {
-    const prepare = (repo) => { for (const t of ['npm', 'curl', 'npx']) fs.rmSync(path.join(path.dirname(repo), 'bin', t), { force: true }); };
+    const prepare = (repo: string): void => { for (const t of ['npm', 'curl', 'npx']) fs.rmSync(path.join(path.dirname(repo), 'bin', t), { force: true }); };
     const { reached } = withSentinel(() =>
     {
         seedRun('install', PW_SELECTION, { args: PW_ARGS, prepare });
-        require('node:child_process').spawnSync('npx', ['sentinel-check'], { env: process.env, stdio: 'ignore' });
+        spawnSync('npx', ['sentinel-check'], { env: process.env, stdio: 'ignore' });
     });
     assert.deepStrictEqual(reached, ['npx sentinel-check'], `the seed called a package tool: ${JSON.stringify(reached)}`);
 });

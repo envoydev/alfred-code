@@ -930,7 +930,7 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
 {
     const ROOT = path.join(__dirname, '..');
     const exempt = (rel) => /\.test\.(js|mts)$/.test(rel) || /^stack\/mcp\//.test(rel) || /^scripts\/fixtures\//.test(rel)
-        || rel === 'scripts/seed-sandbox.js' || rel === 'stack/hooks/hook-prelude.js';
+        || rel === 'scripts/seed-sandbox.mts' || rel === 'stack/hooks/hook-prelude.js';
     const files = [];
     const walk = (dir) =>
     {

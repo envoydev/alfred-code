@@ -9,11 +9,11 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import libraryModule from './install/library.js';
 import { check } from './library-check-command.mts';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 
-// seed-sandbox.js and install/library.js have inferred types that do not hold here (a default of `() => null` reads as the only
+// seed-sandbox.mts and install/library.js have inferred types that do not hold here (a default of `() => null` reads as the only
 // shape, `stamped = null` as the only value): the members this file uses.
 interface SeedRunOptions<Result, Step>
 {
@@ -235,7 +235,7 @@ test('hashBuffer matches hashItem for the same name and bytes', () =>
 // --keep-pins restores a local agent pin AFTER copyLibrary already hashed the refreshed file, so
 // the stamp must re-hash what it just restored - end to end, through the real Node seed, because
 // the bug lives in the ORDER of two calls inside alfred-code.js's main(), not in either layer alone.
-// All three tests below run through seed-sandbox.js's seedRun - the same throwaway-project,
+// All three tests below run through seed-sandbox.mts's seedRun - the same throwaway-project,
 // recording-`claude`-stub sandbox every other seed-level test file already uses - rather than
 // hand-rolling the bin stubs, env and legacy-name scrub again.
 const ROOT = path.join(import.meta.dirname, '..');

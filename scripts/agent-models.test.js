@@ -387,7 +387,7 @@ test('dispatch guard: without agent-models.js beside it the guard runs unchanged
 });
 
 // ---- skills (Task 4): stage 0's P5 says a skill's `model:` moves no request, so no entry reaches an installed copy ----
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 test('a skills entry changes no SKILL.md', POSIX_ONLY, () =>
 {
     assert.strictEqual(SKILLS_APPLY, false, 'with skill entries applied this pin goes and the copy carries the model');

@@ -10,7 +10,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const rt = require('./install/runtime.mts');
 
-const { seedRun, scrubStackEnv } = require('./seed-sandbox.js');
+const { seedRun, scrubStackEnv } = require('./seed-sandbox.mts');
 const { cleanExport } = require('./clean-export.mts');
 
 const REPO = path.join(__dirname, '..');

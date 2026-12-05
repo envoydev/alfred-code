@@ -12,7 +12,7 @@ import docsModule from './install/docs.js';
 import stampModule from './install/stamp.js';
 import effects from './install/versioning/effects.js';
 import * as rankModule from './install/versioning/rank.mts';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 const require = createRequire(import.meta.url);

@@ -3,14 +3,14 @@
 // commit; this pins the three cases that regress most, on every push, on both delivery routes: a fresh
 // install lands what it claims, a re-run changes nothing, and a project's own MCP server, settings key
 // and hook survive the installer's merge. Each case drives the Node seed end to end inside the
-// recording sandbox the other seed tests use (seed-sandbox.js): isolated HOME and CLAUDE_CONFIG_DIR, a
+// recording sandbox the other seed tests use (seed-sandbox.mts): isolated HOME and CLAUDE_CONFIG_DIR, a
 // stub `claude`, and every outward tool (npm and curl for the pin lookups, uvx, npx) answering 'no' by
 // the sandbox's own default, so no registry is reached and no account on the machine is read or written.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 
 const ROOT = path.join(__dirname, '..');
 // The three `mcp` lines are an older release's selection: since 2.10.1 the stack ships no server, so they register nothing.

@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const rt = require('./install/runtime.mts');
 const layout = require('../stack/hooks/layout.js');
-const { seedRun, POSIX_ONLY, releaseExport, skipWithout } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY, releaseExport, skipWithout } = require('./seed-sandbox.mts');
 
 const ROOT = path.join(__dirname, '..');
 const SEL = 'skill markdown-style\n';

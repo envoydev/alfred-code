@@ -62,7 +62,7 @@ test('retired servers: pruned while the last install predates the retirement, ne
     assert.deepStrictEqual(due('2.1.0'), ['old-server'], 'and after it');
 });
 
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 
 const COPY_ENV = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' };
 

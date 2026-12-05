@@ -1,23 +1,52 @@
-// scripts/seed-sandbox.js - one throwaway project per case, for the tests that run the Node seed END TO
+// scripts/seed-sandbox.mts - one throwaway project per case, for the tests that run the Node seed END TO
 // END against a recording `claude`: every CLI call is logged, `plugin list --json` answers from a
 // fixture, and the tools the seed once reached for (uvx for the notes import and npx for the browser download until
 // 2.10.1, npm and curl until its pins became the release's) answer 'no' - so no run reaches registry.npmjs.org or
 // pypi.org unless a case hands in its own stub. The unit tests prove what each layer does with what it
 // is handed; these prove the seed hands it. A shell-script stub cannot be spawned without a shell on
 // Windows, so callers pass POSIX_ONLY as the test options.
-'use strict';
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 
-const ROOT = path.join(__dirname, '..');
-const SEED = path.join(__dirname, 'install', 'alfred-code.js');
-const POSIX_ONLY = { skip: process.platform === 'win32' && 'the recording stub is a shell script' };
+// What a step's `env` entry adds to the run's environment: a name set to a value, or to undefined to remove it.
+type EnvOverrides = Record<string, string | undefined>;
+// A step's flags: a list, or a function of (repo, work) for flags built from an earlier step.
+type StepArgs = string[] | ((repo: string, work: string) => string[]);
+interface SeedRunOptions<Result, Step>
+{
+    plugins?: string;
+    env?: EnvOverrides | EnvOverrides[];
+    tools?: Record<string, string | null>;
+    source?: string | null | (string | null)[];
+    seed?: string | string[];
+    args?: string[] | StepArgs[];
+    cwds?: string[];
+    prepare?: (repo: string, work: string) => void;
+    inspect?: (repo: string) => Result;
+    each?: (repo: string, step: number) => Step;
+    failOk?: boolean;
+    account?: boolean;
+    scopeDefault?: string;
+}
+interface SeedRunResult<Result, Step>
+{
+    calls: string[]; out: string | undefined; outs: string[]; steps: Step[]; codes: number[]; errs: string[]; result: Result; code: number; err: string;
+}
+// What a failed `execFileSync` carries.
+interface ExecFailure { stdout?: unknown; stderr?: unknown; status?: number | null }
+
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+const SEED = path.join(import.meta.dirname, 'install', 'alfred-code.js');
+export const POSIX_ONLY = { skip: process.platform === 'win32' && 'the recording stub is a shell script' };
 
 // The stack's ALFRED_CODE_* names are stripped so none reaches the sandbox, in place, returning the same object.
-function scrubStackEnv(env)
+export function scrubStackEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv
 {
     for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
     return env;
@@ -122,7 +151,7 @@ else process.exit(1);
 // and the last run's exit status and stderr come back as `code` and `err`.
 // `cwds` names each step's folder under the sandbox (`'ws/api'`), `repo` where it names none - for a tree of projects
 // that `prepare(repo, work)` lays out beside the repo. `scopeDefault` is the `--scope` an install step naming none runs at; `''` leaves it out.
-function seedRun(action, selection, { plugins = '[]', env: extra = {}, tools = {}, source = ROOT, seed = SEED, args = [], cwds = [], prepare = () => {}, inspect = () => null, each = () => null, failOk = false, account = false, scopeDefault = 'project' } = {})
+export function seedRun<Result = null, Step = null>(action: string | string[], selection: string, { plugins = '[]', env: extra = {}, tools = {}, source = ROOT, seed = SEED, args = [], cwds = [], prepare = () => {}, inspect = (() => null) as unknown as (repo: string) => Result, each = (() => null) as unknown as (repo: string, step: number) => Step, failOk = false, account = false, scopeDefault = 'project' }: SeedRunOptions<Result, Step> = {}): SeedRunResult<Result, Step>
 {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-sandbox-'));
     const repo = path.join(work, 'repo');
@@ -145,7 +174,7 @@ function seedRun(action, selection, { plugins = '[]', env: extra = {}, tools = {
     const absent = Object.values(tools).some((body) => body === null);
     const searchPath = absent ? [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter) : bin + path.delimiter + process.env.PATH;
     fs.writeFileSync(path.join(work, 'sel.txt'), selection);
-    const env = { ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), PATH: searchPath,
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), PATH: searchPath,
         CLAUDE_STUB_LOG: log, CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json') };
     // This runner may sit in a session whose account env carries real keys and stack settings - none
     // of them may reach the run, or land in the sandbox.
@@ -159,32 +188,32 @@ function seedRun(action, selection, { plugins = '[]', env: extra = {}, tools = {
     // The memory model pre-warm starts the service the snapshot declares (~166MB on a cold machine): off in the
     // sandbox unless a case switches it on with its own stand-in for uvx.
     env.ALFRED_CODE_MEMORY_WARM = '0';
-    const envAt = (i) =>
+    const envAt = (i: number): NodeJS.ProcessEnv =>
     {
-        const out = { ...env };
+        const out: NodeJS.ProcessEnv = { ...env };
         for (const [k, v] of Object.entries((Array.isArray(extra) ? extra[i] : extra) || {})) { if (v === undefined) delete out[k]; else out[k] = v; }
         return out;
     };
     try
     {
         prepare(repo, work);
-        const outs = [];
-        const steps = [];
-        const codes = [];
-        const errs = [];
+        const outs: string[] = [];
+        const steps: Step[] = [];
+        const codes: number[] = [];
+        const errs: string[] = [];
         let code = 0;
         let err = '';
-        const actions = [].concat(action);
-        const sourceAt = (i) => (Array.isArray(source) ? source[i] : source);
+        const actions = [action].flat();
+        const sourceAt = (i: number): string | null | undefined => (Array.isArray(source) ? source[i] : source);
         // A step's args may be a function of (repo, work) - a later step built from an earlier one's output.
         const perStep = Array.isArray(args) && (Array.isArray(args[0]) || typeof args[0] === 'function');
-        const argsAt = (i) => { const a = perStep ? args[i] : args; return typeof a === 'function' ? a(repo, work) : a; };
+        const argsAt = (i: number): string[] => { const a = (perStep ? args[i] : args) as StepArgs; return typeof a === 'function' ? a(repo, work) : a; };
         for (const [i, act] of actions.entries())
         {
             const src = sourceAt(i);
             try
             {
-                outs.push(execFileSync(process.execPath, [Array.isArray(seed) ? seed[i] : seed, act, '--selection', path.join(work, 'sel.txt'), ...(src ? ['--source', src] : []), ...((a) => (scopeDefault && act === 'install' && !a.includes('--scope') ? [...a, '--scope', scopeDefault] : a))(argsAt(i))],
+                outs.push(execFileSync(process.execPath, [(Array.isArray(seed) ? seed[i] : seed) as string, act, '--selection', path.join(work, 'sel.txt'), ...(src ? ['--source', src] : []), ...((a: string[]) => (scopeDefault && act === 'install' && !a.includes('--scope') ? [...a, '--scope', scopeDefault] : a))(argsAt(i))],
                     { cwd: path.join(work, cwds[i] || 'repo'), env: envAt(i), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
                 code = 0;
                 err = '';
@@ -192,9 +221,10 @@ function seedRun(action, selection, { plugins = '[]', env: extra = {}, tools = {
             catch (e)
             {
                 if (!failOk) throw e;
-                outs.push(String(e.stdout || ''));
-                code = e.status ?? 1;
-                err = String(e.stderr || '');
+                const failure = e as ExecFailure;
+                outs.push(String(failure.stdout || ''));
+                code = failure.status ?? 1;
+                err = String(failure.stderr || '');
             }
             codes.push(code);
             errs.push(err);
@@ -208,12 +238,12 @@ function seedRun(action, selection, { plugins = '[]', env: extra = {}, tools = {
 
 // A release's own tree, for an update over an older install: one `git archive` of `tag` per test file, removed at exit;
 // null where the checkout has no such tag (a shallow CI clone), which `skipWithout` turns into a skip.
-const EXPORTS = new Map();
-function releaseExport(tag)
+const EXPORTS = new Map<string, string | null>();
+export function releaseExport(tag: string): string | null
 {
-    if (EXPORTS.has(tag)) return EXPORTS.get(tag);
+    if (EXPORTS.has(tag)) return EXPORTS.get(tag) ?? null;
     if (!EXPORTS.size) process.on('exit', () => { for (const dir of EXPORTS.values()) if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
-    let dir = null;
+    let dir: string | null = null;
     try
     {
         rt.execCommand('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}`], { cwd: ROOT, stdio: 'ignore' });
@@ -227,14 +257,14 @@ function releaseExport(tag)
     EXPORTS.set(tag, dir);
     return dir;
 }
-const skipWithout = (tag) => ({ ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!releaseExport(tag) && `no ${tag} tag in this checkout`) });
+export const skipWithout = (tag: string) => ({ ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!releaseExport(tag) && `no ${tag} tag in this checkout`) });
 
 // An older install whose data sits under R (a custom root, retired for the fixed `.alfred`): this seed's own install
 // with its folder renamed to R, the key in settings.json and the stamp's `data-root:` line and ledger row naming it -
 // what a 3.10.0 run with a custom root left. The next run carries R into `.alfred`.
-function plantOlderRoot(repo, R = 'var/data')
+export function plantOlderRoot(repo: string, R = 'var/data'): string
 {
-    const { valueHash } = require('./install/stamp.js');
+    const { valueHash } = require('./install/stamp.js') as typeof import('./install/stamp.js');
     const to = path.join(repo, ...R.split('/'));
     fs.mkdirSync(path.dirname(to), { recursive: true });
     // An older release kept its copies in `.claude`: each stored item goes back over its link, and the store goes.
@@ -261,11 +291,11 @@ function plantOlderRoot(repo, R = 'var/data')
 
 // A 3.10.0 project-scope install, from this tree's own: the stack's rows sat in settings.json and the stamp's ledger named
 // that file. The local file is laid over settings.json and removed. Not for a project with member rows.
-function plantSharedInstall(repo)
+export function plantSharedInstall(repo: string): string
 {
     const local = path.join(repo, '.claude', 'settings.local.json');
     const file = path.join(repo, '.claude', 'settings.json');
-    const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {});
+    const read = (f: string) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {});
     fs.writeFileSync(file, JSON.stringify({ ...read(file), ...read(local) }, null, 2));
     fs.rmSync(local, { force: true });
     const stampFile = path.join(repo, '.claude', 'alfred-code.stamp');
@@ -279,7 +309,7 @@ function plantSharedInstall(repo)
 // `update --installed-only` with NO --selection file, in the same sandbox account and stub `claude`. The stack's
 // ALFRED_CODE_* names are scrubbed FIRST, then `extra` (a route switch) is added - scrubbing after would drop it.
 // Returns the run's stdout.
-function updateInstalled(repo, { env: extra = {}, source = ROOT, seed = SEED } = {})
+export function updateInstalled(repo: string, { env: extra = {}, source = ROOT, seed = SEED }: { env?: EnvOverrides; source?: string; seed?: string } = {}): string
 {
     const work = path.dirname(repo);
     const env = { ...scrubStackEnv({ ...process.env }), HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'),
@@ -287,5 +317,3 @@ function updateInstalled(repo, { env: extra = {}, source = ROOT, seed = SEED } =
         CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'), ALFRED_CODE_MEMORY_WARM: '0', ...extra };
     return execFileSync(process.execPath, [seed, 'update', '--installed-only', '--source', source], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
-
-module.exports = { seedRun, POSIX_ONLY, scrubStackEnv, releaseExport, skipWithout, plantOlderRoot, plantSharedInstall, updateInstalled };

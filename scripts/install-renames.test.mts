@@ -17,7 +17,7 @@ import { loadManifest } from './install/manifest.mts';
 import library from './install/library.js';
 import selectionModule from './install/selection.js';
 import settingsModule from './install/settings.js';
-import seedSandbox from './seed-sandbox.js';
+import * as seedSandbox from './seed-sandbox.mts';
 
 // The JavaScript modules whose inferred types do not hold here (a default of `() => {}` reads as the only shape): the members this file uses.
 interface RenamedMap

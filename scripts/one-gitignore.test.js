@@ -17,7 +17,7 @@ const docs = require('./install/docs.js');
 const dataRoot = require('../stack/mcp/data-root.js');
 const wsLib = require('./install/workspace.js');
 const variablesLib = require('./install/variables.js');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'one-gitignore-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

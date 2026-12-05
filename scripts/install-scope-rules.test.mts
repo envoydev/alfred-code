@@ -75,7 +75,7 @@ const P = require('./install/plugins.js') as PluginsApi;
 const settings = require('./install/settings.js') as SettingsApi;
 const stamp = require('./install/stamp.js') as StampApi;
 const { itemScopes } = require('./install/selection.js') as SelectionApi;
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js') as SeedSandbox;
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 
 function cli(fails: string[] = [])
 {
