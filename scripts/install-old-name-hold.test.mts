@@ -1,24 +1,54 @@
-'use strict';
 // B4 (session-audit-fixes, T14): the `.sensitive-data` -> `.secrets` rename waits while a file the user owns still names
 // the old store. The pure scan on file texts first, then the update end to end through the seed sandbox.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import dataRoot from '../stack/mcp/data-root.js';
+import { MAX_SCAN_FILES, OLD_TEMPLATE_LINES } from './install/old-name-hold/constants.mts';
+import { scanOldNameReferences } from './install/old-name-hold/effects.mts';
+import { installedPaths } from './install/old-name-hold/installed.mts';
+import { oldNameReferences, holdsRename, holdLines } from './install/old-name-hold/references.mts';
+import { MARKER } from './install/native-rules-constants.mts';
 
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { oldNameReferences, holdsRename, holdLines } = require('./install/old-name-hold/references.mts');
-const { installedPaths } = require('./install/old-name-hold/installed.mts');
-const { MAX_SCAN_FILES, OLD_TEMPLATE_LINES } = require('./install/old-name-hold/constants.mts');
-const { scanOldNameReferences } = require('./install/old-name-hold/effects.mts');
+// The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`): the
+// members this file uses.
+interface SeedRunOptions<Step>
+{
+    args?: string[][]; env?: Record<string, string>; plugins?: string; each?: (repo: string, step: number) => Step;
+}
+interface SeedSandbox
+{
+    seedRun<Step = null>(action: string[], selection: string, options?: SeedRunOptions<Step>): { outs: string[]; steps: Step[] };
+    POSIX_ONLY: TestOptions;
+}
+// One step's output or answer of a seeded run: a failure where the run has no such step.
+const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outAt(outs, index);
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
+const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
+{
+    const step = stepAt(steps, index);
+    assert.ok(step !== undefined, `step ${index} answered`);
+    return step;
+};
+
+const require = createRequire(import.meta.url);
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js') as SeedSandbox;
 
 const ROOT = '.alfred';
-const { RUN_BOOKS } = require('../stack/mcp/data-root.js');
+const { RUN_BOOKS } = dataRoot;
 const INSTALLED = installedPaths({
     hooks: ['guard-secret-value.js'], engines: ['layout.js'], modules: [], skills: ['database-security'], agents: ['security-auditor.md'], rules: ['alfred-security.md', 'typescript-conventions.md'],
 });
-const refs = (files, installed = INSTALLED) => oldNameReferences(ROOT, files.map(([file, text]) => ({ path: file, text })), { runBooks: RUN_BOOKS, installed });
+const refs = (files: [string, string][], installed = INSTALLED) => oldNameReferences(ROOT, files.map(([file, text]) => ({ path: file, text })), { runBooks: RUN_BOOKS, installed });
 
 test('oldNameReferences lists each user file that names the old store, sorted and once', () =>
 {
@@ -89,7 +119,7 @@ test('each AGENTS.template.md line a released version seeded does not hold in a 
 
 test('the shipped AGENTS.template.md no longer names the old store', () =>
 {
-    const template = fs.readFileSync(path.join(__dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
+    const template = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
     assert.doesNotMatch(template, /\.sensitive-data/);
     assert.ok(template.includes('.secrets'));
 });
@@ -112,13 +142,13 @@ test('the hold lines say what the scan covered', () =>
 
 test('the file cap: at the cap the scan is whole, one over it stops', POSIX_ONLY, () =>
 {
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'old-name-cap-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-name-cap-'));
     try
     {
         execFileSync('git', ['init', '-q'], { cwd: dir });
         for (const n of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, n), 'x');
         execFileSync('git', ['add', '.'], { cwd: dir });
-        const at = (maxFiles) => scanOldNameReferences({ projectRoot: dir, root: ROOT, maxFiles }).capped;
+        const at = (maxFiles: number) => scanOldNameReferences({ projectRoot: dir, root: ROOT, maxFiles }).capped;
         assert.deepStrictEqual([at(4), at(3), at(2)], [false, false, true], 'one under, at, one over');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -126,7 +156,7 @@ test('the file cap: at the cap the scan is whole, one over it stops', POSIX_ONLY
 
 test('binary and oversized files past the cap do not cap the scan: only the files actually read count', POSIX_ONLY, () =>
 {
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'old-name-read-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-name-read-'));
     try
     {
         execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -135,7 +165,7 @@ test('binary and oversized files past the cap do not cap the scan: only the file
         for (const n of ['a.bin', 'b.bin', 'c.bin']) fs.writeFileSync(path.join(dir, n), Buffer.from([0, 1, 2]));
         for (const n of ['big1.txt', 'big2.txt']) fs.writeFileSync(path.join(dir, n), ' '.repeat(1024 * 1024 + 1));
         execFileSync('git', ['add', '.'], { cwd: dir });
-        const scan = (maxFiles) => scanOldNameReferences({ projectRoot: dir, root: ROOT, maxFiles, installed: INSTALLED });
+        const scan = (maxFiles: number) => scanOldNameReferences({ projectRoot: dir, root: ROOT, maxFiles, installed: INSTALLED });
         assert.deepStrictEqual([scan(2).capped, scan(1).capped], [false, true], 'two text files read: at the cap whole, one under the cap stops');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -143,7 +173,7 @@ test('binary and oversized files past the cap do not cap the scan: only the file
 
 test('the scan counts neither the stack own files nor the data root against the cap', POSIX_ONLY, () =>
 {
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'old-name-own-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-name-own-'));
     try
     {
         execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -161,10 +191,10 @@ test('the scan counts neither the stack own files nor the data root against the 
 
 test('scanOldNameReferences reads tracked text files under the size cap, skips binary and stops at the file cap', POSIX_ONLY, () =>
 {
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'old-name-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-name-'));
     try
     {
-        const put = (rel, body) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), body); };
+        const put = (rel: string, body: string | Buffer) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), body); };
         execFileSync('git', ['init', '-q'], { cwd: dir });
         put('s/tracked.sh', 'a .alfred/.sensitive-data');
         put('s/untracked.sh', 'a .alfred/.sensitive-data');
@@ -182,9 +212,9 @@ test('scanOldNameReferences reads tracked text files under the size cap, skips b
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-function scanProject(files, options = {})
+function scanProject(files: [string, string | Buffer][], options: { maxBytes?: number } = {})
 {
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'old-name-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-name-'));
     try
     {
         execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -206,7 +236,7 @@ test('L1-27: a file with a NUL in its first 8 KB is binary and skipped; one with
 
 test('L1-27: a total byte budget holds the rename when the files read pass it, and says so as the file cap does', POSIX_ONLY, () =>
 {
-    const files = [['a.txt', `${NAMES_OLD_STORE}\n${'x'.repeat(100)}`], ['b.txt', 'y'.repeat(100)], ['c.txt', 'z'.repeat(100)]];
+    const files: [string, string][] = [['a.txt', `${NAMES_OLD_STORE}\n${'x'.repeat(100)}`], ['b.txt', 'y'.repeat(100)], ['c.txt', 'z'.repeat(100)]];
     const roomy = scanProject(files, { maxBytes: 100000 });
     assert.deepStrictEqual([roomy.files, roomy.capped], [['a.txt'], false]);
     const tight = scanProject(files, { maxBytes: 250 });
@@ -219,28 +249,30 @@ test('L1-27: a total byte budget holds the rename when the files read pass it, a
 const SELECTION = 'rule alfred-docs-root\n';
 const UPDATE = ['--scope', 'project', '--installed-only'];
 const NO_SESSION = { CLAUDE_CODE_SESSION_ID: '' };
-const RELEASE = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+const RELEASE = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const CORE_HERE = JSON.stringify([{ id: 'alfred-code@envoydev', scope: 'user', enabled: true, version: RELEASE }]);
-const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const read = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const OLD_STORE = ['.alfred', '.sensitive-data'];
 const NEW_STORE = ['.alfred', '.secrets'];
-const SCRIPT = ['mcp-servers', 'x.sh'];
-const look = (repo) => ({
+const SCRIPT: [string, string] = ['mcp-servers', 'x.sh'];
+const look = (repo: string) => ({
     old: read(path.join(repo, ...OLD_STORE)), fresh: read(path.join(repo, ...NEW_STORE)),
     stamp: (read(path.join(repo, '.claude', 'alfred-code.stamp')) || '').replace(/^installed(?:-ms)?: .*$/gm, ''),
 });
 
-function plantOldState(repo)
+function plantOldState(repo: string)
 {
     fs.rmSync(path.join(repo, ...NEW_STORE), { force: true });
     fs.writeFileSync(path.join(repo, ...OLD_STORE), 'K=v\n');
     const stampFile = path.join(repo, '.claude', 'alfred-code.stamp');
-    fs.writeFileSync(stampFile, read(stampFile).replace(/^secrets: .*\n/m, ''));
+    const stamp = read(stampFile);
+    assert.ok(stamp !== null, 'the install wrote its stamp');
+    fs.writeFileSync(stampFile, stamp.replace(/^secrets: .*\n/m, ''));
     fs.mkdirSync(path.join(repo, SCRIPT[0]));
     fs.writeFileSync(path.join(repo, ...SCRIPT), '#!/bin/sh\nset -a; . .alfred/.sensitive-data\n');
     execFileSync('git', ['add', SCRIPT.join('/')], { cwd: repo });
 }
-const dropReference = (repo) => fs.writeFileSync(path.join(repo, ...SCRIPT), '#!/bin/sh\nset -a; . .alfred/.secrets\n');
+const dropReference = (repo: string) => fs.writeFileSync(path.join(repo, ...SCRIPT), '#!/bin/sh\nset -a; . .alfred/.secrets\n');
 
 test('the rename is held while mcp-servers/x.sh names the old store, listed in the report; it runs once the file is changed; a re-run changes nothing', POSIX_ONLY, () =>
 {
@@ -249,17 +281,17 @@ test('the rename is held while mcp-servers/x.sh names the old store, listed in t
         args: [['--scope', 'project'], UPDATE, UPDATE, UPDATE, UPDATE, UPDATE],
         each: (repo, i) => { if (i === 0) plantOldState(repo); if (i === 3) dropReference(repo); return look(repo); },
     });
-    assert.match(steps[1].stamp, /^secrets: dual run-\d+$/m, 'the first update records the dual line');
-    assert.deepStrictEqual([steps[2].old, steps[2].fresh], ['K=v\n', null], 'held: the old file stays, no .secrets');
-    assert.match(outs[2], /mcp-servers\/x\.sh/, outs[2]);
-    assert.match(outs[2], /\.alfred\/\.secrets/, 'the report names the change that lets the rename go');
-    assert.doesNotMatch(outs[2], /renamed \.sensitive-data/);
-    assert.deepStrictEqual([steps[3].old, steps[3].fresh], ['K=v\n', null], 'held again: the next update checks again and the file still names it');
-    assert.match(outs[3], /mcp-servers\/x\.sh/);
-    assert.deepStrictEqual([steps[4].old, steps[4].fresh], [null, 'K=v\n'], 'no reference: the rename goes');
-    assert.match(outs[4], /renamed \.sensitive-data -> \.secrets/);
-    assert.deepStrictEqual(steps[5], steps[4], 'a re-run changes nothing');
-    assert.doesNotMatch(outs[5], /renamed|mcp-servers/);
+    assert.match(stepAt(steps, 1).stamp, /^secrets: dual run-\d+$/m, 'the first update records the dual line');
+    assert.deepStrictEqual([stepAt(steps, 2).old, stepAt(steps, 2).fresh], ['K=v\n', null], 'held: the old file stays, no .secrets');
+    assert.match(outAt(outs, 2), /mcp-servers\/x\.sh/, outAt(outs, 2));
+    assert.match(outAt(outs, 2), /\.alfred\/\.secrets/, 'the report names the change that lets the rename go');
+    assert.doesNotMatch(outAt(outs, 2), /renamed \.sensitive-data/);
+    assert.deepStrictEqual([stepAt(steps, 3).old, stepAt(steps, 3).fresh], ['K=v\n', null], 'held again: the next update checks again and the file still names it');
+    assert.match(outAt(outs, 3), /mcp-servers\/x\.sh/);
+    assert.deepStrictEqual([stepAt(steps, 4).old, stepAt(steps, 4).fresh], [null, 'K=v\n'], 'no reference: the rename goes');
+    assert.match(outAt(outs, 4), /renamed \.sensitive-data -> \.secrets/);
+    assert.deepStrictEqual(stepAt(steps, 5), stepAt(steps, 4), 'a re-run changes nothing');
+    assert.doesNotMatch(outAt(outs, 5), /renamed|mcp-servers/);
 });
 
 test('with no user file naming the old store the rename goes at the second update, as before', POSIX_ONLY, () =>
@@ -269,15 +301,14 @@ test('with no user file naming the old store the rename goes at the second updat
         args: [['--scope', 'project'], UPDATE, UPDATE],
         each: (repo, i) => { if (i === 0) { plantOldState(repo); dropReference(repo); } return look(repo); },
     });
-    assert.deepStrictEqual([steps[2].old, steps[2].fresh], [null, 'K=v\n'], outs[2]);
-    assert.match(outs[2], /renamed \.sensitive-data -> \.secrets/);
+    assert.deepStrictEqual([stepAt(steps, 2).old, stepAt(steps, 2).fresh], [null, 'K=v\n'], outAt(outs, 2));
+    assert.match(outAt(outs, 2), /renamed \.sensitive-data -> \.secrets/);
 });
 
 // L1-26: the same update prunes a retired stack rule copy, so the copy must not hold the rename it is about to lose.
 const RETIRED_RULE = ['.claude', 'rules', 'baseline-security.md'];
-const { MARKER } = require('./install/native-rules-constants.mts');
 // planted after the first update, which records the dual line and would prune the copy itself
-const plantRetiredRule = (repo, body) =>
+const plantRetiredRule = (repo: string, body: string) =>
 {
     fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(repo, ...RETIRED_RULE), body);
@@ -291,10 +322,10 @@ test('L1-26: a tracked retired stack rule copy that names the old store and that
         args: [['--scope', 'project'], UPDATE, UPDATE],
         each: (repo, i) => { if (i === 0) { plantOldState(repo); dropReference(repo); } if (i === 1) plantRetiredRule(repo, `${MARKER}\nkeys live in .alfred/.sensitive-data\n`); return { ...look(repo), rule: read(path.join(repo, ...RETIRED_RULE)) }; },
     });
-    assert.strictEqual(steps[2].rule, null, 'the retired copy is pruned');
-    assert.deepStrictEqual([steps[2].old, steps[2].fresh], [null, 'K=v\n'], outs[2]);
-    assert.match(outs[2], /renamed \.sensitive-data -> \.secrets/);
-    assert.doesNotMatch(outs[2], /baseline-security\.md names/);
+    assert.strictEqual(stepAt(steps, 2).rule, null, 'the retired copy is pruned');
+    assert.deepStrictEqual([stepAt(steps, 2).old, stepAt(steps, 2).fresh], [null, 'K=v\n'], outAt(outs, 2));
+    assert.match(outAt(outs, 2), /renamed \.sensitive-data -> \.secrets/);
+    assert.doesNotMatch(outAt(outs, 2), /baseline-security\.md names/);
 });
 
 test('L1-26: a retired rule copy that the update keeps as the user own, and that names the old store, still holds the rename', POSIX_ONLY, () =>
@@ -304,7 +335,7 @@ test('L1-26: a retired rule copy that the update keeps as the user own, and that
         args: [['--scope', 'project'], UPDATE, UPDATE],
         each: (repo, i) => { if (i === 0) { plantOldState(repo); dropReference(repo); } if (i === 1) plantRetiredRule(repo, 'my own rule: keys live in .alfred/.sensitive-data\n'); return { ...look(repo), rule: read(path.join(repo, ...RETIRED_RULE)) }; },
     });
-    assert.notStrictEqual(steps[2].rule, null, 'the user copy stays');
-    assert.deepStrictEqual([steps[2].old, steps[2].fresh], ['K=v\n', null], outs[2]);
-    assert.match(outs[2], /baseline-security\.md names/);
+    assert.notStrictEqual(stepAt(steps, 2).rule, null, 'the user copy stays');
+    assert.deepStrictEqual([stepAt(steps, 2).old, stepAt(steps, 2).fresh], ['K=v\n', null], outAt(outs, 2));
+    assert.match(outAt(outs, 2), /baseline-security\.md names/);
 });
