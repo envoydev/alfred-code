@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import hookPrelude from '../stack/hooks/hook-prelude.js';
-import layout from '../stack/hooks/layout.js';
+import layoutModule from '../stack/hooks/layout.js';
 import jsonFile from './install/json-file.js';
 import { KEY as VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
@@ -37,6 +37,7 @@ interface Layout
 {
     variablesOf(root: string, options: { env: Record<string, string>; layers: string; dataRoot: string }): { values: object };
 }
+const layout = layoutModule as unknown as Layout;
 interface Variables
 {
     set(root: string, pairs: string[], options: { scope: string; team: boolean; log: (line: unknown) => void }): { refused: unknown[]; toLocal: unknown[]; toSettings: unknown[] };
@@ -107,7 +108,7 @@ function unreadable(file: string): string | null
 function decided(root: string, scope: string)
 {
     const dataRoot = (require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js')).dataRootOf({ projectDir: path.resolve(root) }).root;
-    return envOf((layout as Layout).variablesOf(root, { env: {}, layers: scope === 'local' ? 'files' : 'team', dataRoot }).values, 'DOCS_VERSIONING');
+    return envOf(layout.variablesOf(root, { env: {}, layers: scope === 'local' ? 'files' : 'team', dataRoot }).values, 'DOCS_VERSIONING');
 }
 
 // Writes the decision through the variables writer: the project's .variables (settings.local.json where a local-scope
