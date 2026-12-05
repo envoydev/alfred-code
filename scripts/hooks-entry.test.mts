@@ -1,23 +1,30 @@
-'use strict';
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const build = require('./build-marketplace.mts');
+isolateHookSuite();
+
+const require = createRequire(import.meta.url);
+const build = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
 const { parseHookWirings, hooksBlock, coreEntry } = build;
 
-const dispatcher = require('../stack/hooks/shell-guards.js');
-const fileDispatcher = require('../stack/hooks/file-guards-command.mts');
-const historySession = require('../stack/hooks/history-session-command.mts');
+const dispatcher = require('../stack/hooks/shell-guards.js') as typeof import('../stack/hooks/shell-guards.js');
+const fileDispatcher = require('../stack/hooks/file-guards-command.mts') as typeof import('../stack/hooks/file-guards-command.mts');
+const historySession = require('../stack/hooks/history-session-command.mts') as typeof import('../stack/hooks/history-session-command.mts');
+
+type HookGroups = ReturnType<typeof hooksBlock>[string];
+type Hook = HookGroups[number]['hooks'][number];
+interface SettingsFile { hooks: Record<string, { matcher?: string; hooks: { command?: string; onFailure?: string }[] }[]> }
 const wirings = parseHookWirings();
 const block = hooksBlock(wirings);
 // A hook's launch line - exec form's command and args (build-marketplace.mts launch) - and the script it names under stack/hooks/.
-const launchLine = (h) => [h.command, ...(h.args || [])].join(' ');
-const scriptOf = (h) => launchLine(h).replace(/^node \$\{CLAUDE_PLUGIN_ROOT\}\/stack\/hooks\//, '');
+const launchLine = (h: Hook): string => [h.command, ...(h.args || [])].join(' ');
+const scriptOf = (h: Hook): string => launchLine(h).replace(/^node \$\{CLAUDE_PLUGIN_ROOT\}\/stack\/hooks\//, '');
 
 test('the wirings come from the installer table, not a second list', () => {
     assert.ok(wirings.length >= 26, `expected the installer's whole HOOKS table, got ${wirings.length}`);
@@ -66,11 +73,11 @@ test('only the log-only hook runs async - the tool-usage log - so every guard ca
     for (const [event, groups] of Object.entries(block))
         for (const h of groups.flatMap((b) => b.hooks))
             if (/guard-stop-contract\.js/.test(launchLine(h))) assert.ok(!h.async && !/^PostToolUse/.test(event), `the stop contract's ${event} half must block, and no shell result is wired`);
-    const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
+    const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
     assert.match(core, /instrument-tool-usage\.js"\],"timeout":10,"async":true/, 'the generated entry carries it');
     assert.strictEqual((core.match(/guard-stop-contract\.js"\],"timeout":10,"async":true/g) || []).length, 0, 'and no stop-contract half');
     // the copy route writes the same table, and backfills it onto an older blocking entry
-    const { asyncFor } = require('./install/settings.js');
+    const { asyncFor } = require('./install/settings.js') as typeof import('./install/settings.js');
     for (const event of ['Stop', 'SubagentStop', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']) assert.ok(!asyncFor('guard-stop-contract.js', event), event);
     assert.ok(asyncFor('instrument-tool-usage.js', 'PreToolUse') && !asyncFor('shell-guards.js', 'PreToolUse'));
 });
@@ -86,7 +93,7 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (60 an
                 // check-turn-build.js runs a real build at Stop - the one wiring allowed past 10s - and since 2026-10-16
                 // it rides history-session's Stop process, which takes its 60 (history-session.js wiringRows).
                 // Each dispatcher runs its guards in one process: their 10s each, summed.
-                const script = scriptOf(h).split(' ')[0];
+                const script = scriptOf(h).split(' ')[0] ?? '';
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
                     : script === 'shell-guards.js' ? 10 * dispatcher.GUARDS.length
                     : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length : 10;
@@ -97,7 +104,7 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (60 an
                 // (cursor.com/docs/reference/third-party-hooks), so a Cursor bridge of these rows runs a bare node, which
                 // exits 1 on the payload and fails open. The copy route's settings.json rows, which Cursor reads, stay shell form.
                 assert.strictEqual(h.command, 'node', `${event} hook runs node itself: ${launchLine(h)}`);
-                assert.ok(Array.isArray(h.args) && /^\$\{CLAUDE_PLUGIN_ROOT\}\/stack\/hooks\/[a-z-]+\.js$/.test(h.args[0]),
+                assert.ok(Array.isArray(h.args) && /^\$\{CLAUDE_PLUGIN_ROOT\}\/stack\/hooks\/[a-z-]+\.js$/.test(h.args[0] ?? ''),
                     `${event} hook's first argument is its script under the plugin root: ${launchLine(h)}`);
                 for (const a of h.args) assert.doesNotMatch(a, /["'\s]/, `${event}: each argument is one word - no shell reads it, so nothing is quoted: ${a}`);
             }
@@ -113,15 +120,17 @@ test('every generated hook command runs a non-executable script, under a root wi
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook launcher '));
     try
     {
-        const commands = new Set();
+        const commands = new Set<string>();
         for (const blocks of Object.values(coreEntry().hooks))
             for (const b of blocks) for (const h of b.hooks) commands.add(JSON.stringify(h.args));
         assert.ok(commands.size >= 14, `expected the seventeen hooks (the shell and file guards through their two dispatchers, the turn check through history-session's Stop) plus the core's own two, got ${commands.size}`);
         const env = { PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}` };
         for (const command of commands)
         {
-            const args = JSON.parse(command).map((a) => a.replaceAll('${CLAUDE_PLUGIN_ROOT}', root));
+            const launchArgs: string[] = JSON.parse(command);
+            const args = launchArgs.map((a) => a.replaceAll('${CLAUDE_PLUGIN_ROOT}', root));
             const stub = args[0];
+            assert.ok(stub !== undefined, `${command} names a script`);
             fs.mkdirSync(path.dirname(stub), { recursive: true });
             fs.writeFileSync(stub, '#!/usr/bin/env node\nprocess.exit(0);\n');
             fs.chmodSync(stub, 0o644);
@@ -135,11 +144,11 @@ test('every generated hook command runs a non-executable script, under a root wi
 test('every event the stack wires is present, and each keeps its own matchers', () => {
     for (const event of ['PreToolUse', 'Stop', 'SubagentStop', 'SubagentStart', 'SessionStart', 'UserPromptSubmit'])
         assert.ok(block[event], `${event} must be wired`);
-    const pre = block.PreToolUse.map(b => b.matcher);
+    const pre = (block.PreToolUse ?? []).map(b => b.matcher);
     assert.ok(pre.includes(fileDispatcher.MATCHER), 'the file-tool matcher survives');
     assert.ok(pre.includes('Task|Agent|SendMessage'), 'the dispatch matcher survives');
     assert.ok(pre.includes('.*'), 'the instrumentation catch-all survives');
-    const session = block.SessionStart.map(b => b.matcher);
+    const session = (block.SessionStart ?? []).map(b => b.matcher);
     assert.ok(session.includes('compact'), 'the compact matcher survives');
     assert.ok(session.includes(undefined), 'and the bare SessionStart wiring beside it');
 });
@@ -147,7 +156,7 @@ test('every event the stack wires is present, and each keeps its own matchers', 
 test('one matcher holding several hooks groups them, so the entry stays readable', () => {
     for (const [event, blocks] of [...Object.entries(block), ...Object.entries(coreEntry().hooks)])
     {
-        const seen = new Set();
+        const seen = new Set<string>();
         for (const b of blocks)
         {
             const key = String(b.matcher);
@@ -167,7 +176,7 @@ test('the hooks ride the core: no hooks entry is generated, and the core declare
     assert.ok(!('source' in core) && !('strict' in core), 'the core is the root plugin.json: the catalog says where it comes from');
     const wired = JSON.stringify(core.hooks);
     for (const w of wirings) assert.ok(wired.includes(`stack/hooks/${w.file}`), `the core carries ${w.file}`);
-    assert.ok(!fs.existsSync(path.join(__dirname, '..', 'hooks', 'hooks.json')), 'nothing sits at the shared root');
+    assert.ok(!fs.existsSync(path.join(import.meta.dirname, '..', 'hooks', 'hooks.json')), 'nothing sits at the shared root');
 });
 
 // I1 (2.1.4 audit): the Monitor tool runs a shell `command` under Bash's permission rules
@@ -175,21 +184,23 @@ test('the hooks ride the core: no hooks entry is generated, and the core declare
 // through the GENERATED core wiring, matched the way Claude Code matches (code.claude.com/docs/en/hooks,
 // 'Matcher String Evaluation': only letters, digits, `_`, `-`, spaces, `,` and `|` is an exact list,
 // anything else an unanchored regular expression).
-const matches = (matcher, tool) =>
+const matches = (matcher: string | undefined, tool: string): boolean =>
 {
     if (matcher === undefined || matcher === '' || matcher === '*') return true;
     if (/^[\w\s,|-]+$/.test(matcher)) return matcher.split(/[|,]/).map(s => s.trim()).includes(tool);
     return new RegExp(matcher).test(tool);
 };
-function replayPreToolUse(tool, toolInput, cwd)
+function replayPreToolUse(tool: string, toolInput: unknown, cwd: string): SpawnSyncReturns<string>[]
 {
-    const repo = path.join(__dirname, '..');
-    const out = [];
-    for (const g of coreEntry().hooks.PreToolUse.filter(b => matches(b.matcher, tool)))
+    const repo = path.join(import.meta.dirname, '..');
+    const out: SpawnSyncReturns<string>[] = [];
+    const preToolUse = coreEntry().hooks.PreToolUse;
+    assert.ok(preToolUse, 'the core wires PreToolUse');
+    for (const g of preToolUse.filter(b => matches(b.matcher, tool)))
         for (const h of g.hooks)
         {
             const args = (h.args || []).map((a) => a.replaceAll('${CLAUDE_PLUGIN_ROOT}', repo));
-            const env = { ...process.env, CLAUDE_PROJECT_DIR: cwd };
+            const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: cwd };
             delete env.ALFRED_CODE_DOCS_PATH;
             delete env.CLAUDE_CODE_ENTRYPOINT;
             out.push(spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8',
@@ -198,8 +209,8 @@ function replayPreToolUse(tool, toolInput, cwd)
     return out;
 }
 // A block is an exit 2, a deny or an ask (guards ask where a person can answer, and deny otherwise).
-const denied = (runs) => runs.some(r => r.status === 2 || /"permissionDecision":"(deny|ask)"/.test(r.stdout));
-const rewrittenTo = (runs) => runs.map(r => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command; } catch { return null; } }).find(Boolean) || null;
+const denied = (runs: SpawnSyncReturns<string>[]): boolean => runs.some(r => r.status === 2 || /"permissionDecision":"(deny|ask)"/.test(r.stdout));
+const rewrittenTo = (runs: SpawnSyncReturns<string>[]): string | null => runs.map(r => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command; } catch { return null; } }).find(Boolean) || null;
 
 test('the Monitor route: the shell guards judge a Monitor command through the generated wiring', { skip: process.platform === 'win32' && 'replayed on POSIX only' }, () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-route-'));
@@ -228,14 +239,18 @@ test('the slash route is UserPromptExpansion, its matcher naming every orchestra
     const file = 'guard-fresh-session-start.js';
     const slash = (block.UserPromptExpansion || []).filter((b) => b.hooks.some((h) => launchLine(h).includes(file)));
     assert.strictEqual(slash.length, 1, 'wired once on UserPromptExpansion');
-    const matches = (name) => new RegExp(slash[0].matcher).test(name);
-    const src = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', file), 'utf8');
+    const slashMatcher = slash[0]?.matcher;
+    assert.ok(slashMatcher !== undefined, 'the slash wiring carries a matcher');
+    const matches = (name: string): boolean => new RegExp(slashMatcher).test(name);
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), 'utf8');
     // UserPromptSubmit carries ONLY the auto-mode end (2026-10-14) and the idle-gap route (audit 2026-10-10 C09): the
     // branch ends a session's own auto-mode or offers on a gap, and exits, so the slash offer never runs on an ordinary prompt.
     const submit = (block.UserPromptSubmit || []).filter((b) => b.hooks.some((h) => launchLine(h).includes(file)));
     assert.ok(submit.length <= 1, 'at most once on UserPromptSubmit');
     assert.match(src, /if \(EVENT === 'UserPromptSubmit'\) \{\s*if \(!modePrompt\(\)\) idleGapOffer\(\);\s*process\.exit\(0\);\s*\}/, 'and that route is the mode prompt or the idle gap, then out');
-    const orchestration = new RegExp(src.match(/^const ORCHESTRATION = \/(.+)\/;$/m)[1]);
+    const orchestrationSource = src.match(/^const ORCHESTRATION = \/(.+)\/;$/m)?.[1];
+    assert.ok(orchestrationSource !== undefined, 'the hook declares ORCHESTRATION on its own line');
+    const orchestration = new RegExp(orchestrationSource);
     const names = ['loop-code-quality', 'loop-architecture-quality', 'loop-test-coverage-quality', 'capture-architecture', // legacy: an older copy's capture name
         'capture-awareness', 'task-solve', 'task-solve-cross', 'task-verify-code', 'issue-diagnoser',
         'security-review', 'mode-auto-run', 'alfred-code:init', 'alfred-code:update', 'alfred-code:configure', 'alfred-code:validate'];
@@ -256,7 +271,7 @@ test('the retired tool names are kept evenly: every file-write matcher names Mul
     // The tools reference lists neither, but a matcher token no tool carries never matches, and the CLI still
     // spells both (MultiEdit among its edit-tool names, Task as the agent tool's old name) - so they stay, on
     // every sibling alike, and the manifest's note says why once.
-    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+    const manifest: { hooks: { file: string; matcher: string }[]; note: string } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
     const writers = manifest.hooks.filter((r) => /(^|[|:])(Write|Edit)(\||$)/.test(r.matcher));
     assert.ok(writers.length >= 4, writers.map((r) => r.file).join(', '));
     for (const r of writers) assert.match(r.matcher, /(^|[|:])MultiEdit(\||$)/, `${r.file} ${r.matcher}`);
@@ -270,14 +285,15 @@ test('the hooks audit\'s currency rows follow the hooks reference: DirectoryAdde
     // added (slash_command, register_repo_root); the no-matcher set is UserPromptSubmit, PostToolBatch, Stop,
     // TeammateIdle, TaskCreated, TaskCompleted, WorktreeCreate, WorktreeRemove, MessageDisplay and CwdChanged;
     // SessionStart's matcher values are startup, resume, clear, compact and fork.
-    const dir = path.join(__dirname, '..', '.claude', 'skills', 'repo-audit-hooks', 'references');
+    const dir = path.join(import.meta.dirname, '..', '.claude', 'skills', 'repo-audit-hooks', 'references');
     const currency = fs.readFileSync(path.join(dir, 'currency.md'), 'utf8');
     const rubric = fs.readFileSync(path.join(dir, 'rubric.md'), 'utf8');
     assert.doesNotMatch(currency, /the eleven events with no matcher/, 'the stale count is gone');
     assert.match(currency, /the ten events with no matcher/);
     assert.match(currency, /`DirectoryAdded` matches on how the directory was added \(`slash_command`, `register_repo_root`\)/);
     assert.match(currency, /`SessionStart` sources `startup` \/ `resume` \/ `clear` \/ `compact` \/ `fork`/);
-    const noMatcher = rubric.match(/no matcher on the events that ignore one - ([^;)]*)[;)]/)[1];
+    const noMatcher = rubric.match(/no matcher on the events that ignore one - ([^;)]*)[;)]/)?.[1];
+    assert.ok(noMatcher !== undefined, 'the rubric lists the events that ignore a matcher');
     assert.doesNotMatch(noMatcher, /DirectoryAdded/, 'the rubric no longer lists DirectoryAdded among the events that ignore a matcher');
 });
 
@@ -291,15 +307,15 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
         .map((h) => `${event} ${b.matcher} ${h.onFailure} ${scriptOf(h)}`)));
     // audit 2026-10-30 HK-21: the file dispatcher carries it too; hooks audit 2026-11-19 B6-S3: so does the secret guard's own
     // filesystem-server read row, the same read the file dispatcher refuses on failure
-    const secretRead = block.PreToolUse.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
+    const secretRead = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
     assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
-        `PreToolUse ${secretRead.matcher} block guard-secret-value.js`].sort());
-    const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
+        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`].sort());
+    const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
     assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 3, 'the generated entry carries it once per dispatcher and once on the secret guard\'s read row');
     assert.match(core, /shell-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the dispatcher');
     assert.match(core, /file-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the file dispatcher');
     assert.match(core, /guard-secret-value\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the secret guard\'s read row');
-    const { onFailureFor, writeSettings, hookCommand } = require('./install/settings.js');
+    const { onFailureFor, writeSettings, hookCommand } = require('./install/settings.js') as typeof import('./install/settings.js');
     assert.strictEqual(onFailureFor('shell-guards.js', 'PreToolUse'), 'block');
     assert.strictEqual(onFailureFor('file-guards.js', 'PreToolUse'), 'block');
     assert.strictEqual(onFailureFor('guard-secret-value.js', 'PreToolUse'), 'block');
@@ -316,20 +332,20 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
         fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [{ matcher: dispatcher.MATCHER, hooks: [{ type: 'command', command: cmd, timeout: 90 }] },
             { matcher: 'Bash', hooks: [mine] }] } }));
         const specs = [...dispatcher.GUARDS.map((g) => ({ file: `${g}.js`, matcher: dispatcher.MATCHER })), { file: 'guard-stop-contract.js', matcher: '@Stop' }];
-        const opts = { file, catalog: require('../meta/environment.json').env, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs };
+        const opts = { file, catalog: JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs };
         writeSettings(opts);
-        const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const ours = data.hooks.PreToolUse.flatMap((e) => e.hooks).filter((h) => h.command === cmd);
+        const data: SettingsFile = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const ours = (data.hooks.PreToolUse ?? []).flatMap((e) => e.hooks).filter((h) => h.command === cmd);
         assert.deepStrictEqual(ours.map((h) => h.onFailure), ['block'], 'backfilled onto the older entry, not doubled');
-        assert.deepStrictEqual(data.hooks.PreToolUse.find((e) => e.matcher === 'Bash').hooks, [mine], 'the user\'s own hook is untouched');
-        assert.deepStrictEqual(data.hooks.Stop.flatMap((e) => e.hooks).map((h) => h.onFailure), [undefined], 'a Stop hook never carries it');
+        assert.deepStrictEqual(data.hooks.PreToolUse?.find((e) => e.matcher === 'Bash')?.hooks, [mine], 'the user\'s own hook is untouched');
+        assert.deepStrictEqual((data.hooks.Stop ?? []).flatMap((e) => e.hooks).map((h) => h.onFailure), [undefined], 'a Stop hook never carries it');
         const before = fs.readFileSync(file, 'utf8');
         writeSettings(opts);
         assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'a re-run changes nothing');
         // a fresh file gets it written with the entry
         fs.rmSync(file);
         writeSettings(opts);
-        assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.flatMap((e) => e.hooks).map((h) => h.onFailure), ['block']);
+        assert.deepStrictEqual((JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile).hooks.PreToolUse?.flatMap((e) => e.hooks).map((h) => h.onFailure), ['block']);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -341,7 +357,7 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
 // dispatcher still returns - while a dispatcher that cannot run is the failure the key turns into a block. The rollback is
 // dropping the table's row: an update then takes the key off an entry the table no longer flags.
 test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fails, a throwing guard inside it does not either', () => {
-    const { onFailureFor, timeoutFor, writeSettings, hookCommand } = require('./install/settings.js');
+    const { onFailureFor, timeoutFor, writeSettings, hookCommand } = require('./install/settings.js') as typeof import('./install/settings.js');
     assert.strictEqual(onFailureFor('file-guards.js', 'PreToolUse'), 'block');
     const budget = timeoutFor('file-guards.js', 'PreToolUse') * 1000;
     const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-entry-hk21-')));
@@ -353,21 +369,21 @@ test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fai
         fs.writeFileSync(path.join(proj, 'README.md'), '# readme\n');
         fs.writeFileSync(path.join(proj, 'note.ipynb'), '{"cells":[]}\n');
         spawnSync('git', ['init', '-q'], { cwd: proj });
-        const copyOf = (name) => { const d = path.join(work, name); fs.cpSync(path.join(__dirname, '..', 'stack', 'hooks'), d, { recursive: true }); return d; };
+        const copyOf = (name: string): string => { const d = path.join(work, name); fs.cpSync(path.join(import.meta.dirname, '..', 'stack', 'hooks'), d, { recursive: true }); return d; };
         const env = { ...process.env, CLAUDE_PROJECT_DIR: proj, TMPDIR: cold, TEMP: cold, TMP: cold, ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
-        const call = (dir, stdin) => {
+        const call = (dir: string, stdin: string) => {
             const t = Date.now();
             const r = spawnSync(process.execPath, [path.join(dir, 'file-guards.js')], { input: stdin, cwd: proj, env, encoding: 'utf8', timeout: budget });
             return { ...r, ms: Date.now() - t };
         };
-        const healthy = (r, what) => {
+        const healthy = (r: ReturnType<typeof call>, what: string): void => {
             assert.ok(r.status === 0 || r.status === 2, `${what}: exit ${r.status} ${r.signal || ''} ${String(r.stderr).slice(0, 300)}`);
             if (r.stdout.trim()) assert.doesNotThrow(() => JSON.parse(r.stdout), `${what}: stdout is no JSON - ${r.stdout.slice(0, 200)}`);
             assert.ok(r.ms < budget, `${what}: ${r.ms}ms past the ${budget}ms budget`);
         };
         const hooks = copyOf('hooks');
-        const payload = (tool_name, tool_input) => JSON.stringify({ session_id: 'hk21', cwd: proj, hook_event_name: 'PreToolUse', tool_name, tool_input });
-        const calls = [
+        const payload = (tool_name: string, tool_input: unknown): string => JSON.stringify({ session_id: 'hk21', cwd: proj, hook_event_name: 'PreToolUse', tool_name, tool_input });
+        const calls: [string, object][] = [
             ['Read', { file_path: path.join(proj, 'README.md') }],
             ['Grep', { pattern: 'readme', path: proj, output_mode: 'content' }],
             ['Write', { file_path: path.join(proj, 'new.md'), content: 'x\n' }],
@@ -401,13 +417,13 @@ test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fai
             { matcher: 'Read', hooks: [mine] }] } }));
         const specs = [...fileDispatcher.GUARDS.map(([g, tools]) => ({ file: `${g}.js`, matcher: tools.join('|') })),
             { file: 'guard-unapproved-dispatch.js', matcher: 'Task|Agent|SendMessage' }];
-        const opts = { file, catalog: require('../meta/environment.json').env, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs };
+        const opts = { file, catalog: JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env, migrations: {}, log: () => {}, note: () => {}, hookSpecs: specs };
         writeSettings(opts);
-        const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const entries = data.hooks.PreToolUse.flatMap((e) => e.hooks);
+        const data: SettingsFile = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const entries = (data.hooks.PreToolUse ?? []).flatMap((e) => e.hooks);
         assert.deepStrictEqual(entries.filter((h) => h.command === fileCmd).map((h) => h.onFailure), ['block'], 'backfilled onto the file dispatcher');
         assert.deepStrictEqual(entries.filter((h) => h.command === dispatchCmd).map((h) => h.onFailure), [undefined], 'taken off an entry the table no longer names');
-        assert.deepStrictEqual(data.hooks.PreToolUse.find((e) => e.matcher === 'Read').hooks, [mine], 'the user\'s own hook keeps its key');
+        assert.deepStrictEqual(data.hooks.PreToolUse?.find((e) => e.matcher === 'Read')?.hooks, [mine], 'the user\'s own hook keeps its key');
         const before = fs.readFileSync(file, 'utf8');
         writeSettings(opts);
         assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'a re-run changes nothing');

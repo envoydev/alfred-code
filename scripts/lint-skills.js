@@ -3149,7 +3149,7 @@ const REALPATH_PINS = {
     'scripts/handoff-engine.test.mts': 1,
     'scripts/history-session.test.mts': 3,
     'scripts/hook-prelude.test.js': 10,
-    'scripts/hooks-entry.test.js': 1,
+    'scripts/hooks-entry.test.mts': 1,
     'scripts/init-plan.test.js': 1,
     'scripts/install-args.test.mts': 1,
     'scripts/install-mcp-migrate.test.js': 3,

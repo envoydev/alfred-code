@@ -357,7 +357,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   `-p` run every mode - default, acceptEdits, dontAsk, bypassPermissions - refuses the call and shows Claude the reason;
   a safe push ran unasked. A deny or ask rule still holds (code.claude.com/docs/en/permissions).
   Plain text on exit 0 is no failure; a guard that throws inside a dispatcher fails open alone and the
-  dispatcher still returns, and a cold dispatcher answers well inside its budget (`hooks-entry.test.js`, HK-21). The
+  dispatcher still returns, and a cold dispatcher answers well inside its budget (`hooks-entry.test.mts`, HK-21). The
   rollback is dropping the dispatcher's `BLOCK_ON_FAILURE` row - an update then takes the key off the copy route's entry -
   or `claude plugin disable` on the plugin route. An older Claude Code drops the key: its hook entry is a non-strict
   zod object, so the entry parses with the key stripped (the 2.1.100 and 2.1.294 bundles read 2026-10-14; the 2.1.294

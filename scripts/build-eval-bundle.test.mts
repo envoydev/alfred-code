@@ -1,25 +1,26 @@
-'use strict';
 // build-eval-bundle.js: the core plus the whole library as ONE plugin named alfred-code, so
 // `claude plugin eval` can measure a library item the way a project that copied it would load it.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { execFileSync, spawnSync } from 'node:child_process';
 
-const REPO = path.resolve(__dirname, '..');
+const require = createRequire(import.meta.url);
+const REPO = path.resolve(import.meta.dirname, '..');
 const SCRIPT = path.join(REPO, 'scripts', 'build-eval-bundle.js');
 const hasClaude = () => spawnSync('claude', ['--version'], { stdio: 'ignore' }).status === 0;
-const roots = [];
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
-const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); roots.push(d); return d; };
+const tmp = (p: string): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); roots.push(d); return d; };
 
 test('the bundle carries every shipped skill and agent, and every preload resolves inside it', () =>
 {
     const out = path.join(tmp('bundle-'), 'b');
-    const printed = JSON.parse(execFileSync(process.execPath, [SCRIPT, out], { encoding: 'utf8' }));
-    const graph = JSON.parse(fs.readFileSync(path.join(REPO, 'meta/stack-graph.json'), 'utf8'));
+    const printed: object = JSON.parse(execFileSync(process.execPath, [SCRIPT, out], { encoding: 'utf8' }));
+    const graph: { skills: object; agents: object } = JSON.parse(fs.readFileSync(path.join(REPO, 'meta/stack-graph.json'), 'utf8'));
     assert.equal(fs.readdirSync(path.join(out, 'skills')).length, Object.keys(graph.skills).length + 1, 'every skill plus the router skill');
     assert.equal(fs.readdirSync(path.join(out, 'agents')).length, Object.keys(graph.agents).length);
     assert.ok(fs.existsSync(path.join(out, 'skills', 'alfred-code', 'SKILL.md')), 'the router skill');
@@ -27,11 +28,12 @@ test('the bundle carries every shipped skill and agent, and every preload resolv
     const skills = new Set(fs.readdirSync(path.join(out, 'skills')));
     for (const f of fs.readdirSync(path.join(out, 'agents')))
     {
-        const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(out, 'agents', f), 'utf8'))[1];
-        for (const m of fm.matchAll(/^\s*-\s*alfred-code:(\S+)\s*$/mg)) assert.ok(skills.has(m[1]), `${f} preloads ${m[1]}`);
+        const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(out, 'agents', f), 'utf8'))?.[1];
+        assert.ok(fm !== undefined, `${f} has frontmatter`);
+        for (const m of fm.matchAll(/^\s*-\s*alfred-code:(\S+)\s*$/mg)) assert.ok(m[1] !== undefined && skills.has(m[1]), `${f} preloads ${m[1]}`);
         assert.doesNotMatch(fm, /^\s*-\s*[a-z0-9-]+\s*$/m, `${f} keeps a bare house preload`);
     }
-    const manifest = JSON.parse(fs.readFileSync(path.join(out, '.claude-plugin/plugin.json'), 'utf8'));
+    const manifest: { name: string; author?: unknown; version?: string } = JSON.parse(fs.readFileSync(path.join(out, '.claude-plugin/plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'alfred-code');
     assert.ok(manifest.author && manifest.version, 'the strict validate needs both');
     assert.ok(fs.readdirSync(path.join(out, 'evals')).length >= 14);
@@ -86,7 +88,7 @@ test('every library case grades on both arms, so the case has a delta', () =>
         if (!fs.existsSync(graders)) { assert.match(y, /^\s+arm: both$/m, `${c}: arm both`); continue; }
         const both = fs.readdirSync(graders).filter((g) =>
         {
-            const fm = (/^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(graders, g), 'utf8')) || [])[1] || '';
+            const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(graders, g), 'utf8'))?.[1] ?? '';
             return !/^arm: with-only$/m.test(fm) && (!/^tool: Skill$/m.test(fm) || /^arm: both$/m.test(fm));
         });
         assert.ok(both.length, `${c}: no grader is scored on both arms - the case has no delta`);
@@ -99,22 +101,22 @@ test('every library case grades on both arms, so the case has a delta', () =>
 test('a case that edits a file carries an executable scaffold that writes every file its prompt names', () =>
 {
     const dir = path.join(REPO, 'meta', 'evals', 'library');
-    const scaffolded = [];
+    const scaffolded: string[] = [];
     for (const c of fs.readdirSync(dir))
     {
         const y = fs.readFileSync(path.join(dir, c, 'case.yaml'), 'utf8');
-        const m = /^\s+scaffold_script:\s*(\S+)\s*$/m.exec(y);
-        if (!m) continue;
+        const scriptName = /^\s+scaffold_script:\s*(\S+)\s*$/m.exec(y)?.[1];
+        if (!scriptName) continue;
         scaffolded.push(c);
-        const script = path.join(dir, c, m[1]);
-        assert.ok(fs.existsSync(script), `${c}: ${m[1]} exists`);
-        const named = [...y.matchAll(/\b(src\/[\w./-]+\.[a-z]+)\b/g)].map((n) => n[1]);
+        const script = path.join(dir, c, scriptName);
+        assert.ok(fs.existsSync(script), `${c}: ${scriptName} exists`);
+        const named = [...y.matchAll(/\b(src\/[\w./-]+\.[a-z]+)\b/g)].flatMap((n) => (n[1] === undefined ? [] : [n[1]]));
         // A language skill's case names the file its description must trigger on; a size-first case
         // edits the workspace its scaffold lays out, and its prompt names no path.
         if (c.startsWith('skill-')) assert.ok(named.length, `${c}: the prompt names the file it edits`);
         // Windows carries no exec bit and runs no bash scaffold; the eval CLI runs these on macOS / Linux.
         if (process.platform === 'win32') continue;
-        assert.ok(fs.statSync(script).mode & 0o100, `${c}: ${m[1]} is executable`);
+        assert.ok(fs.statSync(script).mode & 0o100, `${c}: ${scriptName} is executable`);
         const ws = tmp('scaffold-');
         execFileSync(script, { cwd: ws, stdio: 'pipe' });
         for (const f of named) assert.ok(fs.existsSync(path.join(ws, f)), `${c}: the scaffold writes ${f}`);
@@ -137,8 +139,8 @@ test('the bundle passes claude plugin validate --strict when the CLI is here', {
 test('--core: the core alone, its own eval cases as evals/, every path its commands name resolving inside it', () =>
 {
     const out = path.join(tmp('bundle-'), 'core');
-    const printed = JSON.parse(execFileSync(process.execPath, [SCRIPT, '--core', out], { encoding: 'utf8' }));
-    const { placement, CORE } = require('./plugin-placement.js');
+    const printed: { cases: number; commands: number } = JSON.parse(execFileSync(process.execPath, [SCRIPT, '--core', out], { encoding: 'utf8' }));
+    const { placement, CORE } = require('./plugin-placement.js') as typeof import('./plugin-placement.js');
     const core = placement().plugins[CORE];
     assert.deepEqual(fs.readdirSync(path.join(out, 'skills')).sort(), ['alfred-code', ...core.skills].sort(), 'the router and the core\'s own skills, no library skill');
     assert.equal(fs.readdirSync(path.join(out, 'agents')).length, core.agents.length, 'the core\'s seats');
@@ -146,13 +148,13 @@ test('--core: the core alone, its own eval cases as evals/, every path its comma
     assert.deepEqual(fs.readdirSync(path.join(out, 'evals')).sort(), evalCases, 'setup-plugin/evals/ cases, no library case');
     for (const c of evalCases) assert.ok(fs.existsSync(path.join(out, 'evals', c, 'prompt.md')), `${c} travels whole`);
     assert.ok(fs.existsSync(path.join(out, 'commands', 'mode', 'scoring.md')), 'a command one folder down travels at its own path');
-    for (const f of require('./lint-skills.js').commandFiles(path.join(out, 'commands')).map((n) => path.join(out, 'commands', n)).concat(path.join(out, 'skills', 'alfred-code', 'SKILL.md')))
+    for (const f of (require('./lint-skills.js') as typeof import('./lint-skills.js')).commandFiles(path.join(out, 'commands')).map((n) => path.join(out, 'commands', n)).concat(path.join(out, 'skills', 'alfred-code', 'SKILL.md')))
         for (const m of fs.readFileSync(f, 'utf8').matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+[A-Za-z0-9_-])/g))
-            assert.ok(fs.existsSync(path.join(out, m[1])), `${path.basename(f)} names ${m[1]}, which the core bundle holds`);
+            assert.ok(m[1] !== undefined && fs.existsSync(path.join(out, m[1])), `${path.basename(f)} names ${m[1]}, which the core bundle holds`);
     assert.ok(fs.existsSync(path.join(out, 'scripts', 'install', 'stamp.js')), 'the stamp script the status and router bodies run');
     assert.match(JSON.parse(fs.readFileSync(path.join(out, '.claude-plugin/plugin.json'), 'utf8')).description, /core alone/);
     assert.equal(printed.cases, evalCases.length);
-    assert.equal(printed.commands, require('./lint-skills.js').commandFiles(path.join(out, 'commands')).length, 'the printed count is the command files, not the manifest entries');
+    assert.equal(printed.commands, (require('./lint-skills.js') as typeof import('./lint-skills.js')).commandFiles(path.join(out, 'commands')).length, 'the printed count is the command files, not the manifest entries');
     // a re-build over its own output is allowed, over a full bundle too - both are this script's
     execFileSync(process.execPath, [SCRIPT, '--core', out]);
     execFileSync(process.execPath, [SCRIPT, out]);
@@ -173,8 +175,9 @@ test('--core: each plugin eval case grants no Write or Edit, and Bash only as no
     const dir = path.join(REPO, 'setup-plugin', 'evals');
     for (const c of fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'results').map((e) => e.name))
     {
-        const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(dir, c, 'prompt.md'), 'utf8'))[1];
-        const tools = (/^allowed_tools: \[(.*)\]$/m.exec(fm) || [])[1] || '';
+        const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(dir, c, 'prompt.md'), 'utf8'))?.[1];
+        assert.ok(fm !== undefined, `${c} prompt.md has frontmatter`);
+        const tools = /^allowed_tools: \[(.*)\]$/m.exec(fm)?.[1] ?? '';
         assert.match(tools, /"Bash\(node:\*\)"/, `${c} grants node`);
         assert.doesNotMatch(tools.replace(/"Bash\(node:\*\)"/, ''), /\b(Bash|Write|Edit|NotebookEdit)\b/, `${c} grants no other writing tool`);
     }
