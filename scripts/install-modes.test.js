@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const rt = require('./install/runtime.js');
+const rt = require('./install/runtime.mts');
 const layout = require('../stack/hooks/layout.js');
 const { seedRun, POSIX_ONLY, releaseExport, skipWithout } = require('./seed-sandbox.js');
 

@@ -1,4 +1,3 @@
-'use strict';
 // THE PROCESS EDGE - everything the layers need from the machine, in one place.
 //
 // Every layer above this takes its side effects as injected functions, which is what makes them
@@ -10,12 +9,34 @@
 //   - A MISSING TOOL IS FAIL-SOFT, never an abort. `claude` absent means the plugin and MCP layers
 //     are skipped and reported; the file layers still land.
 //   - A COMMAND'S EXIT CODE IS THE ANSWER, never its output. The verify passes read files.
-const { spawnSync, spawn: spawnAsync } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { spawn as spawnAsync, spawnSync } from 'node:child_process';
+import type { ChildProcess, ChildProcessByStdio, SpawnOptions, SpawnSyncOptions } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Readable } from 'node:stream';
 
-const lines = (text) => String(text).split('\n').map((l) => l.trim()).filter(Boolean);
+type Env = NodeJS.ProcessEnv;
+export type CommandOptions = SpawnSyncOptions & SpawnOptions;
+type StringCommandOptions = CommandOptions & { encoding: BufferEncoding };
+export interface CommandResult<Out extends string | Buffer = string | Buffer>
+{
+    status: number | null; signal?: NodeJS.Signals | null | undefined; stdout: Out; stderr: Out; error?: Error | undefined;
+}
+type Resolve = (cmd: string, env?: Env) => string;
+type SpawnSeam = (cmd: string, args: readonly string[], opts: CommandOptions) => CommandResult;
+type SpawnAsyncSeam = (cmd: string, args: readonly string[], opts: CommandOptions) => ChildProcess;
+interface PlanSeams { platform?: string | undefined; resolve?: Resolve | undefined }
+interface SpawnSeams extends PlanSeams { spawn?: SpawnSeam | undefined }
+interface SpawnAsyncSeams extends PlanSeams { spawn?: SpawnAsyncSeam | undefined }
+interface ToolOptions extends SpawnSeams { cwd?: string | undefined; env?: Env | undefined }
+interface LocateSeams extends PlanSeams { env?: Env | undefined }
+interface SourceOptions { repoUrl: string; tmpdir?: string }
+export type CommandPlan =
+    | { cmd: string; args: readonly string[]; opts: CommandOptions; why?: undefined }
+    | { why: string; cmd?: undefined; args?: undefined; opts?: undefined };
+
+export const lines = (text: unknown): string[] => String(text).split('\n').map((l) => l.trim()).filter(Boolean);
 
 // WINDOWS (R104, R105): an npm-installed `claude`, `npx` or `npm` is a BATCH FILE, and npm puts an
 // extensionless sh shim beside it. Node starts a .exe/.com directly, but a .cmd/.bat only through
@@ -31,11 +52,11 @@ const lines = (text) => String(text).split('\n').map((l) => l.trim()).filter(Boo
 // current directory is never searched. `env` is the caller's - a PATH it changed (init installs a
 // tool, then looks again) is the one searched.
 const STARTABLE = ['.com', '.exe', '.bat', '.cmd'];
-const isFileOnDisk = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
-const envKey = (env, name) => Object.keys(env || {}).find((k) => k.toUpperCase() === name);
-function resolveWin(cmd, env = process.env, isFile = isFileOnDisk)
+const isFileOnDisk = (p: string): boolean => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+const envKey = (env: Env | undefined, name: string): string | undefined => Object.keys(env || {}).find((k) => k.toUpperCase() === name);
+export function resolveWin(cmd: string, env: Env = process.env, isFile: (file: string) => boolean = isFileOnDisk): string
 {
-    const read = (name) => { const k = envKey(env, name); return k ? String(env[k] || '') : ''; };
+    const read = (name: string) => { const k = envKey(env, name); return k ? String(env[k] || '') : ''; };
     const dirs = read('PATH').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => path.win32.isAbsolute(d) && /^([A-Za-z]:\\|\\\\)/.test(d));
     const listed = (read('PATHEXT') || '.COM;.EXE;.BAT;.CMD').split(';').map((e) => e.trim().toLowerCase()).filter((e) => STARTABLE.includes(e));
     const own = path.win32.extname(cmd).toLowerCase();
@@ -53,11 +74,13 @@ function resolveWin(cmd, env = process.env, isFile = isFileOnDisk)
 
 // One lookup per name and PATH for the whole run - the seed makes dozens of `claude` calls. Only a
 // FOUND path is kept, so a tool installed mid-run is still found on the next look.
-const resolvedWin = new Map();
-function resolveOnce(cmd, env = process.env, isFile = isFileOnDisk)
+const resolvedWin = new Map<string, string>();
+export function resolveOnce(cmd: string, env: Env = process.env, isFile: (file: string) => boolean = isFileOnDisk): string
 {
-    const key = `${cmd}\0${(envKey(env, 'PATH') && env[envKey(env, 'PATH')]) || ''}`;
-    if (resolvedWin.has(key)) return resolvedWin.get(key);
+    const pathKey = envKey(env, 'PATH');
+    const key = `${cmd}\0${(pathKey && env[pathKey]) || ''}`;
+    const known = resolvedWin.get(key);
+    if (known !== undefined) return known;
     const full = resolveWin(cmd, env, isFile);
     if (full) resolvedWin.set(key, full);
     return full;
@@ -71,7 +94,7 @@ const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
 // included - caret-escaped TWICE: once for the `cmd /c` line and once for the batch's own re-parse of
 // `%*`, which is how an npm shim passes its arguments on. Neither parse then sees a quote it would
 // toggle on or an `&` / `|` it would act on.
-function cmdArg(arg)
+export function cmdArg(arg: unknown): string
 {
     const quoted = `"${String(arg).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`;
     return quoted.replace(CMD_META, '^$1').replace(CMD_META, '^$1');
@@ -82,7 +105,7 @@ function cmdArg(arg)
 // argument escaped by `cmdArg`. No `shell: true`: that concatenates rather than escapes, which Node
 // deprecated (DEP0190) for exactly the reason it sounds like. A line break has no escape in a cmd.exe
 // command line - it ends the command - so an argument carrying one is refused, never run.
-function commandPlan(bin, argv, opts, { platform = process.platform, resolve = resolveOnce } = {})
+export function commandPlan(bin: string, argv: readonly string[], opts?: CommandOptions, { platform = process.platform, resolve = resolveOnce }: PlanSeams = {}): CommandPlan
 {
     // windowsHide: a console window flashes on Windows without it
     const hidden = { ...opts, windowsHide: true };
@@ -100,24 +123,30 @@ function commandPlan(bin, argv, opts, { platform = process.platform, resolve = r
 // THE ONE SPAWN behind every external command the scripts run (R105) - `node` itself excepted, which
 // is `process.execPath` and never a batch file. `platform`, `resolve` and `spawn` are the seams the
 // tests hand in. A command that cannot be planned comes back as a spawn error, never a start.
-function spawnCommand(bin, argv = [], opts = {}, { platform, resolve, spawn = spawnSync } = {})
+export function spawnCommand(bin: string, argv: readonly string[], opts: StringCommandOptions, seams?: SpawnSeams): CommandResult<string>;
+export function spawnCommand(bin: string, argv?: readonly string[], opts?: CommandOptions, seams?: SpawnSeams): CommandResult;
+export function spawnCommand(bin: string, argv: readonly string[] = [], opts: CommandOptions = {}, { platform, resolve, spawn = spawnSync }: SpawnSeams = {}): CommandResult
 {
     const plan = commandPlan(bin, argv, opts, { platform, resolve });
-    if (plan.why) return { status: null, stdout: '', stderr: plan.why, error: new Error(plan.why) };
+    if (plan.why !== undefined) return { status: null, stdout: '', stderr: plan.why, error: new Error(plan.why) };
     return spawn(plan.cmd, plan.args, plan.opts);
 }
 
 // The async twin, a ChildProcess. A name that does not resolve is started plainly, so its failure
 // arrives as the 'error' event every caller of `spawn` already handles.
-function spawnCommandAsync(bin, argv = [], opts = {}, { platform, resolve, spawn = spawnAsync } = {})
+export function spawnCommandAsync(bin: string, argv: readonly string[], opts: CommandOptions & { stdio: ['ignore', 'pipe', 'pipe'] }, seams?: SpawnAsyncSeams): ChildProcessByStdio<null, Readable, Readable>;
+export function spawnCommandAsync(bin: string, argv?: readonly string[], opts?: CommandOptions, seams?: SpawnAsyncSeams): ChildProcess;
+export function spawnCommandAsync(bin: string, argv: readonly string[] = [], opts: CommandOptions = {}, { platform, resolve, spawn = spawnAsync }: SpawnAsyncSeams = {}): ChildProcess
 {
     const plan = commandPlan(bin, argv, opts, { platform, resolve });
-    return plan.why ? spawn(bin, argv, { ...opts, windowsHide: true }) : spawn(plan.cmd, plan.args, plan.opts);
+    return plan.why !== undefined ? spawn(bin, argv, { ...opts, windowsHide: true }) : spawn(plan.cmd, plan.args, plan.opts);
 }
 
 // execFileSync's contract over the same route: stdout back, a throw carrying `status`, `stdout` and
 // `stderr` on a failed start or a non-zero exit, and stderr passed through when no `stdio` was asked for.
-function execCommand(bin, argv = [], opts = {}, seams = {})
+export function execCommand(bin: string, argv: readonly string[], opts: StringCommandOptions, seams?: SpawnSeams): string;
+export function execCommand(bin: string, argv?: readonly string[], opts?: CommandOptions, seams?: SpawnSeams): string | Buffer;
+export function execCommand(bin: string, argv: readonly string[] = [], opts: CommandOptions = {}, seams: SpawnSeams = {}): string | Buffer
 {
     const r = spawnCommand(bin, argv, opts, seams);
     if (!opts.stdio && r.stderr && !r.error) process.stderr.write(r.stderr);
@@ -131,18 +160,18 @@ function execCommand(bin, argv = [], opts = {}, seams = {})
 // Where a tool resolves - '' when it does not. `command -v` is a shell builtin, so posix gets an
 // explicit `sh -c` with the name quoted into it. On Windows a tool counts only when it resolves to a
 // file Node can start.
-function locate(cmd, { platform = process.platform, resolve = resolveOnce, env = process.env } = {})
+export function locate(cmd: string, { platform = process.platform, resolve = resolveOnce, env = process.env }: LocateSeams = {}): string
 {
     if (platform === 'win32') return resolve(cmd, env) || '';
     const r = spawnSync('/bin/sh', ['-c', `command -v '${String(cmd).replace(/'/g, "'\\''")}'`], { encoding: 'utf8', env, windowsHide: true });
     return r.status === 0 ? String(r.stdout || '').trim() : '';
 }
-const which = (cmd, seams = {}) => Boolean(locate(cmd, seams));
+export const which = (cmd: string, seams: LocateSeams = {}): boolean => Boolean(locate(cmd, seams));
 
 // FOUND BUT NOT RUNNABLE (R105): a tool on PATH that cannot be started - a batch file spawned
 // directly, a missing interpreter, a broken ComSpec. One `--version` start answers it; only a failed
 // START counts, never a non-zero exit. '' when it runs, else the one line the run prints.
-function unrunnable(bin, { cwd, env, platform, resolve, spawn } = {})
+export function unrunnable(bin: string, { cwd, env, platform, resolve, spawn }: ToolOptions = {}): string
 {
     const r = spawnCommand(bin, ['--version'], { cwd, env, encoding: 'utf8' }, { platform, resolve, spawn });
     if (!r.error) return '';
@@ -152,8 +181,8 @@ function unrunnable(bin, { cwd, env, platform, resolve, spawn } = {})
 
 // What a failed call says: its words up to the first option - never a value handed after one (a
 // header, an env pair) - and the last line it printed, stderr first.
-const callLabel = (argv) => { const at = argv.findIndex((a) => String(a).startsWith('-')); return (at < 0 ? argv : argv.slice(0, at)).join(' '); };
-const lastSaid = (r) => (lines(r.stderr || '').pop() || lines(r.stdout || '').pop() || '').slice(0, 300);
+const callLabel = (argv: readonly unknown[]): string => { const at = argv.findIndex((a) => String(a).startsWith('-')); return (at < 0 ? argv : argv.slice(0, at)).join(' '); };
+const lastSaid = (r: CommandResult): string => (lines(r.stderr || '').pop() || lines(r.stdout || '').pop() || '').slice(0, 300);
 
 // One runner for every `claude ...` call: true on exit 0. A FAILED call prints one line through
 // `fail` (R105 - the VM run failed its marketplace and `mcp remove` calls with no line at all) unless
@@ -161,14 +190,14 @@ const lastSaid = (r) => (lines(r.stderr || '').pop() || lines(r.stdout || '').po
 // `'answer'` (the exit code IS the answer, as for `mcp get`) or a RegExp over the output (a benign
 // failure, such as removing a server that is not there). A CLI that cannot START is said once, and
 // no later call of the run starts it again.
-function cliRunner(bin, { cwd, env, out = () => {}, fail = () => {}, platform, resolve, spawn } = {})
+export function cliRunner(bin: string, { cwd, env, out = () => {}, fail = () => {}, platform, resolve, spawn }: ToolOptions & { out?: (line: string) => void; fail?: (line: string) => void } = {}): (argv: readonly string[], options?: { quiet?: boolean; expect?: 'reported' | 'answer' | RegExp }) => boolean
 {
     let broken = false;
     return (argv, { quiet = false, expect } = {}) =>
     {
         if (broken) return false;
         const r = spawnCommand(bin, argv, { cwd, env, encoding: 'utf8' }, { platform, resolve, spawn });
-        if (!quiet && r.stdout) out(r.stdout.trimEnd().split('\n').slice(-1)[0]);
+        if (!quiet && r.stdout) out(r.stdout.trimEnd().split('\n').slice(-1)[0] ?? '');
         if (r.status === 0) return true;
         if (r.error)
         {
@@ -184,7 +213,7 @@ function cliRunner(bin, { cwd, env, out = () => {}, fail = () => {}, platform, r
 }
 
 // The captured stdout of one call, '' when it could not run - the shape every read-back wants.
-function capture(bin, argv, { cwd, env, platform, resolve, spawn } = {})
+export function capture(bin: string, argv: readonly string[], { cwd, env, platform, resolve, spawn }: ToolOptions = {}): string
 {
     const r = spawnCommand(bin, argv, { cwd, env, encoding: 'utf8' }, { platform, resolve, spawn });
     return r.status === 0 ? (r.stdout || '') : '';
@@ -192,9 +221,9 @@ function capture(bin, argv, { cwd, env, platform, resolve, spawn } = {})
 
 // The revision a PROVIDED source is at. Without this the stamp is skipped for a plain checkout -
 // and the stamp is what `/alfred-code:configure` diffs to say what an update would bring.
-function gitRevision(dir)
+export function gitRevision(dir: string): { sha: string; ref: string; remote: string } | null
 {
-    const ask = (args) =>
+    const ask = (args: string[]): string =>
     {
         const r = spawnCommand('git', args, { cwd: dir, encoding: 'utf8' });
         return r.status === 0 ? (r.stdout || '').trim() : '';
@@ -207,15 +236,15 @@ function gitRevision(dir)
 // The git top level of `cwd`, or '' - and '' when it is the HOME directory (`home`): a repo kept at $HOME is no project's
 // top, and the hooks' own reader (layout.js `gitTopOf`) skips it the same way, so a project below it without a `.git` is
 // its launch directory for the installer as much as for them (2.1.6 seam review m3).
-function gitRoot(cwd, home)
+export function gitRoot(cwd: string, home?: string): string
 {
     const r = spawnCommand('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
     const top = r.status === 0 ? r.stdout.trim() : '';
     if (!top || !home) return top;
     // The native realpath expands a Windows 8.3 name (git answers the long one) and Windows names fold case.
-    const real = (p) =>
+    const real = (p: string): string =>
     {
-        let r;
+        let r: string;
         try { r = fs.realpathSync.native(p); } catch { try { r = fs.realpathSync(p); } catch { r = path.resolve(p); } }
         return process.platform === 'win32' ? r.toLowerCase() : r;
     };
@@ -224,7 +253,7 @@ function gitRoot(cwd, home)
 
 // A node script from the source snapshot, run with its own argv. Used for selection-plugins.js and
 // the memory importer - both of which ship in the snapshot rather than beside this file.
-function runNode(script, argv, { cwd, env, timeout } = {})
+export function runNode(script: string, argv: readonly string[], { cwd, env, timeout }: { cwd?: string | undefined; env?: Env | undefined; timeout?: number | undefined } = {}): { ok: boolean; stdout: string; stderr: string }
 {
     const r = spawnSync(process.execPath, [script, ...argv], { cwd, env, encoding: 'utf8', ...(timeout ? { timeout } : {}), windowsHide: true });
     return { ok: r.status === 0, stdout: r.stdout || '', stderr: r.stderr || '' };
@@ -236,7 +265,7 @@ function runNode(script, argv, { cwd, env, timeout } = {})
 // has no archive route on either route, and reimplementing gzip extraction here would be a second
 // behaviour to keep in step. The tarball is downloaded into its own scratch dir and that dir is
 // removed as soon as it is extracted, because `source.js` cleans up the ONE directory it is handed.
-function fetchArchive({ repoUrl, tmpdir = os.tmpdir() } = {})
+export function fetchArchive({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions = {} as SourceOptions): string | null
 {
     if (!which('curl') || !which('tar')) return null;
     const dl = fs.mkdtempSync(path.join(tmpdir, 'alfred-code-dl-'));
@@ -251,7 +280,7 @@ function fetchArchive({ repoUrl, tmpdir = os.tmpdir() } = {})
 
 // Pinned to `main`, never the default branch: the release branch is what installs deliver, and
 // development lands on `develop`. The caller validates the tree before it is used.
-function cloneMain({ repoUrl, tmpdir = os.tmpdir() } = {})
+export function cloneMain({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions = {} as SourceOptions): { dir: string; sha: string; ref: string } | null
 {
     if (!which('git')) return null;
     const dir = fs.mkdtempSync(path.join(tmpdir, 'alfred-code-clone-'));
@@ -264,7 +293,4 @@ function cloneMain({ repoUrl, tmpdir = os.tmpdir() } = {})
     return { dir, sha: rev.sha, ref: rev.ref };
 }
 
-module.exports = {
-    which, locate, unrunnable, cliRunner, capture, resolveWin, resolveOnce, cmdArg, commandPlan, spawnCommand, spawnCommandAsync, execCommand,
-    gitRoot, gitRevision, runNode, lines, fetchArchive, cloneMain, join: path.join,
-};
+export const join = path.join;

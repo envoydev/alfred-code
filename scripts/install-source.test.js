@@ -238,7 +238,7 @@ test('install-source: cleanup removes what the run OWNS and never what it borrow
 // only code between a machine with no plugin cache and a failed install, and a matrix case cannot
 // reach them without the network. curl reads a `file://` URL and git clones a path, so both run
 // offline against a local origin - the same code, one less variable.
-const { fetchArchive, cloneMain } = require('./install/runtime.js');
+const { fetchArchive, cloneMain } = require('./install/runtime.mts');
 
 test('install-source: the release archive is downloaded and extracted, and leaves ONE dir behind', () =>
 {

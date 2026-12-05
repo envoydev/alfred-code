@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execCommand } = require('./install/runtime.js');  // M6: every external command through the one Windows-safe spawn
+const { execCommand } = require('./install/runtime.mts');  // M6: every external command through the one Windows-safe spawn
 const { putWorkspace } = require('./workspace-fixture.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-fx-'));

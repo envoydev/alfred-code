@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { listStdio, listHttp, listServer, expand, commandPlan } = require('../stack/skills/capture-preferences/scripts/mcp-client.mts');
-const rt = require('./install/runtime.js');
+const rt = require('./install/runtime.mts');
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-client-'));
 const FIXTURE = path.join(DIR, 'fixture.js');
@@ -156,7 +156,7 @@ test('an sse registration is not listed', async () =>
     assert.deepStrictEqual(await listServer({}), { ok: false, why: 'no command or url' });
 });
 
-test('commandPlan matches install/runtime.js on win32', () =>
+test('commandPlan matches install/runtime.mts on win32', () =>
 {
     const resolve = (bin) => ({ npx: 'C:\\n\\npx.cmd', uvx: 'C:\\u\\uvx.exe', node: 'C:\\n\\node.exe' })[bin] || '';
     for (const [bin, argv] of [['npx', ['-y', 'a b&c', '%PATH%']], ['uvx', ['--from', 'x', 'y']], ['node', ['s.js']], ['missing', []], ['npx', ['two\nlines']]])

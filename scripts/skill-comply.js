@@ -88,7 +88,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
+const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
 
 const ROOT = path.join(__dirname, '..');
 const EXPECT_DIR = path.join(ROOT, 'meta', 'skill-comply');

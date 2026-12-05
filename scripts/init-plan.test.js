@@ -305,7 +305,7 @@ test('captures: a workspace root with no repository of its own plans no architec
     }
 });
 
-// The final review's M5 (2026-11-10): a dotfiles repository at HOME is no repository of the root's own (runtime.js gitRoot
+// The final review's M5 (2026-11-10): a dotfiles repository at HOME is no repository of the root's own (runtime.mts gitRoot
 // reads it the same way), and a child linked to a repository is a child checkout.
 test('captures: a workspace root under a dotfiles repository at HOME, or with linked child checkouts, plans no seat capture', () =>
 {

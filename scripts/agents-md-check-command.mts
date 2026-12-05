@@ -35,7 +35,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import rt from './install/runtime.js';
+import * as rt from './install/runtime.mts';
 import jsonFile from './install/json-file.js';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

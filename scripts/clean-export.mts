@@ -12,7 +12,7 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import rt from './install/runtime.js';  // R105: every external command through the one Windows-safe spawn
+import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 
 const require = createRequire(import.meta.url);
 

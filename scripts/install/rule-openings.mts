@@ -62,7 +62,7 @@ export function stackOpening(name: string, text: unknown, current: unknown, past
 
 export function collect(root: string): Openings
 {
-    const rt = require('./runtime.js') as Runtime;   // every external command through the one Windows-safe spawn (M6)
+    const rt = require('./runtime.mts') as Runtime;   // every external command through the one Windows-safe spawn (M6)
     const out: Openings = new Map();
     const add = (name: string, text: string): void =>
     {

@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import dataRoot from '../../stack/mcp/data-root.js';
-import runtime from './runtime.js';
+import * as runtime from './runtime.mts';
 
 type Runtime = typeof runtime;
 type How = 'move' | 'merge' | 'ignore' | 'copy';

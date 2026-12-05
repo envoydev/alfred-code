@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('node:fs');
-const rt = require('../install/runtime.js');
+const rt = require('../install/runtime.mts');
 const { tsServerState } = require('./find.mts');
 const { SERVER_PACKAGE } = require('./constants.mts');
 

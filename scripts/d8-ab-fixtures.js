@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawnCommand } = require('./install/runtime.js');
+const { spawnCommand } = require('./install/runtime.mts');
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'd8-ab');
 const COMMON = 'common';

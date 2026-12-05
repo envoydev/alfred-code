@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const runtime = require('./install/runtime.js');
+const runtime = require('./install/runtime.mts');
 const { putWorkspace } = require('./workspace-fixture.mts');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
@@ -139,7 +139,7 @@ test('the exit code is the command\'s; a missing command exits 1 with one line',
     assert.match(bare.stderr, /^# secrets-run: usage:/m);
 });
 
-test('on win32 the command line is runtime.js commandPlan\'s', () =>
+test('on win32 the command line is runtime.mts commandPlan\'s', () =>
 {
     const run = require('../stack/hooks/secrets-run.js');
     for (const [bin, full] of [['tool', 'C:\\bin\\tool.exe'], ['shim', 'C:\\bin\\shim.cmd']])

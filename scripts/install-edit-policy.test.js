@@ -313,7 +313,7 @@ test('retired: an edited skill and seat are kept on both routes and by a second 
 
 // A workspace member's copy of a seat its top holds ('linked from above'): the run never rewrites it, so a hand edit stays and its record with it.
 const wsLib = require('./install/workspace.js');
-const rt = require('./install/runtime.js');
+const rt = require('./install/runtime.mts');
 
 const MEMBER = 'api';
 const memberStamp = (ws) => stampOf(path.join(ws, MEMBER));

@@ -38,7 +38,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
+const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
 const { probeTsServer } = require('./ts-server/effects.js');
 
 const REPO = path.join(__dirname, '..');
@@ -136,7 +136,7 @@ function plan({ inv, root, platform = process.platform, env = process.env, probe
 // immediate child folders hold a `.git` (session be3a0031: six child repositories, no record) - has no code of its own
 // for the architecture and code-style seats to describe; each child captures its own. `git` that cannot start (not on
 // PATH) says nothing, so the root plans as before. A repository at HOME (a dotfiles checkout) is no repository of the
-// root's own, as runtime.js gitRoot reads it, and a child linked to a checkout counts (the final review's M5).
+// root's own, as runtime.mts gitRoot reads it, and a child linked to a checkout counts (the final review's M5).
 function bareWorkspaceRoot(root, env, ws)
 {
     const r = rt.spawnCommand('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] });

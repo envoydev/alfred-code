@@ -9,7 +9,7 @@ const { exitUnderFloor } = require('./install/node-floor.js');
 if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const path = require('path');
-const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
+const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
 const children = require('./scan-evidence-children/merge.mts');
 const childValues = require('./scan-evidence-children/constants.mts');
 

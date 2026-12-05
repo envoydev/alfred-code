@@ -24,7 +24,7 @@ const { inheritKept } = require('../workspace-include/keep.mts');
 const brand = require('./brand.mts');
 const { readJson, parseJson, formatOf, stringifyLike } = require('./json-file.js');
 const { sleepMs, takeLock } = require('./file-lock.mts');
-const runtime = require('./runtime.js');
+const runtime = require('./runtime.mts');
 const stamp = require('./stamp.js');
 const { chainModes, modeCarryOf, carryModes } = require('./workspace-modes.js');
 

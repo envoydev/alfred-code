@@ -15,7 +15,7 @@ const os = require('node:os');
 const path = require('node:path');
 const stampLayer = require('./stamp.js');
 const variables = require('./variables.js');
-const rt = require('./runtime.js'); // every external command through the one Windows-safe spawn (M6)
+const rt = require('./runtime.mts'); // every external command through the one Windows-safe spawn (M6)
 const layout = require('../../stack/hooks/layout.js');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
 

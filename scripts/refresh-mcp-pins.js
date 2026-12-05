@@ -41,7 +41,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
+const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
 const client = require('../stack/skills/capture-preferences/scripts/mcp-client.mts');
 // The Python a server's pin is resolved against (the launchers' own until 2.10.1 retired them): 3.13, and a server whose
 // pinned release needs a newer one its own minor. The dependency cut-off is the pins file's own `refreshed` day, spelled

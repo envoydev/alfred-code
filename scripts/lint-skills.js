@@ -66,7 +66,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.mts');
 const { spawnSync } = require('child_process');   // `node --check` only - node is process.execPath, never a batch file (R105)
-const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
+const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
 const yaml = require('js-yaml');
 const { SIGNAL_KINDS } = require('./scan-evidence.js');
 const { lintMcpToolNames, lintStaleMcpToolNames, lintServerFreeBodies } = require('./lint-mcp-tools.mts');  // checks 54, 59, 67
@@ -3154,7 +3154,7 @@ const REALPATH_PINS = {
     'scripts/install-args.test.mts': 1,
     'scripts/install-mcp-migrate.test.mts': 3,
     'scripts/install-renames.test.mts': 2,
-    'scripts/install-runtime.test.js': 1,
+    'scripts/install-runtime.test.mts': 1,
     'scripts/install-uninstall.test.js': 1,
     'scripts/install-workspace.test.js': 5,
     'scripts/layout-variables.test.js': 2,

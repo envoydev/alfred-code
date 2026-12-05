@@ -1078,7 +1078,7 @@ if (require.main === module)
     const [cmd, root] = argv;
     if (cmd !== 'unreached' && cmd !== 'floor') { console.error('usage: plugins.js unreached|floor [projectRoot] [--listing <file>] [--marketplaces <file>]'); process.exit(2); }
     const projectRoot = path.resolve(root || '.');
-    const { capture } = require('./runtime.js');
+    const { capture } = require('./runtime.mts');
     let listing = '';
     try { listing = listingFile ? fs.readFileSync(listingFile, 'utf8') : capture('claude', ['plugin', 'list', '--json'], { cwd: projectRoot }); }
     catch { listing = ''; }

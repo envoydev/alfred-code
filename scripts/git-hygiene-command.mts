@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import rt from './install/runtime.js';
+import * as rt from './install/runtime.mts';
 import { RANK } from './install/versioning/constants.mts';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

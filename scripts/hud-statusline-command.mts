@@ -43,8 +43,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-// R105 / M6: an external command starts through runtime.js, the one Windows-safe spawn (a node.cmd shim resolves there).
-import rt from './install/runtime.js';
+// R105 / M6: an external command starts through runtime.mts, the one Windows-safe spawn (a node.cmd shim resolves there).
+import * as rt from './install/runtime.mts';
 import stampLib from './install/stamp.js';
 import jsonFile from './install/json-file.js';
 import shellWrites from '../stack/hooks/shell-writes.js';

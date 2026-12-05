@@ -22,7 +22,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
-const rt = require('./runtime.js');  // R105: every external command through the one Windows-safe spawn
+const rt = require('./runtime.mts');  // R105: every external command through the one Windows-safe spawn
 
 // A folder under the docs root is a DOMAIN when it holds a watch.json - architecture/ is
 // grandfathered without one. `references/` and `history/` are reserved names, never domains. The

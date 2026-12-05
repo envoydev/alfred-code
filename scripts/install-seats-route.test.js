@@ -9,7 +9,7 @@ const path = require('node:path');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const { readLedger, readLibrary, readSeatsRoute } = require('./install/stamp.js');
 const { CORE } = require('./plugin-placement.js');
-const rt = require('./install/runtime.js');
+const rt = require('./install/runtime.mts');
 const { putWorkspace } = require('./workspace-fixture.mts');
 
 const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';

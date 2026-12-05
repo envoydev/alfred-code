@@ -52,7 +52,7 @@ function pruneDanglingLinks({ projectRoot, kind, listed, log, report })
 const copyItem = (from, to) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
 // `none` outside a repository, else git's own word; a tracked file inside makes the folder `visible` (a link would replace
 // a committed path); `unknown` when git cannot be run.
-function gitState(dir, { rt = require('./runtime.js') } = {})
+function gitState(dir, { rt = require('./runtime.mts') } = {})
 {
     let at = path.resolve(dir);
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);

@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const rt = require('./install/runtime.js');
+const rt = require('./install/runtime.mts');
 
 const { seedRun, scrubStackEnv } = require('./seed-sandbox.js');
 const { cleanExport } = require('./clean-export.mts');

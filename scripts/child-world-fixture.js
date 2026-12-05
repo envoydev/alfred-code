@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { seedRun } = require('./seed-sandbox.js');
 const wsLib = require('./install/workspace.js');
-const rt = require('./install/runtime.js');
+const rt = require('./install/runtime.mts');
 
 const SOURCE = path.join(__dirname, '..');
 const CHILD = 'api';

@@ -3,7 +3,7 @@
 // whatever machine this file is started on - the Mac itself, a node container, a Windows VM.
 //
 // It is copied next to a git bundle and started there, with the one helper it needs beside it
-// (install/runtime.js - the Windows-safe spawn every repo script starts commands through, R105).
+// (install/runtime.mts - the Windows-safe spawn every repo script starts commands through, R105).
 // The steps are the two workflows' own: a CI-style checkout (full history, the pushed branch, a local
 // `main` - ci.yml), `npm install --no-audit --no-fund`, `npm run lint` (lint.yml) and `npm test`.
 // npm and git start through that helper, which resolves npm.cmd on Windows as a runner's shell does.
@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import rt from './install/runtime.js';
+import * as rt from './install/runtime.mts';
 
 type Env = NodeJS.ProcessEnv;
 interface Seams
@@ -284,7 +284,7 @@ async function main(cfgPath: string): Promise<number>
 }
 
 // stdout and stderr block, so a pipe gets every byte before process.exit (macOS writes a pipe async) - the
-// prelude's blockingStdio, inline because a leg runs with only install/runtime.js beside it (blocking-stdio in meta/shared-rules.json).
+// prelude's blockingStdio, inline because a leg runs with only install/runtime.mts beside it (blocking-stdio in meta/shared-rules.json).
 function blockingStdio(streams = [process.stdout, process.stderr])
 {
     for (const s of streams)

@@ -1054,7 +1054,7 @@ test('a file gone between the listing and the copy reads absent, the rest of its
     assert.deepStrictEqual([row(rc2, 'session-folder').status, row(rc2, 'session-folder').why], ['absent', 'vanished during the collect']);
 });
 
-test('collect-privacy.mts and collect-fixture.mts start git through runtime.js, never child_process', () =>
+test('collect-privacy.mts and collect-fixture.mts start git through runtime.mts, never child_process', () =>
 {
     for (const f of ['collect-privacy.mts', 'collect-fixture.mts'])
         assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, f), 'utf8'), /require\(['"](?:node:)?child_process['"]\)|from ['"](?:node:)?child_process['"]/, f);

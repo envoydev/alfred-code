@@ -649,7 +649,7 @@ test('root: a run with the workspace switched off keeps what it kept for a set-a
 const wsLib = require('./install/workspace.js');
 const KID_SEL = 'skill javascript\nrule alfred-security\n';
 // A joined child is its own repository (workspace.js joinVerdict refuses a same-repository or a plain folder).
-const gitInit = (dir) => { fs.mkdirSync(dir, { recursive: true }); require('./install/runtime.js').execCommand('git', ['init', '-q', dir]); };
+const gitInit = (dir) => { fs.mkdirSync(dir, { recursive: true }); require('./install/runtime.mts').execCommand('git', ['init', '-q', dir]); };
 function child(steps, { prepare = () => {} } = {})
 {
     return seedRun(steps.map((s) => s.act || 'install'), '', {
@@ -1163,7 +1163,7 @@ const trackRules = (ws) =>
     fs.writeFileSync(path.join(ws, '.gitignore'), '.claude/*\n!.claude/rules/\n.alfred/\napi/\n');
     fs.mkdirSync(claude(ws, 'rules'), { recursive: true });
     fs.writeFileSync(claude(ws, 'rules', 'team.md'), '# the team rule\n');
-    require('./install/runtime.js').execCommand('git', ['-C', ws, 'add', '-f', '.gitignore', '.claude/rules/team.md']);
+    require('./install/runtime.mts').execCommand('git', ['-C', ws, 'add', '-f', '.gitignore', '.claude/rules/team.md']);
     assert.strictEqual(require('./install/links.js').gitState(claude(ws, 'rules')), 'visible', 'the fixture puts .claude/rules in git\'s view');
 };
 

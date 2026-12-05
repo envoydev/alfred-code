@@ -11,7 +11,7 @@
 //   node scripts/skill-headings.js [--root <repo>]      (npm run skill-headings)
 const fs = require('node:fs');
 const path = require('node:path');
-const rt = require('./install/runtime.js');   // every external command through the one Windows-safe spawn (M6)
+const rt = require('./install/runtime.mts');   // every external command through the one Windows-safe spawn (M6)
 const { FILE, headingOf, headingHash } = require('./install/skill-headings.mts');
 
 const SKILL_PATH = /^(?:stack\/)?skills\/([^/]+)\/SKILL\.md$/;

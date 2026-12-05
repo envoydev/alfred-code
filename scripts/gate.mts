@@ -36,7 +36,7 @@ import { unknownTestFiles } from './gate/tests-arg.mts';
 import { nodeProbeScript, pickNode } from './gate/win-node.mts';
 import { stageScript } from './gate/win-stage.mts';
 import { guestWorkers, hostShares } from './gate/workers.mts';
-import rt from './install/runtime.js';  // R105: every external command through the one Windows-safe spawn
+import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 
 const require = createRequire(import.meta.url);
 
@@ -372,7 +372,7 @@ runProcess.active = new Set<() => void>();
 function copyLeg(dir: string): void
 {
     fs.mkdirSync(path.join(dir, 'install'), { recursive: true, mode: 0o755 });
-    for (const rel of ['gate-leg.mts', path.join('install', 'runtime.js')])
+    for (const rel of ['gate-leg.mts', path.join('install', 'runtime.mts')])
     {
         fs.copyFileSync(path.join(import.meta.dirname, rel), path.join(dir, rel));
         fs.chmodSync(path.join(dir, rel), 0o644);

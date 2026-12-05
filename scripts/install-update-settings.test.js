@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const rt = require('./install/runtime.js');
+const rt = require('./install/runtime.mts');
 const { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } = require('./seed-sandbox.js');
 
 const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';

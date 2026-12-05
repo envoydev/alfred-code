@@ -9,7 +9,7 @@
 // two lines are refused, the key named and never the value.
 const fs = require('node:fs');
 const path = require('node:path');
-const rt = require('./runtime.js'); // every external command through the one Windows-safe spawn (M6)
+const rt = require('./runtime.mts'); // every external command through the one Windows-safe spawn (M6)
 const layout = require('../../stack/hooks/layout.js');
 const { SECRET_SHAPE, PEM_PRIVATE } = require('../credential-shapes.mts');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.js');

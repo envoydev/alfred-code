@@ -95,9 +95,9 @@ const GIT_MAX = 67108864;
 export function gate(out: string, paths: string[], opts: GateOptions = {}): GateResult
 {
     const fsx = opts.fs || fs;
-    // git starts through runtime.js (its Windows resolution, the repo's one route to an external command); the seam
+    // git starts through runtime.mts (its Windows resolution, the repo's one route to an external command); the seam
     // keeps execFileSync's contract - a failed start throws with no status and no signal
-    const run = opts.execFileSync || (require('./install/runtime.js') as typeof import('./install/runtime.js')).execCommand;
+    const run = opts.execFileSync || (require('./install/runtime.mts') as typeof import('./install/runtime.mts')).execCommand;
     const base = realOf(fsx, out);
     let cwd = base;
     while (!fsx.existsSync(cwd) && path.dirname(cwd) !== cwd) cwd = path.dirname(cwd);

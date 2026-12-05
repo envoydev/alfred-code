@@ -1026,7 +1026,7 @@ test('H2: every git spawn in a hook file turns the repository\'s fsmonitor off',
 
 // A child process started with no `windowsHide: true` opens a console window that flashes on Windows. Every process a hook, the
 // setup plugin or an installer script starts passes it: in its own options, from hook-prelude.js gitSafe (which sets it), or
-// - for the injected seams - through runtime.js commandPlan. Only the node:child_process functions count, as each file imports them.
+// - for the injected seams - through runtime.mts commandPlan. Only the node:child_process functions count, as each file imports them.
 test('windowsHide: every process start in a hook, setup-plugin or installer file hides the Windows console window', () =>
 {
     const ROOT = path.join(__dirname, '..');
@@ -1113,7 +1113,7 @@ test('windowsHide: every process start in a hook, setup-plugin or installer file
             const call = src.slice(open, end);
             const before = src.split('\n').slice(Math.max(0, line - 5), line).join('\n');
             const viaGitSafe = /^\(\s*\.\.\.(?:require\([^)]*\)\.)?gitSafe\(/.test(call) || (/^\(\s*\.\.\.\w+\s*\)$/.test(call) && /gitSafe\(/.test(before) && /windowsHide/.test(before));
-            // a plan from commandPlan, which sets it (secrets-run.js's copy is held equal to runtime.js's by secrets-run.test.js)
+            // a plan from commandPlan, which sets it (secrets-run.js's copy is held equal to runtime.mts's by secrets-run.test.js)
             const viaPlan = /^\(\s*plan\.cmd,\s*plan\.args,\s*plan\.opts\s*\)$/.test(call);
             if (!/\bwindowsHide\b/.test(call) && !viaGitSafe && !viaPlan) offending.push(where);
         }

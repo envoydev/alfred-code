@@ -22,7 +22,7 @@ const { exitUnderFloor } = require('./install/node-floor.js');
 if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
-const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
+const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
 const { envOf } = require('../stack/hooks/hook-prelude.js');
 const layout = require('../stack/hooks/layout.js');
 const { parseJson } = require('./install/json-file.js');

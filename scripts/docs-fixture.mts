@@ -4,7 +4,7 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import rt from './install/runtime.js';  // R105: every external command through the one Windows-safe spawn
+import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 
 export const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 
