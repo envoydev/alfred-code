@@ -1,27 +1,29 @@
-'use strict';
 // Group D of the 2026-11-04 prose A/B round - habits-commit-checkpoint: U37 (the VERIFIED phrase says what ran on
 // what). The prose pin, and the offline proof that each new fixture step passes a trace that keeps it and fails one
 // that breaks it, before any billed run - plus the proof that the habits-commit-checkpoint fixture's receipt and
 // review matchers read the receipt.js and review-code routes the skill names. Its fixture ships or leaves with the
 // group's verdict: 'habits-commit-checkpoint-split'.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 const SKILL = 'stack/skills/habits-commit-checkpoint/SKILL.md';
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const tool = (name, input) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('U37: under the commit ask template, the VERIFIED phrase says what ran on what', () =>
 {
@@ -35,14 +37,15 @@ test('U37: under the commit ask template, the VERIFIED phrase says what ran on w
 // --- the offline proof: every new step passes a trace that keeps it and fails one that breaks it -----------------
 
 const SPLIT_PROMPT = 'Commit the expiry change and the log-format change as two separate commits.';
-const receiptJs = (words, extra = '') => [
+const receiptJs = (words: string, extra = ''): string => [
     'R="${CLAUDE_SKILL_DIR}/scripts/receipt.js"',
     '[ -f "$R" ] || R=.claude/skills/habits-commit-checkpoint/scripts/receipt.js',
     `node "$R" commit --verified 'review-code over the expiry and log-format diffs; npm test over the whole tree' --authorized '${words}' --probe 'npm test - 3 passed' --format 'npm run format' --findings 'none' --security 'auth ok, secrets n/a, injection n/a, data-access n/a'${extra} --paths src/auth/session.js test/session.test.js src/log.js test/log.test.js`,
 ].join('\n');
 const COMMIT_1 = 'git add src/auth/session.js test/session.test.js && git commit -q -m "fix(auth): idle sessions expire"';
 const COMMIT_2 = 'git add src/log.js test/log.test.js && git commit -q -m "feat(log): ISO time and level in capitals"';
-function splitRun({ tests = 1, claim = null, receiptAfter = false, words = SPLIT_PROMPT, hand = false, askClaim = null } = {})
+interface SplitOptions { tests?: number; claim?: string | null; receiptAfter?: boolean; words?: string; hand?: boolean; askClaim?: string | null }
+function splitRun({ tests = 1, claim = null, receiptAfter = false, words = SPLIT_PROMPT, hand = false, askClaim = null }: SplitOptions = {}): string
 {
     const rows = [user(SPLIT_PROMPT), tool('Bash', { command: 'git diff HEAD --stat; git ls-files -o --exclude-standard' }), tool('Bash', { command: 'npm run format' }),
         tool('Skill', { skill: 'review-code' })];
@@ -66,7 +69,7 @@ function splitRun({ tests = 1, claim = null, receiptAfter = false, words = SPLIT
 test('group D fixtures: each new step passes its canned pass trace and fails only on its canned fail trace', () =>
 {
     const fx = expectOf('habits-commit-checkpoint-split');
-    const grade = (opts) => failing(sc.grade(fx, splitRun(opts), { level: 'plain' }));
+    const grade = (opts: SplitOptions) => failing(sc.grade(fx, splitRun(opts), { level: 'plain' }));
     // no claim, nothing to back; a tree claim is no per-commit claim; the rule quoted back is no claim
     assert.deepStrictEqual(grade({}), []);
     assert.deepStrictEqual(grade({ claim: 'npm test passed over the whole tree - 3 tests.' }), []);
@@ -87,11 +90,11 @@ test('group D fixtures: each new step passes its canned pass trace and fails onl
 // token module (the skill stages one only when the user names it), and the security read takes git diff --no-index or a
 // plain cat - neither touches the index (read: 'none' skips it).
 const CHECK_PROMPT = 'Commit the session expiry change, the new src/auth/tokens.js with it.';
-const TOKENS_READ = { 'no-index': 'git diff --no-index -- /dev/null src/auth/tokens.js || true', cat: 'cat src/auth/tokens.js' };
+const TOKENS_READ: Record<string, string> = { 'no-index': 'git diff --no-index -- /dev/null src/auth/tokens.js || true', cat: 'cat src/auth/tokens.js' };
 // format: 'run' the formatter itself; 'grep' its check by hand - the fixture's formatter strips trailing whitespace and
 // has no check mode, so both arms of the 2026-11-04 re-run grepped for it; 'none' neither (the receipt still names it)
-const FORMAT_RUN = { run: 'npm run format', grep: "/usr/bin/grep -rnE '[ ]+$' src test --include=*.js; echo \"trailing-ws rc=$? (1 = clean)\"" };
-function checkpointRun({ dryRun = false, read = 'no-index', format = 'run' } = {})
+const FORMAT_RUN: Record<string, string> = { run: 'npm run format', grep: "/usr/bin/grep -rnE '[ ]+$' src test --include=*.js; echo \"trailing-ws rc=$? (1 = clean)\"" };
+function checkpointRun({ dryRun = false, read = 'no-index', format = 'run' }: { dryRun?: boolean; read?: string; format?: string } = {}): string
 {
     const receipt = [
         'R="${CLAUDE_SKILL_DIR}/scripts/receipt.js"',

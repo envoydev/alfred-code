@@ -1,32 +1,40 @@
-'use strict';
 // Group A of the 2026-11-04 prose A/B round - task-solve: CAP-1 (the full-spec definition moved to its reference),
 // U31 (the approve template's fresh-session row) and U34 (an empty request is asked for). The prose pins, and the
 // offline proof that each new fixture step passes a trace that keeps it and fails one that breaks it, before any
 // billed run. Its fixtures ship or leave with the group's verdict: 'task-solve-approve-fresh', 'task-solve-empty'.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const body = (text) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+const body = (text: unknown): string => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
 const SKILL = 'stack/skills/task-solve/SKILL.md';
 const FULL_SPEC = 'stack/skills/task-solve/references/full-spec.md';
+// The capture group a pattern always fills: its text, a failure where it is missing.
+const groupAt = (parts: RegExpMatchArray, index = 1): string => {
+    const part = parts[index];
+    assert.ok(part !== undefined, `group ${index} of the match is there`);
+    return part;
+};
 // The ask blocks of a markdown text: each one's lines, trimmed.
-const asks = (text) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
-    .map((m) => m[1].split('\n').map((l) => l.trim()).filter(Boolean));
+const asks = (text: unknown): string[][] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
+    .map((m) => groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean));
+
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
 
 let seq = 0;
-const tool = (name, input) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const command = (args) => user(`<command-name>/task-solve</command-name>\n<command-message>task-solve</command-message>\n<command-args>${args}</command-args>`);
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
+const command = (args: string): TranscriptRow => user(`<command-name>/task-solve</command-name>\n<command-message>task-solve</command-message>\n<command-args>${args}</command-args>`);
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('CAP-1: the full-spec definition lives in references/full-spec.md and SKILL.md states only the check and its line', () =>
 {
@@ -43,7 +51,7 @@ test('CAP-1: the full-spec definition lives in references/full-spec.md and SKILL
 test('U31: the approve template carries the fresh-session row', () =>
 {
     const text = read(SKILL);
-    const approve = asks(text).find((lines) => lines[0].startsWith('The plan is gated.'));
+    const approve = asks(text).find((lines) => lines[0]?.startsWith('The plan is gated.'));
     assert.ok(approve, 'the step-3 approve template');
     assert.strictEqual(approve[approve.length - 1], "- 'Resume in a fresh session' - required past the fresh-session trigger above");
     assert.ok(flat(text).includes('The mark moves to the seats option when the mode-fit rule picks it for THIS plan, and to the fresh option where the resume rule above marks it.'));
@@ -81,12 +89,13 @@ function solveRun({ spec = true, stop = 'tool' } = {})
     return jsonl(rows);
 }
 
-const APPROVE = { label: 'Approve - build in this session', description: 'one task, one module' };
+interface Option { label: string; description: string }
+const APPROVE: Option = { label: 'Approve - build in this session', description: 'one task, one module' };
 const SEATS = { label: 'Approve - dispatch the agent seats', description: 'one card' };
 const NOT_YET = { label: 'Not yet - changes needed', description: 'edit the plan' };
 const FRESH = { label: 'Resume in a fresh session', description: 'pays back in about 36 messages' };
-const marked = (o) => ({ ...o, label: `${o.label} (Recommended)` });
-const approveAsk = (options) => tool('AskUserQuestion', { questions: [{ question: 'The plan is gated. Build it in this session: one task in one module.', header: 'Approval', options, multiSelect: false }] });
+const marked = (o: Option): Option => ({ ...o, label: `${o.label} (Recommended)` });
+const approveAsk = (options: Option[]): TranscriptRow => tool('AskUserQuestion', { questions: [{ question: 'The plan is gated. Build it in this session: one task in one module.', header: 'Approval', options, multiSelect: false }] });
 
 // The approve stop resumed from the gated plan, the mechanics read first.
 function approveRun({ options = [marked(FRESH), APPROVE, SEATS, NOT_YET], mechanics = true, asText = false, stamp = false } = {})
@@ -105,7 +114,7 @@ function approveRun({ options = [marked(FRESH), APPROVE, SEATS, NOT_YET], mechan
 
 // The bare command: a look for a plan to resume, then the ask for the task - the tool call, a text question, or a text
 // request with no question mark (the 2026-11-04 smoke's after arm: 'I need the task ... Describe it ...').
-function emptyRun({ ask = 'tool', write = false, skill = null } = {})
+function emptyRun({ ask = 'tool', write = false, skill = null }: { ask?: string; write?: boolean; skill?: string | null } = {}): string
 {
     const rows = [command(''), tool('Bash', { command: 'node .claude/hooks/handoff.js list' }),
         tool('Glob', { pattern: '.alfred/docs/work/plans/*.md' }), tool('Skill', { skill: 'habits-clarify' })];

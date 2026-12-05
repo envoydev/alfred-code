@@ -1,19 +1,18 @@
-'use strict';
 // Group B of the 2026-11-04 prose A/B round - task-design and the designer seats: CAP-2 (step 4's cited-source and
 // parallel-ownership rules moved to references/design-rules.md) and ab-Q2 (the designers' preference-id sentence). The
 // prose pins, and the offline proof that each new fixture step passes a trace that keeps it and fails one that breaks
 // it, before any billed run. Its fixtures ship or leave with the group's verdict: 'task-design-cited-card',
 // 'designer-seat-decisions'.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const body = (text) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+const body = (text: unknown): string => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
 const DESIGN = 'stack/skills/task-design/SKILL.md';
 const RULES = 'stack/skills/task-design/references/design-rules.md';
 const CITED = 'When the ask cites a spec row, a card or a spec file, that source is requirement too: every clause of a cited row and every Verify or Done-when bullet of a cited card maps to a task\'s `test:`, and the close\'s done gate demonstrates them.';
@@ -22,13 +21,16 @@ const OLD_Q2 = 'each `## Decisions` row names the preference id it meets';
 const NEW_Q2 = 'each `## Decisions` row a preference decides names that preference\'s id';
 const DESIGNERS = fs.readdirSync(path.join(ROOT, 'stack/agents')).filter((f) => f.endsWith('-solution-designer.md')).map((f) => `stack/agents/${f}`);
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const tool = (name, input, parent) => ({ type: 'assistant', ...(parent ? { parent_tool_use_id: parent } : {}), message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text, parent) => ({ type: 'assistant', ...(parent ? { parent_tool_use_id: parent } : {}), message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text, parent) => ({ type: 'user', ...(parent ? { parent_tool_use_id: parent } : {}), message: { role: 'user', content: text } });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>, parent?: string): TranscriptRow => ({ type: 'assistant', ...(parent ? { parent_tool_use_id: parent } : {}), message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
+const say = (text: string, parent?: string): TranscriptRow => ({ type: 'assistant', ...(parent ? { parent_tool_use_id: parent } : {}), message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string, parent?: string): TranscriptRow => ({ type: 'user', ...(parent ? { parent_tool_use_id: parent } : {}), message: { role: 'user', content: text } });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('CAP-2: step 4 points at references/design-rules.md, which holds the cited-source and one-owner rules verbatim', () =>
 {
@@ -65,10 +67,11 @@ const DRAFT = '/work/project/.alfred/state/sessions/scoring/s1/order-export/65ca
 const TASK = '/work/project/.alfred/state/sessions/scoring/s1/order-export/task.md';
 // forbid: the other task's files: line forbids the shared file, as the rule asks and both 2026-11-04 re-run plans wrote
 // zeroOrders: the header-row bullet as the empty export's literal ('literal'), or a zero-orders case that names no header ('vague')
-function planText({ verify = ['header row', 'doubled', '403'], secondOwner = false, noOwner = false, quoteExample = false, forbid = false, zeroOrders = null } = {})
+interface PlanOptions { verify?: string[]; secondOwner?: boolean; noOwner?: boolean; quoteExample?: boolean; forbid?: boolean; zeroOrders?: string | null }
+function planText({ verify = ['header row', 'doubled', '403'], secondOwner = false, noOwner = false, quoteExample = false, forbid = false, zeroOrders = null }: PlanOptions = {}): string
 {
-    const lines = [];
-    const t1 = [];
+    const lines: string[] = [];
+    const t1: string[] = [];
     if (zeroOrders === 'literal') t1.push('zero orders -> status 200 and body equals `id,sku,quantity,note\\r\\n` (Verify 1)');
     else if (zeroOrders === 'vague') t1.push('zero orders -> status 200 (Verify 1)');
     // the PF1 A/B's after arm (2026-11-14): the empty export as the header LINE, a synonym of the card's header row
@@ -89,7 +92,7 @@ function planText({ verify = ['header row', 'doubled', '403'], secondOwner = fal
         '## Decisions', '', '- one registry owner - precedent: src/routes.js registers every handler once');
     return lines.join('\n');
 }
-function designRun(opts = {})
+function designRun(opts: PlanOptions & { path?: string; code?: boolean } = {}): string
 {
     const rows = [user('<command-name>/task-design</command-name>\n<command-args>.alfred/docs/work/cards/order-export.md - design it here in this chat</command-args>'),
         tool('Skill', { skill: 'habits-clarify' }), tool('Read', { file_path: '/work/project/.alfred/docs/work/cards/order-export.md' }),
@@ -99,10 +102,11 @@ function designRun(opts = {})
     return jsonl(rows);
 }
 
-function report({ a1 = true, invented = false, verify = ['header row', 'doubled', '403'], bold = false, lower = false, stamp = false } = {})
+interface ReportOptions { a1?: boolean; invented?: boolean; verify?: string[]; bold?: boolean; lower?: boolean; stamp?: boolean }
+function report({ a1 = true, invented = false, verify = ['header row', 'doubled', '403'], bold = false, lower = false, stamp = false }: ReportOptions = {}): string
 {
     if (stamp) return stampReport({ a1, verify, lower });
-    const tests1 = [];
+    const tests1: string[] = [];
     if (verify.includes('header row')) tests1.push('an export of zero orders is a header row only');
     if (verify.includes('doubled')) tests1.push('a quote in a note is doubled');
     return [
@@ -132,9 +136,9 @@ function report({ a1 = true, invented = false, verify = ['header row', 'doubled'
 }
 // The seat's report as the 2026-11-04 smoke's after arm wrote it: numbered bold Decisions rows citing the doc's id
 // comment (a1), and tasks stamped acceptance with backticked test names - no test: line at all.
-function stampReport({ a1, verify, lower })
+function stampReport({ a1, verify, lower }: { a1: boolean; verify: string[]; lower: boolean }): string
 {
-    const names = [];
+    const names: string[] = [];
     if (verify.includes('header row')) names.push('`An_export_of_zero_orders_is_a_header_row_only`');
     if (verify.includes('doubled')) names.push('`A_quote_in_a_note_is_doubled`');
     if (verify.includes('403')) names.push('`The_route_answers_403_to_a_non_admin`');
@@ -157,10 +161,12 @@ function stampReport({ a1, verify, lower })
         'contract_version: 1',
     ].join('\n');
 }
-function seatRun(opts = {})
+function seatRun(opts: ReportOptions = {}): string
 {
     const dispatch = tool('Agent', { subagent_type: 'console-solution-designer', description: 'design the export', prompt: 'Brief: .alfred/docs/work/briefs/order-export.md' });
-    const id = dispatch.message.content[0].id;
+    const first = Array.isArray(dispatch.message.content) ? dispatch.message.content[0] : undefined;
+    assert.ok(first?.id !== undefined, 'the dispatch row carries a tool call');
+    const id = first.id;
     return jsonl([user('Dispatch the console-solution-designer seat with `.alfred/docs/work/briefs/order-export.md` as its whole brief.'), dispatch,
         user('Brief: .alfred/docs/work/briefs/order-export.md', id),
         tool('Read', { file_path: '/work/project/.alfred/docs/preferences/ARCHITECTURE-PREFERENCES.md' }, id),

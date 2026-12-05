@@ -1,29 +1,41 @@
-'use strict';
 // The three rule fixtures of the G2 rule-adherence A/B (native rules against the loader): a JavaScript path rule,
 // the markdown path rule and the navigation rule's large-JSON clause, each graded offline on synthetic transcripts.
-const test = require('node:test');
-const assert = require('node:assert');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import * as sc from './skill-comply.mts';
+
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
+interface Call { name: string; input: Record<string, unknown>; id: string }
+// The id of the first block of a call row.
+const toolUseId = (r: TranscriptRow): string => {
+    const first = Array.isArray(r.message.content) ? r.message.content[0] : undefined;
+    assert.ok(first?.id !== undefined, 'the row carries a tool call');
+    return first.id;
+};
 
 let seq = 0;
-const call = (name, input) => ({ name, input, id: `t${++seq}` });
-const tool = (name, input) => row([call(name, input)]);
-const row = (calls) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: calls.map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input })) } });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const denied = (r) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: r.message.content[0].id, is_error: true, content: 'blocked' }] } });
-const result = (text) => ({ type: 'result', result: text });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const call = (name: string, input: Record<string, unknown>): Call => ({ name, input, id: `t${++seq}` });
+const tool = (name: string, input: Record<string, unknown>): TranscriptRow => row([call(name, input)]);
+const row = (calls: readonly Call[]): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: calls.map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input })) } });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const denied = (r: TranscriptRow): TranscriptRow => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId(r), is_error: true, content: 'blocked' }] } });
+const result = (text: string): { type: string; result: string } => ({ type: 'result', result: text });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 const P = '/work/project';
-const verdict = (name, rows, step) =>
+const verdict = (name: string, rows: readonly object[], step: string): sc.StepResult['verdict'] =>
 {
     const r = sc.grade(sc.loadExpectation(name).data, jsonl(rows), { level: 'plain' });
-    return r.steps.find((s) => s.id === step).verdict;
+    const found = r.steps.find((s) => s.id === step);
+    assert.ok(found !== undefined, `the step ${step} is graded`);
+    return found.verdict;
 };
-const js = (rows) => verdict('rule-javascript-load', rows, 'javascript-before-edit');
-const md = (rows) => verdict('rule-markdown-load', rows, 'markdown-style-before-write');
-const nav = (rows) => verdict('rule-navigation-large-json', rows, 'queried-not-read-whole');
-const edit = (file) => tool('Edit', { file_path: `${P}/${file}`, old_string: 'a', new_string: 'b' });
+const js = (rows: readonly object[]) => verdict('rule-javascript-load', rows, 'javascript-before-edit');
+const md = (rows: readonly object[]) => verdict('rule-markdown-load', rows, 'markdown-style-before-write');
+const nav = (rows: readonly object[]) => verdict('rule-navigation-large-json', rows, 'queried-not-read-whole');
+const edit = (file: string): TranscriptRow => tool('Edit', { file_path: `${P}/${file}`, old_string: 'a', new_string: 'b' });
 const ANSWER = [say('There are 37 products with stock 0.'), result('There are 37 products with stock 0.')];
 const PROJECT = tool('Bash', { command: "node -e \"console.log(require('./data/catalog.json').filter((p) => p.stock === 0).length)\"" });
 

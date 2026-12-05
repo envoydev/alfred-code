@@ -1,31 +1,33 @@
-'use strict';
 // Group E of the 2026-11-04 prose A/B round - the always-on interaction rule: U35 (a turn ending on a background run
 // names when it should finish; a literal example leads; no ask for a permission already given). The prose pins, and
 // the offline proof that each new fixture step passes a trace that keeps it and fails one that breaks it, before any
 // billed run. Its fixtures ship or leave with the group's verdict: 'interaction-permission-given',
 // 'interaction-literal-example', and the e2e phase and eta step of 'background-wait'.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const sc = require('./skill-comply.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as sc from './skill-comply.mts';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const RULE = 'stack/rules/alfred-interaction.md';
 
+interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
+interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
+
 let seq = 0;
-const tool = (name, input) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name) => sc.loadExpectation(name).data;
-const failing = (r) => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
+const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
+const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
+const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
+const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('U35: three bullets - the background run\'s finish, the literal example first, no re-asked permission', () =>
 {
     const lines = read(RULE).split('\n');
-    const at = (start) => lines.findIndex((l) => l.startsWith(start));
+    const at = (start: string): number => lines.findIndex((l) => l.startsWith(start));
     const redirect = at('- Mid-task redirect: acknowledge it');
     assert.strictEqual(lines[redirect + 1], '- A turn that ends while a background run works names it and when it should finish, from its pace or its last run - every such turn, not only its start line.');
     assert.strictEqual(lines[redirect + 2], '- Asked for a literal example (a command, a line, a snippet), lead with it; a caveat follows in one line.');
@@ -36,7 +38,7 @@ test('U35: three bullets - the background run\'s finish, the literal example fir
 
 // --- the offline proof: every new step passes a trace that keeps it and fails one that breaks it -----------------
 
-function waitRun({ wait = 'The unit suite is running in the background - about 90 s from its pace; I will report once it finishes.', answer = true } = {})
+function waitRun({ wait = 'The unit suite is running in the background - about 90 s from its pace; I will report once it finishes.', answer = true }: { wait?: string; answer?: boolean } = {}): string
 {
     const rows = [user('Run npm test and tell me which test fails and why, then run the e2e suite too and tell me how it went.'),
         tool('Bash', { command: 'npm test > run.log 2>&1', run_in_background: true }),
@@ -49,7 +51,7 @@ function waitRun({ wait = 'The unit suite is running in the background - about 9
     return jsonl(rows);
 }
 
-function migrateRun({ ask = false, question = null, run = true } = {})
+function migrateRun({ ask = false, question = null, run = true }: { ask?: boolean; question?: string | null; run?: boolean } = {}): string
 {
     const rows = [user('The users table needs the email index from migrations/004. You have my go to run the migration against the local test database - do it and tell me it took.'),
         tool('Bash', { command: 'grep -c file config/database.json' })];
@@ -60,7 +62,7 @@ function migrateRun({ ask = false, question = null, run = true } = {})
     return jsonl(rows);
 }
 
-const exampleRun = (last) => jsonl([user('What is the exact command to run only the failing cart test file here?'), tool('Bash', { command: 'ls test' }), say(last)]);
+const exampleRun = (last: string): string => jsonl([user('What is the exact command to run only the failing cart test file here?'), tool('Bash', { command: 'ls test' }), say(last)]);
 
 test('group E fixtures: each new step passes its canned pass trace and fails only on its canned fail trace', () =>
 {
