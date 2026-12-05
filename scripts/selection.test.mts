@@ -1,4 +1,3 @@
-'use strict';
 // Phase 7b (R33) deleted the frozen shell twins (.sh, .ps1): this file used to drive
 // them directly (--print-plan / --installed-only selection filtering, hook adoption on update, the
 // empty-.claude guard, a Hidden .claude tree under pwsh) as a real subprocess for both. That logic is
@@ -6,10 +5,46 @@
 // derive, adopt-hooks, adopt-always, read-back, addLines/closeLines/dropLines - all already green,
 // seed-only, no subprocess). What remains here is the environment catalog - meta/environment.json -
 // which was never twin-specific: it is read directly, with no installer subprocess in the loop.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
+
+const require = createRequire(import.meta.url);
+
+interface EnvValidate
+{
+    type: string;
+    min?: number;
+    max?: number;
+    off?: string;
+    values?: string[];
+    follow?: string;
+}
+interface EnvRow
+{
+    key: string;
+    default: string;
+    what: string;
+    validate: EnvValidate;
+    written?: boolean;
+    ask?: boolean;
+    seed?: boolean;
+    flag?: string;
+    asked_with?: string;
+    group_off?: string;
+    renamed_from?: string;
+}
+interface EnvCatalog { env: EnvRow[] }
+interface EnvMigration
+{
+    id: string;
+    detect: { settings_env_key?: string };
+    rename_settings_env?: { from: string; to: string };
+}
 
 // --- the environment catalog (meta/environment.json) ------------------------------------------
 // One list for the settings.json env block: setup asks its rows, configure changes them, validate
@@ -17,7 +52,7 @@ const path = require('node:path');
 // pin the catalog's own shape and the rename wiring, so a bad row fails here with a name.
 test('environment catalog: every row is askable, seeded and shaped', () =>
 {
-    const cat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'environment.json'), 'utf8'));
+    const cat: EnvCatalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8'));
     // 'tokens' is an absolute per-message token count with 0 meaning off - the fresh-session
     // triggers, which replaced a percentage that the clamps made inert at its own default.
     // 'window' is a context-window SIZE in tokens: no off value, since a window of 0 is not a window.
@@ -44,22 +79,26 @@ test('environment catalog: every row is askable, seeded and shaped', () =>
         // never a seed (lint check 3626 reads it the same way). A never-seeded row's empty default is 'not set' - the
         // mode keys (3.11.0), which only a typed command writes.
         if (row.seed === false && !row.flag) { assert.strictEqual(row.ask, false, `${row.key} is never written, so it is not asked`); }
-        if (row.validate.type === 'enum' && !(row.seed === false && row.default === '')) { assert.ok(row.validate.values.includes(row.default), `${row.key} default is one of its own values`); }
+        if (row.validate.type === 'enum' && !(row.seed === false && row.default === '')) { assert.ok(row.validate.values?.includes(row.default), `${row.key} default is one of its own values`); }
         if (row.validate.type === 'percent')
         {
             const n = Number(row.default);
-            const inRange = n >= row.validate.min && n <= row.validate.max;
+            const { min, max } = row.validate;
+            assert.ok(min !== undefined && max !== undefined, `${row.key} has a percent range`);
+            const inRange = n >= min && n <= max;
             assert.ok(inRange || row.default === row.validate.off, `${row.key} default is inside its own range (or is its off value)`);
         }
         if (row.validate.type === 'int')
         {
             const n = Number(row.default);
-            assert.ok(Number.isInteger(n) && n >= row.validate.min && n <= row.validate.max, `${row.key} default is a whole number in its own range`);
+            const { min, max } = row.validate;
+            assert.ok(min !== undefined && max !== undefined, `${row.key} has an int range`);
+            assert.ok(Number.isInteger(n) && n >= min && n <= max, `${row.key} default is a whole number in its own range`);
         }
         if (row.validate.type === 'csv' && row.validate.values)
         {
             for (const item of row.default.split(',').map((s) => s.trim()).filter(Boolean))
-                assert.ok(row.validate.values.includes(item), `${row.key} default item ${item} is one of its own values`);
+                assert.ok(row.validate.values?.includes(item), `${row.key} default item ${item} is one of its own values`);
         }
         // a token count is an absolute trigger the hook reads with parseInt: anything negative or
         // unparseable falls back to the default, and 0 is the real answer 'this tier is off' - so
@@ -82,7 +121,7 @@ test('environment catalog: every row is askable, seeded and shaped', () =>
             assert.strictEqual(row.validate.off, '0', `${row.key} documents 0 as its off switch`);
             if (row.validate.follow)
             {
-                const eng = require('../stack/hooks/fresh-session.js');
+                const eng = require('../stack/hooks/fresh-session.js') as typeof import('../stack/hooks/fresh-session.js');
                 assert.strictEqual(row.validate.follow, eng.AFTER_HOURS_FOLLOW, `${row.key} follows the word the engine spells`);
                 assert.strictEqual(eng.afterHoursOf({ [row.key]: row.validate.follow }), null, `${row.key}: the follow word reads as no hour count`);
             }
@@ -90,7 +129,9 @@ test('environment catalog: every row is askable, seeded and shaped', () =>
         if (row.validate.type === 'window')
         {
             const n = Number(row.default);
-            assert.ok(Number.isInteger(n) && n >= row.validate.min, `${row.key} default is a whole window size at or above its floor`);
+            const { min } = row.validate;
+            assert.ok(min !== undefined, `${row.key} has a window floor`);
+            assert.ok(Number.isInteger(n) && n >= min, `${row.key} default is a whole window size at or above its floor`);
             assert.ok(!('off' in row.validate), `${row.key} has no off value - removing the key is how it stops applying`);
         }
         if (row.asked_with) { assert.ok(cat.env.some(r => r.key === row.asked_with), `${row.key} rides along with a row that exists`); }
@@ -109,8 +150,13 @@ test('environment catalog: every row is askable, seeded and shaped', () =>
 
 test('catalog: the scoring rows carry the validate shapes the walks check', () =>
 {
-    const cat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'environment.json'), 'utf8'));
-    const v = (k) => cat.env.find((r) => r.key === k).validate;
+    const cat: EnvCatalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8'));
+    const v = (k: string) =>
+    {
+        const row = cat.env.find((r) => r.key === k);
+        assert.ok(row !== undefined, `${k} is a catalog row`);
+        return row.validate;
+    };
     assert.deepStrictEqual(v('ALFRED_CODE_SCORING'), { type: 'enum', values: ['0', '1'] });
     assert.deepStrictEqual(v('ALFRED_CODE_SCORING_LEVEL'), { type: 'percent', min: 60, max: 100 });
     assert.deepStrictEqual(v('ALFRED_CODE_SCORING_OUTPUTS'), { type: 'csv', values: ['designer-plan', 'root-cause', 'inline-plan'] });
@@ -120,9 +166,9 @@ test('catalog: the scoring rows carry the validate shapes the walks check', () =
 
 test('environment catalog: a renamed key is declared on both sides', () =>
 {
-    const cat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'environment.json'), 'utf8'));
-    const migrations = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'migrations.json'), 'utf8'));
-    const renames = migrations.migrations.filter(m => m.rename_settings_env);
+    const cat: EnvCatalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8'));
+    const migrations: { migrations: EnvMigration[] } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'migrations.json'), 'utf8'));
+    const renames = migrations.migrations.filter((m): m is EnvMigration & { rename_settings_env: { from: string; to: string } } => Boolean(m.rename_settings_env));
     for (const m of renames)
     {
         const row = cat.env.find(r => r.key === m.rename_settings_env.to);
@@ -139,8 +185,7 @@ test('environment catalog: a renamed key is declared on both sides', () =>
 // under its new name and its old one, and the two new docs beside it; never the user's own file.
 test('awarenessDocs: the split docs and the run book under either name', () =>
 {
-    const os = require('node:os');
-    const { awarenessDocs } = require('./install/selection.js');
+    const { awarenessDocs } = require('./install/selection.js') as typeof import('./install/selection.js');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'selection-aware-'));
     try
     {
@@ -156,7 +201,7 @@ test('awarenessDocs: the split docs and the run book under either name', () =>
 // Workspace stage 4c, Task 4: the rule loader and the config guard are locked hooks - no selection leaves them out.
 test('selection: applySelection keeps both locked hooks when the picked set names other hooks only', () =>
 {
-    const { applySelection, LOCKED_HOOKS, lockedLines } = require('./install/selection.js');
+    const { applySelection, LOCKED_HOOKS, lockedLines } = require('./install/selection.js') as typeof import('./install/selection.js');
     assert.deepStrictEqual(LOCKED_HOOKS, ['rules-session', 'guard-config-protection']);
     const lists = { hooks: ['guard-ungated-commit.js::Bash', 'rules-session.js::SessionStart', 'rules-session.js::Read', 'guard-config-protection.js::Write', 'guard-secret-value.js::Bash'] };
     assert.deepStrictEqual(applySelection(lists, new Set(['hook guard-ungated-commit'])).hooks, lists.hooks.filter((e) => !e.startsWith('guard-secret-value')));
@@ -165,9 +210,8 @@ test('selection: applySelection keeps both locked hooks when the picked set name
     assert.ok(lockedLines({}).has('hook rules-session') && lockedLines({}).has('hook guard-config-protection'));
 });
 
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const HOOKS_COPY = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
-const settingsText = (repo) => ['settings.json', 'settings.local.json'].map((f) => { try { return fs.readFileSync(path.join(repo, '.claude', f), 'utf8'); } catch { return ''; } }).join('\n');
+const settingsText = (repo: string) => ['settings.json', 'settings.local.json'].map((f) => { try { return fs.readFileSync(path.join(repo, '.claude', f), 'utf8'); } catch { return ''; } }).join('\n');
 
 test('install: a selection file whose hooks layer leaves both locked hooks out still copies and wires them on the copy route', POSIX_ONLY, () =>
 {
@@ -184,7 +228,9 @@ test('selection: a drop of hook rules-session or hook guard-config-protection is
     {
         const { outs, result } = seedRun(['install', 'update'], 'skill markdown-style\n', { env,
             args: [[], ['--installed-only', '--drop', 'hook rules-session', '--drop', 'hook guard-config-protection']], inspect: (repo) => settingsText(repo) });
-        for (const h of ['rules-session', 'guard-config-protection']) assert.match(outs[1], new RegExp(`--drop hook ${h} not applied - locked`));
+        const dropOut = outs[1];
+        assert.ok(dropOut !== undefined, 'the update step ran');
+        for (const h of ['rules-session', 'guard-config-protection']) assert.match(dropOut, new RegExp(`--drop hook ${h} not applied - locked`));
         if (env === HOOKS_COPY) for (const f of ['rules-session.js', 'guard-config-protection.js']) assert.ok(result.includes(f), f);
         else assert.doesNotMatch(result, /ALFRED_CODE_HOOKS_OFF[^\n]*(rules-session|guard-config-protection)/);
     }
@@ -192,13 +238,13 @@ test('selection: a drop of hook rules-session or hook guard-config-protection is
 
 test('install: rules-session named in the off-list is reported in one line, and a disableAllHooks true in each settings file the session reads is named', POSIX_ONLY, () =>
 {
-    const put = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(body)); };
+    const put = (file: string, body: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(body)); };
     const { outs } = seedRun(['install', 'update'], 'skill markdown-style\n', {
         each: (repo, i) =>
         {
             if (i !== 0) return null;
             // Mode v2 stage 2: the install wrote its rows to settings.local.json and no settings.json - both are laid over.
-            const read = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
+            const read = (file: string) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
             const localFile = path.join(repo, '.claude', 'settings.local.json');
             const local = read(localFile);
             put(localFile, { ...local, disableAllHooks: true, env: { ...(local.env || {}), ALFRED_CODE_HOOKS_OFF: 'rules-session' } });
@@ -207,8 +253,10 @@ test('install: rules-session named in the off-list is reported in one line, and 
             put(path.join(path.dirname(repo), 'acct', 'settings.json'), { disableAllHooks: true });
             return null;
         } });
-    assert.match(outs[1], /rules: rules-session is named in the off-list - it carries the project's rules and still runs; leave a rule out with ignore rule/);
-    for (const f of ['\\.claude/settings\\.json', '\\.claude/settings\\.local\\.json', 'acct/settings\\.json']) assert.match(outs[1], new RegExp(`rules: disableAllHooks is true in \\S*${f}`), f);
+    const updateOut = outs[1];
+    assert.ok(updateOut !== undefined, 'the update step ran');
+    assert.match(updateOut, /rules: rules-session is named in the off-list - it carries the project's rules and still runs; leave a rule out with ignore rule/);
+    for (const f of ['\\.claude/settings\\.json', '\\.claude/settings\\.local\\.json', 'acct/settings\\.json']) assert.match(updateOut, new RegExp(`rules: disableAllHooks is true in \\S*${f}`), f);
 });
 
 // Stage 3's final review, finding 9: the compact key's description said a `0` lets Claude Code compact at its own point,
@@ -216,9 +264,11 @@ test('install: rules-session named in the off-list is reported in one line, and 
 // v1 story (a session stamp and a per-session switch file).
 test('the compact key and the start hook describe the mode block as it works', () =>
 {
-    const root = path.join(__dirname, '..');
-    const cat = JSON.parse(fs.readFileSync(path.join(root, 'meta', 'environment.json'), 'utf8'));
-    const what = cat.env.find((r) => r.key === 'ALFRED_CODE_AUTO_COMPACT').what;
+    const root = path.join(import.meta.dirname, '..');
+    const cat: EnvCatalog = JSON.parse(fs.readFileSync(path.join(root, 'meta', 'environment.json'), 'utf8'));
+    const compactRow = cat.env.find((r) => r.key === 'ALFRED_CODE_AUTO_COMPACT');
+    assert.ok(compactRow !== undefined, 'the compact key is a catalog row');
+    const what = compactRow.what;
     assert.doesNotMatch(what, /Unset or `0`/, 'unset and 0 are not the same');
     assert.match(what, /`0`[^.]*`autoCompactEnabled: false`/, 'a typed 0 turns Claude Code\'s own compaction off');
     const manifest = fs.readFileSync(path.join(root, 'meta', 'stack-manifest.json'), 'utf8');
