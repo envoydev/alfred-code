@@ -1,14 +1,66 @@
-'use strict';
 // The library copy (install/library.js): every skill and agent outside the core is copied into the
 // project per pick, and the stamp keeps the hash of what was written so a hand edit is visible.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { hashItem, hashBuffer, copyLibrary, renderSkillFile } = require('./install/library.js');
-const { check } = require('./library-check-command.mts');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import libraryModule from './install/library.js';
+import { check } from './library-check-command.mts';
+import seedSandbox from './seed-sandbox.js';
+
+const require = createRequire(import.meta.url);
+
+// seed-sandbox.js and install/library.js have inferred types that do not hold here (a default of `() => null` reads as the only
+// shape, `stamped = null` as the only value): the members this file uses.
+interface SeedRunOptions<Result, Step>
+{
+    args?: unknown; env?: Record<string, string | undefined>; source?: string | string[]; prepare?: (repo: string) => unknown;
+    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; outs: string[]; steps: Step[] };
+    POSIX_ONLY: TestOptions;
+}
+const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
+interface Hashes { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string> }
+interface CopyInput
+{
+    sourceDir: string; skillsDir?: string; agentsDir?: string; rulesDir?: string; skills?: string[]; agents?: string[]; rules?: string[];
+    stamped?: Hashes | null; claims?: (kind: string) => boolean; log?: (line: string) => unknown; note?: (note: string) => unknown;
+}
+interface LibraryApi
+{
+    hashItem(item: string, render?: (rel: string, text: string) => string): string | null;
+    hashBuffer(name: string, buf: Buffer): string;
+    copyLibrary(input: CopyInput): Hashes & { foreign: string[] };
+    renderSkillFile(rel: string, text: string): string;
+}
+const { hashItem, hashBuffer, copyLibrary, renderSkillFile } = libraryModule as unknown as LibraryApi;
+interface CopyApi { ruleAt(repo: string, name: string): string }
+
+// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
+const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outs[index];
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
+const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
+{
+    const step = steps[index];
+    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
+    return step;
+};
+// A value the case needs: a failure where it is missing.
+const present = <Value,>(value: Value | null | undefined, what = 'the value'): Value =>
+{
+    assert.ok(value !== null && value !== undefined, `${what} is there`);
+    return value;
+};
 
 function fixture()
 {
@@ -48,7 +100,7 @@ test('OS litter is neither copied nor hashed - in the source or in the installed
     assert.ok(fs.existsSync(path.join(f.skillsDir, 'demo/references/a.md')), 'the real files are');
     fs.writeFileSync(path.join(f.skillsDir, 'demo/.DS_Store'), 'z');
     assert.equal(hashItem(path.join(f.skillsDir, 'demo')), clean, 'litter the OS drops into the copy is no drift');
-    const logs = [];
+    const logs: string[] = [];
     copyLibrary({ sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: ['demo'], stamped: got, log: (l) => logs.push(l), note: () => {} });
     assert.deepEqual(logs, [], 'a re-run rewrites nothing');
     fs.rmSync(f.root, { recursive: true, force: true });
@@ -57,7 +109,7 @@ test('OS litter is neither copied nor hashed - in the source or in the installed
 test('copies picks and returns their hashes', () =>
 {
     const f = fixture();
-    const logs = [];
+    const logs: string[] = [];
     const got = copyLibrary({ sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: ['demo'], agents: ['seat'], stamped: null, log: (l) => logs.push(l), note: () => {} });
     assert.equal(got.skills.demo, hashItem(path.join(f.src, 'stack/skills/demo')));
     assert.equal(got.agents.seat, hashItem(path.join(f.src, 'stack/agents/seat.md')));
@@ -71,7 +123,7 @@ test('an identical copy is not rewritten', () =>
     const opts = { sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: ['demo'], agents: [], stamped: null, log: () => {}, note: () => {} };
     copyLibrary(opts);
     const before = fs.statSync(path.join(f.skillsDir, 'demo/SKILL.md')).mtimeMs;
-    const logs = [];
+    const logs: string[] = [];
     copyLibrary({ ...opts, log: (l) => logs.push(l) });
     assert.equal(fs.statSync(path.join(f.skillsDir, 'demo/SKILL.md')).mtimeMs, before);
     assert.ok(!logs.some((l) => /skill \[/.test(l)), 'no copy line on an unchanged item');
@@ -84,7 +136,7 @@ test('a hand-edited copy is overwritten, and the log says so', () =>
     const opts = { sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: [], agents: ['seat'], log: () => {}, note: () => {} };
     const first = copyLibrary({ ...opts, stamped: null });
     fs.appendFileSync(path.join(f.agentsDir, 'seat', 'seat.md'), 'local edit\n');
-    const logs = [];
+    const logs: string[] = [];
     copyLibrary({ ...opts, stamped: first, log: (l) => logs.push(l) });
     assert.ok(logs.some((l) => l.includes('overwriting a hand-edited copy: agent seat')));
     assert.equal(fs.readFileSync(path.join(f.agentsDir, 'seat', 'seat.md'), 'utf8'), fs.readFileSync(path.join(f.src, 'stack/agents/seat.md'), 'utf8'));
@@ -100,7 +152,7 @@ test('M3 a same-named skill the caller cannot claim is kept, named and not recor
     const mine = '---\nname: demo\ndescription: our own\n---\nours\n';
     fs.mkdirSync(path.join(f.skillsDir, 'demo'), { recursive: true });
     fs.writeFileSync(path.join(f.skillsDir, 'demo', 'SKILL.md'), mine);
-    const logs = [];
+    const logs: string[] = [];
     const opts = { sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: ['demo'], agents: ['seat'], stamped: null, note: () => {} };
     const got = copyLibrary({ ...opts, claims: (kind) => kind !== 'skills', log: (l) => logs.push(l) });
     assert.strictEqual(fs.readFileSync(path.join(f.skillsDir, 'demo', 'SKILL.md'), 'utf8'), mine, 'not overwritten');
@@ -118,7 +170,7 @@ test('M3 a same-named skill the caller cannot claim is kept, named and not recor
 test('a missing source is reported and the existing copy kept', () =>
 {
     const f = fixture();
-    const notes = [];
+    const notes: string[] = [];
     const got = copyLibrary({ sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: ['nope'], agents: [], stamped: null, log: () => {}, note: (n) => notes.push(n) });
     assert.deepEqual(got.skills, {});
     assert.ok(notes.some((n) => n.includes("skill 'nope' not found")));
@@ -130,7 +182,7 @@ test('hashItem: a file and a directory hash by content and relative path; an abs
     const f = fixture();
     const dir = path.join(f.src, 'stack/skills/demo');
     const h = hashItem(dir);
-    assert.match(h, /^[0-9a-f]{64}$/);
+    assert.match(present(h), /^[0-9a-f]{64}$/);
     fs.writeFileSync(path.join(dir, 'references/a.md'), 'b\n');
     assert.notEqual(hashItem(dir), h, 'a content change moves the hash');
     assert.equal(hashItem(path.join(f.root, 'absent')), null);
@@ -142,7 +194,7 @@ test('hashItem: a file and a directory hash by content and relative path; an abs
 test('rules copy alongside skills and agents, as a third kind', () =>
 {
     const f = fixture();
-    const logs = [];
+    const logs: string[] = [];
     const got = copyLibrary({
         sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, rulesDir: f.rulesDir,
         skills: ['demo'], agents: ['seat'], rules: ['alfred-git'], stamped: null,
@@ -160,7 +212,7 @@ test('a hand-edited rule copy is overwritten, and the log says so', () =>
     const opts = { sourceDir: f.src, rulesDir: f.rulesDir, rules: ['alfred-git'], log: () => {}, note: () => {} };
     const first = copyLibrary({ ...opts, stamped: null });
     fs.appendFileSync(path.join(f.rulesDir, 'alfred-git.md'), 'local edit\n');
-    const logs = [];
+    const logs: string[] = [];
     copyLibrary({ ...opts, stamped: first, log: (l) => logs.push(l) });
     assert.ok(logs.some((l) => l.includes('overwriting a hand-edited copy: rule alfred-git')));
     assert.equal(fs.readFileSync(path.join(f.rulesDir, 'alfred-git.md'), 'utf8'), fs.readFileSync(path.join(f.src, 'stack/rules/alfred-git.md'), 'utf8'));
@@ -186,7 +238,7 @@ test('hashBuffer matches hashItem for the same name and bytes', () =>
 // All three tests below run through seed-sandbox.js's seedRun - the same throwaway-project,
 // recording-`claude`-stub sandbox every other seed-level test file already uses - rather than
 // hand-rolling the bin stubs, env and legacy-name scrub again.
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 
 test('--keep-pins: the stamp records the hash AFTER the restore, never the stale pre-restore one', POSIX_ONLY, () =>
 {
@@ -246,10 +298,10 @@ test('a fresh install records alfred-docs-root\'s hash AFTER the placeholder sub
     const { result } = seedRun('install', 'skill markdown-style\nrule alfred-docs-root\nmcp serena\nmcp context7\nmcp memory\n', {
         inspect: (repo) =>
         {
-            const rulePath = require('./install/copy.js').ruleAt(repo, 'alfred-docs-root');
+            const rulePath = (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root');
             const content = fs.readFileSync(rulePath, 'utf8');
             const stamp = fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8');
-            const row = check({ project: repo, source: ROOT }).rows.find((r) => r.name === 'alfred-docs-root');
+            const row = present(check({ project: repo, source: ROOT, configDir: undefined })).rows.find((r) => r.name === 'alfred-docs-root');
             return {
                 hasPlaceholder: content.includes('__DOCS_ROOT__'),
                 recorded: (/^library-rules:.*\balfred-docs-root=([0-9a-f]+)/m.exec(stamp) || [])[1],
@@ -277,7 +329,7 @@ test('the copy-route rule carries no MCP tool name and is hashed as written - it
         env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' },
         inspect: (repo) =>
         {
-            const rulePath = require('./install/copy.js').ruleAt(repo, 'alfred-navigation');
+            const rulePath = (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-navigation');
             const content = fs.readFileSync(rulePath, 'utf8');
             const stamp = fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8');
             return {
@@ -299,7 +351,7 @@ test('the copy-route rule carries no MCP tool name and is hashed as written - it
 test('alfred-docs-root is logged as rewritten only when its content changed', POSIX_ONLY, () =>
 {
     // The docs root is always .alfred/docs, so the changed content here is a rule left naming another root.
-    const rulePath = (repo) => require('./install/copy.js').ruleAt(repo, 'alfred-docs-root');
+    const rulePath = (repo: string): string => (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root');
     const { outs, steps } = seedRun(['install', 'update', 'update'], 'skill markdown-style\nrule alfred-docs-root\nmcp serena\nmcp context7\nmcp memory\n', {
         args: [[], [], []],
         each: (repo, i) =>
@@ -309,12 +361,12 @@ test('alfred-docs-root is logged as rewritten only when its content changed', PO
             return text;
         },
     });
-    const said = (out) => /rule \[library\]: alfred-docs-root|rule stamped: alfred-docs-root/.test(out);
-    assert.ok(said(outs[0]), `the first install writes it:\n${outs[0]}`);
-    assert.strictEqual(steps[1], steps[0], 'an update with the same docs root leaves the rule as it was');
-    assert.ok(!said(outs[1]), `an unchanged rule was logged as rewritten:\n${outs[1].split('\n').filter((l) => /docs-root/.test(l)).join('\n')}`);
-    assert.ok(said(outs[2]), 'a rule naming another root is a rewrite, and says so');
-    assert.match(steps[2], /This install's root: `\.alfred\/docs`/);
+    const said = (out: string): boolean => /rule \[library\]: alfred-docs-root|rule stamped: alfred-docs-root/.test(out);
+    assert.ok(said(outAt(outs, 0)), `the first install writes it:\n${outAt(outs, 0)}`);
+    assert.strictEqual(stepAt(steps, 1), stepAt(steps, 0), 'an update with the same docs root leaves the rule as it was');
+    assert.ok(!said(outAt(outs, 1)), `an unchanged rule was logged as rewritten:\n${outAt(outs, 1).split('\n').filter((l) => /docs-root/.test(l)).join('\n')}`);
+    assert.ok(said(outAt(outs, 2)), 'a rule naming another root is a rewrite, and says so');
+    assert.match(stepAt(steps, 2), /This install's root: `\.alfred\/docs`/);
 });
 
 // R111 (Task 8a concern a): on the copy route the tool-name re-spelling rewrote each rule carrying a
@@ -325,26 +377,26 @@ test('alfred-docs-root is logged as rewritten only when its content changed', PO
 test('copy route: a rule is logged as rewritten only when its content changed (R111)', POSIX_ONLY, () =>
 {
     const env = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' };
-    const rule = (repo) => require('./install/copy.js').ruleAt(repo, 'alfred-navigation');
+    const rule = (repo: string): string => (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-navigation');
     const { outs, steps } = seedRun(['install', 'update', 'update'], 'skill markdown-style\nrule alfred-navigation\nrule alfred-quality-gates\nmcp serena\nmcp context7\nmcp memory\n', {
         env,
         each: (repo, i) => { const text = fs.readFileSync(rule(repo), 'utf8'); if (i === 1) fs.appendFileSync(rule(repo), '\na hand edit\n'); return text; },
     });
-    const logged = (out) => out.split('\n').filter((l) => /rule \[library\]: /.test(l)).map((l) => l.replace(/^.*rule \[library\]: /, ''));
-    assert.doesNotMatch(steps[0], /mcp__/, 'the rule names no MCP tool');
-    assert.deepStrictEqual(logged(outs[1]), [], 'an update that changes no rule logs none as rewritten');
-    assert.strictEqual(steps[1], steps[0], 'and leaves the re-spelled rule as it was');
-    assert.deepStrictEqual(logged(outs[2]), ['alfred-navigation'], 'a hand-edited rule is rewritten, and says so - alone');
-    assert.match(outs[2], /overwriting a hand-edited copy: rule alfred-navigation/);
-    assert.strictEqual(steps[2], steps[0], 'restored to the shipped text');
+    const logged = (out: string): string[] => out.split('\n').filter((l) => /rule \[library\]: /.test(l)).map((l) => l.replace(/^.*rule \[library\]: /, ''));
+    assert.doesNotMatch(stepAt(steps, 0), /mcp__/, 'the rule names no MCP tool');
+    assert.deepStrictEqual(logged(outAt(outs, 1)), [], 'an update that changes no rule logs none as rewritten');
+    assert.strictEqual(stepAt(steps, 1), stepAt(steps, 0), 'and leaves the re-spelled rule as it was');
+    assert.deepStrictEqual(logged(outAt(outs, 2)), ['alfred-navigation'], 'a hand-edited rule is rewritten, and says so - alone');
+    assert.match(outAt(outs, 2), /overwriting a hand-edited copy: rule alfred-navigation/);
+    assert.strictEqual(stepAt(steps, 2), stepAt(steps, 0), 'restored to the shipped text');
 });
 
 // M3 end to end: a project's own `typescript` skill (its own text, no stamp to record it) sits where the pick
 // would copy, and its own `npm` skill beside it is no pick at all. The install neither overwrites nor prunes
 // either, names the first once per run with the `!!` marker, and records neither as the stack's - so the re-run
 // finds them unclaimed again. The same holds on the skills copy route, which copies without hashes.
-const OURS = (n) => `---\nname: ${n}\ndescription: our team's ${n} notes\n---\nOurs, not the stack's.\n`;
-for (const [label, env] of [['plugin route', {}], ['skills copy route', { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' }]])
+const OURS = (n: string): string => `---\nname: ${n}\ndescription: our team's ${n} notes\n---\nOurs, not the stack's.\n`;
+for (const [label, env] of [['plugin route', {}], ['skills copy route', { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' }]] as [string, Record<string, string>][])
 {
     test(`M3 install + update (${label}): a same-named project skill is never overwritten, pruned or recorded`, POSIX_ONLY, () =>
     {
@@ -361,7 +413,7 @@ for (const [label, env] of [['plugin route', {}], ['skills copy route', { ALFRED
             each: (repo) =>
             {
                 const stamp = fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8');
-                const line = (key) => ((new RegExp(`^${key}: (.*)$`, 'm').exec(stamp) || [])[1] || '');
+                const line = (key: string): string => ((new RegExp(`^${key}: (.*)$`, 'm').exec(stamp) || [])[1] || '');
                 return {
                     typescript: fs.readFileSync(path.join(repo, '.claude', 'skills', 'typescript', 'SKILL.md'), 'utf8'),
                     npm: fs.readFileSync(path.join(repo, '.claude', 'skills', 'npm', 'SKILL.md'), 'utf8'),
@@ -372,18 +424,18 @@ for (const [label, env] of [['plugin route', {}], ['skills copy route', { ALFRED
         });
         for (const [i, step] of steps.entries())
         {
-            assert.strictEqual(step.typescript, OURS('typescript'), `run ${i} overwrote the project's own typescript skill:\n${outs[i]}`);
+            assert.strictEqual(step.typescript, OURS('typescript'), `run ${i} overwrote the project's own typescript skill:\n${outAt(outs, i)}`);
             assert.strictEqual(step.npm, OURS('npm'), `run ${i} pruned or rewrote the project's own npm skill`);
             assert.ok(step.javascript, 'a pick with no folder in the way still copies');
             assert.deepStrictEqual(step.recorded, [], `run ${i}: the stamp records a skill the stack did not write`);
-            assert.doesNotMatch(outs[i], /!! skill kept: npm/, 'a folder nobody picked is no warning');
+            assert.doesNotMatch(outAt(outs, i), /!! skill kept: npm/, 'a folder nobody picked is no warning');
         }
         // The pick is named once, where it was made; the update's read-back never takes the folder for a pick.
-        assert.match(outs[0], /!! skill kept: typescript - .*rename or remove yours, then \/alfred-code:configure adds it/, outs[0]);
+        assert.match(outAt(outs, 0), /!! skill kept: typescript - .*rename or remove yours, then \/alfred-code:configure adds it/, outAt(outs, 0));
         // The plugin route prunes what was not picked, so it says why it leaves the folder; the copy route never
         // prunes a skill and has nothing to say.
-        if (!env.ALFRED_CODE_SKILLS_VIA_PLUGIN) assert.match(outs[1], /skill kept \([^)]*the project's own[^)]*\): typescript/, outs[1]);
-        assert.doesNotMatch(outs[1], /!! skill kept: typescript/, outs[1]);
+        if (!env.ALFRED_CODE_SKILLS_VIA_PLUGIN) assert.match(outAt(outs, 1), /skill kept \([^)]*the project's own[^)]*\): typescript/, outAt(outs, 1));
+        assert.doesNotMatch(outAt(outs, 1), /!! skill kept: typescript/, outAt(outs, 1));
     });
 }
 
@@ -398,8 +450,8 @@ test('library-check on the full copy route: a fresh install is clean, an edited 
         env,
         inspect: (repo) =>
         {
-            const states = (source) => Object.fromEntries(check({ project: repo, source }).rows.map((r) => [`${r.kind} ${r.name}`, r.state]));
-            const out = { fresh: states(ROOT) };
+            const states = (source: string) => Object.fromEntries(present(check({ project: repo, source, configDir: undefined })).rows.map((r) => [`${r.kind} ${r.name}`, r.state]));
+            const out: { fresh: Record<string, string>; newer?: Record<string, string>; edited?: Record<string, string> } = { fresh: states(ROOT) };
             // A really newer source: the same tree with one rule's text moved on.
             const newer = path.join(repo, '..', 'newer-src');
             fs.mkdirSync(path.join(newer, 'stack', 'rules'), { recursive: true });
@@ -408,12 +460,12 @@ test('library-check on the full copy route: a fresh install is clean, an edited 
             fs.appendFileSync(path.join(newer, 'stack', 'rules', 'alfred-quality-gates.md'), '\n- a line a newer release added.\n');
             out.newer = states(newer);
             // A really edited copy.
-            fs.appendFileSync(require('./install/copy.js').ruleAt(repo, 'alfred-navigation'), '\nedited here\n');
+            fs.appendFileSync((require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-navigation'), '\nedited here\n');
             out.edited = states(ROOT);
             return out;
         },
     });
-    const bad = (m) => Object.entries(m).filter(([, s]) => s !== 'ok');
+    const bad = (m: Record<string, string> | undefined) => Object.entries(present(m)).filter(([, s]) => s !== 'ok');
     assert.deepStrictEqual(bad(result.fresh), [], 'a fresh full-route install must read clean');
     assert.deepStrictEqual(bad(result.newer), [['rule alfred-quality-gates', 'behind']]);
     assert.deepStrictEqual(bad(result.edited), [['rule alfred-navigation', 'drift']]);
@@ -427,7 +479,7 @@ test('library-check on the full copy route: a fresh install is clean, an edited 
 const NEUTRAL_STAMP = '`<project root>/<data root>/state/approvals/';
 const CLAUDE_STAMP = '`${CLAUDE_PROJECT_DIR}/<data root>/state/approvals/';
 
-function stampFixture()
+function stampFixture(): ReturnType<typeof fixture>
 {
     const f = fixture();
     fs.writeFileSync(path.join(f.src, 'stack/skills/demo/SKILL.md'), `---\nname: demo\ndescription: d\n---\nWrite ${NEUTRAL_STAMP}<plan id>/APPROVAL\` first.\n`);
@@ -447,7 +499,7 @@ test('renderSkillFile writes the stamp path back in SKILL.md alone', () =>
 test('every shipped SKILL.md naming the stamp path renders to the 3.7.1 spelling', () =>
 {
     const dir = path.join(ROOT, 'stack', 'skills');
-    const hit = [];
+    const hit: string[] = [];
     for (const name of fs.readdirSync(dir))
     {
         const file = path.join(dir, name, 'SKILL.md');
@@ -473,7 +525,7 @@ test('copyLibrary installs the rendered SKILL.md, records its hash, and a re-run
     assert.equal(got.skills.demo, hashItem(path.join(f.skillsDir, 'demo')), 'the stamp holds the hash of what was written');
     assert.equal(got.skills.demo, hashItem(path.join(f.src, 'stack/skills/demo'), renderSkillFile), 'which is the rendered source hash');
     const before = fs.statSync(path.join(f.skillsDir, 'demo/SKILL.md')).mtimeMs;
-    const logs = [];
+    const logs: string[] = [];
     copyLibrary({ ...opts, stamped: got, log: (l) => logs.push(l) });
     assert.deepEqual(logs, [], 'a re-run rewrites nothing');
     assert.equal(fs.statSync(path.join(f.skillsDir, 'demo/SKILL.md')).mtimeMs, before);
@@ -485,8 +537,8 @@ test('copyLibrary over an unrendered copy the stamp recorded rewrites it as the 
     const f = stampFixture();
     fs.mkdirSync(path.join(f.skillsDir, 'demo'), { recursive: true });
     fs.cpSync(path.join(f.src, 'stack/skills/demo'), path.join(f.skillsDir, 'demo'), { recursive: true });
-    const stamped = { skills: { demo: hashItem(path.join(f.skillsDir, 'demo')) }, agents: {}, rules: {} };
-    const logs = [];
+    const stamped = { skills: { demo: present(hashItem(path.join(f.skillsDir, 'demo'))) }, agents: {}, rules: {} };
+    const logs: string[] = [];
     const got = copyLibrary({ sourceDir: f.src, skillsDir: f.skillsDir, agentsDir: f.agentsDir, skills: ['demo'], stamped, log: (l) => logs.push(l), note: () => {} });
     assert.ok(fs.readFileSync(path.join(f.skillsDir, 'demo/SKILL.md'), 'utf8').includes(CLAUDE_STAMP));
     assert.ok(!logs.some((l) => /hand-edited/.test(l)), logs.join('\n'));
