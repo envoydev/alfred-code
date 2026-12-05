@@ -67,7 +67,7 @@ function carryModes(root, carry, { log = () => {} } = {})
         log(`workspace: auto-run was inherited from ${carry.autoRunFrom} - it ends here; /alfred-code:mode:auto-run on in this project keeps it`);
     const keys = Object.keys(carry.updates);
     if (!keys.length) return [];
-    const r = require('./modes.js').ownsModeFile(root) ? writeModes(root, carry.updates, carry.writeEnv) : { why: 'foreign' };
+    const r = require('./modes.mts').ownsModeFile(root) ? writeModes(root, carry.updates, carry.writeEnv) : { why: 'foreign' };
     if (r.why)
     {
         log(`!! workspace: ${keys.join(', ')} were inherited from ${carry.rels}'s mode file and could not be kept here (${WHY[r.why] || FOREIGN_FILE}) - they read the stack's defaults now`);

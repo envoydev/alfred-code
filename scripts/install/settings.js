@@ -566,7 +566,7 @@ function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoComp
 
     // 3d. COMPACT INSTEAD OF A FRESH SESSION (`--auto-compact on|off`, setup's screen-B answer): `on` writes `1` over a
     // value already there, `off` takes the key out (a `1` included) - nothing seeds it since mode commands v2, and the mode
-    // file's own key is writeModes's (modes.js refresh).
+    // file's own key is writeModes's (modes.mts refresh).
     if (autoCompact && autoCompact.value === '0')
     {
         const { into, lab, mine } = at('ALFRED_CODE_AUTO_COMPACT');
@@ -881,10 +881,10 @@ function writeSettings(opts)
     let fileText;
     try { ({ data, text: fileText } = readSettings(file)); }
     catch (err) { note(err.message); return { written: false, refused: true }; }
-    // The mode block (modes.js): the user's typed modes, out of every pass below and back in place before the write. A value
+    // The mode block (modes.mts): the user's typed modes, out of every pass below and back in place before the write. A value
     // still at the stack's own ledger row that B1's reseed list corrects is corrected in place (a 2.12 seed of SCORER 0).
     const modeRows = (prior && prior.env && prior.env[label]) || {};
-    const putModesBack = require('./modes.js').setAside(data, label, (key, from, value) =>
+    const putModesBack = require('./modes.mts').setAside(data, label, (key, from, value) =>
     {
         const row = (migrations.reseed || []).find(([k, bad]) => k === key && bad === String(value));
         if (!row || modeRows[from] !== valueHash(value)) return value;
@@ -1079,7 +1079,7 @@ function writeSettings(opts)
     if (vars && overlay)
         for (const [key, flag] of [['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', memory], ['ALFRED_CODE_DOCS_VERSIONING', docsVersioning]])
             if (flag && flag.value && Object.hasOwn(overlay, key)) overridden(key);
-    // The auto-compact window per model: since mode commands v2 the windows are writeModes's alone (modes.js refresh, after
+    // The auto-compact window per model: since mode commands v2 the windows are writeModes's alone (modes.mts refresh, after
     // this pass, from the mode file's ALFRED_CODE_AUTO_COMPACT). This pass only takes back a row an earlier release seeded and
     // ledgered here while it still holds that value; one the user changed is theirs and stays.
     const acwPrior = prior && prior.settings ? prior.settings[label] || {} : null;

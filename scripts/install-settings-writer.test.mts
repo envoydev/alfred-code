@@ -1956,7 +1956,7 @@ test('settings-writer: --auto-compact on leaves the mode file\'s own 0 as typed 
     const p = pair(undefined, { env: { ALFRED_CODE_AUTO_COMPACT: '0' } });
     const variablesFile = ownVars(p);
     write(p.localFile, { keepOwn: true, variablesFile, autoCompact: { value: '1' } });
-    assert.strictEqual(p.local().env.ALFRED_CODE_AUTO_COMPACT, '0', 'the mode file is writeModes\'s (modes.js refresh)');
+    assert.strictEqual(p.local().env.ALFRED_CODE_AUTO_COMPACT, '0', 'the mode file is writeModes\'s (modes.mts refresh)');
     assert.match(fs.readFileSync(variablesFile, 'utf8'), /^ALFRED_CODE_AUTO_COMPACT=1$/m);
 });
 

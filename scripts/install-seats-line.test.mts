@@ -1,15 +1,13 @@
-'use strict';
-
 // Task 4: one `seats:` log line says where the agents come from on each route, so an absent
 // .claude/agents after an update reads as the plugin route, not as a loss. Every seat is a copy now: the plugin carries none.
 
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
-const { seatsLine, countSeatFiles } = require('./install/seats-line.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { countSeatFiles, seatsLine } from './install/seats-line.mts';
+import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
 const ONE_SEAT = 'skill csharp\nrule markdown-docs\nagent evidence-gatherer\n';
 const SEATS_LINE = /^==> seats: .*$/m;
@@ -19,7 +17,7 @@ test('install-seats-line: the plugin routes say how many seats were copied per p
     const { out } = seedRun('install', ONE_SEAT, { args: ['--scope', 'project'] });
     const want = 'seats: 1 picked, copied per project and linked in .claude/agents - the plugin carries none (/alfred-code:status lists them)';
     assert.ok(out.includes(`==> ${want}\n`), out);
-    assert.strictEqual(out.match(/^==> seats: /gm).length, 1, 'one line, once');
+    assert.strictEqual(out.match(/^==> seats: /gm)?.length, 1, 'one line, once');
     assert.doesNotMatch(out, /switched off in permissions\.deny/);
 });
 
@@ -42,21 +40,29 @@ test('install-seats-line: a run whose settings.local.json is unusable logs no se
             return null;
         },
     });
-    assert.match(outs[1], /!! settings: \.claude\/settings\.local\.json is not valid JSON/, outs[1]);
-    assert.doesNotMatch(outs[1], SEATS_LINE);
+    const second = outs[1];
+    assert.ok(second !== undefined, 'the second run printed');
+    assert.match(second, /!! settings: \.claude\/settings\.local\.json is not valid JSON/, second);
+    assert.doesNotMatch(second, SEATS_LINE);
 });
 
 // final review, item 3: the line counts the deny rows the settings files hold, not this run's own set - an update that
 // carries no selection writes none and still leaves every earlier row in force.
-const SEED_ENTRY = path.join(__dirname, 'install', 'alfred-code.js');
+const SEED_ENTRY = path.join(import.meta.dirname, 'install', 'alfred-code.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'seats-line-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const NO_SELECTION = path.join(TMP, 'no-selection-seed.js');
 fs.writeFileSync(NO_SELECTION, [`const seed = require(${JSON.stringify(SEED_ENTRY)});`,
     'const argv = process.argv.slice(2);', "const at = argv.indexOf('--selection');", 'if (at >= 0) argv.splice(at, 2);',
     'process.exitCode = seed.main(argv, process.env, { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) });', ''].join('\n'));
-const editJson = (file, change) => { const json = JSON.parse(fs.readFileSync(file, 'utf8')); change(json); fs.writeFileSync(file, JSON.stringify(json, null, 2)); };
-const updateWithNoSelection = (each) => seedRun(['install', 'update'], ONE_SEAT, { args: [['--scope', 'project'], ['--scope', 'project', '--installed-only']], seed: [SEED_ENTRY, NO_SELECTION], each }).outs[1];
+interface SettingsJson { permissions?: { deny?: string[] } }
+const editJson = (file: string, change: (json: SettingsJson) => void): void => { const json: SettingsJson = JSON.parse(fs.readFileSync(file, 'utf8')); change(json); fs.writeFileSync(file, JSON.stringify(json, null, 2)); };
+const updateWithNoSelection = (each?: (repo: string, step: number) => null): string =>
+{
+    const second = seedRun(['install', 'update'], ONE_SEAT, { args: [['--scope', 'project'], ['--scope', 'project', '--installed-only']], seed: [SEED_ENTRY, NO_SELECTION], ...(each ? { each } : {}) }).outs[1];
+    assert.ok(second !== undefined, 'the update printed');
+    return second;
+};
 
 test('install-seats-line: an update with no selection still counts the seats it kept', POSIX_ONLY, () =>
 {
@@ -66,12 +72,12 @@ test('install-seats-line: an update with no selection still counts the seats it 
 
 test('install-seats-line: deny rows an earlier release left for shipped seats go and are no part of the line; a row for no seat stays', POSIX_ONLY, () =>
 {
-    let kept = null;
+    let kept: string[] | null = null;
     const out = updateWithNoSelection((repo, i) =>
     {
         const local = path.join(repo, '.claude', 'settings.local.json');
         if (i === 0) editJson(local, (j) => { j.permissions = { ...j.permissions, deny: [...(j.permissions?.deny || []), 'Agent(alfred-code:aspnet-verifier)', 'Agent(alfred-code:not-a-seat)', 'Agent(Explore)'] }; });
-        else kept = (JSON.parse(fs.readFileSync(local, 'utf8')).permissions.deny || []).filter((r) => r.startsWith('Agent('));
+        else kept = (JSON.parse(fs.readFileSync(local, 'utf8')).permissions.deny || []).filter((r: string) => r.startsWith('Agent('));
         return null;
     });
     assert.ok(out.includes('==> seats: 1 picked, copied per project and linked in .claude/agents'), out);
@@ -83,9 +89,10 @@ test('install-seats-line: the copy route counts the seats that are in .claude/ag
     let present = -1;
     const { out } = seedRun('install', 'skill csharp\nagent evidence-gatherer\nagent code-quality-analyzer\n', {
         args: ['--scope', 'project'], env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' },
-        inspect: (repo) => { present = fs.readdirSync(path.join(repo, '.claude', 'agents')).filter((f) => fs.existsSync(path.join(repo, '.claude', 'agents', f, `${f}.md`))).length; return null; },
+        inspect: (repo) => { present = fs.readdirSync(path.join(repo, '.claude', 'agents')).filter((f: string) => fs.existsSync(path.join(repo, '.claude', 'agents', f, `${f}.md`))).length; return null; },
     });
     const m = /^==> seats: copy route - (\d+) picked in \.claude\/agents(?:; (\d+) earlier)?/m.exec(out);
+    assert.ok(m !== null, out);
     assert.strictEqual(Number(m[1]) + Number(m[2] || 0), present, out);
     assert.ok(present >= 2, 'both picks are there');
 });

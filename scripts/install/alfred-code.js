@@ -38,7 +38,7 @@ const { deriveState, writable, homeOf, splitPick, stackSeat } = require('../deri
 const { placement, readRetiredPlugins, CORE } = require('../plugin-placement.js');
 const seeds = require('./seeds.js');
 const pinsLayer = require('./pins.mts');
-const { seatsLine, countSeatFiles } = require('./seats-line.js');
+const { seatsLine, countSeatFiles } = require('./seats-line.mts');
 const stampLayer = require('./stamp.js');
 const library = require('./library.js');
 const { recordView, recordOf, editedSince, carriedRows } = require('./records.mts');
@@ -63,7 +63,7 @@ const { takeLock, sleepMs } = require('./file-lock.mts');
 const links = require('./links.js');
 const fixedRoot = require('./fixed-root.mts');
 const variables = require('./variables.js');
-const modes = require('./modes.js');
+const modes = require('./modes.mts');
 const memoryDir = require('./memory-dir.mts');
 const { effectiveVersioning, chainValueOf, ownVersioningLine } = require('./versioning/effects.js');
 const { normaliseValue } = require('./versioning/rank.mts');
@@ -1215,7 +1215,7 @@ function variablesStep(ctx)
             if (!value || value === current(key)) continue;
             ctx.log(`  !! variables: ${key} - .variables is tracked here; change it with the team (no .variables.local yet)`);
             ctx.args[flag] = undefined;
-            if (flag === 'autoCompact') ctx.compactHeld = true;   // the mode file is left as it is (modes.js refresh)
+            if (flag === 'autoCompact') ctx.compactHeld = true;   // the mode file is left as it is (modes.mts refresh)
         }
         return;
     }

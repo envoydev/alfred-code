@@ -199,7 +199,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   mode-settings.js writeModes(root, updates, env)`, which also writes Claude Code's `autoCompactEnabled` and
   `modelSettings.<id>.autoCompactWindow` from the compact key (`1`: `true` and a window per `model-windows.json` row at
   its tier's fresh-session trigger, `compactWindowSeeds`; `0`: `false`; removed: neither) and refuses a file that is
-  not valid JSON, tracked by git or unwritable. The installer (`scripts/install/modes.js`): the settings pass sets the
+  not valid JSON, tracked by git or unwritable. The installer (`scripts/install/modes.mts`): the settings pass sets the
   block aside before its env passes and puts it back as typed (`setAside` - a 3.10 name held under its new one, a value
   still at the stack's own ledger hash taking its reseed row), and seeds no mode key into a local file with no
   `.variables`; after the pass one `refresh` call runs `writeModes` - `--auto-compact on` writes `1`, `off` removes the

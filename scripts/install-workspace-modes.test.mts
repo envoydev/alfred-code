@@ -1,5 +1,5 @@
 // Mode inheritance D3b: the installer's readers of a workspace root's mode file. An inherited mode-file value is read live
-// by the loader, so `modes.js refresh` never copies it into a child, `pruneChained` never takes a child's own line for it
+// by the loader, so `modes.mts refresh` never copies it into a child, `pruneChained` never takes a child's own line for it
 // away, and `keepOnLeave` carries it into the leaving child's own MODE FILE, never its tracked `.variables`.
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import layoutModule from '../stack/hooks/layout.js';
 import { isolateHookSuite } from './hook-test-env.mts';
-import modesModule from './install/modes.js';
+import * as modesModule from './install/modes.mts';
 import settingsModule from './install/settings.js';
 import stampModule from './install/stamp.js';
 import wsModule from './install/workspace.js';
@@ -99,7 +99,7 @@ const modeEnvOf = (dir: string): Env | null => { try { return JSON.parse(fs.read
 const textOf = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const varsTextOf = (dir: string): string | null => textOf(path.join(dir, '.alfred', '.variables'));
 
-// ------------------------------------------------------------------ modes.js refresh
+// ------------------------------------------------------------------ modes.mts refresh
 
 test('refresh leaves the child\'s mode file as it is when its compact 1 comes from the root\'s mode file', () =>
 {

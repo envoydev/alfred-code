@@ -41,8 +41,8 @@ const ALLOWED: Record<string, string> = {
     'stack/skills/mode-output-scoring/scripts/scorecard-command.mts:SCORING_ROUNDS': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
     'stack/hooks/mode-settings.js:AUTO_COMPACT': 'writeModes writes the mode file itself - the mode block is the user\'s typed mode, read there by design (mode commands v2), held by mode-settings.test.mts',
     'stack/hooks/mode-settings.js:env-lookup': 'autoRunHeld and writeModes read the mode file\'s own env - the mode file is the mode\'s one home, held by mode-settings.test.mts',
-    'scripts/install/modes.js:AUTO_COMPACT': 'refresh reads the mode file\'s own key to copy a team 1 once, the loader\'s values (layout.variablesOf) for the team\'s, held by install-modes.test.js',
-    'scripts/install/modes.js:env-lookup': 'setAside, refresh and remove handle the mode block in the mode file itself, held by install-modes.test.js',
+    'scripts/install/modes.mts:AUTO_COMPACT': 'refresh reads the mode file\'s own key to copy a team 1 once, the loader\'s values (layout.variablesOf) for the team\'s, held by install-modes.test.mts',
+    'scripts/install/modes.mts:env-lookup': 'setAside, refresh and remove handle the mode block in the mode file itself, held by install-modes.test.mts',
     'stack/hooks/hook-prelude.js:AUTO_COMPACT': 'compactCause reads the env it is handed - the hook\'s env, which applyVariables fills',
     // modeCommand's envIs is envOf(process.env, k) - the hook's env, which applyVariables fills; the file is scanned since
     // the standing contract names .claude/settings.local.json (stage 3's final review, finding 7)

@@ -1464,7 +1464,7 @@ function throughStamp(managed)
 
 test('auto-mode window: the settings pass writes no window - under --auto-compact on and under a hand-set 1', () =>
 {
-    // Mode commands v2 stage 3: the windows are writeModes's alone (scripts/install/modes.js refresh, install-modes.test.js).
+    // Mode commands v2 stage 3: the windows are writeModes's alone (scripts/install/modes.mts refresh, install-modes.test.mts).
     const dir = fs.mkdtempSync(path.join(TMP, 'win-'));
     fs.mkdirSync(path.join(dir, '.claude'));
     const said = [];

@@ -749,7 +749,7 @@ test('a child reading AUTO_COMPACT=1 and MEMORY=custom from its root gets the au
         update('api', { after: (work: string) => ({ api: settingsOf(work, 'api') }) }),
     ]);
     const got = stepAt(r.steps, 1);
-    // mode commands v2: the root's 1 is copied into the child's own mode file once, which writes its windows (modes.js refresh)
+    // mode commands v2: the root's 1 is copied into the child's own mode file once, which writes its windows (modes.mts refresh)
     assert.deepStrictEqual([got.from.ALFRED_CODE_AUTO_COMPACT, got.from.ALFRED_CODE_MEMORY], ['settings.local.json', '..'], 'the mode in its own file, memory from the root');
     const rows = Object.values(got.api.modelSettings || {}).filter((e) => e && e.autoCompactWindow !== undefined);
     assert.ok(rows.length > 0, `no autoCompactWindow row in the child: ${JSON.stringify(got.api.modelSettings)}\n${outAt(r.outs, 1)}`);
