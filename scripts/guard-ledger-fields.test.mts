@@ -1,30 +1,48 @@
-// scripts/guard-ledger-fields.test.js - the fields every guard block row carries (guard prompt classes, 2026-12-03, Task 6): the
+// scripts/guard-ledger-fields.test.mts - the fields every guard block row carries (guard prompt classes, 2026-12-03, Task 6): the
 // decision (ask, deny or park), the class and the run, so a count of prompts per run reads the ledger. One blocking payload per
 // writer group, each spawned in a throwaway project; each asserts EXACTLY ONE row for the block, with the three fields.
-'use strict';
-const test = require('node:test');
-const SUITE = require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { repo } = require('./docs-fixture.mts');
-const { markerName } = require('./run-dir-gate/marker.mts');
-const { realLong } = require('./test-paths.mts');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { repo } from './docs-fixture.mts';
+import { markerName } from './run-dir-gate/marker.mts';
+import { realLong } from './test-paths.mts';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+const SUITE = (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).isolateHookSuite({ ownTmp: true });
+if (SUITE.tmp === null) throw new Error('isolateHookSuite({ ownTmp: true }) returned no temp dir');
+const SUITE_TMP = SUITE.tmp;
+
+interface LedgerRow
+{
+  mode?: string;
+  decision?: string;
+  cls?: string;
+  run?: string;
+  reason?: string;
+  hook?: string;
+  kind?: string;
+  tool_use_id?: string;
+  detail?: { branch?: string; file?: string };
+}
+
+const ROOT = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
 const PLUGIN_HOOKS = path.join(ROOT, 'setup-plugin', 'hooks');
 const DECISIONS = ['ask', 'deny', 'park'];
 const CLASSES = ['route', 'critical', 'routine'];
 const LEDGER_PARTS = ['.alfred', 'statistics', 'hook-blocks'];
 let counter = 0;
-const session = () => `ledger-fields-${process.pid}-${++counter}`;
+const session = (): string => `ledger-fields-${process.pid}-${++counter}`;
 
 // A throwaway project the stack counts as set up (an install record), with its own account dir.
-function project(files = {}) {
-  const root = realLong(fs.mkdtempSync(path.join(SUITE.tmp, 'proj-')));
+function project(files: Record<string, string> = {}): string {
+  const root = realLong(fs.mkdtempSync(path.join(SUITE_TMP, 'proj-')));
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'version: 3.14.2\n');
   for (const [rel, text] of Object.entries(files)) {
@@ -33,20 +51,21 @@ function project(files = {}) {
   }
   return root;
 }
-const envOf = (root, extra = {}) => ({ ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: path.join(root, 'acct'), HOME: root, ...extra });
-const spawnHook = (file, root, payload, extra = {}) => spawnSync(process.execPath, [file], { cwd: root, input: JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env: envOf(root, extra) });
-const rowsOf = (root, sessionId) => {
+const envOf = (root: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({ ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: path.join(root, 'acct'), HOME: root, ...extra });
+const spawnHook = (file: string, root: string, payload: object, extra: Record<string, string> = {}): SpawnSyncReturns<string> => spawnSync(process.execPath, [file], { cwd: root, input: JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env: envOf(root, extra) });
+const rowsOf = (root: string, sessionId: string): LedgerRow[] => {
   try { return fs.readFileSync(path.join(root, ...LEDGER_PARTS, `${sessionId}.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)); }
   catch { return []; }
 };
-const pre = (tool, input, sessionId, extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, session_id: sessionId, ...extra });
+const pre = (tool: string, input: unknown, sessionId: string, extra: Record<string, unknown> = {}) => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, session_id: sessionId, ...extra });
 
 // The block's one row: its decision, its class and the run it belongs to.
-function oneRowWithFields(rows, cls, what) {
+function oneRowWithFields(rows: LedgerRow[], cls: string, what: string): LedgerRow {
   assert.strictEqual(rows.length, 1, `${what}: exactly one row per block, got ${JSON.stringify(rows.map((row) => [row.mode, row.decision, row.reason && row.reason.slice(0, 40)]))}`);
   const [row] = rows;
-  assert.ok(DECISIONS.includes(row.decision), `${what}: decision ${row.decision}`);
-  assert.ok(CLASSES.includes(row.cls), `${what}: cls ${row.cls}`);
+  assert.ok(row !== undefined);
+  assert.ok(DECISIONS.includes(String(row.decision)), `${what}: decision ${row.decision}`);
+  assert.ok(CLASSES.includes(String(row.cls)), `${what}: cls ${row.cls}`);
   assert.strictEqual(row.cls, cls, `${what}: class`);
   assert.ok(typeof row.run === 'string' && row.run.length > 0, `${what}: run ${row.run}`);
   return row;
@@ -80,8 +99,8 @@ test('secret-value: a credential Read writes ONE row - a route deny - never an a
   const row = oneRowWithFields(rowsOf(root, id), 'route', 'credential Read');
   assert.strictEqual(row.decision, 'deny');
   assert.strictEqual(row.mode, undefined, 'a block row, not a measurement row');
-  assert.strictEqual(row.detail.branch, 'read');
-  assert.strictEqual(row.detail.file, 'creds.json');
+  assert.strictEqual(row.detail?.branch, 'read');
+  assert.strictEqual(row.detail?.file, 'creds.json');
   assert.strictEqual(row.tool_use_id, 'toolu_one');
 });
 
@@ -92,7 +111,7 @@ test('secret-value at guard level high: the Read is asked, and the ONE row says 
   const r = spawnHook(path.join(HOOKS, 'guard-secret-value.js'), root, call, { ALFRED_CODE_GUARD_LEVEL: 'high' });
   assert.strictEqual(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'ask');
   const row = oneRowWithFields(rowsOf(root, id), 'route', 'credential Read at level high');
-  assert.deepStrictEqual([row.decision, row.tool_use_id, row.detail.branch], ['ask', 'toolu_two', 'read']);
+  assert.deepStrictEqual([row.decision, row.tool_use_id, row.detail?.branch], ['ask', 'toolu_two', 'read']);
 });
 
 test('cross-project-write: a write outside the project carries its decision, class and run on its one row', () => {
@@ -110,7 +129,7 @@ test('data-class: a 200 KB csv read writes ONE row, after its verdict, with the 
   const r = spawnHook(path.join(HOOKS, 'guard-data-class.js'), root, pre('Read', { file_path: path.join(root, 'data', 'orders.csv') }, id));
   assert.ok(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, r.stderr);
   const row = oneRowWithFields(rowsOf(root, id), 'critical', 'data-class');
-  assert.match(row.reason, /^data-class /);
+  assert.match(String(row.reason), /^data-class /);
 });
 
 test('shell-guards: the foreground wait block writes ONE row with the route decision', () => {
@@ -119,7 +138,7 @@ test('shell-guards: the foreground wait block writes ONE row with the route deci
   spawnHook(path.join(HOOKS, 'shell-guards.js'), root, pre('Bash', { command: 'until false; do sleep 1; done' }, id));
   const row = oneRowWithFields(rowsOf(root, id), 'route', 'shell-guards poll loop');
   assert.strictEqual(row.decision, 'deny');
-  assert.strictEqual(row.detail.branch, 'poll-loop');
+  assert.strictEqual(row.detail?.branch, 'poll-loop');
 });
 
 test('shell-guards: a call that trips the poll-loop check and the rm guard writes one row for each block, each with its own fields', () => {
@@ -135,7 +154,7 @@ test('shell-guards: a call that trips the poll-loop check and the rm guard write
   const rm = rows.find((row) => /catastrophic-rm/.test(row.hook || ''));
   assert.ok(wait && rm, JSON.stringify(rows.map((row) => row.hook)));
   assert.deepStrictEqual([wait.cls, wait.decision], ['route', 'deny'], 'the dispatcher\'s own block is a route deny');
-  assert.deepStrictEqual([rm.cls, ['ask', 'park', 'deny'].includes(rm.decision)], ['critical', true], 'the rm guard\'s block is critical');
+  assert.deepStrictEqual([rm.cls, ['ask', 'park', 'deny'].includes(String(rm.decision))], ['critical', true], 'the rm guard\'s block is critical');
   for (const row of rows) assert.ok(typeof row.run === 'string' && row.run, `a run on each row: ${JSON.stringify(row)}`);
 });
 
@@ -144,17 +163,19 @@ test('shell-guards: the dispatcher\'s probe row names its mode and carries no ve
   const id = session();
   spawnHook(path.join(HOOKS, 'shell-guards.js'), root, pre('Bash', { command: 'sleep 5', run_in_background: true }, id));
   const rows = rowsOf(root, id);
-  assert.deepStrictEqual(rows.map((row) => [row.mode, row.kind || row.detail.branch]), [['probe', 'bg-note']], JSON.stringify(rows));
-  assert.deepStrictEqual([rows[0].decision, rows[0].cls, rows[0].run], [undefined, undefined, undefined]);
+  assert.deepStrictEqual(rows.map((row) => [row.mode, row.kind || row.detail?.branch]), [['probe', 'bg-note']], JSON.stringify(rows));
+  const probe = rows[0];
+  assert.ok(probe !== undefined);
+  assert.deepStrictEqual([probe.decision, probe.cls, probe.run], [undefined, undefined, undefined]);
 });
 
 test('layer-table: the hold of an unpasted layer ask writes ONE row with the fields', () => {
   const root = project();
   const id = session();
-  const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-  const say = (text) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
-  const call = (toolId, name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolId, name, input }] } });
-  const result = (toolId, content) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content, is_error: false }] } });
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const say = (text: string) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+  const call = (toolId: string, name: string, input: unknown) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolId, name, input }] } });
+  const result = (toolId: string, content: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content, is_error: false }] } });
   const ask = { questions: [{ question: 'Agents: keep the marked rows?', header: 'Agents', multiSelect: false, options: [{ label: 'Recommended', description: 'x' }, { label: 'All', description: 'y' }] }] };
   const rows = [typed('/alfred-code:init'), say('[step 5/12 - agents] adjust the agent roster'), call('t1', 'Bash', { command: 'node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table agents --recs r.json' }),
     result('t1', ' 1  x\ntotal: 43 agents - if fewer'), say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];
@@ -162,22 +183,22 @@ test('layer-table: the hold of an unpasted layer ask writes ONE row with the fie
   fs.writeFileSync(transcript, `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
   const r = spawnHook(path.join(PLUGIN_HOOKS, 'guard-layer-table.js'), root, pre('AskUserQuestion', ask, id, { tool_use_id: 'a9', transcript_path: transcript }));
   assert.ok(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, r.stderr);
-  fs.rmSync(path.join(SUITE.tmp, `alfred-layer-printed-${id}-t1`), { force: true });
+  fs.rmSync(path.join(SUITE_TMP, `alfred-layer-printed-${id}-t1`), { force: true });
   oneRowWithFields(rowsOf(root, id), 'route', 'layer-table hold');
 });
 
 test('run-dir-gate: a deny of another session\'s run dir writes ONE row after its verdict, with the fields', () => {
   const root = project();
   const id = session();
-  const dirOf = (owner) => {
-    const dir = fs.mkdtempSync(path.join(SUITE.tmp, 'alfred-code.'));
+  const dirOf = (owner: string): string => {
+    const dir = fs.mkdtempSync(path.join(SUITE_TMP, 'alfred-code.'));
     fs.mkdirSync(path.join(dir, 'repo'));
     fs.writeFileSync(path.join(dir, 'run-session'), `${owner}\n`);
     return dir;
   };
   const own = dirOf(id);
   const other = dirOf('sess-other');
-  fs.writeFileSync(path.join(SUITE.tmp, markerName(root)), `${own}\n`);
+  fs.writeFileSync(path.join(SUITE_TMP, markerName(root)), `${own}\n`);
   const walk = path.join(root, 'walk.jsonl');
   const typedRow = { type: 'user', entrypoint: 'cli', timestamp: '2026-11-20T10:00:00Z', message: { role: 'user', content: '<command-message>alfred-code:update</command-message>\n<command-name>/alfred-code:update</command-name>' } };
   fs.writeFileSync(walk, `${JSON.stringify(typedRow)}\n`);
