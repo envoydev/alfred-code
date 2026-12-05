@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // THE STACK'S VARIABLES - the writer (workspace roles and variables, D3 / D5 / D6 / D7). `<data root>/.variables` holds
 // the stack's ALFRED_CODE_* values, one KEY=value per line, read by layout.js's loader. Every write goes through here:
@@ -18,21 +19,40 @@ const stamp = require('./stamp.js');
 const { DATA_IGNORE_HEAD, dataRootOf } = require('../../stack/mcp/data-root.js');
 const { isStackText } = require('./agent-folders/plan.mts');
 
+/** @typedef {NodeJS.ProcessEnv} Env */
+/** @typedef {{ env?: Record<string, unknown> | undefined, [key: string]: unknown }} SettingsData */
+/** @typedef {{ file: string, data: SettingsData, text: string | null }} LocalSettings */
+/** @typedef {{ file: string, data: { env: Record<string, unknown>, [key: string]: unknown }, text: string | null }} LocalWithEnv */
+/** @typedef {{ key: string, default?: unknown }} CatalogRow */
+/** @typedef {{ ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined }} IgnoreVerdict */
+/** @typedef {Record<string, string | null>} Updates */
+/** @typedef {{ order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined }} WriteOptions */
+
 const FILE = '.variables';
 // The folder a project's data sits in - `.alfred`, or an older install's folder until an update moves it.
+/** @param {string} place @returns {string} */
 const rootOf = (place) => dataRootOf({ projectDir: place }).root;
 const LOCAL = 'settings.local.json';
 const KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** @type {Record<string, string>} */
 const SETTINGS_KEYS = { ALFRED_CODE_HOOKS_OFF: 'lives in .claude/settings.local.json - not written to .variables' };
+/** @returns {CatalogRow[]} */
 const CATALOG = () => require('../../meta/environment.json').env || [];
+/** @param {string} file */
 const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 
 // The project's file: the checkout's, else the main worktree's when only that one exists (a gitignored file a new
 // worktree lacks) - the loader's place. Where neither exists, the checkout's, which a write creates.
+/**
+ * @param {string} projectRoot
+ * @param {{ env?: Env | undefined, dataRoot?: string | undefined }} [options]
+ * @returns {string}
+ */
 function fileOf(projectRoot, { env = process.env, dataRoot } = {})
 {
     const checkout = path.resolve(projectRoot);
     // `dataRoot` is the checkout's root as a run decided it (the installer's, before its settings pass writes it).
+    /** @param {string} place */
     const at = (place) => path.join(place, ...(dataRoot && place === checkout ? dataRoot : rootOf(place)).split('/'), FILE);
     const own = at(checkout);
     if (isFile(own)) return own;
@@ -42,6 +62,10 @@ function fileOf(projectRoot, { env = process.env, dataRoot } = {})
 }
 
 // { values, lines, eol }: the loader's values and the file's lines as read (no line ending), its line ending kept.
+/**
+ * @param {string} file
+ * @returns {{ values: Record<string, string>, lines: string[], eol: string }}
+ */
 function read(file)
 {
     const got = layout.readDotenv(file);
@@ -52,28 +76,39 @@ function read(file)
     return { values: got.values, lines, eol: text.includes('\r\n') ? '\r\n' : '\n' };
 }
 
+/** @param {string} line @returns {string | null} */
 const keyOf = (line) => (layout.COMMENT_LINE.test(line) ? null : (layout.DOTENV_LINE.exec(line) || [])[1] || null);
 // A value the reader would read back otherwise (edge spaces, a quoted pair) is quoted on the way in.
+/** @param {string} value @returns {string} */
 const quoted = (value) => (layout.unquote(value) === value ? value : value.includes('"') ? `'${value}'` : `"${value}"`);
 
 // The lines after `updates` ({ KEY: value | null }): a key's last line takes the value (its `export` kept), null drops
 // every line of the key, a key with no line is appended in `order`.
+/**
+ * @param {string[]} lines
+ * @param {Updates} updates
+ * @param {readonly string[]} order
+ * @returns {string[]}
+ */
 function applied(lines, updates, order)
 {
     const out = [...lines];
+    /** @type {[string, string][]} */
     const fresh = [];
     for (const [key, value] of Object.entries(updates))
     {
         const at = out.map((line, i) => (keyOf(line) === key ? i : -1)).filter((i) => i >= 0);
         if (value === null) { for (const i of at.reverse()) out.splice(i, 1); continue; }
         const line = `${key}=${quoted(String(value))}`;
-        if (at.length) out[at[at.length - 1]] = `${/^\s*(?:export\s+)?/.exec(out[at[at.length - 1]])[0]}${line}`;
+        if (at.length) out[/** @type {number} */ (at[at.length - 1])] = `${/** @type {RegExpExecArray} */ (/^\s*(?:export\s+)?/.exec(/** @type {string} */ (out[/** @type {number} */ (at[at.length - 1])])))[0]}${line}`;
         else fresh.push([key, line]);
     }
+    /** @param {string} key */
     const rank = (key) => { const i = order.indexOf(key); return i < 0 ? order.length : i; };
     fresh.sort((a, b) => rank(a[0]) - rank(b[0]));
     return [...out, ...fresh.map(([, line]) => line)];
 }
+/** @param {string[]} lines @param {string} eol @returns {string} */
 const render = (lines, eol) => (lines.length ? `${lines.join(eol)}${eol}` : '');
 
 // Writes `updates` into `file` under its lock. { changed } - false with no `why` when the file already says it.
@@ -82,6 +117,12 @@ const render = (lines, eol) => (lines.length ? `${lines.join(eol)}${eol}` : '');
 // The lock's wait is three rename budgets (W1, burn-down 2026-11-04): a live holder may spend all of `retryMs` on its
 // rename before it lets go, so a waiter that gave up at that same budget read a live run as 'locked' (Windows CI).
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/**
+ * @param {string} file
+ * @param {Updates} updates
+ * @param {WriteOptions} [options]
+ * @returns {{ changed: boolean, why?: string }}
+ */
 function write(file, updates, { order = layout.VARIABLE_KEYS, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000, rename = fs.renameSync } = {})
 {
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); }
@@ -103,7 +144,7 @@ function write(file, updates, { order = layout.VARIABLE_KEYS, now = Date.now, sl
             for (;;)
             {
                 try { rename(tmp, file); break; }
-                catch (e) { if (!e || !BUSY.has(e.code) || now() - start >= retryMs) throw e; sleep(STEP_MS); }
+                catch (e) { if (!e || !BUSY.has(/** @type {string} */ (/** @type {NodeJS.ErrnoException} */ (e).code)) || now() - start >= retryMs) throw e; sleep(STEP_MS); }
             }
         }
         catch
@@ -124,6 +165,7 @@ function write(file, updates, { order = layout.VARIABLE_KEYS, now = Date.now, sl
 }
 
 // git tracks the file (a teammate's project-scope install committed it). No git, or no repository: not tracked.
+/** @param {string} file @returns {boolean} */
 function tracked(file)
 {
     try
@@ -140,28 +182,38 @@ function tracked(file)
 // file the user wrote there is kept as it is (docs.ensureDataIgnore), so it is not - or an agent folder's `.gitignore`
 // holding one of the stack's texts byte for byte (agent-folders: a docs root kept under `.claude` is no rule of the project's). No git, or no repository: not ignored.
 // `rel` (3.12): another path under the root - the docs root's, read when an install leaves local scope.
+/**
+ * @param {string} projectRoot
+ * @param {string} dataRoot
+ * @param {string | null} [rel]
+ * @returns {IgnoreVerdict}
+ */
 function ignoreVerdict(projectRoot, dataRoot, rel = null)
 {
     const root = String(dataRoot).replace(/\\/g, '/').replace(/\/+$/, '');
     rel ??= `${root}/${FILE}`;
+    /** @param {string[]} args */
     const git = (args) => rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', ...args],
         { cwd: projectRoot, encoding: 'utf8', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
     if (git(['check-ignore', '-q', '--', rel]).status !== 0) return { ignored: false };
     const m = /^(.*?):(\d+):/.exec(String(git(['check-ignore', '-v', '--', rel]).stdout || ''));
     if (!m) return { ignored: true };
     // -v names a .gitignore from the repository's top, never the cwd.
+    /** @param {string} p */
     const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
     const top = String(git(['rev-parse', '--show-toplevel']).stdout || '').trim();
     const mine = path.join(projectRoot, ...root.split('/'), '.gitignore');
     let head = '';
     try { head = fs.readFileSync(mine, 'utf8'); } catch { /* the rule's file is elsewhere */ }
-    const ruleFile = Boolean(top) && real(path.resolve(top, m[1]));
+    const ruleFile = Boolean(top) && real(path.resolve(top, /** @type {string} */ (m[1])));
+    /** @type {string | null} */
     let ruleText = null;
-    try { ruleText = fs.readFileSync(ruleFile, 'utf8'); } catch { /* the rule's file is unreadable */ }
+    try { if (ruleFile) ruleText = fs.readFileSync(ruleFile, 'utf8'); } catch { /* the rule's file is unreadable */ }
     const own = Boolean(top) && ((ruleFile === real(mine) && head.startsWith(DATA_IGNORE_HEAD)) || isStackText(ruleText));
     return { ignored: true, source: m[1], line: Number(m[2]), own };
 }
 // The line D6 prints for an ignored file.
+/** @param {string} dataRoot @param {IgnoreVerdict} verdict @returns {string} */
 const ignoredLine = (dataRoot, verdict) =>
 {
     const src = String(verdict.source || '');
@@ -171,6 +223,7 @@ const ignoredLine = (dataRoot, verdict) =>
 };
 
 // The project's settings.local.json: its parsed object, or null when absent or unparseable (D4 step 2 skips it).
+/** @param {string} projectRoot @returns {LocalSettings | null} */
 function localSettings(projectRoot)
 {
     const file = path.join(projectRoot, '.claude', LOCAL);
@@ -184,14 +237,21 @@ function localSettings(projectRoot)
 }
 // settings.local.json for a D6 write (mode v2 stage 2: the stack's file at every scope): the file read above, made when
 // absent, with an `env` object. A file there that does not parse is refused whole - never rewritten from nothing.
+/**
+ * @param {string} projectRoot
+ * @param {LocalSettings | null} local
+ * @returns {LocalWithEnv}
+ */
 function localForWrite(projectRoot, local)
 {
     const file = path.join(projectRoot, '.claude', LOCAL);
     if (!local && fs.existsSync(file)) throw new Error(`.claude/${LOCAL} cannot be read - fix it, then run the set again`);
+    /** @type {LocalSettings} */
     const held = local || { file, data: {}, text: null };
     if (!held.data.env || typeof held.data.env !== 'object' || Array.isArray(held.data.env)) held.data.env = {};
-    return held;
+    return /** @type {LocalWithEnv} */ (held);
 }
+/** @param {LocalSettings | null} local @param {string} key @returns {local is LocalWithEnv} */
 const heldLocally = (local, key) =>
 {
     const env = local && local.data.env;
@@ -200,6 +260,10 @@ const heldLocally = (local, key) =>
 };
 
 // [key, value] pairs from `KEY=value` strings, [key, value] tuples or an object; a malformed word keeps a null key.
+/**
+ * @param {Array<string | [string, unknown]> | Record<string, unknown> | null | undefined} input
+ * @returns {Array<[string | null | undefined, unknown]>}
+ */
 function pairsOf(input)
 {
     if (!Array.isArray(input)) return Object.entries(input || {});
@@ -217,6 +281,12 @@ function pairsOf(input)
 // the stack's file at every scope since mode v2 stage 2, in the same write as `toLocal`.
 // `team`: the value is the team's (the docs-versioning seed at project scope, C7) - a key settings.local.json holds is
 // still written to .variables, and the developer's own value is left as it is.
+/**
+ * @param {string} projectRoot
+ * @param {Array<string | [string, unknown]> | Record<string, unknown> | null | undefined} pairs
+ * @param {{ scope?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, team?: boolean | undefined }} [options]
+ * @returns {{ written: string[], toLocal: string[], toSettings: string[], refused: string[] }}
+ */
 function set(projectRoot, pairs, { scope, env = process.env, log = console.log, team = false } = {})
 {
     const root = path.resolve(projectRoot);
@@ -224,11 +294,15 @@ function set(projectRoot, pairs, { scope, env = process.env, log = console.log, 
     const file = fileOf(root, { env });
     const rel = path.relative(root, file).split(path.sep).join('/') || FILE;
     let local = localSettings(root);
-    const result = { written: [], toLocal: [], toSettings: [], refused: [] };
+    const result = { written: /** @type {string[]} */ ([]), toLocal: /** @type {string[]} */ ([]), toSettings: /** @type {string[]} */ ([]), refused: /** @type {string[]} */ ([]) };
+    /** @type {Updates} */
     const updates = {};
+    /** @param {string} key @param {string} why */
     const refuse = (key, why) => { result.refused.push(key); log(`!! variables: ${key} ${why}`); };
     let localChanged = false;
+    /** @type {boolean | undefined} */
     let fileTracked;
+    /** @type {IgnoreVerdict | undefined} */
     let verdict;
     for (const [key, raw] of pairsOf(pairs))
     {
@@ -261,20 +335,20 @@ function set(projectRoot, pairs, { scope, env = process.env, log = console.log, 
         if (runScope !== 'local' && (verdict ??= ignoreVerdict(root, rootOf(root))).ignored)
         {
             local = localForWrite(root, local);
-            if (value === null) delete local.data.env[key];
-            else local.data.env[key] = value;
+            if (value === null) delete /** @type {LocalWithEnv} */ (local).data.env[key];
+            else /** @type {LocalWithEnv} */ (local).data.env[key] = value;
             localChanged = true;
             result.toSettings.push(key);
             continue;
         }
         updates[key] = value;
     }
-    if (localChanged)
+    if (localChanged && local)
     {
         fs.mkdirSync(path.dirname(local.file), { recursive: true });
         fs.writeFileSync(local.file, stringifyLike(local.data, formatOf(local.text)));
     }
-    if (result.toSettings.length) log(ignoredLine(rootOf(root), verdict));
+    if (verdict && result.toSettings.length) log(ignoredLine(rootOf(root), verdict));
     if (result.toSettings.length) log(`variables: ${result.toSettings.join(', ')} written to .claude/${LOCAL}`);
     const keys = Object.keys(updates);
     if (keys.length)
@@ -295,6 +369,11 @@ function set(projectRoot, pairs, { scope, env = process.env, log = console.log, 
 
 // Each variable's effective value and where it comes from: `own`, `from <rel>` (a linked member), `settings.local.json`,
 // `env` (a launch or un-migrated settings value) or `default` (the catalog's, nothing set).
+/**
+ * @param {string} projectRoot
+ * @param {{ env?: Env | undefined, catalog?: CatalogRow[] | undefined }} [options]
+ * @returns {{ key: string, value: unknown, source: string }[]}
+ */
 function show(projectRoot, { env = process.env, catalog = CATALOG() } = {})
 {
     const root = path.resolve(projectRoot);
@@ -306,7 +385,7 @@ function show(projectRoot, { env = process.env, catalog = CATALOG() } = {})
             const at = from[key];
             return { key, value: values[key], source: at === 'own' || at === LOCAL || at === 'env' ? at : `from ${at}` };
         }
-        const row = catalog.find((r) => r.key === key) || {};
+        const row = /** @type {Partial<CatalogRow>} */ (catalog.find((r) => r.key === key) || {});
         return { key, value: String(row.default ?? ''), source: 'default' };
     });
 }

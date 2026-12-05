@@ -26,7 +26,7 @@ const { placement, LIBRARY } = placementLib;
 const require = createRequire(import.meta.url);
 
 interface Place { plugins: Record<string, { skills: string[]; agents: string[] }>; library: { skills: string[] } }
-interface ScopedOptions { placement?: Place; agentsDir?: string }
+interface ScopedOptions { placement?: Place; agentsDir?: string; graph?: unknown; recs?: unknown }
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const AGENTS_DIR = path.join(REPO, 'stack/agents');

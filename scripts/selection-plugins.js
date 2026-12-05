@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 'use strict';
 // Turns a SELECTION file into the plugin set that carries it, for the installers.
 //
@@ -17,25 +18,39 @@ const { placement, CORE } = require('./plugin-placement.js');
 
 const REPO = path.resolve(__dirname, '..');
 
+/** @typedef {{ skills: Set<string>, agents: Set<string>, mcps: Set<string> }} Picked */
+/** @typedef {{ skills: string[], agents: string[] }} ItemLists */
+/** @typedef {{ placement?: ReturnType<typeof placement> | undefined, graph?: unknown, recs?: unknown }} PlaceOptions */
+
+/**
+ * @param {string} file
+ * @returns {Picked}
+ */
 function readSelection(file)
 {
     let raw;
     try { raw = fs.readFileSync(file, 'utf8'); }
-    catch (err) { throw new Error(`selection-plugins: cannot read ${file} - ${err.message}`); }
+    catch (err) { throw new Error(`selection-plugins: cannot read ${file} - ${/** @type {Error} */ (err).message}`); }
     return parseSelectionText(raw);
 }
 
 // The same parse over text already in hand - the installer holds the selection as lines, not as a
 // file, on the `--installed-only` route where nothing was ever written to disk.
+/**
+ * @param {unknown} raw
+ * @returns {Picked}
+ */
 function parseSelectionText(raw)
 {
+    /** @type {Picked} */
     const picked = { skills: new Set(), agents: new Set(), mcps: new Set() };
     for (const line of String(raw).split('\n'))
     {
         const m = line.trim().match(/^(skill|agent|mcp)\s+(\S+)$/);
         if (!m) continue;
-        if (m[1] === 'mcp') { picked.mcps.add(mcpPlugin(m[2])); continue; }
-        picked[m[1] === 'skill' ? 'skills' : 'agents'].add(m[2].replace(/\.md$/, ''));
+        const name = /** @type {string} */ (m[2]);
+        if (m[1] === 'mcp') { picked.mcps.add(mcpPlugin(name)); continue; }
+        picked[m[1] === 'skill' ? 'skills' : 'agents'].add(name.replace(/\.md$/, ''));
     }
     return picked;
 }
@@ -45,11 +60,20 @@ function parseSelectionText(raw)
 // single `<n>`, and what keeps a project from loading a server it did not pick (all of a plugin's
 // servers load together). So the mapping is the IDENTITY, and the one expanded family is expanded
 // BEFORE it reaches here: the caller passes `chrome-control`, not `browser`.
+/**
+ * @param {unknown} server
+ * @returns {string}
+ */
 function mcpPlugin(server)
 {
     return String(server);
 }
 
+/**
+ * @param {{ skills: Iterable<string>, agents: Iterable<string>, mcps?: Iterable<string> | undefined }} picked
+ * @param {PlaceOptions} [options]
+ * @returns {{ plugins: string[], copy: ItemLists }}
+ */
 function pluginsFor(picked, options = {})
 {
     const place = options.placement || placement(options);
@@ -61,14 +85,16 @@ function pluginsFor(picked, options = {})
     }
     // The core is always enabled: it carries the guided-walk commands, the hooks and every seat.
     const wanted = new Set([CORE]);
+    /** @type {ItemLists} */
     const copy = { skills: [], agents: [] };
+    /** @param {string} name */
     const add = (name) =>
     {
         if (!place.plugins[name] || wanted.has(name)) return;
         wanted.add(name);
         for (const dep of place.plugins[name].dependencies) add(dep);
     };
-    for (const kind of ['skills', 'agents'])
+    for (const kind of /** @type {const} */ (['skills', 'agents']))
     {
         for (const item of [...picked[kind]].sort())
         {
@@ -85,13 +111,19 @@ function pluginsFor(picked, options = {})
 
 // The inverse direction, for a reader that has the ENABLED PLUGINS and needs the set they carry -
 // the `--installed-only` derivation, which on this route finds the library copies on disk.
+/**
+ * @param {Iterable<unknown>} names
+ * @param {PlaceOptions} [options]
+ * @returns {ItemLists}
+ */
 function itemsOf(names, options = {})
 {
     const place = options.placement || placement(options);
+    /** @type {ItemLists} */
     const out = { skills: [], agents: [] };
     for (const name of names)
     {
-        const bare = String(name).split('@')[0];
+        const bare = /** @type {string} */ (String(name).split('@')[0]);
         const plug = place.plugins[bare];
         if (!plug) continue;
         out.skills.push(...plug.skills);
@@ -102,8 +134,13 @@ function itemsOf(names, options = {})
     return out;
 }
 
+/**
+ * @param {string[]} argv
+ * @returns {number}
+ */
 function main(argv)
 {
+    /** @param {string} flag */
     const arg = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : null; };
     const items = arg('--items');
     if (items)
@@ -131,7 +168,7 @@ if (require.main === module)
 {
     require('../stack/hooks/hook-prelude.js').blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
-    catch (err) { console.error(String(err.message || err)); process.exit(1); }
+    catch (err) { console.error(String(/** @type {Error} */ (err).message || err)); process.exit(1); }
 }
 
 module.exports = { mcpPlugin, readSelection, parseSelectionText, pluginsFor, itemsOf, REPO };
