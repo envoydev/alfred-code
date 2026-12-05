@@ -71,7 +71,7 @@ for (const [shape, mutate] of Object.entries(HARD))
 const RACE_SCRIPT = `
 const [repo, shape] = process.argv.slice(1);
 const fs = require('node:fs'); const path = require('node:path');
-const nested = require(${JSON.stringify(path.join(REPO, 'scripts', 'install', 'nested.js'))});
+const nested = require(${JSON.stringify(path.join(REPO, 'scripts', 'install', 'nested.mts'))});
 const checked = nested.check({ root: repo, rel: 'pkg' });
 if (checked.why) { console.log(JSON.stringify({ why: checked.why })); process.exit(0); }
 const pkg = path.join(repo, 'pkg');

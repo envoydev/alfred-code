@@ -35,7 +35,7 @@ const stamp = require('./install/stamp.js');
 // Lazy, and workspace.js must never require settings.js, copy.js or uninstall.js at the top either: they reach `hook-prelude.js`
 // (settings.js -> derive-state.js -> hook-prelude.js, and copy.js), whose line 67 runs `layout.applyVariables(<cwd project>)` at load
 // and changes `process.env`, which `role --answer leave` then reads (AC15, AC24 of install-workspace.test.mts).
-const nestedMod = () => require('./install/nested.js');
+const nestedMod = () => require('./install/nested.mts');
 const includeFx = () => require('./workspace-include/effects.js');
 const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-include/constants.mts');
 const rt = require('./install/runtime.mts');
@@ -731,7 +731,7 @@ function checkLoadsVerb(out)
     else out(`!! check-loads: the probe failed - ${r.why}`);
 }
 
-// The stack's own files out of an install nested in the root's repository; the checks and the steps are install/nested.js.
+// The stack's own files out of an install nested in the root's repository; the checks and the steps are install/nested.mts.
 function removeNestedVerb(out)
 {
     const root = rootArg();

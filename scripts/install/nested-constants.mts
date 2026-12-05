@@ -1,4 +1,4 @@
-// The named values of remove-nested (install/nested.js and nested-guard.mts).
+// The named values of remove-nested (install/nested.mts and nested-guard.mts).
 
 // Every path below the nested folder a removal step reads, writes or deletes through: a link at one, or one that resolves
 // outside the folder, refuses the verb. The stamp's own file and the tool-ignore files its record names are added at the call.

@@ -1,45 +1,58 @@
-'use strict';
 // Workspace versioning, task 6 (D4 / D8): the agent-folder pass - `local` keeps `.claude` and `.cursor` out of git through
 // one `.gitignore` each - and uninstall taking the stack's texts back. The pure table first, then the pass on temp
 // repositories, then whole installer runs.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
-const rt = require('./install/runtime.mts');
-const { folderPlan } = require('./install/agent-folders/plan.mts');
-const { apply } = require('./install/agent-folders/effects.mts');
-const { trackedNotice, ownNotice } = require('./install/agent-folders/constants.mts');
-const variables = require('./install/variables.js');
-const docs = require('./install/docs.js');
-const { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE } = require('../stack/mcp/data-root.js');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import dataRoot from '../stack/mcp/data-root.js';
+import docsModule from './install/docs.js';
+import { ownNotice, trackedNotice } from './install/agent-folders/constants.mts';
+import { apply } from './install/agent-folders/effects.mts';
+import { folderPlan } from './install/agent-folders/plan.mts';
+import * as rt from './install/runtime.mts';
+import variablesModule from './install/variables.js';
+import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
+
+const require = createRequire(import.meta.url);
+const variables = variablesModule as unknown as VariablesApi;
+const docs = docsModule as unknown as DocsApi;
+// The agent-folder pass types its runtime narrower than the real module's overloads; the call it makes is the same.
+const runtime = rt as unknown as Parameters<typeof apply>[0]['rt'];
+const { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE } = dataRoot;
+
+type FolderFacts = Parameters<typeof folderPlan>[0];
+// The JavaScript modules whose inferred types do not hold here (a `null` default reads as the only value): the members this file uses.
+interface VariablesApi { ignoreVerdict(projectRoot: string, dataRoot: string, rel?: string | null): { ignored: boolean; source?: string; line?: number; own?: boolean } }
+interface DocsApi { docsVersioningAdvice(options: { projectRoot: string; docsPath: string; scope: string; dataRoot: string }): { value: string; firm: boolean } }
+interface RunOptions { scope?: string; versioning?: string | null; told?: string[]; created?: string[]; second?: boolean; skip?: Record<string, string | null> }
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-folders-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 let seq = 0;
-const project = ({ repo = true } = {}) =>
+const project = ({ repo = true }: { repo?: boolean } = {}): string =>
 {
     const root = path.join(TMP, `p-${seq++}`);
     fs.mkdirSync(root, { recursive: true });
     if (repo) git(root, 'init', '-q');
     return fs.realpathSync.native(root);
 };
-const read = (root, ...rel) => { try { return fs.readFileSync(path.join(root, ...rel), 'utf8'); } catch { return null; } };
-const put = (root, rel, text) => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-const run = (root, { scope = 'project', versioning = 'local', told = [], created = [], second = false, skip } = {}) =>
+const read = (root: string, ...rel: string[]): string | null => { try { return fs.readFileSync(path.join(root, ...rel), 'utf8'); } catch { return null; } };
+const put = (root: string, rel: string, text: string): void => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+const run = (root: string, { scope = 'project', versioning = 'local', told = [], created = [], second = false, skip }: RunOptions = {}) =>
 {
-    const lines = [];
-    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }) });
+    const lines: string[] = [];
+    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt: runtime, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }) });
     return { lines, ...record };
 };
 
-const PLAN = { folder: '.claude', scope: 'project', versioning: 'local', have: null, tracked: false, inRepo: true, told: [], created: [] };
-const PLAN_TABLE = [
+const PLAN: FolderFacts = { folder: '.claude', scope: 'project', versioning: 'local', have: null, tracked: false, inRepo: true, told: [], created: [] };
+const PLAN_TABLE: [string, Partial<FolderFacts>, Record<string, unknown>][] = [
     ['local scope keeps today\'s text on .claude', { scope: 'local', versioning: 'local' }, { action: 'write', text: CLAUDE_IGNORE }],
     ['local scope with versioning git still keeps today\'s text', { scope: 'local', versioning: 'git' }, { action: 'write', text: CLAUDE_IGNORE }],
     ['project + local writes the versioning text on .claude', {}, { action: 'write', text: CLAUDE_VERSIONING_IGNORE }],
@@ -62,8 +75,8 @@ const PLAN_TABLE = [
     ['tracked and not told: tell with the exact notice', { tracked: true }, { action: 'tell', line: '!! .claude: git tracks files under it - versioning local cannot hide it; untrack them (git rm -r --cached .claude) to keep it out', entry: '.claude' }],
     ['tracked and told: keep', { tracked: true, told: ['.claude'] }, { action: 'keep' }],
     ['not in a repository: keep', { inRepo: false }, { action: 'keep' }],
-    ['the stack\'s first line plus one more is the user\'s: kept and named once', { have: `${CLAUDE_VERSIONING_IGNORE}!shared.md\n` }, { action: 'tell', line: ownNotice('.claude'), entry: 'own:.claude' }],
-    ['a user file at .cursor is kept and named once', { folder: '.cursor', have: '*.log\n' }, { action: 'tell', line: ownNotice('.cursor'), entry: 'own:.cursor' }],
+    ['the stack\'s first line plus one more is the user\'s: kept and named once', { have: `${CLAUDE_VERSIONING_IGNORE}!shared.md\n` }, { action: 'tell', line: ownNotice('.claude', CLAUDE_VERSIONING_IGNORE), entry: 'own:.claude' }],
+    ['a user file at .cursor is kept and named once', { folder: '.cursor', have: '*.log\n' }, { action: 'tell', line: ownNotice('.cursor', CURSOR_VERSIONING_IGNORE), entry: 'own:.cursor' }],
     ['a user file already named is kept silently', { folder: '.cursor', have: '*.log\n', told: ['own:.cursor'] }, { action: 'keep' }],
     ['a user file is not named where the stack would write nothing', { versioning: 'git', have: '*.log\n' }, { action: 'keep' }],
 ];
@@ -72,7 +85,7 @@ for (const [name, input, expected] of PLAN_TABLE)
 
 test('folderPlan: the notice is the one the brief names, per folder', () =>
 {
-    assert.strictEqual(trackedNotice('.cursor'), '!! .cursor: git tracks files under it - versioning local cannot hide it; untrack them (git rm -r --cached .cursor) to keep it out');
+    assert.strictEqual(trackedNotice('.cursor', CURSOR_VERSIONING_IGNORE), '!! .cursor: git tracks files under it - versioning local cannot hide it; untrack them (git rm -r --cached .cursor) to keep it out');
 });
 
 test('folderPlan: at local scope a notice on .claude names the local install, not versioning local', () =>
@@ -81,7 +94,9 @@ test('folderPlan: at local scope a notice on .claude names the local install, no
     assert.strictEqual(tracked.line, '!! .claude: git tracks files under it - a local install cannot hide it; untrack them (git rm -r --cached .claude) to keep it out');
     const own = folderPlan({ ...PLAN, scope: 'local', versioning: 'git', have: '*.log\n' });
     assert.strictEqual(own.line, '!! .claude/.gitignore: not the stack\'s text, so it is yours and stays - a local install does not hide .claude until its rule is in that file');
-    assert.match(folderPlan({ ...PLAN, scope: 'project', have: '*.log\n' }).line, /versioning local does not hide \.claude/, 'at project scope versioning is the cause');
+    const projectOwn = folderPlan({ ...PLAN, scope: 'project', have: '*.log\n' });
+    assert.ok(projectOwn.line !== undefined);
+    assert.match(projectOwn.line, /versioning local does not hide \.claude/, 'at project scope versioning is the cause');
 });
 
 test('apply: versioning local at project scope writes both files, makes .cursor and records it', () =>
@@ -154,7 +169,7 @@ test('apply: a file of the user\'s - even the stack\'s first line plus more - is
     put(root, '.claude/.gitignore', mine);
     put(root, '.cursor/.gitignore', '*.tmp\n');
     const first = run(root, { versioning: 'local' });
-    assert.deepStrictEqual(first.lines, [`  ${ownNotice('.claude')}`, `  ${ownNotice('.cursor')}`]);
+    assert.deepStrictEqual(first.lines, [`  ${ownNotice('.claude', CLAUDE_VERSIONING_IGNORE)}`, `  ${ownNotice('.cursor', CURSOR_VERSIONING_IGNORE)}`]);
     assert.deepStrictEqual(first.toldTracked, ['own:.claude', 'own:.cursor']);
     let record = first;
     for (const versioning of ['git', 'local'])
@@ -190,7 +205,7 @@ test('apply: a folder git tracks files in gets no file and one notice, told once
     git(root, 'commit', '-q', '-m', 'team file');
     const first = run(root);
     assert.strictEqual(read(root, '.claude', '.gitignore'), null);
-    assert.deepStrictEqual(first.lines.filter((l) => l.includes('!!')), [`  ${trackedNotice('.claude')}`]);
+    assert.deepStrictEqual(first.lines.filter((l) => l.includes('!!')), [`  ${trackedNotice('.claude', CLAUDE_VERSIONING_IGNORE)}`]);
     assert.deepStrictEqual(first.toldTracked, ['.claude']);
     assert.strictEqual(read(root, '.cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE, '.cursor is a folder of its own');
     const again = run(root, { told: first.toldTracked, created: first.createdDirs });
@@ -217,7 +232,9 @@ test('apply: a failed write is one !! line naming the file and records nothing',
         const result = run(root);
         const bang = result.lines.filter((l) => l.includes('!!'));
         assert.strictEqual(bang.length, 1, result.lines.join('\n'));
-        assert.match(bang[0], /^ {2}!! \.cursor\/\.gitignore could not be written/);
+        const bangLine = bang[0];
+        assert.ok(bangLine !== undefined);
+        assert.match(bangLine, /^ {2}!! \.cursor\/\.gitignore could not be written/);
         assert.deepStrictEqual(result.createdDirs, []);
         assert.deepStrictEqual(result.toldTracked, []);
     }
@@ -237,7 +254,9 @@ test('apply: an unwritable .claude keeps the stack text on local -> git, with on
         const back = run(root, { versioning: 'git', told: on.toldTracked, created: on.createdDirs });
         const bang = back.lines.filter((l) => l.includes('!!'));
         assert.strictEqual(bang.length, 1, back.lines.join('\n'));
-        assert.match(bang[0], /^ {2}!! \.claude\/\.gitignore could not be removed/);
+        const bangLine = bang[0];
+        assert.ok(bangLine !== undefined);
+        assert.match(bangLine, /^ {2}!! \.claude\/\.gitignore could not be removed/);
         assert.strictEqual(read(root, '.claude', '.gitignore'), CLAUDE_VERSIONING_IGNORE, 'the file stays');
         assert.deepStrictEqual([back.toldTracked, back.failed], [on.toldTracked, ['.claude']]);
     }
@@ -265,7 +284,9 @@ test('apply: a wanted text replaces the other stack text in place', () =>
     put(root, '.claude/.gitignore', CLAUDE_IGNORE);
     const result = run(root, { scope: 'project', versioning: 'local' });
     assert.strictEqual(read(root, '.claude', '.gitignore'), CLAUDE_VERSIONING_IGNORE);
-    assert.match(result.lines[0], /^ {2}\.claude\/\.gitignore rewritten - versioning local keeps \.claude out of git$/);
+    const firstLine = result.lines[0];
+    assert.ok(firstLine !== undefined);
+    assert.match(firstLine, /^ {2}\.claude\/\.gitignore rewritten - versioning local keeps \.claude out of git$/);
 });
 
 const ROOT_FREE = { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) };
@@ -276,7 +297,7 @@ test('apply: the second pass skips a folder the first pass failed on only while 
     put(root, '.claude/.gitignore', CLAUDE_IGNORE);
     const file = path.join(root, '.claude', '.gitignore');
     fs.chmodSync(file, 0o444);
-    let first;
+    let first: ReturnType<typeof run> | undefined;
     try { first = run(root, { versioning: 'local' }); }
     finally { fs.chmodSync(file, 0o644); }
     assert.deepStrictEqual(first.failed, ['.claude'], 'the write failed');
@@ -302,7 +323,7 @@ test('apply: an own:<folder> entry leaves the record when the file is gone or is
     assert.ok(!told.toldTracked.includes('own:.cursor'), 'a stack text again: the entry goes');
     put(root, '.cursor/.gitignore', '*.log\n');
     const again = run(root, { versioning: 'local', told: gone.toldTracked, created: gone.createdDirs });
-    assert.deepStrictEqual(again.lines.filter((l) => l.includes('.cursor')), [`  ${ownNotice('.cursor')}`], 'a later different user file is named again');
+    assert.deepStrictEqual(again.lines.filter((l) => l.includes('.cursor')), [`  ${ownNotice('.cursor', CURSOR_VERSIONING_IGNORE)}`], 'a later different user file is named again');
     assert.ok(again.toldTracked.includes('own:.cursor'));
 });
 
@@ -312,6 +333,7 @@ test('apply: a stack-to-stack rewrite does not say the folder is hidden now', ()
     put(root, '.claude/.gitignore', CLAUDE_IGNORE);
     const result = run(root, { scope: 'project', versioning: 'local', second: true });
     const line = result.lines.find((l) => l.includes('link homes'));
+    assert.ok(line !== undefined);
     assert.match(line, /rewritten/);
     assert.doesNotMatch(line, /hidden now/);
 });
@@ -319,17 +341,18 @@ test('apply: a stack-to-stack rewrite does not say the folder is hidden now', ()
 const SEL = 'skill markdown-style\nskill javascript\n';
 const COPY = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
 const LOCAL_VERSIONING = ['--scope', 'project', '--docs-versioning', 'local'];
-const stampLines = (repo) => (read(repo, '.claude', 'alfred-code.stamp') || '').split('\n').filter((l) => !/^installed(-ms)?:/.test(l)).join('\n');
-const snapshot = (repo) => ({
+const stampLines = (repo: string): string => (read(repo, '.claude', 'alfred-code.stamp') || '').split('\n').filter((l) => !/^installed(-ms)?:/.test(l)).join('\n');
+const snapshot = (repo: string) => ({
     claude: read(repo, '.claude', '.gitignore'), cursor: read(repo, '.cursor', '.gitignore'), data: read(repo, '.alfred', '.gitignore'),
     variables: read(repo, '.alfred', '.variables'), stamp: stampLines(repo),
 });
-const isLink = (repo, ...rel) => { try { return fs.lstatSync(path.join(repo, ...rel)).isSymbolicLink(); } catch { return false; } };
-const isDir = (repo, ...rel) => { try { return fs.lstatSync(path.join(repo, ...rel)).isDirectory(); } catch { return false; } };
+const isLink = (repo: string, ...rel: string[]): boolean => { try { return fs.lstatSync(path.join(repo, ...rel)).isSymbolicLink(); } catch { return false; } };
+const isDir = (repo: string, ...rel: string[]): boolean => { try { return fs.lstatSync(path.join(repo, ...rel)).isDirectory(); } catch { return false; } };
 
 test('install: versioning local at project scope writes both files, records .cursor and a second run changes nothing', POSIX_ONLY, () =>
 {
     const { steps, outs } = seedRun(['install', 'install'], SEL, { args: [LOCAL_VERSIONING, LOCAL_VERSIONING], env: COPY, each: snapshot });
+    assert.ok(steps[0] !== undefined && outs[0] !== undefined && outs[1] !== undefined);
     assert.strictEqual(steps[0].claude, CLAUDE_VERSIONING_IGNORE);
     assert.strictEqual(steps[0].cursor, CURSOR_VERSIONING_IGNORE);
     assert.match(steps[0].stamp, /^created-dirs: \.cursor$/m);
@@ -347,7 +370,8 @@ test('install: an unwritable .cursor prints its !! line once per run, and the ne
         prepare: (repo) => fs.writeFileSync(path.join(repo, '.cursor'), 'a file, not a folder\n'),
         each: (repo, i) => { const row = { cursor: read(repo, '.cursor', '.gitignore'), stamp: stampLines(repo) }; if (i === 0) fs.rmSync(path.join(repo, '.cursor')); return row; },
     });
-    const said = (out) => (out.match(/^==> {3}!! \.cursor\/\.gitignore could not be written/gm) || []).length;
+    const said = (out: string): number => (out.match(/^==> {3}!! \.cursor\/\.gitignore could not be written/gm) || []).length;
+    assert.ok(steps[0] !== undefined && steps[1] !== undefined && outs[0] !== undefined && outs[1] !== undefined);
     assert.strictEqual(said(outs[0]), 1, outs[0]);
     assert.strictEqual(steps[0].cursor, null);
     assert.strictEqual(said(outs[1]), 0, outs[1]);
@@ -361,6 +385,7 @@ test('install: versioning local then git at project scope turns the links into c
         each: (repo) => ({ ...snapshot(repo), linked: isLink(repo, '.claude', 'skills', 'javascript'), copied: isDir(repo, '.claude', 'skills', 'javascript'),
             cursorDir: fs.existsSync(path.join(repo, '.cursor')) }),
     });
+    assert.ok(steps[0] !== undefined && steps[1] !== undefined);
     assert.strictEqual(steps[0].linked, true, 'hidden .claude: the store and a link');
     assert.strictEqual(steps[0].cursorDir, true);
     assert.strictEqual(steps[1].claude, null);
@@ -414,13 +439,13 @@ test('uninstall: a .claude/.gitignore the user wrote stays', POSIX_ONLY, () =>
 
 test('uninstall: a folder that cannot be written keeps the stack text, with one !! line and no throw', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
 {
-    const { removeAgentFolders } = require('./install/uninstall-command.mts');
+    const { removeAgentFolders } = require('./install/uninstall-command.mts') as typeof import('./install/uninstall-command.mts');
     const root = project();
     put(root, '.cursor/.gitignore', CURSOR_VERSIONING_IGNORE);
     put(root, '.claude/.gitignore', CLAUDE_VERSIONING_IGNORE);
     const cursor = path.join(root, '.cursor');
     fs.chmodSync(cursor, 0o555);
-    const lines = [];
+    const lines: string[] = [];
     try
     {
         assert.doesNotThrow(() => removeAgentFolders({ projectRoot: root, claudeDir: path.join(root, '.claude'), created: ['.cursor'], log: (l) => lines.push(l) }));
@@ -475,6 +500,7 @@ test('install: a .claude/.gitignore of the user\'s is named once and on the stam
         prepare: (repo) => { fs.mkdirSync(path.join(repo, '.claude'), { recursive: true }); fs.writeFileSync(path.join(repo, '.claude', '.gitignore'), '!mine\n'); },
         each: snapshot,
     });
+    assert.ok(steps[0] !== undefined && outs[0] !== undefined && outs[1] !== undefined);
     assert.strictEqual(steps[0].claude, '!mine\n');
     assert.match(steps[0].stamp, /^told-tracked: own:\.claude$/m);
     assert.match(outs[0], /^==> {3}!! \.claude\/\.gitignore: not the stack's text, so it is yours and stays/m);

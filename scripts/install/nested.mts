@@ -1,4 +1,3 @@
-'use strict';
 // REMOVE-NESTED - the stack's own files out of an install that sits in a plain subfolder of the same git repository
 // (workspace.js `remove-nested`; update offers it on a `nested:` row).
 //
@@ -16,20 +15,65 @@
 // Never touched: any `claude plugin` / `claude mcp` call, the account, git's info/exclude, a workspace record, the data
 // root (`.alfred`, but for the store copies the stamp records), the instruction file, a copy edited since it was written,
 // and any file the stamp does not record. A step that fails is a `!!` line, the others run, and the stamp stays then.
-const fs = require('node:fs');
-const path = require('node:path');
-const stampLayer = require('./stamp.js');
-const links = require('./links.js');
-const uninstall = require('./uninstall-command.mts');
-const settings = require('./settings.js');
-const modes = require('./modes.mts');
-const copy = require('./copy.js');
-const mcp = require('./mcp.js');
-const toolIgnores = require('./tool-ignores.mts');
-const guarding = require('./nested-guard.mts');
-const { OUTSIDE_WHY } = require('./nested-constants.mts');
-const workspace = require('./workspace.js');
-const { ENUMS } = require('./args.mts');
+import fs from 'node:fs';
+import path from 'node:path';
+import copyModule from './copy.js';
+import linksModule from './links.js';
+import mcpModule from './mcp.js';
+import settingsModule from './settings.js';
+import stampModule from './stamp.js';
+import workspaceModule from './workspace.js';
+import { ENUMS } from './args.mts';
+import * as guarding from './nested-guard.mts';
+import { OUTSIDE_WHY } from './nested-constants.mts';
+import * as modes from './modes.mts';
+import * as toolIgnores from './tool-ignores.mts';
+import * as uninstall from './uninstall-command.mts';
+
+type Log = (line: string) => void;
+type Exec = (bin: string, argv: string[], options: Record<string, unknown>) => string | Buffer;
+// The ledger a stamp recorded; the guard's own type, with the two kinds this file reads. `check` has refused a stamp with no ledger by then.
+type Ledger = Parameters<typeof guarding.ledgerWithout>[0] & { files?: Record<string, string>; mcp?: Record<string, string> };
+interface LinkRow { path: string; kind: string; hash: string }
+interface LibraryRead { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string> }
+interface Segments { why: string; parts?: undefined }
+interface Named { why?: undefined; parts: string[] }
+interface Refused { why: string; nested?: undefined; file?: undefined; rel?: undefined }
+interface Checked { why?: undefined; nested: string; file: string; rel: string }
+interface CheckOptions { root: string; rel: unknown; exec?: Exec | undefined }
+interface RemoveOptions { nested: string; file: string; rel: string; sourceDir: string; shippedDeny: string[]; out: Log }
+// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
+interface StampApi
+{
+    stampFiles(at: { projectRoot: string }): { read: string | null; write: string };
+    readLedger(file: string): Ledger;
+    readLibrary(file: string): LibraryRead | null;
+    readLinks(file: string): LinkRow[];
+    readToolIgnores(file: string): Record<string, string>;
+    readInstructionsFile(file: string): string;
+    readStampScope(file: string): string;
+    readMcpDenied(file: string): { scope: string; name: string }[];
+}
+interface LinksApi
+{
+    homeOf(projectRoot: string, kind: string, options: { write: boolean }): { dir: string };
+    removeLinks(options: { projectRoot: string; record: LinkRow[]; log: Log }): void;
+}
+interface SettingsApi
+{
+    applyMcpDeny(options: { file: string; lift: string[]; log: Log; note: Log }): void;
+    removeManagedSettings(options: { claudeDir: string; ledger: Ledger; shippedDeny: string[]; mcpRemoved: string[]; scope: string; skip: string[]; log: Log; note: Log }): void;
+}
+interface CopyApi { stampedDocsRoot(projectRoot: string): string | null }
+interface McpApi { removeManagedMcp(options: { mcpFile: string; managed?: Record<string, string> | undefined; log: Log; note: Log }): { removed: string[] } }
+interface WorkspaceApi { sameRepo(childRoot: string, parentRoot: string, options: { exec?: Exec | undefined }): boolean }
+
+const stampLayer = stampModule as unknown as StampApi;
+const links = linksModule as unknown as LinksApi;
+const settings = settingsModule as unknown as SettingsApi;
+const copy = copyModule as unknown as CopyApi;
+const mcp = mcpModule as unknown as McpApi;
+const workspace = workspaceModule as unknown as WorkspaceApi;
 
 const PREFIX = 'remove-nested';
 const STACK_FOLDERS = Object.freeze(['skills', 'agents', 'hooks', 'rules']);
@@ -49,13 +93,13 @@ const LEFTOVER_CAP = 20;
 const LEFTOVER_WHY = 'not in the stamp, or edited since - yours';
 const DATA_ROOT_WHY = 'the data root stays: its docs, state and your own files';
 
-const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
-const realOf = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
-const toPosix = (p) => p.split(path.sep).join('/');
+const isDir = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+const isLink = (p: string): boolean => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+const realOf = (p: string): string | null => { try { return fs.realpathSync.native(p); } catch { return null; } };
+const toPosix = (p: string): string => p.split(path.sep).join('/');
 
 // The refusal for a `--path` before any file is looked at, or the segments it names.
-function segmentsOf(rel)
+export function segmentsOf(rel: unknown): Segments | Named
 {
     if (typeof rel !== 'string' || !rel || rel.includes('\0')) return { why: '--path <rel> is required' };
     if (path.isAbsolute(rel) || path.win32.isAbsolute(rel) || rel.startsWith('/')) return { why: `--path ${rel} is absolute - name a folder below --root` };
@@ -66,13 +110,15 @@ function segmentsOf(rel)
 
 // What stands in the way of removing `rel` below `root`: { why } or { nested, file, rel } - the real folder, its stamp and
 // the rel as written. The checks, in order: the spelling, the folder is the root, no stamp, not the same git repository.
-function check({ root, rel, exec })
+export function check({ root, rel, exec }: CheckOptions): Refused | Checked
 {
     const named = segmentsOf(rel);
-    if (named.why) return { why: named.why };
+    if (named.parts === undefined) return { why: named.why };
     const rootReal = realOf(root);
     const shown = named.parts.join('/') || '.';
     if (!named.parts.length) return { why: `${rel} is the root itself - its install is removed by /alfred-code:uninstall, never here` };
+    // The JavaScript let `path.join(null, ...)` throw this for a root that is not there.
+    if (rootReal === null) throw new TypeError('The "path" argument must be of type string. Received null');
     const spelled = path.join(rootReal, ...named.parts);
     const nested = realOf(spelled);
     if (!nested || !isDir(nested)) return { why: `${shown} holds no Alfred install - no stamp there` };
@@ -91,45 +137,46 @@ function check({ root, rel, exec })
 }
 
 // One log collector per step: the kept lines it reports, the removals it counts, the problems it names.
-function collector({ nested, rel }) {
-    const state = { kept: [], removed: 0, problems: [] };
-    const at = (p) => `${rel}/${p.replace(/^\.\//, '')}`;
-    const keep = (p, why) => state.kept.push(`${PREFIX}: ${rel} kept ${at(p)} - ${why}`);
-    const claude = (p) => `.claude/${p}`;
-    const log = (raw) =>
+function collector({ nested, rel }: { nested: string; rel: string }): { state: { kept: string[]; removed: number; problems: string[] }; log: (raw: unknown) => void } {
+    const state: { kept: string[]; removed: number; problems: string[] } = { kept: [], removed: 0, problems: [] };
+    const at = (p: string): string => `${rel}/${p.replace(/^\.\//, '')}`;
+    const keep = (p: string, why: string): number => state.kept.push(`${PREFIX}: ${rel} kept ${at(p)} - ${why}`);
+    const claude = (p: string): string => `.claude/${p}`;
+    const log = (raw: unknown): void =>
     {
         const line = String(raw);
-        let m;
+        let m: RegExpExecArray | null;
         if (LINE.problem.test(line)) state.problems.push(line.replace(/^\s+!! /, ''));
         else if (LINE.removed.test(line)) state.removed += 1;
-        else if ((m = LINE.settingsKept.exec(line))) keep(claude(m[1]), `${m[2]}: ${m[3]}`);
-        else if ((m = LINE.markerKept.exec(line))) keep(claude(`hooks/${m[1]}`), m[2]);
-        else if ((m = LINE.linkKept.exec(line))) keep(m[1], m[2]);
-        else if ((m = LINE.generatedKept.exec(line))) keep(m[1], m[2]);
-        else if ((m = LINE.copyKept.exec(line))) keep(keptPath(nested, m[1], m[2]), m[3]);
-        else if ((m = LINE.pathKept.exec(line))) keep(m[1], m[2]);
+        else if ((m = LINE.settingsKept.exec(line))) keep(claude(m[1] ?? ''), `${m[2] ?? ''}: ${m[3] ?? ''}`);
+        else if ((m = LINE.markerKept.exec(line))) keep(claude(`hooks/${m[1] ?? ''}`), m[2] ?? '');
+        else if ((m = LINE.linkKept.exec(line))) keep(m[1] ?? '', m[2] ?? '');
+        else if ((m = LINE.generatedKept.exec(line))) keep(m[1] ?? '', m[2] ?? '');
+        else if ((m = LINE.copyKept.exec(line))) keep(keptPath(nested, m[1] ?? '', m[2] ?? ''), m[3] ?? '');
+        else if ((m = LINE.pathKept.exec(line))) keep(m[1] ?? '', m[2] ?? '');
     };
     return { state, log };
 }
 
 // Where an item `uninstall.js` named as `<kind> <name>` sits in the nested folder, for the kept line.
-function keptPath(nested, kind, name)
+function keptPath(nested: string, kind: string, name: string): string
 {
-    const candidates = {
+    const table: Record<string, [string, ...string[]]> = {
         skill: [`.claude/skills/${name}`, `.alfred/stack/skills/${name}`],
         agent: [`.claude/agents/${name}.md`, `.claude/agents/${name}`, `.alfred/stack/agents/${name}`, `.alfred/stack/agents/${name}.md`],
         rule: [`.alfred/stack/rules/${name}.md`, `.claude/rules/${name}.md`],
         hook: [`.claude/hooks/${name}`],
         mcp: ['.mcp.json'],
         file: [`.claude/${name}`],
-    }[kind] || [`.claude/${name}`];
+    };
+    const candidates: [string, ...string[]] = table[kind] || [`.claude/${name}`];
     return candidates.find((p) => fs.existsSync(path.join(nested, ...p.split('/')))) || candidates[0];
 }
 
 // Every file still under `dir`, as paths below `base`; a link counts as one.
-function filesUnder(dir, base)
+function filesUnder(dir: string, base: string): string[]
 {
-    let entries;
+    let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
     catch { return []; }
     return entries.flatMap((d) => (d.isDirectory() && !d.isSymbolicLink() ? filesUnder(path.join(dir, d.name), base) : [toPosix(path.relative(base, path.join(dir, d.name)))]));
@@ -137,9 +184,9 @@ function filesUnder(dir, base)
 
 // The kept lines no step named: what is left in the nested `.claude`, the root files the stamp's rows reach (`extra`:
 // `.mcp.json`, the tool-ignore files) and the data root.
-function leftoverLines({ nested, rel, known, extra = [] })
+function leftoverLines({ nested, rel, known, extra = [] }: { nested: string; rel: string; known: string[]; extra?: string[] }): string[]
 {
-    const mine = (p) => `${PREFIX}: ${rel} kept ${rel}/${p} - ${LEFTOVER_WHY}`;
+    const mine = (p: string): string => `${PREFIX}: ${rel} kept ${rel}/${p} - ${LEFTOVER_WHY}`;
     const left = [...filesUnder(path.join(nested, '.claude'), nested), ...extra.filter((p) => fs.lstatSync(path.join(nested, p), { throwIfNoEntry: false }))].map(mine)
         .filter((line) => !known.some((k) => k.startsWith(`${line.slice(0, line.indexOf(' - '))} - `)));
     const shown = left.slice(0, LEFTOVER_CAP);
@@ -148,16 +195,16 @@ function leftoverLines({ nested, rel, known, extra = [] })
     return shown;
 }
 
-function removeFile(file, log)
+function removeFile(file: string, log: Log): boolean
 {
     try { fs.rmSync(file, { force: true }); return true; }
-    catch (e) { log(`  !! ${path.basename(file)} could not be removed (${e.code || e.message})`); return false; }
+    catch (e) { log(`  !! ${path.basename(file)} could not be removed (${(e as NodeJS.ErrnoException).code || (e as Error).message})`); return false; }
 }
 
-const SETTINGS_FILES = Object.freeze(['settings.json', 'settings.local.json']);
+const SETTINGS_FILES = Object.freeze(['settings.json', 'settings.local.json'] as const);
 
 // Steps a-g over `nested`; `out(line)` prints. Returns the exit code: 0, or 1 when a step reported a problem.
-function removeNested({ nested, file, rel, sourceDir, shippedDeny, out })
+export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }: RemoveOptions): number
 {
     const claudeDir = path.join(nested, '.claude');
     const ledger = stampLayer.readLedger(file);
@@ -169,19 +216,19 @@ function removeNested({ nested, file, rel, sourceDir, shippedDeny, out })
     const scope = rawScope === 'global' ? 'user' : ENUMS.scope.values.includes(rawScope) ? rawScope : 'project';
     // Read before the steps: the generated-rules step needs the docs root the docs-root rule names, and a stack-copies step removes that rule.
     const docsPath = copy.stampedDocsRoot(nested) || '.alfred/docs';
-    const home = (kind) => links.homeOf(nested, kind, { write: false }).dir;
+    const home = (kind: string): string => links.homeOf(nested, kind, { write: false }).dir;
     const { state, log } = collector({ nested, rel });
     const guard = guarding.guardFor(nested);
     const failures = [];
-    const step = (name, run) =>
+    const step = (name: string, run: () => void): void =>
     {
         try { run(); }
-        catch (e) { failures.push(`${PREFIX}: ${rel} - ${name} failed: ${e.message}`); }
+        catch (e) { failures.push(`${PREFIX}: ${rel} - ${name} failed: ${(e as Error).message}`); }
     };
-    const note = (m) => failures.push(`${PREFIX}: ${rel} - ${m}`);
-    const at = (name) => path.join(nested, ...name.split('/'));
+    const note = (m: string): number => failures.push(`${PREFIX}: ${rel} - ${m}`);
+    const at = (name: string): string => path.join(nested, ...name.split('/'));
     // A file the removal would write that does not pass the guard is named and left; true when it may be touched.
-    const mayWrite = (name) =>
+    const mayWrite = (name: string): boolean =>
     {
         if (guard.canWrite(at(name))) return true;
         if (fs.lstatSync(at(name), { throwIfNoEntry: false })) log(`  kept: ${name} - ${OUTSIDE_WHY}`);
@@ -205,7 +252,7 @@ function removeNested({ nested, file, rel, sourceDir, shippedDeny, out })
         if (!guard.canEnter(path.join(claudeDir, 'rules'))) { log(`  kept: .claude/rules - ${OUTSIDE_WHY}`); return; }
         uninstall.removeGeneratedRules({ claudeDir, projectRoot: nested, sourceDir, docsPath, log });
     });
-    let mcpRemoved = [];
+    let mcpRemoved: string[] = [];
     step('mcp file', () =>
     {
         if (!Object.keys(ledger.mcp || {}).length || !mayWrite('.mcp.json')) return;
@@ -255,4 +302,3 @@ function removeNested({ nested, file, rel, sourceDir, shippedDeny, out })
     return failures.length || skipped ? 1 : 0;
 }
 
-module.exports = { check, removeNested, segmentsOf };
