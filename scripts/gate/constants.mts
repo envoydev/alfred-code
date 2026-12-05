@@ -17,7 +17,7 @@ export const WIN_NODE = Object.freeze({
 });
 
 // The leg folder under the run's work dir, and the files the gate copies there from the share.
-export const WIN_STAGE = Object.freeze({ folder: 'leg', legScript: 'gate-leg.js', config: 'win.json', bundle: 'repo.bundle' });
+export const WIN_STAGE = Object.freeze({ folder: 'leg', legScript: 'gate-leg.mts', config: 'win.json', bundle: 'repo.bundle' });
 
 // A test file `--tests` may name: the suite's own `*.test.js` (run-tests.mts PATTERN).
 export const TEST_FILE = /\.test\.(js|mts)$/;

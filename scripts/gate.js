@@ -12,7 +12,7 @@
 //   win    a Parallels VM through `prlctl exec` as SYSTEM - elevated like a runner, which may create
 //          symlinks, and reachable before anyone logs on - the bundle passed over a host shared folder;
 //          the VM is started or resumed for the run and put back the way it was found
-// Each leg runs `scripts/gate-leg.js` (checkout, npm install, lint, test) and passes only when tests
+// Each leg runs `scripts/gate-leg.mts` (checkout, npm install, lint, test) and passes only when tests
 // actually ran and none failed - see that file for the verdict.
 //
 // A pass is stamped per commit (`<git dir>/alfred-gate/pass/<sha>.json`), so a push right after a
@@ -30,7 +30,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
-const { RESULT, STEP, runnerEnv } = require('./gate-leg.js');
+const { RESULT, STEP, runnerEnv } = require('./gate-leg.mts');
 const { WIN_NODE, WIN_STAGE } = require('./gate/constants.mts');
 const { stageScript } = require('./gate/win-stage.mts');
 const { nodeProbeScript, pickNode } = require('./gate/win-node.mts');
@@ -276,11 +276,11 @@ function runProcess(leg, cmd, args, { env, log, onKill, timeoutMs = LEG_TIMEOUT_
 }
 runProcess.active = new Set();
 
-// The leg travels as two files: gate-leg.js and the one spawn helper it starts commands through.
+// The leg travels as two files: gate-leg.mts and the one spawn helper it starts commands through.
 function copyLeg(dir)
 {
     fs.mkdirSync(path.join(dir, 'install'), { recursive: true, mode: 0o755 });
-    for (const rel of ['gate-leg.js', path.join('install', 'runtime.js')])
+    for (const rel of ['gate-leg.mts', path.join('install', 'runtime.js')])
     {
         fs.copyFileSync(path.join(__dirname, rel), path.join(dir, rel));
         fs.chmodSync(path.join(dir, rel), 0o644);
@@ -318,7 +318,7 @@ async function legLinux(ctx)
     writeLegFiles(ctx.runDir, 'linux', { ...ctx.legCfg, bundle: '/gate/repo.bundle', work: `/home/node/alfred-gate-${ctx.id}` });
     const name = `alfred-gate-${ctx.id}-linux`;
     const args = ['run', '--rm', '--init', '--name', name, '--user', 'node', '-v', `${ctx.runDir}:/gate:ro`, '-w', '/home/node',
-        `node:${ctx.nodeMajor || 'lts'}`, 'node', '/gate/gate-leg.js', '/gate/linux.json'];
+        `node:${ctx.nodeMajor || 'lts'}`, 'node', '/gate/gate-leg.mts', '/gate/linux.json'];
     const onKill = () => { try { rt.execCommand('docker', ['kill', name], { stdio: 'ignore' }); } catch { /* already gone */ } };
     return runProcess('linux', 'docker', args, { env: ctx.cleanEnv(process.env), log: ctx.log('linux'), onKill });
 }
@@ -513,7 +513,7 @@ async function legWin(ctx)
 const LEG_RUNNERS = { mac: legMac, linux: legLinux, win: legWin };
 
 // The env a leg's PROCESS starts with: none of the caller's git plumbing (a hook runs with GIT_DIR set),
-// npm's run-script variables or a Claude Code session's. gate-leg.js scrubs again inside the leg.
+// npm's run-script variables or a Claude Code session's. gate-leg.mts scrubs again inside the leg.
 const cleanEnv = env => runnerEnv(env);
 
 function legVerdict(leg, r)
@@ -596,7 +596,7 @@ async function runGate({ root, sha, branch, label = branch, legs, force, keep, t
     const ctx = {
         id, root, runDir, cleanups: [], cleanEnv, legs, othersDone, winWorkers: shares.win,
         nodeMajor: ciNodeMajor(readFile(path.join(root, '.github', 'workflows', 'ci.yml'))),
-        legScript: path.join(runDir, 'gate-leg.js'),
+        legScript: path.join(runDir, 'gate-leg.mts'),
         bundle: path.join(runDir, 'repo.bundle'),
         log: leg => path.join(logDir, `${leg}.log`),
         // the mac and linux legs run together and split this machine's cores; the win leg's run waits for them and takes

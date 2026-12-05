@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
-const leg = require('./gate-leg.js');
+const leg = require('./gate-leg.mts');
 const gate = require('./gate.js');
 const testsArg = require('./gate/tests-arg.mts');
 
@@ -260,7 +260,7 @@ function runLeg(fx, extra = {})
 {
     const cfg = path.join(fx.dir, 'leg.json');
     fs.writeFileSync(cfg, JSON.stringify({ bundle: fx.bundle, gateRef: 'refs/alfred-gate/t', mainRef: 'refs/heads/main', branch: 'develop', name: 'fx', work: path.join(fx.dir, 'work'), ...extra }));
-    const r = spawnSync(process.execPath, [path.join(__dirname, 'gate-leg.js'), cfg], { encoding: 'utf8', env: { ...process.env, GIT_DIR: path.join(fx.dir, 'not-a-repo') } });
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'gate-leg.mts'), cfg], { encoding: 'utf8', env: { ...process.env, GIT_DIR: path.join(fx.dir, 'not-a-repo') } });
     const line = r.stdout.split('\n').find(l => l.startsWith(leg.RESULT));
     return { status: r.status, result: line && JSON.parse(line.slice(leg.RESULT.length)), out: r.stdout + r.stderr };
 }
@@ -423,7 +423,7 @@ test('the win leg stage script sweeps old runs, copies the share\'s files into t
     const at = (s) => stage.indexOf(s);
     assert.ok(at("Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'C:\\G\\*'") === 0, 'the sweep runs first');
     assert.ok(at("Copy-Item -Recurse -Force '\\\\Mac\\Home\\x\\*' 'C:\\G\\id\\leg'") > 0, stage);
-    assert.ok(at("if (-not (Test-Path 'C:\\G\\id\\leg\\gate-leg.js')) { exit 1 }") > at('Copy-Item'), stage);
+    assert.ok(at("if (-not (Test-Path 'C:\\G\\id\\leg\\gate-leg.mts')) { exit 1 }") > at('Copy-Item'), stage);
 });
 
 test('--tests names only committed test files: a bare name, a missing file or a non-test file is refused before a run', () =>
