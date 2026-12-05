@@ -1,13 +1,22 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { foreignEntries } = require('./install/plugins.js');
-const { commandFiles } = require('./lint-skills.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import graph from '../meta/stack-graph.json' with { type: 'json' };
+import { isolateHookSuite } from './hook-test-env.mts';
+import plugins from './install/plugins.js';
+import lintSkills from './lint-skills.js';
+import stackSelect from './stack-select.js';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+isolateHookSuite({ ownTmp: true });
+const { foreignEntries } = plugins;
+const { commandFiles } = lintSkills;
+
+const ROOT = path.join(import.meta.dirname, '..');
 const PLUGIN_DIR = path.join(ROOT, 'setup-plugin');
 const MANIFEST = path.join(ROOT, '.claude-plugin', 'plugin.json');
 
@@ -80,8 +89,8 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
 // Task 18a, then 2026-10-17: init is ONE command with two phases - the install (the selection walk and the install,
 // ending on a restart) and the one-time bootstrap the user types in the session after it. init.md is the router;
 // each phase is its own reference file, read whole by the run that is that phase.
-const cmdBody = (name) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
-const refBody = (name) => fs.readFileSync(path.join(PLUGIN_DIR, 'references', `${name}.md`), 'utf8');
+const cmdBody = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
+const refBody = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'references', `${name}.md`), 'utf8');
 const installBody = () => refBody('init-install');
 const bootstrapBody = () => refBody('init-bootstrap');
 // What an init run can read: the router plus both phase files.
@@ -89,7 +98,7 @@ const initText = () => [cmdBody('init'), installBody(), bootstrapBody()].join('\
 // Audit 2026-10-20 C15: update.md is a router too - the gate and the order of calls; steps 1-3 live in update-walk.md
 // and steps 6-8 in update-close.md, each read in a call the run makes anyway. What an update run can read: all three.
 const updateText = () => [cmdBody('update'), refBody('update-walk'), refBody('update-close')].join('\n');
-const flat = (text) => text.replace(/\s+/g, ' ');
+const flat = (text: string) => text.replace(/\s+/g, ' ');
 // Task 18b: the install phase (FRESH) and configure (DELTA) run ONE walk text, so the layer rules live there.
 const walkBody = () => fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'walk.md'), 'utf8');
 const STATE_READ = /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/install\/stamp\.js" state \./;
@@ -113,7 +122,7 @@ test('init\'s evidence scan takes a Root answer as --role root', () => {
 // shows the user the same table twice, so each paste mandate names that one case.
 test('the paste mandates skip a table the gate printed', () => {
     const clause = /unless the gate's note under the table call says it printed the table for the user/;
-    for (const [name, body] of [['walk.md', refBody('walk')], ['init install phase', installBody()], ['configure', cmdBody('configure')]])
+    for (const [name, body] of [['walk.md', refBody('walk')], ['init install phase', installBody()], ['configure', cmdBody('configure')]] satisfies [string, string][])
         assert.match(flat(body), clause, name);
 });
 
@@ -121,7 +130,7 @@ test('the paste mandates skip a table the gate printed', () => {
 // a reference file a body cats, and the Bash tool has no such variable - every path had to be rewritten by hand. A
 // reference reads the snapshot (`$TMP/repo/...`); the only occurrences left are matched by their text, never a line.
 test('the references never read ${CLAUDE_PLUGIN_ROOT} from the shell: each occurrence is one of the five kept', () => {
-    const allowed = {
+    const allowed: Record<string, RegExp[]> = {
         'init-bootstrap.md': [/\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/post-install\.md` \(the plugin root your command body shows/],
         'init-install.md': [/\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/post-install\.md` \(the plugin root your command body shows/],
         'source-protocol.md': [/^`\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/source-protocol\.md`; read it in ONE Bash `cat`/m, /Never read `\$\{CLAUDE_PLUGIN_ROOT\}` from the shell/],
@@ -190,7 +199,9 @@ test('init install phase: no memory level, the bootstrap prerequisites deferred,
     const setup = installBody();
     const install = setup.slice(setup.indexOf('## 10. Install'), setup.indexOf('## Post-check'));
     assert.match(install, /install\/alfred-code\.js" install --source "\$TMP\/repo" --scope <scope>/);
-    assert.ok(!/--memory-level/.test(install.split('\n').find((l) => l.includes('- **Any OS:**'))), 'the level is init\'s question');
+    const anyOsLine = install.split('\n').find((l) => l.includes('- **Any OS:**'));
+    assert.ok(anyOsLine !== undefined, 'the install section carries its Any OS line');
+    assert.ok(!/--memory-level/.test(anyOsLine), 'the level is init\'s question');
     assert.match(setup, /--check --defer-init/, 'the language servers are init\'s to install, never setup\'s blockers');
     const close = setup.slice(setup.indexOf('## Post-check'));
     assert.match(flat(close), /\*\*Restart, then `\/alfred-code:init` again\*\*/);
@@ -203,8 +214,12 @@ test('init install phase: no memory level, the bootstrap prerequisites deferred,
 test('the walk: no MCP layer, no server ask, no server flag', () => {
     const walk = walkBody();
     assert.ok(!walk.includes('\n## MCPs\n'), 'no MCPs section');
-    for (const b of askBlocks(walk)) assert.doesNotMatch(b[0], /browser|Playwright|mobile-control|windows-control|macos-control|memory level/i, b[0]);
-    for (const [cmd, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]])
+    for (const b of askBlocks(walk))
+    {
+        assert.ok(b[0] !== undefined, 'an ask block carries its question');
+        assert.doesNotMatch(b[0], /browser|Playwright|mobile-control|windows-control|macos-control|memory level/i, b[0]);
+    }
+    for (const [cmd, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]] satisfies [string, string][])
         assert.doesNotMatch(body, /--browser-enabled|--browsers |--memory-level|--table mcps/, `${cmd} passes no server flag`);
     assert.match(flat(installBody()), /references\/walk\.md` before step 4 and run it in \*\*FRESH\*\*/);
     assert.match(flat(cmdBody('configure')), /references\/walk\.md` AT step 3, never earlier - [^*]*and run it in \*\*DELTA\*\*/);
@@ -219,7 +234,7 @@ test('init bootstrap phase: the order - read, plan, one machine ask, memory and 
     // retired 2026-10-24, guard-desktop-exec retired in complexity stage 1 B12, rules-session joined in workspace stage 4a, guard-data-class after it).
     assert.match(flat(walkBody()), /Recommended \(FRESH\) = all nineteen:.*\*\*None\*\* names all nineteen/);
     const order = ['## 1. Read the install', '## 2. The plan', '## 3. Machine installs - ONE ask', '## 4. Memory and navigation', '## 5. Captures', '## 6. AGENTS.md'].map((h) => init.indexOf(h));
-    assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `the six steps in order: ${order}`);
+    assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > (order[i - 1] ?? -1))), `the six steps in order: ${order}`);
     // Spec P1 + P2: the step reads tools.js modes, asks the two templates, and applies a changed memory mode in one call.
     assert.match(init, /tools\.js" modes --project \. --lsp/);
     assert.match(init, /install\/alfred-code\.js" update --source "\$TMP\/repo" --installed-only --memory <mode>/);
@@ -244,12 +259,14 @@ test('init bootstrap phase: the order - read, plan, one machine ask, memory and 
     assert.match(flat(init), /follow it inline, start to finish - never a Skill call/);
     // The captures, in the brief's order, are the SCRIPT's table - the body cites the script. Since the capture-awareness
     // merge (2026-10-29) they are that skill's five parts, the seat parts first and the inventory last.
-    const { CAPTURES } = require('./init-plan-command.mts');
+    const { CAPTURES } = require('./init-plan-command.mts') as typeof import('./init-plan-command.mts');
     assert.deepStrictEqual(CAPTURES.map((c) => c.skill), Array(5).fill('capture-awareness'));
     assert.deepStrictEqual(CAPTURES.map((c) => c.topic), ['architecture', 'project-code-style', 'project', 'related-projects', 'agents']);
     assert.deepStrictEqual(CAPTURES.map((c) => c.seat), ['architecture-analyzer', 'code-style-analyzer', null, null, null]);
     assert.ok(!/sentry/i.test(init), 'no sentry step (R28)');
-    assert.ok(!/allowed-tools/.test(cmdBody('init').split('---')[1]), 'no command carries allowed-tools');
+    const initFrontmatter = cmdBody('init').split('---')[1];
+    assert.ok(initFrontmatter !== undefined, 'init has a frontmatter block');
+    assert.ok(!/allowed-tools/.test(initFrontmatter), 'no command carries allowed-tools');
 });
 
 // The router's three states, each read from a file rather than inferred.
@@ -269,7 +286,7 @@ test('the router: nothing installed -> init (install phase), installed but never
     assert.match(router, /Installed, never initialised -> `\/alfred-code:init`/);
     assert.match(router, /Initialised -> no bootstrap/);
     // The same record list the hook gate and init read - one definition of 'set up'.
-    const { INSTALL_RECORDS } = require('../stack/hooks/hook-prelude.js');
+    const { INSTALL_RECORDS } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
     assert.deepStrictEqual(INSTALL_RECORDS.map((r) => r.join('/')), ['alfred-code.stamp', 'hooks/docs.js']);
 });
 
@@ -279,7 +296,7 @@ test('the plugin evals pass their offline checks, and the routing graders match 
     const dir = path.join(PLUGIN_DIR, 'evals');
     const cases = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'results').map((e) => e.name);
     const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
-    const front = (text) => (/^---\n([\s\S]*?)\n---\n/.exec(text) || [])[1];
+    const front = (text: string): string | undefined => (/^---\n([\s\S]*?)\n---\n/.exec(text) || [])[1];
     for (const name of cases)
     {
         assert.ok(readme.includes(`\`${name}\``), `the README table names ${name}`);
@@ -292,16 +309,16 @@ test('the plugin evals pass their offline checks, and the routing graders match 
         {
             const fm = front(fs.readFileSync(path.join(dir, name, 'graders', g), 'utf8'));
             assert.ok(fm, `${name}/${g} has frontmatter`);
-            const type = (/^type: (\S+)$/m.exec(fm) || [])[1];
+            const type = (/^type: (\S+)$/m.exec(fm) || [])[1] ?? '';
             assert.ok(['regex', 'llm', 'tool_used'].includes(type), `${name}/${g}: type ${type}`);
             if (type === 'tool_used') assert.match(fm, /^tool: \S+$/m, `${name}/${g}: tool_used names its tool`);
             if (type !== 'regex') continue;
             assert.match(fm, /^target: (last_message|files)$/m, `${name}/${g}: a target the CLI accepts`);
-            const pattern = JSON.parse((/^pattern: (".*")$/m.exec(fm) || [])[1]);
+            const pattern = JSON.parse((/^pattern: (".*")$/m.exec(fm) || [])[1] ?? '');
             assert.doesNotThrow(() => new RegExp(pattern), `${name}/${g}: the pattern compiles`);
         }
     }
-    const pattern = (c, g) => JSON.parse(/^pattern: (".*")$/m.exec(fs.readFileSync(path.join(dir, c, 'graders', g), 'utf8'))[1]);
+    const pattern = (c: string, g: string) => JSON.parse(/^pattern: (".*")$/m.exec(fs.readFileSync(path.join(dir, c, 'graders', g), 'utf8'))?.[1] ?? '');
     assert.strictEqual(pattern('status-no-install', 'routes-to-init.md'), '/alfred-code:init');
     assert.match(flat(cmdBody('status')), /`not-installed` -> say so and route to `\/alfred-code:init`/);
     assert.strictEqual(pattern('router-hands-back-one-command', 'names-the-command.md'), '/alfred-code:init');
@@ -316,8 +333,7 @@ test('no tracked plugin file leaks an email address', () => {
     }
 });
 
-const { computeClosure } = require('./stack-select.js');
-const graph = require('../meta/stack-graph.json');
+const { computeClosure } = stackSelect;
 
 const RECS = path.join(ROOT, 'meta', 'recommendations.json');
 
@@ -334,13 +350,13 @@ test('every recommendation name resolves in the dependency graph', () => {
         for (const s of seed.skills || []) assert.ok(skillKeys.has(s), `recommendation skill '${s}' not in graph`);
         const pluginCatalog = new Set(graph.catalog.plugins);
         for (const p of seed.plugins || []) assert.ok(pluginCatalog.has(p), `recommendation plugin '${p}' not in catalog`);
-        const mcpCatalog = new Set(graph.catalog.mcps);
+        const mcpCatalog = new Set<string>(graph.catalog.mcps);
         for (const m of seed.mcps || []) assert.ok(mcpCatalog.has(m), `recommendation mcp '${m}' not in catalog`);
         const hookCatalog = new Set(graph.catalog.hooks);
         for (const h of seed.hooks || []) assert.ok(hookCatalog.has(h), `recommendation hook '${h}' not in catalog`);
     }
     // a walk-row note never outlives its opt-in item
-    for (const [layer, notes] of Object.entries((recs.general || {}).notes || {}))
+    for (const [layer, notes] of Object.entries<Record<string, unknown>>((recs.general || {}).notes || {}))
         for (const name of Object.keys(notes))
             assert.ok(((recs.general || {})[layer] || []).includes(name), `general.notes.${layer}.${name} names no general ${layer} item`);
 });
@@ -405,9 +421,9 @@ test('the sibling seat is optional, never an always-baseline seed - the always a
     assert.ok((recs.always.skills || []).includes('capture-awareness'), 'always seeds the awareness capture');
     assert.ok(!(recs.always.agents || []).includes('related-project-analyzer'), 'always must not seed the seat');
     assert.ok((recs.general.agents || []).includes('related-project-analyzer'), 'general carries the seat');
-    for (const sel of Object.values(recs.stacks))
+    for (const sel of Object.values<{ agents?: string[] }>(recs.stacks))
         assert.ok(!(sel.agents || []).includes('related-project-analyzer'), 'no stack seeds the seat');
-    const related = flat(fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-awareness', 'references', 'related-projects.md'), 'utf8'));
+    const related = flat(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-awareness', 'references', 'related-projects.md'), 'utf8'));
     assert.match(related, /\*\*INLINE\*\* \(chosen - or forced, no question asked: no dispatch, or that seat is absent - it is an opt-in pick, so a project can carry this capture without it\)/);
 });
 
@@ -429,7 +445,7 @@ test('the layer table is never redirected to a file - the tool result is what ge
         assert.ok(!/--table <layer>[^`]*>\s*"?\$TMP/.test(line), `the walk must not redirect the table into a file: ${line.trim().slice(0, 120)}`);
     }
     assert.match(body, /total: N <layer>/, 'the walk carries the footer self-check');
-    for (const [name, cmd] of [['init install phase', installBody()], ['configure', cmdBody('configure')]])
+    for (const [name, cmd] of [['init install phase', installBody()], ['configure', cmdBody('configure')]] satisfies [string, string][])
     {
         assert.match(cmd, /(?:\$\{CLAUDE_PLUGIN_ROOT\}|\$TMP\/repo)\/setup-plugin\/references\/walk\.md/, `${name} runs the shared walk`);
         assert.ok(!cmd.split('\n').some((l) => l.includes('--table <layer>')), `${name} restates no table command of its own`);
@@ -456,7 +472,7 @@ test('both walks ask the plugin-settings question in the plugins layer and apply
     assert.match(ask, /Apply and replace differing/, 'the walk offers replace');
     assert.match(ask, /'Skip' - nothing changes/, 'the walk offers skip');
     assert.ok(!/--apply/.test(ask), 'the walk does not write before the plugin is installed');
-    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')]])
+    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')]] satisfies [string, string][])
     {
         const pluginsAt = body.search(/^## \d+\. Plugins$/m);
         assert.ok(pluginsAt >= 0, `${name} has a numbered plugins layer`);
@@ -485,7 +501,7 @@ test('no MCP server is seeded, proven or addable - the stack ships none, and eve
     // 2.10.1 (N1): no rule, skill, seat or hook needs a server, so none is locked in, seeded or offered.
     assert.deepStrictEqual(manifest.mcps, [], 'the catalog lists no server');
     assert.ok(!Object.hasOwn(recs.always, 'mcps'), 'no server locks in');
-    const seededBy = Object.entries(recs.stacks).filter(([, sel]) => Object.hasOwn(sel, 'mcps')).map(([st]) => st);
+    const seededBy = Object.entries<object>(recs.stacks).filter(([, sel]) => Object.hasOwn(sel, 'mcps')).map(([st]) => st);
     assert.deepStrictEqual(seededBy, [], 'no stack seeds a server');
     assert.ok(!Object.hasOwn(recs.general || {}, 'mcps'), 'no server is addable');
     assert.deepStrictEqual(evidence.mcps, {}, 'no evidence proves a server');
@@ -503,7 +519,7 @@ test('every shipped plugin is suggested somewhere - validate cannot flag what no
     // became an optional pick (recommendations.json always.plugins) - never a pick, so never part of the
     // selectable catalog a suggestion has to reach.
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-manifest.json'), 'utf8'));
-    const shipped = manifest.plugins.filter((r) => r.active !== false).map((r) => r.id.split('@')[0]).sort();
+    const shipped = manifest.plugins.filter((r: { active?: boolean; id: string }) => r.active !== false).map((r: { id: string }) => r.id.split('@')[0]).sort();
     assert.deepStrictEqual(shipped, ['claude-hud', 'csharp-lsp', 'typescript-lsp'], 'the manifest lists the shipped plugins - 2.0.0 retired the other two picks');
 
     // findStackMissing sources are the always baseline plus each DETECTED stack, both run through
@@ -518,7 +534,7 @@ test('every shipped plugin is suggested somewhere - validate cannot flag what no
     // missing OR redundant by validate (stack-select.js skips a general name in both directions).
     // So a general plugin is not invisible by accident - it is a decision, and it has to be in
     // this list to be one.
-    const general = new Set((recs.general || {}).plugins || []);
+    const general = new Set<string>((recs.general || {}).plugins || []);
     for (const name of general) assert.ok(shipped.includes(name), `${name} is on the general list but the installer does not ship it`);
     // R27: the optional plugins are suggested on EVIDENCE - each one carries a meta/evidence.json row,
     // which validate's --evidence-gaps pass reads as MISSING when the scan matched and it is absent.
@@ -571,8 +587,8 @@ for (const name of ['init', 'update', 'configure', 'validate', 'status', 'uninst
         assert.ok(fs.existsSync(cmd), 'command file exists');
         const fm = fs.readFileSync(cmd, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
         assert.ok(fm, 'has frontmatter');
-        assert.match(fm[1], /description:\s*\S/, 'has a description (shown in the / picker)');
-        assert.match(fm[1], /disable-model-invocation:\s*true/, 'manual-only');
+        assert.match(fm[1] ?? '', /description:\s*\S/, 'has a description (shown in the / picker)');
+        assert.match(fm[1] ?? '', /disable-model-invocation:\s*true/, 'manual-only');
     });
 }
 
@@ -611,7 +627,7 @@ test('status and validate run tools.js from a path this tree has', () => {
     const validate = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
     assert.ok(status.includes('node "${CLAUDE_PLUGIN_ROOT}/stack/skills/capture-preferences/scripts/tools.js" order --project .'), 'status runs tools.js order');
     assert.ok(validate.includes('node "$TMP/repo/stack/skills/capture-preferences/scripts/tools.js" validate --project .'), 'validate runs tools.js validate');
-    assert.ok(fs.existsSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js')));
+    assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js')));
 });
 
 // D1: from 2.0.0 the shell seed is refused. The frozen twin cannot resolve a 2.0.0 registration, so
@@ -669,9 +685,9 @@ test('an unstamped legacy install routes to update from every gate; init asks on
     assert.match(router, /Legacy unstamped -> `\/alfred-code:update`, whatever the ask/);
     const init = flat(cmdBody('init'));
     assert.match(init, /`legacy-unstamped` \([^)]*\) -> ONE AskUserQuestion/);
-    const ask = askBlocks(cmdBody('init')).find((b) => /never wrote a stamp/.test(b[0]));
+    const ask = askBlocks(cmdBody('init')).find((b) => /never wrote a stamp/.test(b[0] ?? ''));
     assert.ok(ask, 'the legacy ask is a template');
-    assert.deepStrictEqual(ask.filter((l) => /^- '/.test(l)).map((l) => /^- '([^']*)'/.exec(l)[1]), ['Update this install (Recommended)', 'Fresh install anyway']);
+    assert.deepStrictEqual(ask.filter((l) => /^- '/.test(l)).map((l) => /^- '([^']*)'/.exec(l)?.[1]), ['Update this install (Recommended)', 'Fresh install anyway']);
     assert.match(init, /'Update this install' -> name `\/alfred-code:update` for the USER to type and end the turn/);
     assert.match(init, /'Fresh install anyway' -> the INSTALL phase/);
     assert.match(flat(updateText()), /`legacy-unstamped` [^;]*-> go on: this command is its route/);
@@ -755,7 +771,7 @@ test('status: read-only from the running plugin - stamp state, health columns, u
     // Review finding 10: the transcript folder is derived by the analyzer from its own cwd, by Claude Code's rule - every
     // non-alphanumeric character a dash - and no body builds it with `pwd | sed` (Git Bash's `pwd` is not the native path
     // Claude Code names the folder from).
-    const { sessionsDirOf } = require('./analyze-usage.js');
+    const { sessionsDirOf } = require('./analyze-usage.js') as typeof import('./analyze-usage.js');
     for (const [sample, slug] of [['/Users/x/My Repo', '-Users-x-My-Repo'], ['C:\\work\\app.v2', 'C--work-app-v2'], ['/tmp/a_b-c', '-tmp-a-b-c']])
         assert.strictEqual(path.basename(sessionsDirOf(sample, '/acct')), slug, `the analyzer names ${sample}'s transcript folder by the rule`);
     for (const body of [status, cmdBody('validate')]) assert.ok(!/pwd \| sed/.test(body), 'no body derives the transcript folder in the shell');
@@ -764,7 +780,7 @@ test('status: read-only from the running plugin - stamp state, health columns, u
 });
 
 test('the guided walks hold the layer order, the step banners, and the cascade machinery', () => {
-    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]])
+    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]] satisfies [string, string][])
     {
         assert.match(flat(body), /rules -> agents -> skills -> hooks -> plugins/, `${name} walks the layers in dependency order`);
         assert.match(body, /\[step \d+\/\d+ - /, `${name} announces every step with the n/total banner`);
@@ -782,20 +798,22 @@ test('the guided walks hold the layer order, the step banners, and the cascade m
 
 // Bug 1 of the complexity audit (2026-11-10): the walk prose drifted from its own ladders (65516e7e), and a model
 // following validate's off-by-one list tripped the banner-gap note.
-const NUMBER_WORDS = { six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13 };
-function ladderOf(body)
+interface Ladder { total: number | undefined; numbers: number[]; items: string[] }
+interface Banner { k: number; of: number; name: string }
+const NUMBER_WORDS: Record<string, number> = { six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13 };
+function ladderOf(body: string): Ladder
 {
     const at = body.indexOf('## The ladder');
-    const total = NUMBER_WORDS[(/(\w+) user-facing steps/i.exec(body.slice(at)) || [])[1].toLowerCase()];
-    const list = /^1 [^\n]*·[^\n]*$/m.exec(body.slice(at))[0].split(' · ').map((s) => /^(\d+) (.+)$/.exec(s.trim()));
-    return { total, numbers: list.map((m) => Number(m[1])), items: list.map((m) => m[2]) };
+    const total = NUMBER_WORDS[((/(\w+) user-facing steps/i.exec(body.slice(at)) || [])[1] ?? '').toLowerCase()];
+    const list = (/^1 [^\n]*·[^\n]*$/m.exec(body.slice(at))?.[0] ?? '').split(' · ').map((s) => /^(\d+) (.+)$/.exec(s.trim()));
+    return { total, numbers: list.map((m) => Number(m?.[1])), items: list.map((m) => m?.[2] ?? '') };
 }
-const bannersOf = (body) => [...body.matchAll(/\[step (\d+)\/(\d+) - ([^\]]+?)\]/g)].map((m) => ({ k: Number(m[1]), of: Number(m[2]), name: m[3] }));
-const bannerFits = (ladder, b) => b.of === ladder.total && String(ladder.items[b.k - 1] || '').toLowerCase().startsWith(b.name.toLowerCase());
+const bannersOf = (body: string): Banner[] => [...body.matchAll(/\[step (\d+)\/(\d+) - ([^\]]+?)\]/g)].map((m) => ({ k: Number(m[1]), of: Number(m[2]), name: m[3] ?? '' }));
+const bannerFits = (ladder: Ladder, b: Banner) => b.of === ladder.total && String(ladder.items[b.k - 1] || '').toLowerCase().startsWith(b.name.toLowerCase());
 
 test('each walk ladder counts the same steps in its word, its list, its banners and its skeleton line', () => {
-    const ladders = [];
-    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]])
+    const ladders: Array<Ladder & { name: string }> = [];
+    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]] satisfies [string, string][])
     {
         const ladder = ladderOf(body);
         assert.ok(ladder.total, `${name} says how many user-facing steps it has`);
@@ -812,20 +830,19 @@ test('each walk ladder counts the same steps in its word, its list, its banners 
     }
     const init = flat(cmdBody('init'));
     const install = ladders.find((l) => l.name === 'init install phase');
-    assert.strictEqual(NUMBER_WORDS[(/INSTALL ->.*?(\w+) banner steps/.exec(init) || [])[1]], install.total, 'init.md counts the install phase\'s banner steps');
-    const bootstrap = NUMBER_WORDS[(/^(\w+) steps, one banner line/m.exec(refBody('init-bootstrap')) || [])[1].toLowerCase()];
-    assert.strictEqual(NUMBER_WORDS[(/BOOTSTRAP ->.*?(\w+) banner steps/.exec(init) || [])[1]], bootstrap, 'init.md counts the bootstrap phase\'s banner steps');
+    assert.ok(install, 'the install phase has a ladder');
+    assert.strictEqual(NUMBER_WORDS[(/INSTALL ->.*?(\w+) banner steps/.exec(init) || [])[1] ?? ''], install.total, 'init.md counts the install phase\'s banner steps');
+    const bootstrap = NUMBER_WORDS[((/^(\w+) steps, one banner line/m.exec(refBody('init-bootstrap')) || [])[1] ?? '').toLowerCase()];
+    assert.strictEqual(NUMBER_WORDS[(/BOOTSTRAP ->.*?(\w+) banner steps/.exec(init) || [])[1] ?? ''], bootstrap, 'init.md counts the bootstrap phase\'s banner steps');
 });
 
 test("walk.md's rules example quotes the live rules table", () => {
-    const os = require('node:os');
-    const { spawnSync } = require('node:child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walk-rules-'));
     const rawFile = path.join(dir, 'raw.json');
     fs.writeFileSync(rawFile, JSON.stringify({ skills: [], agents: [], rules: [], plugins: [] }));
     try
     {
-        const r = spawnSync(process.execPath, [path.join(__dirname, 'stack-select.js'), '--selection', rawFile, '--graph', path.join(ROOT, 'meta', 'stack-graph.json'),
+        const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', path.join(ROOT, 'meta', 'stack-graph.json'),
             '--table', 'rules', '--recs', path.join(ROOT, 'meta', 'recommendations.json'), '--stacks', 'aspnet,web-angular'], { encoding: 'utf8' });
         assert.strictEqual(r.status, 0, r.stderr);
         const [, marked, locked, unmarked] = /counts: (\d+) marked \((\d+) locked\), (\d+) unmarked/.exec(r.stdout) || [];
@@ -842,7 +859,7 @@ test("walk.md's rules example quotes the live rules table", () => {
 // The install-time twin of validate's judgment gate: a typed add that conflicts with the
 // project's stated conventions gets a quote-gated, non-blocking warning at the prereq step.
 test('init\'s install phase and configure carry the brownfield convention-conflict warning gate', () => {
-    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')]])
+    for (const [name, body] of [['init install phase', installBody()], ['configure', cmdBody('configure')]] satisfies [string, string][])
     {
         assert.match(body, /Convention-conflict warnings/, `${name} has the conflict-warning gate`);
         assert.match(body, /No citable conflict, no\s+warning/, `${name} keeps the citation gate`);
@@ -890,8 +907,8 @@ test('validate reconciles both ways (--redundant + --missing), walks layers, run
 // the placeholder is resolved here against the layout the cache actually has.
 test('every path a shipped body cites through ${CLAUDE_PLUGIN_ROOT} exists in the installed layout', () => {
     assert.ok(fs.existsSync(MANIFEST), 'the core is the repo root, its manifest at .claude-plugin/plugin.json - resolve paths against it');
-    const bodies = [];
-    const walk = (dir) => {
+    const bodies: string[] = [];
+    const walk = (dir: string): void => {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
             const p = path.join(dir, e.name);
@@ -906,7 +923,7 @@ test('every path a shipped body cites through ${CLAUDE_PLUGIN_ROOT} exists in th
         for (const m of fs.readFileSync(file, 'utf8').matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+\.[a-z]+)/g))
         {
             cited++;
-            assert.ok(fs.existsSync(path.join(ROOT, m[1])), `${path.relative(ROOT, file)} cites \${CLAUDE_PLUGIN_ROOT}/${m[1]}, which the installed plugin does not have`);
+            assert.ok(fs.existsSync(path.join(ROOT, m[1] ?? '')), `${path.relative(ROOT, file)} cites \${CLAUDE_PLUGIN_ROOT}/${m[1]}, which the installed plugin does not have`);
         }
     assert.ok(cited >= 10, `expected the walks' protocol citations, found ${cited}`);
 });
@@ -918,7 +935,7 @@ test('every command holds to the shared one-download protocol and the router ski
         assert.match(body, /\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/source-protocol\.md/, `${name} cites the shared source-protocol.md via the plugin root`);
     }
     const router = fs.readFileSync(path.join(PLUGIN_DIR, 'skills', 'alfred-code', 'SKILL.md'), 'utf8');
-    assert.match(router.match(/^---\r?\n([\s\S]*?)\r?\n---/)[1], /name:\s*alfred-code/, 'router skill named like the plugin -> displays bare /alfred-code');
+    assert.match((router.match(/^---\r?\n([\s\S]*?)\r?\n---/) ?? [])[1] ?? '', /name:\s*alfred-code/, 'router skill named like the plugin -> displays bare /alfred-code');
     for (const name of ['init', 'update', 'configure', 'validate', 'status', 'uninstall'])
     {
         assert.match(router, new RegExp('/alfred-code:' + name), `/alfred-code routes to /alfred-code:${name}`);
@@ -947,7 +964,7 @@ test('the walk and status REPORT the derivation - they never restate what the in
     // Phase 8 R1: four prose descriptions of one pipeline is how a route change reached three of them
     // and not the fourth. init shows the derived off-state before installing; status takes the
     // stack's share of the floor, seats included, from the same script.
-    const read = (name) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
+    const read = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
     assert.match(installBody(), /scripts\/derive-state\.js" --selection "\$TMP\/selection\.txt" --source "\$TMP\/repo"/);
     assert.match(read('status'), /scripts\/derive-state\.js" --floor --plugins /);
     assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'derive-state.js')), 'the script both cite ships in the snapshot');
@@ -1009,11 +1026,11 @@ test('configure emits hook none when its Hooks area was walked, and update has n
 // carries the overwrite line (the log itself is deleted with $TMP).
 test('a hand-edited library copy is reported before an apply overwrites it, and the overwrite is shown', () =>
 {
-    const read = (n) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', n), 'utf8');
+    const read = (n: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', n), 'utf8');
     const validate = read('validate.md');
     const step1 = validate.slice(validate.indexOf('## 1. Find the install'), validate.indexOf('## 2. Detect'));
     assert.match(step1, /library-check\.js" --project \. --source "\$TMP\/repo"/, 'validate checks the copies at inventory time');
-    for (const [name, body] of [['update.md', updateText()], ['validate.md', validate], ['configure.md', read('configure.md')]])
+    for (const [name, body] of [['update.md', updateText()], ['validate.md', validate], ['configure.md', read('configure.md')]] satisfies [string, string][])
     {
         const filters = body.split('\n').filter((l) => /grep -a?E '[^']*' "\$TMP\/install\.log"/.test(l));
         assert.ok(filters.length > 0, `${name} has a report filter`);
@@ -1027,17 +1044,17 @@ test('a hand-edited library copy is reported before an apply overwrites it, and 
 // come from a real seed run, so a reworded log line or a narrowed pattern turns this red.
 test('update: the post-install grep passes every retirement line the installer writes', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts');
+    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     const body = updateText();
     const m = body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/);
     assert.ok(m, 'update.md carries no post-install grep');
-    const pattern = new RegExp(m[1]);
+    const pattern = new RegExp(m[1] ?? '');
     const listing = JSON.stringify([
         { id: 'alfred-code@envoydev', version: '1.3.0', scope: 'project', enabled: true },
         { id: 'sentry@envoydev', version: '1.3.0', scope: 'project', enabled: true },
         { id: 'angular-cli@envoydev', version: '1.3.0', scope: 'user', enabled: true },
     ]);
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'source: test\nversion: 1.3.0\n');
@@ -1063,11 +1080,11 @@ test('update: the post-install grep passes every retirement line the installer w
 // and the close reports them under its LAYOUT line, a kept one on the follow-ups card with the one action it leaves.
 test('update: the post-install grep passes every layout: line, and the close reports them as its LAYOUT line', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts');
+    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     const body = updateText();
-    const pattern = new RegExp(body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/)[1]);
-    const put = (repo, rel) => { const f = path.join(repo, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${rel}\n`); };
-    const prepare = (repo) =>
+    const pattern = new RegExp((body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/) ?? [])[1] ?? '');
+    const put = (repo: string, rel: string) => { const f = path.join(repo, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${rel}\n`); };
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'source: test\nversion: 2.7.0\n');
@@ -1116,10 +1133,9 @@ const COPY_ENV = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA
 
 // What each update body shows of one installer log: `first` - the 1.x body's grep and the `warn:` lines
 // the preflight prints over the log; `current` - the lines update.md's own grep keeps.
-function reportOf(out)
+interface Report { lines: string[]; first: { grep: string[]; warn: string[] }; current: string[] }
+function reportOf(out: string): Report
 {
-    const os = require('node:os');
-    const { execFileSync } = require('node:child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'update-report-'));
     try
     {
@@ -1128,7 +1144,7 @@ function reportOf(out)
         const warn = execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'update-preflight.js'), '--log', log], { encoding: 'utf8' })
             .split('\n').filter((l) => l.startsWith('warn: ')).map((l) => l.slice('warn: '.length));
         const body = updateText();
-        const current = new RegExp(body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/)[1]);
+        const current = new RegExp((body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/) ?? [])[1] ?? '');
         const lines = out.split('\n');
         return { lines, first: { grep: lines.filter((l) => GREP_1X.test(l)), warn }, current: lines.filter((l) => current.test(l)) };
     }
@@ -1139,7 +1155,7 @@ function reportOf(out)
 // pasted `warn:` lines - with the wording after the marker unchanged (`start` is the line's own first
 // words when `text` is only its tail). `firstRun: false` is a line the 1.x body cannot meet, checked
 // against the current grep alone.
-function assertSurfaced(report, text, { firstRun = true, start = text } = {})
+function assertSurfaced(report: Report, text: string, { firstRun = true, start = text }: { firstRun?: boolean; start?: string } = {}): void
 {
     const line = report.lines.find((l) => l.includes(text));
     assert.ok(line, `no log line carries '${text}':\n${report.lines.join('\n')}`);
@@ -1157,9 +1173,11 @@ function assertSurfaced(report, text, { firstRun = true, start = text } = {})
 // global), and the move fires only on a stamp that says local - so the current grep alone carries it.
 test('update: the kept and unreadable lines reach both update bodies; the local move reaches the current one (N1)', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts');
-    const P = require('./install/plugins.js');
-    const account = (work, text) => { fs.mkdirSync(path.join(work, 'acct'), { recursive: true }); fs.writeFileSync(path.join(work, 'acct', '.claude.json'), text); };
+    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
+    interface PluginRow { name: string; marketplace: string; version: string; scope: string; enabled: boolean }
+    interface MoveLocalRowsArgs { plugins: string[]; rows: PluginRow[]; scope: string; cli: () => boolean; log: (message: string) => void }
+    const P = require('./install/plugins.js') as { moveLocalRows: (args: MoveLocalRowsArgs) => unknown };
+    const account = (work: string, text: string) => { fs.mkdirSync(path.join(work, 'acct'), { recursive: true }); fs.writeFileSync(path.join(work, 'acct', '.claude.json'), text); };
     const stale = seedRun('install', 'skill markdown-style\nrule markdown-docs\n', {
         env: COPY_ENV, args: ['--scope', 'user'],
         // `navigation`, a name the 2.2.0 rename left behind, is judged on the first run past its successor's retirement
@@ -1182,8 +1200,8 @@ test('update: the kept and unreadable lines reach both update bodies; the local 
             fs.writeFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'sha: abc\nversion: 2.10.0\n');
         },
     }).out;
-    const logs = [];
-    const row = (scope, enabled = true) => ({ name: 'alfred-code', marketplace: 'envoydev', version: '2.0.0', scope, enabled });
+    const logs: string[] = [];
+    const row = (scope: string, enabled = true) => ({ name: 'alfred-code', marketplace: 'envoydev', version: '2.0.0', scope, enabled });
     P.moveLocalRows({ plugins: ['alfred-code@envoydev'], rows: [row('local')], scope: 'project', cli: () => true, log: (m) => logs.push(m) });
     const report = reportOf([stale, unreadable, ...logs.map((m) => `==> ${m}`)].join('\n'));
     // M-F5-1: no name is live since 2.10.1 - the stack wants no server - so the kept line is plain, for update.md's grep alone.
@@ -1198,7 +1216,7 @@ test('update: the kept and unreadable lines reach both update bodies; the local 
 // makes a project install write the file, so a local-scope update - whose own file it is - carries the case.
 test('update: a local install\'s update shows the settings.local.json gitignore advice through both update bodies (F7)', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts');
+    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     const { out } = seedRun('update', 'skill markdown-style\nrule markdown-docs\n', {
         args: ['--scope', 'local'],
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '1.3.0', scope: 'local', enabled: true }]),
@@ -1209,7 +1227,7 @@ test('update: a local install\'s update shows the settings.local.json gitignore 
             fs.writeFileSync(path.join(repo, '.claude', 'hooks', 'docs.js'), '');
             // Since stage 1 a local run hides `.claude` whole - except where git tracks a file in it, the case left for the advice.
             fs.writeFileSync(path.join(repo, '.claude', 'team-notes.md'), 'ours\n');
-            require('node:child_process').execFileSync('git', ['add', '-f', '.claude/team-notes.md'], { cwd: repo });
+            execFileSync('git', ['add', '-f', '.claude/team-notes.md'], { cwd: repo });
         },
     });
     assertSurfaced(reportOf(out), 'settings.local.json: created for this machine\'s own values - git does not ignore it here; add .claude/settings.local.json to .gitignore');
@@ -1222,20 +1240,20 @@ test('update: a local install\'s update shows the settings.local.json gitignore 
 test('the 2.0.0 add-back lines fit every install scope', () =>
 {
     const rows = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'retired-plugins.json'), 'utf8')).plugins;
-    for (const row of rows.filter((r) => r.retiredIn === '2.0.0'))
+    for (const row of rows.filter((r: { retiredIn?: string; addBack?: string; name: string }) => r.retiredIn === '2.0.0'))
         assert.match(row.addBack || '', /--scope <scope>/, `${row.name}'s add-back is not substituted per scope`);
-    assert.match(rows.find((r) => r.name === 'context7-local').why, /\/mcp enable context7\b/);
+    assert.match(rows.find((r: { name: string }) => r.name === 'context7-local').why, /\/mcp enable context7\b/);
     const migrations = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'migrations.json'), 'utf8')).migrations;
-    for (const m of migrations.filter((x) => /claude mcp add /.test(x.then || '') && /--scope project\b/.test(x.then)))
+    for (const m of migrations.filter((x: { then: string }) => /claude mcp add /.test(x.then || '') && /--scope project\b/.test(x.then)))
         assert.match(m.then, /--scope user\b/, `${m.id}'s add-back names only the project scope - a global install registers at user scope`);
 });
 
 // R109: superpowers left every stack selection surface. It belongs to another marketplace, so this is
 // no retirement - the seed tests (install-plugins.test.mts) pin that no run touches an installed copy.
 test('superpowers is on no stack selection surface', () => {
-    const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const manifest = JSON.parse(read('meta/stack-manifest.json'));
-    assert.ok(!manifest.plugins.some((p) => /^superpowers@/.test(p.id)), 'the manifest plugin catalog');
+    assert.ok(!manifest.plugins.some((p: { id: string }) => /^superpowers@/.test(p.id)), 'the manifest plugin catalog');
     for (const rel of ['meta/recommendations.json', 'meta/evidence.json'])
         assert.doesNotMatch(read(rel), /superpowers/, rel);
     assert.ok(!JSON.parse(read('meta/stack-graph.json')).catalog.plugins.includes('superpowers'), 'the graph catalog');
@@ -1263,10 +1281,11 @@ test('N9: update.md states the claude-hud status-line line prints on every run, 
 });
 
 // ---- layer asks: every walk layer offers pickable options, never only whole-layer verdicts --------
-const { lintAskTemplates, setupAskFiles, SETUP_ASK_TEMPLATES } = require('./lint-skills.js');
-const askBlocks = (text) => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
-    .map((m) => m[1].split('\n').map((l) => l.trim()).filter(Boolean));
-const sectionOf = (text, heading) =>
+const { lintAskTemplates, setupAskFiles } = lintSkills;
+const SETUP_ASK_TEMPLATES: Record<string, number> = lintSkills.SETUP_ASK_TEMPLATES;
+const askBlocks = (text: string): string[][] => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
+    .map((m) => (m[1] ?? '').split('\n').map((l) => l.trim()).filter(Boolean));
+const sectionOf = (text: string, heading: string) =>
 {
     const at = text.indexOf(`\n## ${heading}\n`);
     assert.ok(at >= 0, `walk.md has a '## ${heading}' section`);
@@ -1276,7 +1295,7 @@ const sectionOf = (text, heading) =>
 
 test('lint check 61 reads setup-plugin: a template with no recommended option is a finding', () =>
 {
-    const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'alfred-ask-'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alfred-ask-'));
     try
     {
         fs.mkdirSync(path.join(tmp, 'setup-plugin', 'references'), { recursive: true });
@@ -1287,7 +1306,7 @@ test('lint check 61 reads setup-plugin: a template with no recommended option is
         assert.deepStrictEqual(files.map((f) => f.file).sort(), ['setup-plugin/commands/init.md', 'setup-plugin/references/walk.md']);
         const findings = lintAskTemplates(files);
         assert.strictEqual(findings.length, 1);
-        assert.match(findings[0], /walk\.md.*no option marked '\(Recommended\)'/);
+        assert.match(findings[0] ?? '', /walk\.md.*no option marked '\(Recommended\)'/);
     }
     finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
@@ -1300,8 +1319,8 @@ test('every layer ask in walk.md offers 2-4 options with the recommended one fir
     for (const b of blocks)
     {
         const opts = b.filter((l) => /^- '/.test(l));
-        assert.ok(opts.length >= 2 && opts.length <= 4, `'${b[0].slice(0, 50)}' offers ${opts.length} options - AskUserQuestion takes 2-4`);
-        assert.match(opts[0], /\(Recommended\)'/, `'${b[0].slice(0, 50)}' lists the recommended option first`);
+        assert.ok(opts.length >= 2 && opts.length <= 4, `'${(b[0] ?? '').slice(0, 50)}' offers ${opts.length} options - AskUserQuestion takes 2-4`);
+        assert.match(opts[0] ?? '', /\(Recommended\)'/, `'${(b[0] ?? '').slice(0, 50)}' lists the recommended option first`);
         assert.strictEqual(opts.filter((l) => /\(Recommended\)'/.test(l)).length, 1);
     }
     for (const layer of ['Rules', 'Agents', 'Skills', 'Hooks', 'Plugins'])
@@ -1323,7 +1342,7 @@ test('a one-row DELTA side offers no Pick, and the Pick step names --deal', () =
 // with children - F1, F2, F6, F16, F20, F23.
 test('group D wording: the no-repo root, the scope, git hygiene, nothing to offer, the rename, the children note', () =>
 {
-    const ref = (rel) => fs.readFileSync(path.join(PLUGIN_DIR, ...rel.split('/')), 'utf8');
+    const ref = (rel: string) => fs.readFileSync(path.join(PLUGIN_DIR, ...rel.split('/')), 'utf8');
     const install = ref('references/init-install.md');
     assert.ok(install.includes("- 'Install here (Recommended)' - this directory is the project root, or a workspace root above the projects; move the mark to Stop when this directory sits inside the project you meant"), 'F1');
     const localLine = "- 'local (Recommended)' - this checkout only; the plugins are enabled for you alone, and .alfred and .claude stay out of git";
@@ -1353,7 +1372,7 @@ test('no body asks for a data folder or passes one', () =>
         'references/update-walk.md', 'references/update-slow-path.md'])
     {
         const text = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8');
-        assert.deepStrictEqual(askBlocks(text).filter((b) => /keep this project's data/i.test(b[0])), [], `${rel} asks where the data goes`);
+        assert.deepStrictEqual(askBlocks(text).filter((b) => /keep this project's data/i.test(b[0] ?? '')), [], `${rel} asks where the data goes`);
         assert.doesNotMatch(text, /--data-path|--data-move/, `${rel} passes a retired flag`);
         assert.doesNotMatch(text, /data-move:/, `${rel} reads a line the preflight no longer prints`);
     }
@@ -1373,7 +1392,7 @@ test('init\'s install phase and configure name option asks, not typed numbers, f
 // ------------------------------------------------------------------ audit 2026-10-11 SD06 / SD04 / SD09 (update)
 
 const updateBody = updateText;
-const stepOf = (body, from, to) => flat(body.slice(body.indexOf(from), body.indexOf(to)));
+const stepOf = (body: string, from: string, to: string) => flat(body.slice(body.indexOf(from), body.indexOf(to)));
 
 // 37d7a42c: step 0 said 'continue either way' and the Never list 'never run on the expensive tier'; the run went on on
 // Opus and the user redid it on Sonnet. bca100bd: a measured-in-prose step 0 narrated its own skip. One rule each.
@@ -1396,7 +1415,7 @@ test('update step 0: the tier hint is a stop the Never list agrees with, and the
     // the note step 0 keys on is the hook's own text
     const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start.js'), 'utf8');
     const quoted = zero.match(/says '([^']+)'/);
-    assert.ok(quoted && hook.includes(quoted[1]), `step 0 quotes '${quoted && quoted[1]}', which the hook's note must carry`);
+    assert.ok(quoted && hook.includes(quoted[1] ?? ''), `step 0 quotes '${quoted && quoted[1]}', which the hook's note must carry`);
 });
 
 // bca100bd: after a docs move the hooks kept writing the OLD root until the restart; the body said the new one.
@@ -1420,11 +1439,11 @@ test('update step 6: the own-file re-spell goes through the preflight plan and o
     assert.match(flat(six), /the same call with `--apply` writes those lines alone/);
     const ask = askBlocks(six);
     assert.strictEqual(ask.length, 1, 'one ask template for the re-spell');
-    assert.match(ask[0].filter((l) => /^- '/.test(l))[0], /^- 'Re-spell them \(Recommended\)'/);
+    assert.match((ask[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Re-spell them \(Recommended\)'/);
     assert.match(flat(six), /`agents-md: compare <clean\|N additions> - check <N rows>`/);
     assert.match(flat(body.slice(body.indexOf('## 7. Post-check'))), /step 6's `agents-md:` receipt/);
     const pinned = ['commands/update.md', 'references/update-walk.md', 'references/update-close.md']
-        .reduce((n, rel) => n + SETUP_ASK_TEMPLATES[`setup-plugin/${rel}`], 0);
+        .reduce((n: number, rel: string) => n + Number(SETUP_ASK_TEMPLATES[`setup-plugin/${rel}`]), 0);
     assert.strictEqual(askBlocks(body).length, pinned, 'update\'s asks are pinned across the router and its two references');
     assert.strictEqual(askBlocks(cmdBody('update')).length, 0, 'a gate-refused run carries no ask template');
 });
@@ -1444,9 +1463,9 @@ test('validate: an item the user deferred through this run\'s ask closes on a De
 test('validate: the AGENTS.md check rows get one ask template, Leave them recommended and first (6288ad94)', () =>
 {
     const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
-    const ask = askBlocks(body).filter((b) => /^Review the AGENTS\.md check rows/.test(b[0]));
+    const ask = askBlocks(body).filter((b) => /^Review the AGENTS\.md check rows/.test(b[0] ?? ''));
     assert.strictEqual(ask.length, 1, 'one template for the check rows');
-    assert.match(ask[0].filter((l) => /^- '/.test(l))[0], /^- 'Leave them \(Recommended\)'/);
+    assert.match((ask[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Leave them \(Recommended\)'/);
     assert.doesNotMatch(flat(body), /NO option marked recommended/);
     assert.strictEqual(askBlocks(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/validate.md'], 'validate.md\'s asks are pinned');
 });
@@ -1476,10 +1495,10 @@ test('configure step 1: the inventory comes from the preflight, the close is one
     assert.doesNotMatch(one, /Show the inventory grouped by category, with counts/, 'no hand table');
     const asks = askBlocks(one);
     assert.strictEqual(asks.length, 2, 'one template per case');
-    for (const a of asks) assert.match(a[0], /^Adjust the installed selection\?/, 'the question the layer-table gate keys on');
-    assert.match(asks[0].filter((l) => /^- '/.test(l))[0], /^- 'Adjust the selection \(Recommended\)'/);
-    assert.match(asks[1][0], /No upstream changes/);
-    assert.match(asks[1].filter((l) => /^- '/.test(l))[0], /^- 'Stop here \(Recommended\)'/, 'an empty delta: stopping takes the mark, first');
+    for (const a of asks) assert.match(a[0] ?? '', /^Adjust the installed selection\?/, 'the question the layer-table gate keys on');
+    assert.match((asks[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Adjust the selection \(Recommended\)'/);
+    assert.match((asks[1] ?? [])[0] ?? '', /No upstream changes/);
+    assert.match((asks[1] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Stop here \(Recommended\)'/, 'an empty delta: stopping takes the mark, first');
     const gate = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'));
     assert.match(gate, /const STEP1_ASK = \/\^\\s\*Adjust the installed selection\\\?\/i;/, 'the gate keys on the same question');
     assert.match(flat(body), /walk\.md` AT step 3, never earlier/);
@@ -1492,12 +1511,10 @@ test('configure step 1: the inventory comes from the preflight, the close is one
 // refuses a command whose words name a credential file - so the reader opens the file INSIDE its script: it passes on
 // every host, prints the mode and no value, and prints `unset` for an absent key or file.
 test('init\'s install phase and configure read permissions.defaultMode with the same in-script reader, and it passes the secret guard on every host', { skip: process.platform === 'win32' && 'sh pipeline' }, () => {
-    const { spawnSync } = require('node:child_process');
-    const os = require('node:os');
-    const reader = (rel) => {
+    const reader = (rel: string): string => {
         const m = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').replace(/\s*\n\s*/g, ' ').match(/`(node -e '[^']+')`/);
         assert.ok(m, `${rel} names the in-script reader`);
-        return m[1];
+        return m[1] ?? '';
     };
     const cmd = reader('commands/configure.md');
     assert.strictEqual(reader('references/init-install.md'), cmd, 'one reader in both texts');
@@ -1510,22 +1527,22 @@ test('init\'s install phase and configure read permissions.defaultMode with the 
         const token = 'sntrys_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0';
         const f = path.join(dir, 'settings.json');
         const env = { ...process.env, CLAUDE_PROJECT_DIR: dir, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude') };
-        const transcript = (version) => { const p = path.join(home, `t-${version}.jsonl`); fs.writeFileSync(p, JSON.stringify({ type: 'user', entrypoint: 'cli', version }) + '\n'); return p; };
-        const HOSTS = { 'above the floor': { transcript_path: transcript('2.1.322') }, 'an older Claude Code': { transcript_path: transcript('2.1.321') },
+        const transcript = (version: string) => { const p = path.join(home, `t-${version}.jsonl`); fs.writeFileSync(p, JSON.stringify({ type: 'user', entrypoint: 'cli', version }) + '\n'); return p; };
+        const HOSTS: Record<string, Record<string, string>> = { 'above the floor': { transcript_path: transcript('2.1.322') }, 'an older Claude Code': { transcript_path: transcript('2.1.321') },
             Cursor: { cursor_version: '2.1.0', hook_event_name: 'preToolUse' } };
-        const guard = (payload) => require('./hook-test-env.mts').legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')],
+        const guard = (payload: Record<string, unknown>) => (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')],
             { input: JSON.stringify({ session_id: 'suite', cwd: dir, ...payload }), encoding: 'utf8', env }));
-        const before = (host, command) => guard({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, ...HOSTS[host] });
-        const read = (host) => {
+        const before = (host: string, command: string) => guard({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, ...HOSTS[host] });
+        const read = (host: string) => {
             const command = cmd.replace('<file>', 'settings.json');
             const g = before(host, command);
             assert.strictEqual(g.status, 0, `${host}: ${g.stderr}`);
-            assert.ok(!/updatedInput/.test(g.stdout), `${host}: nothing is rewritten`);
+            assert.ok(!/updatedInput/.test(String(g.stdout)), `${host}: nothing is rewritten`);
             const r = spawnSync('sh', ['-c', command], { cwd: dir, encoding: 'utf8' });
             // what the model gets: the run's output after the masker (above the floor), which has no value to mask here
             const after = guard({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command },
                 tool_response: { stdout: r.stdout, stderr: r.stderr, interrupted: false, isImage: false, noOutputExpected: false } });
-            const out = after.stdout ? JSON.parse(after.stdout).hookSpecificOutput.updatedToolOutput.stdout : r.stdout;
+            const out = after.stdout ? JSON.parse(String(after.stdout)).hookSpecificOutput.updatedToolOutput.stdout : r.stdout;
             assert.ok(!`${out}${r.stderr}`.includes(token), `${host}: no credential value printed`);
             return out;
         };
@@ -1544,7 +1561,7 @@ test('init\'s install phase and configure read permissions.defaultMode with the 
         for (const host of ['an older Claude Code', 'Cursor']) {
             const old = before(host, 'cat "settings.json" | node -e \'process.stdin.resume()\'');
             assert.strictEqual(old.status, 2, `${host}: the old stdin form`);
-            assert.match(old.stderr, /--presence/, host);
+            assert.match(String(old.stderr), /--presence/, host);
         }
     } finally { for (const d of [dir, home]) fs.rmSync(d, { recursive: true, force: true }); }
 });
@@ -1610,7 +1627,7 @@ test(`C15: update is a ${UPDATE_ROUTER_CAP}-char router that opens on its model 
     assert.doesNotMatch(body, /~10k|near 10k/, 'no unmeasured walk-size claim');
     assert.match(flat(body), /measured at ~15-17k tokens of tool results in two audited runs/);
     assert.match(body, /node "\$TMP\/repo\/scripts\/update-preflight\.js" --snapshot "\$TMP\/repo" --root \. ; node "\$TMP\/repo\/scripts\/install\/release-notes\.js" --root \./, 'the release notes come from the script, in the preflight call');
-    for (const [ref, read] of [['update-slow-path', /`update-slow-path\.md`/], ['update-history', /update-history\.md/]])
+    for (const [ref, read] of [['update-slow-path', /`update-slow-path\.md`/], ['update-history', /update-history\.md/]] satisfies [string, RegExp][])
     {
         assert.ok(fs.existsSync(path.join(PLUGIN_DIR, 'references', `${ref}.md`)), `${ref}.md exists`);
         assert.match(body, read, `update.md names ${ref}.md`);
@@ -1618,7 +1635,9 @@ test(`C15: update is a ${UPDATE_ROUTER_CAP}-char router that opens on its model 
     assert.doesNotMatch(body, /\*\*Renamed in 2\.\d\.\d\.\*\*/, 'the release history left the body');
     // every heading of the history file is one the release-notes script reads
     const history = refBody('update-history');
-    for (const h of history.match(/^## .*$/gm)) assert.match(h, /^## (?:(?:in|after) \d+\.\d+\.\d+|table) - /, `a heading release-notes.js cannot place: ${h}`);
+    const headings = history.match(/^## .*$/gm);
+    assert.ok(headings, 'the history file has headings');
+    for (const h of headings) assert.match(h, /^## (?:(?:in|after) \d+\.\d+\.\d+|table) - /, `a heading release-notes.js cannot place: ${h}`);
 });
 
 test('C15: the re-spell diff is printed as reply text before its ask, and the ask says so without pointing above', () => {
@@ -1627,6 +1646,8 @@ test('C15: the re-spell diff is printed as reply text before its ask, and the as
     const show = six.indexOf('**Show the diff as reply TEXT**');
     assert.ok(show > six.indexOf('**Print the plan:**') && show < six.indexOf('```ask'), 'print, show, then ask');
     const ask = askBlocks(six)[0];
+    assert.ok(ask, 'the re-spell carries an ask template');
+    assert.ok(ask[0] !== undefined, 'the ask template carries its question');
     assert.doesNotMatch(ask[0], /above/, 'the question points at no diff above');
     assert.match(ask[0], /The diff is in the message before this question/);
 });
@@ -1656,10 +1677,10 @@ test('update-walk: unattended, ask-local keeps the AGENTS.md answer instead of t
 
 // Workspace layering (spec section 3): each new stop is a template whose Recommended option is listed first - lint 61
 // holds the counts and the mark; these hold the option each one recommends.
-const firstOption = (text, question) =>
+const firstOption = (text: string, question: string): string | null =>
 {
     const m = text.match(new RegExp(`^[ \\t]*\`\`\`ask[ \\t]*\\n[ \\t]*${question}[^\\n]*\\n[ \\t]*- '([^\\n]*?)' - `, 'm'));
-    return m ? m[1] : null;
+    return m ? (m[1] ?? null) : null;
 };
 test('setup-plugin: every new ask is a template with one Recommended option, listed first', () =>
 {
@@ -1746,12 +1767,14 @@ test('validate at a workspace root carries its reconcile to the joined children 
 test('a fit check with nothing to ignore still prints the word the layer-table gate proves a --redundant call by', () =>
 {
     const gate = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'));
-    const proof = new RegExp(/const AUDIT_PROOF = \/(.+)\/;/.exec(gate)[1]);
+    const proofSource = /const AUDIT_PROOF = \/(.+)\/;/.exec(gate)?.[1];
+    assert.ok(proofSource, 'the gate defines AUDIT_PROOF');
+    const proof = new RegExp(proofSource);
     for (const name of ['validate-workspace', 'update-workspace'])
     {
         const ref = flat(refBody(name));
         assert.match(ref, /one row per line with the state word `REDUNDANT`/, `${name}: each child's lines are shown with the proof word`);
-        const none = [...ref.matchAll(/`(<rel>: no REDUNDANT row[^`]*)`/g)].map((m) => m[1]);
+        const none = [...ref.matchAll(/`(<rel>: no REDUNDANT row[^`]*)`/g)].map((m) => m[1] ?? '');
         assert.ok(none.length >= 1, `${name}: a child with no line still says so`);
         for (const line of none) assert.match(line, proof, `${name}: '${line}' carries the gate's proof word`);
     }
@@ -1773,9 +1796,9 @@ test('update offers to remove an install nested in the same repository: one ask 
 {
     const workspace = refBody('update-workspace');
     const flatWorkspace = flat(workspace);
-    const asks = askBlocks(workspace).filter((b) => /holds an install of its own inside this repository/.test(b[0]));
+    const asks = askBlocks(workspace).filter((b) => /holds an install of its own inside this repository/.test(b[0] ?? ''));
     assert.strictEqual(asks.length, 1, 'one nested-install ask template');
-    assert.deepStrictEqual(asks[0].slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]), ['Remove the nested install (Recommended)', 'Keep it']);
+    assert.deepStrictEqual((asks[0] ?? []).slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]), ['Remove the nested install (Recommended)', 'Keep it']);
     assert.match(flatWorkspace, /## Installs nested in this repository - on `nested:` rows/);
     assert.match(flatWorkspace, /- `nested: <rel>` - an install inside this repository[\s\S]*?never joined, never counted as a project below/);
     assert.match(flatWorkspace, /node "\$TMP\/repo\/scripts\/workspace\.js" remove-nested --root \. --path <rel>/);
@@ -1815,7 +1838,7 @@ test('update asks whether the children update too, and \'only this project\' run
     for (const q of ['<each project: its rel and its asks', '<each project\'s rel>'])
     {
         const block = cascade.slice(cascade.indexOf(`as well? ${q}`)).split('```')[0];
-        assert.match(block, /\n- 'No, only this project' - nothing below runs; each keeps its own copies and settings until it is updated\n$/, `the last option holds the children (${q})`);
+        assert.match(block ?? '', /\n- 'No, only this project' - nothing below runs; each keeps its own copies and settings until it is updated\n$/, `the last option holds the children (${q})`);
     }
     const flatCascade = flat(cascade);
     assert.match(flatCascade, /a plan whose only rows below are `gone:` asks nothing and runs the cascade, which only removes their lines/);
@@ -1883,11 +1906,11 @@ test('update rescans every time, joins each found project with no ask and asks o
     assert.match(flatCascade, /Whenever nobody answers this ask - `unattended: on` or no ask tool - take 'Keep everything inherited', never 'Ignore the <k> suggested': an unanswered run never drops what a project may own/);
     assert.match(flatCascade, /The cascade runs when the plan names a child or a `rescan:` row joined/);
     // the fit ask: three labels, the Recommended one first, one per joined child with a `redundant:` line
-    const fitAsks = askBlocks(cascade).filter((b) => /joined this workspace as a child/.test(b[0]));
-    const labelsOf = (b) => b.slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]);
+    const fitAsks = askBlocks(cascade).filter((b) => /joined this workspace as a child/.test(b[0] ?? ''));
+    const labelsOf = (b: string[]) => b.slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]);
     assert.strictEqual(fitAsks.length, 2, 'the fit ask for k >= 2 and its one-item variant');
-    assert.deepStrictEqual(labelsOf(fitAsks[0]), ['Ignore the <k> suggested (Recommended)', 'Keep everything inherited', 'Pick']);
-    assert.deepStrictEqual(labelsOf(fitAsks[1]), ['Ignore it (Recommended)', 'Keep it'], 'one item: no Pick');
+    assert.deepStrictEqual(labelsOf(fitAsks[0] ?? []), ['Ignore the <k> suggested (Recommended)', 'Keep everything inherited', 'Pick']);
+    assert.deepStrictEqual(labelsOf(fitAsks[1] ?? []), ['Ignore it (Recommended)', 'Keep it'], 'one item: no Pick');
     assert.match(flatCascade, /into groups of 2 to 4 options, never a group of 1: with a remainder of 1, the previous group gives one up \(17 items split 4, 4, 4, 3, 2\)/);
     assert.match(flatCascade, /at most four questions go in one AskUserQuestion call, and more groups take a call right after/);
     assert.match(flatCascade, /workspace\.js" ignore --root <rel> --add "<category> <name>"/);
@@ -1942,8 +1965,8 @@ test('init reads init-role.md before screen A and its template marks the first o
     const blocks = askBlocks(role);
     assert.strictEqual(blocks.length, SETUP_ASK_TEMPLATES['setup-plugin/references/init-role.md']);
     assert.strictEqual(blocks.length, 1);
-    assert.match(blocks[0][1], /\(Recommended\)/);
-    assert.ok(blocks[0].slice(2).every((l) => !/\(Recommended\)/.test(l)), 'only the first option is marked');
+    assert.match((blocks[0] ?? [])[1] ?? '', /\(Recommended\)/);
+    assert.ok((blocks[0] ?? []).slice(2).every((l) => !/\(Recommended\)/.test(l)), 'only the first option is marked');
     assert.match(role, /before screen A/i);
     assert.match(role, /workspace\.js" role --root \. --answer/);
     assert.match(role, /init-child\.md/);
@@ -1953,10 +1976,10 @@ test('init reads init-role.md before screen A and its template marks the first o
 test('configure\'s Role templates list Keep (Recommended) first', () =>
 {
     const body = cmdBody('configure');
-    const blocks = askBlocks(body).filter((b) => /^This project's workspace role/.test(b[0]));
+    const blocks = askBlocks(body).filter((b) => /^This project's workspace role/.test(b[0] ?? ''));
     assert.strictEqual(blocks.length, 3, 'one template per role: standalone, root, child');
-    for (const b of blocks) assert.match(b[1], /^- 'Keep \(Recommended\)' - /, b[0]);
-    const labels = blocks.map((b) => b.slice(1).map((l) => /^- '([^']*)'/.exec(l)[1]));
+    for (const b of blocks) assert.match(b[1] ?? '', /^- 'Keep \(Recommended\)' - /, b[0]);
+    const labels = blocks.map((b) => b.slice(1).map((l) => /^- '([^']*)'/.exec(l)?.[1]));
     assert.deepStrictEqual(labels, [
         ['Keep (Recommended)', 'Join <rel> (<name>)', 'Become a root'],
         ['Keep (Recommended)', 'Join <rel> (<name>)', 'Become standalone'],
@@ -1968,7 +1991,7 @@ test('configure\'s Role templates list Keep (Recommended) first', () =>
 
 test('no body hand-merges a settings env: init and configure set the stack\'s values through variables.js set', () =>
 {
-    for (const [name, body] of [['init-install', refBody('init-install')], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]])
+    for (const [name, body] of [['init-install', refBody('init-install')], ['configure', cmdBody('configure')], ['validate', cmdBody('validate')]] satisfies [string, string][])
     {
         assert.match(body, /scripts\/variables\.js" set --root \./, `${name} names variables.js set`);
         assert.doesNotMatch(body, /a merge on the scope's settings(?: file|\.json) touching ONLY the chosen keys/, `${name} still hand-merges the env`);
@@ -1979,11 +2002,11 @@ test('no body hand-merges a settings env: init and configure set the stack\'s va
 
 test('no body places a moved key in a settings env', () =>
 {
-    const layout = require('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
     // a mode key's home IS the mode file's env (mode commands v2 stage 3), so it is no moved key here
     const moved = layout.VARIABLE_KEYS.filter((k) => k !== 'ALFRED_CODE_WORKSPACE' && !layout.MODE_KEYS.includes(k)).map((k) => new RegExp(`${k}(?![A-Z0-9_])`));
-    const hits = [];
-    const walk = (dir) =>
+    const hits: string[] = [];
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -2010,8 +2033,8 @@ test('the 3.0.0 history entry opens with the update-together contract and the wa
     const next = history.indexOf('\n## ', at + 4);
     const entry = history.slice(at, next < 0 ? undefined : next);
     const first = entry.split('\n\n')[1];
-    assert.match(first, /update together/i, 'its first paragraph is the team contract');
-    assert.match(first, /2\.12\.0 or older reads none of them/);
+    assert.match(first ?? '', /update together/i, 'its first paragraph is the team contract');
+    assert.match(first ?? '', /2\.12\.0 or older reads none of them/);
     assert.match(entry, /settings\.json by hand/, 'the way back');
     for (const key of ['ALFRED_CODE_SCORER_LEVEL', 'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_MAXIMUM_RUN_AGENTS']) assert.ok(entry.includes(key), `${key} named`);
 });
@@ -2031,8 +2054,8 @@ test('the capture-quality history entry tells an account-file override to be re-
 // so a row whose shape names a `follow` word (the idle wait's `cache`, U16 of the 2026-11-03 usage audit) must find that
 // word named valid there - else the value this release seeds lists as INVALID and its fix writes the hour count back.
 test('validate: a catalog row\'s follow word is valid, named in the INVALID rule beside the hour count', () => {
-    const rows = require('../meta/environment.json').env.filter((r) => r.validate && r.validate.follow);
-    assert.ok(rows.some((r) => r.key === 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS' && r.validate.follow === 'cache'), 'the idle wait follows the cache');
+    const rows = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env.filter((r: { validate?: { follow?: string } }) => r.validate && r.validate.follow);
+    assert.ok(rows.some((r: { key: string; validate: { follow: string } }) => r.key === 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS' && r.validate.follow === 'cache'), 'the idle wait follows the cache');
     const rule = /- \*\*INVALID\*\*[\s\S]*?never a finding\./.exec(cmdBody('validate'));
     assert.ok(rule, 'validate.md carries the INVALID rule');
     const text = flat(rule[0]);
@@ -2044,10 +2067,10 @@ test('validate: a catalog row\'s follow word is valid, named in the INVALID rule
 // command, in step 8 and again where step 10 builds the one set call, and keeps each out of it (configure.md does the same).
 test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
-    const step8 = flat(/## 8\. Environment[\s\S]*?\n## 9\./.exec(body)[0]);
-    const step10 = flat(/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body)[0]);
-    const layout = require('../stack/hooks/layout.js');
-    for (const [name, text] of [['step 8', step8], ['step 10', step10]]) {
+    const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
+    const step10 = flat((/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body) ?? [])[0] ?? '');
+    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    for (const [name, text] of [['step 8', step8], ['step 10', step10]] satisfies [string, string][]) {
         for (const key of layout.MODE_KEYS) assert.ok(text.includes(`\`${key}\``), `${name} names ${key}`);
         assert.match(text, /mode key[^.]*(is|are) (reported|a mode)/i, `${name} reports them as modes`);
     }
@@ -2061,12 +2084,19 @@ test('validate: the six mode keys are reported as modes with their command and k
 // ask's own first option, marked Recommended, and no ask promises anything for an empty pick.
 test('configure\'s and status\'s area asks offer the whole walk as their Recommended first option, never an empty pick', () =>
 {
-    const askOf = (body, q) => { const m = new RegExp('```ask\\n(' + q + '[^\\n]*)\\n((?:- .*\\n)+)```').exec(body); assert.ok(m, `the '${q}' ask`); return { q: m[1], opts: m[2].trim().split('\n') }; };
+    const askOf = (body: string, q: string): { q: string; opts: string[] } =>
+    {
+        const m = new RegExp('```ask\\n(' + q + '[^\\n]*)\\n((?:- .*\\n)+)```').exec(body);
+        assert.ok(m, `the '${q}' ask`);
+        const [, question, optionLines] = m;
+        assert.ok(question !== undefined && optionLines !== undefined, `the '${q}' ask has its question and options`);
+        return { q: question, opts: optionLines.trim().split('\n') };
+    };
     const configure = askOf(cmdBody('configure'), 'Which areas to adjust this run\\?');
-    assert.match(configure.opts[0], /^- 'All six areas \(Recommended\)' - /);
+    assert.match(configure.opts[0] ?? '', /^- 'All six areas \(Recommended\)' - /);
     const status = askOf(cmdBody('status'), 'What else to show\\?');
-    assert.match(status.opts[0], /^- 'All eight areas \(Recommended\)' - /);
-    for (const [name, a] of [['configure', configure], ['status', status]])
+    assert.match(status.opts[0] ?? '', /^- 'All eight areas \(Recommended\)' - /);
+    for (const [name, a] of [['configure', configure], ['status', status]] satisfies [string, { q: string; opts: string[] }][])
     {
         assert.strictEqual(a.opts.length, 4, `${name}: the tool's four-option cap`);
         assert.strictEqual(a.opts.filter((o) => o.includes('(Recommended)')).length, 1, `${name}: one mark`);
@@ -2082,7 +2112,7 @@ test('configure\'s and status\'s area asks offer the whole walk as their Recomme
 test('update reads the installer\'s seats: line in its one grep and reports it as the SEATS item', () => {
     const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
     assert.ok(grep, 'the post-install grep');
-    assert.ok(grep[1].split('|').includes('seats:'), 'the grep\'s alternation names seats:');
+    assert.ok((grep[1] ?? '').split('|').includes('seats:'), 'the grep\'s alternation names seats:');
     assert.match(flat(refBody('update-close')), /- \*\*SEATS\*\* - the grep's `seats:` line verbatim: where the agents come from on this route, so an absent `\.claude\/agents` reads as the plugin route, not a loss\./);
 });
 
@@ -2094,17 +2124,17 @@ test('configure: the agents-route ask is a template per current route, each mark
     const configure = cmdBody('configure');
     assert.strictEqual(firstOption(configure, 'Where your agents come from'), 'Keep them linked (Recommended)', 'the plugin-route variant');
     assert.ok(configure.includes("- 'Keep them as files in .claude/agents (Recommended)' - "), 'the copy-route variant');
-    const variants = askBlocks(configure).filter((b) => b[0].startsWith('Where your agents come from'));
+    const variants = askBlocks(configure).filter((b) => (b[0] ?? '').startsWith('Where your agents come from'));
     assert.strictEqual(variants.length, 2, 'one template per route');
     for (const b of variants)
     {
         const opts = b.filter((l) => /^- '/.test(l));
         assert.strictEqual(opts.length, 2, 'the current route and the other one');
-        assert.match(opts[0], /\(Recommended\)'/);
+        assert.match(opts[0] ?? '', /\(Recommended\)'/);
         assert.strictEqual(opts.filter((l) => /\(Recommended\)'/.test(l)).length, 1);
     }
-    assert.ok(variants[0].some((l) => l.startsWith("- 'Files in .claude/agents' - ")), 'plugin variant: the other route');
-    assert.ok(variants[1].some((l) => l.startsWith("- 'Back to linked' - ")), 'copy variant: the other route');
+    assert.ok((variants[0] ?? []).some((l) => l.startsWith("- 'Files in .claude/agents' - ")), 'plugin variant: the other route');
+    assert.ok((variants[1] ?? []).some((l) => l.startsWith("- 'Back to linked' - ")), 'copy variant: the other route');
 });
 
 test('configure: the route is read from the plan routes line, the ask is skipped on seats-switch, and the flag rides step 11 on a change only', () =>
@@ -2132,11 +2162,11 @@ test('update-history: an after 3.12.1 section names the switch, the kept copies 
 
 // ---- the walks ask once which joined children they include (workspace child stacks, Task 6) ----
 const INCLUDE_CALL = 'node "$TMP/repo/scripts/workspace.js" include --root . > "$TMP/include.txt" 2>&1 ; grep -E \'^(included|set-aside|unasked|below|unattended|!!)\' "$TMP/include.txt" && cat "$TMP/include.txt" "$TMP/repo/setup-plugin/references/workspace-include.md"';
-const countOf = (text, part) => text.split(part).length - 1;
+const countOf = (text: string, part: string) => text.split(part).length - 1;
 
 test('the four walks run the one include call, ahead of what reads the children', () =>
 {
-    const walks = [
+    const walks: [string, string, string][] = [
         ['validate', cmdBody('validate'), 'setup-plugin/references/stack-detection.md'],
         ['init install', installBody(), 'scripts/scan-evidence.js" --root . --catalog'],
         ['configure', cmdBody('configure'), 'installed-only --print-plan --plan-out "$TMP/installed.json"'],
@@ -2157,10 +2187,10 @@ test('workspace-include.md: the one ask, the unattended and !! cases, the scans 
     const ref = refBody('workspace-include');
     const asks = askBlocks(ref);
     assert.strictEqual(asks.length, 1, 'one ask template');
-    const opts = asks[0].filter((l) => /^- '/.test(l));
+    const opts = (asks[0] ?? []).filter((l) => /^- '/.test(l));
     assert.strictEqual(opts.length, 3);
-    assert.ok(opts[0].startsWith("- 'Include the <n> new one(s) (Recommended)' - "), 'the first option is the marked one');
-    assert.ok(opts[1].startsWith("- 'Pick which to include' - ") && opts[2].startsWith("- 'Set them aside' - "));
+    assert.ok((opts[0] ?? '').startsWith("- 'Include the <n> new one(s) (Recommended)' - "), 'the first option is the marked one');
+    assert.ok((opts[1] ?? '').startsWith("- 'Pick which to include' - ") && (opts[2] ?? '').startsWith("- 'Set them aside' - "));
     assert.strictEqual(opts.filter((l) => /\(Recommended\)'/.test(l)).length, 1);
     const text = flat(ref);
     for (const part of [
