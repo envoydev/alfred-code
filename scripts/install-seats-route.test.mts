@@ -29,7 +29,7 @@ const { CORE } = placement;
 // One step's answer of a seeded run, and one step's output: a failure where there is none.
 const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
 {
-    const step = stepAt(steps, index);
+    const step = steps[index];
     assert.ok(step !== undefined, `step ${index} answered`);
     return step;
 };
