@@ -1,23 +1,29 @@
-'use strict';
 // workspace-include: the pure rules of `workspace.js include` - which joined children a root includes, which it sets aside, and
 // what it keeps for the set-aside ones. Plain values, no fakes.
-const test = require('node:test');
-const assert = require('node:assert');
-const { childStates, liveStates, answerError, applyAnswer, setAsideRels, asideRows, skippedRows, asideHeads, withoutSkipped, lines, flagError, csvOf } = require('./workspace-include/select.mts');
-const { keepTargets, addKept, pruneKept, storeLines, backstopLines, mapKept, keepLines, keptNotes, settleKept, inheritKept, splitMemberLines, keepOnlyLines, keptRuleNames, memberOnlyRules, goneRuleNames } = require('./workspace-include/keep.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import { childStates, liveStates, answerError, applyAnswer, setAsideRels, asideRows, skippedRows, asideHeads, withoutSkipped, lines, flagError, csvOf } from './workspace-include/select.mts';
+import { keepTargets, addKept, pruneKept, storeLines, backstopLines, mapKept, keepLines, keptNotes, settleKept, inheritKept, splitMemberLines, keepOnlyLines, keptRuleNames, memberOnlyRules, goneRuleNames } from './workspace-include/keep.mts';
+
+// An error message the call must return: the assert fails the test when there is none, and narrows the type.
+function messageOf(error: string | null): string
+{
+    assert.ok(error !== null, 'a message');
+    return error;
+}
 
 test('childStates: asked and included is included, asked only is set aside, not asked is unasked', () =>
     assert.deepStrictEqual(childStates({ children: ['api', 'web', 'docs'], includedChildren: ['api'], includeAsked: ['api', 'web'] }),
         [{ rel: 'api', state: 'included' }, { rel: 'web', state: 'set-aside' }, { rel: 'docs', state: 'unasked' }]));
 test('answerError names a rel that is no joined child, and one named by both flags', () =>
 {
-    assert.match(answerError({ include: ['nope'], setAside: [] }, ['api']), /'nope' is no joined child/);
-    assert.match(answerError({ include: ['api'], setAside: ['api'] }, ['api']), /'api' is named by both/);
+    assert.match(messageOf(answerError({ include: ['nope'], setAside: [] }, ['api'])), /'nope' is no joined child/);
+    assert.match(messageOf(answerError({ include: ['api'], setAside: ['api'] }, ['api'])), /'api' is named by both/);
     assert.strictEqual(answerError({ include: [], setAside: [] }, ['api']), 'include takes --include, --set-aside or --keep');
 });
 test('answerError refuses a rel named twice in one flag and passes a clean answer', () =>
 {
-    assert.match(answerError({ include: ['api', 'api'], setAside: [] }, ['api']), /'api' is named twice/);
+    assert.match(messageOf(answerError({ include: ['api', 'api'], setAside: [] }, ['api'])), /'api' is named twice/);
     assert.strictEqual(answerError({ include: ['api'], setAside: ['web'] }, ['api', 'web']), null);
 });
 test('applyAnswer merges: an answer about a new child keeps an earlier set-aside one, and keeps its kept lines', () =>
@@ -34,13 +40,13 @@ test('applyAnswer sets a child aside without leaving a duplicate in either list'
 });
 test('asideRows: a row a middle root set aside is aside, and so is every row below it', () =>
 {
-    const rows = [{ rel: 'api', parentRel: '', depth: 1 }, { rel: 'api/tool', parentRel: 'api', depth: 2 }, { rel: 'api/tool/x', parentRel: 'api/tool', depth: 3 }];
+    const rows = [{ rel: 'api', parentRel: '', depth: 1, state: 'ok' }, { rel: 'api/tool', parentRel: 'api', depth: 2, state: 'ok' }, { rel: 'api/tool/x', parentRel: 'api/tool', depth: 3, state: 'ok' }];
     const views = { '': { children: ['api'], includedChildren: ['api'], includeAsked: ['api'] }, api: { children: ['tool'], includedChildren: [], includeAsked: ['tool'] } };
     assert.deepStrictEqual([...asideRows(rows, views)], ['api/tool', 'api/tool/x']);
 });
 test('asideRows reads the top row\'s children under the rel the subtree gives it, and a parent named like a prototype member as no view', () =>
 {
-    const rows = [{ rel: '.', parentRel: null, depth: 0 }, { rel: 'web', parentRel: '.', depth: 1 }, { rel: 'constructor', parentRel: '.', depth: 1 }, { rel: 'constructor/x', parentRel: 'constructor', depth: 2 }];
+    const rows = [{ rel: '.', parentRel: null, depth: 0, state: 'ok' }, { rel: 'web', parentRel: '.', depth: 1, state: 'ok' }, { rel: 'constructor', parentRel: '.', depth: 1, state: 'ok' }, { rel: 'constructor/x', parentRel: 'constructor', depth: 2, state: 'ok' }];
     const views = { '.': { children: ['web', 'constructor'], includedChildren: ['constructor'], includeAsked: ['web', 'constructor'] } };
     assert.deepStrictEqual([...asideRows(rows, views)], ['web']);
 });
@@ -55,8 +61,8 @@ test('lines print one row a child, the count, then each project below; a saved a
 test('csvOf splits on commas and drops empty words; flagError refuses a flag with no value and --keep beside a list flag', () =>
 {
     assert.deepStrictEqual([csvOf(undefined), csvOf(''), csvOf('a, b,,c')], [[], [], ['a', 'b', 'c']]);
-    assert.match(flagError({ '--include': undefined }), /'--include' needs a value/);
-    assert.match(flagError({ '--keep': 'skill a', '--set-aside': 'api' }), /--keep cannot be combined/);
+    assert.match(messageOf(flagError({ '--include': undefined })), /'--include' needs a value/);
+    assert.match(messageOf(flagError({ '--keep': 'skill a', '--set-aside': 'api' })), /--keep cannot be combined/);
     assert.strictEqual(flagError({ '--keep': 'skill a' }), null);
     assert.strictEqual(flagError({}), null);
 });
@@ -66,9 +72,9 @@ test('keepTargets keeps a line for every set-aside child that does not ignore it
     const view = { children: ['api', 'web', 'app'], includedChildren: ['web'], includeAsked: ['api', 'web', 'app'], keptFor: {} };
     assert.deepStrictEqual(keepTargets(view, 'skill a', { api: [{ category: 'skill', name: 'a' }] }), { error: null, kept: ['app'], ignoring: ['api'] });
     assert.deepStrictEqual(keepTargets(view, 'plugin typescript-lsp', {}), { error: null, kept: ['api', 'app'], ignoring: [] });
-    assert.match(keepTargets(view, 'skill', {}).error, /no ignore entry/);
-    assert.match(keepTargets(view, 'skill a b', {}).error, /no ignore entry/);
-    assert.match(keepTargets(view, 'skill a', {}, () => false).error, /no ignore entry/);
+    assert.match(messageOf(keepTargets(view, 'skill', {}).error), /no ignore entry/);
+    assert.match(messageOf(keepTargets(view, 'skill a b', {}).error), /no ignore entry/);
+    assert.match(messageOf(keepTargets(view, 'skill a', {}, () => false).error), /no ignore entry/);
 });
 test('keepTargets, addKept and pruneKept read a child named like a prototype member as an ordinary child', () =>
 {
@@ -113,7 +119,7 @@ test('keepLines say who kept a line and who ignores it', () =>
     assert.deepStrictEqual(keepLines('skill a', ['app'], ['api']), ['include: kept skill a for app', 'include: api ignores skill a - not kept']));
 
 // A kept key is matched to its child through the caller's fold, as the hook's keptLinesFor does on a disk that folds case.
-const fold = (text) => text.toLowerCase();
+const fold = (text: string): string => text.toLowerCase();
 test('applyAnswer keeps a kept key that differs from its child only in case when the caller folds, and drops it when it does not', () =>
 {
     const rec = () => ({ children: ['api'], includedChildren: [], includeAsked: [], keptFor: { API: ['skill a'] } });
@@ -142,7 +148,7 @@ test('storeLines counts a case-variant key as joined when the caller folds, and 
 });
 test('backstopLines reads a line kept under a case-variant key as kept when the caller folds', () =>
 {
-    const args = [['skill a'], [], {}, ['api'], {}, { API: ['skill a'] }];
+    const args: [string[], string[], Record<string, never>, string[], Record<string, never>, Record<string, string[]>] = [['skill a'], [], {}, ['api'], {}, { API: ['skill a'] }];
     assert.deepStrictEqual(backstopLines(...args, fold), {});
     assert.deepStrictEqual(backstopLines(...args), { api: ['skill a'] });
 });
@@ -189,7 +195,7 @@ test('inheritKept adds the kept lines to the parent\'s once, through the manifes
 {
     const got = inheritKept(['skill a', 'skill b'], ['skill b', 'skill old', 'skill gone', 'plugin p'], { skills: { old: 'new' } }, { skills: ['gone'] });
     assert.deepStrictEqual(got.lines, ['skill a', 'skill b', 'skill new', 'plugin p']);
-    assert.deepStrictEqual(got.notes, keptNotes({ renamedPairs: [['skill old', 'skill new']], retiredLines: ['skill gone'] }));
+    assert.deepStrictEqual(got.notes, keptNotes({ lines: [], renamedPairs: [['skill old', 'skill new']], retiredLines: ['skill gone'] }));
 });
 test('inheritKept with nothing kept is the parent\'s lines as they were', () =>
     assert.deepStrictEqual(inheritKept(['skill a'], [], {}, {}), { lines: ['skill a'], notes: [] }));
@@ -216,6 +222,7 @@ test('splitMemberLines reads the member lines by the lock state: fresh when lock
     const priorOnly = ['skill kept'];
     assert.deepStrictEqual(splitMemberLines({ lines, priorOnly, locked: true }), { lines, memberOwn: new Set(lines) });
     assert.deepStrictEqual(splitMemberLines({ lines, priorOnly, locked: false }), { lines: ['skill a', 'rule r'], memberOwn: new Set(['skill a', 'rule r']) });
+    // @ts-expect-error - the test hands 'off' where the type says boolean: the third lock state; typing `locked` as boolean | 'off' in keep.mts would remove it
     assert.deepStrictEqual(splitMemberLines({ lines, priorOnly, locked: 'off' }), { lines, memberOwn: new Set(['skill a', 'rule r']) });
 });
 
