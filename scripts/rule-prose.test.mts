@@ -108,7 +108,7 @@ test('M68: the browser-only screenshot line leaves the always-on navigation rule
     // The M68 ruling stands - one rule text for every teammate, never a per-OS rule COPY. Audit 2026-10-14 RU13 (the
     // user's ruling): a per-host hook line is no copy, so the Windows line rides preferences-session.js (memory-session.js until
     // 2026-10-24) on win32 only, and the
-    // rule kept one pointer at it (the hook's own cases: preferences-session.test.js, RU13) - until stack audit 2026-10-20 rules
+    // rule kept one pointer at it (the hook's own cases: preferences-session.test.mts, RU13) - until stack audit 2026-10-20 rules
     // row 6 dropped the pointer as a no-op: the hook line arrives on its own, where it applies.
     assert.ok(!nav.includes('The traps of this host\'s own shell'), 'the no-op pointer is gone');
     assert.ok(!nav.includes('cygpath'), 'the Windows line left the always-on rule');

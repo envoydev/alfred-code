@@ -3162,7 +3162,7 @@ const REALPATH_PINS = {
     'scripts/mcp-prose.test.js': 2,
     'scripts/memory-docs-hooks.test.mts': 1,
     'scripts/mode-flags.test.mts': 1,
-    'scripts/preferences-session.test.js': 2,
+    'scripts/preferences-session.test.mts': 2,
     'scripts/preferences.test.js': 4,
     'scripts/profile-fixture.test.js': 1,
     'scripts/scan-evidence.test.js': 1,

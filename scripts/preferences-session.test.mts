@@ -1,20 +1,51 @@
-// scripts/preferences-session.test.js - the preferences hook, driven through stdin payloads in throwaway git repos: the
+// scripts/preferences-session.test.mts - the preferences hook, driven through stdin payloads in throwaway git repos: the
 // first edit and the first git write of each actor wait until the preferences docs were read, and the hold hands them over.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+import test from 'node:test';
+import { isolateHookSuite, verdictOf, legacyBlock, blockText } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+import layoutLib from '../stack/hooks/layout.js';
+
+isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictOf, legacyBlock, blockText } = require('./hook-test-env.mts');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - the hold is made unattended too
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const require = createRequire(import.meta.url);
+type Env = Record<string, string | undefined>;
+type Payload = Record<string, unknown>;
+type HookRun = Parameters<typeof verdictOf>[0];
+// The members of the hook this file calls: its CommonJS exports are built in two steps, so the inferred type misses some.
+interface PreferencesHook
+{
+    hostLines: (platform: string, shell: string) => string[];
+    memoryLine: (file: string, text: string, used: number) => string;
+    MEMORY_ROOM: number;
+    ownerOf: (input: Payload, start: string) => { file: string };
+    withPathLine: (reason: string, line: string) => string;
+}
+interface ToolPayload { hook_event_name: string; session_id: string | null | undefined; tool_name: string; tool_input: Payload; [key: string]: unknown }
+interface AsyncRun { status: number | null; stdout: string; stderr: string }
+interface Project
+{
+    root: string;
+    config: string;
+    write: (rel: string, text: string) => void;
+    hook: (payload: Payload | string, extra?: Env, file?: string) => SpawnSyncReturns<string>;
+    hookAsync: (payload: Payload, extra?: Env) => Promise<AsyncRun>;
+    read: (rel: string) => string;
+    exists: (rel: string) => boolean;
+    rm: () => void;
+}
+interface ProjectOptions { docs?: Record<string, string>; watch?: boolean; tools?: boolean; host?: boolean }
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const HOOK = path.join(HOOKS, 'preferences-session.js');
 const PREFS = '.alfred/docs/preferences';
 
@@ -34,56 +65,56 @@ const sid = () => `prefs-test-${process.pid}-${++n}`;
 // `host` keeps the host's shell lines on: off, a push does not depend on the $SHELL or the OS the suite runs on, even where a
 // case names its own off-list.
 // The account config is a folder of the test's own, so this machine's enabled plugins never reach the line.
-function project({ docs = { 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE, 'PROJECT-CODE-PREFERENCES.md': PROJECT, 'GIT-PREFERENCES.md': GIT }, watch = true, tools = false, host = false } = {})
+function project({ docs = { 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE, 'PROJECT-CODE-PREFERENCES.md': PROJECT, 'GIT-PREFERENCES.md': GIT }, watch = true, tools = false, host = false }: ProjectOptions = {}): Project
 {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-hook-')));
     const config = fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-config-'));
-    const write = (rel, text) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
-    const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    const write = (rel: string, text: string): void => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+    const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
     git('init', '-q', '-b', 'develop');
     write('.gitignore', '.alfred/\n');
     write('src/app.ts', 'export const x = 1;\n');
     write('.claude/settings.json', JSON.stringify({ enabledPlugins: { 'alfred-navigation@envoydev': true, 'alfred-documentation@envoydev': true, 'alfred-memory@envoydev': true } }));
     for (const [name, text] of Object.entries(docs)) write(path.join(PREFS, name), text);
     if (watch && Object.keys(docs).length) write(path.join(PREFS, 'watch.json'), '{}\n');
-    const env = (extra = {}) =>
+    const env = (extra: Env = {}): Env =>
     {
         const off = ['ALFRED_CODE_HOOKS_OFF' in extra ? extra.ALFRED_CODE_HOOKS_OFF : (tools ? '' : 'preferences-session:tools'), host ? '' : 'preferences-session:host'].filter(Boolean).join(',');
         return { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: config, ...extra, ...(off ? { ALFRED_CODE_HOOKS_OFF: off } : {}) };
     };
-    const hook = (payload, extra = {}, file = HOOK) => spawnSync(process.execPath, [file], { cwd: root, input: typeof payload === 'string' ? payload : JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env: env(extra) });
+    const hook = (payload: Payload | string, extra: Env = {}, file = HOOK) => spawnSync(process.execPath, [file], { cwd: root, input: typeof payload === 'string' ? payload : JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env: env(extra) });
     // The same call, left running: two of them side by side are the parallel calls of one message.
-    const hookAsync = (payload, extra = {}) => new Promise((resolve) =>
+    const hookAsync = (payload: Payload, extra: Env = {}) => new Promise<AsyncRun>((resolve) =>
     {
         const c = spawn(process.execPath, [HOOK], { cwd: root, env: env(extra) });
         let stdout = ''; let stderr = '';
-        c.stdout.on('data', (d) => { stdout += d; });
-        c.stderr.on('data', (d) => { stderr += d; });
+        c.stdout.on('data', (d: Buffer) => { stdout += d; });
+        c.stderr.on('data', (d: Buffer) => { stderr += d; });
         c.on('close', (status) => resolve({ status, stdout, stderr }));
         c.stdin.end(JSON.stringify({ cwd: root, ...payload }));
     });
     return {
         root, config, write, hook, hookAsync,
-        read: (rel) => fs.readFileSync(path.join(root, rel), 'utf8'),
-        exists: (rel) => fs.existsSync(path.join(root, rel)),
+        read: (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8'),
+        exists: (rel: string) => fs.existsSync(path.join(root, rel)),
         rm: () => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(config, { recursive: true, force: true }); },
     };
 }
-const pre = (tool, input, session, extra = {}) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: input, ...extra });
-const edit = (file, session, extra) => pre('Edit', { file_path: file, old_string: 'x', new_string: 'y' }, session, extra);
-const bash = (command, session, extra) => pre('Bash', { command }, session, extra);
-const out = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput || {}; } catch { return {}; } };
+const pre = (tool: string, input: Payload, session?: string | null, extra: Payload = {}): ToolPayload => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: input, ...extra });
+const edit = (file: string, session?: string | null, extra?: Payload) => pre('Edit', { file_path: file, old_string: 'x', new_string: 'y' }, session, extra);
+const bash = (command: string, session?: string | null, extra?: Payload) => pre('Bash', { command }, session, extra);
+const out = (r: HookRun): Record<string, unknown> => { try { return JSON.parse(String(r.stdout)).hookSpecificOutput || {}; } catch { return {}; } };
 // The hold denies in every mode (hooks audit 2026-11-29 B12-PS1): `denied` is a hold, `reason` the text the model reads in it
 // (the pushed pieces and the PATH line), `legacyBlock` giving the reason of an ask or a deny alike.
-const denied = (r) => verdictOf(r) === 'deny';
+const denied = (r: HookRun) => verdictOf(r) === 'deny';
 // The hold is a route block (guard prompt classes, 2026-12-03): its deny opens with the route lead line, which `afterLead` cuts so the text keeps its old shape.
-const afterLead = (text) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
-const reason = (r) => (verdictOf(r) ? afterLead(legacyBlock(r).stderr) : '');
+const afterLead = (text: string) => text.replace(/^Not asked - take this route instead: [^\n]*\n/, '');
+const reason = (r: HookRun) => (verdictOf(r) ? afterLead(String(legacyBlock(r).stderr)) : '');
 // A hand-over that lets the call run (card item 13): the docs ride additionalContext, no permission decision.
-const handed = (r) => (out(r).permissionDecision === undefined ? String(out(r).additionalContext || '') : '');
+const handed = (r: HookRun) => (out(r).permissionDecision === undefined ? String(out(r).additionalContext || '') : '');
 // A read or review hand-over: the docs as context, the call let run (no deny) - the PATH line or memory may lead the text.
-const heldText = (r) => handed(r);
-const heldRead = (r) => /preferences/.test(handed(r));
+const heldText = (r: HookRun) => handed(r);
+const heldRead = (r: HookRun) => /preferences/.test(handed(r));
 
 // Card item 13 (A13, 3d4c416d L7884 / L8919): a read or a review came back as a denied call carrying the preferences
 // ('Before this read, take the rest of ...', 'Before this review, read ...'), costing a refusal and a retry each. They now
@@ -182,7 +213,7 @@ test('with no personal doc a compaction keeps the record and adds a note, a clea
         assert.ok(!denied(p.hook(edit('src/app.ts', s))), 'a resume keeps what was read');
         const compact = p.hook({ hook_event_name: 'SessionStart', session_id: s, source: 'compact' });
         assert.strictEqual(compact.status, 0, compact.stderr);
-        assert.match(out(compact).additionalContext, /^A compaction dropped the text of the preference docs this session read: PERSONAL-CODE-PREFERENCES\.md, ARCHITECTURE-PREFERENCES\.md, PROJECT-CODE-PREFERENCES\.md\. Their read marks stay/, 'the note names what was handed over');
+        assert.match(String(out(compact).additionalContext), /^A compaction dropped the text of the preference docs this session read: PERSONAL-CODE-PREFERENCES\.md, ARCHITECTURE-PREFERENCES\.md, PROJECT-CODE-PREFERENCES\.md\. Their read marks stay/, 'the note names what was handed over');
         assert.ok(p.exists(`.alfred/state/sessions/preferences-${s}-main.json`), 'the record stays (A4)');
         assert.ok(!denied(p.hook(edit('src/app.ts', s))), 'the read hold fires once per session: the next edit goes through');
         p.hook({ hook_event_name: 'SessionStart', session_id: s, source: 'clear' });
@@ -416,8 +447,8 @@ test('the hand-over stays inside its cap on a huge project doc and names what it
 });
 
 // ---- the hand-over is capped, never the user's docs (the user's ruling of 2026-10-22) -------------------------------
-const entry = (id, title, body) => `## ${id.toUpperCase()} - ${title}\n<!-- id: ${id} -->\n${body}\n`;
-const codeDoc = (...entries) => `# Personal code preferences\n\nUpdated: 2026-10-22\n\n${entries.join('\n')}`;
+const entry = (id: string, title: string, body: string) => `## ${id.toUpperCase()} - ${title}\n<!-- id: ${id} -->\n${body}\n`;
+const codeDoc = (...entries: string[]) => `# Personal code preferences\n\nUpdated: 2026-10-22\n\n${entries.join('\n')}`;
 
 test('the hand-over leaves out each entry\'s Check: line and keeps its Why:', () =>
 {
@@ -476,12 +507,12 @@ test('an entry whose Scope: globs miss the edited file is named, and handed over
 test('docs past one room are handed over in parts: each retry brings the next part, and the docs after them wait', () =>
 {
     // 14 entries of about 830 chars - some 11,700 chars, past what one denial holds.
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
         const s = sid();
-        const texts = [];
+        const texts: string[] = [];
         for (let r = p.hook(edit('src/app.ts', s)); denied(r); r = p.hook(edit('src/app.ts', s)))
         {
             texts.push(reason(r));
@@ -489,9 +520,9 @@ test('docs past one room are handed over in parts: each retry brings the next pa
         }
         assert.strictEqual(texts.length, 2, texts.map((t) => t.length).join(', '));
         for (const t of texts) assert.ok(t.length < 9000, `${t.length} chars`);
-        assert.match(texts[0], /retry/i, 'the first part says the next one comes with the retry');
-        assert.doesNotMatch(texts[0], /a handler validates/, 'the architecture doc waits behind the personal one');
-        assert.match(texts[1], /a handler validates/);
+        assert.match(texts[0] ?? '', /retry/i, 'the first part says the next one comes with the retry');
+        assert.doesNotMatch(texts[0] ?? '', /a handler validates/, 'the architecture doc waits behind the personal one');
+        assert.match(texts[1] ?? '', /a handler validates/);
         const seen = new Set(texts.flatMap((t) => [...t.matchAll(/rule number (\d+) /g)].map((m) => Number(m[1]))));
         assert.deepStrictEqual([...seen].sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1), 'every entry handed over once');
 
@@ -545,8 +576,8 @@ test('through the dispatchers: the file guards and the shell guards carry its ho
 // 2026-10-21, the user's ruling: PERSONAL-PREFERENCES.md - how the user wants the assistant to work - is loaded at every
 // session start and is back after each compaction: the hook pushes it on SessionStart, whatever the source.
 const PERSONAL_PREFS = '# Personal preferences\n\nUpdated: 2026-10-21\n\n## P1 - Short answers\n<!-- id: p1 -->\n- Rule: lead with the verdict, at most two bullets.\n- Scope: every answer\n';
-const start = (session, source) => ({ hook_event_name: 'SessionStart', session_id: session, source });
-const pushed = (r) => (out(r).hookEventName === 'SessionStart' ? String(out(r).additionalContext || '') : '');
+const start = (session: string, source: string) => ({ hook_event_name: 'SessionStart', session_id: session, source });
+const pushed = (r: HookRun) => (out(r).hookEventName === 'SessionStart' ? String(out(r).additionalContext || '') : '');
 
 test('the personal doc is pushed at every session start - startup, resume, clear and compact - comment lines dropped', () =>
 {
@@ -613,23 +644,22 @@ test('the hooks off-list and a Cursor payload stand the push down', () =>
 });
 
 // ---- audit 2026-10-21 (preferences.md PF rows, loading.md G rows): the edge cases, test-first ---------------------
-const { spawn } = require('node:child_process');
-const SEED = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8').replace('__TODAY__', '2026-10-21');
+const SEED = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8').replace('__TODAY__', '2026-10-21');
 const SECRET = 'hunter2-very-secret';
-const all = (r) => `${r.stdout}${r.stderr}`;
-const start2 = (session, source, extra = {}) => ({ hook_event_name: 'SessionStart', session_id: session, source, ...extra });
-const record = (s, actor = 'main') => `.alfred/state/sessions/preferences-${s}-${actor}.json`;
-const commit = (root) =>
+const all = (r: HookRun) => `${r.stdout}${r.stderr}`;
+const start2 = (session: string, source: string, extra: Payload = {}) => ({ hook_event_name: 'SessionStart', session_id: session, source, ...extra });
+const record = (s: string, actor = 'main') => `.alfred/state/sessions/preferences-${s}-${actor}.json`;
+const commit = (root: string) =>
 {
     for (const args of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']]) spawnSync('git', args, { cwd: root, encoding: 'utf8' });
 };
-function hookAsync(p, payload)
+function hookAsync(p: Project, payload: Payload): Promise<AsyncRun>
 {
-    return new Promise((resolve) =>
+    return new Promise<AsyncRun>((resolve) =>
     {
         const child = spawn(process.execPath, [HOOK], { cwd: p.root, env: { ...process.env, CLAUDE_PROJECT_DIR: p.root } });
         let stdout = '';
-        child.stdout.on('data', (d) => { stdout += d; });
+        child.stdout.on('data', (d: Buffer) => { stdout += d; });
         child.on('close', (status) => resolve({ status, stdout, stderr: '' }));
         child.stdin.end(JSON.stringify({ cwd: p.root, ...payload }));
     });
@@ -676,7 +706,7 @@ test('PF-2: a record that cannot be written falls back to the temp dir; with nei
 
 test('PF-3: one command that edits and commits shares ONE room - git first, the code docs in what is left, under 10,000', () =>
 {
-    const fill = (prefix, n) => Array.from({ length: n }, (_, i) => `## ${prefix}${i + 1} - Entry ${i + 1}\n<!-- id: ${prefix.toLowerCase()}${i + 1} -->\n- Rule: ${'keep the code plain and readable here '.repeat(4)}${i}\n`).join('\n');
+    const fill = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `## ${prefix}${i + 1} - Entry ${i + 1}\n<!-- id: ${prefix.toLowerCase()}${i + 1} -->\n- Rule: ${'keep the code plain and readable here '.repeat(4)}${i}\n`).join('\n');
     const personal = `# Personal code preferences\n\nUpdated: 2026-10-21\n\n${fill('C', 14)}`;
     const arch = `# Architecture preferences\n\nUpdated: 2026-10-21\n\n${fill('A', 14)}`;
     const git = `${SEED}\n${fill('G', 8).replace(/## G(\d+)/g, (m, d) => `## G${Number(d) + 8}`).replace(/id: g(\d+)/g, (m, d) => `id: g${Number(d) + 8}`)}`;
@@ -771,7 +801,7 @@ test('B2-X1: a filesystem server\'s write_file, edit_file and move_file take the
     const p = project();
     try
     {
-        const writes = [
+        const writes: [string, Payload][] = [
             ['mcp__filesystem__write_file', { path: 'src/app.ts', content: 'x' }],
             ['mcp__filesystem__edit_file', { path: 'src/app.ts', edits: [{ oldText: 'a', newText: 'b' }] }],
             ['mcp__fs__move_file', { source: 'src/app.ts', destination: 'src/main.ts' }],
@@ -862,9 +892,10 @@ test('PF-10: a session started in a subfolder finds the project\'s docs', () =>
     finally { p.rm(); }
 });
 
+interface DocCase { doc: string; has?: RegExp[]; not?: RegExp[]; long?: boolean; empty?: boolean }
 test('PF-11 / G14: the push strips block and inline comments, keeps fenced text, pushes prose with no entry, refuses binary, cuts a long line', () =>
 {
-    const cases = [
+    const cases: DocCase[] = [
         { doc: '# Personal preferences\n\nUpdated: 2026-10-21\n\n<!--\nhidden-example\n-->\n## P1 - Short\n- Rule: be short. <!-- inline-note -->\n', has: [/be short\./], not: [/hidden-example/, /inline-note/, /<!--/] },
         { doc: '# Personal preferences\n\nUpdated: 2026-10-21\n\n## P1 - Shape\n- Rule: like this:\n\n```\n<!-- id: kept-in-fence -->\n## not-an-entry\n```\n', has: [/kept-in-fence/, /## not-an-entry/] },
         { doc: '# Personal preferences\n\nUpdated: 2026-10-21\n\nAlways answer in Ukrainian.\n', has: [/Always answer in Ukrainian/] },
@@ -878,7 +909,7 @@ test('PF-11 / G14: the push strips block and inline comments, keeps fenced text,
         {
             const text = pushed(p.hook(start2(sid(), 'startup')));
             if (c.empty) { assert.strictEqual(text, '', 'a binary doc pushes nothing'); continue; }
-            for (const re of c.has) assert.match(text, re, JSON.stringify(c.doc.slice(0, 80)));
+            for (const re of c.has ?? []) assert.match(text, re, JSON.stringify(c.doc.slice(0, 80)));
             for (const re of c.not || []) assert.doesNotMatch(text, re);
             if (c.long) assert.ok(text.length > 2500 && text.length < 4000, `long line pushed ${text.length}`);
         }
@@ -950,14 +981,14 @@ test('PF-13: a release and a worktree branch are git writes', () =>
 test('a forge write on any transport is a git write: other CLIs and MCP servers, by concept', () =>
 {
     const p = project();
-    const mcpCall = (tool, input, s) => ({ ...bash('true', s), tool_name: tool, tool_input: input });
+    const mcpCall = (tool: string, input: Payload, s: string) => ({ ...bash('true', s), tool_name: tool, tool_input: input });
     try
     {
         for (const cmd of ['glab mr create --fill', 'glab mr merge 4', 'tea releases create --tag v1', 'az repos pr update --id 3 --status completed'])
             assert.ok(denied(p.hook(bash(cmd, sid()))), cmd);
-        for (const [tool, input] of [['mcp__gitlab__create_merge_request', { title: 't' }], ['mcp__ado__repo_pull_request_write', { action: 'update', autoComplete: true }], ['mcp__github__push_files', { branch: 'main', files: [] }], ['mcp__gitlab__create_release', { tag_name: 'v1' }]])
+        for (const [tool, input] of [['mcp__gitlab__create_merge_request', { title: 't' }], ['mcp__ado__repo_pull_request_write', { action: 'update', autoComplete: true }], ['mcp__github__push_files', { branch: 'main', files: [] }], ['mcp__gitlab__create_release', { tag_name: 'v1' }]] satisfies [string, Payload][])
             assert.ok(denied(p.hook(mcpCall(tool, input, sid()))), tool);
-        for (const [tool, input] of [['mcp__gitlab__get_merge_request', { merge_request_iid: 4 }], ['mcp__github__pull_request_read', { method: 'get_diff' }], ['mcp__fs__read_text_file', { path: 'a' }], ['mcp__github__add_issue_comment', { body: 'x' }]])
+        for (const [tool, input] of [['mcp__gitlab__get_merge_request', { merge_request_iid: 4 }], ['mcp__github__pull_request_read', { method: 'get_diff' }], ['mcp__fs__read_text_file', { path: 'a' }], ['mcp__github__add_issue_comment', { body: 'x' }]] satisfies [string, Payload][])
             assert.ok(!denied(p.hook(mcpCall(tool, input, sid()))), tool);
         for (const cmd of ['glab mr view 4', 'glab ci status --live', 'echo glab mr merge 4'])
             assert.ok(!denied(p.hook(bash(cmd, sid()))), cmd);
@@ -996,8 +1027,8 @@ test('U18: a sed, head or tail range covering a section marks it; a partial, pip
     try
     {
         const doc = `${PREFS}/PROJECT-CODE-PREFERENCES.md`;
-        const others = (s) => { for (const f of ['PERSONAL-CODE-PREFERENCES.md', 'ARCHITECTURE-PREFERENCES.md']) p.hook(pre('Read', { file_path: `${PREFS}/${f}` }, s)); };
-        const after = (peeks) => { const s = sid(); others(s); for (const peek of peeks) p.hook({ ...peek, session_id: s }); return p.hook(edit('src/app.ts', s)); };
+        const others = (s: string) => { for (const f of ['PERSONAL-CODE-PREFERENCES.md', 'ARCHITECTURE-PREFERENCES.md']) p.hook(pre('Read', { file_path: `${PREFS}/${f}` }, s)); };
+        const after = (peeks: ToolPayload[]) => { const s = sid(); others(s); for (const peek of peeks) p.hook({ ...peek, session_id: s }); return p.hook(edit('src/app.ts', s)); };
         // covering: the two sections an src/*.ts edit needs (the cover-less Project type and the TypeScript section)
         for (const covering of [[bash(`sed -n 5,12p ${doc}`)], [bash(`sed -n 5,7p ${doc}; sed -n '9,12p' ${doc}`)], [bash(`sed -n -e 5,7p -e 9,12p ${doc}`)],
             [bash(`sed -n '5,7p;9,12p' ${doc} 2>/dev/null`)], [bash(`head -n 12 ${doc}`)], [bash(`head -12 ${doc}`)], [bash(`sed -n '5,$p' ${doc}`)],
@@ -1008,7 +1039,7 @@ test('U18: a sed, head or tail range covering a section marks it; a partial, pip
             bash(`sed 5,12p ${doc}`), bash(`sed -n '5,12p;s/a/b/p' ${doc}`), bash(`sed -n -i 5,12p ${doc}`), bash(`head -c 400 ${doc}`), bash(`cat ${doc} | sed -n 5,12p`)])
         {
             const held = reason(after([partial]));
-            assert.match(held, /Single quotes, two-space indent/, partial.tool_input.command);
+            assert.match(held, /Single quotes, two-space indent/, String(partial.tool_input.command));
         }
         // tail counts from the end: the last 9 lines are 9-17, the TypeScript and C# sections - Project type is still owed
         const tail = reason(after([bash(`tail -n 9 ${doc}`)]));
@@ -1067,7 +1098,7 @@ test('G5: a solution designer and a verifier are handed the code docs at their s
     const p = project();
     try
     {
-        const sub = (type) => ({ hook_event_name: 'SubagentStart', session_id: sid(), agent_id: 'agent-9', agent_type: type });
+        const sub = (type: string) => ({ hook_event_name: 'SubagentStart', session_id: sid(), agent_id: 'agent-9', agent_type: type });
         const r = p.hook(sub('alfred-code:aspnet-solution-designer'));
         assert.strictEqual(out(r).hookEventName, 'SubagentStart', r.stdout);
         const text = String(out(r).additionalContext || '');
@@ -1093,13 +1124,13 @@ test('G5: a solution designer and a verifier are handed the code docs at their s
 
 test('the finding seats - the code-quality analyzer, the security auditor, the integration reviewer - are judges too; the other read-only seats are not', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const small = project();
     const big = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
         for (const q of [small, big]) q.write('.claude/alfred-code.stamp', 'library-agents: code-quality-analyzer=1,integration-reviewer=2\n');
-        const sub = (type, s = sid()) => ({ hook_event_name: 'SubagentStart', session_id: s, agent_id: 'agent-f1', agent_type: type });
+        const sub = (type: string, s = sid()) => ({ hook_event_name: 'SubagentStart', session_id: s, agent_id: 'agent-f1', agent_type: type });
         for (const type of ['alfred-code:code-quality-analyzer', 'code-quality-analyzer', 'alfred-code:security-auditor', 'alfred-code:integration-reviewer', 'integration-reviewer'])
         {
             assert.match(String(out(small.hook(sub(type))).additionalContext || ''), /a handler validates/, `${type}: handed at its start`);
@@ -1130,7 +1161,7 @@ test('a designer or verifier whose docs fit one room is never held on a Read; no
     try
     {
         const s = sid();
-        const read = (file, extra) => pre('Read', { file_path: path.join(p.root, file) }, s, extra);
+        const read = (file: string, extra?: Payload) => pre('Read', { file_path: path.join(p.root, file) }, s, extra);
         for (const [id, type] of [['x1', 'alfred-code:aspnet-solution-designer'], ['x2', 'alfred-code:aspnet-verifier']])
         {
             assert.match(String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, agent_id: id, agent_type: type })).additionalContext || ''), /a handler validates/);
@@ -1144,7 +1175,7 @@ test('a designer or verifier whose docs fit one room is never held on a Read; no
 
 test('docs past one room reach a designer or verifier in parts: its first Reads are held, each handing over the next part', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
@@ -1154,7 +1185,7 @@ test('docs past one room reach a designer or verifier in parts: its first Reads 
             const s = sid();
             const push = String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, agent_id: startId, agent_type: type })).additionalContext || '');
             const texts = [push];
-            const read = (file) => pre('Read', { file_path: path.join(p.root, file) }, s, { agent_id: toolId, agent_type: type });
+            const read = (file: string) => pre('Read', { file_path: path.join(p.root, file) }, s, { agent_id: toolId, agent_type: type });
             assert.ok(!heldRead(p.hook(read(`${PREFS}/GIT-PREFERENCES.md`))), `${type}: a read of a preferences doc is never held`);
             let r = p.hook(read('src/app.ts'));
             assert.ok(heldRead(r), `${type}: the first Read after a start that could not hold everything waits`);
@@ -1164,7 +1195,7 @@ test('docs past one room reach a designer or verifier in parts: its first Reads 
                 assert.ok(texts.length < 6, 'the holds end');
             }
             for (const t of texts) assert.ok(t.length < 9000, `${t.length} chars`);
-            assert.match(texts[1], /Follow them in every decision and finding/, 'the denial says to read again');
+            assert.match(texts[1] ?? '', /Follow them in every decision and finding/, 'the denial says to read again');
             const seen = texts.flatMap((t) => [...t.matchAll(/rule number (\d+) /g)].map((m) => Number(m[1])));
             assert.deepStrictEqual(seen.slice().sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1), `${type}: every entry handed over exactly once`);
             assert.ok(texts.some((t) => /a handler validates/.test(t)), 'and the doc behind them');
@@ -1181,11 +1212,11 @@ test('docs past one room reach a designer or verifier in parts: its first Reads 
 
 test('a navigation lookup is a read: a designer\'s or verifier\'s first symbol lookup is held like its first Read', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
-        const lookups = [
+        const lookups: [string, Payload][] = [
             ['mcp__plugin_alfred-navigation_alfred-navigation__find_symbol', { name_path_pattern: 'x', include_body: true }], // mcp-fixture
             ['mcp__alfred-navigation__get_symbols_overview', { relative_path: 'src/app.ts' }], // mcp-fixture: the copy route spells the server bare
             ['mcp__plugin_alfred-navigation_alfred-navigation__find_referencing_symbols', { name_path: 'x', relative_path: 'src/app.ts' }], // mcp-fixture
@@ -1207,6 +1238,7 @@ test('a navigation lookup is a read: a designer\'s or verifier\'s first symbol l
         const who = { agent_id: 'd1', agent_type: 'alfred-code:aspnet-solution-designer' };
         p.hook({ hook_event_name: 'SubagentStart', session_id: s, ...who });
         const nav = lookups[0];
+        assert.ok(nav, 'the first lookup exists');
         let holds = 0;
         for (let r = p.hook(pre(nav[0], nav[1], s, who)); heldRead(r); r = p.hook(pre(nav[0], nav[1], s, who))) assert.ok(++holds < 5, 'the holds end');
         assert.ok(holds >= 1);
@@ -1219,12 +1251,12 @@ test('a navigation lookup is a read: a designer\'s or verifier\'s first symbol l
 // greps instead of locating no longer skips the parts its start could not hold - and a held Grep says to locate instead.
 test('a Grep or an LSP call is a read: a judge\'s first one is held like its first Read, and a held Grep steers to the navigation server', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     const STEER = /^Locate a symbol through the navigation tools your start line orders \(LSP first\) - Grep is for a literal you already located\.$/m;
     try
     {
-        const calls = [
+        const calls: [string, Payload][] = [
             ['Grep', { pattern: 'Order', path: path.join(p.root, 'src') }],
             ['Grep', { pattern: 'Order', glob: '*.ts' }],
             ['Grep', { pattern: 'Order', path: 'src' }],
@@ -1264,13 +1296,13 @@ test('a Grep or an LSP call is a read: a judge\'s first one is held like its fir
 // stack's own seat only where the install stamp records that copy - a project's own `security-auditor` is not.
 test('a bare seat name is the stack\'s own only where the install stamp records its copy; alfred-code: always is', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
-        const sub = (type, s) => p.hook({ hook_event_name: 'SubagentStart', session_id: s, agent_id: 'b1', agent_type: type });
-        const read = (type, s) => p.hook(pre('Read', { file_path: path.join(p.root, 'src/app.ts') }, s, { agent_id: 'b1', agent_type: type }));
-        const pushedTo = (type) => { const s = sid(); const r = sub(type, s); return { push: r.stdout !== '', held: heldRead(read(type, s)) }; };
+        const sub = (type: string, s: string) => p.hook({ hook_event_name: 'SubagentStart', session_id: s, agent_id: 'b1', agent_type: type });
+        const read = (type: string, s: string) => p.hook(pre('Read', { file_path: path.join(p.root, 'src/app.ts') }, s, { agent_id: 'b1', agent_type: type }));
+        const pushedTo = (type: string) => { const s = sid(); const r = sub(type, s); return { push: r.stdout !== '', held: heldRead(read(type, s)) }; };
         for (const own of ['security-auditor', 'aspnet-verifier', 'wpf-verifier']) p.write(`.claude/agents/${own}.md`, `---\nname: ${own}\ntools: Read, Grep\n---\nbody\n`); // the project's own read-only agents
         assert.deepStrictEqual(pushedTo('security-auditor'), { push: false, held: false }, 'no stamp: a project\'s own agent');
         assert.deepStrictEqual(pushedTo('alfred-code:security-auditor'), { push: true, held: true }, 'the plugin spelling needs no stamp');
@@ -1290,7 +1322,7 @@ test('a bare seat name is the stack\'s own only where the install stamp records 
 // run for the rest, a read of the docs themselves and every other command pass.
 test('a judge\'s first shell read of code is held like its first Read; the docs, docs.js and other commands pass', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     const STEER = /^Locate a symbol through the navigation tools your start line orders \(LSP first\) - Grep is for a literal you already located\.$/m;
     try
@@ -1300,7 +1332,7 @@ test('a judge\'s first shell read of code is held like its first Read; the docs,
         let s = fresh();
         for (const command of ['node .claude/hooks/docs.js show PERSONAL-CODE-PREFERENCES#c14', 'ls src', 'git status', 'wc -l src/app.ts', 'git log | rg Order', 'rg Order < notes.txt', 'git diff | grep -n Order', 'grep -n Order', 'echo src/app.ts', `head -5 ${PREFS}/ARCHITECTURE-PREFERENCES.md`, 'ls src/*.ts', 'git log | Select-String Order', `find ${PREFS} -name '*.md' -exec cat {} +`, 'cat $UNSET/app.ts'])
             assert.ok(!heldRead(p.hook(bash(command, s, who))), `${command}: passes`);
-        for (const [command, steer] of [['cat src/app.ts', false], ['grep -n Order src/app.ts', true], ["sed -n '1,5p' src/app.ts | head -3", false], ['rg -n x src', true], ['rg Order', true], ['grep -rn Order', true], ['cat a.txt | grep -R Order', true], ['egrep --recursive Order', true], ['F=src/app.ts; cat $F', false], ['cat src/*.ts', false], ['rg -n Order src/**/*.ts', true], ["find src -name '*.ts' -exec cat {} +", false], ['find . -exec grep -n Order {} ;', true], ['git ls-files | xargs grep -n Order', true], ['Get-ChildItem -Recurse *.ts | Select-String Order', true], ['Select-String -Path src/*.ts -Pattern Order', true]])
+        for (const [command, steer] of [['cat src/app.ts', false], ['grep -n Order src/app.ts', true], ["sed -n '1,5p' src/app.ts | head -3", false], ['rg -n x src', true], ['rg Order', true], ['grep -rn Order', true], ['cat a.txt | grep -R Order', true], ['egrep --recursive Order', true], ['F=src/app.ts; cat $F', false], ['cat src/*.ts', false], ['rg -n Order src/**/*.ts', true], ["find src -name '*.ts' -exec cat {} +", false], ['find . -exec grep -n Order {} ;', true], ['git ls-files | xargs grep -n Order', true], ['Get-ChildItem -Recurse *.ts | Select-String Order', true], ['Select-String -Path src/*.ts -Pattern Order', true]] satisfies [string, boolean][])
         {
             s = fresh();
             const r = p.hook(bash(command, s, who));
@@ -1327,12 +1359,12 @@ test('a judge\'s first shell read of code is held like its first Read; the docs,
 // (the user's answer 'Hold its first review skill').
 test('the main session\'s first review skill waits for the code docs, in parts; other skills and every seat pass', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const big = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     const small = project();
     try
     {
-        const skill = (q, name, s, extra) => q.hook(pre('Skill', { skill: name }, s, extra));
+        const skill = (q: Project, name: string, s: string, extra?: Payload) => q.hook(pre('Skill', { skill: name }, s, extra));
         // the stack's own reviews (2026-10-22, the user's ruling 'use ours'), and the built-ins a user may still type
         for (const name of ['review-code', 'review-security', '/review-code', 'code-review', 'security-review', 'capture-quality', 'loop-code-quality', 'loop-architecture-quality', '/code-review'])
         {
@@ -1351,7 +1383,7 @@ test('the main session\'s first review skill waits for the code docs, in parts; 
         for (let r = skill(big, 'capture-quality', s); heldRead(r); r = skill(big, 'capture-quality', s)) { texts.push(heldText(r)); assert.ok(texts.length < 6, 'the holds end'); }
         const seen = texts.flatMap((t) => [...t.matchAll(/rule number (\d+) /g)].map((m) => Number(m[1])));
         assert.deepStrictEqual(seen.sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1), 'every entry once, in parts');
-        assert.match(texts[0], /your next read hands over the next part/);
+        assert.match(texts[0] ?? '', /your next read hands over the next part/);
         for (const name of ['javascript', 'superpowers:requesting-code-review', 'other:code-review', 'capture-preferences'])
             assert.ok(!heldRead(skill(small, name, sid())), `${name}: no review skill`);
         assert.ok(!heldRead(skill(small, 'code-review', sid(), { agent_id: 'v1', agent_type: 'alfred-code:aspnet-verifier' })), 'a seat\'s skill call: its start already handed them');
@@ -1371,10 +1403,10 @@ test('a quality run is read by its part: code and the chain review, architecture
     const p = project();
     try
     {
-        const layout = require(path.join(HOOKS, 'layout.js'));
-        const marks = (s) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
+        const layout = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
+        const marks = (s: string) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         const who = { agent_id: 'a1', agent_type: 'alfred-code:architecture-analyzer' };
-        const archPush = (s) => String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, ...who })).additionalContext || '');
+        const archPush = (s: string) => String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, ...who })).additionalContext || '');
         for (const [args, review, arch, part] of [['code', true, false, 'code-quality'], ['architecture', true, true, 'architecture-quality'], ['coverage', false, false, 'test-coverage-quality'], ['', true, true, 'chain']])
         {
             const s = sid();
@@ -1383,15 +1415,15 @@ test('a quality run is read by its part: code and the chain review, architecture
             assert.strictEqual(marks(s).part, part, `${args || 'chain'}: its part`);
             assert.strictEqual(/The user's architecture preferences/.test(archPush(s)), arch, `${args || 'chain'}: an architecture run`);
         }
-        const typedArgs = (args, s) => ({ hook_event_name: 'UserPromptExpansion', session_id: s, expansion_type: 'slash_command', command_name: 'capture-quality', command_args: args, prompt: `/capture-quality ${args}` });
-        for (const [args, review, part] of [['code', true, 'code-quality'], [' coverage', false, 'test-coverage-quality']])
+        const typedArgs = (args: string, s: string) => ({ hook_event_name: 'UserPromptExpansion', session_id: s, expansion_type: 'slash_command', command_name: 'capture-quality', command_args: args, prompt: `/capture-quality ${args}` });
+        for (const [args, review, part] of [['code', true, 'code-quality'], [' coverage', false, 'test-coverage-quality']] satisfies [string, boolean, string][])
         {
             const s = sid();
             assert.strictEqual(/put behaviour on the type/.test(String(out(p.hook(typedArgs(args, s))).additionalContext || '')), review, `typed ${args}: the code docs`);
             assert.strictEqual(marks(s).part, part, `typed ${args}: its part`);
         }
         // an older copy still installed under a merged name: read from the rename map, its one home
-        const { renamed } = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..'));
+        const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
         const older = Object.keys(renamed.topics).find((k) => renamed.topics[k] === 'code-quality');
         assert.ok(older && heldRead(p.hook(pre('Skill', { skill: older }, sid()))), `an older copy (${older}) is still a review run`);
     }
@@ -1404,8 +1436,8 @@ test('R124: a typed capture-quality expansion carrying only the prompt reads its
     const p = project();
     try
     {
-        const layout = require(path.join(HOOKS, 'layout.js'));
-        const marks = (s) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
+        const layout = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
+        const marks = (s: string) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         for (const [prompt, part] of [['/capture-quality code', 'code-quality'], ['/capture-quality --mode-x coverage', 'test-coverage-quality'], ['/capture-quality', 'chain']])
         {
             const s = sid();
@@ -1420,16 +1452,16 @@ test('R124: a typed capture-quality expansion carrying only the prompt reads its
 // doc'): inside an architecture quality run its start hands it the architecture entries alone - never the code docs -
 // and its first reads the rest. The map capture dispatches the same seat to describe the code as it is, so outside such
 // a run it gets nothing.
-const typed = (command, session) => ({ hook_event_name: 'UserPromptExpansion', session_id: session, expansion_type: 'slash_command', command_name: command, command_args: '', prompt: `/${command}` });
+const typed = (command: string, session: string) => ({ hook_event_name: 'UserPromptExpansion', session_id: session, expansion_type: 'slash_command', command_name: command, command_args: '', prompt: `/${command}` });
 test('architecture-analyzer is handed the architecture entries alone in an architecture quality run; past one room its first reads bring the rest', () =>
 {
-    const longA = (i) => entry(`a${i}`, `Arch ${i}`, `- Rule: arch rule number ${i} ${'stays put. '.repeat(70)}`);
+    const longA = (i: number) => entry(`a${i}`, `Arch ${i}`, `- Rule: arch rule number ${i} ${'stays put. '.repeat(70)}`);
     const small = project();
     const big = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'ARCHITECTURE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => longA(i + 1))).replace('# Code preferences', '# Architecture preferences') } });
     try
     {
         const who = { agent_id: 'a1', agent_type: 'alfred-code:architecture-analyzer' };
-        const qualityRun = (q) => { const s = sid(); q.hook(typed('capture-quality', s)); return s; };
+        const qualityRun = (q: Project) => { const s = sid(); q.hook(typed('capture-quality', s)); return s; };
         const push = String(out(small.hook({ hook_event_name: 'SubagentStart', session_id: qualityRun(small), ...who })).additionalContext || '');
         assert.match(push, /The user's architecture preferences/);
         assert.match(push, /a handler validates/);
@@ -1445,12 +1477,12 @@ test('architecture-analyzer is handed the architecture entries alone in an archi
         const seen = texts.flatMap((t) => [...t.matchAll(/arch rule number (\d+) /g)].map((m) => Number(m[1])));
         assert.deepStrictEqual(seen.sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1), 'every architecture entry once');
         assert.ok(!texts.some((t) => /put behaviour on the type/.test(t)), 'the code doc never');
-        const start = (session, extra = who) => big.hook({ hook_event_name: 'SubagentStart', session_id: session, ...extra });
+        const start = (session: string, extra: Payload = who) => big.hook({ hook_event_name: 'SubagentStart', session_id: session, ...extra });
         assert.match(String(out(start(qualityRun(big), { agent_id: 'x', agent_type: 'other:architecture-analyzer' })).additionalContext || ''), /put behaviour on the type/, 'another plugin\'s analyzer is no architecture seat (C10: it is handed the code docs as a seat that may write)');
         big.write('.claude/agents/architecture-analyzer.md', '---\nname: architecture-analyzer\ntools: Read, Grep\n---\nbody\n'); // the project's own read-only agent of that name
         assert.strictEqual(start(qualityRun(big), { agent_id: 'x', agent_type: 'architecture-analyzer' }).stdout, '', 'bare with no stamp: nothing');
         // Outside a quality run - none, the map capture typed or called, a scoping pass - nothing, and no read is held.
-        const quiet = (s, label) => {
+        const quiet = (s: string, label: string) => {
             assert.strictEqual(start(s).stdout, '', `${label}: no push`);
             assert.ok(!heldRead(big.hook(pre('Read', { file_path: path.join(big.root, 'src/app.ts') }, s, who))), `${label}: no held read`);
         };
@@ -1475,7 +1507,7 @@ test('architecture-analyzer is handed the architecture entries alone in an archi
 // fires): its expansion is handed the code docs, and past one room the main session's first reads bring the rest.
 test('a typed review is handed the code docs at its expansion; past one room the main session\'s first reads bring the rest', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const big = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     const small = project();
     try
@@ -1494,7 +1526,7 @@ test('a typed review is handed the code docs at its expansion; past one room the
         assert.strictEqual(small.hook({ ...typed('code-review', sid()), agent_id: 'v1', agent_type: 'alfred-code:aspnet-verifier' }).stdout, '', 'never inside a seat');
         const s = sid();
         const texts = [String(out(big.hook(typed('code-review', s))).additionalContext || '')];
-        assert.match(texts[0], /Not pasted yet/);
+        assert.match(texts[0] ?? '', /Not pasted yet/);
         let r = big.hook(pre('Grep', { pattern: 'Order', path: path.join(big.root, 'src') }, s));
         assert.ok(heldRead(r), 'its first read brings the next part');
         assert.match(heldText(r), /^Locate a symbol through the navigation tools your start line orders/m, 'a Grep earns the steer');
@@ -1512,18 +1544,18 @@ test('a typed review is handed the code docs at its expansion; past one room the
 // A run is the last one started, so it outlived its turn: the run ends at the user's next typed turn - any but the run's
 // own command row (the user's answer 'Transcript check at the hold'). Read only where it matters: an architecture
 // analyzer's start, and a reviewing main session's held read.
-const row = (o) => `${JSON.stringify(o)}\n`;
-const human = (text) => row({ type: 'user', message: { role: 'user', content: text } });
+const row = (o: Payload) => `${JSON.stringify(o)}\n`;
+const human = (text: string | Payload[]) => row({ type: 'user', message: { role: 'user', content: text } });
 test('a run ends at the user\'s next typed turn: the analyzer and a reviewing main session stop being handed the docs', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
         const T = path.join(p.root, 'transcript.jsonl');
         fs.writeFileSync(T, human('hello'));
         let seat = 0;
-        const analyzer = (s) => /a handler validates/.test(String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, transcript_path: T, agent_id: `a${++seat}`, agent_type: 'alfred-code:architecture-analyzer' })).additionalContext || ''));
+        const analyzer = (s: string) => /a handler validates/.test(String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, transcript_path: T, agent_id: `a${++seat}`, agent_type: 'alfred-code:architecture-analyzer' })).additionalContext || ''));
         let s = sid();
         p.hook({ ...typed('capture-quality', s), transcript_path: T });
         fs.appendFileSync(T, human('<command-message>capture-quality is running</command-message>\n<command-name>/capture-quality</command-name>'));
@@ -1557,7 +1589,7 @@ test('a run ends at the user\'s next typed turn: the analyzer and a reviewing ma
         p.hook({ ...typed('capture-quality', s), transcript_path: path.join(p.root, 'gone.jsonl') });
         assert.ok(analyzer(s), 'a transcript that cannot be read keeps the run');
         // The reviewing main session: held while the review is the turn, free once a typed turn ended it.
-        const read = (q) => p.hook({ ...pre('Read', { file_path: path.join(p.root, 'src/app.ts') }, q), transcript_path: T });
+        const read = (q: string) => p.hook({ ...pre('Read', { file_path: path.join(p.root, 'src/app.ts') }, q), transcript_path: T });
         s = sid();
         p.hook({ ...typed('code-review', s), transcript_path: T });
         assert.ok(heldRead(read(s)), 'the review\'s first read brings the next part');
@@ -1566,8 +1598,8 @@ test('a run ends at the user\'s next typed turn: the analyzer and a reviewing ma
         assert.ok(!heldRead(read(s)), 'and stays free');
         // A call another hook refused never ran (review 2026-10-23): its run ends at the refused result, so the analyzer is
         // handed nothing for it. This hook refuses no review: it hands the docs as context and lets the call run (card item 13).
-        const call = (skill, q, id) => p.hook({ ...pre('Skill', { skill }, q, { tool_use_id: id }), transcript_path: T });
-        const result = (id, error) => fs.appendFileSync(T, row({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, ...(error ? { is_error: true } : {}), content: error ? 'PreToolUse:Skill hook error: denied' : 'Launching skill' }] } }));
+        const call = (skill: string, q: string, id: string) => p.hook({ ...pre('Skill', { skill }, q, { tool_use_id: id }), transcript_path: T });
+        const result = (id: string, error?: boolean) => fs.appendFileSync(T, row({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, ...(error ? { is_error: true } : {}), content: error ? 'PreToolUse:Skill hook error: denied' : 'Launching skill' }] } }));
         s = sid();
         const first = call('capture-quality', s, 'ca0');
         assert.ok(!denied(first) && heldRead(first), 'the review call runs with the code docs as context');
@@ -1587,9 +1619,9 @@ test('a run ends at the user\'s next typed turn: the analyzer and a reviewing ma
 
 // ---- tool preferences, phase 1: the tool-order start line ----------------------------------------------------------
 const NAV_LOAD = 'Load: ToolSearch select:mcp__plugin_alfred-navigation_alfred-navigation__find_symbol,'; // mcp-fixture
-const seatStart = (type, extra = {}) => ({ hook_event_name: 'SubagentStart', session_id: sid(), agent_id: 'agent-t1', agent_type: type, ...extra });
-const seatText = (r) => String(out(r).additionalContext || '');
-const suggested = (p) => p.exists('.alfred/state/tool-preferences/suggested');
+const seatStart = (type: string, extra: Payload = {}) => ({ hook_event_name: 'SubagentStart', session_id: sid(), agent_id: 'agent-t1', agent_type: type, ...extra });
+const seatText = (r: HookRun) => String(out(r).additionalContext || '');
+const suggested = (p: Project) => p.exists('.alfred/state/tool-preferences/suggested');
 
 // The personal doc leads: the tools line is the part a capped hook output can lose (the final review, I2).
 test('the main session start carries the personal doc, then the tools line', () =>
@@ -1802,14 +1834,14 @@ test('a missing tools.js leaves every other push as it was', () =>
 // The always-on navigation rule carried the Windows Git Bash line into every macOS / Linux session and the zsh lines into
 // every bash one. The hook appends only this host's own, keyed on process.platform and $SHELL, at every session and seat
 // start. Each case below mocks one host.
-const { hostLines } = require(HOOK);
+const { hostLines } = require(HOOK) as PreferencesHook;
 const WIN_LINE = /^- On Windows \(Git Bash\): pass a `\/tmp\/x` path to native `node` through `cygpath -w`/m;
 const ZSH_LINE = /^- zsh aborts the WHOLE command on an unmatched bare path glob/m;
 const SPLIT_LINE = /^- zsh never word-splits `\$VAR`/m;
 
 test('RU13: win32 gets the Windows line, a zsh $SHELL the zsh lines, bash neither', () =>
 {
-    const text = (platform, shell) => hostLines(platform, shell).join('\n');
+    const text = (platform: string, shell: string) => hostLines(platform, shell).join('\n');
     assert.deepStrictEqual(hostLines('linux', '/bin/bash'), [], 'bash on Linux: nothing');
     assert.deepStrictEqual(hostLines('darwin', '/usr/local/bin/bash'), [], 'bash on macOS: nothing');
     assert.deepStrictEqual(hostLines('darwin', ''), [], 'no $SHELL: nothing');
@@ -1832,7 +1864,7 @@ test('RU13: win32 gets the Windows line, a zsh $SHELL the zsh lines, bash neithe
 });
 
 // Each host drives the real entry: $SHELL through the env, process.platform through a preload that sets it before the hook runs.
-function driveHost(p, payload, { shell, platform, off = 'preferences-session:tools' })
+function driveHost(p: Project, payload: Payload, { shell, platform, off = 'preferences-session:tools' }: { shell: string; platform: string; off?: string }): string
 {
     const pre = fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-platform-'));
     const config = fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-host-config-'));
@@ -1854,7 +1886,7 @@ test('RU13: a zsh host\'s session and seat starts end on the zsh lines, a bash h
     const p = project({ docs: { 'PERSONAL-PREFERENCES.md': PERSONAL_PREFS, 'PERSONAL-CODE-PREFERENCES.md': PERSONAL } });
     try
     {
-        const cases = [['a main start', start(sid(), 'startup'), /^The user's personal preferences/],
+        const cases: [string, Payload, RegExp][] = [['a main start', start(sid(), 'startup'), /^The user's personal preferences/],
             ['a judge\'s start', seatStart('alfred-code:aspnet-verifier'), /^The user's code preferences/],
             ['a seat\'s own compaction', { ...start(sid(), 'compact'), agent_id: 'agent-h1', agent_type: 'alfred-code:evidence-gatherer' }, /^Shell commands/]];
         for (const [label, payload, opens] of cases)
@@ -1879,11 +1911,11 @@ test('RU13: a win32 host\'s session and seat starts end on the Windows line, wit
     const p = project({ docs: {} });
     try
     {
-        for (const payload of [start(sid(), 'startup'), seatStart('alfred-code:evidence-gatherer'), seatStart('claude-code-guide')])
+        for (const payload of [start(sid(), 'startup'), seatStart('alfred-code:evidence-gatherer'), seatStart('claude-code-guide')] as Payload[])
         {
             const win = driveHost(p, payload, { shell: 'C:\\Program Files\\Git\\usr\\bin\\bash.exe', platform: 'win32' });
-            assert.match(win, /^Shell commands on this host:\n- On Windows \(Git Bash\)/, payload.agent_type || payload.hook_event_name);
-            assert.match(win, /`MSYS2_ARG_CONV_EXCL='\*'`/, payload.hook_event_name);
+            assert.match(win, /^Shell commands on this host:\n- On Windows \(Git Bash\)/, String(payload.agent_type || payload.hook_event_name));
+            assert.match(win, /`MSYS2_ARG_CONV_EXCL='\*'`/, String(payload.hook_event_name));
             assert.doesNotMatch(win, ZSH_LINE, `${payload.hook_event_name}: Git Bash is no zsh`);
         }
     }
@@ -1928,15 +1960,13 @@ test('custom memory with a rank, and default memory: no memory line', () =>
 // reads files alone (D6), so a settings.local.json git tracks is invisible to it.
 const TOOLS_JS = path.join(HOOKS, '..', 'skills', 'capture-preferences', 'scripts', 'tools.js');
 const DOCS_MEMORY = '.alfred/docs/memory';
-const memoryLine = (text) => text.split('\n').filter((l) => l.startsWith('Memory: docs mode') || l.startsWith('Memory: this worktree'));
-function docsProject({ mode = 'docs', value, docs = false } = {})
+const memoryLine = (text: string) => text.split('\n').filter((l) => l.startsWith('Memory: docs mode') || l.startsWith('Memory: this worktree'));
+function docsProject({ mode = 'docs', value, docs = false }: { mode?: string; value?: string | null; docs?: boolean } = {})
 {
-    const p = project({ ...(docs ? {} : { docs: {} }), tools: true });
-    p.write('.alfred/.variables', `ALFRED_CODE_MEMORY=${mode}\n`);
-    if (value !== undefined) p.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: value }));
-    p.want = path.join(p.root, ...DOCS_MEMORY.split('/'));
-    p.start = () => pushed(p.hook(start(sid(), 'startup')));
-    return p;
+    const base = project({ ...(docs ? {} : { docs: {} }), tools: true });
+    base.write('.alfred/.variables', `ALFRED_CODE_MEMORY=${mode}\n`);
+    if (value !== undefined) base.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: value }));
+    return Object.assign(base, { want: path.join(base.root, ...DOCS_MEMORY.split('/')), start: () => pushed(base.hook(start(sid(), 'startup'))) });
 }
 
 test('start: docs in place - no memory line', () =>
@@ -1975,15 +2005,15 @@ test('start: docs with a stale value names /alfred-code:update', (t) =>
     try
     {
         // The stack wrote it - its stamp row vouches - so the update re-points it.
-        p.write('.claude/alfred-code.stamp', `managed-settings: settings.local.json:autoMemoryDirectory=${require('../stack/hooks/layout.js').memoryRowHash(OLD_PLACE, p.root)}\n`);
+        p.write('.claude/alfred-code.stamp', `managed-settings: settings.local.json:autoMemoryDirectory=${(require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).memoryRowHash(OLD_PLACE, p.root)}\n`);
         const lines = memoryLine(p.start());
         assert.deepStrictEqual(lines, [`Memory: docs mode, but autoMemoryDirectory points at ${OLD_SHOWN} here, so Claude's own memory is not in ${DOCS_MEMORY}/ this session - /alfred-code:update re-points it.`]);
-        t.diagnostic(`stale line: ${lines[0].length} chars`);
+        t.diagnostic(`stale line: ${lines[0]?.length} chars`);
         // No row vouches for it: the user's own value, named as such - no promise the update cannot keep (P3 review finding 4).
         fs.rmSync(path.join(p.root, '.claude', 'alfred-code.stamp'));
         const own = memoryLine(p.start());
         assert.strictEqual(own.length, 1, own.join('\n'));
-        assert.match(own[0], /this session: \.claude\/settings\.local\.json sets its own autoMemoryDirectory - yours, so it stays\.$/);
+        assert.match(own[0] ?? '', /this session: \.claude\/settings\.local\.json sets its own autoMemoryDirectory - yours, so it stays\.$/);
     }
     finally { p.rm(); }
 });
@@ -1995,7 +2025,7 @@ test('start: docs with no value in the main checkout names /alfred-code:update',
     {
         const lines = memoryLine(p.start());
         assert.deepStrictEqual(lines, [`Memory: docs mode, but autoMemoryDirectory is not set here, so Claude's own memory is not in ${DOCS_MEMORY}/ this session - /alfred-code:update re-points it.`]);
-        t.diagnostic(`unset line: ${lines[0].length} chars`);
+        t.diagnostic(`unset line: ${lines[0]?.length} chars`);
     }
     finally { p.rm(); }
 });
@@ -2019,7 +2049,7 @@ test('start: a session in a linked worktree is judged as the worktree, not the m
     const p = docsProject({ docs: true });
     try
     {
-        const git = (...args) => spawnSync('git', args, { cwd: p.root, encoding: 'utf8' });
+        const git = (...args: string[]) => spawnSync('git', args, { cwd: p.root, encoding: 'utf8' });
         git('add', '.gitignore', 'src/app.ts');
         git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'init');
         const wt = `${p.root}-wt`;
@@ -2073,7 +2103,7 @@ test('DESIGN_RUN: a chat design load is handed the preference docs and never den
 
 test('DESIGN_RUN: past one room the rest is named, never held, and the first scoped edit hands it (Review Focus 5)', () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
@@ -2102,7 +2132,7 @@ test('the session-start push writes one preferences-push probe row (item 7)', ()
     {
         const s = sid();
         p.hook({ hook_event_name: 'SessionStart', source: 'startup', session_id: s });
-        const rows = p.read(`.alfred/statistics/hook-blocks/${s}.jsonl`).trim().split('\n').map(JSON.parse);
+        const rows = p.read(`.alfred/statistics/hook-blocks/${s}.jsonl`).trim().split('\n').map((l) => JSON.parse(l));
         assert.deepStrictEqual(rows.filter((r) => r.kind === 'preferences-push').length, 1);
         assert.strictEqual(rows.find((r) => r.kind === 'preferences-push').mode, 'probe', 'a measurement, never counted as a block');
         const none = project({ docs: {} });
@@ -2114,15 +2144,26 @@ test('the session-start push writes one preferences-push probe row (item 7)', ()
 
 // ---- release 3, T4: a child of a workspace reads its ancestors' preferences after its own (R3, R4, R4b) --------------
 const ROOT_PERSONAL = PERSONAL.replace('put behaviour on the type that owns the data, never in a static helper class.', 'ROOT-ONLY: prefer composition over inheritance.');
-const layoutLib = require('../stack/hooks/layout.js');
-function wsProject({ rootDocs = {}, childDocs = {}, childRecord = { parent: '..' }, engine = false } = {})
+interface WsProject
+{
+    top: string;
+    ws: string;
+    root: string;
+    config: string;
+    env: Env;
+    write: (abs: string, text: string) => void;
+    hook: (payload: Payload, extra?: Env) => SpawnSyncReturns<string>;
+    rootDoc: (file: string) => string;
+    rm: () => void;
+}
+function wsProject({ rootDocs = {}, childDocs = {}, childRecord = { parent: '..' }, engine = false }: { rootDocs?: Record<string, string>; childDocs?: Record<string, string>; childRecord?: Partial<WorkspaceRecord>; engine?: boolean } = {}): WsProject
 {
     // .native: Windows CI's temp is an 8.3 name (RUNNER~1) and the readers report the long one.
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-ws-')));
     const ws = path.join(top, 'ws');
     const root = path.join(ws, 'api');
     const config = path.join(top, 'config');
-    const write = (abs, text) => { fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, text); };
+    const write = (abs: string, text: string): void => { fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, text); };
     write(path.join(ws, '.claude', 'alfred-code.stamp'), 'sha: x\n'); putWorkspace(ws, { children: ['api'] });
     write(path.join(root, '.claude', 'alfred-code.stamp'), 'sha: x\n'); putWorkspace(root, childRecord);
     spawnSync('git', ['init', '-q', '-b', 'develop'], { cwd: root });
@@ -2130,9 +2171,9 @@ function wsProject({ rootDocs = {}, childDocs = {}, childRecord = { parent: '..'
     for (const [name, text] of Object.entries(rootDocs)) write(path.join(ws, PREFS, name), text);
     for (const [name, text] of Object.entries(childDocs)) write(path.join(root, PREFS, name), text);
     if (engine) { write(path.join(root, '.claude', 'hooks', 'docs.js'), '// engine\n'); write(path.join(root, PREFS, 'watch.json'), '{}\n'); }
-    const env = { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: config, ALFRED_CODE_HOOKS_OFF: 'preferences-session:tools,preferences-session:host' };
+    const env: Env = { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: config, ALFRED_CODE_HOOKS_OFF: 'preferences-session:tools,preferences-session:host' };
     delete env.ALFRED_CODE_WORKSPACE;
-    const hook = (payload, extra = {}) => spawnSync(process.execPath, [HOOK], { cwd: root, input: JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env: { ...env, ...extra } });
+    const hook = (payload: Payload, extra: Env = {}) => spawnSync(process.execPath, [HOOK], { cwd: root, input: JSON.stringify({ cwd: root, ...payload }), encoding: 'utf8', env: { ...env, ...extra } });
     return { top, ws, root, config, env, write, hook, rootDoc: (f) => path.join(layoutLib.docsRootOf(ws, { env }), 'preferences', f), rm: () => fs.rmSync(top, { recursive: true, force: true }) };
 }
 
@@ -2195,11 +2236,11 @@ test('an ancestor section is handed over with a Read line naming its absolute pa
 });
 
 // ---- release 3, T6: the workspace root's memory index at a child's start, inside the total budget (R6, R7) -----------
-const sanitized = (p) => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
-const memDirOf = (p) => path.join(p.config, 'projects', sanitized(p.ws), 'memory');
-const memHead = (p) => `Workspace root memory (read-only): ${path.join(memDirOf(p), 'MEMORY.md')}`;
-const putIndex = (p, text) => p.write(path.join(memDirOf(p), 'MEMORY.md'), text);
-const indexOf = (n) => Array.from({ length: n }, (_, i) => `- line ${i + 1}`).join('\n') + '\n';
+const sanitized = (p: string) => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
+const memDirOf = (p: WsProject) => path.join(p.config, 'projects', sanitized(p.ws), 'memory');
+const memHead = (p: WsProject) => `Workspace root memory (read-only): ${path.join(memDirOf(p), 'MEMORY.md')}`;
+const putIndex = (p: WsProject, text: string) => p.write(path.join(memDirOf(p), 'MEMORY.md'), text);
+const indexOf = (n: number) => Array.from({ length: n }, (_, i) => `- line ${i + 1}`).join('\n') + '\n';
 
 test('the line names <dir>/MEMORY.md and its first 60 lines - indexes of 59, 60 and 61 lines', () =>
 {
@@ -2230,7 +2271,7 @@ test('6 KB minus one byte is whole, 6 KB plus one byte is cut at a line', () =>
         putIndex(p, `${head}${'z'.repeat(6145 - 5409)}`);
         const cut = pushed(p.hook(start(sid(), 'startup')));
         assert.doesNotMatch(cut, /zzz/, 'the line past 6144 bytes goes');
-        assert.ok(cut.endsWith(lines[8]), 'cut at a line');
+        assert.ok(cut.endsWith(String(lines[8])), 'cut at a line');
     }
     finally { p.rm(); }
 });
@@ -2255,11 +2296,11 @@ test('a personal doc at its cap, the tools line and a 6 KB index stay under 10,0
 
 test('the path-only floor - 299 characters left gives the path alone, 300 and 301 give the cut index', () =>
 {
-    const { memoryLine, MEMORY_ROOM } = require('../stack/hooks/preferences-session.js');
+    const { memoryLine, MEMORY_ROOM } = require('../stack/hooks/preferences-session.js') as PreferencesHook;
     const file = path.join(os.tmpdir(), 'mem', 'MEMORY.md');
     const head = `Workspace root memory (read-only): ${file}`;
     const index = indexOf(60);
-    const usedFor = (left) => MEMORY_ROOM - head.length - 1 - left;
+    const usedFor = (left: number) => MEMORY_ROOM - head.length - 1 - left;
     assert.strictEqual(memoryLine(file, index, usedFor(299)), head);
     for (const left of [300, 301])
     {
@@ -2276,7 +2317,7 @@ test('no memory line: an empty MEMORY.md, a missing MEMORY.md or folder, CLAUDE_
     const ig = wsProject({ childRecord: { parent: '..', ignore: { memory: ['root'] } } });
     try
     {
-        const none = (q, payload = start(sid(), 'startup'), extra = {}) => assert.doesNotMatch(pushed(q.hook(payload, extra)), /Workspace root memory/);
+        const none = (q: WsProject, payload: Payload = start(sid(), 'startup'), extra: Env = {}) => assert.doesNotMatch(pushed(q.hook(payload, extra)), /Workspace root memory/);
         none(p);
         fs.mkdirSync(memDirOf(p), { recursive: true });
         none(p);
@@ -2316,7 +2357,7 @@ test('ws/api\'s ignore memory root drops the index for ws/api/tool too (R0); a c
 // once, so two processes could each load the record before either saved it and hand a judge the same part twice.
 test('ta-M4: a read beside a held one waits for its record - the next part, never the same one twice; a dead lock is taken over', async () =>
 {
-    const long = (i) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
+    const long = (i: number) => entry(`c${i}`, `Entry ${i}`, `- Rule: rule number ${i} ${'stays put. '.repeat(70)}\n- Scope: every language`);
     const p = project({ docs: { 'PERSONAL-CODE-PREFERENCES.md': codeDoc(...Array.from({ length: 14 }, (_, i) => long(i + 1))), 'ARCHITECTURE-PREFERENCES.md': ARCHITECTURE } });
     try
     {
@@ -2356,7 +2397,7 @@ test('ta-M4: a read beside a held one waits for its record - the next part, neve
 // ---- workspace stage 6: a joined member's holds - its docs, its record, its path line ---------------------------------
 // A root `ws` (the project dir of every call) with children `api` and `web`, each its own repository, stamped and joined,
 // each with a code doc and a git doc naming it (ROOT-CODE / ROOT-GIT, API-CODE / API-GIT, WEB-CODE / WEB-GIT).
-const memberDocs = (tag) => ({
+const memberDocs = (tag: string) => ({
     'PROJECT-CODE-PREFERENCES.md': `# Project code preferences\n\n## Rules\n<!-- id: rules -->\n${tag}-CODE: keep it plain.\n`,
     'GIT-PREFERENCES.md': `# Git preferences\n\n## G1 - Names\n<!-- id: g1 -->\n- Rule: ${tag}-GIT names.\n`,
 });
@@ -2364,7 +2405,7 @@ function joined({ apiPrefs = true, apiRepo = true, tools = false } = {})
 {
     const p = project({ docs: memberDocs('ROOT'), tools });
     p.write('.claude/alfred-code.stamp', 'sha: x\n');
-    const child = (rel, tag, prefs, repo) =>
+    const child = (rel: string, tag: string, prefs: boolean, repo: boolean) =>
     {
         const dir = path.join(p.root, rel);
         fs.mkdirSync(dir, { recursive: true });
@@ -2381,8 +2422,8 @@ function joined({ apiPrefs = true, apiRepo = true, tools = false } = {})
 }
 const API_LINE = 'Project api - paths below are from api/.';
 // A hold's PATH line is the second line: the first is the sentence the prompt shows (review fix round 1).
-const pathSecond = (text, line = API_LINE) => text.split('\n')[1] === line;
-const keyOfRel = (rel) => require('node:crypto').createHash('sha256').update(rel).digest('hex').slice(0, 12);
+const pathSecond = (text: string, line = API_LINE) => text.split('\n')[1] === line;
+const keyOfRel = (rel: string) => createHash('sha256').update(rel).digest('hex').slice(0, 12);
 
 test('member: the first edit under a child is denied with the child\'s code docs and the path line, the retry passes', () =>
 {
@@ -2586,8 +2627,8 @@ test('member: a clear start drops the member\'s record, a compact start only its
     {
         const key = keyOfRel('api');
         // The hook keys the temp twin by the root it resolves - the long name where Windows hands a short one (CI's RUNNER~1)
-        const home = require('node:crypto').createHash('sha1').update(fs.realpathSync.native(p.root)).digest('hex').slice(0, 12);
-        const put = (s) =>
+        const home = createHash('sha1').update(fs.realpathSync.native(p.root)).digest('hex').slice(0, 12);
+        const put = (s: string) =>
         {
             const state = path.join(p.root, `.alfred/state/sessions/preferences-${s}-main-m-${key}.json`);
             const twin = path.join(os.tmpdir(), `alfred-code-preferences-${home}-${s}-main-m-${key}.json`);
@@ -2638,11 +2679,11 @@ test('member: a seat in a worktree of the root\'s repository editing the child\'
     const p = joined({ apiRepo: false });
     try
     {
-        const g = (...args) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: p.root, encoding: 'utf8' }); assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`); };
+        const g = (...args: string[]) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: p.root, encoding: 'utf8' }); assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`); };
         g('add', '-A', '--', '.', ':!web'); g('commit', '-q', '-m', 'x'); // web/ is a repository of its own with no commit
         g('worktree', 'add', '-q', '.claude/worktrees/w1');
         const file = path.join(p.root, '.claude', 'worktrees', 'w1', 'api', 'src', 'y.ts');
-        const hook = require(HOOK);
+        const hook = require(HOOK) as PreferencesHook;
         const own = hook.ownerOf({ tool_name: 'Edit', tool_input: { file_path: file }, cwd: p.root }, p.root);
         assert.strictEqual(own.file, path.join(fs.realpathSync.native(p.root), 'api', 'src', 'y.ts'));   // the long name on CI's RUNNER~1
         const r = p.hook(edit(file, sid(), { agent_id: 'seat1', agent_type: 'web-angular-implementer' }));
@@ -2679,14 +2720,14 @@ test('member: a Cursor payload under a child prints nothing; a garbage member re
 });
 
 // ---- workspace stage 6, Task 4: the entry push - a member's own tool order and personal doc, once per actor -----------
-const TOOLS_DOC = (order) => `# Tools preferences\n\nUpdated: 2026-10-24\n\n## T1 - Code navigation\n<!-- id: t1 -->\n- Job: navigation\n- Order: ${order}\n`;
-const PERSONAL_DOC = (tag, pad = 0) => `# Personal preferences\n\nUpdated: 2026-10-21\n\n## P1 - Short answers\n<!-- id: p1 -->\n- Rule: ${tag} lead with the verdict.${pad ? `\n- Note: ${'w '.repeat(Math.ceil(pad / 2)).slice(0, pad - 1)}w` : ''}\n`;
+const TOOLS_DOC = (order: string) => `# Tools preferences\n\nUpdated: 2026-10-24\n\n## T1 - Code navigation\n<!-- id: t1 -->\n- Job: navigation\n- Order: ${order}\n`;
+const PERSONAL_DOC = (tag: string, pad = 0) => `# Personal preferences\n\nUpdated: 2026-10-21\n\n## P1 - Short answers\n<!-- id: p1 -->\n- Rule: ${tag} lead with the verdict.${pad ? `\n- Note: ${'w '.repeat(Math.ceil(pad / 2)).slice(0, pad - 1)}w` : ''}\n`;
 const ORDER_LEAD = 'Tool order - ';
 const PERSONAL_LEAD = 'The user\'s personal preferences - ';
-const ctxOf = (r) => String(out(r).additionalContext || '');
-const timesOf = (text, s) => text.split(s).length - 1;
+const ctxOf = (r: HookRun) => String(out(r).additionalContext || '');
+const timesOf = (text: string, s: string) => text.split(s).length - 1;
 // The root holds both docs; `api` its own unless a value is null (then the root's copy applies as an ancestor's).
-function entryTree({ apiTools = 'LSP > Grep', apiPersonal = PERSONAL_DOC('API'), apiCode = null } = {})
+function entryTree({ apiTools = 'LSP > Grep', apiPersonal = PERSONAL_DOC('API'), apiCode = null }: { apiTools?: string | null; apiPersonal?: string | null; apiCode?: string | null } = {})
 {
     const p = joined({ tools: true });
     p.write(path.join(PREFS, 'TOOLS-PREFERENCES.md'), TOOLS_DOC('Grep > LSP'));
@@ -2696,8 +2737,8 @@ function entryTree({ apiTools = 'LSP > Grep', apiPersonal = PERSONAL_DOC('API'),
     if (apiCode) p.write(path.join('api', PREFS, 'PROJECT-CODE-PREFERENCES.md'), apiCode);
     return p;
 }
-const readIn = (file, s, extra) => pre('Read', { file_path: file }, s, extra);
-const seatIn = (id, type = 'dotnet-implementer') => ({ agent_id: id, agent_type: type });
+const readIn = (file: string, s?: string | null, extra?: Payload) => pre('Read', { file_path: file }, s, extra);
+const seatIn = (id: string, type = 'dotnet-implementer') => ({ agent_id: id, agent_type: type });
 
 test('entry: a first Read under the child is answered with the path line and the child\'s tool order, once', () =>
 {
@@ -2846,8 +2887,8 @@ test('entry: eight calls at once send the tool order once', async () =>
 });
 
 // The boundary rows, sized to the character from two measured runs of the same tree.
-const BIG_CODE = (n) => `# Project code preferences\n\n## Rules\n<!-- id: rules -->\nAPI-CODE: ${'k '.repeat(Math.ceil(n / 2)).slice(0, n)}\n`;
-const sizedPersonal = (base, target) => PERSONAL_DOC('API', 100 + target - base);
+const BIG_CODE = (n: number) => `# Project code preferences\n\n## Rules\n<!-- id: rules -->\nAPI-CODE: ${'k '.repeat(Math.ceil(n / 2)).slice(0, n)}\n`;
+const sizedPersonal = (base: number, target: number) => PERSONAL_DOC('API', 100 + target - base);
 test('entry: hold + push in a denial at 6,999 / 7,000 / 7,001', () =>
 {
     // the hold alone (no own docs to push), then the push alone at a known pad, each measured on this tree's shape
@@ -2908,7 +2949,7 @@ test('entry: the first hook\'s push at 3,599 / 3,600 / 3,601', () =>
 });
 
 test('withPathLine: the line follows the first sentence, else the first line, else the end of a one-line reason', () => {
-    const { withPathLine } = require(path.join(HOOKS, 'preferences-session.js'));
+    const { withPathLine } = require(path.join(HOOKS, 'preferences-session.js')) as PreferencesHook;
     const line = 'Project api - paths below are from api/.';
     assert.strictEqual(withPathLine('Docs not read yet in this session. Before changing src/b.ts, read it.\nMore.', line),
         `Docs not read yet in this session.\n${line}\nBefore changing src/b.ts, read it.\nMore.`);
