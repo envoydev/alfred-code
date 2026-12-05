@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const build = require('./build-marketplace.js');
+const build = require('./build-marketplace.mts');
 const { parseHookWirings, hooksBlock, coreEntry } = build;
 
 const dispatcher = require('../stack/hooks/shell-guards.js');
@@ -15,7 +15,7 @@ const fileDispatcher = require('../stack/hooks/file-guards-command.mts');
 const historySession = require('../stack/hooks/history-session-command.mts');
 const wirings = parseHookWirings();
 const block = hooksBlock(wirings);
-// A hook's launch line - exec form's command and args (build-marketplace.js launch) - and the script it names under stack/hooks/.
+// A hook's launch line - exec form's command and args (build-marketplace.mts launch) - and the script it names under stack/hooks/.
 const launchLine = (h) => [h.command, ...(h.args || [])].join(' ');
 const scriptOf = (h) => launchLine(h).replace(/^node \$\{CLAUDE_PLUGIN_ROOT\}\/stack\/hooks\//, '');
 

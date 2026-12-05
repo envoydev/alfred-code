@@ -10,7 +10,7 @@ const path = require('node:path');
 const PRELUDE = path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js');
 const { hookDisabled, partOff, PART_SWITCHES, yieldToCopiedTwin, standDown, neverSetUp, checkoutsOf, cursorHost, cursorStandDown, PROTECTIVE: PROTECTIVE_SET } = require(PRELUDE);
 const { spawnSync, execFileSync } = require('node:child_process');
-const { coreEntry } = require('./build-marketplace.js');
+const { coreEntry } = require('./build-marketplace.mts');
 
 // `twins`: copied hook files put on disk in `.claude/hooks/` (HK-02: a twin with no file is none).
 function project(settings, twins = [])

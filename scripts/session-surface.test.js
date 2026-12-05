@@ -253,7 +253,7 @@ test('--run-hooks captures each injection at its load point; a turn is one promp
 
 test('--run-hooks runs an exec-form hook the way Claude Code does: its command spawned with the args, no shell', () =>
 {
-    // build-marketplace.js launches every core hook as command node, args [script] (2026-11-05). A path with a space
+    // build-marketplace.mts launches every core hook as command node, args [script] (2026-11-05). A path with a space
     // and a quote stays one argument: no shell reads it.
     const fx = install({
         plugins: { 'alfred-code@envoydev': {

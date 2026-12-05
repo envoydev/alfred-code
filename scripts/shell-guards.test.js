@@ -183,7 +183,7 @@ test('the manifest wires every dispatched guard on the shell tools, and nothing 
 });
 
 test('the core entry launches the dispatcher once on the shell tools, with the summed timeout', () => {
-  const build = require('./build-marketplace.js');
+  const build = require('./build-marketplace.mts');
   const block = build.hooksBlock(build.parseHookWirings());
   const shellGroups = block.PreToolUse.filter((g) => /(^|\|)(Bash|PowerShell)(\||$)/.test(g.matcher || ''));
   const commands = shellGroups.flatMap((g) => g.hooks.map((h) => [h.command, ...(h.args || [])].join(' ')));
@@ -594,7 +594,7 @@ test('file-guards: the table is the manifest\'s own file-tool rows, and nothing 
 
 test('file-guards: the core entry launches ONE process per file-tool call, with the summed timeout, beside the shell dispatcher', () => {
   const fg = require(FILES);
-  const build = require('./build-marketplace.js');
+  const build = require('./build-marketplace.mts');
   const block = build.hooksBlock(build.parseHookWirings());
   const onFile = (tool) => block.PreToolUse.filter((g) => g.matcher === undefined || new RegExp(`^(?:${g.matcher})$`).test(tool)).flatMap((g) => g.hooks.map((h) => [h.command, ...(h.args || [])].join(' ')));
   for (const tool of ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep'])

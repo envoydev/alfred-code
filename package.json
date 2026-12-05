@@ -32,7 +32,7 @@
     "gate": "node scripts/gate.js",
     "corpus": "node scripts/corpus-replay.mts",
     "protocol-blocks": "node scripts/protocol-blocks.mts",
-    "plugin-manifest": "node scripts/build-marketplace.js --write && node scripts/build-marketplace.js --write-manifest",
+    "plugin-manifest": "node scripts/build-marketplace.mts --write && node scripts/build-marketplace.mts --write-manifest",
     "eval-bundle": "node scripts/build-eval-bundle.js",
     "scope-preloads": "node scripts/scope-agent-preloads.mts --write",
     "skill-headings": "node scripts/skill-headings.js",

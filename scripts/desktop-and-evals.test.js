@@ -95,7 +95,7 @@ test('I9: the README runs no case against setup-plugin/ alone, and names a targe
 
 test('I9: every setup-plugin/evals case invokes a command or skill the core entry carries, and every plugin path it names resolves there', () =>
 {
-    const { coreEntry } = require('./build-marketplace.js');
+    const { coreEntry } = require('./build-marketplace.mts');
     const core = coreEntry();
     const dir = path.join(ROOT, 'setup-plugin', 'evals');
     const cases = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'results').map((e) => e.name);

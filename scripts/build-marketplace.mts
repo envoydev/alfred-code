@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-'use strict';
 // Generates the core plugin's MANIFEST from the computed placement. Nothing here creates a folder: the manifest sits at
 // the repo root and lists the skill folders and agent files the core ships, which is the shape spike S9 proved
 // (docs/plugin-migration-evidence.md). `stack/` stays the one home per piece.
 //
-//   node scripts/build-marketplace.js --write             regenerate meta/plugin-entries.json
-//   node scripts/build-marketplace.js --check             exit 1 when that file is stale
-//   node scripts/build-marketplace.js --write-manifest    write the core entry as .claude-plugin/plugin.json
-//   node scripts/build-marketplace.js --hooks-entry       print the core's hooks block (lint 48)
+//   node scripts/build-marketplace.mts --write             regenerate meta/plugin-entries.json
+//   node scripts/build-marketplace.mts --check             exit 1 when that file is stale
+//   node scripts/build-marketplace.mts --write-manifest    write the core entry as .claude-plugin/plugin.json
+//   node scripts/build-marketplace.mts --hooks-entry       print the core's hooks block (lint 48)
 //
 // THE CATALOG LEFT THIS REPO (2026-11-14): the `envoydev` marketplace is served from envoydev/plugins-marketplaces,
 // which lists the core from this repo by its GitHub source. So the core is no longer a marketplace ENTRY sharing the
@@ -25,36 +24,76 @@
 //
 // From 2.0.0 the core also carries EVERY stack hook inline (user ruling 'Fold into core in 2.0.0'):
 // there is no separate hooks entry, so a project that has the core has the guards.
-const fs = require('node:fs');
-const path = require('node:path');
-const { placement, CORE } = require('./plugin-placement.js');
-const { timeoutFor, asyncFor, onFailureFor } = require('./install/settings.js');
-const { loadManifest } = require('./install/manifest.mts');
-const { HOOK_PROFILES } = require('../stack/hooks/hook-prelude.js');
-const { wiringRows } = require('../stack/hooks/shell-guards.js');
-const fileGuards = require('../stack/hooks/file-guards-command.mts');
-const historySession = require('../stack/hooks/history-session-command.mts');
+import fs, { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import pluginPlacement from './plugin-placement.js';
+import installSettings from './install/settings.js';
+import { loadManifest } from './install/manifest.mts';
+import hookPrelude from '../stack/hooks/hook-prelude.js';
+import shellGuards from '../stack/hooks/shell-guards.js';
+import * as fileGuards from '../stack/hooks/file-guards-command.mts';
+import * as historySession from '../stack/hooks/history-session-command.mts';
+import { BRAND } from './install/brand.mts';
 
-const { BRAND } = require('./install/brand.mts');
+const require = createRequire(import.meta.url);
+const { placement, CORE } = pluginPlacement;
+const { timeoutFor, asyncFor, onFailureFor } = installSettings;
+const { HOOK_PROFILES } = hookPrelude;
+const { wiringRows } = shellGuards;
 
-const REPO = path.resolve(__dirname, '..');
-const ENTRIES_FILE = path.join(REPO, 'meta/plugin-entries.json');
-const MANIFEST = path.join(REPO, '.claude-plugin/plugin.json');
+interface Author { name: string; url: string }
+interface SetupManifest { version?: string; commands?: unknown[]; description?: string }
+interface HookCommand { type?: string; if?: string; command: string; args?: string[]; timeout?: number; async?: boolean; onFailure?: string | undefined }
+interface HookGroup { matcher?: string; hooks: HookCommand[] }
+type HooksBlock = Record<string, HookGroup[]>;
+interface Wiring { file: string; event: string; matcher?: string; args?: string[] }
+interface BuildOptions
+{
+    placement?: ReturnType<typeof placement>;
+    version?: string;
+    author?: Author;
+    setupManifest?: string;
+    sourceDir?: string;
+    wirings?: Wiring[];
+    graph?: unknown;
+    recs?: unknown;
+}
+export interface CoreEntry
+{
+    name: string;
+    version: string;
+    description: string | undefined;
+    author: Author;
+    homepage: string;
+    repository: string;
+    license: string;
+    keywords: string[];
+    userConfig: { hook_profile: { type: string; title: string; description: string; default: string } };
+    commands: string[];
+    skills: string[];
+    agents?: string[];
+    hooks: HooksBlock;
+}
 
-function readJson(file, what)
+const REPO = path.resolve(import.meta.dirname, '..');
+export const ENTRIES_FILE = path.join(REPO, 'meta/plugin-entries.json');
+export const MANIFEST = path.join(REPO, '.claude-plugin/plugin.json');
+
+function readJson<T>(file: string, what: string): T
 {
     let raw;
     try { raw = fs.readFileSync(file, 'utf8'); }
-    catch (err) { throw new Error(`${what}: cannot read ${file} - ${err.message}`); }
+    catch (err) { throw new Error(`${what}: cannot read ${file} - ${err instanceof Error ? err.message : String(err)}`); }
     try { return JSON.parse(raw); }
-    catch (err) { throw new Error(`${what}: ${file} is not valid JSON - ${err.message}`); }
+    catch (err) { throw new Error(`${what}: ${file} is not valid JSON - ${err instanceof Error ? err.message : String(err)}`); }
 }
 
 // The release version: setup-plugin's plugin.json is where the release workflow reads it, so the root manifest
 // carries the same number (lint 21 holds them equal).
-function manifestVersion(options = {})
+function manifestVersion(options: BuildOptions = {}): string
 {
-    const setup = readJson(options.setupManifest || SETUP_MANIFEST, 'setup-plugin/plugin.json');
+    const setup = readJson<SetupManifest>(options.setupManifest || SETUP_MANIFEST, 'setup-plugin/plugin.json');
     return setup.version || '0.0.0';
 }
 
@@ -64,21 +103,21 @@ function manifestVersion(options = {})
 // measured on Windows 11 with Claude Code 2.1.318: 343-413 ms a hook against 381-486 ms in shell form, six of each
 // run together. Through `node` because a bare script path needs the exec bit, which git carries into the plugin
 // cache verbatim (five hooks committed 100644 died 'permission denied'), and a shebang Windows never honours.
-const launch = (file, args) => ({ command: 'node', args: [`\${CLAUDE_PLUGIN_ROOT}/${file}`, ...(args || [])] });
+const launch = (file: string, args?: readonly string[]): { command: string; args: string[] } => ({ command: 'node', args: [`\${CLAUDE_PLUGIN_ROOT}/${file}`, ...(args || [])] });
 
 // The guided-walk COMMANDS and the router SKILL, the two things no other entry has. Read from
 // setup-plugin's own plugin.json so one list stays the source of the command set, and re-rooted at
 // the repo root the entry now ships from.
 const SETUP_MANIFEST = path.join(REPO, 'setup-plugin/.claude-plugin/plugin.json');
 
-function coreEntry(options = {})
+export function coreEntry(options: BuildOptions = {}): CoreEntry
 {
     const place = options.placement || placement(options);
     const plug = place.plugins[CORE];
-    const setup = readJson(options.setupManifest || SETUP_MANIFEST, 'setup-plugin/plugin.json');
+    const setup = readJson<SetupManifest>(options.setupManifest || SETUP_MANIFEST, 'setup-plugin/plugin.json');
     const commands = (setup.commands || []).map(c => `./setup-plugin/${String(c).replace(/^\.\//, '')}`);
     if (!commands.length) throw new Error('build-marketplace: setup-plugin/plugin.json lists no commands - the core entry would ship no guided walk');
-    const entry = {
+    const entry: CoreEntry = {
         name: CORE,
         version: options.version || manifestVersion(options),
         description: setup.description,
@@ -130,7 +169,7 @@ function coreEntry(options = {})
                 // 2026-11-10: a decision table is printed for the user under the call that made it (systemMessage). One
                 // handler per table script: 'The `if` field holds exactly one permission rule ... define a separate hook
                 // handler for each' (code.claude.com/docs/en/hooks), so no other node call spawns it. The set matches
-                // the hook's own TABLE_SCRIPT line (build-marketplace.test.js). The script's name rides as a second arg, which
+                // the hook's own TABLE_SCRIPT line (build-marketplace.test.mts). The script's name rides as a second arg, which
                 // the hook ignores: five handlers equal in command and args could be merged whatever their `if` (final review).
                 matcher: 'Bash',
                 hooks: ['stack-select', 'workspace', 'plugin-settings', 'audit-install', 'update-preflight'].map((script) =>
@@ -152,9 +191,9 @@ function coreEntry(options = {})
 // THE ONE MERGE of two hooks blocks: per event, `first`'s groups lead, and a matcher both carry is
 // one group with `first`'s hooks ahead - the grouping hooksBlock keeps, so the entry stays readable.
 // Neither input is mutated.
-function mergeHooks(first, second)
+export function mergeHooks(first: HooksBlock | undefined, second?: HooksBlock): HooksBlock
 {
-    const out = {};
+    const out: HooksBlock = {};
     for (const block of [first, second])
         for (const [event, groups] of Object.entries(block || {}))
         {
@@ -169,7 +208,7 @@ function mergeHooks(first, second)
     return out;
 }
 
-function buildEntries(options = {})
+export function buildEntries(options: BuildOptions = {}): CoreEntry[]
 {
     const place = options.placement || placement(options);
     const version = options.version || manifestVersion(options);
@@ -179,11 +218,11 @@ function buildEntries(options = {})
     return [coreEntry({ ...options, placement: place, version, author })];
 }
 
-function serialize(entries)
+export function serialize(entries: CoreEntry[]): string
 {
     return JSON.stringify({
         generatedBy: 'build-marketplace',
-        note: 'Generated by scripts/build-marketplace.js from meta/recommendations.json + meta/stack-graph.json. Do not edit by hand; run `npm run plugin-manifest`.',
+        note: 'Generated by scripts/build-marketplace.mts from meta/recommendations.json + meta/stack-graph.json. Do not edit by hand; run `npm run plugin-manifest`.',
         entries,
     }, null, 2) + '\n';
 }
@@ -202,7 +241,7 @@ function serialize(entries)
 // and the Phase 1 and Phase 2 spikes measured that an inline block gives each entry its own hooks,
 // fired once, for all six event types the stack uses.
 
-function parseHookWirings(sourceDir)
+export function parseHookWirings(sourceDir?: string): Wiring[]
 {
     const { catalogs } = loadManifest(sourceDir || REPO);
     if (!catalogs.hooks.length) throw new Error('build-marketplace: meta/stack-manifest.json hooks[] is empty - the wiring table moved');
@@ -210,14 +249,14 @@ function parseHookWirings(sourceDir)
     // file guards' into ONE file-guards.js row (2.1.5 M3): one process per file-tool call, not three - and the turn
     // check's Stop row into history-session's (2026-10-16): one process per turn fewer.
     const rows = historySession.wiringRows(fileGuards.wiringRows(wiringRows(catalogs.hooks)));
-    const out = [];
+    const out: Wiring[] = [];
     for (const line of rows)
     {
-        const [file_, rawMatcher, rawArgs] = line.split('::');
-        const wiring = { file: file_ };
+        const [file_ = '', rawMatcher, rawArgs] = line.split('::');
+        const wiring: Wiring = { file: file_, event: 'PreToolUse' };
         if (rawMatcher && rawMatcher.startsWith('@'))
         {
-            const [event, matcher] = rawMatcher.slice(1).split(':');
+            const [event = '', matcher] = rawMatcher.slice(1).split(':');
             wiring.event = event;
             if (matcher) wiring.matcher = matcher;
         }
@@ -234,9 +273,9 @@ function parseHookWirings(sourceDir)
     return out;
 }
 
-function hooksBlock(wirings)
+export function hooksBlock(wirings?: Wiring[]): HooksBlock
 {
-    const block = {};
+    const block: HooksBlock = {};
     for (const w of wirings || parseHookWirings())
     {
         const list = block[w.event] || (block[w.event] = []);
@@ -256,16 +295,18 @@ function hooksBlock(wirings)
     return block;
 }
 
-function main(argv)
+function main(argv: string[]): number
 {
-    const arg = (flag, fallback) =>
+    const arg = (flag: string, fallback?: string): string | undefined =>
     {
         const i = argv.indexOf(flag);
         return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
     };
-    const entriesFile = path.resolve(arg('--entries', ENTRIES_FILE));
-    const options = {};
+    const entriesFile = path.resolve(arg('--entries', ENTRIES_FILE) ?? ENTRIES_FILE);
+    const options: BuildOptions = {};
+    // @ts-expect-error - arg() is undefined when the flag is the last word, and path.resolve then throws as before; a fix would reject that input first
     if (argv.includes('--graph')) options.graph = readJson(path.resolve(arg('--graph')), 'stack-graph');
+    // @ts-expect-error - same as --graph: path.resolve throws on a missing value, and a fix would reject that input first
     if (argv.includes('--recs')) options.recs = readJson(path.resolve(arg('--recs')), 'recommendations');
 
     const place = placement(options);
@@ -275,7 +316,7 @@ function main(argv)
     // 48 compares with the live core. Printed, never written: --write-manifest writes the core.
     if (argv.includes('--hooks-entry'))
     {
-        console.log(JSON.stringify(entries.find((e) => e.name === CORE).hooks, null, 2));
+        console.log(JSON.stringify(entries.find((e) => e.name === CORE)?.hooks, null, 2));
         return 0;
     }
 
@@ -290,7 +331,7 @@ function main(argv)
     }
     if (argv.includes('--write-manifest'))
     {
-        const file = path.resolve(arg('--manifest-file', MANIFEST));
+        const file = path.resolve(arg('--manifest-file', MANIFEST) ?? MANIFEST);
         const after = JSON.stringify(entries.find((e) => e.name === CORE), null, 2) + '\n';
         let before = null;
         try { before = fs.readFileSync(file, 'utf8'); } catch { /* absent: written below */ }
@@ -306,15 +347,13 @@ function main(argv)
         console.log(`plugin entries written: ${entries.length} entries -> ${path.relative(REPO, entriesFile)}`);
         return 0;
     }
-    console.error('usage: build-marketplace.js --write | --write-manifest | --check | --hooks-entry');
+    console.error('usage: build-marketplace.mts --write | --write-manifest | --check | --hooks-entry');
     return 1;
 }
 
-if (require.main === module)
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
-    catch (err) { console.error(String(err.message || err)); process.exit(1); }
+    catch (err) { console.error(String((err instanceof Error ? err.message : undefined) || err)); process.exit(1); }
 }
-
-module.exports = { buildEntries, coreEntry, serialize, parseHookWirings, hooksBlock, mergeHooks, ENTRIES_FILE, MANIFEST };

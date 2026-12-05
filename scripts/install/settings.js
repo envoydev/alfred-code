@@ -57,7 +57,7 @@ const HOOK_TIMEOUT = 10;
 // The ONE declared exception: check-turn-build.js runs a scoped tsc / dotnet build at Stop, which is
 // seconds of real work, not a 25ms spawn - and it keeps its checks inside 50s of this. Keyed by EVENT:
 // the same file's PostToolUse half only appends a path, and a stall there must die at 10s like any
-// other hook. The plugin entry's generator reads the same table (build-marketplace.js).
+// other hook. The plugin entry's generator reads the same table (build-marketplace.mts).
 // The shell-guard dispatcher runs every shell guard in one process, so its budget is theirs summed:
 // each guard keeps the 10s it had as its own hook.
 // history-session's Stop carries the turn check (history-session.js wiringRows), so it takes the check's 60s.

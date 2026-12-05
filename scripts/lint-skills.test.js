@@ -797,7 +797,7 @@ test('M21 check 46 reserves the default bin, output-styles, workflows and themes
 test('check 48: the core carries the manifest\'s hook wiring, and every wired hook carries the gate', () => {
     const { lintHooksEntry } = require('./lint-skills.js');
     assert.deepStrictEqual(lintHooksEntry(), [],
-        'the committed core entry\'s hooks must match `build-marketplace.js --hooks-entry`');
+        'the committed core entry\'s hooks must match `build-marketplace.mts --hooks-entry`');
 });
 
 // The fixtures below are the live manifest with one thing changed, so each finding is that change's.
@@ -851,7 +851,7 @@ test('check 49: the live manifest is clean, and a hand edit, a renames key or a 
 });
 
 test('check 48: a drifted matcher, a missing file and a missing gate are all findings', () => {
-    const build = require('./build-marketplace.js');
+    const build = require('./build-marketplace.mts');
     const wirings = build.parseHookWirings();
     const drifted = build.hooksBlock(wirings.map(w => (w.file === 'guard-unapproved-dispatch.js' && w.matcher === 'Task|Agent|SendMessage'
         ? { ...w, matcher: 'Task|Agent|SendMessage|Glob' } : w)));

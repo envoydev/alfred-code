@@ -23,7 +23,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
 const { placement, CORE } = require('./plugin-placement.js');
-const { coreEntry } = require('./build-marketplace.js');
+const { coreEntry } = require('./build-marketplace.mts');
 
 const REPO = path.resolve(__dirname, '..');
 const BUNDLE_DESCRIPTION = 'Eval bundle: the alfred-code core plus the full library, for claude plugin eval only.';

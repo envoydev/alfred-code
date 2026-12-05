@@ -5,7 +5,7 @@ paths:
   - "scripts/install/mcp.js"
   - "scripts/lint-mcp-tools.mts"
   - "scripts/refresh-mcp-pins.js"
-  - "scripts/build-marketplace.js"
+  - "scripts/build-marketplace.mts"
 ---
 
 # MCP servers - the record and the retire path
@@ -37,4 +37,4 @@ The first update onto 2.10.1 or later (`mcp.dueRetired`, the stamp's release bef
   - 59 - a plugin spelling `mcp__plugin_<p>_<s>` whose plugin ships no server - with none shipped, every concrete one;
   - 67 - an MCP tool spelling or a retired server id (`retiredServerIds`: `retired.mcps` meeting the newest `retiredIn` rows) in a shipped skill, rule, seat or command body (spec N8); placeholders like `mcp__<server>__` and the release record are not findings.
 - `meta/mcp-pins.json` and `meta/mcp-tools.json` stay as the KNOWN TYPES' data: each server type's pinned version and tool list, folded into `meta/tool-adapters.json`'s built copy (`npm run tool-adapters`), so the hooks and the tool preferences capture know a registered server by its tools without starting it. `node scripts/refresh-mcp-pins.js --write` moves them deliberately, never an install; its serena gate (R7) refuses a bump whose upstream `claude-code.yml` no longer hashes as the serena adapter row's `upstream` field records. That row's `off` list - the six tools upstream `claude-code` turns off - makes the table list what the record's add-back launch serves; the stack's own context left with its launcher in 2.10.1, its text kept in `shipped-mcps.json` (`navigationContext`).
-- `scripts/build-marketplace.js` lists no MCP entry: `mcpEntry` drops every server entry an older marketplace held.
+- `scripts/build-marketplace.mts` lists no MCP entry: `mcpEntry` drops every server entry an older marketplace held.

@@ -4,7 +4,7 @@
 // (T0); the twins are deleted now (R33), so the JSON is hand-edited directly and this is its only
 // reader. This loader renders it into the entry SPELLINGS the shell twins used to write - `repo|name`,
 // `file.js::matcher::event`, `name|args`, `plugin@marketplace` - because every layer of this seed
-// still parses those spellings, and `scripts/build-marketplace.js`'s hook-wiring generator reads the
+// still parses those spellings, and `scripts/build-marketplace.mts`'s hook-wiring generator reads the
 // rendered `hooks` catalog the same way. `scripts/install-manifest.test.mts` pins the loader's own
 // contract; `scripts/stack-manifest.test.mts` pins the manifest's shape.
 //

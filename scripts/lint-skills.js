@@ -2787,7 +2787,7 @@ function lintPluginPlacement(placeIn)
     try
     {
         placeMod = require('./plugin-placement.js');
-        buildMod = require('./build-marketplace.js');
+        buildMod = require('./build-marketplace.mts');
     }
     catch (err)
     {
@@ -3425,7 +3425,7 @@ function lintHooksEntry(liveIn)
 {
     const out = [];
     let build;
-    try { build = require('./build-marketplace.js'); }
+    try { build = require('./build-marketplace.mts'); }
     catch (err) { return [`the marketplace generator could not be loaded: ${err.message}`]; }
 
     let wanted;
@@ -3442,7 +3442,7 @@ function lintHooksEntry(liveIn)
 
     if (!live || live.name !== wanted.name) return [`.claude-plugin/plugin.json is not the \`${wanted.name}\` manifest - run \`npm run plugin-manifest\`.`];
     if (JSON.stringify(live.hooks) !== JSON.stringify(wanted.hooks))
-        out.push(`the \`${wanted.name}\` plugin manifest's hooks are STALE against the manifest's hooks table - run \`npm run plugin-manifest\` (\`node scripts/build-marketplace.js --hooks-entry\` prints the wanted block).`);
+        out.push(`the \`${wanted.name}\` plugin manifest's hooks are STALE against the manifest's hooks table - run \`npm run plugin-manifest\` (\`node scripts/build-marketplace.mts --hooks-entry\` prints the wanted block).`);
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
     const ENGINES = new Set(['docs.js', 'history.js', 'layout.js', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'agent-cap.js', 'agent-models.js', 'session-status.mts', 'workspace-file.js', 'plan-status.js', 'history-command.mts',
@@ -3533,7 +3533,7 @@ function lintMarketplaceEntries(liveIn, root)
     let wanted;
     try
     {
-        const build = require('./build-marketplace.js');
+        const build = require('./build-marketplace.mts');
         if (!live) live = JSON.parse(fs.readFileSync(path.join(base, '.claude-plugin/plugin.json'), 'utf8'));
         wanted = build.buildEntries().find((e) => e.name === require('./plugin-placement.js').CORE);
     }
