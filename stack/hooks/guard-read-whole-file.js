@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // PreToolUse gate (matchers: Read + Bash): enforce alfred-navigation.md's hard rule - "Read
 // is for code you've ALREADY located, never to find a symbol." Blocks a whole-file Read of a
@@ -19,6 +20,27 @@
     }
 }
 const fs = require('fs');
+
+/** @typedef {{ command?: unknown, file_path?: string, offset?: number, limit?: number | null, pages?: unknown }} ToolInput */
+/** @typedef {{ tool_name?: string, cwd?: string, session_id?: string, agent_id?: string | null, agent_type?: unknown, hook_event_name?: string, tool_use_id?: string, tool_input?: ToolInput }} Payload */
+/** @typedef {{ lineStart: number, lineEnd: number, index: number, bodyStart: number }} Heredoc */
+/** @typedef {{ (lc: number): number, range?: (lc: number) => [number, number] }} Span */
+/** @typedef {{ f: string, printed: (lc: number) => number, range?: ((lc: number) => [number, number]) | undefined }} SpanFile */
+/** @typedef {string[] & { index: number }} CdMatch */
+/** @typedef {{ targets: Array<{ unknown?: boolean, raw?: string, index: number }>, expandVars: (text: string) => string, cds?: CdMatch[] }} ShellScan */
+/**
+ * @typedef {object} ShellWrites
+ * @property {(text: string) => Array<[number, number]>} quotedSpans
+ * @property {(toolName: unknown) => boolean} isShellTool
+ * @property {(command: string, options: object) => ShellScan} scanShell
+ * @property {((verb: string, args: string[]) => { bounded?: boolean, files: string[] } | null) | undefined} printedFiles
+ */
+/**
+ * @typedef {object} Prelude
+ * @property {(input: Payload, text: string, options: { guard: string, cls: string, route?: unknown }) => unknown} askOrBlock
+ * @property {(input: Payload, verdict: unknown) => number} blockExitCode
+ * @property {() => object} verdictFields
+ */
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
@@ -33,13 +55,16 @@ const pathMod = require('path');
 // `global.JUDGE_WORK_MAX`.
 // 20x the most any of 54,503 recorded commands cost (99,197), and about a second of judging
 const JUDGE_MAX_WORK = 2000000;
+// @ts-expect-error - JUDGE_WORK and JUDGE_WORK_MAX are runtime globals no declaration names; a declaration needs a .d.ts, and a cast on `global` would change this line
 const JUDGE_WORK = global.JUDGE_WORK = { used: 0, max: Number(global.JUDGE_WORK_MAX) || JUDGE_MAX_WORK };
 class JudgeBudget extends Error {}
+/** @param {number} units */
 function judgeTick(units) { JUDGE_WORK.used += units; if (JUDGE_WORK.used > JUDGE_WORK.max) throw new JudgeBudget('work'); }
 
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
+/** @type {(env: Record<string, string | undefined>, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 if (require.main === module) {
   let off = false;
@@ -51,6 +76,7 @@ if (require.main === module) {
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
+/** @type {Payload} */
 let payload;
 try {
   payload = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -72,10 +98,10 @@ if (cursorOff) process.exit(0);
 // telemetry never changes the verdict and never throws.
 (() => {
   let last = '';
-  const w = process.stderr.write.bind(process.stderr);
-  process.stderr.write = (chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); };
+  const w = /** @type {(chunk: unknown, ...rest: unknown[]) => boolean} */ (/** @type {unknown} */ (process.stderr.write.bind(process.stderr)));
+  process.stderr.write = /** @type {typeof process.stderr.write} */ (/** @type {unknown} */ (/** @type {(chunk: unknown, ...rest: unknown[]) => boolean} */ ((chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); })));
   const exit = process.exit.bind(process);
-  process.exit = (code) => {
+  process.exit = /** @type {typeof process.exit} */ (/** @type {unknown} */ (/** @type {(code?: number | string | null) => void} */ ((code) => {
     if (code === 2 || global.BLOCK_VERDICT) {
       try {
         const fs = require('fs');
@@ -95,24 +121,25 @@ if (cursorOff) process.exit(0);
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
-          reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0].slice(0, 200),
+          reason: /** @type {string} */ ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0]).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
     exit(code);
-  };
+  })));
 })();
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
+/** @param {Payload} input @param {string} cls @param {string} text @param {unknown} [route] */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -145,6 +172,7 @@ const SMALL_RANGE_LINES = 40;
 // <tmp>/claude-<uid>/<project>/<session>/tasks/<id>.output.
 const HARNESS_TOOL_RESULTS_DIR = 'tool-results';
 const HARNESS_TASK_OUTPUT = /\/claude-\d+\/[^/]+\/[^/]+\/tasks\/[^/]+\.output$/;
+/** @param {string} p @returns {number} */
 const lineCountOf = (p) => {
   // Lines, not newline-split pieces: a final newline ends the last line, it does not start another -
   // counted as one, a 200-line file sat one over the threshold it is on.
@@ -155,7 +183,7 @@ const lineCountOf = (p) => {
 // relative path must be anchored - same anchor the sibling hooks use (measured: 10 relative
 // `cat -n` dumps after a `cd` all resolved ENOENT -> lineCount 0 -> the guard silently passed
 // ~20k tokens of whole-file dumps; reproduced: the same payload blocks from the project root).
-const anchorDirs = [process.env.CLAUDE_PROJECT_DIR, payload.cwd, process.cwd()].filter((d) => typeof d === 'string' && d);
+const anchorDirs = /** @type {string[]} */ ([process.env.CLAUDE_PROJECT_DIR, payload.cwd, process.cwd()].filter((d) => typeof d === 'string' && d));
 // A `cd <dir> &&` at the head of the command moves the anchor for everything after it, and a
 // relative target then resolves nowhere - which failed CLOSED and denied the call. Add every
 // literal `cd` target as one more candidate anchor; a variable or `-` target is unfollowable and
@@ -165,37 +193,45 @@ const CD_RE = new RegExp(`(?:^|&&|\\|\\||;|\\n|\\(|\\|)\\s*(?:${CD_VERB})\\s+(?:
 // `$VAR` / `${VAR}` that this hook cannot see through. The sibling guard's rule, applied here for
 // the same reason: 6 of 12 measured denials in one project named a `$R/...` target, and judging a
 // path whose value is unknown is guessing, not gating.
+/** @param {string} s @returns {boolean} */
 const isVar = (s) => /\$\{?[A-Za-z_]/.test(s);
 // A `VAR=value` set in the SAME command is knowable - expand those before giving up on a target.
+/** @param {unknown} cmd @returns {Map<string, string>} */
 const assignsOf = (cmd) => {
+  /** @type {Map<string, string>} */
   const m = new Map();
   for (const a of String(cmd).matchAll(/(?:^|&&|\|\||;|\n|\s)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]+)/g))
-    m.set(a[1], a[2].replace(/^["']|["']$/g, ''));
+    m.set(/** @type {string} */ (a[1]), /** @type {string} */ (a[2]).replace(/^["']|["']$/g, ''));
   return m;
 };
+/** @param {Map<string, string>} assigns @param {unknown} s @returns {string} */
 const expandWith = (assigns, s) => String(s).replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g,
-  (m, br, bare) => (assigns.has(br || bare) ? assigns.get(br || bare) : m));
+  (m, br, bare) => (assigns.has(br || bare) ? /** @type {string} */ (assigns.get(br || bare)) : m));
 // Git Bash / MSYS spell a Windows path in POSIX MOUNT form (`/c/Users/...`, `/cygdrive/c/...`),
 // which node on win32 resolves against the CURRENT drive instead - the same falsehood that made
 // the cross-project guard block a session's own temp cleanup. Translate before resolving; off
 // Windows the spelling is a real POSIX path and is never touched.
 // The translation is shell-writes.js's one home (2.1.5 M8); without the module a path is taken as written.
+/** @type {(p: unknown) => string} */
 let nativePath = (p) => String(p);
 try { ({ nativePath } = require(pathMod.join(__dirname, 'shell-writes.js'))); } catch { /* an install without it */ }
 // A git object a command prints whole (`git show HEAD:src/a.ts`, `:src/a.ts`), read once and sized as the file it is
 // (audit 2026-10-30 HK-19): its spelling is the key the size and line checks below look up before the disk.
+/** @type {Map<string, { lc: number, bytes: number }>} */
 const VIRTUAL = new Map();
 // The byte size of a possibly-relative path, anchored like the line count; 0 when it is no regular file.
+/** @param {string} raw @returns {number} */
 const sizeOf = (raw) => {
-  if (VIRTUAL.has(raw)) return VIRTUAL.get(raw).bytes;
+  if (VIRTUAL.has(raw)) return /** @type {{ lc: number, bytes: number }} */ (VIRTUAL.get(raw)).bytes;
   const p = nativePath(raw);
   for (const abs of pathMod.isAbsolute(p) ? [p] : anchorDirs.map((d) => pathMod.join(d, p))) {
     try { const st = fs.statSync(abs); return st.isFile() ? st.size : 0; } catch { /* next anchor */ }
   }
   return 0;
 };
+/** @param {string} raw @returns {{ lc: number, resolved: boolean }} */
 const resolveLineCount = (raw) => {
-  if (VIRTUAL.has(raw)) return { lc: VIRTUAL.get(raw).lc, resolved: true };
+  if (VIRTUAL.has(raw)) return { lc: /** @type {{ lc: number, bytes: number }} */ (VIRTUAL.get(raw)).lc, resolved: true };
   const p = nativePath(raw);
   if (pathMod.isAbsolute(p)) return { lc: lineCountOf(p), resolved: true };
   for (const d of anchorDirs) {
@@ -205,6 +241,7 @@ const resolveLineCount = (raw) => {
   return { lc: 0, resolved: false };
 };
 // The path a possibly-relative target names on disk, anchored the same way, or null when nothing is there.
+/** @param {string} raw @returns {string | null} */
 const resolvedPath = (raw) => {
   const p = nativePath(raw);
   for (const abs of pathMod.isAbsolute(p) ? [p] : anchorDirs.map((d) => pathMod.join(d, p))) if (fs.existsSync(abs)) return abs;
@@ -215,8 +252,10 @@ const resolvedPath = (raw) => {
 // THRESHOLD lines, any other past BIG_BYTES. The start points are the words after `find` up to its first expression word,
 // anchored like any target; the walk skips `.git` and `node_modules` and stops judging past NAMED_FIND_CAP entries.
 const NAMED_FIND_CAP = 20000;
+/** @param {string} text @param {string} name @param {boolean} folded @returns {{ file: string, why: string } | null} */
 function namedFindOverCap(text, name, folded) {
   const words = text.replace(/^[\s\S]*?\bfind\b/, '').trim().split(/\s+/);
+  /** @type {string[]} */
   const starts = [];
   for (const w of words) {
     if (/^[-(!\\|;&]/.test(w)) { if (/^-[HLP]$/.test(w)) continue; break; }
@@ -230,7 +269,8 @@ function namedFindOverCap(text, name, folded) {
     if (!root) continue;
     const stack = [root];
     while (stack.length) {
-      const dir = stack.pop();
+      const dir = /** @type {string} */ (stack.pop());
+      /** @type {import('fs').Dirent[]} */
       let entries = [];
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
       for (const e of entries) {
@@ -257,6 +297,7 @@ let unfollowedCd = false;
 // class the regex cannot take, a head no anchor holds, or past GLOB_SIZE_CAP entries read (audit 2026-10-20 C28: `WindowsServices/*/Program.cs`,
 // a glob in a folder name, was denied as a sweep over two small entry points).
 const GLOB_SIZE_CAP = 2000;
+/** @param {string} p @returns {string[] | null} */
 function globFiles(p) {
   if (p.includes('**')) return null;
   const parts = p.split('/');
@@ -270,11 +311,13 @@ function globFiles(p) {
   for (let k = first; k < parts.length; k++) {
     const seg = parts[k];
     if (!seg) continue;
+    /** @type {string[]} */
     const next = [];
     if (!/[*?[]/.test(seg)) { for (const d of level) { const q = pathMod.join(d, seg); if (fs.existsSync(q)) next.push(q); } level = next; continue; }
     let re;
     try { re = new RegExp(`^${seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\[!/g, '[^')}$`); } catch { return null; }
     for (const d of level) {
+      /** @type {string[]} */
       let names = [];
       try { names = fs.readdirSync(d); } catch { continue; }
       read += names.length;
@@ -286,6 +329,7 @@ function globFiles(p) {
   return level;
 }
 // Do these files together print no more than one cat the size gate lets through (THRESHOLD lines, BIG_BYTES bytes)?
+/** @param {string[]} files @returns {boolean} */
 function smallFiles(files) {
   let lines = 0; let bytes = 0;
   for (const f of files) {
@@ -303,10 +347,12 @@ function smallFiles(files) {
 // lets through - at most THRESHOLD lines and BIG_BYTES bytes in all - so the loop is no sweep: a loop over four small
 // files, and one over two named task cards, were denied and the next calls cat the same files whole (audit
 // 2026-10-10, sessions 49cb4b82 and fbfc2de4).
+/** @param {string} list @returns {boolean} */
 function smallLiteralLoop(list) {
   if (/[$`(<]/.test(list)) return false;
   const words = shellWordsOf(list.replace(/[;\s]+$/, "")).filter(Boolean);
   if (!words.length) return false;
+  /** @type {string[]} */
   const files = [];
   for (const w of words) {
     const p = nativePath(w);
@@ -323,6 +369,7 @@ function smallLiteralLoop(list) {
 // denial named it for a `.claude/...` path and the redirect the model made from it failed. The ranged read is the remedy.
 const UNINDEXED = /(?:^|[\\/])\.(?:claude|serena|playwright)(?:[\\/]|$)/;
 const dataRootEnv = () => dataRoot();
+/** @param {unknown} p @returns {boolean} */
 const underDataRoot = (p) =>
 {
   const root = dataRootEnv();
@@ -342,14 +389,17 @@ const MARKUP_EXT = /\.(?:html|razor|cshtml|xaml)$/i;
 // A file OUTSIDE the project is in no index this session's navigation tools hold (audit 2026-10-11 SD16, 5984019e: a
 // sibling repo's service worker was denied with the navigation remedy, the grep -C 3 fallback cut the handler that
 // held the decisive line, and a wrong bug claim reached the user and two handoff memories for 12h).
+/** @param {unknown} p @returns {boolean} */
 function outsideProject(p) {
   const root = process.env.CLAUDE_PROJECT_DIR || '';
   const s = String(p || '');
   if (!root || !s || !pathMod.isAbsolute(s)) return false;
+  /** @param {string} x */
   const realOr = (x) => { try { return fs.realpathSync(x); } catch { return pathMod.resolve(x); } };
   const rel = pathMod.relative(realOr(root), realOr(s));
   return rel.startsWith('..') || pathMod.isAbsolute(rel);
 }
+/** @param {unknown} p @returns {string} */
 const navHint = (p) => (MARKUP_EXT.test(String(p))
   ? `A markup template has no symbols to navigate - locate inside it instead:\n`
     + `  grep -n '<element, binding or text you need>' '${p}'   ->  then Read with offset+limit on the lines it names.`
@@ -374,12 +424,19 @@ const input = payload.tool_input || {};
 // payload spans, keeping the character count so any index into the command still holds - with
 // shell-writes.js's blanker, which keeps each heredoc's FIRST line: `cat <<'EOF'; cat big.ts` runs its
 // dump on that line, and blanking the whole match hid it (2.1.6 K1).
+/** @type {(c: string, known?: Heredoc[]) => string} */
 let blankHeredocs = (c) => c; // a copy that runs before shell-writes.js lands blanks nothing and judges every body as code
+/** @type {(c: string) => Heredoc[]} */
 let heredocsOf = () => [];
+/** @type {(c: string, h: Heredoc) => string} */
 let heredocBody = () => '';
+/** @type {(c: string, h: Heredoc) => boolean} */
 let heredocVerbatim = () => false;
+/** @type {(body: string) => Array<{ from: number, to: number }>} */
 let heredocSubstitutions = () => [];
+/** @type {(words: string[]) => number} */
 let commandIndex = () => 0;
+/** @type {(t: string) => string} */
 let groupsAsCuts = (t) => t;
 try { ({ blankHeredocs, heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, commandIndex, groupsAsCuts } = require(pathMod.join(__dirname, 'shell-writes.js'))); } catch { /* an install without it */ }
 // A heredoc FED TO A SHELL is commands, the same as `sh -c '<script>'` (2.1.6): measured, `bash <<'EOF'` around a `cat`
@@ -387,6 +444,7 @@ try { ({ blankHeredocs, heredocsOf, heredocBody, heredocVerbatim, heredocSubstit
 // (and read back when a shell reads them), unless the shell's output is bounded by a filter or sent into a file.
 // The spans are `heredocsOf`'s, the reader every guard shares, so every opener spelling it accepts is one here too
 // (`<<\EOT` was never judged, seam M1).
+/** @param {string} c @param {number} [depth] @returns {string} */
 function stripHeredocsOf(c, depth = 0) {
   const docs = heredocsOf(c);
   let out = hereStringsAsInline(blankHeredocs(c, docs));
@@ -414,6 +472,7 @@ function stripHeredocsOf(c, depth = 0) {
 // A here-string is a one-line heredoc: `bash <<< 'cat f'` runs its word as commands. A SHELL's here-string is read in the
 // judged view as its `-c` (three characters, as wide, a lone `-` before it blanked), so the segment loop below reads it as
 // it reads `-c` (seam m2). A runtime's here-string, like any runtime script, is not read (complexity stage 1 A5).
+/** @param {string} text @returns {string} */
 function hereStringsAsInline(text) {
   if (!text.includes('<<<')) return text;
   let out = text;
@@ -429,6 +488,7 @@ function hereStringsAsInline(text) {
   return out;
 }
 // A pattern that matches the empty string matches every line: `^`, `.*`, `\s?`, an empty alternative.
+/** @param {string} pat @returns {boolean} */
 function matchesEmpty(pat) {
   const p = pat.replace(/^\(\?[a-zA-Z]+\)/, '').replace(/^\^|\$$/g, '').replace(/\\[bBAzZ]/g, '');
   if (!p || /^\||\|$|[^\\]\|\|/.test(p)) return true;
@@ -440,23 +500,25 @@ function matchesEmpty(pat) {
 const POSIX_SHELL = /^(?:bash|sh|zsh|dash|ksh)$/i;
 const SHELL_RUNNER = /^(?:bash|sh|zsh|dash|ksh|pwsh|powershell)$/i; // a body they read is commands
 const RUNTIME_RUNNER = /^(?:node|nodejs|python(?:\d+(?:\.\d+)?)?|ruby|perl|php|deno|bun)$/i; // a body they read is a script
+/** @param {string} line @param {number} at @returns {string | null} */
 function heredocRunner(line, at) {
   judgeTick(line.length); // it re-reads the whole line per heredoc: charged, so a line of them hits the budget (audit 2026-10-21 H5)
-  const own = line.slice(0, at).split(/&&|\|\||;|\|/).pop();
-  const piped = line.slice(at).split(/&&|\|\||;/)[0].split('|').slice(1);
+  const own = /** @type {string} */ (line.slice(0, at).split(/&&|\|\||;|\|/).pop());
+  const piped = /** @type {string} */ (line.slice(at).split(/&&|\|\||;/)[0]).split('|').slice(1);
   for (const stage of [own, ...piped]) {
     // a subshell, a substitution or a `NAME=` prefix opens the stage's first word: `x=$(python3 - <<'EOF'` (seam m1)
     const words = stage.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/^(?:[A-Za-z_]\w*=)?(?:\$\(|[(`"'])+/, ''));
     for (let k = 0; k < words.length; k++) {
-      if (/^\d*[<>]+&?$/.test(words[k])) { k++; continue; }
-      if (/^\d*[<>]/.test(words[k])) continue;
-      const word = words[k].replace(/^["']|["']$/g, '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
+      if (/^\d*[<>]+&?$/.test(/** @type {string} */ (words[k]))) { k++; continue; }
+      if (/^\d*[<>]/.test(/** @type {string} */ (words[k]))) continue;
+      const word = /** @type {string} */ (words[k]).replace(/^["']|["']$/g, '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
       if (RUNTIME_RUNNER.test(word) || SHELL_RUNNER.test(word)) return stdinIsScript(word, words.slice(k + 1)) ? word : null;
     }
   }
   return null;
 }
 // Which STDIN_FLAGS row reads a heredoc runner's options (heredocRunner hands only these six).
+/** @param {string} word @returns {'shell' | 'node' | 'python' | 'ruby' | 'perl' | 'php' | null} */
 function stdinKind(word) {
   return POSIX_SHELL.test(word) ? 'shell' : /^node/i.test(word) ? 'node' : /^python/i.test(word) ? 'python' : /^ruby/i.test(word) ? 'ruby' : /^perl/i.test(word) ? 'perl' : /^php/i.test(word) ? 'php' : null;
 }
@@ -493,18 +555,20 @@ const STDIN_FLAGS = {
     longScript: /^--(?:run|file|process-code|process-file)$/, longValue: null,
     longFlag: /^--(?:interactive|no-chdir|profile-info|help|info|syntax-check|modules|no-php-ini|no-header|hide-args|syntax-highlight(?:ing)?|strip|usage|version|ini)$/ },
 };
+/** @param {string} word @param {string[]} rest @returns {boolean} */
 function stdinIsScript(word, rest) {
   const kind = stdinKind(word);
   if (!kind) return true;
   const f = STDIN_FLAGS[kind];
+  /** @type {string[]} */
   const args = [];
   for (let k = 0; k < rest.length; k++) {
-    const w = rest[k].replace(/^["']|["']$/g, '');
+    const w = /** @type {string} */ (rest[k]).replace(/^["']|["']$/g, '');
     if (/^\d*[<>]+&?$/.test(w)) { k++; continue; } // a redirect and its target
     if (!/^\d*[<>]/.test(w)) args.push(w);
   }
   for (let k = 0; k < args.length; k++) {
-    const w = args[k];
+    const w = /** @type {string} */ (args[k]);
     const more = k + 1 < args.length;
     if (w === '-') return kind === 'shell' ? !more : true; // a runtime's script IS stdin; the words after it are its argv
     if (w === '--') return kind === 'php' || !more; // the end of the options: a next word is the script file
@@ -519,14 +583,14 @@ function stdinIsScript(word, rest) {
     if (!(w.length > 1 && (w[0] === '-' || (kind === 'shell' && w[0] === '+')))) return false; // a script file
     let take = 0;
     for (let i = 1; i < w.length; i++) {
-      const ch = w[i];
+      const ch = /** @type {string} */ (w[i]);
       const tail = i + 1 < w.length;
       if (f.stdin.includes(ch)) return true;
       if (f.script.includes(ch)) return !((tail && kind !== 'shell') || k + take + 1 < args.length);
       if (f.next.includes(ch)) { take++; continue; }
       if (f.value.includes(ch)) { if (!tail) take++; break; }
       if (f.rest.includes(ch)) break;
-      if (f.digits.includes(ch)) { const d = /^(?:x[\dA-Fa-f]*|\d*)/.exec(w.slice(i + 1))[0]; i += ch === '0' ? d.length : /^\d*/.exec(w.slice(i + 1))[0].length; continue; }
+      if (f.digits.includes(ch)) { const d = /** @type {RegExpExecArray} */ (/^(?:x[\dA-Fa-f]*|\d*)/.exec(w.slice(i + 1)))[0]; i += ch === '0' ? d.length : /** @type {RegExpExecArray} */ (/^\d*/.exec(w.slice(i + 1)))[0].length; continue; }
       if (f.flag.includes(ch)) continue;
       take++; break; // a letter this table does not know: its value is no script file
     }
@@ -537,12 +601,14 @@ function stdinIsScript(word, rest) {
 // Is a heredoc's program output bounded by a filter or sent into a file? The exemptions the segment loop gives a command.
 const FILTER_PIPE = /\|\s*(head|tail|sed|grep|rg|wc|awk|cut|select-object|select|select-string|sls|measure-object|measure|findstr)\b/i;
 const INTO_FILE = /(?:^|\s)1?>>?\s*[^&\s>]/;
+/** @param {string} line @param {number} at @returns {boolean} */
 function heredocBounded(line, at) {
-  const own = line.slice(0, at).split(/&&|\|\||;|\|/).pop();
+  const own = /** @type {string} */ (line.slice(0, at).split(/&&|\|\||;|\|/).pop());
   const tail = line.slice(at).replace(/^<<-?\s*(['"]?)\w+\1/, '');
   return FILTER_PIPE.test(tail) || INTO_FILE.test(tail) || INTO_FILE.test(own);
 }
 // One per-session state file, shared by the cumulative read cap and the convention-rule announcer.
+/** @returns {string} */
 const sessionStateFile = () => pathMod.join(os.tmpdir(), `guard-read-${(payload.session_id || 'nosession').replace(/[^\w-]/g, '')}.json`);
 
 // ---- the cumulative range cap, ONE rule for the Read tool and the shell's literal spans ---------------------------
@@ -567,16 +633,21 @@ const actorKey = String(payload.agent_id || 'main');
 const RANGE_CAP_EXEMPT_SEATS = new Set(['code-quality-analyzer']);
 const rangeCapExempt = () => payload.agent_id !== undefined && payload.agent_id !== null
   && RANGE_CAP_EXEMPT_SEATS.has(String(payload.agent_type || '').replace(/^alfred-code:/, ''));
+/** @param {string} abs @param {number} lineCount @returns {string} */
 const fileVersion = (abs, lineCount) => { try { return `${Math.floor(fs.statSync(abs).mtimeMs)}:${lineCount}`; } catch { return `?:${lineCount}`; } };
 // The file's state in the working tree: 'new' (untracked or added), 'changed', or '' (clean, or no repo).
+/** @param {string} abs @returns {string} */
 const treeState = (abs) => {
   try {
-    const out = require('child_process').execFileSync(...require('./hook-prelude.js').gitSafe(['status', '--porcelain', '--', pathMod.basename(abs)],
-      { cwd: pathMod.dirname(abs), timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })).toString();
+    // gitSafe sets windowsHide: true on every call.
+    const args = /** @type {[string, string[], import('child_process').ExecFileSyncOptions]} */ (require('./hook-prelude.js').gitSafe(['status', '--porcelain', '--', pathMod.basename(abs)],
+      { cwd: pathMod.dirname(abs), timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }));
+    const out = require('child_process').execFileSync(...args).toString();
     const code = out.slice(0, 2);
     return !out ? '' : code === '??' || code[0] === 'A' ? 'new' : 'changed';
   } catch { return ''; }
 };
+/** @param {string} abs @param {string} shown @param {number} lineCount @param {number} a @param {number} b */
 function rangeCap(abs, shown, lineCount, a, b) {
   let fileKey = abs;
   try { fileKey = fs.realpathSync(abs); } catch { /* as resolved */ }
@@ -587,14 +658,19 @@ function rangeCap(abs, shown, lineCount, a, b) {
   // State hygiene when this guard writes its state (hook-prelude.js sweepStale, audit 2026-10-08 S9): its session files
   // past 7 days go.
   try { const pre = require('./hook-prelude.js'); if (typeof pre.sweepStale === 'function') pre.sweepStale(os.tmpdir(), 'guard-read-'); } catch { /* no prelude */ }
+  /** @param {Array<[number, number]>} merged @param {number} x @param {number} y @returns {Array<[number, number]>} */
   const mergeIn = (merged, x, y) => {
-    const out = merged.concat([[x, y]]).sort((p, q) => p[0] - q[0]);
+    const out = merged.concat(/** @type {Array<[number, number]>} */ ([[x, y]])).sort((p, q) => p[0] - q[0]);
+    /** @type {Array<[number, number]>} */
     const m = [];
     for (const iv of out) { const last = m[m.length - 1]; if (last && iv[0] <= last[1] + 1) last[1] = Math.max(last[1], iv[1]); else m.push([iv[0], iv[1]]); }
     return m;
   };
+  /** @param {Array<[number, number]>} m */
   const coverOf = (m) => m.reduce((n, [x, y]) => n + (y - x + 1), 0);
+  /** @type {Array<[number, number]>} */
   let merged = [];
+  /** @type {Array<[number, number]> | null} */
   let prior = null; // the coverage before this range - what the cap still leaves readable
   let mine = false;
   try {
@@ -641,6 +717,7 @@ function rangeCap(abs, shown, lineCount, a, b) {
 // 123 `.md` write targets and 54 authored docs. This hook already runs on every Bash call and
 // already parses the extension, so it is the one place that can close the gap: it names the rule
 // that governs the file, ONCE per rule per session, as non-blocking additionalContext.
+/** @type {Array<[RegExp, string]>} */
 const CONVENTION_RULES = [
   // Twin of the rule's paths (Designer + *Form.cs + *Form.*.cs); case-SENSITIVE so Platform.cs / Transform.cs stay plain C#.
   // An EF migration's `*.Designer.cs` under Migrations/ is schema work, never a form (audit 2026-10-14 RU12).
@@ -677,11 +754,13 @@ const CONVENTION_RULES = [
 // the text named javascript-conventions.md for `node <installer>/stamp-compare.js > out.txt` - the
 // EXECUTED script, not a write - in 3 of 5 measured bundles, and `2>/dev/null` on a read-only `find`
 // tested TRUE as 'a redirection into a path' and spent the once-per-session announcement.
+/** @param {unknown} s @returns {string[]} */
 const shellWordsOf = (s) => {
+  /** @type {string[]} */
   const out = [];
   let cur = ''; let q = null; let started = false;
   for (let i = 0; i < String(s).length; i++) {
-    const c = String(s)[i];
+    const c = /** @type {string} */ (String(s)[i]);
     if (q) { if (c === q) q = null; else cur += c; started = true; continue; }
     if (c === '"' || c === '\'') { q = c; started = true; continue; }
     if (/\s/.test(c)) { if (started) { out.push(cur); cur = ''; started = false; } continue; }
@@ -693,17 +772,23 @@ const shellWordsOf = (s) => {
 // A sed/perl SCRIPT is an argument, not a path - `sed -i '' 's/a/b/' f.cs` names ONE target.
 const SED_SCRIPT_ARG = /^(?:[sy]\/|\/.*\/[a-z]*$|\d*,?\$?[dpq=]$)/;
 const RUN = '[^|;&\\n]*';
+/** @param {string} text @returns {string[]} */
 function writeTargets(text) {
+  /** @type {string[]} */
   const out = [];
+  /** @param {unknown} t */
   const add = (t) => {
     const v = String(t).replace(/^["']|["']$/g, '');
     if (v && !v.startsWith('-') && !SED_SCRIPT_ARG.test(v) && !out.includes(v)) out.push(v);
   };
+  /** @param {unknown} s */
   const words = (s) => shellWordsOf(s).forEach(add);
   // A `>` inside a quoted span is text - a sed or perl script argument, a `<name>.spec.ts` placeholder in a quoted
   // `perl -e` - never a redirect (audit 2026-10-10, session f10cb06a: the notice named typescript-conventions.md off one).
+  /** @type {Array<[number, number]>} */
   let quoted = [];
   try { quoted = require(pathMod.join(__dirname, 'shell-writes.js')).quotedSpans(text); } catch { quoted = []; }
+  /** @param {number} i */
   const inQuotes = (i) => quoted.some(([a, b]) => i >= a && i < b);
   // stdout into a path. A leading fd (`2>`, `&>`) and an fd target (`>&2`) are not a file write.
   for (const m of text.matchAll(/(?:^|[^>&\d])1?>>?\s*(?!&)("[^"]*"|'[^']*'|[^\s;|&()<>]+)/g)) if (!inQuotes(m.index + m[0].indexOf('>'))) add(m[1]);
@@ -727,6 +812,7 @@ function writeTargets(text) {
 // counts, beside the project's own `.claude/rules`. With no rules directory anywhere this cannot be told,
 // and the announcement is made rather than dropped.
 const copiedSibling = pathMod.basename(__dirname) === 'hooks' && pathMod.basename(pathMod.dirname(__dirname)) === '.claude';
+/** @param {string} rule @returns {boolean} */
 const ruleInstalled = (rule) => {
   let known = false;
   for (const d of [...(copiedSibling ? [pathMod.join(__dirname, '..', 'rules')] : []), ...anchorDirs.map((a) => pathMod.join(a, '.claude', 'rules'))]) {
@@ -738,13 +824,15 @@ const ruleInstalled = (rule) => {
 };
 // Stage 4c: where a rule store exists the loader's view decides - a store rule (a root's in a joined child too) is named
 // by its path, a native one by .claude/rules. Read only once a write matched a rule; fail-open to the check above.
+/** @type {Map<string, string> | null | undefined} */
 let loaded;
+/** @param {string} rule @returns {string | null} */
 const ruleAt = (rule) => {
   if (loaded === undefined) {
     try {
       const r = require('./rules-session.js').rulesFor(anchorDirs[0] || process.cwd());
-      const served = [...r.scoped, ...r.always].map((x) => [`${x.name}.md`, x.rel]);
-      loaded = r.hasStore ? new Map([...r.natives.map((n) => [`${n}.md`, `.claude/rules/${n}.md`]), ...served]) : null;
+      const served = [...r.scoped, ...r.always].map((x) => /** @type {[string, string]} */ ([`${x.name}.md`, x.rel]));
+      loaded = r.hasStore ? new Map([...r.natives.map((n) => /** @type {[string, string]} */ ([`${n}.md`, `.claude/rules/${n}.md`])), ...served]) : null;
     } catch { loaded = null; }
   }
   return loaded ? loaded.get(rule) || null : ruleInstalled(rule) ? `.claude/rules/${rule}` : null;
@@ -756,24 +844,30 @@ const ruleAt = (rule) => {
 // The docs root is RESOLVED, not assumed: hard-coding `.claude/` meant that with a docs root of
 // `docs` (a pre-2.8.0 ALFRED_CODE_DOCS_PATH an update has not drained yet) a write to
 // a doc under `docs/` still drew the announcement the rule says does not apply.
+/** @param {unknown} v @returns {string} */
 const escapeRe = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const UNGOVERNED_MD = new RegExp(
   `(?:^|[\\s"'=])(?:\\./)?(?:\\.claude|${escapeRe(docsRootEnv().replace(/^\.\//, '').replace(/\/+$/, ''))})/`);
+/** @param {string} text @param {Array<[string, number] | string>} [extra] @param {CdMatch[]} [cds] */
 function announceRules(text, extra = [], cds = []) {
   const docsRel = docsRootEnv().replace(/^\.\//, '').replace(/\/+$/, '');
+  /** @param {string} t */
   const ungoverned = (t) => UNGOVERNED_MD.test(` ${t}`) || t.includes('.claude/') || t.includes(`${docsRel}/`);
   // A write outside the project - the session scratchpad, a temp folder - is governed by no rule of this project's
   // (audit 2026-10-10, session 8f44a003: a heredoc into the scratchpad drew javascript-conventions.md).
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || '';
+  /** @param {string} p */
   const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
   const roots = root ? [...new Set([pathMod.resolve(root), real(pathMod.resolve(root))])] : [];
   // A target is resolved where the shell stands when it is written: after `cd /tmp && cat > x.ts` the write is in /tmp,
   // never the project (audit 2026-10-10, session 49cb4b82). `cds` are shell-writes.js's, indexed into the same text.
+  /** @param {number} at */
   const cdBefore = (at) => {
     let d = null;
     for (const c of cds) if (at >= 0 && c.index < at) d = c[1] || c[0];
     return d && d !== '-' && !String(d).includes('$') ? d : null;
   };
+  /** @param {string} t @param {number} [at] */
   const inProject = (t, at = -1) => {
     if (!roots.length || isVar(t)) return true;
     const cd = cdBefore(at);
@@ -782,13 +876,15 @@ function announceRules(text, extra = [], cds = []) {
     const absReal = pathMod.join(real(pathMod.dirname(abs)), pathMod.basename(abs));
     return [abs, absReal].some((a) => roots.some((r) => a === r || a.startsWith(r + pathMod.sep)));
   };
-  const targets = [...writeTargets(String(text)).map((t) => [t, String(text).indexOf(t)]), ...extra.map((e) => (Array.isArray(e) ? e : [e, -1]))]
+  const targets = [...writeTargets(String(text)).map((t) => /** @type {[string, number]} */ ([t, String(text).indexOf(t)])), ...extra.map((e) => (Array.isArray(e) ? e : /** @type {[string, number]} */ ([e, -1])))]
     .filter(([t, at]) => inProject(t, at)).map(([t]) => t);
   if (!targets.length) return;
+  /** @type {string[]} */
   const hit = [];
   for (const t of targets) for (const [re, rule] of CONVENTION_RULES)
     if (re.test(t) && !hit.includes(rule) && !(/\.md\b/i.test(t) && ungoverned(t))) hit.push(rule);
   if (!hit.length) return;
+  /** @type {{ __rules?: string[] }} */
   let state = {};
   const f = sessionStateFile();
   try { state = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* fresh state */ }
@@ -797,6 +893,7 @@ function announceRules(text, extra = [], cds = []) {
   if (!fresh.length) return;
   const flush = () => {
     try {
+      /** @type {{ __rules?: string[] }} */
       let cur = {};
       try { cur = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* fresh state */ }
       cur.__rules = (cur.__rules || []).concat(fresh);
@@ -812,11 +909,12 @@ function announceRules(text, extra = [], cds = []) {
     }));
   };
   const exit = process.exit.bind(process);
-  process.exit = (code) => { if (code === 0 && !global.BLOCK_VERDICT) flush(); exit(code); };
+  process.exit = /** @type {typeof process.exit} */ (/** @type {unknown} */ (/** @type {(code?: number | string | null) => void} */ ((code) => { if (code === 0 && !global.BLOCK_VERDICT) flush(); exit(code); })));
 }
 
 // The whole line of `text` holding the first match of `re` (as `[^\n]*?<re>[^\n]*` matched it, without that lazy
 // prefix's rescan of the line from every start - review M3 of 2.1.6), or null.
+/** @param {string} text @param {RegExp} re @returns {string[] | null} */
 function lineHolding(text, re) {
   const m = re.exec(text);
   if (!m) return null;
@@ -832,7 +930,9 @@ function lineHolding(text, re) {
 // filter.
 // `while read l; do echo "$l"; done < file`: a read loop whose body echoes every line unconditionally is cat. One pass
 // over the command's loop words, its answer kept for the command's every `done` stage.
+/** @type {{ command: string | null, echoes: boolean }} */
 let loopMemo = { command: null, echoes: false };
+/** @param {string} command @returns {boolean} */
 function readLoopEchoes(command) {
   if (loopMemo.command === command) return loopMemo.echoes;
   let echoes = false; let open = false; let read = false; let body = -1;
@@ -863,25 +963,30 @@ const SHELL_RUNS = /\b(?:bash|sh|zsh|dash|ksh|fish|su|script|pwsh|powershell)\b/
 // substitution's parens (`$(`, `<(`, `>(`, `=(`, `((`) open no group.
 const GROUP_TO_FILE = /^[ \t]*(?:1|&)?>>?[ \t]*(?!&)([^\s;&|<>()]+)/;
 const TERMINAL_OUT = /^\/dev\/(?:std(?:out|err)|tty|fd\/[12])$|^\/proc\/self\/fd\/[12]$/;
+/** @param {string} filled @returns {Array<[number, number, string]>} */
 function redirectedGroups(filled) {
+  /** @type {Array<[number, number, string]>} */
   const spans = [];
+  /** @type {Array<{ close: string, at: number, text: boolean }>} */
   const stack = [];
   for (let i = 0; i < filled.length; i++) {
     const c = filled[i];
     if (c === '\\') { i++; continue; }
-    const before = i ? filled[i - 1] : ' ';
+    const before = /** @type {string} */ (i ? filled[i - 1] : ' ');
     if (c === '(') stack.push({ close: ')', at: i, text: '$<>=('.includes(before) || filled[i + 1] === '(' });
     else if (c === '{' && /[\s;&|(]/.test(before) && /\s/.test(filled[i + 1] || '')) stack.push({ close: '}', at: i, text: false });
-    else if ((c === ')' || (c === '}' && /[\s;]/.test(before))) && stack.length && stack[stack.length - 1].close === c) {
-      const open = stack.pop();
+    else if ((c === ')' || (c === '}' && /[\s;]/.test(before))) && stack.length && /** @type {{ close: string }} */ (stack[stack.length - 1]).close === c) {
+      const open = /** @type {{ close: string, at: number, text: boolean }} */ (stack.pop());
       const to = !open.text && GROUP_TO_FILE.exec(filled.slice(i + 1));
-      if (to && !TERMINAL_OUT.test(to[1])) spans.push([open.at, i, to[1]]);
+      if (to && !TERMINAL_OUT.test(/** @type {string} */ (to[1]))) spans.push([open.at, i, /** @type {string} */ (to[1])]);
     }
   }
   return spans;
 }
+/** @param {string} command @returns {string} */
 function quoteFilled(command) {
   const chars = command.split('');
+  /** @type {boolean[]} */
   const held = [];
   let sep = -1; let p = 0; let nl = -1;
   for (const [a, b] of shellWrites ? shellWrites.quotedSpans(command) : []) {
@@ -913,36 +1018,48 @@ function quoteFilled(command) {
   return chars.join('');
 }
 // The first match of `re` whose verb (the match's first letter) stands outside every filled span of `hseg`.
+/** @param {string} seg @param {string} hseg @param {RegExp} re @returns {RegExpExecArray | null} */
 function unquotedMatch(seg, hseg, re) {
   for (const m of seg.matchAll(new RegExp(re.source, re.flags.replace('g', '') + 'g'))) {
     if (hseg[m.index + m[0].search(/[A-Za-z]/)] !== '\x01') return m;
   }
   return null;
 }
+/** @param {string} seg @param {string} command @param {string} [hseg] @returns {string[]} */
 function wholeFiles(seg, command, hseg = seg) {
+  /** @param {unknown} w @returns {string} */
   const unq = (w) => String(w == null ? '' : w).replace(/^["']|["']$/g, '');
   const TERMINAL = /^\/dev\/(?:std(?:out|err)|tty|fd\/[12])$/;
   // operands and flag values; `short` holds the one-letter flags that take a value, `long` the long ones
+  /** @param {string[]} args @param {string} [short] @param {RegExp} [long] */
   const parse = (args, short = '', long = /^$/) => {
-    const ops = []; const vals = [];
+    /** @type {string[]} */
+    const ops = [];
+    /** @type {Array<[string, string | null | undefined]>} */
+    const vals = [];
     for (let i = 0; i < args.length; i++) {
       const w = unq(args[i]);
       if (w === '--') { ops.push(...args.slice(i + 1).map(unq)); break; }
       if (w === '-' || !w.startsWith('-') || /^-\d/.test(w)) { ops.push(w); continue; }
       if (w.startsWith('--')) { const eq = w.indexOf('='); const n = eq < 0 ? w : w.slice(0, eq); vals.push([n, eq >= 0 ? w.slice(eq + 1) : long.test(n) ? unq(args[++i]) : null]); continue; }
       for (let j = 1; j < w.length; j++) {
-        if (!short.includes(w[j])) { vals.push(['-' + w[j], null]); continue; }
+        if (!short.includes(/** @type {string} */ (w[j]))) { vals.push(['-' + w[j], null]); continue; }
         vals.push(['-' + w[j], j + 1 < w.length ? w.slice(j + 1) : unq(args[++i])]);
         break;
       }
     }
+    /** @param {string[]} n */
     const val = (...n) => { const v = vals.find(([x]) => n.includes(x)); return v ? v[1] : undefined; };
-    return { ops, vals, val, has: (...n) => vals.some(([x]) => n.includes(x)) };
+    return { ops, vals, val, has: (/** @type {string[]} */ ...n) => vals.some(([x]) => n.includes(x)) };
   };
+  /** @type {Record<string, string>} */
   const SIMPLE = { nl: 'bdfhilnsvw', tac: 's', rev: '', fmt: 'wgpdlt', expand: 't', unexpand: 't', fold: 'w', pr: 'hlowWsSNe', od: 'tjNAw', xxd: 'lscgo',
     hexdump: 'efns', base64: 'w', strings: 'not', paste: 'd', column: 'scNR', sort: 'ktoST', uniq: 'fsw', zcat: 'S', gzcat: 'S', zmore: '', zless: '' };
+  /** @param {string} p */
   const emptyPat = (p) => p === '' || matchesEmpty(p);
+  /** @type {string[]} */
   const out = [];
+  /** @type {string[]} */
   const stages = [];
   let from = 0;
   for (const s of hseg.matchAll(/(?<!\|)\|(?!\|)/g)) { stages.push(seg.slice(from, s.index)); from = s.index + 1; }
@@ -951,16 +1068,20 @@ function wholeFiles(seg, command, hseg = seg) {
     const words = stage.match(/"[^"]*"|'[^']*'|\S+/g) || [];
     const k = commandIndex(words); // past a body's keyword, a group's opener, assignments and shell-writes.js's one wrapper list (seam M2, delta 1); tidies `words` in place
     const verb = unq(words[k] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
-    const stdin = []; const args = [];
+    /** @type {string[]} */
+    const stdin = [];
+    /** @type {string[]} */
+    const args = [];
     for (let i = k + 1; i < words.length; i++) {
-      const w = words[i];
+      const w = /** @type {string} */ (words[i]);
       if (/^\d*<$/.test(w)) { stdin.push(unq(words[++i])); continue; }
       if (/^\d*<[^<&]/.test(w)) { stdin.push(unq(w.replace(/^\d*</, ''))); continue; }
       if (/^\d*<</.test(w)) break;
       if (/^\d*>/.test(w) || /^&>/.test(w)) { if (/^(?:\d*>+&?|&>+)$/.test(w)) i++; continue; }
       args.push(w);
     }
-    const files = (list) => out.push(...list.filter((x) => x && x !== '-'));
+    /** @param {Array<string | null | undefined>} list */
+    const files = (list) => out.push(.../** @type {string[]} */ (list.filter((x) => x && x !== '-')));
     if (verb === 'cat' || verb === 'tee') { files(stdin); continue; }
     if (verb === 'done') { if (readLoopEchoes(command)) files(stdin); continue; }
     if (verb === 'git') { files(gitPrinted(args.map(unq))); continue; }
@@ -973,13 +1094,13 @@ function wholeFiles(seg, command, hseg = seg) {
     if (verb === 'cut') {
       const o = parse(args, 'dfcb', /^--(?:delimiter|fields|characters|bytes)$/);
       const cols = o.val('-c', '-b', '--characters', '--bytes'); const fields = o.val('-f', '--fields');
-      const wide = (cols != null && /^1?-(\d*)$/.test(cols) && (!/\d$/.test(cols) || +cols.split('-')[1] >= 80)) || (fields != null && /^1?-$/.test(fields));
+      const wide = (cols != null && /^1?-(\d*)$/.test(cols) && (!/\d$/.test(cols) || +/** @type {string} */ (cols.split('-')[1]) >= 80)) || (fields != null && /^1?-$/.test(fields));
       if (wide) files([...o.ops, ...stdin]);
       continue;
     }
     if (verb === 'iconv') { const o = parse(args, 'fto', /^--(?:from-code|to-code|output)$/); const to = o.val('-o', '--output'); if (to === undefined || TERMINAL.test(to || '')) files([...o.ops, ...stdin]); continue; }
-    if (verb === 'dd') { const kv = (n) => { const w = args.map(unq).find((a) => a.startsWith(n + '=')); return w === undefined ? null : w.slice(n.length + 1); }; const to = kv('of'); if (to == null || TERMINAL.test(to)) files(kv('if') ? [kv('if')] : stdin); continue; }
-    if (verb === 'cp') { const o = parse(args, 'St', /^--(?:target-directory|suffix)$/); if (o.ops.length >= 2 && TERMINAL.test(o.ops[o.ops.length - 1])) files(o.ops.slice(0, -1)); continue; }
+    if (verb === 'dd') { const kv = (/** @type {string} */ n) => { const w = args.map(unq).find((a) => a.startsWith(n + '=')); return w === undefined ? null : w.slice(n.length + 1); }; const to = kv('of'); if (to == null || TERMINAL.test(to)) files(kv('if') ? [kv('if')] : stdin); continue; }
+    if (verb === 'cp') { const o = parse(args, 'St', /^--(?:target-directory|suffix)$/); if (o.ops.length >= 2 && TERMINAL.test(/** @type {string} */ (o.ops[o.ops.length - 1]))) files(o.ops.slice(0, -1)); continue; }
     if (verb === 'curl') {
       const o = parse(args, 'AbcCdDeEFHKmoPQrtTuUwxXyYz', /^--(?:url|output)$/);
       if (o.has('-O', '--remote-name', '--remote-name-all') || o.vals.some(([n, w]) => (n === '-o' || n === '--output') && w !== '-' && !TERMINAL.test(w || ''))) continue;
@@ -1069,12 +1190,16 @@ function wholeFiles(seg, command, hseg = seg) {
 // path is the review route and stays unjudged, and so does a summary form (`--stat`, `--name-only`, `-s`).
 const GIT_GLOBAL_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
 const DIFF_SUMMARY = /^--(?:stat|numstat|shortstat|dirstat[\w-]*|compact-summary|summary|name-only|name-status|raw|check|quiet|no-patch)(?:=|$)|^-s$/;
+/** @param {string[]} argv @param {string} dir @returns {Buffer | null} */
 function gitOut(argv, dir) {
+  /** @type {import('child_process').ExecFileSyncOptionsWithBufferEncoding} */
   const opts = { cwd: dir, timeout: 3000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] };
+  /** @type {[string, string[], import('child_process').ExecFileSyncOptionsWithBufferEncoding]} */
   let spawn;
-  try { spawn = require('./hook-prelude.js').gitSafe(argv, opts); } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
-  try { return require('child_process').execFileSync(...spawn); } catch (e) { return e && e.code === 'ENOBUFS' && e.stdout ? e.stdout : null; }
+  try { spawn = /** @type {[string, string[], import('child_process').ExecFileSyncOptionsWithBufferEncoding]} */ (require('./hook-prelude.js').gitSafe(argv, opts)); } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
+  try { return require('child_process').execFileSync(...spawn); } catch (e) { return e && /** @type {{ code?: unknown }} */ (e).code === 'ENOBUFS' && /** @type {{ stdout?: Buffer }} */ (e).stdout ? /** @type {{ stdout: Buffer }} */ (e).stdout : null; }
 }
+/** @param {string} spec @param {string} dir @returns {string | null} */
 function blobToken(spec, dir) {
   if (!VIRTUAL.has(spec)) {
     const out = gitOut(['cat-file', 'blob', spec], dir);
@@ -1084,11 +1209,12 @@ function blobToken(spec, dir) {
   }
   return spec;
 }
+/** @param {string[]} words @returns {string[]} */
 function gitPrinted(words) {
   let dir = payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
   let i = 0;
   for (; i < words.length; i++) {
-    const w = words[i];
+    const w = /** @type {string} */ (words[i]);
     if (w === '-C') { dir = pathMod.resolve(dir, nativePath(words[++i] || '')); continue; }
     if (GIT_GLOBAL_VALUE.has(w)) { i++; continue; }
     if (!w.startsWith('-')) break;
@@ -1097,10 +1223,13 @@ function gitPrinted(words) {
   const rest = words.slice(i + 1);
   if (rest.some(isVar)) return [];
   // `<rev>:<path>`, `:<path>`, `:<stage>:<path>`, `<rev>:./<path>` - never `:/<text>`, a search of commit messages
-  if (sub === 'show') return rest.filter((w) => !w.startsWith('-') && /^[^:\s]*:[^\s/]\S*$/.test(w)).map((w) => blobToken(w, dir)).filter(Boolean);
+  if (sub === 'show') return rest.filter((w) => !w.startsWith('-') && /^[^:\s]*:[^\s/]\S*$/.test(w)).map((w) => blobToken(w, dir)).filter(/** @type {(x: string | null) => x is string} */ (/** @type {unknown} */ (Boolean)));
   if (sub !== 'diff') return [];
   let cached = false; let noIndex = false; let dashdash = false;
-  const revs = []; const paths = [];
+  /** @type {string[]} */
+  const revs = [];
+  /** @type {string[]} */
+  const paths = [];
   for (const w of rest) {
     if (dashdash) { paths.push(w); continue; }
     if (w === '--') { dashdash = true; continue; }
@@ -1115,13 +1244,15 @@ function gitPrinted(words) {
   const listed = gitOut(['diff', '--no-ext-diff', '--no-textconv', '-z', '--name-only', '--diff-filter=A', ...(cached ? ['--cached'] : []), ...revs, '--', ...paths], dir);
   const top = listed && listed.length ? gitOut(['rev-parse', '--show-toplevel'], dir) : null;
   if (!top) return [];
-  return listed.toString('utf8').split('\0').filter(Boolean).map((p) => pathMod.join(top.toString('utf8').trim(), p));
+  return /** @type {Buffer} */ (listed).toString('utf8').split('\0').filter(Boolean).map((p) => pathMod.join(top.toString('utf8').trim(), p));
 }
 // ---- how many of a file's lines a pipeline segment prints (audit 2026-10-08) --------------------------------------------
 // A pipe into a filter verb exempted the whole segment, so a filter that bounds nothing let the dump through: `cat big.ts
 // | grep ""`, `| awk 1`, `| head -n 9999`; a literal span on the file itself passed the same way (`head -n 9999 big.ts`,
 // `sed -n 1,99999p big.ts`). A segment's stages are cut where the shell cuts them (`fseg`, quotes filled).
+/** @param {string} seg @param {string} fseg @returns {Array<[string, string]>} */
 function pipeStagesOf(seg, fseg) {
+  /** @type {Array<[string, string]>} */
   const out = [];
   let from = 0;
   for (const s of fseg.matchAll(/(?<!\|)\|(?!\|)/g)) { out.push([seg.slice(from, s.index), fseg.slice(from, s.index)]); from = s.index + 1; }
@@ -1132,21 +1263,23 @@ const FILTER_STAGE = /^\s*(head|tail|sed|grep|rg|wc|awk|cut|select-object|select
 // The lines a head / tail stage lets through as a function of what it is fed, or null when the stage is not one: a count
 // (`-n N`, `-N`, `--lines=N`), all but the last K (`head -n -K`), from line K on (`tail -n +K`), ten with no count, a byte
 // count past BIG_BYTES as the whole input.
+/** @param {string[]} words @returns {Span | null} */
 function headTailSpan(words) {
   const verb = String(words[0] || '').replace(/^.*[\\/]/, '').toLowerCase();
   if (verb !== 'head' && verb !== 'tail') return null;
   let n = '10'; let bytes = false;
   for (let i = 1; i < words.length; i++) {
-    const w = words[i].replace(/^["']|["']$/g, '');
+    const w = /** @type {string} */ (words[i]).replace(/^["']|["']$/g, '');
     const m = w.match(/^(?:-n|--lines=?)(.*)$/) || w.match(/^-(\d+)$/) || w.match(/^(?:-c|--bytes=?)(.*)$/);
     if (!m) continue;
     bytes = /^(?:-c|--bytes)/.test(w);
-    n = m[1] !== '' && !(w === '--lines' || w === '--bytes') ? m[1] : String(words[++i] || '').replace(/^["']|["']$/g, '');
+    n = m[1] !== '' && !(w === '--lines' || w === '--bytes') ? /** @type {string} */ (m[1]) : String(words[++i] || '').replace(/^["']|["']$/g, '');
   }
   if (bytes) { const b = parseInt(n, 10); return (lc) => (b > BIG_BYTES ? lc : 0); }
   const v = parseInt(n.replace(/^[+-]/, ''), 10);
   if (!Number.isFinite(v)) return null;
   // `.range(lc)` - the lines it prints of a file, as an interval the range cap logs (audit 2026-10-10 C11)
+  /** @param {(lc: number) => number} fn @param {(lc: number) => [number, number]} range @returns {Span} */
   const ranged = (fn, range) => Object.assign(fn, { range });
   if (verb === 'tail' && n.startsWith('+')) return ranged((lc) => Math.max(0, lc - v + 1), (lc) => [Math.max(1, v), lc]);
   if (verb === 'head' && n.startsWith('-')) return ranged((lc) => Math.max(0, lc - v), (lc) => [1, Math.max(1, lc - v)]);
@@ -1161,31 +1294,35 @@ const SELECT_COUNT = /^-(first|last|skip)$/i;
 // The lines a Select-Object stage lets through, or null when it counts no lines: -First N, -Last N, -Skip K and -Skip K
 // -First N; a bare Select-Object passes every line on. Any other parameter (-Property, -Index, -Unique), a count that is no
 // whole number, or -Last beside another count keeps the stage a bound, as before.
+/** @param {string[]} words @returns {((lc: number) => number) | null} */
 function selectSpan(words) {
   const verb = String(words[0] || '').replace(/^.*[\\/]/, '').toLowerCase();
   if (verb !== 'select-object' && verb !== 'select') return null;
+  /** @type {Record<string, number>} */
   const counts = {};
   for (let i = 1; i < words.length; i += 2) {
-    const name = SELECT_COUNT.exec(words[i].replace(/^["']|["']$/g, ''));
+    const name = SELECT_COUNT.exec(/** @type {string} */ (words[i]).replace(/^["']|["']$/g, ''));
     const countWord = String(words[i + 1] || '').replace(/^["']|["']$/g, '');
     if (!name || !/^\d+$/.test(countWord)) return null;
-    counts[name[1].toLowerCase()] = Number(countWord);
+    counts[/** @type {string} */ (name[1]).toLowerCase()] = Number(countWord);
   }
-  if ('last' in counts) return 'first' in counts || 'skip' in counts ? null : (lc) => Math.min(counts.last, lc);
+  if ('last' in counts) return 'first' in counts || 'skip' in counts ? null : (lc) => Math.min(/** @type {number} */ (counts.last), lc);
   const skip = counts.skip || 0;
-  const first = 'first' in counts ? counts.first : Infinity;
+  const first = 'first' in counts ? /** @type {number} */ (counts.first) : Infinity;
   return (lc) => Math.min(first, Math.max(0, lc - skip));
 }
 // What a segment's later stages let through of what its first stages print: null when a filter bounds it (the exemption it
 // always had), else the lines printed as a function of a file's line count - every later filter an identity (wholeFiles'
 // own rules, fed a marker on stdin) or a head / tail span, composed in order. `consumer` is set when a later stage is a
 // program reading the output (`jq`, `python3`, `sort`): the size-only half below then judges nothing.
+/** @param {string} seg @param {string} fseg @returns {{ printed: (lc: number) => number, consumer: boolean } | null} */
 function segmentSpan(seg, fseg) {
   const stages = pipeStagesOf(seg, fseg).slice(1);
   if (!/\|\s*(head|tail|sed|grep|rg|wc|awk|cut|select-object|select|select-string|sls|measure-object|measure|findstr)\b/i.test(seg)) {
     return { printed: (lc) => lc, consumer: stages.length > 0 };
   }
   const MARK = '\u0002stdin';
+  /** @type {(lc: number) => number} */
   let printed = (lc) => lc;
   let filters = 0;
   let consumer = false;
@@ -1202,7 +1339,9 @@ function segmentSpan(seg, fseg) {
   return filters ? { printed, consumer } : null; // a filter word the shell does not run as a stage (quoted) kept its old exemption
 }
 // The file operands a head / tail / `sed -n 'a,bp'` stage prints a literal span of, each with the lines it prints.
+/** @param {string} seg @param {string} fseg @returns {SpanFile[]} */
 function spanFiles(seg, fseg) {
+  /** @type {SpanFile[]} */
   const out = [];
   for (const [raw] of pipeStagesOf(seg, fseg)) {
     const words = raw.trim().match(/"[^"]*"|'[^']*'|\S+/g) || [];
@@ -1213,8 +1352,8 @@ function spanFiles(seg, fseg) {
     const valued = verb === 'head' || verb === 'tail' ? /^(?:-n|-c|--lines|--bytes)$/ : awk ? /^(?:-f|-v|-F|--file|--assign|--field-separator)$/ : /^(?:-e|--expression|-f|--file|-l|--line-length)$/;
     const ops = [];
     for (let i = 1; i < own.length; i++) {
-      if (/^#/.test(own[i])) break; // a comment ends the words the command runs
-      const w = own[i].replace(/^["']|["']$/g, '');
+      if (/^#/.test(/** @type {string} */ (own[i]))) break; // a comment ends the words the command runs
+      const w = /** @type {string} */ (own[i]).replace(/^["']|["']$/g, '');
       if (valued.test(w)) { i++; continue; }
       if (/^\d*[<>]/.test(w)) { if (/^\d*[<>]+&?$/.test(w)) i++; continue; }
       if (w.startsWith('-')) continue;
@@ -1222,10 +1361,11 @@ function spanFiles(seg, fseg) {
     }
     const span = headTailSpan(own);
     if (span && ops.length) { for (const f of ops) out.push({ f, printed: span, range: span.range }); continue; }
+    /** @param {number} a @param {number} b @returns {{ printed: (lc: number) => number, range: (lc: number) => [number, number] }} */
     const lines = (a, b) => ({ printed: (lc) => Math.max(0, Math.min(b, lc) - a + 1), range: (lc) => [a, Math.min(b, lc)] });
     if ((verb === 'sed' || verb === 'gsed') && own.some((w) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(w)) && !own.some((w) => /^-[a-zA-Z]*i/.test(w) || /^--in-place/.test(w))) {
       const script = (ops[0] || '').replace(/\s+/g, '');
-      const m = script.match(/^(\d+),(\d+|\$)p$/);
+      const m = /** @type {[string, string, string] | null} */ (script.match(/^(\d+),(\d+|\$)p$/));
       if (m) {
         const a = +m[1]; const b = m[2] === '$' ? Infinity : +m[2];
         for (const f of ops.slice(1)) out.push({ f, ...lines(a, b) });
@@ -1237,8 +1377,8 @@ function spanFiles(seg, fseg) {
       const script = (ops[0] || '').replace(/\s+/g, '').replace(/\{print(?:\$0)?;?\}$/, '');
       const m = script.match(/^NR(>=|>)(\d+)(?:&&NR(<=|<)(\d+))?$/) || script.match(/^NR==(\d+),NR==(\d+)$/);
       if (m) {
-        const [a, b] = m.length === 3 ? [+m[1], +m[2]]
-          : [m[1] === '>' ? +m[2] + 1 : +m[2], m[4] === undefined ? Infinity : m[3] === '<' ? +m[4] - 1 : +m[4]];
+        const [a, b] = /** @type {[number, number]} */ (m.length === 3 ? [+/** @type {string} */ (m[1]), +/** @type {string} */ (m[2])]
+          : [m[1] === '>' ? +/** @type {string} */ (m[2]) + 1 : +/** @type {string} */ (m[2]), m[4] === undefined ? Infinity : m[3] === '<' ? +m[4] - 1 : +m[4]]);
         if (a <= b) for (const f of ops.slice(1)) out.push({ f, ...lines(a, b) });
       }
     }
@@ -1252,6 +1392,7 @@ const SUBST_SWEEP = /\b(?:cat|nl|tac|bat)\s+(?:-\w+\s+)*["']?(?:\$\(|`)\s*(?:fin
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.js's one list,
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
 // string `command` - and blanks no quoted span in the loop test below.
+/** @type {ShellWrites | null} */
 let shellWrites = null;
 try { shellWrites = require(pathMod.join(__dirname, 'shell-writes.js')); } catch { shellWrites = null; }
 if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.command === 'string') {
@@ -1260,11 +1401,13 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // ... plus the write targets shell-writes.js reads, an interpreter script's own writes among them (`p = '<file>'` then
   // `open(p, 'w')` in a `python3 - <<'EOF'` splice - audit 2026-10-10, session 81264f0d: 14 such edits drew no notice).
   try {
+    /** @type {Array<[string, number]>} */
     let extra = [];
+    /** @type {CdMatch[]} */
     let cds = [];
     if (shellWrites) {
       const scan = shellWrites.scanShell(String((payload.tool_input || {}).command || ''), {});
-      extra = scan.targets.filter((t) => !t.unknown).map((t) => [scan.expandVars(String(t.raw || '')), t.index]).filter(([t]) => t && !isVar(t));
+      extra = scan.targets.filter((t) => !t.unknown).map((t) => /** @type {[string, number]} */ ([scan.expandVars(String(t.raw || '')), t.index])).filter(([t]) => t && !isVar(t));
       cds = scan.cds || [];
     }
     announceRules(stripHeredocsOf(String((payload.tool_input || {}).command || '')), extra, cds);
@@ -1279,7 +1422,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // Each newline run is one newline for this scan: CD_RE's `\s*` after a newline separator ran every later newline of
   // the run from each one (review M3 of 2.1.6). Only the targets are read, never a position.
   for (const c of command.replace(/\n\s*/g, '\n').matchAll(CD_RE)) {
-    const target = expandWith(assigns, c[1].replace(/^["']|["']$/g, ''));
+    const target = expandWith(assigns, /** @type {string} */ (c[1]).replace(/^["']|["']$/g, ''));
     if (target === '-' || isVar(target)) { unfollowedCd = true; continue; }
     const abs = pathMod.isAbsolute(nativePath(target)) ? nativePath(target) : pathMod.join(anchorDirs[0] || process.cwd(), target);
     if (!anchorDirs.includes(abs)) anchorDirs.push(abs);
@@ -1302,6 +1445,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // an exact-filename `find -name` because a co-located bounded `grep | head -20` shared the line.
   // A path this guard cannot resolve is judged by its own segment, which is the old behaviour
   // narrowed to one segment rather than the whole line.
+  /** @param {string} text */
   const gatedIn = (text) => GATED_EXT_ANY.test(text);
 
   // Three shapes dumped whole source trees straight past the single-file check below (measured in
@@ -1323,6 +1467,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // one audit), and a `done` inside one ends nothing. It is a sweep only when a `cat` in its body reads the
   // loop VARIABLE and a gated extension names what that variable walks - in the `in` list or in the operand
   // itself. Every other loop that happens to mention a `.js` (`node x.js`, a `*.jsonl` ledger) passes.
+  /** @param {string} text */
   const blankQuoted = (text) => {
     const chars = text.split('');
     for (const [a, b] of shellWrites ? shellWrites.quotedSpans(text) : []) for (let i = a; i < b; i++) if (chars[i] !== '\n') chars[i] = ' ';
@@ -1331,6 +1476,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // Does the stage at `from` (quotes blanked) pipe straight into `wc`? Then the sweep prints a count, never the files
   // (audit 2026-10-20 C28, 8396b5df / a8804432: eight `... | xargs cat | wc -l`, `find -exec cat {} + | wc -l` and loop
   // `$(cat $d*.cs | wc -l)` line counts denied as dumps). find's `\;` ends its -exec, not the stage.
+  /** @param {string} masked @param {number} from */
   const countedFrom = (masked, from) => {
     for (let i = from; i < masked.length; i++) {
       const ch = masked[i];
@@ -1345,8 +1491,8 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     const masked = blankQuoted(command);
     const LOOP_RE = /\bfor\s+([A-Za-z_]\w*)\s+in\b((?:(?!\bdo\b)[\s\S])*?)\bdo\b((?:(?!\bdone\b)[\s\S])*)/dgi;
     for (const m of masked.matchAll(LOOP_RE)) {
-      const [listFrom, listTo] = m.indices[2];
-      const [bodyFrom, bodyTo] = m.indices[3];
+      const [listFrom, listTo] = /** @type {[number, number]} */ (/** @type {RegExpIndicesArray} */ (m.indices)[2]);
+      const [bodyFrom, bodyTo] = /** @type {[number, number]} */ (/** @type {RegExpIndicesArray} */ (m.indices)[3]);
       const list = command.slice(listFrom, listTo);
       const body = masked.slice(bodyFrom, bodyTo);
       for (const c of body.matchAll(/(?:^|[;&|({\n]|\bthen\b|\belse\b)\s*cat\b/g)) {
@@ -1366,22 +1512,22 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     || lineHolding(command, /\|\s*xargs\s+(?:-\w+\s+)*cat\b/i);
   if (loop || sweepM) {
     const sweep = loop ? 'a shell loop over a file list'
-      : /-exec/i.test(sweepM[0]) ? 'find -exec cat' : 'xargs cat';
+      : /-exec/i.test(/** @type {[string]} */ (sweepM)[0]) ? 'find -exec cat' : 'xargs cat';
     // `-iname` names one file the same way, case folded (audit 2026-10-20 H7: 8 corpus rows of `-iname <literal> | xargs cat`
     // were denied as sweeps)
-    const namedFind = loop ? null : sweepM[0].match(/-(i?)name\s+(["']?)([^"'\s*?\[\]]+)\2(?=\s|$)/);
+    const namedFind = loop ? null : /** @type {[string]} */ (sweepM)[0].match(/-(i?)name\s+(["']?)([^"'\s*?\[\]]+)\2(?=\s|$)/);
     // The literal-name exemption rests on 'no glob metacharacter means it names ONE file'. That
     // holds for a source file and fails completely for `-name SKILL.md`, which names one file per
     // skill directory - 35 of them in the measured dump, 46 in the next. So the exemption does not
     // cover markdown: a repeated literal `.md` name across a tree is the sweep, not the idiom.
     const namedOne = namedFind && !/\.md\b/i.test(namedFind[3] || '');
-    const sweepMasked = loop ? '' : blankQuoted(sweepM[0]);
+    const sweepMasked = loop ? '' : blankQuoted(/** @type {[string]} */ (sweepM)[0]);
     const catAt = loop ? -1 : sweepMasked.search(/(?:-exec|\bxargs\b(?:\s+-\w+)*)\s+cat\b/i);
     const counted = catAt >= 0 && countedFrom(sweepMasked, catAt + sweepMasked.slice(catAt).search(/\bcat\b/) + 3);
     // ... and the files it names are SIZED, as a `cat` of each would be (H7: `find src -name big.ts -exec cat {} \;` printed
     // a 900-line file whole). Found under the find's start points, a bounded walk; one over THRESHOLD lines or BIG_BYTES is
     // the dump the Read half blocks.
-    const bigNamed = namedOne && !counted ? namedFindOverCap(sweepM[0], namedFind[3], namedFind[1] === 'i') : null;
+    const bigNamed = namedOne && !counted ? namedFindOverCap(/** @type {[string]} */ (sweepM)[0], /** @type {string} */ (namedFind[3]), namedFind[1] === 'i') : null;
     if (bigNamed) {
       global.BLOCK_DETAIL = { branch: 'named-find-dump', file: pathMod.basename(bigNamed.file) };
       blockCall(payload, 'route',
@@ -1392,7 +1538,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
         `locate what you need first with grep -n '<pattern>', then read only that range`,
       );
     }
-    if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test(sweepM[0]))) {
+    if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test(/** @type {[string]} */ (sweepM)[0]))) {
       global.BLOCK_DETAIL = loop ? { branch: 'sweep', var: loop.var, operand: loop.operand } : { branch: 'sweep', shape: sweep };
       blockCall(payload, 'route',
         `Blocked: whole-file sweep of source files via ${sweep}.\n` +
@@ -1413,7 +1559,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   for (const s of groupsAsCuts(filled).matchAll(/&&|\|\||;|\n/g)) cuts.push(s.index, s.index + s[0].length); // a subshell or group's parens are cuts
   cuts.push(command.length);
   for (let c = 0; c < cuts.length; c += 2) {
-    const at = cuts[c];
+    const at = /** @type {number} */ (cuts[c]);
     const seg = command.slice(at, cuts[c + 1]);
     const fseg = filled.slice(at, cuts[c + 1]);
     const hseg = /\|[ \t]*(?:(?:sudo|env|exec|command)[ \t]+)*(?:\S*\/)?(?:bash|sh|zsh|dash|ksh|fish|pwsh|powershell)\b/i.test(fseg) ? seg : fseg;
@@ -1435,7 +1581,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
       || unquotedMatch(seg, hseg, /\btail\s+-n\s*\+\s*1\s+((?:-\S+\s+)*\S+)/)
       || unquotedMatch(seg, hseg, /\b(?:less|more)\s+((?:-\S+\s+)*\S+)/)
       || unquotedMatch(seg, hseg, /\bawk\s+(?:['"])1(?:['"])\s+((?:-\S+\s+)*\S+)/);
-    if (unb && gatedIn(unb[1])) {
+    if (unb && gatedIn(/** @type {string} */ (unb[1]))) {
       blockCall(payload, 'route',
         'Blocked: unbounded whole-file dump (head -n <huge> / tail -n +1 / less / awk \'1\').\n' +
         'Per alfred-navigation.md, read the located range - the navigation tools\' goToDefinition, or a bounded\n' +
@@ -1448,29 +1594,30 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     // filter after it is a whole-file dump; `cat f | head -40` / grep / wc are targeted.
     const catAll = unquotedMatch(seg, hseg, /\bcat\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/);
     const files = catAll
-      ? catAll[1].trim().split(/\s+/).filter((t) => !t.startsWith('-')).map((t) => t.replace(/^["']|["']$/g, ''))
+      ? /** @type {string} */ (catAll[1]).trim().split(/\s+/).filter((t) => !t.startsWith('-')).map((t) => t.replace(/^["']|["']$/g, ''))
       : [];
     const sedM = unquotedMatch(seg, hseg, /\bsed\s+-n\s+["']1,\$p["']\s+("[^"]+"|'[^']+'|[^\s;&|<>]+)/);
-    if (sedM) files.push(sedM[1].replace(/^["']|["']$/g, ''));
+    if (sedM) files.push(/** @type {string} */ (sedM[1]).replace(/^["']|["']$/g, ''));
     // `echo "$(cat f)"` prints what its substitution read; an assignment or a runtime's `-e "$(cat f)"` does not.
     const subM = unquotedMatch(seg, hseg, /\b(?:echo|printf)\b[^;&|\n]{0,200}?(?:\$\(|`)\s*(?:cat|nl|tac)\s+(?:-\w+\s+)*("[^"]+"|'[^']+'|[^\s;&|<>)`]+)/);
-    if (subM) files.push(subM[1].replace(/^["']|["']$/g, ''));
+    if (subM) files.push(/** @type {string} */ (subM[1]).replace(/^["']|["']$/g, ''));
     // PowerShell's reader: bounded by -TotalCount / -Head / -First / -Tail / -Last; its path is the
     // positional argument or -Path / -LiteralPath, and the values of its other parameters are not paths.
     // The verb must be the segment's COMMAND (its start, or after a pipe, a paren, a brace or the quote of a script a shell runs, `pwsh -Command "..."`) - `grep type a.ts`
     // and `git gc` name the word as an argument.
     const gcM = unquotedMatch(seg, hseg, /(?:^\s*|[|(&{"']\s*)(?:get-content|gc|type)\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/i);
+    /** @type {SpanFile[]} */
     const gcSpans = [];
     if (gcM) {
-      const words = gcM[1].trim().match(/"[^"]+"|'[^']+'|\S+/g) || [];
+      const words = /** @type {string} */ (gcM[1]).trim().match(/"[^"]+"|'[^']+'|\S+/g) || [];
       // A count is a span like head -n / tail -n (B7-RG1): past THRESHOLD lines it is the dump its Bash twin is, and under
       // it the span joins the range cap; a count that is no number stays a bound, as before.
       const at = words.findIndex((w) => GC_BOUND.test(w));
       const countWord = at < 0 ? '' : String(words[at + 1] || '').replace(/^["']|["']$/g, '');
-      const bound = at < 0 ? null : headTailSpan([/^-(?:tail|last)$/i.test(words[at]) ? 'tail' : 'head', '-n', countWord]);
+      const bound = at < 0 ? null : headTailSpan([/^-(?:tail|last)$/i.test(/** @type {string} */ (words[at])) ? 'tail' : 'head', '-n', countWord]);
       if (at < 0 || bound) {
         for (let k = 0; k < words.length; k++) {
-          const w = words[k];
+          const w = /** @type {string} */ (words[k]);
           if (/^-(?:path|literalpath|lp|pspath)$/i.test(w)) continue;
           if (GC_BOUND.test(w)) { k++; continue; }
           if (/^-/.test(w)) { if (/^-(?:encoding|delimiter|readcount|filter|include|exclude|stream|credential)$/i.test(w)) k++; continue; }
@@ -1490,13 +1637,13 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
         `name the one file and read a range, or grep -n across them for what you need first`,
       );
     }
-    const entries = files.map((f) => ({ f, printed: (lc) => lc })).concat(spanFiles(seg, fseg), gcSpans);
+    const entries = files.map((f) => /** @type {SpanFile} */ ({ f, printed: (lc) => lc })).concat(spanFiles(seg, fseg), gcSpans);
     // A literal span (`sed -n a,bp`, head, tail, `awk NR`) that reaches the terminal as it is joins the Read tool's range
     // cap - judged after the file's other checks, so a span they block never counts as read (audit 2026-10-10 C11).
     const capSpans = [];
     for (const { f: rawF, printed, range } of entries) {
     const f = expandWith(assigns, rawF);
-    const shown = (lc) => pipeSpan.printed(printed(lc));
+    const shown = (/** @type {number} */ lc) => pipeSpan.printed(printed(lc));
     if (range && !isVar(f) && !/[*?[]/.test(f) && GATED_EXT.test(f) && shown(1e9) === printed(1e9)) capSpans.push({ f, range });
     if (shown(1e9) <= THRESHOLD) continue; // a span that never prints past the threshold is the targeted read
     // A target still carrying an unexpanded variable is unknowable - the sibling guard's rule:
@@ -1558,7 +1705,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
       const lc = at ? lineCountOf(at) : 0;
       if (lc <= THRESHOLD) continue;
       const [a, b] = range(lc);
-      if (b >= a) rangeCap(at, f, lc, a, b);
+      if (b >= a) rangeCap(/** @type {string} */ (at), f, lc, a, b);
     }
   }
   } catch (err) {
@@ -1578,13 +1725,15 @@ const path = input.file_path || '';
 // A harness tool-result or task-output file is the harness's own spill, not project code: the guard has nothing to steer
 // there. Judged on the real path, so a dot-dot or a link out of the harness folder is judged where it lands.
 const configDir = process.env.CLAUDE_CONFIG_DIR || pathMod.join(os.homedir() || '', '.claude');
+/** @param {string} p @returns {string} */
 const realOrResolved = (p) => { const abs = pathMod.resolve(anchorDirs[0] || process.cwd(), p); try { return fs.realpathSync(abs); } catch { return abs; } };
+/** @param {string} p @returns {boolean} */
 const isHarnessFile = (p) => {
   if (!p) return false;
   const real = realOrResolved(p);
   if (HARNESS_TASK_OUTPUT.test(real.replace(/\\/g, '/'))) return true;
   const parts = pathMod.relative(realOrResolved(pathMod.join(configDir, 'projects')), real).split(pathMod.sep);
-  return parts.length >= 4 && parts[0] !== '..' && parts[2] === HARNESS_TOOL_RESULTS_DIR && !pathMod.isAbsolute(parts[0]);
+  return parts.length >= 4 && parts[0] !== '..' && parts[2] === HARNESS_TOOL_RESULTS_DIR && !pathMod.isAbsolute(/** @type {string} */ (parts[0]));
 };
 if (isHarnessFile(path)) process.exit(0);
 // Only gate source / markup files we navigate by symbol or read by range:
