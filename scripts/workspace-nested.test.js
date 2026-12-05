@@ -11,7 +11,7 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
 const { POSIX_ONLY } = require('./seed-sandbox.mts');
-const { SOURCE, WORKSPACE, SELECTION, COPY_ROUTE, PLUGINS, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested, seedRun } = require('./nested-sandbox.js');
+const { SOURCE, WORKSPACE, SELECTION, COPY_ROUTE, PLUGINS, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested, seedRun } = require('./nested-sandbox.mts');
 
 test('plan --rescan names an install in a plain subfolder as nested, never as a rescan row', POSIX_ONLY, () =>
 {

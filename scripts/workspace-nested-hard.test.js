@@ -9,7 +9,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const { POSIX_ONLY } = require('./seed-sandbox.mts');
-const { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } = require('./nested-sandbox.js');
+const { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } = require('./nested-sandbox.mts');
 const { hashItem } = require('./install/library.js');
 const { entryHash } = require('./install/stamp.js');
 const { MARK, END } = require('./install/tool-ignores.mts');

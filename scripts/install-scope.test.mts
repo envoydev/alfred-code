@@ -3,7 +3,7 @@
 // project's OWN files - library copies, rules, hook engines, settings and the stamp - stay in the
 // project's `.claude/` whatever scope was asked for. Only the plugins (and claude-hud, pinned to
 // user regardless) follow the scope. Driven end to end through the Node seed with a recording
-// `claude` stub - scripts/matrix-smoke.test.js is the sibling proving the two delivery ROUTES; this
+// `claude` stub - scripts/matrix-smoke.test.mts is the sibling proving the two delivery ROUTES; this
 // file is the sibling proving the three SCOPES.
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';

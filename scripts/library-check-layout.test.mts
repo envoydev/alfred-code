@@ -1,42 +1,65 @@
-'use strict';
 // library-check.js, the layout rows: native rule files, links, leftover seat denies, a child's excludes. Each case is an
 // installer run in the seed sandbox (this tree), then one thing broken by hand, then the check read.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
-const { hashItem } = require('./install/library.js');
-const stampLib = require('./install/stamp.js');
-const workspace = require('./install/workspace.js');
-const nativeRules = require('./install/native-rules.js');
-const { layoutRows } = require('./library-check/layout-rows.mts');
-const { ROW } = require('./library-check/constants.mts');
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+import { ROW } from './library-check/constants.mts';
+import { layoutRows } from './library-check/layout-rows.mts';
+import type { LayoutFacts, RuleFacts } from './library-check/layout-rows.mts';
+import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
 
-const REPO = path.join(__dirname, '..');
-const SCRIPT = path.join(__dirname, 'library-check.js');
+const require = createRequire(import.meta.url);
+
+// The members of the four JavaScript modules this file uses, typed by hand: their inferred types do not hold in a test that
+// feeds them partial input (a destructured option reads as required, an empty array as `never[]`).
+// What a JSON file read from disk holds: the shape is the file's, not the type's.
+type Json = ReturnType<typeof JSON.parse>;
+type Env = Record<string, string | undefined>;
+interface LinkRecord { path: string; kind: string; hash: string | null }
+interface LibraryApi { hashItem(item: string): string | null }
+interface StampApi { readLinks(file: string): LinkRecord[]; markLine(file: string, key: string, value: string): boolean }
+interface NativeRulesApi { withMarker(text: string): string }
+interface WorkspaceApi
+{
+    addChild(record: unknown, rel: string): unknown;
+    setParent(record: unknown, rel: string): unknown;
+    writeWorkspace(projectRoot: string, mutate: (record: unknown) => unknown, options?: { env?: Env }): { ok: boolean };
+}
+// What a failed `execFileSync` carries.
+interface ExecFailure { stdout?: unknown; status?: number | null }
+// The check's answer: what it printed and its exit status.
+interface CheckResult { out: string; code: number | null | undefined }
+const { hashItem } = require('./install/library.js') as LibraryApi;
+const stampLib = require('./install/stamp.js') as StampApi;
+const workspace = require('./install/workspace.js') as WorkspaceApi;
+const nativeRules = require('./install/native-rules.js') as NativeRulesApi;
+
+const REPO = path.join(import.meta.dirname, '..');
+const SCRIPT = path.join(import.meta.dirname, 'library-check.js');
 const SELECTION = 'skill markdown-style\nagent evidence-gatherer\nrule alfred-security\nrule alfred-interaction\n';
 const OPTIONS = { env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' }, args: ['--scope', 'local'] };
 const NEW_ROWS = /^(native-rule-\w+|link-\w+|seat-deny-left|exclude-drift|agents-shared-repo):/m;
 
-const at = (repo, ...parts) => path.join(repo, ...parts);
-const stampOf = (repo) => at(repo, '.claude', 'alfred-code.stamp');
+const at = (repo: string, ...parts: string[]): string => path.join(repo, ...parts);
+const stampOf = (repo: string): string => at(repo, '.claude', 'alfred-code.stamp');
 // The sandbox's own account folder, and the workspace switch on, as the installs ran.
-function check(repo, extra = [], acct = path.join(path.dirname(repo), 'acct'), workspaceSwitch = '1')
+function check(repo: string, extra: string[] = [], acct: string = path.join(path.dirname(repo), 'acct'), workspaceSwitch = '1'): CheckResult
 {
     const env = { ...process.env, ALFRED_CODE_WORKSPACE: workspaceSwitch };
     try { return { out: execFileSync(process.execPath, [SCRIPT, '--project', repo, '--source', REPO, '--config-dir', acct, ...extra], { encoding: 'utf8', env }), code: 0 }; }
-    catch (e) { return { out: String(e.stdout || ''), code: e.status }; }
+    catch (e) { return { out: String((e as ExecFailure).stdout || ''), code: (e as ExecFailure).status }; }
 }
-const rowsOf = (out) => out.split('\n').filter((l) => NEW_ROWS.test(l));
+const rowsOf = (out: string): string[] => out.split('\n').filter((l) => NEW_ROWS.test(l));
 // One install, `breakIt(repo)` run on it, the check read.
-const broken = (breakIt, { selection = SELECTION, options = OPTIONS } = {}) =>
+const broken = (breakIt: (repo: string) => void, { selection = SELECTION, options = OPTIONS }: { selection?: string; options?: typeof OPTIONS } = {}): CheckResult =>
     seedRun('install', selection, { ...options, inspect: (repo) => { breakIt(repo); return check(repo); } }).result;
-const writeLocal = (repo, change) =>
+const writeLocal = (repo: string, change: (data: Json) => void): void =>
 {
     const file = at(repo, '.claude', 'settings.local.json');
-    const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    const data: Json = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
     change(data);
     fs.writeFileSync(file, JSON.stringify(data, null, 2));
 };
@@ -115,7 +138,14 @@ test('link-dangling: a link into the store whose target is gone fails; one to an
     assert.equal(r.code, 1);
 });
 
-const addStoreLink = (repo, name, { record = false } = {}) =>
+// One step's output of a run: a failure where the run has no such step.
+const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outs[index];
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
+const addStoreLink = (repo: string, name: string, { record = false }: { record?: boolean } = {}): void =>
 {
     fs.mkdirSync(at(repo, '.alfred', 'stack', 'skills', name));
     fs.writeFileSync(at(repo, '.alfred', 'stack', 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: d\n---\nx\n`);
@@ -156,13 +186,13 @@ test('with the workspace switch off, a deleted skill link is one link-missing ro
 test('an update with the switch off over a deleted picked link makes the link again and prunes nothing as linked from above', POSIX_ONLY, () =>
 {
     const copyRoute = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-    const link = (repo) => at(repo, '.claude', 'skills', 'markdown-style');
+    const link = (repo: string): string => at(repo, '.claude', 'skills', 'markdown-style');
     const { outs, result } = seedRun(['install', 'update'], SELECTION, {
         env: [copyRoute, { ...copyRoute, ALFRED_CODE_WORKSPACE: '0' }],
         args: [['--scope', 'local'], (repo) => { fs.unlinkSync(link(repo)); return ['--installed-only', '--scope', 'local']; }],
         inspect: (repo) => ({ isLink: Boolean(fs.lstatSync(link(repo), { throwIfNoEntry: false })?.isSymbolicLink()), check: check(repo, [], undefined, '0') }),
     });
-    assert.doesNotMatch(outs[1], /linked from above/, outs[1]);
+    assert.doesNotMatch(outAt(outs, 1), /linked from above/, outs[1]);
     assert.equal(result.isLink, true, outs[1]);
     assert.deepEqual(rowsOf(result.check.out), [], result.check.out);
 });
@@ -201,20 +231,20 @@ test('the layout rows are in the --json result, notes apart from failures', POSI
         return check(repo, ['--json']);
     } }).result;
     const rows = JSON.parse(r.out).layout;
-    assert.deepEqual(rows.map((x) => [x.row, x.note]).sort(), [[ROW.nativeMissing, false], [ROW.nativeUnmarked, true]]);
+    assert.deepEqual(rows.map((x: { row: string; note: boolean }) => [x.row, x.note]).sort(), [[ROW.nativeMissing, false], [ROW.nativeUnmarked, true]]);
     assert.equal(r.code, 1);
 });
 
 // A joined child below a workspace root: `ws` a plain folder holding the root, `ws/api` a child in its own repository.
-const gitInit = (dir) => { fs.mkdirSync(dir, { recursive: true }); execFileSync('git', ['init', '-q', dir]); };
-function withChild(inspect)  // inspect(kid, ws, acct)
+const gitInit = (dir: string): void => { fs.mkdirSync(dir, { recursive: true }); execFileSync('git', ['init', '-q', dir]); };
+function withChild<Result>(inspect: (kid: string, ws: string, acct: string) => Result): Result  // inspect(kid, ws, acct)
 {
     const sel = 'skill javascript\nagent evidence-gatherer\nrule alfred-security\n';
     return seedRun(['install', 'install'], '', {
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]),
         cwds: ['ws', path.join('ws', 'api')],
         env: { ALFRED_CODE_WORKSPACE: '1', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' },
-        args: [(repo, work) => ['--selection', path.join(work, 'sel-0.txt'), '--scope', 'local'], (repo, work) =>
+        args: [(repo: string, work: string): string[] => ['--selection', path.join(work, 'sel-0.txt'), '--scope', 'local'], (repo: string, work: string): string[] =>
         {
             const ws = path.join(work, 'ws');
             const env = { CLAUDE_CONFIG_DIR: path.join(work, 'acct') };
@@ -229,7 +259,7 @@ function withChild(inspect)  // inspect(kid, ws, acct)
 
 test('a clean root and joined child print none of the new rows', POSIX_ONLY, () =>
 {
-    const r = withChild((kid, ws, acct) => ({ kid: check(kid, [], acct), root: check(ws, [], acct) }));
+    const r = withChild((kid: string, ws: string, acct: string) => ({ kid: check(kid, [], acct), root: check(ws, [], acct) }));
     assert.deepEqual(rowsOf(r.kid.out), [], r.kid.out);
     assert.deepEqual(rowsOf(r.root.out), [], r.root.out);
     assert.equal(r.kid.code, 0, r.kid.out);
@@ -237,7 +267,7 @@ test('a clean root and joined child print none of the new rows', POSIX_ONLY, () 
 
 test('exclude-drift: a child whose claudeMdExcludes differs from the chain\'s fails', POSIX_ONLY, () =>
 {
-    const r = withChild((kid, ws, acct) =>
+    const r = withChild((kid: string, ws: string, acct: string) =>
     {
         writeLocal(kid, (data) => { data.claudeMdExcludes = (data.claudeMdExcludes || []).slice(1); });
         return check(kid, [], acct);
@@ -248,7 +278,7 @@ test('exclude-drift: a child whose claudeMdExcludes differs from the chain\'s fa
 
 test('exclude-drift: an entry of the user\'s own is no drift', POSIX_ONLY, () =>
 {
-    const r = withChild((kid, ws, acct) =>
+    const r = withChild((kid: string, ws: string, acct: string) =>
     {
         writeLocal(kid, (data) => { data.claudeMdExcludes = [...(data.claudeMdExcludes || []), '/somewhere/mine/**']; });
         return check(kid, [], acct);
@@ -258,7 +288,7 @@ test('exclude-drift: an entry of the user\'s own is no drift', POSIX_ONLY, () =>
 
 test('agents-shared-repo: a child with no repository of its own is a note, never a failure', POSIX_ONLY, () =>
 {
-    const r = withChild((kid, ws, acct) =>
+    const r = withChild((kid: string, ws: string, acct: string) =>
     {
         fs.rmSync(at(kid, '.git'), { recursive: true, force: true });
         return check(kid, [], acct);
@@ -268,12 +298,12 @@ test('agents-shared-repo: a child with no repository of its own is a note, never
 });
 
 // The decisions on gathered facts, with no file system.
-const facts = (over) => ({ rules: null, links: { skills: null, agents: null }, denies: [], excludes: null, sharedRepo: null, ...over });
+const facts = (over: Partial<LayoutFacts>): LayoutFacts => ({ rules: null, links: { skills: null, agents: null }, denies: [], excludes: null, sharedRepo: null, ...over });
 test('the canary, the generated awareness rules and a fallback-store install are not unmarked', () =>
 {
-    const rules = { picked: ['alfred-rules', 'alfred-awareness', 'alfred-security'], hasText: [], onDisk: { 'alfred-rules': 'unmarked', 'alfred-awareness': 'unmarked' }, exempt: ['alfred-rules', 'alfred-awareness'] };
+    const rules: RuleFacts = { picked: ['alfred-rules', 'alfred-awareness', 'alfred-security'], hasText: [], onDisk: { 'alfred-rules': 'unmarked', 'alfred-awareness': 'unmarked' }, exempt: ['alfred-rules', 'alfred-awareness'] };
     assert.deepEqual(layoutRows(facts({ rules })), []);
     assert.deepEqual(layoutRows(facts({ rules: null })), [], 'no judgement without the store');
-    const user = { ...rules, picked: ['alfred-security'], onDisk: { 'alfred-security': 'unmarked' } };
+    const user: RuleFacts = { ...rules, picked: ['alfred-security'], onDisk: { 'alfred-security': 'unmarked' } };
     assert.deepEqual(layoutRows(facts({ rules: user })).map((x) => x.row), [ROW.nativeUnmarked]);
 });

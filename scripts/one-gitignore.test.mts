@@ -1,4 +1,3 @@
-'use strict';
 // ONE .gitignore - the data root's (the user's ruling of 2026-10-13: 'Have only one gitignore in root folder, remove
 // rest of git ignores'). The data root's file carries the docs rules for its versioning; the docs root's own file, the
 // session history's, the run book's credentials one and the project memory folder's go when they hold exactly the
@@ -6,18 +5,59 @@
 // serena's (it writes one whenever none is there). Each case is read back through git itself, never the text alone.
 // The project's sensitive data exists from the first install on, written only where git keeps it out.
 
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const docs = require('./install/docs.js');
-const dataRoot = require('../stack/mcp/data-root.js');
-const wsLib = require('./install/workspace.js');
-const variablesLib = require('./install/variables.js');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
+
+isolateHookSuite();
+const require = createRequire(import.meta.url);
+
+// The members of the four JavaScript modules this file uses, typed by hand: their inferred types do not hold in a test that
+// feeds them partial input (a default of `() => {}` reads as the only shape, a destructured option as required).
+type Log = (message: string) => unknown;
+type Env = Record<string, string | undefined>;
+interface IgnoreOptions { projectRoot: string; root: string; docsPath: string; mode?: string; scope?: string | undefined; linkedChild?: boolean; log?: Log }
+interface DocsApi
+{
+    DOCS_IGNORE: Record<string, string>;
+    DOCS_IGNORE_FORMER: string[];
+    docsVersioningSeed(options: { projectRoot: string; docsPath: string }): string;
+    ensureDataIgnore(options: IgnoreOptions): string;
+    ensureDocsIgnore(options: { projectRoot: string; docsPath: string; mode: string; covered?: boolean; log?: Log }): string;
+    pruneNestedIgnores(options: { projectRoot: string; root: string; docsPath: string; docsCovered?: boolean; dataCovered?: boolean; log?: Log }): string[];
+    migrateLayout(options: { projectRoot: string; docsPath: string; dataPath: string; log?: Log }): unknown;
+}
+interface DataRootApi
+{
+    CLAUDE_IGNORE: string;
+    CLAUDE_VERSIONING_IGNORE: string;
+    CURSOR_VERSIONING_IGNORE: string;
+    DATA_IGNORE_HEAD: string;
+    SENSITIVE_DEFAULT: string;
+    dataIgnoreText(options: { root: string; docsPath: string; mode?: string; scope?: string | undefined; linkedChild?: boolean }): string;
+    ensureRootIgnore(options: { projectDir: string; root: string; env: Env }): string;
+    ensureSensitiveFile(options: { projectDir: string; root: string; check?: () => boolean | null }): string;
+    storeValues(content: Buffer): unknown;
+}
+// A workspace record: what `setParent` and `addChild` take and hand back is the module's own.
+type WorkspaceRecord = unknown;
+interface WorkspaceApi
+{
+    addChild(record: WorkspaceRecord, rel: string): WorkspaceRecord;
+    setParent(record: WorkspaceRecord, rel: string): WorkspaceRecord;
+    writeWorkspace(projectRoot: string, mutate: (record: WorkspaceRecord) => WorkspaceRecord, options?: { env?: Env }): { ok: boolean };
+}
+interface VariablesApi { set(projectRoot: string, pairs: string[], options: { env: Env; log: Log }): { refused: unknown[] } }
+const docs = require('./install/docs.js') as DocsApi;
+const dataRoot = require('../stack/mcp/data-root.js') as DataRootApi;
+const wsLib = require('./install/workspace.js') as WorkspaceApi;
+const variablesLib = require('./install/variables.js') as VariablesApi;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'one-gitignore-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -29,13 +69,13 @@ function repo()
     execFileSync('git', ['init', '-q'], { cwd: root });
     return root;
 }
-const put = (root, rel, text = 'x\n') => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-const status = (root) => execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean).sort();
+const put = (root: string, rel: string, text = 'x\n'): void => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+const status = (root: string): string[] => execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean).sort();
 // Every .gitignore on disk, ignored or not (`git ls-files --others` cannot list one inside a folder the root ignores).
-function ignores(root)
+function ignores(root: string): string[]
 {
-    const out = [];
-    const walk = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.name === '.git') continue; const p = path.join(dir, e.name); if (e.isDirectory()) walk(p); else if (e.name === '.gitignore') out.push(path.relative(root, p).split(path.sep).join('/')); } };
+    const out: string[] = [];
+    const walk = (dir: string): void => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.name === '.git') continue; const p = path.join(dir, e.name); if (e.isDirectory()) walk(p); else if (e.name === '.gitignore') out.push(path.relative(root, p).split(path.sep).join('/')); } };
     walk(root);
     return out.sort();
 }
@@ -73,7 +113,7 @@ test('a local root over docs git already tracks keeps them visible, the machine 
     const root = repo();
     put(root, '.alfred/docs/architecture/ARCHITECTURE.md');
     execFileSync('git', ['add', '.'], { cwd: root });
-    const logs = [];
+    const logs: string[] = [];
     docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'local', log: (m) => logs.push(m) });
     put(root, '.alfred/docs/architecture/NEW.md');
     put(root, '.alfred/state/approvals/APPROVAL');
@@ -172,7 +212,7 @@ test('an update over a 2.4.0 layout removes every nested stack .gitignore once t
         put(root, '.alfred/serena/.gitignore', '*\n');
         put(root, '.alfred/docs/history/s.json', '{}\n');
         put(root, '.alfred/docs/project-capabilities/credentials.local.env', 'K=v\n');
-        const logs = [];
+        const logs: string[] = [];
         const run = () =>
         {
             const data = docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode, log: (m) => logs.push(m) });
@@ -198,7 +238,7 @@ test('a nested file holding the project\'s own text stays, and nothing goes whil
     put(root, '.alfred/docs/.gitignore', '# mine\n*.tmp\n');
     put(root, '.alfred/docs/history/.gitignore', '*\n!keep.json\n');
     put(root, '.alfred/.alfred-memory/.gitignore', '*\n');
-    const logs = [];
+    const logs: string[] = [];
     assert.strictEqual(docs.ensureDocsIgnore({ projectRoot: root, docsPath: '.alfred/docs', mode: 'git', covered: true, log: (m) => logs.push(m) }), 'kept');
     assert.ok(logs.some((m) => /is the project's own - left as it is \(the data root's \.gitignore carries the stack's rules\)/.test(m)), logs.join(' | '));
     assert.deepStrictEqual(docs.pruneNestedIgnores({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', docsCovered: true, dataCovered: false }), []);
@@ -252,7 +292,7 @@ test('a local-scope run keeps the !/.variables line a team committed in the data
     const file = path.join(root, '.alfred', '.gitignore');
     docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project' });
     put(root, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n');
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+    const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
     git('add', '.alfred/.gitignore', '.alfred/.variables');
     git('commit', '-q', '-m', 'team');
     const team = fs.readFileSync(file, 'utf8');
@@ -270,7 +310,7 @@ test('a local-scope run keeps the !/.variables line a team committed in the data
 // Workspace source stage 1 (the owner's decision 2): a local install hides the whole data root with the folder's own file.
 test('stage 1: a local install hides the whole data root - no self re-include; git versioning and the other scopes keep today\'s text', () =>
 {
-    const text = (o) => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', ...o });
+    const text = (o: { mode: string; scope?: string | undefined }): string => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', ...o });
     assert.ok(!text({ mode: 'local', scope: 'local' }).includes('!/.gitignore'));
     assert.ok(!dataRoot.dataIgnoreText({ root: '.alfred', docsPath: 'docs', mode: 'git', scope: 'local' }).includes('!/.gitignore'));
     assert.ok(text({ mode: 'git', scope: 'local' }).includes('!/.gitignore\n!/docs/'));
@@ -284,7 +324,7 @@ const GIT_SHAPE_SNAPSHOT = "# alfred-code: the data root (ALFRED_CODE_DATA_PATH)
 
 test('the git shape ignores the branch overlays for a linked child only', () =>
 {
-    const call = (extra) => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', ...extra });
+    const call = (extra: { linkedChild?: boolean }): string => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', ...extra });
     const linked = call({ linkedChild: true });
     assert.ok(linked.split('\n').includes('/docs/.branches/'));
     assert.strictEqual(linked, `${GIT_SHAPE_SNAPSHOT}/docs/.branches/\n`);
@@ -296,10 +336,10 @@ test('the local shape is unchanged by linkedChild', () =>
 {
     for (const scope of ['project', 'user', 'local', undefined])
     {
-        const call = (extra) => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'local', scope, ...extra });
+        const call = (extra: { linkedChild?: boolean }): string => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'local', scope, ...extra });
         assert.strictEqual(call({ linkedChild: true }), call({}), String(scope));
     }
-    const outside = (extra) => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: 'docs', mode: 'git', scope: 'project', ...extra });
+    const outside = (extra: { linkedChild?: boolean }): string => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: 'docs', mode: 'git', scope: 'project', ...extra });
     assert.strictEqual(outside({ linkedChild: true }), outside({}));
 });
 
@@ -321,71 +361,87 @@ test('the two versioning texts are exact', () =>
 // root writes the root's shape on the same run. The tree is `work/ws` (the root, a plain folder) and `ws/api` (a git repo).
 const ROOT_SEL = 'skill javascript\nrule alfred-security\n';
 const KEY = 'ALFRED_CODE_DOCS_VERSIONING';
-const SEED = path.join(__dirname, 'install', 'alfred-code.js');
-const wsAt = (work, rel = '.') => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
-const acct = (work) => ({ CLAUDE_CONFIG_DIR: path.join(work, 'acct'), ALFRED_CODE_WORKSPACE: '1' });
-const joinApi = (work) =>
+const SEED = path.join(import.meta.dirname, 'install', 'alfred-code.js');
+const wsAt = (work: string, rel = '.'): string => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
+const acct = (work: string): Env => ({ CLAUDE_CONFIG_DIR: path.join(work, 'acct'), ALFRED_CODE_WORKSPACE: '1' });
+const joinApi = (work: string): void =>
 {
     assert.ok(wsLib.writeWorkspace(wsAt(work, 'api'), (m) => wsLib.setParent(m, '..'), { env: acct(work) }).ok);
     assert.ok(wsLib.writeWorkspace(wsAt(work), (m) => wsLib.addChild(m, 'api'), { env: acct(work) }).ok);
 };
-const rootSays = (work, value) => assert.deepStrictEqual(variablesLib.set(wsAt(work), [`${KEY}=${value}`], { env: acct(work), log: () => {} }).refused, []);
-const headOf = (work) => fs.readFileSync(path.join(wsAt(work, 'api'), '.alfred', '.gitignore'), 'utf8');
-const varsOf = (work) => { try { return fs.readFileSync(path.join(wsAt(work, 'api'), '.alfred', '.variables'), 'utf8'); } catch { return ''; } };
-// One sandbox, one step per entry: { at, act, args, after(work) }.
-function run(steps)
+const rootSays = (work: string, value: string): void => assert.deepStrictEqual(variablesLib.set(wsAt(work), [`${KEY}=${value}`], { env: acct(work), log: () => {} }).refused, []);
+const headOf = (work: string): string => fs.readFileSync(path.join(wsAt(work, 'api'), '.alfred', '.gitignore'), 'utf8');
+const varsOf = (work: string): string => { try { return fs.readFileSync(path.join(wsAt(work, 'api'), '.alfred', '.variables'), 'utf8'); } catch { return ''; } };
+// What a step's `after` reads of its tree: the head of the data root's .gitignore, and, where the step asks, the git status and the variables file.
+interface Snap { head: string; status?: string[]; vars?: string }
+interface Step { at: string; act?: string; args?: string[]; after?: (work: string) => Snap | void }
+// One step's answer: a failure where the run has no such step, or the step read nothing.
+const stepAt = (steps: readonly (Snap | void | null | undefined)[], index: number): Snap =>
 {
-    return seedRun(steps.map((st) => st.act || 'install'), '', {
+    const step = steps[index];
+    assert.ok(step, `step ${index} answered`);
+    return step;
+};
+// One sandbox, one step per entry: { at, act, args, after(work) }.
+function run(steps: readonly Step[])
+{
+    return seedRun(steps.map((step) => step.act || 'install'), '', {
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]),
-        seed: steps.map(() => SEED), source: steps.map(() => path.join(__dirname, '..')),
-        cwds: steps.map((st) => path.join('ws', ...(st.at && st.at !== '.' ? st.at.split('/') : []))),
+        seed: steps.map(() => SEED), source: steps.map(() => path.join(import.meta.dirname, '..')),
+        cwds: steps.map((step) => path.join('ws', ...(step.at && step.at !== '.' ? step.at.split('/') : []))),
         env: steps.map(() => ({ ALFRED_CODE_WORKSPACE: '1' })),
-        args: steps.map((st, i) => (repo, work) =>
+        args: steps.map((step, i) => (repo: string, work: string): string[] =>
         {
             const sel = path.join(work, `sel-${i}.txt`);
             fs.writeFileSync(sel, ROOT_SEL);
-            return ['--selection', sel, ...(st.act === 'update' ? ['--installed-only'] : []), ...(st.args || [])];
+            return ['--selection', sel, ...(step.act === 'update' ? ['--installed-only'] : []), ...(step.args || [])];
         }),
         prepare: (repo, work) =>
         {
             fs.mkdirSync(wsAt(work, 'api'), { recursive: true });
             execFileSync('git', ['init', '-q', wsAt(work, 'api')]);
         },
-        each: (repo, i) => (steps[i].after ? steps[i].after(path.dirname(repo)) : null),
+        each: (repo, i) =>
+        {
+            const step = steps[i];
+            return step?.after ? step.after(path.dirname(repo)) : null;
+        },
     });
 }
 
 test('a linked child under a local root gets the /* shape', POSIX_ONLY, () =>
 {
     const r = run([
-        { at: '.', after: (work) => { joinApi(work); rootSays(work, 'local'); } },
-        { at: 'api', after: (work) => ({ head: headOf(work), status: status(wsAt(work, 'api')) }) },
+        { at: '.', after: (work: string) => { joinApi(work); rootSays(work, 'local'); } },
+        { at: 'api', after: (work: string) => ({ head: headOf(work), status: status(wsAt(work, 'api')) }) },
     ]);
-    assert.ok(r.steps[1].head.split('\n')[0].includes(`${KEY}=local`), r.steps[1].head);
-    assert.ok(r.steps[1].head.split('\n').includes('/*'), r.steps[1].head);
-    assert.ok(!r.steps[1].head.includes('!/docs/'), 'no docs re-include under local');
+    assert.ok(stepAt(r.steps, 1).head.split('\n')[0]?.includes(`${KEY}=local`), stepAt(r.steps, 1).head);
+    assert.ok(stepAt(r.steps, 1).head.split('\n').includes('/*'), stepAt(r.steps, 1).head);
+    assert.ok(!stepAt(r.steps, 1).head.includes('!/docs/'), 'no docs re-include under local');
 });
 
 test('a linked child leaving local scope under a local root is not reseeded', POSIX_ONLY, () =>
 {
     const r = run([
-        { at: '.', after: (work) => { joinApi(work); rootSays(work, 'local'); } },
-        { at: 'api', args: ['--scope', 'local'], after: (work) => ({ head: headOf(work) }) },
-        { at: 'api', act: 'update', args: ['--scope', 'project'], after: (work) => ({ head: headOf(work), vars: varsOf(work) }) },
+        { at: '.', after: (work: string) => { joinApi(work); rootSays(work, 'local'); } },
+        { at: 'api', args: ['--scope', 'local'], after: (work: string) => ({ head: headOf(work) }) },
+        { at: 'api', act: 'update', args: ['--scope', 'project'], after: (work: string) => ({ head: headOf(work), vars: varsOf(work) }) },
     ]);
-    assert.ok(r.steps[1].head.split('\n')[0].includes(`${KEY}=local`), r.steps[1].head);
-    assert.ok(r.steps[2].head.split('\n')[0].includes(`${KEY}=local`), `the child keeps the root's shape, no git reseed:\n${r.steps[2].head}\n${r.outs[2]}`);
-    assert.ok(!/ALFRED_CODE_DOCS_VERSIONING=git/.test(r.steps[2].vars), r.steps[2].vars);
+    assert.ok(stepAt(r.steps, 1).head.split('\n')[0]?.includes(`${KEY}=local`), stepAt(r.steps, 1).head);
+    assert.ok(stepAt(r.steps, 2).head.split('\n')[0]?.includes(`${KEY}=local`), `the child keeps the root's shape, no git reseed:\n${stepAt(r.steps, 2).head}\n${r.outs[2]}`);
+    const { vars } = stepAt(r.steps, 2);
+    assert.ok(vars !== undefined, 'the third step read the variables file');
+    assert.ok(!/ALFRED_CODE_DOCS_VERSIONING=git/.test(vars), vars);
 });
 
 test('an older child\'s git seed under a local root writes the /* shape on that same update', POSIX_ONLY, () =>
 {
     const r = run([
-        { at: 'api', after: (work) => ({ head: headOf(work), vars: varsOf(work) }) },
-        { at: '.', after: (work) => { joinApi(work); rootSays(work, 'local'); } },
-        { at: 'api', act: 'update', after: (work) => ({ head: headOf(work) }) },
+        { at: 'api', after: (work: string) => ({ head: headOf(work), vars: varsOf(work) }) },
+        { at: '.', after: (work: string) => { joinApi(work); rootSays(work, 'local'); } },
+        { at: 'api', act: 'update', after: (work: string) => ({ head: headOf(work) }) },
     ]);
-    assert.ok(r.steps[0].head.split('\n')[0].includes(`${KEY}=git`), `the child started with the git shape:\n${r.steps[0].head}`);
-    assert.ok(r.steps[2].head.split('\n')[0].includes(`${KEY}=local`), `one update:\n${r.steps[2].head}\n${r.outs[2]}`);
-    assert.ok(r.steps[2].head.split('\n').includes('/*'), r.steps[2].head);
+    assert.ok(stepAt(r.steps, 0).head.split('\n')[0]?.includes(`${KEY}=git`), `the child started with the git shape:\n${stepAt(r.steps, 0).head}`);
+    assert.ok(stepAt(r.steps, 2).head.split('\n')[0]?.includes(`${KEY}=local`), `one update:\n${stepAt(r.steps, 2).head}\n${r.outs[2]}`);
+    assert.ok(stepAt(r.steps, 2).head.split('\n').includes('/*'), stepAt(r.steps, 2).head);
 });
