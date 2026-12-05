@@ -6577,11 +6577,11 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check.js",
+          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check.js",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6830,7 +6830,7 @@
       ]
     },
     "full-spec-script": {
-      "_note": "The two-home lookup of the full-spec check script (the project copy, else the newest plugin cache entry). The same snippet in both flows, each reading its OWN copy of the script (2.1.5 audit M100: the cross-task orchestrator carries a byte-identical twin in its scripts/, held by spec-check.test.js), so a lookup change is one pin. Both flows keep the lookup in a references/full-spec.md their body reads by name (task-solve's moved out of SKILL.md in the 2026-10-08 audit, to fit its 18,000-char cap).",
+      "_note": "The two-home lookup of the full-spec check script (the project copy, else the newest plugin cache entry). The same snippet in both flows, each reading its OWN copy of the script (2.1.5 audit M100: the cross-task orchestrator carries a byte-identical twin in its scripts/, held by spec-check.test.mts), so a lookup change is one pin. Both flows keep the lookup in a references/full-spec.md their body reads by name (task-solve's moved out of SKILL.md in the 2026-10-08 audit, to fit its 18,000-char cap).",
       "owner": {
         "file": "stack/skills/task-solve/references/full-spec.md",
         "marker": "/scripts/spec-check.js\" [ -f \"$f\" ] && [ ! -e \"$d/.orphaned_at\" ]"
@@ -7103,11 +7103,11 @@
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check.js",
+          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check.js",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
@@ -8028,11 +8028,11 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/task-solve/scripts/spec-check.js",
+          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/task-solve-cross/scripts/spec-check.js",
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

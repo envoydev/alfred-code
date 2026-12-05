@@ -1,17 +1,20 @@
-'use strict';
 // The full-spec check the single-chat solve flow runs before it merges design and plan audit into one step.
 // Pilot 3 (b4-pilot-3-flow): the gate changed the plan in 1 of 4 feature cells, and the steps before the build cost
 // $0.95-1.65 a cell. A full spec names the surface, the observable behaviour and how it is verified; a request that
 // misses one, spans more than one stack or touches an auth / secret / payment path keeps every gate. The fixtures are
 // written in the shape of the bench prompts, never copied from them.
-const test = require('node:test');
-const assert = require('node:assert');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { execFileSync, spawnSync } from 'node:child_process';
 
-const SCRIPT = path.join(__dirname, '..', 'stack', 'skills', 'task-solve', 'scripts', 'spec-check.js');
-const { classify } = require(SCRIPT);
-const run = (text, args = []) => spawnSync(process.execPath, [SCRIPT, ...args], { input: text, encoding: 'utf8' });
+const require = createRequire(import.meta.url);
+const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve', 'scripts', 'spec-check.js');
+const { classify } = require(SCRIPT) as typeof import('../stack/skills/task-solve/scripts/spec-check.js');
+const run = (text: string, args: string[] = []) => spawnSync(process.execPath, [SCRIPT, ...args], { input: text, encoding: 'utf8' });
 
 const FULL_API = [
   'Staff cannot see which reminders a member was sent. Please add `GET /api/members/{memberId}/notices`, listing the notices sent about that member\'s loans.',
@@ -159,7 +162,7 @@ test('the CLI prints one line per item and the path last, from stdin or a file',
   const empty = run('');
   assert.strictEqual(empty.status, 0);
   assert.match(empty.stdout, /^path: gated$/m, 'no request text is never a full spec');
-  const missing = run('', [path.join(__dirname, 'no-such-request.txt')]);
+  const missing = run('', [path.join(import.meta.dirname, 'no-such-request.txt')]);
   assert.notStrictEqual(missing.status, 0, 'an unreadable file is an error, never an empty request read as a verdict');
 });
 
@@ -167,7 +170,7 @@ test('the CLI prints one line per item and the path last, from stdin or a file',
 // cross-repo contract, against the row capped at 3 files with no public contract. The script states the floor the
 // request proves; the Size line may raise it, never go below it.
 test('the size floor: named files, a contract, input parsing, a security path and a second stack raise it to standard, never to cross', () => {
-  const floor = (text) => classify(text).sizeFloor;
+  const floor = (text: string) => classify(text).sizeFloor;
   assert.strictEqual(floor('Fix the label in src/app/a.component.ts, src/app/a.component.html, contracts/vendored/notices.ts and src/app/a.component.spec.ts.'), 'standard', 'the measured case: 4 files, one a vendored contract');
   assert.match(classify('Touch src/a.ts, src/b.ts, src/c.ts and src/d.ts').sizeReason, /4 files named/, 'over 3 files alone is standard');
   assert.strictEqual(floor('Touch src/a.ts, src/b.ts, src/c.ts and src/d.ts'), 'standard');
@@ -193,7 +196,7 @@ test('the size floor: named files, a contract, input parsing, a security path an
 // prints `bug: yes|no`, which the stop-contract hook reads to owe a `Repro:` line - from the ticket kind, a title that
 // opens on a fix / bug / error / crash, or a reported failure anywhere; never from an error a feature should return.
 test('bug: the ticket kind, the title or a reported failure says yes; a feature naming an error it returns says no', () => {
-  const bug = (text) => classify(text).bug;
+  const bug = (text: string) => classify(text).bug;
   assert.match(bug('Issue Type: Bug\nThe export page goes blank for large farms.'), /^the ticket kind/);
   assert.match(bug('Fix the refund rounding in src/Orders/Refund.cs'), /^the title \('Fix'\)/);
   assert.match(bug('[BF] Error when saving a planning entry\nSteps: open the wizard, save.'), /^the title \('Error'\)/);
@@ -215,9 +218,9 @@ test('bug: the ticket kind, the title or a reported failure says yes; a feature 
 // own folder, so it carries its own copy of the script rather than reading into task-solve's (2.1.5 audit M100);
 // the two stay byte-identical.
 test('the cross-task orchestrator carries a byte-identical copy of the script in its own folder', () => {
-  const twin = path.join(__dirname, '..', 'stack', 'skills', 'task-solve-cross', 'scripts', 'spec-check.js');
-  assert.ok(require('node:fs').existsSync(twin), 'task-solve-cross/scripts/spec-check.js exists');
-  assert.strictEqual(((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && require('node:fs').existsSync(q))).map((q) => require('node:fs').readFileSync(q, 'utf8')).join('\n'))(twin), ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && require('node:fs').existsSync(q))).map((q) => require('node:fs').readFileSync(q, 'utf8')).join('\n'))(SCRIPT), 'the twin matches the owner byte for byte');
+  const twin = path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve-cross', 'scripts', 'spec-check.js');
+  assert.ok(fs.existsSync(twin), 'task-solve-cross/scripts/spec-check.js exists');
+  assert.strictEqual(((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(twin), ((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(SCRIPT), 'the twin matches the owner byte for byte');
 });
 
 // Usage audit 2026-10-11, session 5984019e: a run sized small at a 4-file starting diff ended at 10 touched files and
@@ -225,12 +228,9 @@ test('the cross-task orchestrator carries a byte-identical copy of the script in
 // untracked files, minus the docs root, `.claude/` and the docs hook's untracked-at-start record (Windows-shaped here:
 // a backslash docs path and a CRLF record, on every OS).
 test('--touched: the size re-check counts the run\'s files against the row cap', () => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const { execFileSync } = require('node:child_process');
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-touched-'));
   try {
-    const git = (...a) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
     git('init', '-q');
     for (const f of ['a.cs', 'b.cs', 'c.cs']) fs.writeFileSync(path.join(repo, f), 'x\n');
     git('add', '.');
@@ -243,7 +243,7 @@ test('--touched: the size re-check counts the run\'s files against the row cap',
     fs.writeFileSync(path.join(repo, '.alfred', '.gitignore'), '*\n!docs/\n');
     fs.mkdirSync(path.join(repo, '.claude'));
     fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), '{}\n');
-    const check = (size) => spawnSync(process.execPath, [SCRIPT, '--touched', size], { cwd: repo, encoding: 'utf8', env: { ...process.env, ALFRED_CODE_DOCS_PATH: '.alfred\\docs' } }).stdout.trim();
+    const check = (size: string) => spawnSync(process.execPath, [SCRIPT, '--touched', size], { cwd: repo, encoding: 'utf8', env: { ...process.env, ALFRED_CODE_DOCS_PATH: '.alfred\\docs' } }).stdout.trim();
     fs.writeFileSync(path.join(repo, 'a.cs'), 'y\n');
     fs.writeFileSync(path.join(repo, 'new.cs'), 'n\n');
     assert.strictEqual(check('small'), 'size check: small holds - 2 of 3 file(s) touched: a.cs, new.cs');

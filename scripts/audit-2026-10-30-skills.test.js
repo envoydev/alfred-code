@@ -83,7 +83,7 @@ test('SKF-07: task-solve\'s Modes paragraph is in the reference read first, on e
 
 test('SKF-08: a findings-path hand-off reads as the diagnosed bug once the heredoc carries its lines', () =>
 {
-    const { classify } = require('../stack/skills/task-solve/scripts/spec-check.js');
+    const { classify } = require('../stack/skills/task-solve/scripts/spec-check-command.mts');
     const bare = classify('.alfred/docs/work/diagnoses/orders-sync-disposed.md');
     assert.strictEqual(bare.bug, '', 'the bare path reads bug: no (the defect)');
     assert.strictEqual(bare.sizeFloor, 'trivial');
