@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // THE LIBRARY COPY - every skill and agent outside the core, copied into the project per pick.
 //
@@ -15,14 +16,45 @@ const crypto = require('node:crypto');
 // copied into a project and never hashed, so it neither ships nor reads as a hand edit (audit 2026-10-08 S8).
 const { OS_LITTER } = require('./docs.js');
 
+/** @typedef {(rel: string, text: string) => string} Render */
+/** @typedef {{ keep: (label: string, name: string) => void, update: (label: string, name: string) => void, add: (label: string, name: string) => void }} Report */
+/** @typedef {{ kind: 'skills' | 'agents' | 'rules', label: string, name: string, src: string, dst: string, file?: string }} PlanItem */
+/**
+ * @typedef {object} CopyLibraryOptions
+ * @property {string} sourceDir
+ * @property {string} skillsDir
+ * @property {string} agentsDir
+ * @property {string} rulesDir
+ * @property {string[] | undefined} [skills]
+ * @property {string[] | undefined} [agents]
+ * @property {string[] | undefined} [rules]
+ * @property {Record<string, Record<string, string> | undefined> | null | undefined} [stamped]
+ * @property {Record<string, (text: string) => string> | undefined} [render]
+ * @property {((kind: string, name: string) => boolean) | null | undefined} [claims]
+ * @property {((line: string) => void) | undefined} [log]
+ * @property {((line: string) => void) | undefined} [note]
+ * @property {((name: string) => string) | undefined} [ruleAt]
+ * @property {Report | null | undefined} [report]
+ */
+
 // Every file under `p` as [relative path, content], sorted by path so the hash is stable across
 // platforms and directory orders, OS litter left out; one entry for a file; null when absent.
 // `render(rel, text)` (optional) gives a file's text as the install writes it - renderSkillFile for a skill - so a hash
 // can be taken of what the copy WILL hold; a file it leaves unchanged keeps its own bytes.
+/**
+ * @param {string} p
+ * @param {Render | null} [render]
+ * @returns {[string, Buffer][] | null}
+ */
 function files(p, render = null)
 {
     let stat;
     try { stat = fs.statSync(p); } catch { return null; }
+    /**
+     * @param {string} at
+     * @param {string} rel
+     * @returns {Buffer}
+     */
     const read = (at, rel) =>
     {
         const buf = fs.readFileSync(at);
@@ -32,7 +64,12 @@ function files(p, render = null)
         return next === text ? buf : Buffer.from(next);
     };
     if (stat.isFile()) return [[path.basename(p), read(p, path.basename(p))]];
+    /** @type {[string, Buffer][]} */
     const out = [];
+    /**
+     * @param {string} dir
+     * @param {string} rel
+     */
     const walk = (dir, rel) =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)))
@@ -47,6 +84,11 @@ function files(p, render = null)
     return out;
 }
 
+/**
+ * @param {string} p
+ * @param {Render | null} [render]
+ * @returns {string | null}
+ */
 function hashItem(p, render = null)
 {
     const list = files(p, render);
@@ -59,6 +101,11 @@ function hashItem(p, render = null)
 // hashItem's single-file formula, over content already in memory - for a NORMALISED comparison
 // (library-check.js restores the docs-root placeholder before hashing) where writing a probe file
 // to disk just to hash it would be wasted work.
+/**
+ * @param {string} name
+ * @param {Buffer} buf
+ * @returns {string}
+ */
 function hashBuffer(name, buf)
 {
     const h = crypto.createHash('sha256');
@@ -72,12 +119,21 @@ function hashBuffer(name, buf)
 // inside the skill: only the top-level SKILL.md changes.
 const STAMP_NEUTRAL = '`<project root>/<data root>/state/approvals/';
 const STAMP_CLAUDE = '`${CLAUDE_PROJECT_DIR}/<data root>/state/approvals/';
+/**
+ * @param {string} rel
+ * @param {string} text
+ * @returns {string}
+ */
 function renderSkillFile(rel, text)
 {
     return rel === 'SKILL.md' ? text.split(STAMP_NEUTRAL).join(STAMP_CLAUDE) : text;
 }
 
 // Write each file of an installed tree whose rendered text differs from what the copy holds.
+/**
+ * @param {string} dir
+ * @param {Render} render
+ */
 function renderTree(dir, render)
 {
     for (const [rel, buf] of files(dir) || [])
@@ -100,18 +156,25 @@ function renderTree(dir, render)
 // project's: kept byte for byte, named once with the `!!` marker every update body surfaces, never recorded
 // (`foreign` lists it for the stamp's picks), so the next run finds it unclaimed again. No `claims` is the old
 // behaviour: every copy is the stack's.
+/**
+ * @param {CopyLibraryOptions} options
+ * @returns {{ skills: Record<string, string | null>, agents: Record<string, string | null>, rules: Record<string, string | null>, foreign: string[] }}
+ */
 function copyLibrary({ sourceDir, skillsDir, agentsDir, rulesDir, skills = [], agents = [], rules = [], stamped = null, render = {}, claims = null,
     log = () => {}, note = () => {}, ruleAt = (name) => path.join(rulesDir, `${name}.md`), report = null })
 {
+    /** @type {{ skills: Record<string, string | null>, agents: Record<string, string | null>, rules: Record<string, string | null>, foreign: string[] }} */
     const out = { skills: {}, agents: {}, rules: {}, foreign: [] };
+    /** @type {PlanItem[]} */
     const plan = [
-        ...skills.map((name) => ({ kind: 'skills', label: 'skill', name, src: path.join(sourceDir, 'stack', 'skills', name), dst: path.join(skillsDir, name) })),
-        ...agents.map((name) => ({ kind: 'agents', label: 'agent', name, src: path.join(sourceDir, 'stack', 'agents', `${name}.md`), dst: path.join(agentsDir, name), file: `${name}.md` })),
-        ...rules.map((name) => ({ kind: 'rules', label: 'rule', name, src: path.join(sourceDir, 'stack', 'rules', `${name}.md`), dst: ruleAt(name) })),
+        ...skills.map((name) => ({ kind: /** @type {const} */ ('skills'), label: 'skill', name, src: path.join(sourceDir, 'stack', 'skills', name), dst: path.join(skillsDir, name) })),
+        ...agents.map((name) => ({ kind: /** @type {const} */ ('agents'), label: 'agent', name, src: path.join(sourceDir, 'stack', 'agents', `${name}.md`), dst: path.join(agentsDir, name), file: `${name}.md` })),
+        ...rules.map((name) => ({ kind: /** @type {const} */ ('rules'), label: 'rule', name, src: path.join(sourceDir, 'stack', 'rules', `${name}.md`), dst: ruleAt(name) })),
     ];
     for (const item of plan)
     {
         const renderer = render[`${item.kind}/${item.name}`];
+        /** @type {Buffer | null} */
         let body = null;
         if (renderer) { try { body = Buffer.from(renderer(fs.readFileSync(item.src, 'utf8'))); } catch { body = null; } }
         const tree = item.kind === 'skills' ? renderSkillFile : null;
@@ -119,7 +182,7 @@ function copyLibrary({ sourceDir, skillsDir, agentsDir, rulesDir, skills = [], a
         if (!want) { note(`${item.label} '${item.name}' not found in the stack source`); continue; }
         const have = hashItem(item.dst);
         if (have === want) { out[item.kind][item.name] = want; continue; }
-        const was = stamped && stamped[item.kind] ? stamped[item.kind][item.name] : undefined;
+        const was = stamped && stamped[item.kind] ? /** @type {Record<string, string>} */ (stamped[item.kind])[item.name] : undefined;
         if (have && !was && claims && !claims(item.kind, item.name))
         {
             log(`  !! ${item.label} kept: ${item.name} - a project ${item.label} of that name the stamp does not record, so it is yours; the stack's ${item.name} is not installed here - rename or remove yours, then /alfred-code:configure adds it`);
