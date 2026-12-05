@@ -285,7 +285,7 @@ async function main(cfgPath: string): Promise<number>
 
 // stdout and stderr block, so a pipe gets every byte before process.exit (macOS writes a pipe async) - the
 // prelude's blockingStdio, inline because a leg runs with only install/runtime.js beside it (blocking-stdio in meta/shared-rules.json).
-function blockingStdio(streams: NodeJS.WriteStream[] = [process.stdout, process.stderr]): void
+function blockingStdio(streams = [process.stdout, process.stderr])
 {
     for (const s of streams)
     {
