@@ -2,7 +2,7 @@
 // Phase 7b (R33) deleted the frozen shell twins (.sh, .ps1): this file used to drive
 // them directly (--print-plan / --installed-only selection filtering, hook adoption on update, the
 // empty-.claude guard, a Hidden .claude tree under pwsh) as a real subprocess for both. That logic is
-// unit-tested against the Node seed's own selection module in install-selection.test.js (filter, plan,
+// unit-tested against the Node seed's own selection module in install-selection.test.mts (filter, plan,
 // derive, adopt-hooks, adopt-always, read-back, addLines/closeLines/dropLines - all already green,
 // seed-only, no subprocess). What remains here is the environment catalog - meta/environment.json -
 // which was never twin-specific: it is read directly, with no installer subprocess in the loop.
