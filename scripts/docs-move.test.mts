@@ -1,4 +1,3 @@
-'use strict';
 // ONE DOCS ROOT - `<data root>/docs` (2.8.0, the user's ruling of 2026-10-20, D7).
 //
 // ALFRED_CODE_DOCS_PATH is retired: no run writes it, and a run that finds it in settings.json or settings.local.json
@@ -10,24 +9,68 @@
 // 2026-10-20): it moves only on `--docs-root-move move`, and `--docs-root-leave` names the entries that are the team's own,
 // left in place. There is no keep: every docs file of the stack's belongs under the data root. With no answer the key
 // stays until update asks.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import stamp from './install/stamp.js';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const docs = require('./install/docs.js');
-const { valueHash } = require('./install/stamp.js');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+isolateHookSuite();
+const require = createRequire(import.meta.url);
+const { valueHash } = stamp;
+
+// The two JavaScript modules whose inferred types do not hold here (a default of `[]` reads as `never[]`, a `() => null` hook
+// as the only shape): the members this file uses.
+interface MovePlan
+{
+    state: string; why?: string; from: string | null; handSet: boolean; shadowed: string[]; conflicts: string[];
+    keys: { file: string; value: string }[]; tracked: string[]; untracked: string[]; moves: string[]; left: string[]; unknown: string[];
+}
+interface DocsApi
+{
+    docsMovePlan(options: object): MovePlan;
+    docsMoveViews(options: { claudeDir: string }): { shared: object; personal: object; broken: string | null };
+    moveDocsRoot(options: { projectRoot: string; plan: MovePlan }): { ok: boolean; moved: number; gitMoved: number; error: string };
+}
+interface SeedRunOptions<Result, Step>
+{
+    args?: unknown; failOk?: boolean; prepare?: (repo: string) => unknown;
+    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; outs: string[]; steps: Step[] };
+    POSIX_ONLY: TestOptions;
+}
+interface HookLayout { variablesOf(root: string, options: object): { values: Record<string, string> } }
+// A capture group the pattern always fills, or one step's output: its text, a failure where it is missing.
+const partAt = (parts: readonly (string | undefined)[], index = 1): string =>
+{
+    const part = parts[index];
+    assert.ok(part !== undefined, `part ${index} of the match is there`);
+    return part;
+};
+// One step's answer of a seeded run: a failure where the run has no such step, or the step answered nothing.
+const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
+{
+    const step = steps[index];
+    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
+    return step;
+};
+const docs = require('./install/docs.js') as DocsApi;
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js') as SeedSandbox;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-move-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let seq = 0;
-const git = (root, ...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' });
-const put = (root, rel, body) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body); };
-function repo(files = {}, { commit = [] } = {})
+const git = (root: string, ...a: string[]) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+const put = (root: string, rel: string, body: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), body); };
+function repo(files: Record<string, string> = {}, { commit = [] }: { commit?: string[] } = {})
 {
     const root = path.join(TMP, `p-${seq++}`);
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
@@ -39,7 +82,7 @@ function repo(files = {}, { commit = [] } = {})
     return root;
 }
 // A hand-set root the project shares with its own files: four stack entries, two of the project's.
-const EXT = {
+const EXT: Record<string, string> = {
     'docs-ext/architecture/ARCHITECTURE.md': '# arch\n',
     'docs-ext/ORIENTATION.md': '# map\n',
     'docs-ext/mydomain/watch.json': '{}\n',
@@ -48,12 +91,12 @@ const EXT = {
     'docs-ext/README.md': '# the project\'s own\n',
     'docs-ext/guides/setup.md': '# setup\n',
 };
-const plan = (root, over = {}) => docs.docsMovePlan({ projectRoot: root, shared: { ALFRED_CODE_DOCS_PATH: 'docs-ext' }, personal: {}, scope: 'project', stamped: true, to: '.alfred/docs', ...over });
+const plan = (root: string, over: object = {}) => docs.docsMovePlan({ projectRoot: root, shared: { ALFRED_CODE_DOCS_PATH: 'docs-ext' }, personal: {}, scope: 'project', stamped: true, to: '.alfred/docs', ...over });
 
 test('the catalog no longer carries ALFRED_CODE_DOCS_PATH - no run seeds it', () =>
 {
-    const rows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
-    assert.strictEqual(rows.find((r) => r.key === 'ALFRED_CODE_DOCS_PATH'), undefined);
+    const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
+    assert.strictEqual(rows.find((r: { key: string }) => r.key === 'ALFRED_CODE_DOCS_PATH'), undefined);
 });
 
 test('plan: a key equal to <data root>/docs is a drop with nothing moved', () =>
@@ -215,7 +258,7 @@ test('move: a failure part way puts every file back where it was', POSIX_ONLY, (
 // An older install, simulated on the current seed: the settings key and the ledger name `value`, the rule is stamped
 // with it, and `files` sit where the case puts them.
 const SELECTION = 'rule alfred-docs-root\nrule alfred-git\n';
-function olderInstall(repoDir, { value = 'docs-ext', files = EXT, file = 'settings.json', ledgered = value } = {})
+function olderInstall(repoDir: string, { value = 'docs-ext', files = EXT, file = 'settings.json', ledgered = value }: { value?: string; files?: Record<string, string>; file?: string; ledgered?: string } = {})
 {
     const claude = path.join(repoDir, '.claude');
     const target = path.join(claude, file);
@@ -225,24 +268,25 @@ function olderInstall(repoDir, { value = 'docs-ext', files = EXT, file = 'settin
     const stamp = path.join(claude, 'alfred-code.stamp');
     const row = `${file}:ALFRED_CODE_DOCS_PATH=${valueHash(ledgered)}`;
     fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^managed-env: ?(.*)$/m, (_, rest) => `managed-env: ${rest ? `${rest},` : ''}${row}`));
-    const rule = require('./install/copy.js').ruleAt(repoDir, 'alfred-docs-root');
+    const rule = (require('./install/copy.js') as typeof import('./install/copy.js')).ruleAt(repoDir, 'alfred-docs-root');
+    assert.ok(rule !== undefined, 'the install carries the docs-root rule');
     fs.writeFileSync(rule, fs.readFileSync(rule, 'utf8').replace(/This install's root: `[^`]*`/, `This install's root: \`${value}\``));
     fs.rmSync(path.join(repoDir, '.alfred', 'docs'), { recursive: true, force: true });
     for (const [rel, body] of Object.entries(files)) put(repoDir, rel, body);
     return null;
 }
-const envOf = (repoDir, file) => { try { return JSON.parse(fs.readFileSync(path.join(repoDir, '.claude', file), 'utf8')).env || {}; } catch { return null; } };
-const look = (repoDir) => ({
+const envOf = (repoDir: string, file: string) => { try { return JSON.parse(fs.readFileSync(path.join(repoDir, '.claude', file), 'utf8')).env || {}; } catch { return null; } };
+const look = (repoDir: string) => ({
     key: (envOf(repoDir, 'settings.json') || {}).ALFRED_CODE_DOCS_PATH,
     local: (envOf(repoDir, 'settings.local.json') || {}).ALFRED_CODE_DOCS_PATH,
-    rule: /This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.js').ruleAt(repoDir, 'alfred-docs-root'), 'utf8'))[1],
+    rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.js').ruleAt(repoDir, 'alfred-docs-root'), 'utf8')) ?? []),
     ledger: /ALFRED_CODE_DOCS_PATH/.test(fs.readFileSync(path.join(repoDir, '.claude', 'alfred-code.stamp'), 'utf8')),
     // the map arrives at the awareness home: the same update's architecture move (docs.migrateArchitecture) carries it on
     moved: ['awareness/ARCHITECTURE-AWARENESS.md', 'ORIENTATION.md', 'mydomain/NOTES.md'].filter((rel) => fs.existsSync(path.join(repoDir, '.alfred', 'docs', ...rel.split('/')))),
     gate: fs.existsSync(path.join(repoDir, '.alfred', 'state', 'approvals', 'COMMIT-GATE')),
     left: fs.existsSync(path.join(repoDir, 'docs-ext')) ? fs.readdirSync(path.join(repoDir, 'docs-ext')).sort() : null,
 });
-const updateArgs = (...extra) => ['--scope', 'project', '--installed-only', ...extra];
+const updateArgs = (...extra: string[]) => ['--scope', 'project', '--installed-only', ...extra];
 
 for (const scope of ['project', 'user', 'local'])
 test(`installer (${scope} scope): a fresh install writes no ALFRED_CODE_DOCS_PATH and stamps the rule with <data root>/docs`, POSIX_ONLY, () =>
@@ -259,15 +303,15 @@ test('installer: update moves the stack\'s docs from a leftover root and removes
         args: [['--scope', 'project'], updateArgs(), updateArgs()],
         each: (r, i) => { if (i === 0) olderInstall(r); return i === 0 ? null : look(r); },
     });
-    assert.match(outs[1], /docs root: moved docs-ext -> \.alfred\/docs \(5 file\(s\), 0 through git mv\)/, outs[1]);
-    assert.match(outs[1], /docs root: docs-ext keeps README\.md, guides - not the stack's, left in place/, outs[1]);
-    assert.match(outs[1], /settings\.json env: ALFRED_CODE_DOCS_PATH 'docs-ext' removed/, outs[1]);
-    assert.deepStrictEqual(steps[1], {
+    assert.match(partAt(outs, 1), /docs root: moved docs-ext -> \.alfred\/docs \(5 file\(s\), 0 through git mv\)/, partAt(outs, 1));
+    assert.match(partAt(outs, 1), /docs root: docs-ext keeps README\.md, guides - not the stack's, left in place/, partAt(outs, 1));
+    assert.match(partAt(outs, 1), /settings\.json env: ALFRED_CODE_DOCS_PATH 'docs-ext' removed/, partAt(outs, 1));
+    assert.deepStrictEqual(stepAt(steps, 1), {
         key: undefined, local: undefined, rule: '.alfred/docs', ledger: false,
         moved: ['awareness/ARCHITECTURE-AWARENESS.md', 'ORIENTATION.md', 'mydomain/NOTES.md'], gate: true, left: ['README.md', 'guides'],
     });
-    assert.doesNotMatch(outs[2], /docs root:|ALFRED_CODE_DOCS_PATH/, 'a second update finds nothing to do');
-    assert.deepStrictEqual(steps[2], steps[1]);
+    assert.doesNotMatch(partAt(outs, 2), /docs root:|ALFRED_CODE_DOCS_PATH/, 'a second update finds nothing to do');
+    assert.deepStrictEqual(stepAt(steps, 2), stepAt(steps, 1));
 });
 
 test('installer: a clash keeps the key and names it; clearing it lets the next update move', POSIX_ONLY, () =>
@@ -282,11 +326,11 @@ test('installer: a clash keeps the key and names it; clearing it lets the next u
             return seen;
         },
     });
-    assert.match(outs[1], /!! docs root: docs-ext not moved - 1 file\(s\) already at \.alfred\/docs: ORIENTATION\.md - ALFRED_CODE_DOCS_PATH stays, so the hooks keep reading docs-ext/, outs[1]);
+    assert.match(partAt(outs, 1), /!! docs root: docs-ext not moved - 1 file\(s\) already at \.alfred\/docs: ORIENTATION\.md - ALFRED_CODE_DOCS_PATH stays, so the hooks keep reading docs-ext/, partAt(outs, 1));
     // The kept key carries its ledger row as recorded, so the next run still knows the stack wrote it.
-    assert.deepStrictEqual([steps[1].key, steps[1].rule, steps[1].ledger, steps[1].moved], ['docs-ext', 'docs-ext', true, ['ORIENTATION.md']], 'only their own file sits at the new root');
-    assert.match(outs[2], /docs root: moved docs-ext -> \.alfred\/docs/, outs[2]);
-    assert.deepStrictEqual([steps[2].key, steps[2].rule, steps[2].ledger], [undefined, '.alfred/docs', false]);
+    assert.deepStrictEqual([stepAt(steps, 1).key, stepAt(steps, 1).rule, stepAt(steps, 1).ledger, stepAt(steps, 1).moved], ['docs-ext', 'docs-ext', true, ['ORIENTATION.md']], 'only their own file sits at the new root');
+    assert.match(partAt(outs, 2), /docs root: moved docs-ext -> \.alfred\/docs/, partAt(outs, 2));
+    assert.deepStrictEqual([stepAt(steps, 2).key, stepAt(steps, 2).rule, stepAt(steps, 2).ledger], [undefined, '.alfred/docs', false]);
 });
 
 // Found by the temp-project matrix: over a 2.7.0 ledger row (the seeded `.alfred/docs`) and a hand-set root, a clash also
@@ -298,8 +342,8 @@ test('installer: a clash over a hand-changed key says only the docs step\'s line
         args: [['--scope', 'project'], updateArgs()], inspect: look,
         each: (r, i) => { if (i === 0) { olderInstall(r, { ledgered: '.alfred/docs' }); put(r, '.alfred/docs/ORIENTATION.md', '# theirs\n'); } return null; },
     });
-    assert.match(outs[1], /!! docs root: docs-ext not moved/, outs[1]);
-    assert.doesNotMatch(outs[1], /ALFRED_CODE_DOCS_PATH[^\n]*(yours|is yours)/, outs[1]);
+    assert.match(partAt(outs, 1), /!! docs root: docs-ext not moved/, partAt(outs, 1));
+    assert.doesNotMatch(partAt(outs, 1), /ALFRED_CODE_DOCS_PATH[^\n]*(yours|is yours)/, partAt(outs, 1));
     assert.deepStrictEqual([result.key, result.rule], ['docs-ext', 'docs-ext'], 'the key stays until the clash is cleared');
 });
 
@@ -311,16 +355,16 @@ test('installer: a hand-set root is not moved unasked - the key stays and a !! l
         args: [['--scope', 'project'], updateArgs(), updateArgs('--docs-root-move', 'move'), updateArgs()],
         each: (r, i) => (i === 0 ? olderInstall(r, { ledgered: '.alfred/docs' }) : look(r)),
     });
-    assert.match(outs[1], /!! docs root: docs-ext was set by hand - nothing moved yet; \/alfred-code:update asks which of ORIENTATION\.md, architecture\/, flow\/, mydomain\/ are the team's own - those stay, the rest move to \.alfred\/docs/, outs[1]);
-    assert.deepStrictEqual([steps[1].key, steps[1].rule, steps[1].moved], ['docs-ext', 'docs-ext', []]);
+    assert.match(partAt(outs, 1), /!! docs root: docs-ext was set by hand - nothing moved yet; \/alfred-code:update asks which of ORIENTATION\.md, architecture\/, flow\/, mydomain\/ are the team's own - those stay, the rest move to \.alfred\/docs/, partAt(outs, 1));
+    assert.deepStrictEqual([stepAt(steps, 1).key, stepAt(steps, 1).rule, stepAt(steps, 1).moved], ['docs-ext', 'docs-ext', []]);
     // 'Nothing moved yet' means nothing: the 2.8.0 layout pass leaves an unanswered hand-set root alone too - it re-laid
     // the team's folder out by name, flow/ into the data root's state/ (final review 2026-10-20b).
-    assert.ok(steps[1].left.includes('flow'), `the hand-set root keeps flow/ until the ask is answered: ${steps[1].left}`);
-    assert.strictEqual(steps[1].gate, false, 'no receipt left the hand-set root');
-    assert.match(outs[2], /docs root: moved docs-ext -> \.alfred\/docs/, outs[2]);
-    assert.deepStrictEqual([steps[2].key, steps[2].rule, steps[2].left], [undefined, '.alfred/docs', ['README.md', 'guides']]);
-    assert.doesNotMatch(outs[3], /docs root/, outs[3]);
-    assert.deepStrictEqual(steps[3], steps[2], 'a re-run changes nothing');
+    assert.ok(stepAt(steps, 1).left?.includes('flow'), `the hand-set root keeps flow/ until the ask is answered: ${stepAt(steps, 1).left}`);
+    assert.strictEqual(stepAt(steps, 1).gate, false, 'no receipt left the hand-set root');
+    assert.match(partAt(outs, 2), /docs root: moved docs-ext -> \.alfred\/docs/, partAt(outs, 2));
+    assert.deepStrictEqual([stepAt(steps, 2).key, stepAt(steps, 2).rule, stepAt(steps, 2).left], [undefined, '.alfred/docs', ['README.md', 'guides']]);
+    assert.doesNotMatch(partAt(outs, 3), /docs root/, partAt(outs, 3));
+    assert.deepStrictEqual(stepAt(steps, 3), stepAt(steps, 2), 'a re-run changes nothing');
 });
 
 // No keep (the user's answer of 2026-10-20): the entries the user marks as the team's own stay, the rest move, and the
@@ -331,11 +375,11 @@ test('installer: --docs-root-leave keeps the team\'s own entries in place, moves
         args: [['--scope', 'project'], updateArgs('--docs-root-move', 'move', '--docs-root-leave', 'architecture/'), updateArgs()],
         each: (r, i) => (i === 0 ? olderInstall(r, { ledgered: '.alfred/docs' }) : look(r)),
     });
-    assert.match(outs[1], /docs root: moved docs-ext -> \.alfred\/docs/, outs[1]);
-    assert.match(outs[1], /docs root: docs-ext keeps README\.md, architecture, guides/, outs[1]);
-    assert.deepStrictEqual([steps[1].key, steps[1].rule, steps[1].moved, steps[1].left], [undefined, '.alfred/docs', ['ORIENTATION.md', 'mydomain/NOTES.md'], ['README.md', 'architecture', 'guides']]);
-    assert.doesNotMatch(outs[2], /docs root/, outs[2]);
-    assert.deepStrictEqual(steps[2], steps[1], 'a re-run changes nothing');
+    assert.match(partAt(outs, 1), /docs root: moved docs-ext -> \.alfred\/docs/, partAt(outs, 1));
+    assert.match(partAt(outs, 1), /docs root: docs-ext keeps README\.md, architecture, guides/, partAt(outs, 1));
+    assert.deepStrictEqual([stepAt(steps, 1).key, stepAt(steps, 1).rule, stepAt(steps, 1).moved, stepAt(steps, 1).left], [undefined, '.alfred/docs', ['ORIENTATION.md', 'mydomain/NOTES.md'], ['README.md', 'architecture', 'guides']]);
+    assert.doesNotMatch(partAt(outs, 2), /docs root/, partAt(outs, 2));
+    assert.deepStrictEqual(stepAt(steps, 2), stepAt(steps, 1), 'a re-run changes nothing');
 });
 
 test('installer: a --docs-root-leave name that is not the stack\'s moves nothing - a typo never moves the folder it meant to keep', POSIX_ONLY, () =>
@@ -344,9 +388,9 @@ test('installer: a --docs-root-leave name that is not the stack\'s moves nothing
         args: [['--scope', 'project'], updateArgs('--docs-root-move', 'move', '--docs-root-leave', 'architektur')], inspect: look,
         each: (r, i) => (i === 0 ? olderInstall(r, { ledgered: '.alfred/docs' }) : null),
     });
-    assert.match(outs[1], /!! docs root: --docs-root-leave names architektur, not one of the stack's entries at docs-ext \(ORIENTATION\.md, architecture\/, flow\/, mydomain\/\) - nothing moved; ALFRED_CODE_DOCS_PATH stays/, outs[1]);
+    assert.match(partAt(outs, 1), /!! docs root: --docs-root-leave names architektur, not one of the stack's entries at docs-ext \(ORIENTATION\.md, architecture\/, flow\/, mydomain\/\) - nothing moved; ALFRED_CODE_DOCS_PATH stays/, partAt(outs, 1));
     assert.deepStrictEqual([result.key, result.rule, result.moved], ['docs-ext', 'docs-ext', []]);
-    assert.ok(result.left.includes('flow') && !result.gate, `nothing re-laid out either: ${result.left}`);
+    assert.ok(result.left?.includes('flow') && !result.gate, `nothing re-laid out either: ${result.left}`);
 });
 
 test('installer: a key equal to <data root>/docs is removed with nothing moved', POSIX_ONLY, () =>
@@ -355,8 +399,8 @@ test('installer: a key equal to <data root>/docs is removed with nothing moved',
         args: [['--scope', 'project'], updateArgs()], inspect: look,
         each: (r, i) => (i === 0 ? olderInstall(r, { value: '.alfred/docs', files: { '.alfred/docs/architecture/ARCHITECTURE.md': '# arch\n' } }) : null),
     });
-    assert.match(outs[1], /settings\.json env: ALFRED_CODE_DOCS_PATH '\.alfred\/docs' removed/, outs[1]);
-    assert.doesNotMatch(outs[1], /docs root: moved/);
+    assert.match(partAt(outs, 1), /settings\.json env: ALFRED_CODE_DOCS_PATH '\.alfred\/docs' removed/, partAt(outs, 1));
+    assert.doesNotMatch(partAt(outs, 1), /docs root: moved/);
     assert.deepStrictEqual([result.key, result.rule, result.ledger, result.moved], [undefined, '.alfred/docs', false, ['awareness/ARCHITECTURE-AWARENESS.md']]);
 });
 
@@ -372,8 +416,8 @@ test('installer: a root in settings.local.json at project scope moves too, and b
             return null;
         },
     });
-    assert.match(outs[1], /docs root: moved docs-ext -> \.alfred\/docs/, outs[1]);
-    assert.match(outs[1], /settings\.local\.json env: ALFRED_CODE_DOCS_PATH 'docs-ext' removed/, outs[1]);
+    assert.match(partAt(outs, 1), /docs root: moved docs-ext -> \.alfred\/docs/, partAt(outs, 1));
+    assert.match(partAt(outs, 1), /settings\.local\.json env: ALFRED_CODE_DOCS_PATH 'docs-ext' removed/, partAt(outs, 1));
     assert.deepStrictEqual([result.key, result.local, result.rule], [undefined, undefined, '.alfred/docs']);
 });
 
@@ -383,7 +427,7 @@ test('installer: a local-scope run leaves a settings.json key it does not write,
         args: [['--scope', 'local'], ['--scope', 'local', '--installed-only']], inspect: look,
         each: (r, i) => (i === 0 ? olderInstall(r) : null),
     });
-    assert.match(outs[1], /!! docs root: settings\.json sets ALFRED_CODE_DOCS_PATH 'docs-ext', which a local-scope run does not write - nothing moved/, outs[1]);
+    assert.match(partAt(outs, 1), /!! docs root: settings\.json sets ALFRED_CODE_DOCS_PATH 'docs-ext', which a local-scope run does not write - nothing moved/, partAt(outs, 1));
     assert.deepStrictEqual([result.key, result.rule, result.moved], ['docs-ext', 'docs-ext', []]);
 });
 
@@ -399,9 +443,9 @@ test('installer: a settings file that does not parse moves nothing and leaves th
             fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\}\s*$/, ',}'));
             return null;
         },
-        inspect: (r) => ({ rule: /This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.js').ruleAt(r, 'alfred-docs-root'), 'utf8'))[1], ext: fs.existsSync(path.join(r, 'docs-ext', 'architecture')) }),
+        inspect: (r) => ({ rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.js').ruleAt(r, 'alfred-docs-root'), 'utf8')) ?? []), ext: fs.existsSync(path.join(r, 'docs-ext', 'architecture')) }),
     });
-    assert.doesNotMatch(outs[1], /docs root: moved/);
+    assert.doesNotMatch(partAt(outs, 1), /docs root: moved/);
     assert.deepStrictEqual(result, { rule: 'docs-ext', ext: true });
 });
 
@@ -412,7 +456,7 @@ test('installer: tracked docs move as staged renames, and an ignored old root st
         each: (r, i) => { if (i === 0) { olderInstall(r); git(r, 'add', '-f', 'docs-ext/architecture/ARCHITECTURE.md'); git(r, '-c', 'user.email=x@example.invalid', '-c', 'user.name=x', 'commit', '-qm', 'docs'); } return null; },
         inspect: (r) => git(r, 'status', '--porcelain', '--', 'docs-ext', '.alfred/docs/awareness'),
     });
-    assert.match(tracked.outs[1], /docs root: moved docs-ext -> \.alfred\/docs \(5 file\(s\), 1 through git mv - staged as renames, commit them\)/, tracked.outs[1]);
+    assert.match(partAt(tracked.outs, 1), /docs root: moved docs-ext -> \.alfred\/docs \(5 file\(s\), 1 through git mv - staged as renames, commit them\)/, partAt(tracked.outs, 1));
     assert.match(tracked.result, /^R {2}docs-ext\/architecture\/ARCHITECTURE\.md -> \.alfred\/docs\/awareness\/ARCHITECTURE-AWARENESS\.md$/m);
 
     const ignored = seedRun(['install', 'update'], SELECTION, {
@@ -428,16 +472,16 @@ test('installer: tracked docs move as staged renames, and an ignored old root st
             fs.writeFileSync(f, JSON.stringify(st, null, 2));
             return null;
         },
-        inspect: (r) => ({ versioning: require('../stack/hooks/layout.js').variablesOf(r, { env: { CLAUDE_CONFIG_DIR: path.join(path.dirname(r), 'acct') } }).values.ALFRED_CODE_DOCS_VERSIONING, status: git(r, 'status', '--porcelain', '--untracked-files=all', '--', '.alfred/docs') }),
+        inspect: (r) => ({ versioning: (require('../stack/hooks/layout.js') as HookLayout).variablesOf(r, { env: { CLAUDE_CONFIG_DIR: path.join(path.dirname(r), 'acct') } }).values.ALFRED_CODE_DOCS_VERSIONING, status: git(r, 'status', '--porcelain', '--untracked-files=all', '--', '.alfred/docs') }),
     });
-    assert.match(ignored.outs[1], /ALFRED_CODE_DOCS_VERSIONING 'git' -> 'local' \(the old root was kept out of git\)/, ignored.outs[1]);
+    assert.match(partAt(ignored.outs, 1), /ALFRED_CODE_DOCS_VERSIONING 'git' -> 'local' \(the old root was kept out of git\)/, partAt(ignored.outs, 1));
     assert.deepStrictEqual(ignored.result, { versioning: 'local', status: '' });
 });
 
 test('installer: hook state a stale session writes under the old default after the move is folded in at the next start', POSIX_ONLY, () =>
 {
-    const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-    const run = (r, file, payload) => execFileSync(process.execPath, [path.join(HOOKS, file)], { cwd: r, input: JSON.stringify(payload), encoding: 'utf8',
+    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+    const run = (r: string, file: string, payload: object) => execFileSync(process.execPath, [path.join(HOOKS, file)], { cwd: r, input: JSON.stringify(payload), encoding: 'utf8',
         env: { ...process.env, CLAUDE_PROJECT_DIR: r, ALFRED_CODE_TURN_CHECK: '1' } });
     const OLD = { '.claude/docs/architecture/ARCHITECTURE.md': '# arch\n', '.claude/docs/flow/COMMIT-GATE': 'VERIFIED x\n' };
     const { outs, result } = seedRun(['install', 'update'], SELECTION, {
@@ -449,32 +493,32 @@ test('installer: hook state a stale session writes under the old default after t
             put(r, '.claude/docs/flow/turn-check-stale', `${new Date().toISOString()}\n`);
             run(r, 'docs-session.js', { hook_event_name: 'SessionStart', session_id: 'fresh', cwd: r });
             run(r, 'docs-session.js', { hook_event_name: 'SessionStart', session_id: 'again', cwd: r });
-            const at = (rel) => path.join(r, rel);
+            const at = (rel: string) => path.join(r, rel);
             // its 2.8.0 home, never the docs root's retired flow/ (audit 2026-10-20b, the hooks track)
             return { key: envOf(r, 'settings.json').ALFRED_CODE_DOCS_PATH, old: fs.existsSync(at('.claude/docs')), row: fs.readFileSync(at('.alfred/state/sessions/turn-check-stale'), 'utf8'),
                 retired: fs.existsSync(at('.alfred/docs/flow')),
                 log: fs.readFileSync(at('.alfred/statistics/docs-log.jsonl'), 'utf8'), moved: fs.existsSync(at('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md')) };
         },
     });
-    assert.match(outs[1], /docs root: moved \.claude\/docs -> \.alfred\/docs/, outs[1]);
+    assert.match(partAt(outs, 1), /docs root: moved \.claude\/docs -> \.alfred\/docs/, partAt(outs, 1));
     assert.strictEqual(result.key, undefined);
     assert.strictEqual(result.old, false, 'the stranded root is gone after the next start');
     assert.match(result.row, /^\d{4}-\d{2}-\d{2}T/, 'its marker now sits under the data root\'s state/sessions/');
     assert.strictEqual(result.retired, false, 'the fold writes no docs-root flow/');
     assert.strictEqual(result.moved, true, 'the moved docs are untouched');
-    assert.strictEqual(result.log.match(/"event":"stranded-root"/g).length, 1, 'a second start finds nothing');
+    assert.strictEqual(result.log.match(/"event":"stranded-root"/g)?.length, 1, 'a second start finds nothing');
 });
 
 // 2.2.2: superpowers/ (the dropped superpowers plugin's folder name) goes - every folder in it moves up to the docs root.
 for (const scope of ['project', 'user', 'local'])
 test(`installer (${scope} scope): an update moves every folder under superpowers/ up to the docs root, a fresh install makes none, a re-run is quiet`, POSIX_ONLY, () =>
 {
-    const at = (r, rel) => path.join(r, '.alfred', 'docs', ...rel.split('/'));
+    const at = (r: string, rel: string) => path.join(r, '.alfred', 'docs', ...rel.split('/'));
     const { outs, steps } = seedRun(['install', 'update', 'update'], SELECTION, {
         args: [['--scope', scope], ['--scope', scope, '--installed-only'], ['--scope', scope, '--installed-only']],
         each: (r, i) =>
         {
-            const read = (rel) => fs.existsSync(at(r, rel)) && fs.readFileSync(at(r, rel), 'utf8');
+            const read = (rel: string) => fs.existsSync(at(r, rel)) && fs.readFileSync(at(r, rel), 'utf8');
             // 2.8.0: a plan the superpowers/ move brings up continues to work/plans/ in the same run (docs.migrateLayout)
             const seen = { superpowers: fs.existsSync(at(r, 'superpowers')), plan: read('work/plans/cart.md'), sdd: read('sdd/ledger.md') };
             if (i === 0)
@@ -487,23 +531,23 @@ test(`installer (${scope} scope): an update moves every folder under superpowers
             return seen;
         },
     });
-    assert.deepStrictEqual(steps[0], { superpowers: false, plan: false, sdd: false }, 'a fresh install creates no superpowers/');
-    assert.match(outs[1], /docs migration \(superpowers\): superpowers\/plans\/ -> plans\//, outs[1]);
-    assert.match(outs[1], /docs migration \(superpowers\): superpowers\/sdd\/ -> sdd\//, outs[1]);
-    assert.match(outs[1], /layout: \.alfred\/docs\/plans -> \.alfred\/docs\/work\/plans \(1 file\)/, outs[1]);
-    assert.match(outs[2], /layout: current/, 'a re-run moves nothing');
-    assert.deepStrictEqual(steps[1], { superpowers: false, plan: '# cart - plan\n', sdd: 'ledger\n' }, 'every folder moved and the emptied one went');
-    assert.doesNotMatch(outs[2], /docs migration \(superpowers\)/, 'a re-run moves nothing');
-    assert.deepStrictEqual(steps[2], steps[1]);
+    assert.deepStrictEqual(stepAt(steps, 0), { superpowers: false, plan: false, sdd: false }, 'a fresh install creates no superpowers/');
+    assert.match(partAt(outs, 1), /docs migration \(superpowers\): superpowers\/plans\/ -> plans\//, partAt(outs, 1));
+    assert.match(partAt(outs, 1), /docs migration \(superpowers\): superpowers\/sdd\/ -> sdd\//, partAt(outs, 1));
+    assert.match(partAt(outs, 1), /layout: \.alfred\/docs\/plans -> \.alfred\/docs\/work\/plans \(1 file\)/, partAt(outs, 1));
+    assert.match(partAt(outs, 2), /layout: current/, 'a re-run moves nothing');
+    assert.deepStrictEqual(stepAt(steps, 1), { superpowers: false, plan: '# cart - plan\n', sdd: 'ledger\n' }, 'every folder moved and the emptied one went');
+    assert.doesNotMatch(partAt(outs, 2), /docs migration \(superpowers\)/, 'a re-run moves nothing');
+    assert.deepStrictEqual(stepAt(steps, 2), stepAt(steps, 1));
 });
 
 test('preflight: no data-move line; only a hand-set root gets a docs-move offer', POSIX_ONLY, () =>
 {
     const root = repo(EXT);
     fs.writeFileSync(path.join(root, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs-ext' } }));
-    const stampWith = (value) => fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), `version: 2.7.0\nsha: 0000000\nmanaged-env: settings.json:ALFRED_CODE_DOCS_PATH=${valueHash(value)}\n`);
-    const snap = path.join(__dirname, '..');
-    const run = () => require('node:child_process').spawnSync(process.execPath, [path.join(snap, 'scripts', 'update-preflight.js'), '--snapshot', snap, '--root', root, '--fixture', path.join(TMP, 'none.json')], { encoding: 'utf8' });
+    const stampWith = (value: string) => fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), `version: 2.7.0\nsha: 0000000\nmanaged-env: settings.json:ALFRED_CODE_DOCS_PATH=${valueHash(value)}\n`);
+    const snap = path.join(import.meta.dirname, '..');
+    const run = () => spawnSync(process.execPath, [path.join(snap, 'scripts', 'update-preflight.js'), '--snapshot', snap, '--root', root, '--fixture', path.join(TMP, 'none.json')], { encoding: 'utf8' });
     stampWith('docs-ext');
     const seeded = run();
     assert.doesNotMatch(seeded.stdout, /^data-move:/m, seeded.stdout + seeded.stderr);
@@ -516,7 +560,7 @@ test('preflight: no data-move line; only a hand-set root gets a docs-move offer'
 test('preflight --log: a moved docs root asks for a restart - the loaded rule still names the old one', () =>
 {
     const log = path.join(TMP, `install-${seq++}.log`);
-    const logMode = () => require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'update-preflight.js'), '--log', log], { encoding: 'utf8' }).stdout;
+    const logMode = () => spawnSync(process.execPath, [path.join(import.meta.dirname, 'update-preflight.js'), '--log', log], { encoding: 'utf8' }).stdout;
     fs.writeFileSync(log, '==> mcps=0\n');
     assert.match(logMode(), /^restart: no$/m);
     fs.writeFileSync(log, '==> mcps=0\n==> docs root: moved docs-ext -> .alfred/docs (2 file(s), 0 through git mv) - the rule is re-stamped\n');
