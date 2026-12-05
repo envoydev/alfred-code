@@ -295,7 +295,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   `~/.nvm/versions/node/<version>/` folder is gone with `nvm uninstall` of that version, and every hook then fails to start, so
   the dispatchers' `onFailure: "block"` refuses every shell and file call. The core's `library-stamp.js` says so once, on a
   `startup` SessionStart only (not a resume, compact or clear), and init and update print the same line, both from
-  `scripts/install/node-path.js` (`nvmPathWarning`, pure, read from the plugin's own tree and failing open to no line where an
+  `scripts/install/node-path.mts` (`nvmPathWarning`, pure, read from the plugin's own tree and failing open to no line where an
   older layout lacks it). It reads `process.execPath` and the PATH at that start: no `~/.nvm/current/bin/node` that exists on
   the PATH (a dangling link does not count) is the whole test. What it does not cover: Windows, fnm, Volta, asdf and a node
   moved by hand, and a user who sees the line and keeps the versioned node - the hooks then fail as before, and the fix stays the

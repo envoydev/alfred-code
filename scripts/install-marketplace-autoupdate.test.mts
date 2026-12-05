@@ -1,19 +1,23 @@
-'use strict';
 // scripts/install/marketplace-autoupdate.js - Claude Code's auto-update for the stack's marketplace, offered once by
 // /alfred-code:init (U01 of the 2026-11-03 usage audit). Where the flag lives is the docs' order
 // (https://code.claude.com/docs/en/plugins/loading.md, 'When auto-update runs'): `autoUpdate` on the marketplace's
 // `extraKnownMarketplaces` entry in a settings file, then on its known_marketplaces.json entry, then off. A yes or a
 // no is written to the account settings.json's entry alone - never another marketplace's, never another key.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import * as au from './install/marketplace-autoupdate-command.mts';
 
-const au = require('./install/marketplace-autoupdate.js');
+// What a JSON file read from disk holds: the shape is the file's, not the type's.
+type Json = ReturnType<typeof JSON.parse>;
+// What a case plants in each file of its world: an object, the text of a file, or nothing.
+interface WorldSpec { known?: unknown; user?: unknown; project?: unknown; local?: unknown; managed?: unknown }
+interface World { acct: string; root: string; managedFile: string; userFile: string; env: Record<string, string> }
 
-const SCRIPT = path.join(__dirname, 'install', 'marketplace-autoupdate.js');
+const SCRIPT = path.join(import.meta.dirname, 'install', 'marketplace-autoupdate.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'mkt-autoupdate-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -21,14 +25,14 @@ const STACK = { source: 'github', repo: 'envoydev/plugins-marketplaces' };
 const OTHER = { source: 'github', repo: 'someone/else' };
 let seq = 0;
 // A throwaway account dir, a project and a managed file path that does not exist - never the real ones.
-function world({ known, user, project, local, managed } = {})
+function world({ known, user, project, local, managed }: WorldSpec = {}): World
 {
     const top = path.join(TMP, `w-${seq++}`);
     const acct = path.join(top, 'acct');
     const root = path.join(top, 'proj');
     fs.mkdirSync(path.join(acct, 'plugins'), { recursive: true });
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
-    const put = (file, v) => { if (v !== undefined) fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v, null, 2)); };
+    const put = (file: string, v: unknown): void => { if (v !== undefined) fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v, null, 2)); };
     put(path.join(acct, 'plugins', 'known_marketplaces.json'), known);
     put(path.join(acct, 'settings.json'), user);
     put(path.join(root, '.claude', 'settings.json'), project);
@@ -37,10 +41,10 @@ function world({ known, user, project, local, managed } = {})
     if (managed !== undefined) { fs.mkdirSync(path.dirname(managedFile), { recursive: true }); put(managedFile, managed); }
     return { acct, root, managedFile, userFile: path.join(acct, 'settings.json'), env: { CLAUDE_CONFIG_DIR: acct, HOME: path.join(top, 'home') } };
 }
-const KNOWN = (extra = {}) => ({ envoydev: { source: STACK, installLocation: '/x', lastUpdated: '2026-11-01T00:00:00.000Z', ...extra } });
-const opts = (w, env = {}) => ({ projectRoot: w.root, env: { ...w.env, ...env }, managedFile: w.managedFile });
-const read = (f) => fs.readFileSync(f, 'utf8');
-const json = (f) => JSON.parse(read(f));
+const KNOWN = (extra: Record<string, unknown> = {}) => ({ envoydev: { source: STACK, installLocation: '/x', lastUpdated: '2026-11-01T00:00:00.000Z', ...extra } });
+const opts = (w: World, env: Record<string, string> = {}) => ({ projectRoot: w.root, env: { ...w.env, ...env }, managedFile: w.managedFile });
+const read = (f: string): string => fs.readFileSync(f, 'utf8');
+const json = (f: string): Json => JSON.parse(read(f));
 
 test('not registered: no marketplace of the stack on this account - not asked', () =>
 {
@@ -56,6 +60,7 @@ test('registered with no choice anywhere: ask; a yes adds the entry with the kno
 {
     const w = world({ known: KNOWN(), user: { theme: 'dark', enabledPlugins: { 'alfred-code@envoydev': true } } });
     const s = au.autoUpdateState(opts(w));
+    assert.ok(s.state !== 'not-asked', 'a marketplace is named');
     assert.deepStrictEqual([s.state, s.key], ['ask', 'envoydev']);
     assert.strictEqual(au.stateLine(s), 'auto-update: ask envoydev');
     const r = au.applyAutoUpdate({ ...opts(w), value: true });
@@ -113,14 +118,15 @@ test('a no writes autoUpdate false, so no later init asks; the user can still sa
 
 test('garbage, empty or a wrong shape is never written over: the line names the file', () =>
 {
-    for (const [label, spec] of [
+    const specs: [string, WorldSpec][] = [
         ['garbage settings', { known: KNOWN(), user: '{ not json' }],
         ['empty settings', { known: KNOWN(), user: '' }],
         ['garbage known', { known: '[[[', user: { a: 1 } }],
         ['settings an array', { known: KNOWN(), user: [] }],
         ['extraKnownMarketplaces a string', { known: KNOWN(), user: { extraKnownMarketplaces: 'x' } }],
         ['the entry a string', { known: KNOWN(), user: { extraKnownMarketplaces: { envoydev: 'x' } } }],
-    ])
+    ];
+    for (const [label, spec] of specs)
     {
         const w = world(spec);
         const before = fs.existsSync(w.userFile) ? read(w.userFile) : null;
@@ -229,6 +235,7 @@ test('the stack under another key (a fork, a renamed registration) and the alias
 {
     const fork = world({ known: { mine: { source: STACK } } });
     const s = au.autoUpdateState(opts(fork));
+    assert.ok(s.state !== 'not-asked', 'a marketplace is named');
     assert.deepStrictEqual([s.state, s.key], ['ask', 'mine']);
     au.applyAutoUpdate({ ...opts(fork), value: true });
     assert.deepStrictEqual(json(fork.userFile).extraKnownMarketplaces.mine, { source: STACK, autoUpdate: true });
@@ -243,7 +250,7 @@ test('the stack under another key (a fork, a renamed registration) and the alias
 test('CLI: --check by default, --apply and --decline print one line, two modes refuse', () =>
 {
     const w = world({ known: KNOWN() });
-    const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args, '--root', w.root, '--managed-file', w.managedFile], { env: { ...process.env, ...w.env, DISABLE_UPDATES: '', DISABLE_AUTOUPDATER: '', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' }, encoding: 'utf8' });
+    const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args, '--root', w.root, '--managed-file', w.managedFile], { env: { ...process.env, ...w.env, DISABLE_UPDATES: '', DISABLE_AUTOUPDATER: '', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' }, encoding: 'utf8' });
     const check = run();
     assert.strictEqual(check.status, 0, check.stderr);
     assert.strictEqual(check.stdout.trim(), 'auto-update: ask envoydev');
@@ -266,8 +273,8 @@ test('D10: the marketplace the core is installed from is the stack\'s, whatever 
 {
     const dir = path.join(TMP, 'local-clone');
     const LOCAL = { 'alfred-dev': { source: { source: 'directory', path: dir }, installLocation: dir, lastUpdated: '2026-11-01T00:00:00.000Z' } };
-    const reg = (w, plugins) => fs.writeFileSync(path.join(w.acct, 'plugins', 'installed_plugins.json'), typeof plugins === 'string' ? plugins : JSON.stringify({ version: 2, plugins }, null, 2));
-    const keyOf = (w, env) => { const s = au.autoUpdateState(opts(w, env)); return s.state === 'not-asked' ? 'not-asked' : s.key; };
+    const reg = (w: World, plugins: unknown): void => fs.writeFileSync(path.join(w.acct, 'plugins', 'installed_plugins.json'), typeof plugins === 'string' ? plugins : JSON.stringify({ version: 2, plugins }, null, 2));
+    const keyOf = (w: World, env?: Record<string, string>): string | undefined => { const s = au.autoUpdateState(opts(w, env)); return s.state === 'not-asked' ? 'not-asked' : s.key; };
 
     const w = world({ known: LOCAL });
     assert.strictEqual(keyOf(w), 'not-asked', 'no install record and no ALFRED_CODE_MARKETPLACE: as before');
@@ -321,6 +328,7 @@ test('READER-3: a moved plugins root holds known_marketplaces.json and installed
     fs.mkdirSync(moved, { recursive: true });
     fs.writeFileSync(path.join(moved, 'known_marketplaces.json'), JSON.stringify(KNOWN({ autoUpdate: true })));
     const s = au.autoUpdateState(opts(w, { [VAR]: moved }));
+    assert.ok(s.state === 'on', 'set: the moved root');
     assert.deepStrictEqual([s.state, s.key], ['on', 'envoydev'], 'set: the moved root');
     assert.match(s.where, new RegExp(moved.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     for (const v of [undefined, '', '  ']) assert.strictEqual(au.autoUpdateState(opts(w, v === undefined ? {} : { [VAR]: v })).state, 'not-asked', `${JSON.stringify(v)}: <config>/plugins, which holds nothing`);
@@ -329,5 +337,7 @@ test('READER-3: a moved plugins root holds known_marketplaces.json and installed
     fs.writeFileSync(path.join(moved, 'known_marketplaces.json'), JSON.stringify({ mine: { source: local } }));
     assert.strictEqual(au.autoUpdateState(opts(w, { [VAR]: moved })).state, 'not-asked', 'no record yet');
     fs.writeFileSync(path.join(moved, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'alfred-code@mine': [{ scope: 'user' }] } }));
-    assert.deepStrictEqual([au.autoUpdateState(opts(w, { [VAR]: moved })).key], ['mine'], 'the record under the moved root names the marketplace');
+    const named = au.autoUpdateState(opts(w, { [VAR]: moved }));
+    assert.ok(named.state !== 'not-asked', 'a marketplace is named');
+    assert.deepStrictEqual([named.key], ['mine'], 'the record under the moved root names the marketplace');
 });

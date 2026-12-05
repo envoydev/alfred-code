@@ -20,7 +20,7 @@ const path = require('node:path');
 // reads below already say nothing in a repo never set up.
 const PRELUDE = path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.js');
 
-const NODE_PATH_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-path.js');
+const NODE_PATH_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-path.mts');
 const NODE_FLOOR_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-floor.js');
 const SESSION_START_SOURCE = Object.freeze({ startup: 'startup' });
 

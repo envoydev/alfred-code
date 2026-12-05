@@ -1,4 +1,4 @@
-// The named values of the nvm path warning (install/node-path.js).
+// The named values of the nvm path warning (install/node-path.mts).
 
 export const WIN32 = 'win32';
 export const PATH_DELIMITER = ':';

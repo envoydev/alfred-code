@@ -1,13 +1,26 @@
-'use strict';
-// scripts/install/node-path.js: the warning for a node that rests on one nvm version folder.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { nvmPathWarning } = require('./install/node-path.js');
+// scripts/install/node-path.mts: the warning for a node that rests on one nvm version folder.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import { nvmPathWarning } from './install/node-path.mts';
+import type { NvmPathInput } from './install/node-path.mts';
+import seedSandbox from './seed-sandbox.js';
+
+// The JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
+interface SeedSandbox
+{
+    seedRun(action: string, selection: string, options?: { env?: Record<string, string | undefined> }): { out: string };
+    POSIX_ONLY: TestOptions;
+}
+const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
 
 const HOME = '/Users/x';
 const VERSIONED = `${HOME}/.nvm/versions/node/v24.11.0/bin/node`;
 const CURRENT_BIN = `${HOME}/.nvm/current/bin`;
-const call = (over = {}) => nvmPathWarning({
+const call = (over: NvmPathInput = {}): string | null => nvmPathWarning({
     execPath: VERSIONED,
     pathEnv: `${HOME}/.nvm/versions/node/v24.11.0/bin:/usr/bin`,
     home: HOME,
@@ -17,10 +30,17 @@ const call = (over = {}) => nvmPathWarning({
     realpath: (p) => p,
     ...over,
 });
+// The warning a call gives: a failure where it gives no line.
+const warned = (over: NvmPathInput = {}): string =>
+{
+    const line = call(over);
+    assert.ok(typeof line === 'string', 'a warning line');
+    return line;
+};
 
 test('node on a versioned nvm folder with no current link on PATH names the removal risk and the fix', () =>
 {
-    const line = call();
+    const line = warned();
     assert.equal(typeof line, 'string');
     assert.match(line, /one nvm version folder/);
     assert.match(line, /v24\.11\.0/);
@@ -34,7 +54,7 @@ test('node on a versioned nvm folder with no current link on PATH names the remo
 
 test('a current link that holds a node and is on PATH gives no line', () =>
 {
-    const seen = [];
+    const seen: string[] = [];
     const line = call({
         pathEnv: `${CURRENT_BIN}:/usr/bin`,
         exists: (p) => { seen.push(p); return p === `${CURRENT_BIN}/node`; },
@@ -45,7 +65,7 @@ test('a current link that holds a node and is on PATH gives no line', () =>
 
 test('a dangling current entry on PATH still gives the line', () =>
 {
-    assert.match(call({ pathEnv: `${CURRENT_BIN}:/usr/bin`, exists: () => false }), /one nvm version folder/);
+    assert.match(warned({ pathEnv: `${CURRENT_BIN}:/usr/bin`, exists: () => false }), /one nvm version folder/);
 });
 
 test('a current entry with a trailing slash is still read as the current link', () =>
@@ -71,9 +91,9 @@ test('missing or empty inputs give no line and never throw', () =>
     assert.equal(call({ execPath: undefined }), null);
     assert.equal(call({ home: '' }), null);
     assert.equal(call({ home: undefined }), null);
-    assert.match(call({ pathEnv: undefined }), /one nvm version folder/);
-    assert.match(call({ exists: undefined }), /one nvm version folder/);
-    assert.match(call({ exists: () => { throw new Error('boom'); }, pathEnv: `${CURRENT_BIN}` }), /one nvm version folder/);
+    assert.match(warned({ pathEnv: undefined }), /one nvm version folder/);
+    assert.match(warned({ exists: undefined }), /one nvm version folder/);
+    assert.match(warned({ exists: () => { throw new Error('boom'); }, pathEnv: `${CURRENT_BIN}` }), /one nvm version folder/);
 });
 
 const OPT_NVM = '/opt/nvm';
@@ -81,7 +101,7 @@ const OPT_EXEC = `${OPT_NVM}/versions/node/v24.11.0/bin/node`;
 
 test('L1-21: a custom NVM_DIR holding the node gets the warning, named with that folder', () =>
 {
-    const line = call({ execPath: OPT_EXEC, nvmDir: OPT_NVM, pathEnv: `${OPT_NVM}/versions/node/v24.11.0/bin:/usr/bin` });
+    const line = warned({ execPath: OPT_EXEC, nvmDir: OPT_NVM, pathEnv: `${OPT_NVM}/versions/node/v24.11.0/bin:/usr/bin` });
     assert.match(line, /one nvm version folder \(\/opt\/nvm\/versions\/node\/v24\.11\.0\)/);
     assert.match(line, /\/opt\/nvm\/current\/bin/);
     assert.match(line, /nvm alias default v24\.11\.0/);
@@ -100,14 +120,14 @@ test('L1-21: a node outside both the default and the custom nvm folder gives no 
 
 test('L1-21: a symlinked HOME warns when the node path is the real one', () =>
 {
-    const realOf = (p) => p.replace(/^\/home\/x/, '/data/x');
-    const line = call({ home: '/home/x', execPath: '/data/x/.nvm/versions/node/v24.11.0/bin/node', pathEnv: '/home/x/.nvm/versions/node/v24.11.0/bin:/usr/bin', realpath: realOf });
+    const realOf = (p: string): string => p.replace(/^\/home\/x/, '/data/x');
+    const line = warned({ home: '/home/x', execPath: '/data/x/.nvm/versions/node/v24.11.0/bin/node', pathEnv: '/home/x/.nvm/versions/node/v24.11.0/bin:/usr/bin', realpath: realOf });
     assert.match(line, /one nvm version folder \(~\/\.nvm\/versions\/node\/v24\.11\.0\)/);
 });
 
 test('L1-21: a symlinked HOME with the current link on PATH, spelled either way, gives no line', () =>
 {
-    const realOf = (p) => p.replace(/^\/home\/x/, '/data/x');
+    const realOf = (p: string): string => p.replace(/^\/home\/x/, '/data/x');
     const execPath = '/data/x/.nvm/versions/node/v24.11.0/bin/node';
     assert.equal(call({ home: '/home/x', execPath, pathEnv: '/home/x/.nvm/current/bin:/usr/bin', realpath: realOf, exists: (p) => p === '/home/x/.nvm/current/bin/node' }), null);
     assert.equal(call({ home: '/home/x', execPath, pathEnv: '/data/x/.nvm/current/bin:/usr/bin', realpath: realOf, exists: (p) => p === '/data/x/.nvm/current/bin/node' }), null);
@@ -116,21 +136,16 @@ test('L1-21: a symlinked HOME with the current link on PATH, spelled either way,
 test('L1-21: a realpath that throws leaves the plain comparison', () =>
 {
     const throws = () => { throw new Error('ENOENT'); };
-    assert.match(call({ realpath: throws }), /one nvm version folder/);
+    assert.match(warned({ realpath: throws }), /one nvm version folder/);
     assert.equal(call({ realpath: throws, execPath: '/opt/homebrew/bin/node' }), null);
 });
 
 test('linux reads the same rule as macOS', () =>
 {
-    assert.match(call({ platform: 'linux', home: '/home/x', execPath: '/home/x/.nvm/versions/node/v22.1.0/bin/node' }), /v22\.1\.0/);
+    assert.match(warned({ platform: 'linux', home: '/home/x', execPath: '/home/x/.nvm/versions/node/v22.1.0/bin/node' }), /v22\.1\.0/);
 });
 
 // The installer's init and update runs carry the same line. A preload puts node's execPath under the run's throwaway HOME.
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-
 const PRELOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'node-path-preload-'));
 test.after(() => fs.rmSync(PRELOAD_DIR, { recursive: true, force: true }));
 const PRELOAD = path.join(PRELOAD_DIR, 'exec-path.js');
@@ -143,7 +158,9 @@ for (const action of ['install', 'update'])
     {
         const r = seedRun(action, 'rule markdown-docs\n', { env: { NODE_OPTIONS: `--require=${PRELOAD}` } });
         assert.match(r.out, NVM_LINE);
-        assert.equal(r.out.match(/one nvm version folder/g).length, 1, 'said once');
+        const said = r.out.match(/one nvm version folder/g);
+        assert.ok(said !== null, 'the line is there');
+        assert.equal(said.length, 1, 'said once');
     });
 }
 
