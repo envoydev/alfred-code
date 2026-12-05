@@ -1,19 +1,18 @@
-'use strict';
 // capture-quality's state script (spec 1.4, 2026-10-29): three lines, one per part, each doc's stamp held against git
 // with the docs root and the data root out of the pathspec - so committing a captured doc, or leaving one uncommitted,
 // never makes a part stale. The chain ask picks its template from these lines.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-const SCRIPT = path.join(__dirname, '..', 'stack', 'skills', 'capture-quality', 'scripts', 'quality-state.js');
+const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-quality', 'scripts', 'quality-state.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'quality-state-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
-const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ALFRED_CODE_|^CLAUDE_PROJECT_DIR$|^GIT_/.test(k)));
+const ENV: Record<string, string | undefined> = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ALFRED_CODE_|^CLAUDE_PROJECT_DIR$|^GIT_/.test(k)));
 ENV.CLAUDE_CONFIG_DIR = path.join(TMP, 'account');
 ENV.GIT_CEILING_DIRECTORIES = TMP;
 
@@ -23,9 +22,9 @@ const CODE = `${DOCS}/CODE-ASSESSMENT.md`;
 const COVERAGE = `${DOCS}/COVERAGE-QUALITY.md`;
 
 let seq = 0;
-const git = (root, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: root, env: ENV, encoding: 'utf8' }).trim();
-const put = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
-function repo()
+const git = (root: string, ...args: string[]): string => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: root, env: ENV, encoding: 'utf8' }).trim();
+const put = (root: string, rel: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+function repo(): string
 {
     const root = path.join(TMP, `r-${seq++}`);
     fs.mkdirSync(root, { recursive: true });
@@ -37,10 +36,10 @@ function repo()
     git(root, 'commit', '-qm', 'code');
     return root;
 }
-const commit = (root, rel, text, msg = 'change') => { put(root, rel, text); git(root, 'add', '-A'); git(root, 'commit', '-qm', msg); return git(root, 'rev-parse', 'HEAD'); };
-const state = (root) => execFileSync(process.execPath, [SCRIPT], { cwd: root, env: ENV, encoding: 'utf8' });
-const lines = (root) => state(root).trimEnd().split('\n');
-const asOf = (sha, extra = '') => `# Assessment\n\nAs of: main@${sha.slice(0, 7)}${extra}, 2026-10-29\n\nbody\n`;
+const commit = (root: string, rel: string, text: string, msg = 'change'): string => { put(root, rel, text); git(root, 'add', '-A'); git(root, 'commit', '-qm', msg); return git(root, 'rev-parse', 'HEAD'); };
+const state = (root: string): string => execFileSync(process.execPath, [SCRIPT], { cwd: root, env: ENV, encoding: 'utf8' });
+const lines = (root: string): string[] => state(root).trimEnd().split('\n');
+const asOf = (sha: string, extra = ''): string => `# Assessment\n\nAs of: main@${sha.slice(0, 7)}${extra}, 2026-10-29\n\nbody\n`;
 
 test('no docs: every part is absent, in table order', () =>
 {

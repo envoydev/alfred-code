@@ -3159,7 +3159,7 @@ const REALPATH_PINS = {
     'scripts/install-workspace.test.js': 5,
     'scripts/layout-variables.test.js': 2,
     'scripts/lsp-coverage.test.mts': 1,
-    'scripts/mcp-prose.test.js': 2,
+    'scripts/mcp-prose.test.mts': 2,
     'scripts/memory-docs-hooks.test.mts': 1,
     'scripts/mode-flags.test.mts': 1,
     'scripts/preferences-session.test.mts': 2,

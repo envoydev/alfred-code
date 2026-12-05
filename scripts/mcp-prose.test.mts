@@ -1,17 +1,20 @@
-'use strict';
 // The MCP and plugin package's prose facts (2.1.5 Minors): each assertion holds a wrong claim absent and the
 // right one present, where no subject suite fits. The evidence behind each is named beside it.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
 // The purge-count cases run the memory engine (stack/hooks/memory.js) as a project would: no inherited stack env.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+isolateHookSuite();
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const each = (dir, re) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).filter((f) => re.test(f)).map((f) => path.join(dir, f).split(path.sep).join('/'));
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const each = (dir: string, re: RegExp): string[] => fs.readdirSync(path.join(ROOT, dir), { recursive: true, encoding: 'utf8' }).filter((f) => re.test(f)).map((f) => path.join(dir, f).split(path.sep).join('/'));
 
 // Re-verify 2 R4 rendered the memory launcher's refusal in status and validate; the memory server left the stack in
 // 2.10.1, so neither renders a server's answer any more.
@@ -78,7 +81,7 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
 {
     const shipped = [
         ...each('stack', /\.(md|js|json)$/), ...each('setup-plugin', /\.(md|js|json)$/),
-        'meta/shared-rules.json', 'docs/alfred-code.html', ...require('./claude-docs.mts').claudeDocFiles(),
+        'meta/shared-rules.json', 'docs/alfred-code.html', ...(require('./claude-docs.mts') as typeof import('./claude-docs.mts')).claudeDocFiles(),
     ];
     for (const f of shipped)
     {
@@ -130,10 +133,16 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
 // handoff bus (2026-10-24; the memory database and an older release's navigation-server notes before it) in node, so no
 // shell tool can read it as 'none left'. The engine's own cases - the data root, an unreadable store - are
 // handoff-engine.test.mts; here the protocol's line is run as written.
-const purgeLine = () => /The purge is counted, not claimed\.\*\* At close, from the project root: `([^`]+)`/.exec(read(TRIO_COPIES[0]))[1];
+const purgeLine = (): string =>
+{
+    const first = TRIO_COPIES[0];
+    assert.ok(first !== undefined, 'a trio protocol copy');
+    const found = /The purge is counted, not claimed\.\*\* At close, from the project root: `([^`]+)`/.exec(read(first));
+    assert.ok(found?.[1] !== undefined, 'the purge line');
+    return found[1];
+};
 test('M39 the purge count is the bus\'s own count of the feature\'s notes, the same line in every copy', () =>
 {
-    const { spawnSync } = require('node:child_process');
     assert.strictEqual(purgeLine(), 'node .claude/hooks/handoff.js left <feature>');
     for (const f of [...TRIO_COPIES, 'stack/skills/task-solve/references/step-mechanics.md'])
         assert.ok(read(f).includes('`node .claude/hooks/handoff.js left <feature>`'), f);
@@ -141,10 +150,10 @@ test('M39 the purge count is the bus\'s own count of the feature\'s notes, the s
     try
     {
         fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
-        for (const file of ['handoff.js', 'layout.js', 'workspace-file.js']) ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(ROOT, 'stack', 'hooks', file), path.join(dir, '.claude', 'hooks', file));
-        const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
+        for (const file of ['handoff.js', 'layout.js', 'workspace-file.js']) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(ROOT, 'stack', 'hooks', file), path.join(dir, '.claude', 'hooks', file));
+        const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: dir };
         delete env.ALFRED_CODE_DATA_PATH;
-        const bus = (args, input) => spawnSync(process.execPath, [path.join(dir, '.claude', 'hooks', 'handoff.js'), ...args], { cwd: dir, env, input, encoding: 'utf8' });
+        const bus = (args: string[], input?: string) => spawnSync(process.execPath, [path.join(dir, '.claude', 'hooks', 'handoff.js'), ...args], { cwd: dir, env, input, encoding: 'utf8' });
         bus(['put', 'csv-export/2026-09-29-csv/web-angular-solution-designer'], 'designer note');
         bus(['put', 'csv-export/2026-09-29-csv/web-angular-implementer/task-2'], 'implementer note');
         bus(['put', 'csv-export-v2/v/web-angular-verifier'], 'another feature');
@@ -190,6 +199,7 @@ test('M40 both desktop ToolSearch lines say the session\'s listing names more to
     for (const server of ['windows-desktop', 'macos-desktop'])
     {
         const row = rule.split('\n').find((l) => l.startsWith(`- \`${server}\``));
+        assert.ok(row !== undefined, `${server} row`);
         assert.match(row, /plus the other `mcp__plugin_<server>_<server>__\*` names the session's own listing shows\.$/, server);
     }
 });
@@ -220,7 +230,7 @@ test('M44 the memory ToolSearch line has one home, the tool order\'s start line'
         fs.mkdirSync(path.join(root, 'repo', '.claude'), { recursive: true });
         fs.mkdirSync(config);
         fs.writeFileSync(path.join(root, 'repo', '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'alfred-memory@envoydev': true } }));
-        const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts');
+        const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts') as typeof import('../stack/skills/capture-preferences/scripts/tools-command.mts');
         const text = tools.toolsLine({ projectRoot: path.join(root, 'repo'), env: { ...process.env, CLAUDE_CONFIG_DIR: config }, seat: null, suggest: false });
         assert.ok(text.includes(line), text);
     }
@@ -271,7 +281,7 @@ test('R13 the macOS lines name a black vision snapshot, never a screenshot the s
 test('M35 no seat grants or denies an old spelling of a renamed server', () =>
 {
     const old = ['navigation', 'documentation', 'memory', 'serena', 'context7', 'playwright-chrome', 'playwright-firefox', 'playwright-webkit', 'playwright-msedge'];
-    const line = (text, key) => ((text.split('\n').find((l) => l.startsWith(`${key}:`)) || '').slice(key.length + 1)).split(',').map((t) => t.trim()).filter(Boolean);
+    const line = (text: string, key: string): string[] => ((text.split('\n').find((l) => l.startsWith(`${key}:`)) || '').slice(key.length + 1)).split(',').map((t) => t.trim()).filter(Boolean);
     let seen = 0;
     for (const f of fs.readdirSync(path.join(ROOT, 'stack/agents')).filter((n) => n.endsWith('.md')))
     {
