@@ -503,7 +503,7 @@ function parseMcpList(out: string): McpRow[]
 // one folded (`c:\WINDOWS\...` and `C:/Windows/.../` are one folder - the file system says so), a POSIX one through
 // realpath and case-exact. Audit 2026-10-11 SD07, session 7be545ce: a case-exact compare dropped the project's own row
 // and the refresh wrote that drop into the always-on rule. A copy of the installer's plugins.js projectKey (this script
-// ships without the installer); path-key.test.js runs one table through both.
+// ships without the installer); path-key.test.mts runs one table through both.
 // listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe).
 export function projectKey(p: unknown, platform: string = process.platform): string
 {

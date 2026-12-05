@@ -42,7 +42,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
-const client = require('../stack/skills/capture-preferences/scripts/mcp-client.js');
+const client = require('../stack/skills/capture-preferences/scripts/mcp-client.mts');
 // The Python a server's pin is resolved against (the launchers' own until 2.10.1 retired them): 3.13, and a server whose
 // pinned release needs a newer one its own minor. The dependency cut-off is the pins file's own `refreshed` day, spelled
 // as that day's last second in RFC 3339 (docs.astral.sh/uv/concepts/resolution); '' for a missing or malformed day.
@@ -234,7 +234,7 @@ function serenaGate({ was, now, adaptersFile = ADAPTERS, fetch = upstreamContext
 
 // --- the tool lists ----------------------------------------------------------------------------------------
 // One MCP exchange, initialize then tools/list, through the client the tools capture ships with
-// (stack/skills/capture-preferences/scripts/mcp-client.js); the names, or null on any failure or the timeout. The
+// (stack/skills/capture-preferences/scripts/mcp-client.mts); the names, or null on any failure or the timeout. The
 // pinned servers start through the installer's own Windows-safe spawn.
 function stdioTools(command, args, { env = process.env, timeoutMs = 240000 } = {})
 {

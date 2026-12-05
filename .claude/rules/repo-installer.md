@@ -379,7 +379,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
 - **The plugin cache IS the snapshot, so the common run downloads nothing but a newer release**
   (`pluginCache`, `scripts/install/source.js`): `<config>/plugins/cache/<marketplace>/alfred-code/<version>/` - under the
   plugins root `CLAUDE_CODE_PLUGIN_CACHE_DIR` moves (`pluginsBase`, through the snapshot's own
-  `capture-preferences/scripts/plugins-root.js`; a snapshot without it reads `<config>/plugins`, E-batch READER-1; the
+  `capture-preferences/scripts/plugins-root.mts`; a snapshot without it reads `<config>/plugins`, E-batch READER-1; the
   protocol's two snippets read the same root, `${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$CFG/plugins}`, run C item 4) -
   is the whole repo, because every marketplace entry is sourced from the repo ROOT (measured on a real
   install) - but with NO `RELEASE-SOURCE` and no `.git`, so its revision is the `v<version>` tag of its

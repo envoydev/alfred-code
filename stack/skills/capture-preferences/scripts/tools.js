@@ -30,9 +30,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const prefs = require('./preferences.js');
-const client = require('./mcp-client.js');
+const client = require('./mcp-client.mts');
 const lsp = require('./lsp-coverage.js');
-const { pluginsRoot } = require('./plugins-root.js');
+const { pluginsRoot } = require('./plugins-root.mts');
 // A hook engine beside the skills folder (the plugin, a real copy in .claude), else in the project's .claude/hooks: a
 // script reached through a link runs from the store, .alfred/stack, where no engine sits.
 const hookEngine = (name, root) => [path.join(__dirname, '..', '..', '..', 'hooks'), path.join(root, '.claude', 'hooks')].map((d) => path.join(d, name)).filter((f) => fs.existsSync(f)).map((f) => require(f))[0] || null;

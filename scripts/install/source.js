@@ -99,10 +99,10 @@ function readRevision(dir)
 // An orphaned dir (the CLI marks one `.orphaned_at` but keeps its files) is never the snapshot - a
 // stale copy would install the release this run is replacing.
 // The plugins root Claude Code keeps the cache, known_marketplaces.json and installed_plugins.json under: <config>/plugins
-// unless CLAUDE_CODE_PLUGIN_CACHE_DIR moves it (E-batch READER-1 / READER-3). The one reader is plugins-root.js, which sits
+// unless CLAUDE_CODE_PLUGIN_CACHE_DIR moves it (E-batch READER-1 / READER-3). The one reader is plugins-root.mts, which sits
 // in every snapshot the installer runs from (the plugin cache, the release archive and a clean export are the whole repo);
 // a snapshot without it reads <config>/plugins, the reading before.
-const PLUGINS_ROOT_JS = path.join(__dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.js');
+const PLUGINS_ROOT_JS = path.join(__dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.mts');
 function pluginsBase(configDir, env = process.env)
 {
     let reader = null;

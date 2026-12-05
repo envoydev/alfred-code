@@ -185,7 +185,7 @@ function ledgerEnvOf(stampFile)
 // compare dropped this project's rows, and uninstall then left them behind without a word. Any other path keeps its
 // case: Task 5's probe (Claude Code 2.1.322, darwin) saw the CLI miss a project row stored as <dir>/PROJ from <dir>/Proj,
 // so a fold here would read a row the CLI cannot act on as this project's. Never realpathSync.native, which returns the
-// disk's case on macOS. awareness-state.js carries a copy (it ships without the installer); path-key.test.js holds both.
+// disk's case on macOS. awareness-state.js carries a copy (it ships without the installer); path-key.test.mts holds both.
 // listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe).
 function projectKey(p, platform = process.platform)
 {

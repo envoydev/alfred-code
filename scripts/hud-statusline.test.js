@@ -14,7 +14,7 @@ const { SHAPES, LAUNCHER, fill, planHud, applyHud, resolveConfigDir, nodeOnPath 
 
 const SCRIPT = path.join(__dirname, 'hud-statusline.js');
 // This machine's own plugins root, read before the delete below: the PL7 version check reads its cache.
-const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.js');
+const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.mts');
 const MACHINE_PLUGINS = pluginsRoot(process.env);
 // A moved plugins root in the developer's shell would move every throwaway account's cache; the cases that test it set it.
 delete process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR;

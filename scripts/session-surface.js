@@ -24,7 +24,7 @@ const { frontmatterOf, frontmatterValue, injectedRuleText, listedTools } = requi
 const { findDuplicates } = require('./find-duplicate-rules.mts');
 const { scrubbed, strayWrites, strayRoots } = require('./hook-test-env.mts');
 const { BRAND } = require('./install/brand.mts');
-const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.js');
+const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.mts');
 
 const ROOT = path.join(__dirname, '..');
 // The listing truncates each entry here unless settings say otherwise (skillListingMaxDescChars, the skills docs).

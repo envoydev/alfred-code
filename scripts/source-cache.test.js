@@ -684,11 +684,11 @@ test('READER-1: the snapshot reads a moved plugins root; unset, empty or blank r
         const VAR = 'CLAUDE_CODE_PLUGIN_CACHE_DIR';
         assert.strictEqual(pluginCache(cfg, { [VAR]: moved }), away, 'set: <root>/cache');
         for (const v of [undefined, '', '   ']) assert.strictEqual(pluginCache(cfg, v === undefined ? {} : { [VAR]: v }), home, `${JSON.stringify(v)}: <config>/plugins/cache`);
-        // a snapshot without plugins-root.js reads <config>/plugins as before
+        // a snapshot without plugins-root.mts reads <config>/plugins as before
         const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'srccache-noroot-'));
         fs.mkdirSync(path.join(bare, 'scripts', 'install'), { recursive: true });
         for (const f of ['source.js', 'brand.mts']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(bare, 'scripts', 'install', f));
-        try { assert.strictEqual(require(path.join(bare, 'scripts', 'install', 'source.js')).pluginCache(cfg, { [VAR]: moved }), home, 'no plugins-root.js: <config>/plugins/cache'); }
+        try { assert.strictEqual(require(path.join(bare, 'scripts', 'install', 'source.js')).pluginCache(cfg, { [VAR]: moved }), home, 'no plugins-root.mts: <config>/plugins/cache'); }
         finally { fs.rmSync(bare, { recursive: true, force: true }); }
     }
     finally { fs.rmSync(cfg, { recursive: true, force: true }); fs.rmSync(moved, { recursive: true, force: true }); }

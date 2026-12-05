@@ -1,4 +1,3 @@
-'use strict';
 // Bug 5 of the complexity audit (2026-11-10): four folder keys under three rules. Task 5's probe (Claude Code 2.1.322 on
 // darwin, an isolated account) showed the CLI matches a project-scope row case-exact: a row whose projectPath was re-spelled
 // <dir>/PROJ was 'not installed in project scope' from <dir>/Proj, and its record stayed. So two rules, each with one home:
@@ -6,17 +5,17 @@
 //     any drive-letter path - for the folders the installer walks and compares;
 //   - the LISTING key, plugins.projectKey (copied into awareness-state.js, which ships without the installer): a drive-letter
 //     path folded, any other path its real path with its case kept - the plugin listing's own compare.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const layout = require('../stack/hooks/layout.js');
-const workspace = require('./install/workspace.js');
-const plugins = require('./install/plugins.js');
-const awareness = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
-const { realLong } = require('./test-paths.mts');
+import layout from '../stack/hooks/layout.js';
+import workspace from './install/workspace.js';
+import plugins from './install/plugins.js';
+import * as awareness from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
+import { realLong } from './test-paths.mts';
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'path-key-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -24,16 +23,16 @@ const NO_LINKS = { skip: process.platform === 'win32' && 'links need privileges 
 
 // Every tree row runs through layout.pathKey, and through workspace.realKey where the row's platform is this host's -
 // realKey takes the path alone, since its callers hand it to Array.map.
-const treeKey = (p, platform) =>
+const treeKey = (p: string, platform: string) =>
 {
-    const a = layout.pathKey(p, platform);
+    const a = layout.pathKey(p, platform as NodeJS.Platform);
     if (platform === process.platform) assert.strictEqual(workspace.realKey(p), a, `realKey and pathKey disagree on ${p}`);
     return a;
 };
 // Every listing row runs through plugins.projectKey and awareness-state's copy, which must agree.
-const listingKey = (p, platform) =>
+const listingKey = (p: string, platform: string) =>
 {
-    const a = plugins.projectKey(p, platform);
+    const a = plugins.projectKey(p, platform as NodeJS.Platform);
     assert.strictEqual(awareness.projectKey(p, platform), a, `the two listing keys disagree on ${p} (${platform})`);
     return a;
 };

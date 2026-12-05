@@ -437,7 +437,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   NO WINDOW PER CHILD (the user's report of 2026-11-15: console windows opening and closing on Windows): a child started
   without `windowsHide: true` opens a console window there when its parent has none, so `gitSafe` always sets it,
   `commandPlan` sets it on every plan (`scripts/install/runtime.js`, and its two copies held equal by tests -
-  `secrets-run.js` and the capture-preferences `mcp-client.js`), each inline spawn spells it, and a second sweep in
+  `secrets-run.js` and the capture-preferences `mcp-client.mts`), each inline spawn spells it, and a second sweep in
   `scripts/hook-prelude.test.js` fails a process start under `stack/hooks/`, `setup-plugin/` or `scripts/install/` that
   does none of these. libuv sets `CREATE_NO_WINDOW` only when no stdio is inherited (`src/win/process.c`, read
   2026-11-15), so an attached installer run keeps its console. Limit: the hook processes themselves are started by Claude

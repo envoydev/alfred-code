@@ -413,7 +413,7 @@ test('in git the untracked files are read beside the tracked ones, whatever the 
 // known_marketplaces.json with the cache (code.claude.com/docs/en/plugins/loading, 'Find plugins on disk').
 test('pluginsRoot: CLAUDE_CODE_PLUGIN_CACHE_DIR when set, else <config dir>/plugins', () =>
 {
-    const { pluginsRoot } = require(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.js'));
+    const { pluginsRoot } = require(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'plugins-root.mts'));
     const config = path.resolve('acct');
     assert.strictEqual(pluginsRoot({ CLAUDE_CONFIG_DIR: config }), path.join(config, 'plugins'));
     assert.strictEqual(pluginsRoot({}, config), path.join(config, 'plugins'), 'the caller\'s own account dir');

@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const prefs = require('./preferences.js');
-const { pluginsRoot } = require('./plugins-root.js');
+const { pluginsRoot } = require('./plugins-root.mts');
 
 const FILE = 'lsp-coverage.json';
 const WALK_CAP = 20000;

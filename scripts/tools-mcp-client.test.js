@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const { listStdio, listHttp, listServer, expand, commandPlan } = require('../stack/skills/capture-preferences/scripts/mcp-client.js');
+const { listStdio, listHttp, listServer, expand, commandPlan } = require('../stack/skills/capture-preferences/scripts/mcp-client.mts');
 const rt = require('./install/runtime.js');
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-client-'));
@@ -194,7 +194,7 @@ test('a hung server under a wrapper is killed with its tree, and the caller exit
     const wrapper = WRAPPER;
     const pids = path.join(DIR, 'tree');
     fs.mkdirSync(pids, { recursive: true });
-    const client = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'mcp-client.js');
+    const client = path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'mcp-client.mts');
     const t0 = Date.now();
     const r = require('node:child_process').spawnSync(process.execPath, ['-e', `require(${JSON.stringify(client)}).listStdio(process.execPath, [${JSON.stringify(wrapper)}], { timeoutMs: 1000 }).then((x) => console.log(JSON.stringify(x)))`],
         { encoding: 'utf8', env: { ...process.env, TREE: pids }, timeout: 15000 });

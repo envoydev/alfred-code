@@ -51,7 +51,7 @@ const { accountDir } = require('./install/stamp.js');
 const { parseJson, formatOf, stringifyLike } = require('./install/json-file.js');
 const { planFor, applyTargets, backupOnce, report, readDoc } = require('./plugin-settings-command.mts');
 // The plugins root (CLAUDE_CODE_PLUGIN_CACHE_DIR, else <account>/plugins) - one home, beside lsp-coverage.js, its other reader.
-const { pluginsRoot, movedRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.js');
+const { pluginsRoot, movedRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.mts');
 
 const HUD = 'claude-hud';
 const CATALOG = path.join(__dirname, '..', 'meta', 'plugin-settings.json');
