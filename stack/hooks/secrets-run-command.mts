@@ -145,7 +145,7 @@ function main(): void
         }
         else say(`${cwd} is neither this runner's project nor a workspace descendant of it - no chain value passed`);
     }
-    catch (err) { say(`the chain could not be read (${err instanceof Error ? err.message : String(err)}) - no chain value passed`); }
+    catch (err) { say(`the chain could not be read (${err instanceof Error ? err.message : undefined}) - no chain value passed`); }
     const keys = Object.keys(values);
     if (keys.length) say(`${keys.length} value(s) in the environment (${keys.map((k) => `${k} from ${from[k]}`).join(', ')}), each shown as <KEY> on stderr`);
 
