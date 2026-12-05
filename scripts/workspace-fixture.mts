@@ -21,7 +21,7 @@ export interface WorkspaceRecord
 }
 export interface WorkspaceRead
 {
-    source: string;
+    source: string | null;
     state: string;
     file: string;
     record: WorkspaceRecord;
