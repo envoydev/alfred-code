@@ -139,11 +139,11 @@ function briefExtra(call) {
     ? { prompt: `${call.prompt}\n\n${UNTRUSTED_CONTENT}` } : {};
 }
 // The ONE input change of a dispatch, shared by the allowed path (`answer`) and an asked one (`blockCall`): the call with `extra`
-// and, where it names no model, the one the project's .alfred/agents.json (agent-models.js) holds for the seat; null where
+// and, where it names no model, the one the project's .alfred/agents.json (agent-models.mts) holds for the seat; null where
 // neither changes anything. A copy without the module has no entry.
 function changedInput(call, extra = briefExtra(call)) {
   let entry = null;
-  try { entry = call.model || unsetRepo ? null : require('./agent-models.js').modelFor({ start: process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), host: 'claude', kind: 'agents', name: seatOf(call) }); } catch { /* fail open */ }
+  try { entry = call.model || unsetRepo ? null : require('./agent-models.mts').modelFor({ start: process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), host: 'claude', kind: 'agents', name: seatOf(call) }); } catch { /* fail open */ }
   return entry || Object.keys(extra).length ? { ...call, ...extra, ...(entry ? { model: entry.model } : {}) } : null;
 }
 

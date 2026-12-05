@@ -159,7 +159,7 @@ const list = (lines) => (lines.length ? lines.join(', ') : '-');
 function status(out)
 {
     const root = rootArg();
-    const models = require('../stack/hooks/agent-models.js');
+    const models = require('../stack/hooks/agent-models.mts');
     const host = arg('--host', 'claude');
     if (!models.HOSTS.includes(host)) throw bad(`--host takes ${models.HOSTS.join(' or ')}`);
     out(`role: ${ws.roleText(ws.workspaceOn({ env, projectRoot: root }) ? ws.roleOf(root, { env, log: out }) : null)}`);

@@ -881,7 +881,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     In a repo never set up only an `alfred-code:`-spelled implementer target is judged - the diagnoser pin,
     then the implementer gate - and no block row is written (M9, `standDown(..., { setUp: false })`).
     THE MODEL FILE (workspace stage 2, 2026-11-12): a hand-edited `<project>/.alfred/agents.json` - `{ "claude": { "agents":
-    { "<seat>": { "model": "<alias>" } } } }` - names the model a seat runs on. `agent-models.js` (a `HOOK_MODULES` module,
+    { "<seat>": { "model": "<alias>" } } } }` - names the model a seat runs on. `agent-models.mts` (a `HOOK_MODULES` module,
     required inside a try at the exit that uses it) reads the project's own file (in a linked git worktree with none, the main checkout's), then each linked workspace member's above,
     nearest first, a plugin prefix dropped from the seat and from a key. Every ALLOWED `Agent` / `Task` dispatch leaves through ONE exit, `answer(extra)`: it
     writes one `updatedInput` - the Explore / Plan prompt change and, where the call names no `model`, the entry's - with no

@@ -1,20 +1,27 @@
-'use strict';
 // THE MODEL FILE (the workspace source design, Section 3; stage 2): a hand-edited `.alfred/agents.json` names, per host,
-// the model a seat runs on. `stack/hooks/agent-models.js` reads it through the workspace chain - the nearest file naming
+// the model a seat runs on. `stack/hooks/agent-models.mts` reads it through the workspace chain - the nearest file naming
 // the seat wins - and checks its shape; the dispatch guard puts an entry's model into the one `updatedInput` it writes.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
+import test from 'node:test';
+import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import assert from 'node:assert';
+import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { readFile, modelFor, entries, SKILLS_APPLY, SKILLS_WHY, FULL_IDS, MODEL_RE, HOSTS, KINDS } from '../stack/hooks/agent-models.mts';
+
+isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictOf } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const models = require('../stack/hooks/agent-models.js');
 
-const { readFile, modelFor, entries, SKILLS_APPLY, SKILLS_WHY, FULL_IDS, MODEL_RE, HOSTS, KINDS } = models;
+interface HookOutput { hookEventName?: string; permissionDecision?: string; updatedInput: { prompt: string; [key: string]: unknown } }
+type Case = [why: string, name: string, input: Record<string, string>, setUp?: (root: string) => void, sid?: string];
+
+const require = createRequire(import.meta.url);
+
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-models-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const env = { HOME: TMP, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct') };
@@ -23,15 +30,15 @@ let seq = 0;
 const fixture = () =>
 {
     const top = path.join(TMP, `f${seq++}`);
-    const at = (rel) => path.join(top, ...rel.split('/'));
-    const project = (rel, record) =>
+    const at = (rel: string) => path.join(top, ...rel.split('/'));
+    const project = (rel: string, record?: Partial<WorkspaceRecord>) =>
     {
         fs.mkdirSync(path.join(at(rel), '.claude'), { recursive: true });
         fs.writeFileSync(path.join(at(rel), '.claude', 'alfred-code.stamp'), 'sha: x\n');
         if (record) putWorkspace(at(rel), record);
     };
-    const putText = (rel, text) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), text); };
-    const put = (rel, obj) => putText(rel, `${JSON.stringify(obj, null, 2)}\n`);
+    const putText = (rel: string, text: string) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), text); };
+    const put = (rel: string, obj: unknown) => putText(rel, `${JSON.stringify(obj, null, 2)}\n`);
     project('ws', { role: 'root', children: ['api'] });
     project('ws/api', { parent: '..' });
     return { at, put, putText };
@@ -53,7 +60,7 @@ test('agent-models: the nearest file naming a seat wins, a plugin prefix is drop
     const { at, put } = fixture();
     put('ws/.alfred/agents.json', { claude: { agents: { 'aspnet-verifier': { model: 'opus' }, 'web-angular-verifier': { model: 'opus' } } } });
     put('ws/api/.alfred/agents.json', { claude: { agents: { 'aspnet-verifier': { model: 'haiku' } } } });
-    const ask = (start, name, extra = {}) => modelFor({ start: at(start), env: { ...env, ...extra }, host: 'claude', kind: 'agents', name });
+    const ask = (start: string, name: string, extra: Record<string, string> = {}) => modelFor({ start: at(start), env: { ...env, ...extra }, host: 'claude', kind: 'agents', name });
     assert.deepStrictEqual(ask('ws/api', 'alfred-code:aspnet-verifier'), { model: 'haiku', from: 'here' });
     assert.deepStrictEqual(ask('ws/api', 'web-angular-verifier'), { model: 'opus', from: '..' });
     assert.strictEqual(ask('ws/api', 'web-angular-verifier', { ALFRED_CODE_WORKSPACE: '0' }), null);
@@ -88,7 +95,7 @@ test('agent-models: a bad entry is skipped and named, the good one beside it app
     });
     const read = readFile(at('ws/.alfred/agents.json'));
     assert.strictEqual(read.state, 'ok');
-    assert.deepStrictEqual(read.hosts.claude.agents, { ok: 'sonnet' });
+    assert.deepStrictEqual(read.hosts.claude?.agents, { ok: 'sonnet' });
     assert.strictEqual(read.hosts.gemini, undefined);
     assert.deepStrictEqual(read.problems.sort(), [
         "unknown host 'gemini' skipped", "claude: unknown key 'tools' skipped",
@@ -113,7 +120,7 @@ test('agent-models: a value of 1 and of 100 characters passes the shape check, 1
     put('ws/.alfred/agents.json', { claude: { agents: sizes }, cursor: { agents: sizes } });
     const { problems } = readFile(at('ws/.alfred/agents.json'));
     assert.deepStrictEqual(problems.filter((p) => p.endsWith(MODEL_WORDS)), ['claude.agents.over', 'cursor.agents.over'].map((n) => `${n}: ${MODEL_WORDS}`));
-    const ask = (name) => modelFor({ start: at('ws'), env, host: 'claude', kind: 'agents', name });
+    const ask = (name: string) => modelFor({ start: at('ws'), env, host: 'claude', kind: 'agents', name });
     // a value of the right shape still has to be one the Agent tool takes, unless full ids are
     for (const name of ['one', 'hundred'])
     {
@@ -131,7 +138,7 @@ test('agent-models: only a name the Agent tool takes applies to a seat', () =>
     put('ws/.alfred/agents.json', { claude: { agents: Object.fromEntries(Object.entries(names).map(([n, model]) => [n, { model }])) } });
     const read = readFile(at('ws/.alfred/agents.json'));
     assert.strictEqual(FULL_IDS.agents, false, 'with full ids taken this list goes');
-    assert.deepStrictEqual(read.hosts.claude.agents, { a: 'sonnet', b: 'opus', c: 'haiku', d: 'fable' });
+    assert.deepStrictEqual(read.hosts.claude?.agents, { a: 'sonnet', b: 'opus', c: 'haiku', d: 'fable' });
     assert.deepStrictEqual(read.problems, ['typo', 'wide', 'upper', 'inherit', 'full'].map((n) => `claude.agents.${n}: ${ALIAS_WORDS}`));
 });
 
@@ -158,16 +165,16 @@ test('agent-models: the skills map follows SKILLS_APPLY, a full id follows FULL_
         skills: { csharp: { model: 'haiku' }, typescript: { model: 'claude-haiku-5-5' } },
     } });
     const read = readFile(at('ws/.alfred/agents.json'));
-    const ask = (kind, name) => modelFor({ start: at('ws'), env, host: 'claude', kind, name });
+    const ask = (kind: string, name: string) => modelFor({ start: at('ws'), env, host: 'claude', kind, name });
     assert.deepStrictEqual(ask('agents', 'plain'), { model: 'opus', from: 'here' });
-    const fullWords = (kind, name) => `claude.${kind}.${name}: ${ALIAS_WORDS}`;
+    const fullWords = (kind: string, name: string) => `claude.${kind}.${name}: ${ALIAS_WORDS}`;
     assert.strictEqual(ask('agents', 'full') === null, !FULL_IDS.agents);
     assert.strictEqual(read.problems.includes(fullWords('agents', 'full')), !FULL_IDS.agents);
     const off = `claude.skills: not applied in this release (${SKILLS_WHY})`;
     assert.strictEqual(read.problems.filter((p) => p === off).length, SKILLS_APPLY ? 0 : 1);
     assert.strictEqual(ask('skills', 'csharp') === null, !SKILLS_APPLY);
     if (SKILLS_APPLY) assert.strictEqual(read.problems.includes(fullWords('skills', 'typescript')), !FULL_IDS.skills);
-    else assert.deepStrictEqual(read.hosts.claude.skills, {});
+    else assert.deepStrictEqual(read.hosts.claude?.skills, {});
 });
 
 test('agent-models: entries lists each applied entry with where it came from', () =>
@@ -205,20 +212,19 @@ test('agent-models: a member\'s skills map is not read from below', () =>
 // The review's fix pass: the file is git-ignored under .alfred, so a linked worktree holds no copy of it.
 test('agent-models: a linked git worktree reads the main checkout\'s file, its own file first', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const base = fs.mkdtempSync(path.join(TMP, 'wt-'));
     const main = path.join(base, 'main');
     const wt = path.join(base, 'wt');
     fs.mkdirSync(path.join(main, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(base, 'gitconfig'), '');
     const gitEnv = { PATH: process.env.PATH, HOME: base, GIT_CONFIG_GLOBAL: path.join(base, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
-    const git = (...a) => execFileSync('git', a, { cwd: main, env: gitEnv, stdio: 'pipe' });
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: main, env: gitEnv, stdio: 'pipe' });
     git('init', '-q', '-b', 'main');
     fs.writeFileSync(path.join(main, '.gitignore'), '.claude/\n.alfred/\n');
     git('add', '.gitignore');
     git('-c', 'user.name=t', '-c', 'user.email=t@t.invalid', 'commit', '-q', '-m', 'start');
     fs.writeFileSync(path.join(main, '.claude', 'alfred-code.stamp'), 'sha: x\n');
-    const write = (dir, model) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'agents.json'), JSON.stringify({ claude: { agents: { 'aspnet-verifier': { model } } } })); };
+    const write = (dir: string, model: string) => { fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(dir, '.alfred', 'agents.json'), JSON.stringify({ claude: { agents: { 'aspnet-verifier': { model } } } })); };
     write(main, 'opus');
     git('worktree', 'add', '-q', '-b', 'wt', wt);
     const ask = () => modelFor({ start: wt, env, host: 'claude', kind: 'agents', name: 'aspnet-verifier' });
@@ -232,29 +238,28 @@ test('agent-models: an entry keyed with the plugin prefix applies under the bare
 {
     const { at, put } = fixture();
     put('ws/.alfred/agents.json', { claude: { agents: { 'alfred-code:aspnet-verifier': { model: 'opus' }, 'alfred-code:bad': { model: 'opus 4' } } } });
-    const ask = (name) => modelFor({ start: at('ws'), env, host: 'claude', kind: 'agents', name });
+    const ask = (name: string) => modelFor({ start: at('ws'), env, host: 'claude', kind: 'agents', name });
     assert.deepStrictEqual(ask('alfred-code:aspnet-verifier'), { model: 'opus', from: 'here' });
     assert.deepStrictEqual(ask('aspnet-verifier'), { model: 'opus', from: 'here' });
     assert.deepStrictEqual(entries({ start: at('ws'), env, host: 'claude' }), { applied: [{ kind: 'agents', name: 'aspnet-verifier', model: 'opus', from: 'here' }],
         problems: [{ from: 'here', text: `claude.agents.alfred-code:bad: ${MODEL_WORDS}` }] });
 });
 
-test('the copy route ships agent-models.js beside the copied hooks', () =>
+test('the copy route ships agent-models.mts beside the copied hooks', () =>
 {
-    assert.ok(require('./install/alfred-code.js').HOOK_MODULES.includes('agent-models.js'));
+    assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('agent-models.mts'));
 });
 
 // ---- seats at dispatch (Task 2): the dispatch guard spawned on real payloads in a temp project ----
-const { spawnSync } = require('node:child_process');
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const GUARD = path.join(HOOKS, 'guard-unapproved-dispatch.js');
 // The agent cap is off here: these cases count no running agents.
-const dispatch = (root, toolInput, { env: extra = {}, guard = GUARD, sid = 's1' } = {}) => spawnSync(process.execPath, [guard], {
+const dispatch = (root: string, toolInput: unknown, { env: extra = {}, guard = GUARD, sid = 's1' }: { env?: Record<string, string>; guard?: string; sid?: string } = {}) => spawnSync(process.execPath, [guard], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_use_id: 'toolu_x', session_id: sid, cwd: root, tool_input: toolInput }),
     encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_MAXIMUM_RUN_AGENTS: '0', ...extra },
 });
-const updated = (r) => JSON.parse(r.stdout).hookSpecificOutput;
-const seatsFile = (seats) => ({ claude: { agents: Object.fromEntries(Object.entries(seats).map(([name, model]) => [name, { model }])) } });
+const updated = (r: SpawnSyncReturns<string>): HookOutput => JSON.parse(r.stdout).hookSpecificOutput;
+const seatsFile = (seats: Record<string, string>) => ({ claude: { agents: Object.fromEntries(Object.entries(seats).map(([name, model]) => [name, { model }])) } });
 const VERIFY = { subagent_type: 'alfred-code:aspnet-verifier', prompt: 'verify', description: 'd' };
 
 test('dispatch guard: an entry puts its model into updatedInput, with no permission decision', () =>
@@ -282,7 +287,7 @@ test('dispatch guard: a dispatch that names a model is left alone', () =>
 test('dispatch guard: no file, no entry and a garbage file write nothing', () =>
 {
     const { at, put, putText } = fixture();
-    const quiet = (why) => { const r = dispatch(at('ws'), VERIFY); assert.strictEqual(r.status, 0, why); assert.strictEqual(r.stdout, '', why); };
+    const quiet = (why: string) => { const r = dispatch(at('ws'), VERIFY); assert.strictEqual(r.status, 0, why); assert.strictEqual(r.stdout, '', why); };
     quiet('no file');
     put('ws/.alfred/agents.json', seatsFile({ 'console-verifier': 'opus' }));
     quiet('no entry for the seat');
@@ -304,21 +309,22 @@ test('dispatch guard: an Explore dispatch carries the prompt change and the mode
 
 test('dispatch guard: each allow exit carries the model', () =>
 {
-    const receipt = (root, rel, body) => { const file = path.join(root, '.alfred', 'state', ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+    const receipt = (root: string, rel: string, body: string) => { const file = path.join(root, '.alfred', 'state', ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
     const now = new Date().toISOString();
-    for (const [why, name, input, setUp, sid] of [
+    const cases: Case[] = [
         ['Explore', 'Explore', { subagent_type: 'Explore', prompt: 'find the readers' }],
         ['a verifier seat', 'aspnet-verifier', VERIFY],
         ['an implementer with its plan approved', 'aspnet-implementer', { subagent_type: 'alfred-code:aspnet-implementer', prompt: 'plan: plan-1\nbuild task 1' },
-            (root) => receipt(root, 'approvals/plan-1/APPROVAL', 'APPROVED plan-1 - "go ahead"\n')],
+            (root: string) => receipt(root, 'approvals/plan-1/APPROVAL', 'APPROVED plan-1 - "go ahead"\n')],
         ['a generic seat with no stamp', 'general-purpose', { subagent_type: 'general-purpose', prompt: 'write the notes' }],
         ['a generic seat under a run that dispatches generic seats', 'general-purpose', { subagent_type: 'general-purpose', prompt: 'write the bundle' },
-            (root) =>
+            (root: string) =>
             {
                 receipt(root, 'approvals/APPROVAL', `AUTO - "/alfred-code:mode:auto-run on"\nsession: gen-sess\nskill: capture-usage-report\nat: ${now}\n`);
                 receipt(root, 'sessions/AUTO-RUN-gen-sess', `skill: capture-usage-report\nprompt: 0123456789ab\nat: ${now}\n`);
             }, 'gen-sess'],
-    ])
+    ];
+    for (const [why, name, input, setUp, sid] of cases)
     {
         const { at, put } = fixture();
         put('ws/.alfred/agents.json', seatsFile({ [name]: 'opus' }));
@@ -372,10 +378,10 @@ test('dispatch guard: a repo never set up leaves the pin on a core implementer t
     }
 });
 
-test('dispatch guard: without agent-models.js beside it the guard runs unchanged', () =>
+test('dispatch guard: without agent-models.mts beside it the guard runs unchanged', () =>
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-models.js') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-models.mts') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
     const { at, put } = fixture();
     put('ws/.alfred/agents.json', seatsFile({ 'aspnet-verifier': 'opus', Explore: 'opus' }));
     const r = dispatch(at('ws'), VERIFY, { guard: path.join(dir, 'guard-unapproved-dispatch.js') });
@@ -387,24 +393,25 @@ test('dispatch guard: without agent-models.js beside it the guard runs unchanged
 });
 
 // ---- skills (Task 4): stage 0's P5 says a skill's `model:` moves no request, so no entry reaches an installed copy ----
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 test('a skills entry changes no SKILL.md', POSIX_ONLY, () =>
 {
     assert.strictEqual(SKILLS_APPLY, false, 'with skill entries applied this pin goes and the copy carries the model');
-    const copies = (repo) =>
+    const copies = (repo: string): Record<string, string> =>
     {
         const dir = path.join(repo, '.claude', 'skills', 'markdown-style');
         return Object.fromEntries(fs.readdirSync(dir, { recursive: true }).map(String).sort()
             .filter((rel) => fs.statSync(path.join(dir, rel)).isFile()).map((rel) => [rel, fs.readFileSync(path.join(dir, rel), 'utf8')]));
     };
-    const run = (prepare) => seedRun(['install', 'update'], 'skill markdown-style\nrule alfred-docs-root\n', { prepare, each: copies, scopeDefault: 'project' });
+    const run = (prepare: (repo: string) => void) => seedRun(['install', 'update'], 'skill markdown-style\nrule alfred-docs-root\n', { prepare, each: copies, scopeDefault: 'project' });
     const plain = run(() => {});
-    const named = run((repo) =>
+    const named = run((repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.alfred', 'agents.json'), JSON.stringify({ claude: { skills: { 'markdown-style': { model: 'haiku' } } } }));
     });
+    assert.ok(plain.steps[0] !== undefined && named.steps[1] !== undefined);
     assert.ok(Object.keys(plain.steps[0]).includes('SKILL.md'));
+    assert.ok(named.steps[1]['SKILL.md'] !== undefined);
     assert.doesNotMatch(named.steps[1]['SKILL.md'], /^model:/m);
     assert.deepStrictEqual(named.steps[0], plain.steps[0], 'the install');
     assert.deepStrictEqual(named.steps[1], plain.steps[1], 'the update');

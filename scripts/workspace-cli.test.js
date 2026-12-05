@@ -639,7 +639,7 @@ test('review I1: ignore --remove of a line an old-format record never held conve
 });
 
 // ---- the model file (workspace stage 2): status says what .alfred/agents.json applies here ----
-const agentModels = require('../stack/hooks/agent-models.js');
+const agentModels = require('../stack/hooks/agent-models.mts');
 const putModels = (root, value) =>
 {
     fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
