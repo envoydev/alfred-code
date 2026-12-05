@@ -1,5 +1,5 @@
 // One MCP exchange per server - initialize, then tools/list - over stdio or streamable HTTP, for the tools capture's
-// inventory and its refresh on update (tools.js) and for the repo's pin refresh (scripts/refresh-mcp-pins.js, which
+// inventory and its refresh on update (tools.js) and for the repo's pin refresh (scripts/refresh-mcp-pins.mts, which
 // requires this file). Each tool comes back with its read-only and destructive hints and its target - the first
 // required string argument of its input schema - so the inventory records what a later phase needs without a second
 // start. A server is never left running: the child is killed on the answer, on its exit, and at the timeout. Nothing

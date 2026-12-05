@@ -1,7 +1,7 @@
 'use strict';
 // THE RECOGNITION PINS. The stack ships no MCP server since 2.10.1; meta/mcp-pins.json and meta/mcp-tools.json stay as
 // the adapter table's recognition data (spec N7) - each known server's package at a release, and its tool names there -
-// refreshed by refresh-mcp-pins.js. Until 2.10.1 they were also the versions the stack launched, which is why no shipped
+// refreshed by refresh-mcp-pins.mts. Until 2.10.1 they were also the versions the stack launched, which is why no shipped
 // launch line may float on `@latest` still holds as a guard.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -23,12 +23,12 @@ test('no shipped MCP launch line runs a package on @latest - manifest or the gen
     assert.deepStrictEqual(floatingEntries, [], 'a generated plugin entry still launches a floating package');
 });
 
-// A PyPI refresh takes the newest release the Python each server ran on can install (refresh-mcp-pins.js pythonFor - the
+// A PyPI refresh takes the newest release the Python each server ran on can install (refresh-mcp-pins.mts pythonFor - the
 // stack's launchers started every uvx server on it until 2.10.1, so a pin past its floor failed at launch): windows-mcp
 // 0.8.6 (2026-09-26) needs Python 3.14 while 0.8.5 runs on 3.12 and up.
 test('refresh-mcp-pins: a PyPI pin never moves past what the pinned Python can install', () =>
 {
-    const { newestFor, admits } = require('./refresh-mcp-pins.js');
+    const { newestFor, admits } = require('./refresh-mcp-pins.mts');
     const file = (requires, extra = {}) => [{ requires_python: requires, yanked: false, ...extra }];
     const json = { info: { version: '0.8.6' }, releases: {
         '0.8.4': file('>=3.12'), '0.8.5': file('>=3.12'), '0.8.6': file('>=3.14'),
@@ -86,7 +86,7 @@ test('no shipped body launches serena-agent - the stack ships no navigation serv
 async function refreshRun({ navigation = '9.9.9', context = 'same', recorded = true, lists = {}, pinsRaw = null, committed = {}, argv = ['--write'], npm = {}, audit = () => null } = {})
 {
     const os = require('node:os');
-    const { main } = require('./refresh-mcp-pins.js');
+    const { main } = require('./refresh-mcp-pins.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-pins-'));
     const pinsFile = path.join(dir, 'mcp-pins.json');
     const toolsFile = path.join(dir, 'mcp-tools.json');

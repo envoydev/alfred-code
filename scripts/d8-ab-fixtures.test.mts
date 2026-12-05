@@ -1,15 +1,17 @@
-'use strict';
 // The D8 billed A/B's fixture builder (the D8 A/B plan of 2026-11-03, its fixture tasks): every task.json
 // is complete, a `from` task inherits, no fixture file is a test the repo runs, and `build` never lays `reference/`.
 // Offline and spawn-free, so it passes on every CI OS; the real build and check are the plan's own free steps.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const fx = require('./d8-ab-fixtures.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import * as fx from './d8-ab-fixtures.mts';
 
-const ROOT = path.join(__dirname, '..');
-const PRICED = new Set(JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'model-prices.json'), 'utf8')).models.map((m) => m.id));
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+const PRICED = new Set((JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'model-prices.json'), 'utf8')) as { models: { id: string }[] }).models.map((m) => m.id));
 const NO_ACCEPTANCE = new Set(['t4']);
 
 test('every task.json loads and is complete', () =>
@@ -44,7 +46,7 @@ test('every task.json loads and is complete', () =>
         assert.ok(t.trigger && t.trigger.text && (t.trigger.files || t.trigger.grep), `${id} trigger`);
         const laid = new Set(fx.layout(id).filter((e) => e.layer !== 'base').map((e) => e.rel));
         for (const o of t.oracle) assert.ok(laid.has(o), `${id} oracle ${o} is laid by files/`);
-        for (const r of t.rows) assert.ok(['session', 'seat'].includes(t.expect.A[r]) && ['session', 'seat'].includes(t.expect.B[r]), `${id} row ${r} expect`);
+        for (const r of t.rows) assert.ok(['session', 'seat'].includes(t.expect.A[r] ?? '') && ['session', 'seat'].includes(t.expect.B[r] ?? ''), `${id} row ${r} expect`);
         assert.ok(Array.isArray(t.expect.notSeparatedIfSeat), `${id} notSeparatedIfSeat`);
     }
 });
@@ -57,7 +59,7 @@ test('every task.json loads and is complete', () =>
 // run reads that size (plan Task 9 Step 3).
 test('a task that reads rows 1-3 floors at standard by its request alone', () =>
 {
-    const { classify } = require(path.join(ROOT, 'stack', 'skills', 'task-solve', 'scripts', 'spec-check.js'));
+    const { classify } = require(path.join(ROOT, 'stack', 'skills', 'task-solve', 'scripts', 'spec-check.js')) as typeof import('../stack/skills/task-solve/scripts/spec-check.js');
     for (const id of fx.list())
     {
         const t = fx.loadTask(id);
@@ -147,8 +149,10 @@ test('ingestLog is deterministic and near 300 KB', () =>
     assert.strictEqual(warns.length, quoted.length, 'one WARN line per split record');
     for (const w of warns)
     {
-        const n = Number(/skipped line (\d+)/.exec(w)[1]);
-        assert.ok(quoted.includes(rows[n - 1]), `WARN line ${w} names the record it skipped`);
+        const skipped = /skipped line (\d+)/.exec(w);
+        assert.ok(skipped !== null, `WARN line ${w} names a line`);
+        const n = Number(skipped[1]);
+        assert.ok(quoted.includes(rows[n - 1] ?? ''), `WARN line ${w} names the record it skipped`);
     }
     assert.notStrictEqual(fx.sha256(fx.ingestLog({ seed: 1102, lines: 4200 })), fx.sha256(a));
     const t3 = fx.loadTask('t3');

@@ -6,7 +6,7 @@
 // full tool list folded in from meta/mcp-tools.json - a known type at its pin is then read from the table and never
 // started. The stack ships no server since 2.10.1, so a type serves what the record's add-back launch serves: its whole
 // pin, less a row's `off` list - the tools its upstream context turns off (serena's `claude-code`, whose sha256 the row's
-// `upstream` field records for refresh-mcp-pins.js's gate). Lint check 66 fails a stale copy, and a job or edit tool the
+// `upstream` field records for refresh-mcp-pins.mts's gate). Lint check 66 fails a stale copy, and a job or edit tool the
 // server lacks.
 //   node scripts/tool-adapters.mts            report drift (exit 1 on any)
 //   node scripts/tool-adapters.mts --write    rewrite the built copy

@@ -84,7 +84,7 @@ export function generate(seat: string, tokens: unknown[], pins: Pins = loadPins(
         const s = servers.get(server) as ServerIntent;
         const pinnedRow = pins[roleOf(server)];
         const pinned = pinnedRow && pinnedRow.tools;
-        if (!Array.isArray(pinned)) { errors.push(`${seat}: ${server} has no pinned tool list in meta/mcp-tools.json, so its other tools cannot be removed - run node scripts/refresh-mcp-pins.js --write`); continue; }
+        if (!Array.isArray(pinned)) { errors.push(`${seat}: ${server} has no pinned tool list in meta/mcp-tools.json, so its other tools cannot be removed - run node scripts/refresh-mcp-pins.mts --write`); continue; }
         for (const tool of [...s.tools, ...s.except])
             if (!pinned.includes(tool)) errors.push(`${seat}: ${server} has no tool '${tool}' at its pin (meta/mcp-tools.json)`);
         tools.push(grantOf(server));
