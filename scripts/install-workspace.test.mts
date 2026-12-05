@@ -836,7 +836,7 @@ test('plain-folder root: a child run before its older root updates takes no stal
     ], { rootRepo: false });
     for (const i of [1, 2]) assert.deepStrictEqual(stepAt(r.steps, i), { gitignore: null, cursor: false, copy: true, vars: 'git' }, `the child keeps its own seed and its files: ${outAt(r.outs, i)}`);
     assert.match(outAt(r.outs, 1), /workspace: .* update \.\. first/, outAt(r.outs, 1));
-    assert.strictEqual(stepAt(r.steps, 3), undefined, `the root's own run removes the seed: ${outAt(r.outs, 3)}`);
+    assert.strictEqual(r.steps[3], undefined, `the root's own run removes the seed: ${outAt(r.outs, 3)}`);
     assert.deepStrictEqual(stepAt(r.steps, 4), { gitignore: null, cursor: false, copy: true, vars: stepAt(r.steps, 4).vars }, outAt(r.outs, 4));
     assert.doesNotMatch(outAt(r.outs, 4), /update \.\. first/, outAt(r.outs, 4));
 });
@@ -1510,7 +1510,7 @@ test('D2: ignore mcp for a parent .mcp.json server writes a disabledMcpjsonServe
         update('api', { before: (work: string) => edit(work, 'api', (m) => wsLib.removeIgnore(m, 'mcp', 'shared')), after: (work: string) => ({ disabled: disabledOf(work), rows: settingsRows(work), excludes: excludesOf(work, 'api').length }) }),
     ]);
     const h = stampLib.valueHash('shared');
-    assert.strictEqual(stepAt(r.steps, 1), undefined, 'nothing is disabled before the ignore line');
+    assert.strictEqual(r.steps[1], undefined, 'nothing is disabled before the ignore line');
     assert.deepStrictEqual(stepAt(r.steps, 2).disabled, ['shared'], outAt(r.outs, 2));
     assert.ok(stepAt(r.steps, 2).rows.includes(`settings.local.json:disabledMcpjsonServers[${h}]=${h}`), stepAt(r.steps, 2).rows);
     assert.ok(stepAt(r.steps, 2).excludes > 0, 'the excludes rows stay beside it');
