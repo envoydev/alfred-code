@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 //
 // THE SHELL-GUARD DISPATCHER (R11). A Bash or PowerShell call used to spawn one node process per
@@ -52,6 +53,32 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
 
+/** @typedef {{ decision: string, cls?: string | undefined, route: string }} Verdict */
+/** @typedef {{ guard: string, code: number, stdout: string, stderr: string, missing?: boolean, swallowed?: boolean, error?: unknown, verdict?: Verdict | null }} GuardResult */
+/** @typedef {{ stdin: Buffer, results: GuardResult[] }} OwnChecks */
+/** @typedef {{ tool_name?: string, tool_input?: Record<string, unknown> | null, cwd?: string, session_id?: string, hook_event_name?: string, agent_id?: string, agent_type?: string, tool_use_id?: string, permission_mode?: string }} Payload */
+/** @typedef {{ file?: unknown, matcher?: unknown, args?: unknown }} WiringRow */
+/** @typedef {{ mode?: string, kind?: string, reason?: string, agent?: string | null, tool_use_id?: string | null, detail?: Record<string, unknown> }} LedgerFields */
+/** @typedef {{ what: string, matched: string }} SeatWrite */
+/** @typedef {typeof import('./shell-writes.js')} ShellWrites */
+/** @typedef {NonNullable<ReturnType<ShellWrites['gitText']>>} GitRead */
+/** @typedef {{ name: string, argv: string[] }} Word */
+/** @typedef {{ permissionDecision?: string | undefined, permissionDecisionReason?: string | undefined, additionalContext?: string | undefined, updatedInput?: Record<string, unknown> | undefined, hookEventName?: string | undefined }} Hso */
+/** @typedef {{ hookSpecificOutput?: Hso, systemMessage?: string, decision?: string, reason?: string }} HookJson */
+/** @typedef {{ text: string, asked: boolean }} Context */
+/**
+ * @typedef {object} PreludeAsk - what hook-prelude.js adds to its exports with Object.assign, which a type check does not read
+ * @property {(payload: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => { decision?: string, hookSpecificOutput?: unknown }} blockVerdict
+ * @property {(payload: Payload, verdict: unknown) => number} blockExitCode
+ * @property {() => object} verdictFields
+ * @property {unknown} [ASKED_PREFIX]
+ */
+/** @typedef {typeof import('./hook-prelude.js') & PreludeAsk} Prelude */
+
+// the process globals a guard's block leaves behind (hook-prelude.js blockVerdict) and the dispatcher's own, typed as optional so each can be deleted
+/** @type {{ BLOCK_DETAIL?: unknown, BLOCK_VERDICT?: unknown, PARK_ONCE?: Set<string> }} */
+const globals = global;
+
 // The guards a shell call runs, in the manifest's order. A guard joins when its verdict is a
 // function of the payload and the files it reads - true of all ten, docs-session's and
 // preferences-session's state files and the post-compaction hold's marker included. instrument-tool-usage is not here: it is wired on every tool (`.*`), so it would fire
@@ -84,12 +111,18 @@ const RUN_ORDER = [...GUARDS.filter((g) => PROTECTIVE.has(g)), ...GUARDS.filter(
 // settings.json) fold those rows into ONE dispatcher row, at the place of the first. The copy route
 // passes `listGuards`: a strict subset is named in the wiring's args, so a guard the selection left
 // out is not run by the dispatcher even while an older install's copy of its file is still on disk.
+/**
+ * @param {Array<string | WiringRow>} rows
+ * @param {{ listGuards?: boolean }} [options]
+ * @returns {string[]}
+ */
 function wiringRows(rows, { listGuards = false } = {})
 {
+    /** @type {string[]} */
     const out = [];
     const picked = new Set();
     let at = -1;
-    for (const row of rows || [])
+    for (const row of /** @type {WiringRow[]} */ (rows || []))
     {
         const [file = '', matcher = '', args = ''] = String(row.file ?? row).split('::');
         const m = row.matcher ?? matcher;
@@ -115,6 +148,7 @@ function wiringRows(rows, { listGuards = false } = {})
 // guard's generic `catch (e)` has no message to act on, and whatever it tries after an exit is dropped.
 class GuardExit
 {
+    /** @param {number | null} code */
     constructor(code) { this.code = code; }
 }
 
@@ -136,6 +170,11 @@ const CACHE_FILE_MODE = 0o600;
 const WRITABLE_BY_OTHERS = 0o022;
 // 'wx' creates the file or fails: a link or a file already at the save's tmp name is never written through (B11-C3).
 const CREATE_ONLY = 'wx';
+/**
+ * @param {import('node:fs').Stats} stat
+ * @param {number | undefined} uid
+ * @returns {boolean}
+ */
 function trustedCacheEntry(stat, uid)
 {
     if (!stat.isFile()) return false;
@@ -143,15 +182,22 @@ function trustedCacheEntry(stat, uid)
 }
 try { require('node:module').enableCompileCache?.(path.join(os.tmpdir(), `${CACHE_PREFIX}modules`)); }
 catch { /* an older Node, or a dir it cannot write */ }
+/**
+ * @param {string} file
+ * @param {string} source
+ * @returns {{ fn: Function, save: () => void }}
+ */
 function compileGuard(file, source)
 {
     const text = source.replace(/^#!/, '//');
+    /** @type {string | null} */
     let entry = null;
     try { entry = path.join(os.tmpdir(), `${CACHE_PREFIX}${path.basename(file, '.js')}-${crypto.createHash('sha1').update(`${process.version}\0${text}`).digest('hex').slice(0, 16)}.bin`); }
     catch { entry = null; }
     let cachedData;
     try { if (entry && trustedCacheEntry(fs.lstatSync(entry), process.getuid?.())) cachedData = fs.readFileSync(entry); }
     catch { cachedData = undefined; }
+    /** @type {import('node:vm').Script | null} */
     let script = null;
     try
     {
@@ -165,7 +211,7 @@ function compileGuard(file, source)
             try
             {
                 const tmp = `${entry}.${process.pid}.tmp`;
-                fs.writeFileSync(tmp, script.createCachedData(), { mode: CACHE_FILE_MODE, flag: CREATE_ONLY });
+                fs.writeFileSync(tmp, /** @type {import('node:vm').Script} */ (script).createCachedData(), { mode: CACHE_FILE_MODE, flag: CREATE_ONLY });
                 fs.renameSync(tmp, entry);
                 const prelude = require('./hook-prelude.js');
                 if (typeof prelude.sweepStale === 'function') prelude.sweepStale(os.tmpdir(), CACHE_PREFIX);
@@ -181,6 +227,7 @@ function compileGuard(file, source)
     }
 }
 
+/** @param {NodeJS.ProcessEnv} snapshot */
 function restoreEnv(snapshot)
 {
     for (const key of Object.keys(process.env)) if (!Object.hasOwn(snapshot, key)) delete process.env[key];
@@ -189,6 +236,10 @@ function restoreEnv(snapshot)
 
 const GUARD_NESTED_ENV = 'ALFRED_CODE_GUARD_NESTED';
 // The class and route a guard's block left on `global.BLOCK_VERDICT`; null where it wrote none.
+/**
+ * @param {{ decision?: string, cls?: string, route?: unknown } | null | undefined} record
+ * @returns {Verdict | null}
+ */
 function verdictOf(record)
 {
     if (!record || typeof record !== 'object' || !record.decision) return null;
@@ -204,9 +255,16 @@ function verdictOf(record)
 // `result.verdict` is the block the guard wrote through the prelude, { decision, cls, route }, or null where it wrote none; with
 // `{ nested: true }` the guard runs as the dispatcher's own step (ALFRED_CODE_GUARD_NESTED=1 for the call): it writes no parked
 // row and plain text, and the dispatcher parks once.
+/**
+ * @param {string} file
+ * @param {Buffer} stdin
+ * @param {{ nested?: boolean }} [options]
+ * @returns {GuardResult}
+ */
 function runGuard(file, stdin, { nested = false } = {})
 {
     const guard = path.basename(file);
+    /** @type {GuardResult} */
     const result = { guard, code: 0, stdout: '', stderr: '' };
     let source;
     try { source = fs.readFileSync(file, 'utf8'); }
@@ -216,11 +274,13 @@ function runGuard(file, stdin, { nested = false } = {})
         exit: process.exit, out: process.stdout.write, err: process.stderr.write, read: fs.readFileSync,
         argv: process.argv, exitCode: process.exitCode, env: { ...process.env },
     };
+    /** @type {number | null} */
     let exited = null;
     let stdinRead = false;
-    const sink = (key) => function write(chunk, encoding)
+    /** @param {'stdout' | 'stderr'} key */
+    const sink = (key) => /** @param {unknown} chunk @param {unknown} [encoding] */ function write(chunk, encoding)
     {
-        if (exited === null) result[key] += Buffer.isBuffer(chunk) ? chunk.toString(typeof encoding === 'string' ? encoding : 'utf8') : String(chunk);
+        if (exited === null) result[key] += Buffer.isBuffer(chunk) ? chunk.toString(typeof encoding === 'string' ? /** @type {BufferEncoding} */ (encoding) : 'utf8') : String(chunk);
         else result.swallowed = true;
         return true;
     };
@@ -235,23 +295,26 @@ function runGuard(file, stdin, { nested = false } = {})
         throw new GuardExit(exited);
     };
     // fd 0 is the payload, read once as a process reads its stdin; every other read is the real one.
-    fs.readFileSync = function readFileSync(target, options, ...rest)
+    // @ts-expect-error - the stand-in has one signature for readFileSync's overloads, and a wrapper cannot forward their different rest lists
+    fs.readFileSync = /** @param {string | number} target @param {{ encoding?: BufferEncoding | null | undefined } | BufferEncoding | null} [options] @param {unknown[]} rest */ function readFileSync(target, options, ...rest)
     {
+        // @ts-expect-error - the real readFileSync's overloads take other rest lists, and a spread of unknown values fits none of them
         if (target !== 0 && target !== '/dev/stdin') return saved.read.call(fs, target, options, ...rest);
         const buf = stdinRead ? Buffer.alloc(0) : stdin;
         stdinRead = true;
         const encoding = typeof options === 'string' ? options : options && options.encoding;
         return encoding ? buf.toString(encoding) : Buffer.from(buf);
     };
-    process.argv = [saved.argv[0], file];
+    process.argv = [/** @type {string} */ (saved.argv[0]), file];
     // A guard's ledger detail is a process GLOBAL: a separate process starts without one, so each guard
     // does here, and none survives it - a staged-scan detail used to ride the next guard's row.
-    delete global.BLOCK_DETAIL;
-    delete global.BLOCK_VERDICT;
+    delete globals.BLOCK_DETAIL;
+    delete globals.BLOCK_VERDICT;
 
     const base = createRequire(file);
+    /** @type {{ id: string, filename: string, path: string, exports: object, loaded: boolean, children: unknown[], paths: string[], require?: unknown }} */
     const mod = { id: file, filename: file, path: path.dirname(file), exports: {}, loaded: false, children: [], paths: [] };
-    const req = Object.assign((id) => base(id), { resolve: base.resolve, cache: base.cache, extensions: base.extensions, main: mod });
+    const req = Object.assign(/** @param {string} id */ (id) => base(id), { resolve: base.resolve, cache: base.cache, extensions: base.extensions, main: mod });
     mod.require = req;
     let compiled = null;
     try
@@ -270,7 +333,7 @@ function runGuard(file, stdin, { nested = false } = {})
             {
                 // An uncaught throw ends a node process with 1 and the stack on stderr.
                 result.error = err;
-                result.stderr += `${(err && err.stack) || err}\n`;
+                result.stderr += `${(err && /** @type {Error} */ (err).stack) || err}\n`;
                 exited = 1;
             }
             else result.swallowed = true;
@@ -286,17 +349,21 @@ function runGuard(file, stdin, { nested = false } = {})
         process.exitCode = saved.exitCode;
         restoreEnv(saved.env);
         result.verdict = verdictOf(global.BLOCK_VERDICT);
-        delete global.BLOCK_DETAIL;
-        delete global.BLOCK_VERDICT;
+        delete globals.BLOCK_DETAIL;
+        delete globals.BLOCK_VERDICT;
     }
     if (compiled) compiled.save();
-    result.code = exited;
+    result.code = /** @type {number} */ (exited);
     return result;
 }
 
 // ---- the merge ----------------------------------------------------------------------------------
 // Claude Code reads a hook's stdout as JSON only when, trimmed, it starts with `{` and ends with `}`
 // (hooks reference, 'Exit code 0'); anything else is plain text, which PreToolUse sends to the debug log.
+/**
+ * @param {unknown} stdout
+ * @returns {{ json: HookJson | null, invalid: boolean }}
+ */
 function parseOut(stdout)
 {
     const text = String(stdout || '').trim();
@@ -310,19 +377,30 @@ function parseOut(stdout)
 }
 
 // deny > defer > ask > allow (code.claude.com/docs/en/agent-sdk/hooks, 'Register multiple hooks').
+/** @type {Record<string, number>} */
 const RANK = { allow: 1, ask: 2, defer: 3, deny: 4 };
+/** @param {unknown} text */
 const firstLine = (text) => String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
-const joinBlocks = (texts) => (texts.length === 1 ? texts[0] : texts.map((t) => String(t).replace(/\s+$/, '')).join('\n\n'));
+/** @param {string[]} texts */
+const joinBlocks = (texts) => (texts.length === 1 ? /** @type {string} */ (texts[0]) : texts.map((/** @type {unknown} */ t) => String(t).replace(/\s+$/, '')).join('\n\n'));
 
 // A block of the dispatcher's own (B3-B6), built the way a guard's block is: through the prelude's blockVerdict, so it asks where a
 // person can answer and denies where nobody can. A Cursor deny is exit 2 with the text on stderr. With no prelude (a copy set
 // without it) the block is today's exit 2. `guard` is the result's guard file name; the prompt names it without `.js`.
 // `cls` and `route` are the block's class and route (guard prompt classes), which decide ask, deny or park.
+/**
+ * @param {Payload} payload
+ * @param {string} text
+ * @param {string} guard
+ * @param {string} cls
+ * @param {string | undefined} route
+ * @returns {GuardResult}
+ */
 function blockResult(payload, text, guard, cls, route)
 {
     try
     {
-        const prelude = require('./hook-prelude.js');
+        const prelude = /** @type {Prelude} */ (require('./hook-prelude.js'));
         const verdict = prelude.blockVerdict(payload, text, { guard: String(guard).replace(/\.js$/, ''), cls, route });
         const code = prelude.blockExitCode(payload, verdict.decision);
         return { guard, code, stdout: JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }), stderr: code === 2 ? text : '' };
@@ -332,6 +410,7 @@ function blockResult(payload, text, guard, cls, route)
 
 // Whether a guard's answer is a deny - an exit 2 or a JSON `permissionDecision: deny`. An ask is no deny: the protective
 // run goes on, so every later guard judges the call and the one prompt names every harm.
+/** @param {GuardResult | null | undefined} result */
 function isDenied(result)
 {
     if (!result) return false;
@@ -342,19 +421,21 @@ function isDenied(result)
 }
 
 // The prelude beside this file, or null where a copy set has none (a block ask then reads as any other context).
+/** @returns {Prelude | null} */
 function preludeOf()
 {
-    try { return require('./hook-prelude.js'); }
+    try { return /** @type {Prelude} */ (require('./hook-prelude.js')); }
     catch { return null; }
 }
 
 // The helper's recommendation line ends each of its prompts (hook-prelude.js ASK_RECOMMENDATION). Joined prompts keep it once,
 // after the last text, so the user reads one recommendation and never a copy beside each harm.
 const RECOMMENDED_LINE_RE = /\nRecommended: [^\n]*$/; // its own line only: a missing-helper ask's mid-line advice stays
+/** @param {string[]} reasons */
 function joinPrompts(reasons)
 {
     let recommended = '';
-    const texts = reasons.map((reason) =>
+    const texts = reasons.map((/** @type {string} */ reason) =>
     {
         const m = RECOMMENDED_LINE_RE.exec(reason);
         if (!m) return reason;
@@ -364,13 +445,18 @@ function joinPrompts(reasons)
     return [texts.join('\n\n'), recommended].filter(Boolean).join('\n');
 }
 
+/** @param {GuardResult[]} results */
 function combine(results)
 {
+    /** @type {Array<{ text: string, exit: boolean }>} */
     const blocks = [];
     const contexts = [];
+    /** @type {string[]} */
     const notes = [];
     const inputs = [];
+    /** @type {string[]} */
     const asks = [];
+    /** @type {{ value: string | undefined, reason: string | undefined, reasons: Array<string | undefined> } | null} */
     let decision = null;
     for (const r of results)
     {
@@ -397,12 +483,17 @@ function combine(results)
         if (decision && hso.permissionDecision === 'ask' && decision.value === 'ask' && hso.permissionDecisionReason)
         {
             decision.reasons.push(hso.permissionDecisionReason);
-            decision.reason = joinPrompts(decision.reasons.filter(Boolean));
+            decision.reason = joinPrompts(/** @type {string[]} */ (decision.reasons.filter(Boolean)));
         }
-        else if (RANK[hso.permissionDecision] > (decision ? RANK[decision.value] : 0))
+        else if (/** @type {number} */ (RANK[/** @type {string} */ (hso.permissionDecision)]) > (decision ? /** @type {number} */ (RANK[/** @type {string} */ (decision.value)]) : 0))
             decision = { value: hso.permissionDecision, reason: hso.permissionDecisionReason, reasons: [hso.permissionDecisionReason] };
     }
 
+    /**
+     * @param {number} code
+     * @param {Hso} hso
+     * @param {string} [stderr]
+     */
     const out = (code, hso, stderr = '') =>
     {
         const body = {};
@@ -413,11 +504,13 @@ function combine(results)
     // A block ends the call and nobody was asked, so a block ask's 'A guard asked the user' context does not ride beside it: its
     // full reason is already in the `Also:` line. Any other context rides as before.
     // A plain note joins the next with a line break; a block ask's model text is a paragraph, so it is set apart by a blank line.
+    /** @param {Context[]} list */
     const contextOf = (list) => (list.length
-        ? { additionalContext: list.reduce((all, c, k) => (k ? `${all}${c.asked || list[k - 1].asked ? '\n\n' : '\n'}${c.text}` : c.text), '') }
+        ? { additionalContext: list.reduce((all, c, k) => (k ? `${all}${c.asked || /** @type {Context} */ (list[k - 1]).asked ? '\n\n' : '\n'}${c.text}` : c.text), '') }
         : {});
     const context = blocks.length ? contextOf(contexts.filter((c) => !c.asked)) : contextOf(contexts);
     // A block ends the call, so an ask beside it would be lost: its reason rides after the block's (2026-11-21).
+    /** @param {string} text */
     const withAsks = (text) => (asks.length
         ? `${text.replace(/\s+$/, '')}\n\n${asks.map((a) => `Also: ${a}`).join('\n\n')}${/\n$/.test(text) ? '\n' : ''}`
         : text);
@@ -427,9 +520,10 @@ function combine(results)
         // read that guard; a set of JSON denies alone stays one JSON deny (measured on CLI 2.1.283: an
         // exit 2 beside a JSON deny shows the exit-2 text, bracketed with the command; a JSON deny, without).
         if (blocks.some((b) => b.exit))
-            return out(2, context, withAsks(blocks.length === 1 ? blocks[0].text : `${joinBlocks(blocks.map((b) => b.text))}\n`));
+            return out(2, context, withAsks(blocks.length === 1 ? /** @type {{ text: string }} */ (blocks[0]).text : `${joinBlocks(blocks.map((b) => b.text))}\n`));
         return out(0, { permissionDecision: 'deny', permissionDecisionReason: withAsks(joinBlocks(blocks.map((b) => b.text))), ...context }); // guard-ask: combine re-emits a deny
     }
+    /** @type {Hso} */
     const hso = {};
     if (decision)
     {
@@ -489,6 +583,7 @@ const PS_LOOP_HEAD = /(?:^|[\s;|({}])(?:while|do)(?=$|[\s({])/gi;
 const PS_SLEEP = /(?:^|[\s;|({}])(?:start-sleep|sleep)(?=$|[\s;|)}])/gi;
 const PS_FOLLOW = /^[\s(&.]*(?:get-content|gc|cat|type)(?=\s)[\s\S]*\s-wait(?=$|[\s)])/i;
 const PS_COMMENT_AT = /[\s;|(){}]/;
+/** @param {string} text */
 function powershellCode(text)
 {
     const out = text.split('');
@@ -504,7 +599,7 @@ function powershellCode(text)
             end = close < 0 ? text.length : close + 3;
         }
         else if (c === '<' && text[i + 1] === '#') { const close = text.indexOf('#>', i + 2); end = close < 0 ? text.length : close + 2; }
-        else if (c === '#' && (i === 0 || PS_COMMENT_AT.test(text[i - 1]))) { const close = text.indexOf('\n', i); end = close < 0 ? text.length : close; }
+        else if (c === '#' && (i === 0 || PS_COMMENT_AT.test(/** @type {string} */ (text[i - 1])))) { const close = text.indexOf('\n', i); end = close < 0 ? text.length : close; }
         else if (c === "'" || c === '"')
         {
             // a doubled quote is one quote inside its string; in a double-quoted one a backtick escapes the next character
@@ -518,6 +613,7 @@ function powershellCode(text)
     }
     return out.join('');
 }
+/** @param {unknown} command */
 function powershellWait(command)
 {
     const code = powershellCode(String(command || ''));
@@ -540,22 +636,33 @@ function powershellWait(command)
 // A target the shell expands at run time (`> "$OUT"`, a computed interpreter path) cannot be judged and passes.
 const READ_ONLY_SEAT = /^(?:alfred-code:)?(?:[a-z][\w-]*-verifier|[a-z][\w-]*-solution-designer|integration-reviewer|security-auditor|evidence-gatherer|[a-z][\w-]*-analyzer|issue-diagnoser-[a-z][\w-]*)$/;
 const SEAT_GIT_WRITES = new Set(['update-index', 'update-ref', 'symbolic-ref', 'worktree', 'gc', 'prune', 'notes', 'replace', 'filter-branch', 'read-tree', 'checkout-index']);
+/**
+ * @param {Payload} payload
+ * @param {string} command
+ * @param {string} cwd
+ * @param {ShellWrites} sw
+ * @returns {SeatWrite | null}
+ */
 function readOnlySeatWrite(payload, command, cwd, sw)
 {
     if (!READ_ONLY_SEAT.test(String(payload.agent_type || ''))) return null;
+    /** @param {string} p */
     const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
     const scratch = [os.tmpdir(), process.env.TMPDIR, process.env.TEMP, process.env.TMP, '/tmp', '/private/tmp', '/var/tmp']
-        .filter(Boolean).map((d) => real(d));
+        .filter(Boolean).map((d) => real(/** @type {string} */ (d)));
+    /** @param {string} p @param {string} d */
     const inside = (p, d) => p === d || p.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
     // The project is never scratch, wherever it lives: a checkout under /tmp (a CI runner's, a throwaway clone) left every
     // write in it exempt as a temp-dir write (found by the gate's Linux leg, 2026-10-20).
     const project = real(process.env.CLAUDE_PROJECT_DIR || payload.cwd || cwd);
+    /** @param {string} p */
     const isScratch = (p) => !inside(p, project) && scratch.some((d) => inside(p, d));
     let scan;
     try { scan = sw.scanShell(command, { cwd }); }
     catch { scan = null; }
     if (scan)
     {
+        /** @param {string} t */
         const norm = (t) => sw.nativePath(sw.unquote(t).replace(/^~(?=$|[\\/])/, os.homedir()));
         for (const t of scan.targets)
         {
@@ -574,6 +681,7 @@ function readOnlySeatWrite(payload, command, cwd, sw)
     // A git call in a repository of its own under the OS temp dir (a scratch clone, a temp export) is scratch: the
     // nearest `.git` is a directory there. A `.git` file - a worktree, a submodule - may share the project's refs, so it
     // is never scratch.
+    /** @param {string | undefined} d */
     const ownScratchRepo = (d) =>
     {
         if (!d || !isScratch(d)) return false;
@@ -585,6 +693,7 @@ function readOnlySeatWrite(payload, command, cwd, sw)
             if (path.dirname(at) === at) return true;
         }
     };
+    /** @type {GitRead | null} */
     let read;
     try { read = sw.gitText(command, cwd); }
     catch { read = null; }
@@ -599,14 +708,19 @@ function readOnlySeatWrite(payload, command, cwd, sw)
         if (sub === 'worktree' && /^(?:list)$/.test(argv[0] || '')) writes = false;
         // bisect moves HEAD and the tree; its log, visualize / view and terms only read (audit 2026-10-21 agents T1-2)
         if (sub === 'bisect') writes = !/^(?:log|visualize|view|terms|help)$/.test(argv[0] || '');
-        if (writes && ownScratchRepo(read.callDir ? read.callDir(call) : cwd)) writes = false;
+        if (writes && ownScratchRepo(/** @type {GitRead} */ (read).callDir ? /** @type {GitRead} */ (read).callDir(call) : cwd)) writes = false;
         if (writes) return { what: `runs \`git ${[sub, ...argv].join(' ').slice(0, 80)}\`, which changes the repository`, matched: `git ${sub}` };
     }
     return null;
 }
 
+/**
+ * @param {Buffer} stdin
+ * @returns {OwnChecks}
+ */
 function ownChecks(stdin)
 {
+    /** @type {OwnChecks} */
     const out = { stdin, results: [] };
     let payload;
     try { payload = JSON.parse(stdin.toString('utf8')); }
@@ -616,8 +730,9 @@ function ownChecks(stdin)
     const input = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input : {};
     const command = typeof input.command === 'string' ? input.command : '';
     if (!command || !/^(?:Bash|PowerShell|Monitor)$/.test(tool)) return out;
+    /** @type {Prelude | null} */
     let prelude = null;
-    try { prelude = require('./hook-prelude.js'); }
+    try { prelude = /** @type {Prelude} */ (require('./hook-prelude.js')); }
     catch { prelude = null; }
     try { if (prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, __filename))) return out; }
     catch { /* gates unreadable: judged */ }
@@ -626,6 +741,7 @@ function ownChecks(stdin)
     catch { return out; }
     const root = process.env.CLAUDE_PROJECT_DIR || (typeof payload.cwd === 'string' && payload.cwd) || process.cwd();
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : root;
+    /** @param {LedgerFields} fields */
     const row = (fields) => ledgerRow(payload, prelude, fields);
 
     // -- a read-only seat's shell write (audit 2026-10-20 A-T1) --
@@ -656,24 +772,28 @@ function ownChecks(stdin)
     let masked = command;
     try { masked = sw.blankComments(sw.blankHeredocs(command)); }
     catch { masked = command; }
+    /** @type {Array<[number, number]>} */
     let spans = [];
     try { spans = sw.quotedSpans(masked); }
     catch { spans = []; }
+    /** @param {number} i */
     const quoted = (i) => spans.some(([a, b]) => i >= a && i < b);
 
     // -- the poll loop (the Bash tool here, the PowerShell tool above: a Monitor command IS the background watch) --
     const LOOP = /(?:^|[\s;&|({]|\bthen\b|\bdo\b|\belse\b)(?:until|while)\s+(?!(?:IFS=\S*\s+)?read\b)[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+[\d.]+[smh]?\b[\s\S]*?\bdone\b/;
+    /** @type {Word[]} */
     let words = [];
     try { words = sw.commandWords(command); }
     catch { words = []; }
     // timeout's DURATION: its first operand past the options (-s / -k take a value; --signal= and --kill-after= carry one),
     // with an s / m / h / d suffix (hooks review 2026-10-16: `timeout 2m` and `timeout -s KILL 60` read as unbounded).
+    /** @param {string[]} argv */
     const timeoutSeconds = (argv) =>
     {
         let k = 0;
-        while (k < argv.length && /^-/.test(argv[k])) k += /^(?:-s|-k|--signal|--kill-after)$/.test(argv[k]) ? 2 : 1;
+        while (k < argv.length && /^-/.test(/** @type {string} */ (argv[k]))) k += /^(?:-s|-k|--signal|--kill-after)$/.test(/** @type {string} */ (argv[k])) ? 2 : 1;
         const m = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(String(argv[k] || ''));
-        return m ? Number(m[1]) * { '': 1, s: 1, m: 60, h: 3600, d: 86400 }[m[2]] : NaN;
+        return m ? Number(/** @type {string} */ (m[1])) * /** @type {number} */ ({ '': 1, s: 1, m: 60, h: 3600, d: 86400 }[/** @type {string} */ (m[2])]) : NaN;
     };
     // Bounded means every wait in the command together stays inside 120s: told to bound one loop, the model chained 110s
     // loops instead, and the turn stayed held in 9 of 11 episodes (deep hooks review 2026-10-16).
@@ -685,6 +805,7 @@ function ownChecks(stdin)
     for (const [a, b] of spans) for (let i = a; i < b && i < chars.length; i++) if (chars[i] !== '\n') chars[i] = ' ';
     const blankQuotes = chars.join('');
     // the lazy spans are linear only while the text is: a command past 50,000 characters is not judged for a loop
+    /** @param {string} t */
     const loopIn = (t) => t.length <= 50000 && /\bsleep\b/.test(t) && /\bdone\b/.test(t) && LOOP.test(t);
     const shellScript = words.filter((w) => /^(?:ba|z|da|k)?sh$/.test(w.name)).map((w) => w.argv[w.argv.indexOf('-c') + 1] || '').filter(Boolean);
     if (tool === 'Bash' && input.run_in_background !== true && !bounded && (follows || loopIn(blankQuotes) || shellScript.some(loopIn)))
@@ -708,6 +829,7 @@ function ownChecks(stdin)
         try
         {
             const dir = (prelude && typeof prelude.envOf === 'function' && prelude.envOf(process.env, 'HOOK_LOG_DIR')) || os.tmpdir();
+            /** @param {unknown} v */
             const part = (v) => String(v || '').replace(/[^\w.-]/g, '_').slice(-80);
             fs.writeFileSync(path.join(dir, `alfred-bg-note-${watch.kind}${part(payload.session_id || 'nosession')}-${part(payload.agent_id || 'main')}`), new Date().toISOString(), { flag: 'wx' });
             first = true;
@@ -726,29 +848,37 @@ function ownChecks(stdin)
     const edits = [];
     if (shell === 'zsh')
     {
+        /** @type {Array<[number, number]>} */
         const tests = [];
         // `[[ ... ]]` and `(( ... ))` read their own operators: `==` there is no command lookup, and quoting it breaks them
         // each opener to the first closer after it - an opener with no closer left in the text is skipped at once, where a
         // lazy match from every opener to the end was quadratic (audit 2026-10-21 H5: 12.8 s at 320,000 openers)
+        /** @type {Record<string, string>} */
         const CLOSER = { '[[': ']]', '((': '))' };
+        /** @type {Record<string, number>} */
         const lastClose = { ']]': masked.lastIndexOf(']]'), '))': masked.lastIndexOf('))') };
         for (let i = 0; i < masked.length - 1; i++)
         {
             const close = CLOSER[masked.slice(i, i + 2)];
-            if (!close || lastClose[close] < i + 2) continue;
+            if (!close || /** @type {number} */ (lastClose[close]) < i + 2) continue;
             const end = masked.indexOf(close, i + 2) + 2;
             if (!quoted(i)) tests.push([i, end]);
             i = end - 1;
         }
+        /** @param {number} i */
         const inTest = (i) => tests.some(([a, b]) => i >= a && i < b);
         const END = '(?=$|[\\s;|&()<>])';
         const BARE = "[^\\s;|&()<>'\"`\\\\$]*";
-        const braces = (v) => { const g = /\{([^{}]*,[^{}]*)\}/.exec(v); return g ? g[1].split(',').flatMap((alt) => braces(v.slice(0, g.index) + alt + v.slice(g.index + g[0].length))) : [v]; };
+        /**
+         * @param {string} v
+         * @returns {string[]}
+         */
+        const braces = (v) => { const g = /\{([^{}]*,[^{}]*)\}/.exec(v); return g ? /** @type {string} */ (g[1]).split(',').flatMap((alt) => braces(v.slice(0, g.index) + alt + v.slice(g.index + g[0].length))) : [v]; };
         for (const m of masked.matchAll(new RegExp(`(^|[\\s;|&(])(--(?:include|exclude|exclude-dir)=)(${BARE}[*?[]${BARE})${END}`, 'g')))
         {
             const at = m.index + m[1].length;
             if (quoted(at) || inTest(at)) continue;
-            edits.push([at, at + m[2].length + m[3].length, braces(m[3]).map((v) => `${m[2]}'${v}'`).join(' ')]);
+            edits.push([at, at + m[2].length + m[3].length, braces(m[3]).map((/** @type {string} */ v) => `${m[2]}'${v}'`).join(' ')]);
         }
         for (const m of masked.matchAll(new RegExp(`(^|[\\s;|&(])(-(?:i?name|i?path|i?wholename))(\\s+)(${BARE}[*?[]${BARE})${END}`, 'g')))
         {
@@ -786,7 +916,7 @@ function ownChecks(stdin)
         const explicit = w.argv.some((a) => a === '-e' || a === '--expression');
         for (let k = 0; k < w.argv.length; k++)
         {
-            const a = w.argv[k];
+            const a = /** @type {string} */ (w.argv[k]);
             if (a === '-e' || a === '--expression') { scripts.push(w.argv[++k] || ''); continue; }
             if (a === '-i' && w.argv[k + 1] === '') { k++; continue; }
             if (/^(?:-f|--file)$/.test(a)) { scriptFile = true; break; }
@@ -805,7 +935,7 @@ function ownChecks(stdin)
                 try
                 {
                     const src = ere ? s[2] : s[2].replace(/\\([(){}+?|])|([(){}+?|])/g, (all, esc, lit) => (esc ? esc : `\\${lit}`));
-                    re = new RegExp(src, /[Ii]/.test(s[4]) ? 'i' : '');
+                    re = new RegExp(src, /[Ii]/.test(/** @type {string} */ (s[4])) ? 'i' : '');
                 }
                 catch { continue; }
                 for (const f of files)
@@ -839,6 +969,7 @@ function ownChecks(stdin)
 }
 
 // The decision, class and run of the block the dispatcher just answered; {} where the prelude is missing or no verdict was set.
+/** @param {Prelude | null} prelude */
 function verdictFieldsOf(prelude)
 {
     try { return prelude && typeof prelude.verdictFields === 'function' ? prelude.verdictFields() : {}; }
@@ -848,12 +979,17 @@ function verdictFieldsOf(prelude)
 // One row in the session's hook-blocks ledger under the dispatcher's own name - its own checks' rows and the slow probe. A block
 // row is written AFTER its blockResult, so it carries the verdict's fields; a row naming a `mode` is a measurement and carries none.
 // A repo never set up writes none (GATE 4); telemetry never changes a verdict.
+/**
+ * @param {Payload} payload
+ * @param {Prelude | null} prelude
+ * @param {LedgerFields} fields
+ */
 function ledgerRow(payload, prelude, fields)
 {
     try
     {
         if (prelude && prelude.neverSetUp && prelude.neverSetUp()) return;
-        const envOf = prelude && prelude.envOf ? prelude.envOf : (env, k) => env[`ALFRED_CODE_${k}`];
+        const envOf = prelude && prelude.envOf ? prelude.envOf : (/** @type {Record<string, string | undefined>} */ env, /** @type {string} */ k) => env[`ALFRED_CODE_${k}`];
         const root = process.env.CLAUDE_PROJECT_DIR || (typeof payload.cwd === 'string' && payload.cwd) || process.cwd();
         const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, envOf(process.env, 'DOCS_PATH') || '.alfred/docs', 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
@@ -870,6 +1006,11 @@ function ledgerRow(payload, prelude, fields)
 // writes one `mode: probe`, `kind: slow` row with each guard's ms, its own checks' and the boot's. Log only: the budget
 // a guard gets is tuned on a week of these rows, never on one.
 const SLOW_MS = 1000;
+/**
+ * @param {Record<string, unknown>} timings
+ * @param {number} totalMs
+ * @returns {LedgerFields | null}
+ */
 function slowProbe(timings, totalMs)
 {
     if (!(totalMs > SLOW_MS)) return null;
@@ -889,6 +1030,11 @@ function slowProbe(timings, totalMs)
 // The reason an inner guard's block ask carries for the model: after ASKED_PREFIX its additionalContext ends with
 // 'If the user declined: <the full reason>'. Any other ask (a guard's own question, no block) gives null and is ignored.
 const DECLINED_MARK = 'If the user declined: ';
+/**
+ * @param {Hso} hso
+ * @param {Prelude | null} prelude
+ * @returns {string | null}
+ */
 function askedReason(hso, prelude)
 {
     if (hso.permissionDecision !== 'ask' || !prelude || typeof prelude.ASKED_PREFIX !== 'string') return null;
@@ -904,14 +1050,28 @@ const SEAT_WRITE_ROUTE = 'run the read form of the command (git diff, git status
 const FOREGROUND_WAIT_ROUTE = 'run the same command with run_in_background: true, or watch the condition with the Monitor tool';
 const RUNNER_CAP_ROUTE = 'run at most 4 runner calls per command, each at the top level or inside one shell';
 const RUNNER_LINE_ROUTE = "run the line's safe form instead, outside the runner or inside it";
+/** @type {Array<string | null | undefined>} */
 const CHILD_CLASSES = ['route', 'critical', 'routine'];
 // The wrap of a block an inner guard raised on a runner line: the inner guard's own class (a missing one reads as routine),
 // and for a route the inner guard's own route, else the line's safe form. The inner guard ran nested, so it parked nothing.
+/**
+ * @param {Payload} payload
+ * @param {string} text
+ * @param {string} guard
+ * @param {string | null | undefined} cls
+ * @param {string | null | undefined} route
+ * @returns {GuardResult}
+ */
 function childBlockResult(payload, text, guard, cls, route)
 {
-    return blockResult(payload, text, guard, CHILD_CLASSES.includes(cls) ? cls : 'routine', route || RUNNER_LINE_ROUTE);
+    return blockResult(payload, text, guard, CHILD_CLASSES.includes(cls) ? /** @type {string} */ (cls) : 'routine', route || RUNNER_LINE_ROUTE);
 }
 const RUNNER_LINES_MAX = 4;
+/**
+ * @param {Buffer} stdin
+ * @param {string[]} guards
+ * @returns {GuardResult[]}
+ */
 function runnerResults(stdin, guards)
 {
     let payload;
@@ -923,12 +1083,14 @@ function runnerResults(stdin, guards)
     try { sw = require('./shell-writes.js'); }
     catch { return []; }
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : (process.env.CLAUDE_PROJECT_DIR || process.cwd());
+    /** @type {Array<{ text: string, cwd?: string }> & { unread?: boolean }} */
     let lines = [];
     try { lines = sw.sensitiveRuns(payload.tool_input.command, { cwd }); }
     catch { lines = []; }
     const out = [];
+    /** @type {Prelude | null} */
     let prelude = null;
-    try { prelude = require('./hook-prelude.js'); }
+    try { prelude = /** @type {Prelude} */ (require('./hook-prelude.js')); }
     catch { prelude = null; }
     const guarded = OWN_READERS.filter((name) => guards.includes(name));
     if (guarded.length && (lines.length > RUNNER_LINES_MAX || lines.unread))
@@ -986,7 +1148,8 @@ function main()
     catch { /* an install without the prelude runs every guard */ }
     // the dispatcher's own checks first: a zsh fix hands every guard the command that will run
     const started = performance.now();
-    global.PARK_ONCE = new Set(); // hook-prelude.js parkAct: this call's act is listed once, whichever guard parks it
+    globals.PARK_ONCE = new Set(); // hook-prelude.js parkAct: this call's act is listed once, whichever guard parks it
+    /** @type {OwnChecks} */
     let own = { stdin, results: [] };
     try { own = ownChecks(stdin); }
     catch { /* never breaks the guards */ }
@@ -995,6 +1158,7 @@ function main()
     const named = process.argv.slice(2).filter((a) => GUARDS.includes(a));
     const guards = named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER;
     const results = [...own.results];
+    /** @type {Record<string, number>} */
     const spent = {};
     let protectiveBlock = false;
     for (const g of guards)
@@ -1022,8 +1186,9 @@ function main()
         if (slow)
         {
             const payload = JSON.parse(stdin.toString('utf8'));
+            /** @type {Prelude | null} */
             let prelude = null;
-            try { prelude = require('./hook-prelude.js'); }
+            try { prelude = /** @type {Prelude} */ (require('./hook-prelude.js')); }
             catch { prelude = null; }
             if (payload && typeof payload === 'object' && !(prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, __filename))))
                 ledgerRow(payload, prelude, slow);
@@ -1034,7 +1199,7 @@ function main()
     // Exit only once both streams have flushed: a pipe write can still be pending on macOS.
     let pending = 0;
     const done = () => { if (--pending <= 0) process.exit(verdict.code); };
-    for (const [stream, text] of [[process.stdout, verdict.stdout], [process.stderr, verdict.stderr]])
+    for (const [stream, text] of /** @type {Array<[NodeJS.WriteStream, string]>} */ ([[process.stdout, verdict.stdout], [process.stderr, verdict.stderr]]))
         if (text) { pending++; stream.write(text, done); }
     if (!pending) process.exit(verdict.code);
 }
