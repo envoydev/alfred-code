@@ -1,37 +1,48 @@
-'use strict';
 // Pilot 3's flow block (b4-pilot-3-flow): the review's live probe cost $6.64 over five cells and got one result,
 // the close ask recommended a commit six times out of six ($6.36, 19 gate denials), 18 of 40 asks carried no
 // Recommended mark, and ours/data-02 r2 failed because its blocker ask offered 'You run it' instead of the
 // in-session route. These pins hold the fixes in the skill text, the review seat's brief, the stop-contract
 // hook's close push, and lint check 61 over every `ask` template.
-const test = require('node:test');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
+import lintSkills from './lint-skills.js';
+
+const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
+isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-const { verdictResult } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a hook case
-const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = require('./lint-skills.js');
+const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = lintSkills;
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
+const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
+    const part = parts?.[index];
+    assert.ok(part !== undefined, `part ${index} of the match is there`);
+    return part;
+};
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 // A skill's whole text: the core plus every reference it loads on demand.
-const skillText = (name) => {
+const skillText = (name: string) => {
     const dir = path.join(SKILLS, name);
     const refs = fs.existsSync(path.join(dir, 'references')) ? fs.readdirSync(path.join(dir, 'references')).filter((f) => f.endsWith('.md')) : [];
     return [fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), ...refs.map((f) => fs.readFileSync(path.join(dir, 'references', f), 'utf8'))].join('\n');
 };
 // Every `ask` block of a text, as { question, options: [label] }.
-const asks = (text) => [...text.matchAll(/^[ \t]*```ask\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0], options: lines.filter((l) => /^- '/.test(l)).map((l) => (l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))[1]) };
+interface Ask { question: string; options: string[] }
+const asks = (text: string): Ask[] => [...text.matchAll(/^[ \t]*```ask\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
+    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
+    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
 });
-const flat = (s) => s.replace(/\s+/g, ' ');
+const flat = (s: string) => s.replace(/\s+/g, ' ');
 
 // ---- A3: the review's live probe is bounded ------------------------------------------------------
 test('A3: the review counts an in-process run through the real Program, else takes ONE boot attempt', () => {
@@ -50,7 +61,7 @@ test('A3: the review counts an in-process run through the real Program, else tak
 
 // ---- A4: every flow ask marks exactly one recommendation; the close recommends Hold -------------
 test('A4: lint check 61 fails an ask template with no mark, or with two', () => {
-    const block = (...opts) => ['```ask', 'Build it now? The plan is gated.', ...opts.map((o) => `- '${o}' - why`), '```'].join('\n');
+    const block = (...opts: string[]) => ['```ask', 'Build it now? The plan is gated.', ...opts.map((o) => `- '${o}' - why`), '```'].join('\n');
     assert.deepStrictEqual(lintAskTemplates([{ file: 'a.md', text: block('Go (Recommended)', 'Stop') }]), []);
     assert.match(lintAskTemplates([{ file: 'a.md', text: block('Go', 'Stop') }]).join('\n'), /a\.md.*no option marked '\(Recommended\)'/);
     assert.match(lintAskTemplates([{ file: 'b.md', text: block('Go (Recommended)', 'Stop (Recommended)') }]).join('\n'), /b\.md.*2 options marked/);
@@ -62,12 +73,12 @@ test('A4: lint check 61 fails an ask template with no mark, or with two', () => 
 // Audit 2026-10-20 C01 (fabea019, 7c1af769): 'Not yet - changes needed' - say what changes in Other' was sent verbatim and
 // denied by the stop contract's OTHER_RE on every run. Check 61 runs the hook's own regex, read from its source line.
 test('C01: check 61 fails an ask option that tells the user to type into Other, with the hook\'s own OTHER_RE', () => {
-    const { hookOtherRe } = require('./lint-skills.js');
+    const { hookOtherRe } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     const re = hookOtherRe();
     assert.ok(re instanceof RegExp, 'the regex is read from guard-stop-contract.js');
-    const hookSrc = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js'), 'utf8');
+    const hookSrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js'), 'utf8');
     assert.ok(hookSrc.includes(`const OTHER_RE = ${re.toString()};`), 'the lint holds the very literal the hook runs');
-    const block = (...lines) => ['```ask', 'Approve the plan? The gate passed.', ...lines, '```'].join('\n');
+    const block = (...lines: string[]) => ['```ask', 'Approve the plan? The gate passed.', ...lines, '```'].join('\n');
     for (const bad of [
         "- 'Not yet - changes needed' - edit the plan, or say what changes in Other",
         "- 'Apply some - name them in Other' - only the changes you list",
@@ -81,14 +92,15 @@ test('C01: check 61 fails an ask option that tells the user to type into Other, 
     assert.deepStrictEqual(lintAskTemplates([{ file: 'y.md', text: block("- 'Approve (Recommended)' - build it", "- 'Not yet - changes needed' - edit the plan yourself, or I ask what to change next, in plain text") }]), []);
     // a missing hook line is a finding, never a silent pass
     assert.match(lintAskTemplates([{ file: 'z.md', text: block("- 'Go (Recommended)' - a", "- 'Stop' - b") }], null).join('\n'), /no one-line `const OTHER_RE/);
-    assert.strictEqual(hookOtherRe(path.join(__dirname, 'no-such-hook.js')), null);
+    assert.strictEqual(hookOtherRe(path.join(import.meta.dirname, 'no-such-hook.js')), null);
 });
 
 test('C01: no shipped ask template tells the user to type into Other', () => {
-    const re = require('./lint-skills.js').hookOtherRe();
-    const root = path.join(__dirname, '..');
-    const hits = [];
-    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.md')) for (const m of fs.readFileSync(p, 'utf8').matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)) for (const l of m[1].split('\n').map((x) => x.trim())) if (/^- '/.test(l) && re.test(l)) hits.push(`${path.relative(root, p)}: ${l}`); } };
+    const re = (require('./lint-skills.js') as typeof import('./lint-skills.js')).hookOtherRe();
+    const root = path.join(import.meta.dirname, '..');
+    assert.ok(re !== null, 'the regex is read from guard-stop-contract.js');
+    const hits: string[] = [];
+    const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.md')) for (const m of fs.readFileSync(p, 'utf8').matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)) for (const l of groupAt(m).split('\n').map((x) => x.trim())) if (/^- '/.test(l) && re.test(l)) hits.push(`${path.relative(root, p)}: ${l}`); } };
     walk(path.join(root, 'stack', 'skills'));
     walk(path.join(root, 'setup-plugin'));
     assert.deepStrictEqual(hits, []);
@@ -96,7 +108,7 @@ test('C01: no shipped ask template tells the user to type into Other', () => {
 
 // Review of pilot 4, M6: a label holding an apostrophe read as unmarked, and a mark on the second option passed.
 test('A4: check 61 reads a label up to its last quote before the why, and wants the recommendation first', () => {
-    const block = (...opts) => ['```ask', 'Commit it? The review passed.', ...opts.map((o) => `- '${o}' - why`), '```'].join('\n');
+    const block = (...opts: string[]) => ['```ask', 'Commit it? The review passed.', ...opts.map((o) => `- '${o}' - why`), '```'].join('\n');
     assert.deepStrictEqual(lintAskTemplates([{ file: 'e.md', text: block("Hold - don't commit yet (Recommended)", 'Commit') }]), [], 'an apostrophe inside the label');
     assert.deepStrictEqual(lintAskTemplates([{ file: 'e.md', text: ['```ask', 'Go?', "- 'Go (Recommended)'", "- 'Stop'", '```'].join('\n') }]), [], 'an option with no why');
     assert.match(lintAskTemplates([{ file: 'f.md', text: block('Stop', 'Go (Recommended)') }]).join('\n'), /f\.md.*'\(Recommended\)' option is listed 2nd - list it first/);
@@ -107,8 +119,10 @@ test('A4: check 61 counts each flow skill\'s templates in SKILL.md itself, so re
     const texts = Object.fromEntries(ASK_FLOW_SKILLS.map((name) => [name, fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8')]));
     assert.deepStrictEqual(lintFlowAskPresence(texts), [], 'the shipped SKILL.md files pass');
     for (const name of ASK_FLOW_SKILLS) {
-        const dropped = texts[name].replace(/^([ \t]*)```ask[ \t]*\n[\s\S]*?^[ \t]*```[ \t]*\n/m, '$1(the stop, in prose)\n');
-        assert.notStrictEqual(dropped, texts[name], `${name}: a template was removed`);
+        const original = texts[name];
+        assert.ok(original !== undefined, `${name}: SKILL.md is read`);
+        const dropped = original.replace(/^([ \t]*)```ask[ \t]*\n[\s\S]*?^[ \t]*```[ \t]*\n/m, '$1(the stop, in prose)\n');
+        assert.notStrictEqual(dropped, original, `${name}: a template was removed`);
         assert.match(lintFlowAskPresence({ ...texts, [name]: dropped }).join('\n'), new RegExp(`${name}/SKILL\\.md.*\`ask\` template`), `${name}: one template fewer is red`);
     }
     assert.match(lintFlowAskPresence({ ...texts, 'task-solve': undefined }).join('\n'), /task-solve\/SKILL\.md/, 'a missing SKILL.md is red');
@@ -149,7 +163,7 @@ test('A4: a commit ask recommends the local commit and a push or publish ask rec
                 if (a.options.some((o) => /^(Push now|Publish)\b/.test(o)))
                 {
                     pushes += 1;
-                    if (/^You asked for this push/.test(a.question)) { asked += 1; assert.ok(/^(Push now|Publish) \(Recommended\)$/.test(a.options[0]), `${f}: an asked push marks the push first: ${a.question}`); }
+                    if (/^You asked for this push/.test(a.question)) { asked += 1; assert.ok(/^(Push now|Publish) \(Recommended\)$/.test(a.options[0] ?? ''), `${f}: an asked push marks the push first: ${a.question}`); }
                     else assert.strictEqual(marked, 'Hold - push later (Recommended)', `${f}: ${a.question}`);
                 }
             }
@@ -167,18 +181,20 @@ test('N04: a push template whose question opens \'You asked for this push\' mark
         const text = read(`stack/skills/${name}/SKILL.md`);
         const pushes = asks(text).filter((a) => a.options.some((o) => /^(Push now|Publish)\b/.test(o)));
         assert.strictEqual(pushes.length, 2, `${name}: the unasked and the asked push template`);
-        assert.ok(!/^You asked for this push/.test(pushes[0].question), `${name}: the unasked template stays first`);
-        assert.strictEqual(pushes[0].options[0], 'Hold - push later (Recommended)', `${name}: the unasked template marks Hold`);
-        assert.match(pushes[1].question, /^You asked for this push:/, `${name}: the asked template`);
-        assert.match(pushes[1].options[0], /^(Push now|Publish) \(Recommended\)$/, `${name}: the push is first and marked`);
-        assert.strictEqual(pushes[1].options[1], 'Hold - push later', `${name}: Hold second, unmarked`);
+        const [unaskedPush, askedPush] = pushes;
+        assert.ok(unaskedPush !== undefined && askedPush !== undefined, `${name}: both push templates are read`);
+        assert.ok(!/^You asked for this push/.test(unaskedPush.question), `${name}: the unasked template stays first`);
+        assert.strictEqual(unaskedPush.options[0], 'Hold - push later (Recommended)', `${name}: the unasked template marks Hold`);
+        assert.match(askedPush.question, /^You asked for this push:/, `${name}: the asked template`);
+        assert.match(groupAt(askedPush.options, 0), /^(Push now|Publish) \(Recommended\)$/, `${name}: the push is first and marked`);
+        assert.strictEqual(askedPush.options[1], 'Hold - push later', `${name}: Hold second, unmarked`);
     }
 });
 
 test('A4: the stop-contract hook\'s pending-close push offers no commit', () => {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-stop-contract.js')], {
         input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'a4', last_assistant_message: 'The fix is done and the suite is green. Not pushed yet - the next step whenever you are ready.' }),
-        encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'a4-')) },
+        encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'a4-')) },
     });
     assert.strictEqual(r.status, 2, 'the pending close is still held');
     assert.doesNotMatch(r.stderr, /push or hold|commit now/i, 'the push names no commit or push as the next move');
@@ -189,7 +205,9 @@ test('A4: the stop-contract hook\'s pending-close push offers no commit', () => 
 test('A5: the build-step blocker ask recommends the in-session route, never retry or you-run-it', () => {
     const blocker = asks(skillText('task-solve')).find((a) => a.options.some((o) => /^Re-scope around it/.test(o)));
     assert.ok(blocker, 'the blocker ask is a template');
-    assert.match(blocker.options.find((o) => /\(Recommended\)$/.test(o)), /^Re-scope around it/, 'the in-session route is recommended');
+    const recommended = blocker.options.find((o) => /\(Recommended\)$/.test(o));
+    assert.ok(recommended !== undefined, 'the blocker ask marks an option');
+    assert.match(recommended, /^Re-scope around it/, 'the in-session route is recommended');
     for (const o of blocker.options) assert.doesNotMatch(o, /you run it|run it myself|retry/i, o);
 });
 
@@ -203,7 +221,7 @@ test('A5: the build bar - a model change never leaves its task without its migra
 // ---- Task 1 (flow-cost): on a full spec, design and plan audit are one step with one approval ask ---------------
 // Pilot 3: the gate changed the plan in 1 of 4 feature cells, and the steps before the build cost $0.95-1.65 a cell.
 test('full spec: the solve flow states the checklist, runs the check script and pins the merged ask', () => {
-    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.js');
+    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     // stack audit 2026-10-20 row 13: +1 task-solve (judgment item), +1 issue-diagnoser (4a / 4c close), task-version-upgrade pinned at 5;
     // usage audit 2026-11-03 U28: +1 task-solve (the step-5 findings stop); N04 2026-11-27: +1 task-solve (the asked-push twin); burn-down R127: +1 capture-quality (the unstamped stop)
     assert.deepStrictEqual(ASK_FLOW_TEMPLATES, { 'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,
@@ -221,18 +239,18 @@ test('full spec: the solve flow states the checklist, runs the check script and 
         assert.match(flat(list), /auth, secret or payment path/i, `${name}: a security path keeps every gate`);
         const merged = asks(core).find((a) => /^Full spec/.test(a.question));
         assert.ok(merged, `${name}: the merged step's one approval ask is a template`);
-        assert.match(merged.options[0], /^Build as planned.*\(Recommended\)$/, `${name}: build as planned is recommended, first`);
+        assert.match(groupAt(merged.options, 0), /^Build as planned.*\(Recommended\)$/, `${name}: build as planned is recommended, first`);
     }
     assert.match(flat(read('stack/skills/task-solve/SKILL.md')), /`path: merged` you may raise to gated[^.]*never lower\./, 'the model may raise the script\'s verdict to gated, never lower it');
 });
 
 // Usage audit 2026-11-03 U11: 'write your own in Other' in the QUESTION passed the option-only check.
 test('U11: type-into-Other in the question text is denied', () => {
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'u11-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'u11-'));
     try {
         const tp = path.join(dir, 't.jsonl');
         fs.writeFileSync(tp, JSON.stringify({ type: 'assistant', message: { id: 'a', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 900 } } }) + '\n');
-        const ask = (q) => verdictResult(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-stop-contract.js')], {
+        const ask = (q: { question: string; header?: string; options: { label: string; description: string }[] }) => verdictResult(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-stop-contract.js')], {
             input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'u11', transcript_path: tp, tool_name: 'AskUserQuestion', tool_input: { questions: [q] } }),
             encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(dir, 'log-')) },
         }));
@@ -240,6 +258,7 @@ test('U11: type-into-Other in the question text is denied', () => {
         for (const q of [{ question: 'Which cache? Pick one, or write your own in Other.', options: opts }, { question: 'Which cache?', header: 'or via Other', options: opts }]) {
             const r = ask(q);
             assert.strictEqual(r.status, 'ask', `${q.question} / ${q.header || ''}: ${r.stderr}`);
+            assert.ok(typeof r.stderr === 'string', 'the hook wrote its answer as text');
             assert.match(r.stderr, /'Cache in Redis' \/ 'Cache in memory'/, 'the example names the ask\'s own first two labels');
         }
         assert.strictEqual(ask({ question: 'Which cache?', options: opts }).status, 0, 'the same ask without Other passes');
@@ -267,8 +286,8 @@ const MARKED_ASKS = [
 ];
 test('the seat-first asks keep their marks', () => {
     for (const u of MARKED_ASKS) {
-        const blocks = [...read(u.file).matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => m[1].split('\n'));
-        const marked = blocks.filter((b) => b[0].trim() === u.firstLine).some((b) => b.some((l) => /^\s*- '/.test(l) && l.includes(`'${u.recommended}'`)));
+        const blocks = [...read(u.file).matchAll(/```ask\n([\s\S]*?)```/g)].map((m) => groupAt(m).split('\n'));
+        const marked = blocks.filter((b) => b[0]?.trim() === u.firstLine).some((b) => b.some((l) => /^\s*- '/.test(l) && l.includes(`'${u.recommended}'`)));
         assert.ok(marked, `${u.file}: the ask "${u.firstLine.slice(0, 60)}" still marks '${u.recommended}'`);
     }
     assert.ok(MARKED_ASKS.length >= 14);
