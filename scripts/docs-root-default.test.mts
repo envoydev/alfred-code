@@ -67,7 +67,7 @@ function codeFiles()
             if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
             const p = path.join(dir, e.name);
             if (e.isDirectory()) walk(p);
-            else if (/\.(js|mjs|cjs|mts)$/.test(e.name) && !/\.test\.(js|mts)$/.test(e.name) && e.name !== 'docs-fixture.js') out.push(p);
+            else if (/\.(js|mjs|cjs|mts)$/.test(e.name) && !/\.test\.(js|mts)$/.test(e.name) && e.name !== 'docs-fixture.mts') out.push(p);
         }
     };
     for (const top of ['stack', 'scripts', 'setup-plugin']) walk(path.join(REPO, top));

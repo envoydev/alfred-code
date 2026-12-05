@@ -13,7 +13,7 @@ import { realLong } from './test-paths.mts';
 isolateHookSuite({ ownTmp: true });
 
 const ROOT = path.join(import.meta.dirname, '..');
-// The folders guard-ask-sweep.test.js sweeps; a file outside EXPECTED that names the prelude's block helpers fails the walk.
+// The folders guard-ask-sweep.test.mts sweeps; a file outside EXPECTED that names the prelude's block helpers fails the walk.
 const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
 const CLASSES = ['route', 'critical', 'routine'];
 const NAMES = ['blockCall', 'refuse', 'blockResult', 'blockVerdict', 'askOrBlock'];

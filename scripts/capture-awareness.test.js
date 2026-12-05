@@ -12,7 +12,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { repo } = require('./docs-fixture.js');
+const { repo } = require('./docs-fixture.mts');
 const { lintAskTemplates } = require('./lint-skills.js');
 
 const ROOT = path.join(__dirname, '..');

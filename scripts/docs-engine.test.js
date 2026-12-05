@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { repo, section, HOOKS } = require('./docs-fixture');
+const { repo, section, HOOKS } = require('./docs-fixture.mts');
 
 const PATTERNS = section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') + '\n'
   + section('users', 'src/Api/Users/**', 'Users are soft-deleted, never removed.');
@@ -970,7 +970,7 @@ test('status: mode, branch, overrides and conflicts; a shallow clone skips promo
     r.git('switch', '-q', 'develop');
     const clone = `${r.root}-shallow`;
     require('node:child_process').spawnSync('git', ['clone', '-q', '--depth', '1', `file://${r.root}`, clone]);
-    const s = require('node:child_process').spawnSync(process.execPath, [require('./docs-fixture').HOOKS + '/docs.js', 'promote', '--merged'], { cwd: clone, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: clone, ALFRED_CODE_DOCS_PATH: '.claude/docs' } });
+    const s = require('node:child_process').spawnSync(process.execPath, [require('./docs-fixture.mts').HOOKS + '/docs.js', 'promote', '--merged'], { cwd: clone, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: clone, ALFRED_CODE_DOCS_PATH: '.claude/docs' } });
     assert.match(s.stdout, /shallow clone: merged branches cannot be detected/);
     fs.rmSync(clone, { recursive: true, force: true });
   } finally { r.rm(); }
@@ -1080,7 +1080,7 @@ test('watch: globs and new module folders map to their sections; missing or malf
 // changedSince/snapshot carry no CLI verb of their own, so this drives the engine as a module: require
 // stack/hooks/docs.js directly with CLAUDE_PROJECT_DIR pointed at the throwaway repo. The module is cached by
 // resolved path, so the cache entry is cleared before and after - each test that does this gets a fresh ROOT.
-const ENGINE_PATH = require.resolve(path.join(require('./docs-fixture').HOOKS, 'docs.js'));
+const ENGINE_PATH = require.resolve(path.join(require('./docs-fixture.mts').HOOKS, 'docs.js'));
 function requireEngine(root) {
   delete require.cache[ENGINE_PATH];
   process.env.CLAUDE_PROJECT_DIR = root;

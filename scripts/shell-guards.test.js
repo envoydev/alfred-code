@@ -297,7 +297,7 @@ test('each guard\'s block reaches the combined answer, with its own ledger row',
 });
 
 test('docs-session\'s hold reaches the combined answer as one JSON ask, and a deny where nobody can answer', () => {
-  const { repo, section } = require('./docs-fixture');
+  const { repo, section } = require('./docs-fixture.mts');
   const docs = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', '.claude/alfred-code.stamp': 'version: 2.0.0\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') } });
   // docs-session keeps its session state in the temp dir by session id, so every run needs its own.
   const session = `docs-hold-${process.pid}-${Date.now()}`;

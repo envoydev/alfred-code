@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { verdictOf, legacyBlock, blockText } = require('./hook-test-env.mts');
-const { repo, section, HOOKS } = require('./docs-fixture');
+const { repo, section, HOOKS } = require('./docs-fixture.mts');
 const { putWorkspace } = require('./workspace-fixture.mts');
 
 let n = 0;
@@ -157,7 +157,7 @@ test('a status object from an older engine still produces the start block', () =
   const r = repo({ docs: { 'references/patterns.md': PATTERNS, 'ORIENTATION.md': ORIENT } });
   const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'docs-skew-'));
   try {
-    const { HOOKS } = require('./docs-fixture');
+    const { HOOKS } = require('./docs-fixture.mts');
     const path = require('node:path');
     const engine = fs.readFileSync(path.join(HOOKS, 'docs.js'), 'utf8');
     assert.match(engine, /\n {4}stranded,\n/, 'the field this skew drops');
@@ -216,7 +216,7 @@ test('no docs folder, garbage stdin, unknown event: silent and exit 0', () => {
   try {
     const a = r.hook({ hook_event_name: 'SessionStart', session_id: sid() });
     assert.strictEqual(a.status, 0); assert.strictEqual(a.stdout, '');
-    const b = require('node:child_process').spawnSync(process.execPath, [require('./docs-fixture').HOOKS + '/docs-session.js'], { cwd: r.root, input: 'not json', encoding: 'utf8' });
+    const b = require('node:child_process').spawnSync(process.execPath, [require('./docs-fixture.mts').HOOKS + '/docs-session.js'], { cwd: r.root, input: 'not json', encoding: 'utf8' });
     assert.strictEqual(b.status, 0); assert.strictEqual(b.stdout, '');
     assert.strictEqual(r.hook({ hook_event_name: 'Notification', session_id: sid() }).stdout, '');
   } finally { r.rm(); }
@@ -234,7 +234,7 @@ test('the engine missing from beside the hook: exit 0, no output, no stderr', ()
   const os = require('node:os');
   const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-lone-'));
   try {
-    const { HOOKS } = require('./docs-fixture');
+    const { HOOKS } = require('./docs-fixture.mts');
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
     const out = require('node:child_process').spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
@@ -255,7 +255,7 @@ test('a syntax error in a PRESENT engine surfaces on stderr, never swallowed as 
   const os = require('node:os');
   const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-broken-'));
   try {
-    const { HOOKS } = require('./docs-fixture');
+    const { HOOKS } = require('./docs-fixture.mts');
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
     fs.writeFileSync(path.join(lone, 'docs.js'), 'const x = ;\n');
     const out = require('node:child_process').spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
@@ -2984,7 +2984,7 @@ test('R081: a second Stop with nothing changed spawns no ls-files', { skip: proc
 test('a dead Scope with no preferences engine beside the hooks adds nothing (AC21)', () => {
   const r = goneRepo();
   const hooks = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'hooks-copy-'));
-  const { HOOKS } = require('./docs-fixture');
+  const { HOOKS } = require('./docs-fixture.mts');
   fs.cpSync(HOOKS, `${hooks}/hooks`, { recursive: true });
   const run = (payload) => require('node:child_process').spawnSync(process.execPath, [`${hooks}/hooks/docs-session.js`], { cwd: r.root, input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: '' } });
   try {
@@ -3165,7 +3165,7 @@ test('HK-28 replay: an output-scoring seat is never denied at its hand-back, so 
     const handBackInput = handBack(s, 'sc1', report, scoring);
     const docs = r.hook(handBackInput, GIT);
     assert.strictEqual(docs.stdout, '', 'docs-session never denies the scoring\'s hand-back');
-    const seal = spawnSync(process.execPath, [path.join(require('./docs-fixture').HOOKS, 'guard-stop-contract.js')],
+    const seal = spawnSync(process.execPath, [path.join(require('./docs-fixture.mts').HOOKS, 'guard-stop-contract.js')],
       { cwd: r.root, input: JSON.stringify(handBackInput), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: r.root } });
     assert.deepStrictEqual([seal.status, seal.stdout.trim()], [0, ''], 'the seal never delays the hand-back');
     assert.match(fs.readFileSync(card, 'utf8'), /^seal: sha256 [0-9a-f]{64}\nscore-file: /, 'the delivered report is the sealed one');

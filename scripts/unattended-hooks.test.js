@@ -23,7 +23,7 @@ process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_PLUGIN_ROOT;
 // The runner's own entrypoint (cli in an interactive session, sdk-cli under claude -p) never decides a case.
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const { repo, section } = require('./docs-fixture');
+const { repo, section } = require('./docs-fixture.mts');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'unattended-'));

@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { repo } = require('./docs-fixture');
+const { repo } = require('./docs-fixture.mts');
 const { markerName } = require('./run-dir-gate/marker.mts');
 const { realLong } = require('./test-paths.mts');
 

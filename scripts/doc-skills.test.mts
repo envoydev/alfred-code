@@ -1,4 +1,3 @@
-'use strict';
 // Audit 2026-10-08 (skills): markdown-style, docs-as-code and dev-log-convert.
 // - markdown-style (C15): the body forbids opening the references unless a rule is in dispute, so a fix
 //   cites the quick-reference row; a closing lint re-run is a required line; the examples never stop on a
@@ -7,15 +6,17 @@
 //   way the package README spells it.
 // - dev-log-convert: the per-input-shape rules fire on most inputs, so they live in the body, not behind a
 //   pointer; both time asks are templates.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { lintAskTemplates } = require('./lint-skills.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import lintSkills from './lint-skills.js';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+const { lintAskTemplates } = lintSkills;
+
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 
 test('audit 2026-10-08: markdown-style cites what it has loaded and closes on a lint re-run', () => {
     const raw = read('stack/skills/markdown-style/SKILL.md');

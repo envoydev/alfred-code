@@ -1,15 +1,18 @@
-// scripts/docs-session-budget.test.js - docs-session.js answers inside Claude Code's 10s hook timeout on a slow
+// scripts/docs-session-budget.test.mts - docs-session.js answers inside Claude Code's 10s hook timeout on a slow
 // repository (the 2026-11-22/23 sessions, card items 1, 2 and 9: SessionStart startup, resume and compact, and Stop,
 // cancelled at 10,092-10,986ms in a large checkout, 31,022ms measured cold by hand).
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { repo, section } from './docs-fixture.mts';
+import type { Repo } from './docs-fixture.mts';
+import { isolateHookSuite } from './hook-test-env.mts';
+
+isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { repo, section } = require('./docs-fixture');
 
 // Claude Code cancels a hook at its 10s timeout; the hook must answer well before it, node's own start included.
 const HOOK_TIMEOUT_MS = 10000;
@@ -20,9 +23,9 @@ const DIRTY = ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `src/Api/Orders/${n}.cs`
 
 // A git that behaves like a cold, large checkout: each work-tree walk takes 3s, a batch hash outruns the engine's 5s
 // git timeout, and each single-file hash takes 1s - the shape that cancelled the hook in Speech-Direct.
-function slowGit() {
+function slowGit(): { env: Record<string, string>; rm: () => void } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
-  const real = require('node:child_process').execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(dir, 'git'), [
     '#!/bin/sh',
     'case " $* " in',
@@ -36,24 +39,24 @@ function slowGit() {
   return { env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` }, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-const ctx = (out) => { try { return JSON.parse(out.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
+const ctx = (out: { stdout: string }): string => { try { return JSON.parse(out.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
 // Run the hook as Claude Code does: cancelled at its timeout, its output then thrown away.
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'docs-session.js');
-function claudeHook(r, payload, extra = {}) {
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-session.js');
+function claudeHook(r: Repo, payload: unknown, extra: Record<string, string> = {}): { out: { stdout: string }; ms: number; cancelled: boolean } {
   const env = { ...process.env, CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: '', ...extra };
   const at = Date.now();
-  const out = require('node:child_process').spawnSync(process.execPath, [HOOK], { cwd: r.root, input: JSON.stringify(payload), encoding: 'utf8', env, timeout: HOOK_TIMEOUT_MS });
+  const out = spawnSync(process.execPath, [HOOK], { cwd: r.root, input: JSON.stringify(payload), encoding: 'utf8', env, timeout: HOOK_TIMEOUT_MS });
   const cancelled = out.signal !== null;
   return { out: cancelled ? { stdout: '' } : out, ms: Date.now() - at, cancelled };
 }
-const slowRows = (r, sid) => {
+const slowRows = (r: Repo, sid: string): { kind: string; hook: string; event: string }[] => {
   const file = path.join(r.root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((row) => row.kind === 'slow');
 };
 
-function slowRepo() {
-  const files = { 'src/Api/Program.cs': 'app.Run();\n' };
+function slowRepo(): Repo {
+  const files: Record<string, string> = { 'src/Api/Program.cs': 'app.Run();\n' };
   for (const f of DIRTY) files[f] = 'class X {}\n';
   const r = repo({ files, docs: { 'references/patterns.md': PATTERNS, 'ORIENTATION.md': 'Api -> Domain. Orders own refunds.\n', 'watch.json': WATCH } });
   for (const f of DIRTY) r.write(f, 'class X { int Changed; }\n');
@@ -73,8 +76,8 @@ test('a cold start on a slow checkout answers inside the hook timeout and still 
     assert.match(ctx(out), /ran out of its time/, 'the session is told the git-derived lines were left out');
     const rows = slowRows(r, sid);
     assert.strictEqual(rows.length, 1, 'one ledger row names the slow script');
-    assert.strictEqual(rows[0].hook, 'docs-session.js');
-    assert.strictEqual(rows[0].event, 'SessionStart');
+    assert.strictEqual(rows[0]?.hook, 'docs-session.js');
+    assert.strictEqual(rows[0]?.event, 'SessionStart');
   } finally { git.rm(); r.rm(); }
 });
 

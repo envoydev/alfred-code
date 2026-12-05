@@ -1,18 +1,18 @@
-'use strict';
 // Every project-derived doc is watched (spec 2026-10-27, AC9 and AC10): the architecture assessment is written as
 // sections with covers and merged into a recomputed quality/watch.json, each sibling's seam and the run book merge
 // their entries through `docs.js watch-merge`, and no shipped text still calls quality/ watch-less.
-const test = require('node:test');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { repo, section } from './docs-fixture.mts';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // AC18 spawns the docs hook
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { repo, section } = require('./docs-fixture');
+isolateHookSuite({ ownTmp: true }); // AC18 spawns the docs hook
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 
 // capture-quality's parts are references beside its router (2026-10-29)
 const QREF = 'stack/skills/capture-quality/references';
@@ -24,10 +24,10 @@ const SEED = `watch-merge quality --seed '{"recomputed":true,"notOwned":["CODE-A
 // A text that still calls quality/ watch-less, or no docs domain at all.
 const WATCHLESS_RE = /quality\/`? carries no `?watch\.json|watch-less|quality\/`? is no docs domain|no docs domain at all|lives outside the docs-domain engine|recomputed with the doc and no docs domain|recomputed, not a domain|no domain of its own/i;
 
-const filesUnder = (rel, keep) =>
+const filesUnder = (rel: string, keep: (p: string) => boolean): string[] =>
 {
-    const out = [];
-    const walk = (dir) =>
+    const out: string[] = [];
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }))
         {
@@ -67,7 +67,7 @@ test('AC9: each sibling merges its own seam entry; the run book merges by its pr
 
     const run = read(`${AW}/project.md`);
     assert.ok(run.includes("--kinds 'run book: ' --doc RUN-AND-DEBUG-AWARENESS"));
-    const kinds = [...run.matchAll(/"kind":\s*"([^"]*)"/g)].map((m) => m[1]);
+    const kinds = [...run.matchAll(/"kind":\s*"([^"]*)"/g)].map((m) => String(m[1]));
     assert.ok(kinds.length >= 2, 'project.md carries example kinds');
     for (const k of kinds) assert.ok(k.startsWith('run book: '), `example kind '${k}' carries the run book prefix`);
 });
@@ -87,8 +87,8 @@ test('AC9: the code assessment is notOwned in the recomputed domain', () =>
 
 test('AC9: no file under stack/, setup-plugin/, meta/ or scripts/ still calls quality/ watch-less or no docs domain', () =>
 {
-    const hits = [];
-    const shipped = (p) => /\.(md|js|mts|json)$/.test(p) && !/\.test\.(js|mts)$/.test(p) && !p.startsWith('scripts/fixtures/') && !p.includes('/node_modules/');
+    const hits: string[] = [];
+    const shipped = (p: string): boolean => /\.(md|js|mts|json)$/.test(p) && !/\.test\.(js|mts)$/.test(p) && !p.startsWith('scripts/fixtures/') && !p.includes('/node_modules/');
     for (const dir of ['stack', 'setup-plugin', 'meta', 'scripts'])
         for (const f of filesUnder(dir, shipped))
             read(f).split('\n').forEach((line, i) => { if (WATCHLESS_RE.test(line)) hits.push(`${f}:${i + 1}`); });
@@ -97,7 +97,7 @@ test('AC9: no file under stack/, setup-plugin/, meta/ or scripts/ still calls qu
 
 test('AC10: no capture-preferences text tells a capture to write watch entries for the personal docs', () =>
 {
-    const hits = [];
+    const hits: string[] = [];
     for (const f of filesUnder('stack/skills/capture-preferences', (p) => /\.(md|js)$/.test(p)))
         read(f).split('\n').forEach((line, i) =>
         {
@@ -188,7 +188,7 @@ test('watch-merge --own', () =>
         const file = '.claude/docs/awareness/watch.json';
         const runBook = { kind: 'run book: build', globs: ['package.json'], sections: ['RUN-AND-DEBUG-AWARENESS#build'] };
         const seam = { kind: 'seam with ../api', globs: ['src/client/**'], sections: ['RELATED-PROJECTS-AWARENESS#api'] };
-        const arch = (id) => ({ kind: `architecture: ${id}`, globs: [`src/${id}/**`], sections: [`ARCHITECTURE-AWARENESS#${id}`] });
+        const arch = (id: string) => ({ kind: `architecture: ${id}`, globs: [`src/${id}/**`], sections: [`ARCHITECTURE-AWARENESS#${id}`] });
         r.write(file, JSON.stringify({ watch: [runBook, arch('old'), seam], notOwned: ['NOTES.md'], sourceRoots: ['lib'], newModule: { globs: ['lib/*'] }, kept: 1 }, null, 2));
         const seed = JSON.stringify({ sourceRoots: ['src'], newModule: { globs: ['src/*'], sections: ['ARCHITECTURE-AWARENESS#modules'] }, kept: 2, fresh: 3 });
         const merged = r.cli(['watch-merge', 'awareness', '--seed', seed, '--own', 'sourceRoots', '--own', 'newModule', '--kinds', 'architecture: '], JSON.stringify([arch('api')]));
@@ -217,7 +217,7 @@ test('the assessment shape\'s example title slugs to its id', () =>
     const shape = read(AQ_SHAPE);
     const m = /^### W3 - (.+)\n<!-- id: ([\w-]+) -->/m.exec(shape);
     assert.ok(m, 'the W3 example');
-    const slug = (h) => h.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-    assert.strictEqual(slug(m[1]), m[2]);
+    const slug = (h: string): string => h.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    assert.strictEqual(slug(String(m[1])), m[2]);
     assert.ok(shape.includes(`**W3 - ${m[1]}.**`), 'the quoted entry carries the same title');
 });

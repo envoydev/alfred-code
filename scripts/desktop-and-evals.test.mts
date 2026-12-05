@@ -1,18 +1,19 @@
-'use strict';
 // The 2.1.4 audit's plugin package (merged.md I9, I10, I11, I12, I45): the prose and structure facts its
 // fixes rest on, held as content assertions - the wrong claim absent, the right one present. The
 // behaviour itself is pinned where it runs (build-marketplace, install-mcp).
-const test = require('node:test');
-const assert = require('node:assert');
-const { readClaudeDocs } = require('./claude-docs.mts');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { readClaudeDocs } from './claude-docs.mts';
 
-const ROOT = path.resolve(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 // Prose wraps lines; a claim is matched over its words, not its line breaks.
-const flat = (text) => text.replace(/\s+/g, ' ');
+const flat = (text: string): string => text.replace(/\s+/g, ' ');
 
 // ---------------------------------------------------------------- I45 - the macOS permission diagnosis
 // macos-mcp 0.4.6 `serve()` calls validate_permissions() first (__main__.py:629-630); a missing grant
@@ -68,16 +69,17 @@ test('I10 / stage 1 B12: the skill and windows.md say what stays on, and launch_
 // Each case's command or skill must be carried by the target the README runs it against, and every
 // `${CLAUDE_PLUGIN_ROOT}/<path>` that command or skill names must exist in that target.
 const EVAL_README = 'setup-plugin/evals/README.md';
-const promptOf = (dir) =>
+const promptOf = (dir: string): string =>
 {
     const md = path.join(dir, 'prompt.md');
     if (fs.existsSync(md)) return fs.readFileSync(md, 'utf8').split(/\n---\n/).slice(1).join('\n').trim();
     const y = fs.readFileSync(path.join(dir, 'case.yaml'), 'utf8');
     const m = /^\s+prompt: \|\n((?:\s{4,}.*\n?)+)/m.exec(y);
-    return m ? m[1].trim() : '';
+    const body = m?.[1];
+    return body === undefined ? '' : body.trim();
 };
-const invoked = (prompt) => (/^\/([a-z0-9:-]+)/.exec(prompt) || [])[1] || null;
-const pluginRefs = (text) => [...text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+[A-Za-z0-9_-])/g)].map((m) => m[1]);
+const invoked = (prompt: string): string | null => (/^\/([a-z0-9:-]+)/.exec(prompt) || [])[1] || null;
+const pluginRefs = (text: string): string[] => [...text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+[A-Za-z0-9_-])/g)].map((m) => String(m[1]));
 
 test('I9: the README runs no case against setup-plugin/ alone, and names a target per case', () =>
 {
@@ -95,13 +97,13 @@ test('I9: the README runs no case against setup-plugin/ alone, and names a targe
 
 test('I9: every setup-plugin/evals case invokes a command or skill the core entry carries, and every plugin path it names resolves there', () =>
 {
-    const { coreEntry } = require('./build-marketplace.mts');
+    const { coreEntry } = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
     const core = coreEntry();
     const dir = path.join(ROOT, 'setup-plugin', 'evals');
     const cases = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'results').map((e) => e.name);
     assert.ok(cases.length >= 2, cases.join(','));
     // The core lists its commands FOLDER: a file one folder down is one more `:` segment (/alfred-code:mode:scoring).
-    const { commandFiles } = require('./lint-skills.js');
+    const { commandFiles } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     const carried = core.commands.flatMap((c) => (c.endsWith('/') ? commandFiles(path.join(ROOT, c)).map((f) => [f, path.join(c, f)]) : [[path.basename(c), c]]));
     const commands = new Map(carried.map(([f, rel]) => [`alfred-code:${f.replace(/\.md$/, '').replace(/\//g, ':')}`, rel]));
     assert.ok(commands.has('alfred-code:status') && commands.has('alfred-code:mode:scoring'), [...commands.keys()].join(','));
@@ -119,7 +121,7 @@ test('I9: every setup-plugin/evals case invokes a command or skill the core entr
 
 test('I9: the size-first cases live with the library cases, where the eval bundle carries task-solve', () =>
 {
-    const { build } = require('./build-eval-bundle-command.mts');
+    const { build } = require('./build-eval-bundle-command.mts') as typeof import('./build-eval-bundle-command.mts');
     const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-and-evals-bundle-')), 'b');
     try
     {
@@ -129,10 +131,10 @@ test('I9: the size-first cases live with the library cases, where the eval bundl
             assert.ok(!fs.existsSync(path.join(ROOT, 'setup-plugin', 'evals', c)), `${c} still under setup-plugin/evals`);
             assert.ok(fs.existsSync(path.join(ROOT, 'meta', 'evals', 'library', c, 'case.yaml')), `${c} is not a library case`);
             const call = invoked(promptOf(path.join(out, 'evals', c)));
-            assert.ok(fs.existsSync(path.join(out, 'skills', call, 'SKILL.md')), `${c}: the bundle does not carry /${call}`);
+            assert.ok(fs.existsSync(path.join(out, 'skills', String(call), 'SKILL.md')), `${c}: the bundle does not carry /${call}`);
         }
         // The bundle's commands and router name their scripts under ${CLAUDE_PLUGIN_ROOT}: each must resolve.
-        const bodies = [...require('./lint-skills.js').commandFiles(path.join(out, 'commands')).map((f) => path.join(out, 'commands', f)), path.join(out, 'skills', 'alfred-code', 'SKILL.md')];
+        const bodies = [...(require('./lint-skills.js') as typeof import('./lint-skills.js')).commandFiles(path.join(out, 'commands')).map((f) => path.join(out, 'commands', f)), path.join(out, 'skills', 'alfred-code', 'SKILL.md')];
         assert.ok(bodies.some((b) => b.endsWith(path.join('mode', 'scoring.md'))), 'the bundle carries a command one folder down');
         for (const body of bodies)
             for (const ref of pluginRefs(fs.readFileSync(body, 'utf8')))

@@ -222,7 +222,7 @@ test('the doc shape ties every finding to file:line and to the rule it breaks, o
 
 test('a quality/ folder with no watch.json is no docs domain - the engine never sections or versions it', () =>
 {
-    const { repo, HOOKS } = require('./docs-fixture');
+    const { repo, HOOKS } = require('./docs-fixture.mts');
     const r = repo();
     const ENGINE = require.resolve(path.join(HOOKS, 'docs.js'));
     const saved = { dir: process.env.CLAUDE_PROJECT_DIR, docs: process.env.ALFRED_CODE_DOCS_PATH };

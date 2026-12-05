@@ -1,17 +1,19 @@
-// scripts/guard-ask-sweep.test.js - the proof that no PreToolUse block was left outside the shared helper (guards ask instead
+// scripts/guard-ask-sweep.test.mts - the proof that no PreToolUse block was left outside the shared helper (guards ask instead
 // of block, 2026-11-25, Task 7). A hook source line that writes a `deny` or exits 2 must carry a marker naming why it may
 // stay; the marker counts per file are pinned, so a marker added to hide a missed site changes a count and fails here.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { verdictOf, blockText } = require('./hook-test-env.mts');
-const { repo, section } = require('./docs-fixture');
-const { canAsk } = require('../stack/hooks/hook-prelude.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import prelude from '../stack/hooks/hook-prelude.js';
+import { repo, section } from './docs-fixture.mts';
+import { isolateHookSuite, verdictOf, blockText } from './hook-test-env.mts';
 
-const ROOT = path.join(__dirname, '..');
+isolateHookSuite({ ownTmp: true });
+interface Prelude { canAsk: (payload: { tool_name: string; permission_mode?: string | undefined }, env: NodeJS.ProcessEnv) => boolean }
+const { canAsk } = prelude as unknown as Prelude;
+
+const ROOT = path.join(import.meta.dirname, '..');
 // scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit), so it is swept too.
 const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
 const PRELUDE = 'hook-prelude.js';
@@ -24,23 +26,23 @@ const DENY_RE = /permissionDecision:\s*['"]deny['"]|process\.exit\(\s*(?:2|DENY_
 const VARIABLE_EXIT_RE = /process\.exit\(\s*([A-Za-z_$][\w$]*)\s*\)/;
 const FUNCTION_START_RE = /^(?:async\s+)?function\b|^(?:const|let|var)\s/;
 const SCOPE_END_RE = /^\}/;
-const escapeRegExp = (text) => text.replace(/[$.*+?^{}()|[\]\\]/g, '\\$&');
-const setsToTwoInFunction = (name, lines, k) => {
+const escapeRegExp = (text: string): string => text.replace(/[$.*+?^{}()|[\]\\]/g, '\\$&');
+const setsToTwoInFunction = (name: string, lines: string[], k: number): boolean => {
   const assignment = new RegExp(`(?:^|[^\\w$.])${escapeRegExp(name)}\\s*=\\s*2\\s*;`);
   for (let j = k - 1; j >= 0; j--) {
-    if (SCOPE_END_RE.test(lines[j])) return false;
-    if (assignment.test(lines[j])) return true;
-    if (FUNCTION_START_RE.test(lines[j])) return false;
+    if (SCOPE_END_RE.test(lines[j] ?? '')) return false;
+    if (assignment.test(lines[j] ?? '')) return true;
+    if (FUNCTION_START_RE.test(lines[j] ?? '')) return false;
   }
   return false;
 };
 // The run-dir gate keeps its verdict words in its own VERDICT constant, so that form is read in its folder only.
 const RUN_DIR_FOLDER = 'scripts/run-dir-gate/';
 const RUN_DIR_DENY_RE = /\bVERDICT\.deny\b/;
-const denyIn = (rel, line) => DENY_RE.test(line) || (rel.startsWith(RUN_DIR_FOLDER) && RUN_DIR_DENY_RE.test(line));
-const variableExitIn = (line, lines, k) => {
+const denyIn = (rel: string, line: string): boolean => DENY_RE.test(line) || (rel.startsWith(RUN_DIR_FOLDER) && RUN_DIR_DENY_RE.test(line));
+const variableExitIn = (line: string, lines: string[], k: number): boolean => {
   const exit = VARIABLE_EXIT_RE.exec(line);
-  return Boolean(exit) && setsToTwoInFunction(exit[1], lines, k);
+  return exit !== null && setsToTwoInFunction(String(exit[1]), lines, k);
 };
 const MARKER = Object.freeze({
   stop: '// guard-ask: Stop hold',
@@ -81,16 +83,16 @@ const BLOCKING_HOOKS = [
   'shell-guards', 'preferences-session', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-read-whole-file',
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
   'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session',
-].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))));
+].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f);
 
-const hookFiles = () => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
+const hookFiles = (): string[] => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => /\.(js|mts)$/.test(f) && f !== PRELUDE).map((f) => `${dir}/${f}`));
-const linesOf = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
-const markerIn = (line) => Object.values(MARKER).find((m) => line.includes(m));
+const linesOf = (rel: string): string[] => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
+const markerIn = (line: string): string | undefined => Object.values(MARKER).find((m) => line.includes(m));
 // Every unmarked deny site of one file: a marker on the site's own line or the line before it clears it.
-const unmarkedSites = (rel, lines) => lines.flatMap((line, k) => {
+const unmarkedSites = (rel: string, lines: string[]): string[] => lines.flatMap((line, k) => {
   if (!(denyIn(rel, line) || variableExitIn(line, lines, k)) || line.includes(MARKER.fallback)) return [];
-  return markerIn(line) || (k > 0 && markerIn(lines[k - 1])) ? [] : [`${rel}:${k + 1}`];
+  return markerIn(line) || (k > 0 && markerIn(lines[k - 1] ?? '')) ? [] : [`${rel}:${k + 1}`];
 });
 
 test('no PreToolUse deny is left outside the prelude', () => {
@@ -99,7 +101,7 @@ test('no PreToolUse deny is left outside the prelude', () => {
 });
 
 test('the marker counts per file are pinned, so a marker cannot hide a missed site', () => {
-  const found = {};
+  const found: Record<string, Record<string, number>> = {};
   for (const rel of hookFiles()) {
     for (const line of linesOf(rel)) {
       for (const marker of Object.values(MARKER)) if (line.includes(marker)) { found[rel] ||= {}; found[rel][marker] = (found[rel][marker] || 0) + 1; }
@@ -118,7 +120,7 @@ test('every blocking hook routes through the helper', () => {
 });
 
 test('the run-dir gate hands its deny to the helper', () => {
-  const hook = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'setup-plugin/hooks/run-dir-gate.js'));
+  const hook = ((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'setup-plugin/hooks/run-dir-gate.js'));
   assert.match(hook, /emit\([^;]*\bprelude\b[^;]*\);/, 'the hook passes the prelude to emit');
 });
 
@@ -146,7 +148,7 @@ test('B62: a docs-session hold on a hand-back is a deny in default, auto and don
       assert.strictEqual(verdictOf(out), 'deny', `${mode}: ${out.stdout}`);
       // the hold is a route site (guard prompt classes, 2026-12-03): its text follows the route lead
       const [lead, ...held] = blockText(out).split('\n');
-      assert.match(lead, /^Not asked - take this route instead: \S/, mode);
+      assert.match(String(lead), /^Not asked - take this route instead: \S/, mode);
       assert.match(held.join('\n'), /^Docs check: you changed src\/Api\/Program\.cs/, mode);
     } finally { r.rm(); }
   }
