@@ -32,7 +32,7 @@ const { BRAND } = require('./brand.mts');
 const { valueHash } = require('./stamp.js');
 const settingsKeys = require('./settings-keys.js');
 const shellGuards = require('../../stack/hooks/shell-guards.js');
-const fileGuards = require('../../stack/hooks/file-guards.js');
+const fileGuards = require('../../stack/hooks/file-guards-command.mts');
 const historySession = require('../../stack/hooks/history-session.js');
 // The settings files this process wrote, by resolved path: the end-of-run check of an emptied .claude/settings.json asks
 // whether this run changed the file (`dropEmptySharedSettings`).

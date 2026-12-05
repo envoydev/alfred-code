@@ -1,19 +1,24 @@
-'use strict';
-// The rm guard's discard with no prompt (discard-consent.js): the user's typed word after the model proposed the discard
+// The rm guard's discard with no prompt (discard-consent.mts): the user's typed word after the model proposed the discard
 // of each row, and a discard of the session's own lines.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
-const { verdictOf, blockText } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const consent = require('../stack/hooks/discard-consent.js');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite, verdictOf, blockText } from './hook-test-env.mts';
+import * as consent from '../stack/hooks/discard-consent.mts';
+import { realLong } from './test-paths.mts';
+isolateHookSuite({ ownTmp: true });
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
-const runRm = (dir, command, transcript, extra = {}) =>
+type Row = Record<string, unknown>;
+type OwnEditRows = Parameters<typeof consent.ownEditsOf>[0];
+type ToolUseRow = { type: string; message: { role: string; content: [{ type: string; id: string; name: string; input: Row }] } };
+type ToolResultRow = { type: string; message: { role: string; content: [{ type: string; tool_use_id: string; content: string; is_error: boolean }] }; toolUseResult: Row };
+interface CallOptions { isError?: boolean; result?: Row }
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const runRm = (dir: string, command: string, transcript: string | null, extra: Row = {}) =>
 {
   const r = spawnSync(process.execPath, [path.join(HOOKS, 'guard-catastrophic-rm.js')], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, transcript_path: transcript, session_id: 'dc-test', cwd: dir, ...extra }),
@@ -25,24 +30,24 @@ const runRm = (dir, command, transcript, extra = {}) =>
 function repo(seed = 'const a = 1;\nconst b = 2;\n')
 {
   const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'discard-consent-')));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'app.js'), seed);
   git('add', '-A'); git('commit', '-qm', 'seed');
   return { dir, git };
 }
-const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-const said = (text) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+const typed = (text: string): Row => ({ type: 'user', message: { role: 'user', content: text } });
+const said = (text: string): Row => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
 let callId = 0;
 // A tool call and its result row, as Claude Code writes them.
-function call(name, input, { isError = false, result = {} } = {})
+function call(name: string, input: Row, { isError = false, result = {} }: CallOptions = {}): [ToolUseRow, ToolResultRow]
 {
   const id = `c${++callId}`;
   return [{ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: isError }] }, toolUseResult: result }];
 }
-const edit = (file, oldString, newString, opts) => call('Edit', { file_path: file, old_string: oldString, new_string: newString }, opts);
-function transcript(dir, rows)
+const edit = (file: string, oldString: string, newString: string, opts?: CallOptions) => call('Edit', { file_path: file, old_string: oldString, new_string: newString }, opts);
+function transcript(dir: string, rows: (Row | Row[])[]): string
 {
   const file = path.join(dir, '..', `${path.basename(dir)}-${++callId}.jsonl`);
   fs.writeFileSync(file, `${rows.flat().map((r) => JSON.stringify(r)).join('\n')}\n`);
@@ -78,7 +83,7 @@ test('an edit adds what its new text has more of, counted', () => {
 
 test('diff lines are read by hunk state; a header the reader cannot read is no diff', () => {
   const d = 'diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1 +1,2 @@\n x\n+-- user comment\n+++i;\n';
-  assert.deepEqual(consent.diffLines(d).get('q.sql').added, ['-- user comment', '++i;'], 'review F7');
+  assert.deepEqual(consent.diffLines(d)?.get('q.sql')?.added, ['-- user comment', '++i;'], 'review F7');
   assert.equal(consent.diffLines('diff --git "a/caf\\303\\251.js" "b/caf\\303\\251.js"\n@@ -1 +1 @@\n+x\n'), null, 'review F8');
 });
 
@@ -239,7 +244,7 @@ test('the own route stops at 40 lines', () => {
 
 test("a seat row and a sidechain edit are not the session's own", () => {
   const rows = edit('/x/a.js', '', 'probe').map((r) => ({ ...r, isSidechain: true }));
-  assert.equal(consent.ownEditsOf(rows).size, 0);
+  assert.equal(consent.ownEditsOf(rows as OwnEditRows).size, 0);
 });
 
 test("S21: the stash ask says what 'drop' does - the entry is deleted and its changes are gone", () => {

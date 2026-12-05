@@ -855,11 +855,11 @@ function readLoss(plan, run, opAborted = false)
 }
 
 // A discard the user's own typed word asked for, or one that loses only this session's own lines, runs unasked
-// (discard-consent.js, the user's request of 2026-11-27). No module, no transcript or a git that cannot answer: it asks.
+// (discard-consent.mts, the user's request of 2026-11-27). No module, no transcript or a git that cannot answer: it asks.
 function discardConsented(payload, groups, losses, gitIn, single)
 {
     let consent;
-    try { consent = require('./discard-consent.js'); } catch { return false; }
+    try { consent = require('./discard-consent.mts'); } catch { return false; }
     let isHarness = () => false;
     try { isHarness = require('./hook-prelude.js').harnessPrompt; } catch { /* no prelude: every typed row reads as typed */ }
     const diffOf = (loss, row) =>

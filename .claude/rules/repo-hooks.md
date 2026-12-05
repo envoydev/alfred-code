@@ -523,7 +523,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     `[IO.Directory]::Delete` with `true`) of the home, project or cwd blocks - of a build folder it passes. A discard of uncommitted work or a stash
     asks the user (guards ask, 2026-11-25): no receipt and no answer to a question the model put opens it, and the
     reason says an Edit or Write revert of the same files is the same discard. Two discards run unasked
-    (`discard-consent.js`, a `HOOK_MODULES` module, the user's request of 2026-11-27), each only when the command holds that one
+    (`discard-consent.mts`, a `HOOK_MODULES` module, the user's request of 2026-11-27), each only when the command holds that one
     discard or stash call read whole and never for a seat: the user's newest TYPED prompt is a bare imperative ('then drop',
     'yes, discard it' - an opener, the verb, at most an object word, nothing after) with no row queued, no newer turn, no refused call and no tool call after it but a plain `git stash list` / `show` or a tool that changes nothing in git (Read, Grep, Glob, ToolSearch, LSP - a Skill can fork and run git) - the judged call's own row excepted - and in the
     model's text since the typed prompt before it, and after its last other call, each lost row (`stash@{N}` exactly, a file by its full path) is named on

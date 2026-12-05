@@ -11,7 +11,7 @@ const build = require('./build-marketplace.js');
 const { parseHookWirings, hooksBlock, coreEntry } = build;
 
 const dispatcher = require('../stack/hooks/shell-guards.js');
-const fileDispatcher = require('../stack/hooks/file-guards.js');
+const fileDispatcher = require('../stack/hooks/file-guards-command.mts');
 const historySession = require('../stack/hooks/history-session.js');
 const wirings = parseHookWirings();
 const block = hooksBlock(wirings);

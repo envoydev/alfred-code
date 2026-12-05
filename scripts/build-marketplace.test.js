@@ -279,7 +279,7 @@ test('the README trust surface counts what the core entry carries', () =>
         .map((h) => /^\$\{CLAUDE_PLUGIN_ROOT\}\/(.+)$/.exec(h.args[0])[1]));
     // A dispatcher is a runner, not a hook: the guards it runs in-process are the hooks.
     const dispatcher = require('../stack/hooks/shell-guards.js');
-    const fileDispatcher = require('../stack/hooks/file-guards.js');
+    const fileDispatcher = require('../stack/hooks/file-guards-command.mts');
     const dispatched = files.delete(`stack/hooks/${dispatcher.SELF}.js`);
     if (dispatched) for (const g of dispatcher.GUARDS) files.add(`stack/hooks/${g}.js`);
     const fileDispatched = files.delete(`stack/hooks/${fileDispatcher.SELF}.js`);

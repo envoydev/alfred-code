@@ -32,7 +32,7 @@ const { timeoutFor, asyncFor, onFailureFor } = require('./install/settings.js');
 const { loadManifest } = require('./install/manifest.mts');
 const { HOOK_PROFILES } = require('../stack/hooks/hook-prelude.js');
 const { wiringRows } = require('../stack/hooks/shell-guards.js');
-const fileGuards = require('../stack/hooks/file-guards.js');
+const fileGuards = require('../stack/hooks/file-guards-command.mts');
 const historySession = require('../stack/hooks/history-session.js');
 
 const { BRAND } = require('./install/brand.mts');

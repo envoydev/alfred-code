@@ -1,4 +1,3 @@
-'use strict';
 // THE DISCARD WITH NO PROMPT (the user, 2026-11-27). The rm guard asks before a discard of uncommitted work or a stash.
 // Two discards are not that harm and pass unasked:
 //  - the user's own typed word: the newest prompt the user TYPED asks for the discard ('then drop', 'discard it') and the
@@ -10,28 +9,53 @@
 // Both need the command to hold that one discard call, and neither serves a seat. A line made through the shell (sed, a
 // heredoc) or by a seat, a staged version and a stash with untracked files are not seen here, so that discard asks.
 // A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
-const fs = require('fs');
-const path = require('path');
+import fs from 'fs';
+import path from 'path';
+
+type DiscardKind = 'stash' | 'tree';
+interface LossGroup { kind: string; rows: string[] }
+interface LineLists { added: string[]; removed: string[] }
+interface EditPart { old_string?: string; new_string?: string }
+interface ToolInput { file_path?: string; old_string?: string; new_string?: string; content?: string; edits?: EditPart[]; command?: string; run_in_background?: boolean }
+interface ContentBlock { type?: string; text?: string; id?: string; name?: string; input?: ToolInput; tool_use_id?: string; is_error?: boolean }
+interface TranscriptRow
+{
+  type?: string;
+  operation?: string;
+  isMeta?: boolean;
+  isSidechain?: boolean;
+  isCompactSummary?: boolean;
+  attachment?: { type?: string };
+  message?: { content?: string | ContentBlock[] };
+  toolUseResult?: { type?: string };
+}
+interface ToolResult { isError: boolean; result: TranscriptRow['toolUseResult'] }
+interface LineCountMaps { added: Map<string, number>; removed: Map<string, number> }
+interface OwnNet { added: Map<string, number>; removed: Map<string, number>; rawAdded?: Map<string, number>; rawRemoved?: Map<string, number> }
+interface Exchange { prompt: string | null; said: string }
+interface DiffSource { diff: string; top: string }
+type IsHarness = (text: string) => boolean;
+type DiffOf = (loss: LossGroup, row: string) => DiffSource | null;
 
 const TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024;
 const DIFF_MAX_BYTES = 2 * 1024 * 1024;
 // The own route is for a probe or a debug line, never a whole deliverable (review 2026-11-27 F11, F12).
 const OWN_FILES_MAX = 5;
-const OWN_LINES_MAX = 40;
-const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write']);
-const STASH_ROW_RE = /^(stash@\{\d+\}):\s*(.*)$/;
+export const OWN_LINES_MAX = 40;
+const EDIT_TOOLS = new Set<string | undefined>(['Edit', 'MultiEdit', 'Write']);
+export const STASH_ROW_RE = /^(stash@\{\d+\}):\s*(.*)$/;
 const STASH_REF_G = /stash@\{\d+\}/g;
 // The calls that may sit between the proposal and the drop: a plain read of the stash list, and tools that change
 // nothing in git (fifth review R5-4: a ToolSearch or Read call first is routine).
 const STASH_READ_RE = /^\s*git(?:\s+(?:-C\s+[^\s;&|<>`$]+|--no-pager))*\s+stash\s+(?:list|show)\b[^;&|<>`$\n]*$/;
 // A Skill is not here: a forked skill can run git where this hook cannot see it (sixth review R6-2). A `cd X &&`
 // stash read is not either: the cd stays for the next command (R6-3).
-const READ_ONLY_TOOLS = new Set(['Read', 'Grep', 'Glob', 'ToolSearch', 'LSP']);
-const TREE_ROW_RE = /^(.)(.) (.+)$/;
+const READ_ONLY_TOOLS = new Set<string | undefined>(['Read', 'Grep', 'Glob', 'ToolSearch', 'LSP']);
+export const TREE_ROW_RE = /^(.)(.) (.+)$/;
 // A row the own route judges: a tracked file changed in the tree with nothing staged (review F10: an index version is
 // another copy of the work, unseen by `git diff HEAD`).
 const OWN_XY = ' M';
-const DISCARD_VERBS = {
+const DISCARD_VERBS: Record<DiscardKind, string> = {
     stash: String.raw`drop|discard|delete|remove|clear`,
     tree: String.raw`discard|revert|reset|restore|drop|delete|remove|undo`,
 };
@@ -40,64 +64,64 @@ const ANY_DISCARD_VERB_RE = /\b(?:drop|discard|delete|remove|clear|revert|reset|
 // (review F2: 'shouldn't drop', 'drop it if ...', 'drop it later' and 'before you drop it' read as consent).
 const OPENER = String.raw`(?:(?:then|ok(?:ay)?|yes|sure|go\s+ahead(?:\s+and)?|please)[,!.]?\s+)*`;
 const OBJECT = String.raw`(?:\s+(?:it|them|that|this|both|all|the\s+stash(?:es)?|the\s+changes?|stash@\{\d+\}))?`;
-const typedDiscardRe = (verbs) => new RegExp(String.raw`^\s*${OPENER}(?:${verbs})${OBJECT}(?:\s+please)?\s*[.!]*\s*$`, 'i');
+const typedDiscardRe = (verbs: string): RegExp => new RegExp(String.raw`^\s*${OPENER}(?:${verbs})${OBJECT}(?:\s+please)?\s*[.!]*\s*$`, 'i');
 // A line that keeps or negates is no proposal to discard (review F1: 'stash@{1} is your WIP - keep it').
 const KEEP_OR_NOT_RE = /\b(?:keep|kept|don'?t|do\s+not|never|not|no|won'?t|shouldn'?t)\b|n['’]t\b/i;
 const PATH_EDGE = String.raw`(?:^|[\s\`'"(\[])`;
 const PATH_END = String.raw`(?=$|[\s\`'"),.;:\]])`;
-const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Whether the typed prompt asks for a discard of this kind: a bare imperative, nothing before or after but an opener.
-function promptAsksDiscard(prompt, kind)
+export function promptAsksDiscard(prompt: unknown, kind: string): boolean
 {
-    const verbs = DISCARD_VERBS[kind];
-    return Boolean(verbs) && typedDiscardRe(verbs).test(String(prompt || ''));
+    const verbs = (DISCARD_VERBS as Record<string, string | undefined>)[kind];
+    return verbs ? typedDiscardRe(verbs).test(String(prompt || '')) : false;
 }
 
 // Whether one line of text names a lost row: a stash by its exact `stash@{N}`, a file by its full path (review F3).
-function lineNamesRow(line, kind, row)
+function lineNamesRow(line: string, kind: string, row: string): boolean
 {
     if (kind === 'stash')
     {
         const m = STASH_ROW_RE.exec(row);
-        return Boolean(m) && line.includes(m[1]);
+        return m?.[1] !== undefined && line.includes(m[1]);
     }
     const m = TREE_ROW_RE.exec(row);
     if (!m) return false;
-    const file = m[3].replace(/^.* -> /, '');
+    const file = (m[3] ?? '').replace(/^.* -> /, '');
     return new RegExp(`${PATH_EDGE}${escapeRe(file)}${PATH_END}`).test(line);
 }
 
 // Whether the model proposed this row's discard: one line names it beside a discard verb, with no keep and no negation
 // anywhere on that line.
-function namesRow(text, kind, row)
+export function namesRow(text: unknown, kind: string, row: string): boolean
 {
     return String(text || '').split('\n').some((line) =>
         lineNamesRow(line, kind, row) && ANY_DISCARD_VERB_RE.test(line) && !KEEP_OR_NOT_RE.test(line));
 }
 
 // The lines one edit adds and takes out, with their counts: what the new text has more of is added, the rest removed.
-function editLines(oldText, newText)
+export function editLines(oldText: unknown, newText: unknown): LineLists
 {
-    const count = (t) =>
+    const count = (t: unknown): Map<string, number> =>
     {
-        const m = new Map();
+        const m = new Map<string, number>();
         for (const l of String(t || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) m.set(l, (m.get(l) || 0) + 1);
         return m;
     };
     const before = count(oldText);
     const after = count(newText);
-    const added = [];
-    const removed = [];
+    const added: string[] = [];
+    const removed: string[] = [];
     for (const [l, n] of after) for (let i = (before.get(l) || 0); i < n; i++) added.push(l);
     for (const [l, n] of before) for (let i = (after.get(l) || 0); i < n; i++) removed.push(l);
     return { added, removed };
 }
 
 // The result of each tool call in the rows, by call id: { isError, result }.
-function resultsOf(rows)
+function resultsOf(rows: TranscriptRow[]): Map<string, ToolResult>
 {
-    const out = new Map();
+    const out = new Map<string, ToolResult>();
     for (const row of rows)
     {
         const content = row && row.type === 'user' && row.message && row.message.content;
@@ -110,15 +134,15 @@ function resultsOf(rows)
 // The session's own edits by absolute file path, as NET line counts: { added: Map, removed: Map }. An edit counts only
 // once its result came back without an error, and a Write only when it created the file - a Write over a file keeps
 // whatever it was handed, the user's lines included (review F5, F6).
-function ownEditsOf(rows)
+export function ownEditsOf(rows: TranscriptRow[]): Map<string, OwnNet>
 {
     const results = resultsOf(rows);
-    const raw = new Map();
-    const add = (file, lines) =>
+    const raw = new Map<string, LineCountMaps>();
+    const add = (file: string | undefined, lines: LineLists): void =>
     {
         if (!file) return;
         const key = path.resolve(file);
-        const entry = raw.get(key) || { added: new Map(), removed: new Map() };
+        const entry = raw.get(key) || { added: new Map<string, number>(), removed: new Map<string, number>() };
         for (const l of lines.added) entry.added.set(l, (entry.added.get(l) || 0) + 1);
         for (const l of lines.removed) entry.removed.set(l, (entry.removed.get(l) || 0) + 1);
         raw.set(key, entry);
@@ -131,7 +155,7 @@ function ownEditsOf(rows)
         for (const block of content)
         {
             if (!block || block.type !== 'tool_use' || !EDIT_TOOLS.has(block.name) || !block.input) continue;
-            const done = results.get(block.id);
+            const done = block.id === undefined ? undefined : results.get(block.id);
             if (!done || done.isError) continue;
             const input = block.input;
             if (block.name === 'Write') { if (done.result && done.result.type === 'create') add(input.file_path, editLines('', input.content)); }
@@ -139,10 +163,10 @@ function ownEditsOf(rows)
             else for (const e of Array.isArray(input.edits) ? input.edits : []) add(input.file_path, editLines(e && e.old_string, e && e.new_string));
         }
     }
-    const byFile = new Map();
+    const byFile = new Map<string, OwnNet>();
     for (const [file, e] of raw)
     {
-        const net = { added: new Map(), removed: new Map() };
+        const net: OwnNet = { added: new Map<string, number>(), removed: new Map<string, number>() };
         for (const l of new Set([...e.added.keys(), ...e.removed.keys()]))
         {
             const d = (e.added.get(l) || 0) - (e.removed.get(l) || 0);
@@ -158,10 +182,10 @@ function ownEditsOf(rows)
 
 // The `+` and `-` lines of a unified diff by file, read by hunk state (review F7: a content line opening `--` or `++`
 // is content); null when a file header cannot be read (review F8: a quoted path).
-function diffLines(diff)
+export function diffLines(diff: unknown): Map<string, LineLists> | null
 {
-    const out = new Map();
-    let file = null;
+    const out = new Map<string, LineLists>();
+    let file: string | null = null;
     let inHunk = false;
     for (const line of String(diff || '').split('\n'))
     {
@@ -169,7 +193,8 @@ function diffLines(diff)
         {
             const head = /^diff --git a\/(\S+) b\/(\S+)$/.exec(line);
             if (!head) return null;
-            file = head[2];
+            file = head[2] ?? null;
+            if (file === null) return null;
             inHunk = false;
             out.set(file, { added: [], removed: [] });
             continue;
@@ -179,16 +204,16 @@ function diffLines(diff)
         if (!inHunk) continue;
         const text = line.slice(1).trim();
         if (!text) continue;
-        if (line[0] === '+') out.get(file).added.push(text);
-        else if (line[0] === '-') out.get(file).removed.push(text);
+        if (line[0] === '+') out.get(file)?.added.push(text);
+        else if (line[0] === '-') out.get(file)?.removed.push(text);
     }
     return out;
 }
 
 // Whether a count of lines fits inside the own net counts.
-function fits(lines, own)
+function fits(lines: string[], own: Map<string, number>): boolean
 {
-    const need = new Map();
+    const need = new Map<string, number>();
     for (const l of lines) need.set(l, (need.get(l) || 0) + 1);
     for (const [l, n] of need) if ((own.get(l) || 0) < n) return false;
     return true;
@@ -196,7 +221,7 @@ function fits(lines, own)
 
 // Whether every line a diff changes is the session's own: the lines the discard loses were added by own edits of that
 // file and the lines it puts back were taken out by them, counted. Returns the lost line count, or -1 when not own.
-function diffOwnLines(diff, top, own)
+export function diffOwnLines(diff: unknown, top: string, own: Map<string, OwnNet>): number
 {
     const files = diffLines(diff);
     if (!files || !files.size || files.size > OWN_FILES_MAX) return -1;
@@ -207,7 +232,7 @@ function diffOwnLines(diff, top, own)
         if (!mine || (!lines.added.length && !lines.removed.length)) return -1;
         // A line an own edit took out is gone from the base in this diff, or an own edit had added it: else the edit
         // rewrote a line the user wrote, and its new text is not the run's alone (re-review N5, third review H2, R1).
-        const gone = new Map();
+        const gone = new Map<string, number>();
         for (const l of lines.removed) gone.set(l, (gone.get(l) || 0) + 1);
         for (const [l, n] of mine.rawRemoved || []) if ((gone.get(l) || 0) + ((mine.rawAdded && mine.rawAdded.get(l)) || 0) < n) return -1;
         if (!fits(lines.added, mine.added) || !fits(lines.removed, mine.removed)) return -1;
@@ -215,22 +240,22 @@ function diffOwnLines(diff, top, own)
     }
     return total;
 }
-const diffIsOwn = (diff, top, own) => diffOwnLines(diff, top, own) >= 0;
+export const diffIsOwn = (diff: unknown, top: string, own: Map<string, OwnNet>): boolean => diffOwnLines(diff, top, own) >= 0;
 
 // The transcript's rows from its newest TRANSCRIPT_TAIL_BYTES; a torn first row is dropped and a bad row skipped.
-function transcriptRows(file)
+export function transcriptRows(file: string): TranscriptRow[]
 {
     try
     {
         const size = fs.statSync(file).size;
         const start = Math.max(0, size - TRANSCRIPT_TAIL_BYTES);
         const fd = fs.openSync(file, 'r');
-        let text;
+        let text: string;
         try { const buf = Buffer.alloc(size - start); fs.readSync(fd, buf, 0, buf.length, start); text = buf.toString('utf8'); }
         finally { fs.closeSync(fd); }
         const lines = text.split('\n');
         if (start > 0) lines.shift();
-        const rows = [];
+        const rows: TranscriptRow[] = [];
         for (const line of lines) { if (!line.trim()) continue; try { rows.push(JSON.parse(line)); } catch { /* a torn or foreign row */ } }
         return rows;
     }
@@ -238,7 +263,7 @@ function transcriptRows(file)
 }
 
 // The text of a row the user typed, else null: a tool result, a meta, seat or harness row is no typed turn.
-function typedText(row, isHarness)
+function typedText(row: TranscriptRow | null | undefined, isHarness: IsHarness): string | null
 {
     if (!row || row.type !== 'user' || row.isMeta || row.isSidechain || row.isCompactSummary || !row.message) return null;
     const c = row.message.content;
@@ -249,14 +274,14 @@ function typedText(row, isHarness)
 
 // The newest typed prompt and the model's text between the typed prompt before it and it, or null with no typed prompt.
 // Whether a row holds a tool call other than a plain stash read (and other than the call judged now).
-function otherCall(row, callId)
+function otherCall(row: TranscriptRow | null | undefined, callId: string | null): boolean
 {
     const content = row && row.type === 'assistant' && row.message && row.message.content;
     return Array.isArray(content) && content.some((b) => b && b.type === 'tool_use' && b.id !== callId && !READ_ONLY_TOOLS.has(b.name)
         && !(b.name === 'Bash' && b.input && !b.input.run_in_background && STASH_READ_RE.test(String(b.input.command || ''))));
 }
 
-function lastExchange(rows, isHarness, callId)
+export function lastExchange(rows: TranscriptRow[], isHarness: IsHarness, callId: string | null): Exchange | null
 {
     let at = -1;
     for (let i = rows.length - 1; i >= 0; i--) if (typedText(rows[i], isHarness) !== null) { at = i; break; }
@@ -276,9 +301,10 @@ function lastExchange(rows, isHarness, callId)
         // Any call but a plain stash read since the word can move the refs or carry newer words - a stash or pull
         // --autostash, a seat, an ask, a refused call's feedback (third review H1, fourth review N2, N3, N5).
         if (otherCall(row, callId)) return null;
-        if (row.type === 'user' && Array.isArray(row.message && row.message.content) && row.message.content.some((b) => b && b.type === 'tool_result' && b.is_error)) return null;
+        const resultBlocks = row.message?.content;
+        if (row.type === 'user' && Array.isArray(resultBlocks) && resultBlocks.some((b) => b && b.type === 'tool_result' && b.is_error)) return null;
     }
-    const said = [];
+    const said: string[] = [];
     for (let i = at - 1; i >= 0; i--)
     {
         if (typedText(rows[i], isHarness) !== null) break;
@@ -296,21 +322,23 @@ function lastExchange(rows, isHarness, callId)
 // it named every row.
 // Stashes only: a file revert agreed to in words can lose more than the words named (re-review N3). The model's text names
 // exactly one stash ref, so 'drop it' points at one entry (re-review F1), and a ref the prompt types is that ref (N2).
-function typedConsent(exchange, groups)
+export function typedConsent(exchange: Exchange | null, groups: LossGroup[]): boolean
 {
-    if (!exchange || groups.length !== 1 || groups[0].kind !== 'stash' || groups[0].rows.length !== 1) return false;
-    const row = groups[0].rows[0];
-    const ref = STASH_ROW_RE.exec(row);
-    if (!ref) return false;
+    const group = groups[0];
+    if (!exchange || groups.length !== 1 || !group || group.kind !== 'stash' || group.rows.length !== 1) return false;
+    const row = group.rows[0];
+    if (row === undefined) return false;
+    const refName = STASH_ROW_RE.exec(row)?.[1];
+    if (refName === undefined) return false;
     const refsSaid = new Set(String(exchange.said).match(STASH_REF_G) || []);
     const refsTyped = new Set(String(exchange.prompt).match(STASH_REF_G) || []);
-    if (refsSaid.size !== 1 || !refsSaid.has(ref[1]) || [...refsTyped].some((r) => r !== ref[1])) return false;
+    if (refsSaid.size !== 1 || !refsSaid.has(refName) || [...refsTyped].some((r) => r !== refName)) return false;
     return promptAsksDiscard(exchange.prompt, 'stash') && namesRow(exchange.said, 'stash', row);
 }
 
 // Whether every loss is the session's own lines, at most OWN_FILES_MAX files and OWN_LINES_MAX lines in all.
 // `diffOf(loss, row)` returns { diff, top } or null (git cannot answer, or a stash index that is a third copy).
-function ownConsent(losses, own, diffOf)
+export function ownConsent(losses: LossGroup[], own: Map<string, OwnNet>, diffOf: DiffOf): boolean
 {
     if (!losses.length || !own.size) return false;
     let files = 0;
@@ -333,7 +361,18 @@ function ownConsent(losses, own, diffOf)
 }
 
 // The one call the rm guard makes: true when the discard may run unasked. Never throws - a failure asks as before.
-function discardCleared({ transcriptPath, groups, losses, diffOf, isHarness = () => false, single = false, seat = false, callId = null })
+interface DiscardRequest
+{
+  transcriptPath: string | null | undefined;
+  groups: LossGroup[];
+  losses: LossGroup[];
+  diffOf: DiffOf;
+  isHarness?: IsHarness;
+  single?: boolean;
+  seat?: boolean;
+  callId?: string | null;
+}
+export function discardCleared({ transcriptPath, groups, losses, diffOf, isHarness = () => false, single = false, seat = false, callId = null }: DiscardRequest): 'typed' | 'own' | false
 {
     try
     {
@@ -348,4 +387,3 @@ function discardCleared({ transcriptPath, groups, losses, diffOf, isHarness = ()
     catch { return false; }
 }
 
-module.exports = { discardCleared, promptAsksDiscard, namesRow, editLines, ownEditsOf, diffLines, diffIsOwn, diffOwnLines, lastExchange, typedConsent, ownConsent, transcriptRows, STASH_ROW_RE, TREE_ROW_RE, OWN_LINES_MAX };

@@ -1297,7 +1297,8 @@
       "cross-read.js",
       "reply-budget.js",
       "rules-summary.js",
-      "secret-chain.js"
+      "secret-chain.js",
+      "discard-consent.js"
     ],
     "mcps": [
       "angular-cli",

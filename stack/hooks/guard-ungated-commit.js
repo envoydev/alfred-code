@@ -1038,7 +1038,7 @@ function transcriptScan() {
       }
       // A message the user typed while the model worked is a `queued_command` attachment, not a user row (final review I2): a
       // human-origin one is a typed turn, so its 'commit it' gives consent and its 'wait, do not commit' takes it back. A task
-      // notice or any other origin is the harness's. Same transcript file; discard-consent.js reads these rows too.
+      // notice or any other origin is the harness's. Same transcript file; discard-consent.mts reads these rows too.
       if (line.includes('"queued_command"') && line.length < 256 * 1024) {
         let row;
         try { row = JSON.parse(line); } catch { row = null; }
