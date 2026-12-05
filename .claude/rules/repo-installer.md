@@ -330,7 +330,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   A child's rule files load natively when the session works in that folder, and the prompt reminder's summary line counts
   them; no block is sent on a touch any more. A resume or fork sends like a startup. `repo-hooks.md`
   holds the caps.
-- **A project the workspace ignores (W3, 3.11.0; `install-workspace.test.mts`, `workspace-cli.test.js`).** A root's
+- **A project the workspace ignores (W3, 3.11.0; `install-workspace.test.mts`, `workspace-cli.test.mts`).** A root's
   `ignoredChildren` (`workspace.json`) marks a path below it: `workspace-file.js covered` is the one predicate, the
   walkers (`subtree`, `refreshBelow`, the rescan) cut at a covered folder, and `ignoredBy` answers from the TWO holders -
   the folder the project's record names as `parent` (with none, as `above`: a released project whose root sat past a

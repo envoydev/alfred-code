@@ -1,23 +1,29 @@
-'use strict';
 // The workspace CLI (plan Task 11): one verb per test over throwaway trees, each read back from the files it wrote.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
-const ws = require('./install/workspace.js');
-const { valueHash } = require('./install/stamp.js');
-const { putWorkspace, readWorkspaceRecord, readWorkspaceValues } = require('./workspace-fixture.mts');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import * as agentModels from '../stack/hooks/agent-models.mts';
+import ws from './install/workspace.js';
+import stampModule from './install/stamp.js';
+import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
 
-const CLI = path.join(__dirname, 'workspace.js');
+const require = createRequire(import.meta.url);
+const { valueHash } = stampModule;
+
+const CLI = path.join(import.meta.dirname, 'workspace.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-cli-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-const ENV = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct') };
+type EnvVars = Record<string, string | undefined>;
+const ENV: EnvVars & { CLAUDE_CONFIG_DIR: string } = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct') };
 ENV.ALFRED_CODE_WORKSPACE = '1';   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
 
 // { rel: { stamp, git, record, file } } under a fresh folder; returns rel -> real path.
-const tree = (spec) =>
+interface TreeNode { stamp?: boolean; git?: boolean; record?: Partial<WorkspaceRecord>; legacy?: boolean }
+const tree = (spec: Record<string, TreeNode>): ((rel?: string) => string) =>
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -30,10 +36,10 @@ const tree = (spec) =>
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 };
-const cli = (...argv) => { const r = spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8', env: ENV }); return { out: r.stdout, err: r.stderr, code: r.status }; };
+const cli = (...argv: string[]) => { const r = spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8', env: ENV }); return { out: r.stdout, err: r.stderr, code: r.status }; };
 // The record's set values, through the fixture's one reader (null when the project holds none).
-const wsFile = (root, dataRoot = '.alfred') => readWorkspaceValues(root, { dataRoot });
-const stampText = (root) => fs.readFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'utf8');
+const wsFile = (root: string, dataRoot = '.alfred') => readWorkspaceValues(root, { dataRoot });
+const stampText = (root: string) => fs.readFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'utf8');
 const joined = () => tree({ ws: { stamp: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
 
 test('parent prints none, a joinable parent, or the reason a folder cannot be a child', () =>
@@ -98,10 +104,10 @@ test('join --answer none writes role standalone, join joins as the role ask\'s C
 });
 
 // Every file under `dir` by its posix path, the folders in `skip` left out.
-const filesOf = (dir, skip = []) =>
+const filesOf = (dir: string, skip: string[] = []): Record<string, string> =>
 {
-    const out = {};
-    const walk = (d) =>
+    const out: Record<string, string> = {};
+    const walk = (d: string): void =>
     {
         for (const e of fs.readdirSync(d, { withFileTypes: true }))
         {
@@ -115,7 +121,7 @@ const filesOf = (dir, skip = []) =>
     walk(dir);
     return out;
 };
-const asksOf = (text) => text.split('\n').filter((l) => l.startsWith('ask: ')).map((l) => l.slice('ask: '.length).split('\t'));
+const asksOf = (text: string): string[][] => text.split('\n').filter((l) => l.startsWith('ask: ')).map((l) => l.slice('ask: '.length).split('\t'));
 
 test('AC2: role --when init prints the role and one ask line per option, Recommended first; Child changes the parent by its one child line', () =>
 {
@@ -129,8 +135,8 @@ test('AC2: role --when init prints the role and one ask line per option, Recomme
     assert.match(r.out, /^role: child of \.\. \(ws\)$/m);
     const after = filesOf(at('ws'), ['api']);
     // the record itself converts at this write (the old file becomes workspace.json); no other file appears or goes
-    const isRecord = (rel) => /^\.alfred\/workspace(\.json)?$/.test(rel);
-    const others = (files) => Object.keys(files).filter((rel) => !isRecord(rel)).sort();
+    const isRecord = (rel: string) => /^\.alfred\/workspace(\.json)?$/.test(rel);
+    const others = (files: Record<string, string>) => Object.keys(files).filter((rel) => !isRecord(rel)).sort();
     assert.deepStrictEqual(others(after), others(before), 'no file appeared or went in the parent\'s tree');
     for (const rel of Object.keys(before)) if (!isRecord(rel)) assert.strictEqual(after[rel], before[rel], rel);
     assert.deepStrictEqual(wsFile(at('ws')), { children: ['web', 'api'] }, 'the parent changed by exactly its one child');
@@ -141,7 +147,7 @@ test('AC2: role --when init prints the role and one ask line per option, Recomme
 
 test('AC3 + AC4: each tree change asks once at update; the first option applied unattended leaves two more updates quiet with no file changed', () =>
 {
-    const cases = {
+    const cases: Record<string, [Record<string, TreeNode>, string, string, string]> = {
         never: [{ ws: { stamp: true }, 'ws/api': { stamp: true, git: true } }, 'ws/api', 'Join .. (ws) (Recommended)', 'child of .. (ws)'],
         above: [{ ws: { stamp: true }, 'ws/api': { stamp: true, git: true, record: { role: 'standalone', above: 'none' } } }, 'ws/api', 'Join .. (ws) (Recommended)', 'child of .. (ws)'],
         'parent-gone': [{ ws: {}, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } }, 'ws/api', 'Become standalone (Recommended)', 'standalone'],
@@ -152,8 +158,10 @@ test('AC3 + AC4: each tree change asks once at update; the first option applied 
     {
         const at = tree(spec);
         const asks = asksOf(cli('role', '--root', at(rel), '--when', 'update').out);
-        assert.strictEqual(asks[0][0], first, kind);
-        const r = cli('role', '--root', at(rel), '--answer', asks[0][1]);
+        const answerKey = asks[0]?.[1];
+        assert.strictEqual(asks[0]?.[0], first, kind);
+        assert.ok(answerKey !== undefined, kind);
+        const r = cli('role', '--root', at(rel), '--answer', answerKey);
         assert.strictEqual(r.code, 0, `${kind}: ${r.out}`);
         const files = filesOf(at('ws'));
         for (let i = 0; i < 2; i++) assert.strictEqual(cli('role', '--root', at(rel), '--when', 'update').out, `role: ${role}\n`, `${kind}: update ${i + 1} asks nothing`);
@@ -167,7 +175,7 @@ test('AC3 + AC4: each tree change asks once at update; the first option applied 
 test('AC5: configure\'s moves write D1\'s lines; root to standalone with a child is refused, naming it; Keep is first in each', () =>
 {
     const at = tree({ ws: { stamp: true }, 'ws/api': { stamp: true, git: true }, 'ws/web': { stamp: true, git: true } });
-    const answer = (rel, a) => { const r = cli('role', '--root', at(rel), '--answer', a); assert.strictEqual(r.code, 0, `${rel} ${a}: ${r.out}`); return r.out; };
+    const answer = (rel: string, a: string) => { const r = cli('role', '--root', at(rel), '--answer', a); assert.strictEqual(r.code, 0, `${rel} ${a}: ${r.out}`); return r.out; };
     assert.deepStrictEqual(asksOf(cli('role', '--root', at('ws/api')).out)[0], ['Keep (Recommended)', 'stay']);
     answer('ws/api', 'root');
     assert.deepStrictEqual(wsFile(at('ws/api')), { role: 'root', above: '..' }, 'standalone to root');
@@ -199,7 +207,7 @@ test('AC6: status prints child of .., root of 2 children, standalone, standalone
         solo: { stamp: true, git: true, record: { role: 'standalone', above: 'none' } },
         fresh: { stamp: true, git: true },
     });
-    const first = (rel, e = ENV) => spawnSync(process.execPath, [CLI, 'status', '--root', at(rel)], { encoding: 'utf8', env: e }).stdout.split('\n')[0];
+    const first = (rel: string, e: EnvVars = ENV) => spawnSync(process.execPath, [CLI, 'status', '--root', at(rel)], { encoding: 'utf8', env: e }).stdout.split('\n')[0];
     assert.strictEqual(first('ws/api'), 'role: child of .. (ws)');
     assert.strictEqual(first('ws'), 'role: root of 2 children');
     assert.strictEqual(first('solo'), 'role: standalone');
@@ -217,7 +225,7 @@ test('R067: status counts the installed folders above, an unlinked nested projec
         'ws/api': { stamp: true, git: true },
         solo: { stamp: true, git: true },
     });
-    const line = (rel, e = ENV) => spawnSync(process.execPath, [CLI, 'status', '--root', at(rel)], { encoding: 'utf8', env: e }).stdout.split('\n').find((l) => l.startsWith('installed-above: '));
+    const line = (rel: string, e: EnvVars = ENV) => spawnSync(process.execPath, [CLI, 'status', '--root', at(rel)], { encoding: 'utf8', env: e }).stdout.split('\n').find((l) => l.startsWith('installed-above: '));
     assert.strictEqual(line('ws/nested'), 'installed-above: 1', 'a nested project that never joined still carries the excludes');
     assert.strictEqual(line('ws/api'), 'installed-above: 1');
     assert.strictEqual(line('solo'), 'installed-above: 0');
@@ -226,7 +234,7 @@ test('R067: status counts the installed folders above, an unlinked nested projec
 
 test('R067: validate runs its load check wherever an installed folder sits above, joined or not', () =>
 {
-    const body = fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', 'commands', 'validate.md'), 'utf8');
+    const body = fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'commands', 'validate.md'), 'utf8');
     assert.match(body, /node "\$TMP\/repo\/scripts\/workspace\.js" status --root \. \| grep -qE '\^installed-above: \[1-9\]' && node "\$TMP\/repo\/scripts\/workspace\.js" check-loads --root \./);
     assert.doesNotMatch(body, /grep -q '\^workspace: parent \\\.\\\.' && node "\$TMP\/repo\/scripts\/workspace\.js" check-loads/);
 });
@@ -247,7 +255,7 @@ test('status prints show\'s notes: the HOOKS_OFF line, the not-read line and the
 test('status prints each chain key with its source and no value', () =>
 {
     const at = joined();
-    const value = (n) => `v${n}-${'Z9'.repeat(8)}`;
+    const value = (n: number) => `v${n}-${'Z9'.repeat(8)}`;
     fs.writeFileSync(path.join(at('ws'), '.alfred', '.secrets'), `SHARED_TOKEN=${value(1)}\nROOT_ONLY=${value(2)}\n`);
     fs.writeFileSync(path.join(at('ws/api'), '.alfred', '.secrets'), `SHARED_TOKEN=${value(3)}\nAPI_ONLY=${value(4)}\n`);
     const r = cli('status', '--root', at('ws/api'));
@@ -264,7 +272,7 @@ test('variables.js show run from the project names an inherited value from <rel>
     const at = joined();
     fs.writeFileSync(path.join(at('ws'), '.alfred', '.variables'), 'ALFRED_CODE_SCORING_LEVEL=90\n');
     fs.writeFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'ALFRED_CODE_HISTORY=4\n');
-    const r = spawnSync(process.execPath, [path.join(__dirname, 'variables.js'), 'show', '--root', '.'], { cwd: at('ws/api'), encoding: 'utf8', env: ENV });
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'variables.js'), 'show', '--root', '.'], { cwd: at('ws/api'), encoding: 'utf8', env: ENV });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /^ALFRED_CODE_SCORING_LEVEL=90 \(from \.\.\)$/m, r.stdout);
     assert.match(r.stdout, /^ALFRED_CODE_HISTORY=4 \(own\)$/m);
@@ -312,7 +320,7 @@ test('status names the ancestor docs roots and the memory index it reads, or ign
     const index = path.join(ENV.CLAUDE_CONFIG_DIR, 'projects', at('ws').normalize('NFC').replace(/[^A-Za-z0-9]/g, '-'), 'memory', 'MEMORY.md');
     fs.mkdirSync(path.dirname(index), { recursive: true });
     fs.writeFileSync(index, '- a note\n');
-    const lines = (rel, e = ENV) => spawnSync(process.execPath, [CLI, 'status', '--root', at(rel)], { encoding: 'utf8', env: e }).stdout.split('\n').filter((l) => /^(docs|memory): /.test(l));
+    const lines = (rel: string, e: EnvVars = ENV) => spawnSync(process.execPath, [CLI, 'status', '--root', at(rel)], { encoding: 'utf8', env: e }).stdout.split('\n').filter((l) => /^(docs|memory): /.test(l));
     assert.deepStrictEqual(lines('ws/api'), [`docs: ${docs}`, `memory: ${index}`]);
     assert.deepStrictEqual(lines('ws/web'), ['docs: ignored', 'memory: ignored']);
     assert.deepStrictEqual(lines('ws'), [], 'the root reads no ancestor');
@@ -357,7 +365,7 @@ test('an unknown verb is bad input', () =>
 test('answer merges, replaces and refuses', () =>
 {
     const file = path.join(fs.mkdtempSync(path.join(TMP, 'ans-')), 'answers.json');
-    const ans = (...a) => cli('answer', '--file', file, ...a);
+    const ans = (...a: string[]) => cli('answer', '--file', file, ...a);
     assert.strictEqual(ans('--project', '.', '--', '--instructions-at', 'root').code, 0);
     assert.strictEqual(ans('--project', 'api', '--', '--instructions-at', 'root', '--instructions-file', 'agents').code, 0);
     assert.strictEqual(ans('--project', 'api', '--', '--instructions-at', 'claude', '--add', 'skill sqlite').code, 0);
@@ -394,7 +402,7 @@ function fakeSource(say = '', { hangIn = '' } = {})
     fs.writeFileSync(path.join(src, 'scripts', 'install', 'alfred-code.js'), [
         "const fs = require('node:fs');",
         "const path = require('node:path');",
-        `const ws = require(${JSON.stringify(path.join(__dirname, 'install', 'workspace.js'))});`,
+        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.js'))});`,
         'const a = process.argv.slice(2);',
         `fs.appendFileSync(${JSON.stringify(path.join(src, 'runs.log'))}, fs.realpathSync.native(process.cwd()) + ' ' + a.join(' ') + '\\n');`,
         "if (a.includes('--print-plan'))",
@@ -589,15 +597,15 @@ test('plan at a root carries a child\'s role-ask row from its preflight, never a
 // row is there, the case update-workspace.md is read in.
 test('renderPlanTable: a header, one row per project, then the total', () =>
 {
-    const { renderPlanTable } = require('./workspace-command.mts');
+    const { renderPlanTable } = require('./workspace-command.mts') as typeof import('./workspace-command.mts');
     const lines = renderPlanTable([
         { rel: '.', scope: 'project', version: '3.2.1->3.3.0', add: '-', drop: '-', asks: [] },
         { rel: 'api', scope: 'local', version: '3.2.1->3.3.0', add: 'skill x', drop: '-', asks: ['docs-move: offer', 'workspace: role-ask between ..'] },
     ]);
     assert.strictEqual(lines.length, 4, lines.join('\n'));
-    assert.match(lines[0], /^project +\| scope +\| version +\| adds +\| drops +\| asks$/);
-    assert.match(lines[1], /\| -$/, 'no asks shows -');
-    assert.match(lines[2], /docs-move: offer; workspace: role-ask between \.\.$/);
+    assert.match(lines[0] ?? '', /^project +\| scope +\| version +\| adds +\| drops +\| asks$/);
+    assert.match(lines[1] ?? '', /\| -$/, 'no asks shows -');
+    assert.match(lines[2] ?? '', /docs-move: offer; workspace: role-ask between \.\.$/);
     assert.strictEqual(lines[3], 'total: 2 projects');
 });
 
@@ -613,7 +621,7 @@ test('plan prints the table for a root with a child, and none for a standalone p
 
 test('register under a parent stamped with an older release converts its record and prints the older-project line once; under a current parent it prints none', () =>
 {
-    const release = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+    const release = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
     const at = tree({ old: { stamp: true, record: { children: ['web'] }, legacy: true }, 'old/api': { git: true }, cur: { stamp: true, record: { children: ['web'] }, legacy: true }, 'cur/api': { git: true } });
     fs.writeFileSync(path.join(at('old'), '.claude', 'alfred-code.stamp'), 'version: 3.8.0\nhooks-route: plugin\n');
     fs.writeFileSync(path.join(at('cur'), '.claude', 'alfred-code.stamp'), `version: ${release}\nhooks-route: plugin\n`);
@@ -639,18 +647,17 @@ test('review I1: ignore --remove of a line an old-format record never held conve
 });
 
 // ---- the model file (workspace stage 2): status says what .alfred/agents.json applies here ----
-const agentModels = require('../stack/hooks/agent-models.mts');
-const putModels = (root, value) =>
+const putModels = (root: string, value: unknown) =>
 {
     fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
     fs.writeFileSync(path.join(root, '.alfred', 'agents.json'), typeof value === 'string' ? value : JSON.stringify(value, null, 2));
 };
-const modelLines = (root, extra = [], e = ENV) =>
+const modelLines = (root: string, extra: string[] = [], e: EnvVars = ENV) =>
 {
     const r = spawnSync(process.execPath, [CLI, 'status', '--root', root, ...extra], { encoding: 'utf8', env: e });
     return { code: r.status, err: r.stderr, all: r.stdout.split('\n'), lines: r.stdout.split('\n').filter((l) => /^models: |agents\.json/.test(l)) };
 };
-const seat = (model) => ({ model });
+const seat = (model: string) => ({ model });
 
 test('status lists each applied entry and where it came from', () =>
 {
@@ -659,7 +666,9 @@ test('status lists each applied entry and where it came from', () =>
     putModels(at('ws/api'), { claude: { agents: { 'aspnet-verifier': seat('haiku') } } });
     const r = modelLines(at('ws/api'));
     assert.deepStrictEqual(r.lines, ['models: agents aspnet-verifier = haiku (here)', 'models: agents web-angular-verifier = opus (..)']);
-    assert.strictEqual(r.all[r.all.indexOf(r.lines[0]) - 1].split(':')[0], 'ignored', 'right after the ignored line');
+    const firstLine = r.lines[0];
+    assert.ok(firstLine !== undefined);
+    assert.strictEqual(r.all[r.all.indexOf(firstLine) - 1]?.split(':')[0], 'ignored', 'right after the ignored line');
     assert.deepStrictEqual(modelLines(at('ws')).lines, ['models: agents aspnet-verifier = opus (here)', 'models: agents web-angular-verifier = opus (here)']);
 });
 
@@ -732,9 +741,9 @@ test('status says the entries are not applied under the minimal profile', () =>
     assert.deepStrictEqual(modelLines(at('ws/api'), [], { ...ENV, CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }).lines, off);
     const account = path.join(TMP, 'acct-minimal');
     fs.mkdirSync(account, { recursive: true });
-    const shell = { ...ENV, CLAUDE_CONFIG_DIR: account };
+    const shell: EnvVars = { ...ENV, CLAUDE_CONFIG_DIR: account };
     delete shell.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE;
-    const stored = (profile) => fs.writeFileSync(path.join(account, 'settings.json'), JSON.stringify({ pluginConfigs: { 'other@envoydev': { options: { hook_profile: 'minimal' } }, 'alfred-code@envoydev': { options: { hook_profile: profile } } } }));
+    const stored = (profile: string) => fs.writeFileSync(path.join(account, 'settings.json'), JSON.stringify({ pluginConfigs: { 'other@envoydev': { options: { hook_profile: 'minimal' } }, 'alfred-code@envoydev': { options: { hook_profile: profile } } } }));
     stored('minimal');
     assert.deepStrictEqual(modelLines(at('ws/api'), [], shell).lines, off, 'the account settings answer where the shell has no variable');
     stored('strict');
@@ -742,9 +751,9 @@ test('status says the entries are not applied under the minimal profile', () =>
 });
 
 // ------------------------------------------------------------------ W3 Task 7: ignore-child
-const LONG_LINE = (rel) => `workspace: ${rel} ignored - no install there: the stack sends it nothing; Claude Code still loads this workspace's instruction files, .claude/rules and .mcp.json servers into it until an install there writes the exclude and disabled-server rows`;
-const MIDDLE_LINE = (rel) => `workspace: ${rel} ignored - its exclude rows are written at this root's next update, its disabled-server rows at its own`;
-const recordBytes = (root) => fs.readFileSync(path.join(root, '.alfred', 'workspace.json'), 'utf8');
+const LONG_LINE = (rel: string) => `workspace: ${rel} ignored - no install there: the stack sends it nothing; Claude Code still loads this workspace's instruction files, .claude/rules and .mcp.json servers into it until an install there writes the exclude and disabled-server rows`;
+const MIDDLE_LINE = (rel: string) => `workspace: ${rel} ignored - its exclude rows are written at this root's next update, its disabled-server rows at its own`;
+const recordBytes = (root: string) => fs.readFileSync(path.join(root, '.alfred', 'workspace.json'), 'utf8');
 // cascadeTree, with a value in the root's .variables and a rule in its store for api to keep.
 const keptTree = () =>
 {
@@ -843,7 +852,7 @@ test('ignore-child: a failed child run is one !! line and exit 1; the mark stand
     assert.strictEqual(r.code, 1, r.out);
     assert.match(r.out, /^!! workspace: api is ignored but its own update did not finish - run \/alfred-code:update there$/m);
     assert.doesNotMatch(r.out, /nothing of this workspace reaches it/);
-    assert.deepStrictEqual(wsFile(at('ws')).ignoredChildren, ['api']);
+    assert.deepStrictEqual(wsFile(at('ws'))?.ignoredChildren, ['api']);
     assert.ok(!runs().some((l) => l.includes('--print-plan')), 'no cascade below a child whose run failed');
 });
 
@@ -923,7 +932,7 @@ test('status: ignored-children lists the entries; no line with none', () =>
 });
 
 // A throwaway child under a parent folder with the given name; returns the child's real path.
-const childOf = (parentName, { git = true } = {}) =>
+const childOf = (parentName: string, { git = true } = {}) =>
 {
     const top = fs.mkdtempSync(path.join(TMP, 'n-'));
     const parent = path.join(top, parentName);
@@ -995,9 +1004,9 @@ test('a later ignore and a register keep the root\'s include answer and its kept
 
 // ---------------------------------------------------------------- include: which joined children a root includes
 
-const cliWith = (extraEnv, ...argv) => { const r = spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8', env: { ...ENV, ...extraEnv } }); return { out: r.stdout, err: r.stderr, code: r.status }; };
-const recordOf = (root) => readWorkspaceRecord(root).record;
-const childOfRoot = { stamp: true, git: true, record: { parent: '..' } };
+const cliWith = (extraEnv: EnvVars, ...argv: string[]) => { const r = spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8', env: { ...ENV, ...extraEnv } }); return { out: r.stdout, err: r.stderr, code: r.status }; };
+const recordOf = (root: string) => readWorkspaceRecord(root).record;
+const childOfRoot: TreeNode = { stamp: true, git: true, record: { parent: '..' } };
 
 test('include lists each joined child unasked until answered, and says why a project has none', () =>
 {
@@ -1022,7 +1031,7 @@ test('include --include and --set-aside merge, and a child joined later is the o
     const first = cli('include', '--root', at('ws'), '--set-aside', 'api', '--include', 'web');
     assert.deepStrictEqual(first, { out: 'set-aside: api\nincluded: web\ninclude: saved 1 included, 1 set aside, 0 unasked\n', err: '', code: 0 });
     assert.deepStrictEqual(wsFile(at('ws')), { role: 'root', children: ['api', 'web'], includedChildren: ['web'], includeAsked: ['api', 'web'] });
-    ws.writeWorkspace(at('ws'), (m) => { m.children.push('docs'); });
+    ws.writeWorkspace(at('ws'), (m: { children: string[] }) => { m.children.push('docs'); });
     assert.strictEqual(cli('include', '--root', at('ws')).out, 'set-aside: api\nincluded: web\nunasked: docs\ninclude: 1 included, 1 set aside, 1 unasked\n');
     const second = cli('include', '--root', at('ws'), '--include', 'docs');
     assert.strictEqual(second.out, 'set-aside: api\nincluded: web\nincluded: docs\ninclude: saved 2 included, 1 set aside, 0 unasked\n');
@@ -1058,7 +1067,7 @@ test('include refuses a stranger or a rel named twice with exit 2 and writes not
 {
     const at = tree({ ws: { stamp: true, record: { role: 'root', children: ['api'] } }, 'ws/api': childOfRoot });
     const bytes = recordBytes(at('ws'));
-    const refused = (...flags) => { const r = cli('include', '--root', at('ws'), ...flags); assert.strictEqual(recordBytes(at('ws')), bytes); return [r.code, r.out]; };
+    const refused = (...flags: string[]) => { const r = cli('include', '--root', at('ws'), ...flags); assert.strictEqual(recordBytes(at('ws')), bytes); return [r.code, r.out]; };
     assert.deepStrictEqual(refused('--include', 'nope'), [2, "!! workspace: 'nope' is no joined child\n"]);
     assert.deepStrictEqual(refused('--include', 'api', '--set-aside', 'api'), [2, "!! workspace: 'api' is named by both --include and --set-aside\n"]);
     assert.deepStrictEqual(refused('--include', 'api,api'), [2, "!! workspace: 'api' is named twice\n"]);
