@@ -1,27 +1,30 @@
 // Behavior tests for stack/hooks/communication-reminder.js - the answer budget it injects, the correction streak it
 // names, the typed-answer note after an ask, and the Stop silence the 2026-10-20 ruling left (it never blocks).
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-const { statusAccount } = require('./hook-test-env.mts');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
+import { isolateHookSuite, statusAccount } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
+const require = createRequire(import.meta.url);
+isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { realLong } = require('./test-paths.mts');
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k]; // C19: the session's own stack env never decides a case
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'communication-reminder.js');
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'communication-reminder.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'answer-hook-'));
 // The hook appends a block row to `<root>/<data root>/statistics/hook-blocks/`, and the root falls back to the
 // process cwd when CLAUDE_PROJECT_DIR is unset - so a suite run from this checkout wrote its
 // fixtures into the repo's own field ledger. Pin a scratch root for the whole run.
-process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
+const PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
+process.env.CLAUDE_PROJECT_DIR = PROJECT_DIR;
 
 // A transcript is JSONL: one user turn, then the assistant answer under test.
-function transcript(name, userText, assistantBlocks) {
+function transcript(name: string, userText: string | null, assistantBlocks: unknown[]): string {
     const p = path.join(TMP, `${name}.jsonl`);
     const rows = [];
     if (userText !== null)
@@ -31,7 +34,7 @@ function transcript(name, userText, assistantBlocks) {
     return p;
 }
 
-function run(payload, env = {}) {
+function run(payload: Record<string, unknown>, env: NodeJS.ProcessEnv = {}) {
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
@@ -88,19 +91,19 @@ test('UserPromptSubmit injects the answer budget as additionalContext', () => {
     assert.strictEqual(ctx.split('A list of items is a table').length, 2, 'one copy');
     // 2026-11-22 (the user's ruling): a question gets the answer, never the work; the rule holds the rest.
     assert.ok(ctx.includes('A list of items is a table, one short row each. A question gets an answer, not the work.'), 'the question clause rides every prompt');
-    const rule = fs.readFileSync(path.join(__dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8');
+    const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8');
     for (const clause of ['A question gets an answer, not the work**', 'a request in question form (\'can you fix X?\') is a request', 'Make no edit, commit, sync or push, and dispatch no agent that edits',
         'Start work only on the user\'s word', 'Name a fix in one line at most', 'Under auto-run, answer a mid-run question as above, then go on with the work.'])
         assert.ok(rule.includes(clause), `the rule carries: ${clause}`);
     // Ruling S9 (the user's, 2026-10-20): 'step by step' lifts the budget like the other depth words.
     assert.match(ctx, /\(in detail \/ walk me through \/ step by step \/ teach me \/ ELI5 \/ write a plan, or the same ask in any language\)/, 'the lift list names step by step');
     // Audit 2026-11-03 SYS-05: the per-turn copy carries the rule's 'the same ask in any language' (alfred-interaction.md).
-    assert.match(fs.readFileSync(path.join(__dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8'), /'write a plan', the same ask in any language\)/, 'the rule it copies');
+    assert.match(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8'), /'write a plan', the same ask in any language\)/, 'the rule it copies');
 });
 
 // The last-reply note (reply-budget.mts): UserPromptSubmit adds it right after the budget when the LAST reply passed it.
 const NOTE_SHAPE = /Last reply: \d+ characters of prose, lead sentences: \d+ - over the limit\. Make this one fit\./;
-const submit = (transcriptPath, extra = {}) => run({ hook_event_name: 'UserPromptSubmit', prompt: 'what changed?', ...(transcriptPath === undefined ? {} : { transcript_path: transcriptPath }), ...extra });
+const submit = (transcriptPath?: string, extra: Record<string, unknown> = {}) => run({ hook_event_name: 'UserPromptSubmit', prompt: 'what changed?', ...(transcriptPath === undefined ? {} : { transcript_path: transcriptPath }), ...extra });
 
 test('an over-long last reply gets the note right after the budget text', () => {
     const r = submit(transcript('note-long', 'did the build pass?', [{ type: 'text', text: WALL }]));
@@ -157,12 +160,12 @@ test('the SessionStart compaction route carries no note, and the table sentence 
 // The user's ruling 2026-10-20: the answer budget is the interaction rule's and is injected, never enforced - the
 // length cap and the em-dash block at Stop are gone. A Stop payload, wired by hand or by an old install, is silent.
 test('no Stop wiring, and a Stop payload is silent: no block, no output, whatever the answer holds', () => {
-    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
-    const rows = manifest.hooks.filter((h) => h.file === path.basename(HOOK));
+    const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+    const rows = manifest.hooks.filter((h: { file: string }) => h.file === path.basename(HOOK));
     assert.ok(rows.length > 0, 'the hook is still wired for its other events');
-    assert.ok(!rows.some((h) => /@Stop$/.test(h.matcher)), 'no Stop row');
+    assert.ok(!rows.some((h: { matcher: string }) => /@Stop$/.test(h.matcher)), 'no Stop row');
     const dashes = WALL + ' \u2014 an em-dash \u2014 '.repeat(5);
-    for (const [name, ask, text] of [['wall', 'did the build pass?', WALL], ['dash', 'status?', dashes], ['short', 'status?', SHORT]]) {
+    for (const [name, ask, text] of [['wall', 'did the build pass?', WALL], ['dash', 'status?', dashes], ['short', 'status?', SHORT]] as [string, string, string][]) {
         const r = run({ hook_event_name: 'Stop', transcript_path: transcript(name, ask, [{ type: 'text', text }]), last_assistant_message: text });
         assert.strictEqual(r.status, 0, name);
         assert.strictEqual(r.stdout, '', `${name}: no decision on stdout`);
@@ -183,11 +186,11 @@ test('fails open on unparseable input and an unknown event', () => {
 // (measured). The UserPromptSubmit half now names the ask on the third short turn in a row that
 // follows a long answer - injection only, so a wrong guess costs one sentence, never a turn.
 test('UserPromptSubmit names the format ask after three short turns that each followed a long answer', () => {
-    const long = (id) => ({ type: 'assistant', message: { id, role: 'assistant', content: [{ type: 'text', text: WALL }] } });
-    const short = (t) => ({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: t }] } });
+    const long = (id: string) => ({ type: 'assistant', message: { id, role: 'assistant', content: [{ type: 'text', text: WALL }] } });
+    const short = (t: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: t }] } });
     const rows = [short('write the report'), long('a1'), short('no, shorter'), long('a2'), short('drop the table'), long('a3')];
-    const write = (name, rs) => { const p = path.join(TMP, name + '.jsonl'); fs.writeFileSync(p, rs.map((r) => JSON.stringify(r)).join('\n') + '\n'); return p; };
-    const ctxOf = (prompt, tp) => JSON.parse(run({ hook_event_name: 'UserPromptSubmit', prompt, transcript_path: tp }).stdout).hookSpecificOutput.additionalContext;
+    const write = (name: string, rs: unknown[]) => { const p = path.join(TMP, name + '.jsonl'); fs.writeFileSync(p, rs.map((r) => JSON.stringify(r)).join('\n') + '\n'); return p; };
+    const ctxOf = (prompt: string, tp: string) => JSON.parse(run({ hook_event_name: 'UserPromptSubmit', prompt, transcript_path: tp }).stdout).hookSpecificOutput.additionalContext;
     const ctx = ctxOf('and in Ukrainian', write('streak', rows));
     assert.match(ctx, /FORMAT ASK/, 'the third short correction gets the format-ask line');
     assert.match(ctx, /3 consecutive short turns/, '... naming the count');
@@ -203,13 +206,13 @@ test('UserPromptSubmit names the format ask after three short turns that each fo
 // corrections. It is now a short turn that follows an answer AND carries a correction marker. Each hit
 // writes one `mode: probe` / `kind: correction` row; ALFRED_CODE_CORRECTION_NUDGE=inject also hands the
 // save line back, `0` switches it off.
-const ledgerRows = (sid) => {
-    const f = path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
+const ledgerRows = (sid: string) => {
+    const f = path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
 };
-const correctionRows = (sid) => ledgerRows(sid).filter((r) => r.mode === 'probe' && r.kind === 'correction');
+const correctionRows = (sid: string) => ledgerRows(sid).filter((r) => r.mode === 'probe' && r.kind === 'correction');
 let nudgeSeq = 0;
-function prompted(prompt, { rows, env } = {}) {
+function prompted(prompt: string, { rows, env }: { rows?: unknown[]; env?: NodeJS.ProcessEnv } = {}) {
     const sid = `nudge-${++nudgeSeq}`;
     const p = path.join(TMP, `${sid}.jsonl`);
     const rs = rows || [
@@ -317,7 +320,7 @@ test('ALFRED_CODE_CORRECTION_NUDGE: log writes the row only, inject adds the sav
 // tool result - the prompt-time correction test never saw it (4f1c2ebb, 8f44a003) and an answer naming a folder was
 // never opened (69dbed46).
 let askSeq = 0;
-function answered(answers, { questions, env, text } = {}) {
+function answered(answers: Record<string, string> | null, { questions, env, text }: { questions?: unknown[]; env?: NodeJS.ProcessEnv; text?: string } = {}) {
     const sid = `ask-${++askSeq}`;
     const qs = questions || [{ question: 'Run the demo login?', options: [{ label: 'Scripted login (Recommended)' }, { label: 'Skip it' }] }];
     const tool_response = text !== undefined ? text : { questions: qs, answers };
@@ -382,7 +385,7 @@ test('S3: an ask the idle timeout closed is no answer - marker, row and note; an
     const sid = 's3-sess';
     const marker = path.join(logDir, `alfred-ask-timeout-${sid}`);
     const qs = [{ question: 'Approve the plan?', options: [{ label: 'Approve (Recommended)' }, { label: 'Change it' }] }];
-    const post = (tool_response) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion',
+    const post = (tool_response: unknown) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion',
         session_id: sid, tool_input: { questions: qs }, tool_response }), encoding: 'utf8', env });
     const timedOut = post({ questions: qs, answers: {}, afkTimeoutMs: 60000 });
     assert.strictEqual(timedOut.status, 0, 'never blocks');
@@ -396,7 +399,7 @@ test('S3: an ask the idle timeout closed is no answer - marker, row and note; an
     assert.ok(fs.existsSync(marker));
     spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid, prompt: 'back - go on' }), encoding: 'utf8', env });
     assert.ok(!fs.existsSync(marker), 'a typed prompt clears it');
-    const prelude = require('../stack/hooks/hook-prelude.js');
+    const prelude = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
     assert.strictEqual(prelude.askTimedOut({ answers: { a: 'b' } }), false, 'a human-resolved result has no afkTimeoutMs');
     assert.strictEqual(prelude.askTimedOut('Your questions have been answered: "a"="b".'), false);
 });
@@ -424,40 +427,40 @@ const OFF = { ALFRED_CODE_SCORING: '0' };
 const ALL = { ALFRED_CODE_SCORING_OUTPUTS: 'designer-plan,root-cause,inline-plan' };
 const ON_LINE = ' - load mode-output-scoring before releasing a designer plan file, root-cause verdict or inline plan for work started now; /alfred-code:mode:scoring off stops it';
 const PLAN_LINE = ' - load mode-output-scoring before releasing a designer plan file; /alfred-code:mode:scoring off stops it';
-const ctxOf = (result) => JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
-const msgOf = (sid, text, env = {}, extra = {}) => JSON.parse(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, ...extra }, { ...SCORING_CFG, ...env }).stdout).systemMessage;
-const prompt = (sid, text, env = {}) => ctxOf(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid }, { ...SCORING_CFG, ...env }));
-const said = (payload, env = {}) => run(payload, { ...SCORING_CFG, ...env }).stdout;
+const ctxOf = (result: { stdout: string }) => JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+const msgOf = (sid: string, text: string, env: NodeJS.ProcessEnv = {}, extra: Record<string, unknown> = {}) => JSON.parse(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, ...extra }, { ...SCORING_CFG, ...env }).stdout).systemMessage;
+const prompt = (sid: string, text: string, env: NodeJS.ProcessEnv = {}) => ctxOf(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid }, { ...SCORING_CFG, ...env }));
+const said = (payload: Record<string, unknown>, env: NodeJS.ProcessEnv = {}) => run(payload, { ...SCORING_CFG, ...env }).stdout;
 const stateOf = () => { try { return fs.readFileSync(settingsLocal, 'utf8'); } catch { return null; } };   // the mode file (v2): null while none was written
-const scoringRows = (kind) => {
+const scoringRows = (kind: string) => {
     const dir = path.join(ROOT, '.alfred', 'statistics', 'hook-blocks');
     let names = [];
     try { names = fs.readdirSync(dir); } catch { return []; }
     return names.flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))).filter((r) => r.kind === kind);
 };
 const settingsLocal = path.join(ROOT, '.claude', 'settings.local.json');
-const writeOverride = (name, value) => fs.writeFileSync(settingsLocal, JSON.stringify({ skillOverrides: { [name]: value } }));
+const writeOverride = (name: string, value: unknown) => fs.writeFileSync(settingsLocal, JSON.stringify({ skillOverrides: { [name]: value } }));
 const clearOverride = () => fs.rmSync(settingsLocal, { force: true });
 // the AUTO stamp a typed `/alfred-code:mode:auto-run on` writes, naming its session (auto-mode.test.js autoStamp)
 const SCORING = '/alfred-code:mode:scoring';
 const AUTO_CMD = '/alfred-code:mode:auto-run';
 const APPROVAL = path.join(ROOT, '.alfred', 'state', 'approvals', 'APPROVAL');
-const autoStamp = (sid) => { fs.mkdirSync(path.dirname(APPROVAL), { recursive: true }); fs.writeFileSync(APPROVAL, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\n`); };
+const autoStamp = (sid: string) => { fs.mkdirSync(path.dirname(APPROVAL), { recursive: true }); fs.writeFileSync(APPROVAL, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\n`); };
 // mode commands v2 (stage 3): a scoring command writes the project's mode file, which every later session reads and which
 // outranks the launch env - so each test starts with none, and with the skill copy in place
-const rawMode = () => { try { return fs.readFileSync(settingsLocal, 'utf8'); } catch { return null; } };
-const modeOf = () => JSON.parse(rawMode());
-const putRawMode = (_root, text) => { fs.mkdirSync(path.dirname(settingsLocal), { recursive: true }); fs.writeFileSync(settingsLocal, text); };
-const putMode = (root, obj) => putRawMode(root, JSON.stringify(obj));
+const rawMode = (_root?: string) => { try { return fs.readFileSync(settingsLocal, 'utf8'); } catch { return null; } };
+const modeOf = (_root?: string) => JSON.parse(String(rawMode()));
+const putRawMode = (_root: string, text: string) => { fs.mkdirSync(path.dirname(settingsLocal), { recursive: true }); fs.writeFileSync(settingsLocal, text); };
+const putMode = (root: string, obj: unknown) => putRawMode(root, JSON.stringify(obj));
 const clearMode = () => fs.rmSync(settingsLocal, { force: true });
-const pick = (o, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
-const switchFileOf = (sid) => path.join(ROOT, '.alfred', 'state', 'sessions', `SCORING-${sid}`);
+const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
+const switchFileOf = (sid: string) => path.join(ROOT, '.alfred', 'state', 'sessions', `SCORING-${sid}`);
 const removeSkillCopy = () => fs.rmSync(SKILL_COPY, { recursive: true, force: true });
 const MODEL = 'claude-opus-5-5';
-const transcriptFor = (model) => { const t = path.join(TMP, `model-${model}.jsonl`);
+const transcriptFor = (model: string) => { const t = path.join(TMP, `model-${model}.jsonl`);
     fs.writeFileSync(t, `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', model, content: [{ type: 'text', text: 'ok' }] } })}\n`); return t; };
-const outOf = (sid, text, env = {}, extra = {}) => JSON.parse(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, ...extra }, { ...SCORING_CFG, ...env }).stdout);
-const lineOf = (out) => ((out.hookSpecificOutput && out.hookSpecificOutput.additionalContext) || '').split('\n').find((l) => l.startsWith('[mode]')) || '';
+const outOf = (sid: string, text: string, env: NodeJS.ProcessEnv = {}, extra: Record<string, unknown> = {}) => JSON.parse(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, ...extra }, { ...SCORING_CFG, ...env }).stdout);
+const lineOf = (out: { hookSpecificOutput?: { additionalContext?: string } }) => ((out.hookSpecificOutput && out.hookSpecificOutput.additionalContext) || '').split('\n').find((l) => l.startsWith('[mode]')) || '';
 test.afterEach(() => { clearMode(); seedSkillCopy(); });
 
 test('scoring: env on injects the on line with the level, the run cap and every listed output (AC2)', () => {
@@ -473,7 +476,7 @@ test('mode command: scoring on writes the mode file and says the [mode] line; of
     const on = JSON.parse(said({ hook_event_name: 'UserPromptSubmit', prompt: `${SCORING} on`, session_id: 'a2' }, OFF));
     const ctx = on.hookSpecificOutput.additionalContext;
     assert.ok(ctx.startsWith('[mode] scoring is ON (level 80, rounds 3)\n'), ctx.slice(0, 80));
-    assert.strictEqual(ctx.split('\n').filter((l) => l.startsWith('[mode]')).length, 1, 'one [mode] line, a line of its own');
+    assert.strictEqual(ctx.split('\n').filter((l: string) => l.startsWith('[mode]')).length, 1, 'one [mode] line, a line of its own');
     assert.match(ctx, /scoring: on \(level 80, rounds 3, env\)/);
     assert.strictEqual(on.systemMessage, 'Modes ON: scoring (level 80 rounds 3)');
     assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING, '1');
@@ -517,9 +520,9 @@ test('scoring: a mode command line is no stack; a stacked request still is (AC7)
     assert.match(prompt('a5b', '/mode-output-scoring explain x'), /scoring: stacked for this request/);
 });
 test('scoring: the level and the run cap read their defaults for bad values and as given in range (AC6, AC23)', () => {
-    for (const [v, want] of [['59', 80], ['101', 80], ['abc', 80], ['', 80], ['60', 60], ['100', 100]])
+    for (const [v, want] of [['59', 80], ['101', 80], ['abc', 80], ['', 80], ['60', 60], ['100', 100]] as [string, number][])
         assert.match(prompt('a7', 'x', { ...ON, ALFRED_CODE_SCORING_LEVEL: v }), new RegExp(`level ${want}, rounds 3, env`), `level ${v}`);
-    for (const [v, want] of [['0', 3], ['11', 3], ['abc', 3], ['', 3], ['1', 1], ['10', 10]])
+    for (const [v, want] of [['0', 3], ['11', 3], ['abc', 3], ['', 3], ['1', 1], ['10', 10]] as [string, number][])
         assert.match(prompt('a7', 'x', { ...ON, ALFRED_CODE_SCORING_ROUNDS: v }), new RegExp(`level 80, rounds ${want}, env`), `rounds ${v}`);
 });
 test('scoring: the outputs list narrows the phrases; a bad name is ignored with one row per session (AC24, R25)', () => {
@@ -594,7 +597,7 @@ test('scoring: a plain prompt sweeps an 8-day-old scoring folder (R11)', () => {
     assert.ok(!fs.existsSync(path.join(dir, 'gone')));
 });
 test('scoring: the compaction route carries the on line while on, and nothing while off', () => {
-    const compact = (env) => ctxOf(run({ hook_event_name: 'SessionStart', source: 'compact', session_id: 'd4' }, { ...SCORING_CFG, ...env }));
+    const compact = (env: NodeJS.ProcessEnv) => ctxOf(run({ hook_event_name: 'SessionStart', source: 'compact', session_id: 'd4' }, { ...SCORING_CFG, ...env }));
     assert.match(compact(ON), /scoring: on \(level 80, rounds 3, env\)/);
     assert.ok(compact({}).endsWith(` scoring: on (level 80, rounds 3, env)${PLAN_LINE}`), 'unset: the default, plan files only');
     assert.doesNotMatch(compact(OFF), /scoring:/);
@@ -725,9 +728,9 @@ test('compaction: both context lines come back, no systemMessage', () => {
 });
 
 // The session status file (2026-10-29, plan task 5): the prompt's own autoRun and scoring, written when one changes.
-const statusPath = (sid) => path.join(ROOT, '.alfred', 'state', 'sessions', 'status', `${sid}.json`);
-const statusRead = (sid) => JSON.parse(fs.readFileSync(statusPath(sid), 'utf8'));
-const typed = (sid, text, env = {}) => run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid }, { ...SCORING_CFG, CLAUDE_CONFIG_DIR: statusAccount(), ...env });
+const statusPath = (sid: string) => path.join(ROOT, '.alfred', 'state', 'sessions', 'status', `${sid}.json`);
+const statusRead = (sid: string) => JSON.parse(fs.readFileSync(statusPath(sid), 'utf8'));
+const typed = (sid: string, text: string, env: NodeJS.ProcessEnv = {}) => run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid }, { ...SCORING_CFG, CLAUDE_CONFIG_DIR: statusAccount(), ...env });
 test('T4 autoRun at the prompt', () => {
     clearStamp();
     typed('st1', `${AUTO_CMD} on`);
@@ -873,8 +876,8 @@ test('guard level: a word other than the three changes nothing', () => {
 });
 test('guard level: the loader carries the saved key into a hook env', () => {
     outOf('gl4', `${GUARD_LEVEL} low`);
-    const env = { CLAUDE_PROJECT_DIR: ROOT };
-    require('../stack/hooks/layout.js').applyVariables(ROOT, env);
+    const env: Record<string, string | undefined> = { CLAUDE_PROJECT_DIR: ROOT };
+    (require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).applyVariables(ROOT, env);
     assert.strictEqual(env[GUARD_KEY], 'low');
 });
 test('guard level: the next prompt reads the saved level, and the Modes ON line lists it unless medium', () => {

@@ -208,9 +208,9 @@ export const UNEXERCISED: Record<string, string> = {
   'guard-fresh-session-start.js::UserPromptSubmit':
     'judged against the wall clock, so a later replay reads every prompt as idle; the offer is pinned in compact-state.test.js',
   // Wired 2026-10-10 (audit C15 / C07). The replay builds a PostToolUse payload for shell calls only; the typed-answer
-  // probe is pinned in communication-reminder.test.js.
+  // probe is pinned in communication-reminder.test.mts.
   'communication-reminder.js::PostToolUse':
-    'the replay builds PostToolUse payloads for shell calls only; the typed-answer probe is pinned in communication-reminder.test.js',
+    'the replay builds PostToolUse payloads for shell calls only; the typed-answer probe is pinned in communication-reminder.test.mts',
 };
 // Wired 2026-10-10 (audit C09): the post-compaction hold denies only after a compact start wrote its marker, which a
 // per-call replay never runs; the hold is pinned in compact-state.test.js.

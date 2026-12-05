@@ -472,7 +472,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
     const readers = {
         DOCS_VERSIONING: (e) => prelude.envOf(e, 'DOCS_VERSIONING') || installDocs.docsVersioningSeed({ projectRoot: empty, docsPath: '.alfred/docs', git: { tracked: () => false, ignored: () => false } }),
         INSTRUMENT: (e) => prelude.switchOn('INSTRUMENT', e),
-        CORRECTION_NUDGE: (e) => prelude.envOf(e, 'CORRECTION_NUDGE') || /envOf\(process\.env, 'CORRECTION_NUDGE'\) \|\| '([^']*)'/.exec(source('stack/hooks/communication-reminder.js'))[1],
+        CORRECTION_NUDGE: (e) => prelude.envOf(e, 'CORRECTION_NUDGE') || /envOf\(process\.env, 'CORRECTION_NUDGE'\) \|\| '([^']*)'/.exec(source('stack/hooks/communication-reminder-command.mts'))[1],
         TURN_CHECK: (e) => prelude.switchOn('TURN_CHECK', e),
         SCORING: (e) => prelude.switchOn('SCORING', e),
         SCORING_LEVEL: (e) => prelude.scoringLevel(e),

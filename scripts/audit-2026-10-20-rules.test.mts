@@ -98,7 +98,7 @@ test('row 4: the answer-budget entry names the rule as owner and the analyzer as
 {
     const entry = (JSON.parse(read('meta/shared-rules.json')) as { rules: { 'answer-budget': { owner: { file: string }; sites: { file: string }[]; _note: string } } }).rules['answer-budget'];
     assert.strictEqual(entry.owner.file, 'stack/rules/alfred-interaction.md');
-    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['scripts/analyze-usage.js', 'stack/hooks/communication-reminder.js']);
+    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['scripts/analyze-usage.js', 'stack/hooks/communication-reminder-command.mts']);
     assert.match(entry._note, /The rule is canonical/);
 });
 
