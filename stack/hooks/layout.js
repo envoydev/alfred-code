@@ -1071,7 +1071,7 @@ function docsRootOf(root, { env = process.env, dataRoot } = {})
 }
 
 // ---- memory P3: Claude Code's own memory in the docs root (ALFRED_CODE_MEMORY=docs) ----------------------------------
-// The installer (scripts/install/memory-dir.js), tools.js and the session start read the place, the setting and the
+// The installer (scripts/install/memory-dir.mts), tools.js and the session start read the place, the setting and the
 // refusal from here alone, so the three never disagree. Nothing here spawns: the git tracked check is the caller's.
 
 // `<docs root>/memory` of the MAIN checkout, absolute and real: one folder for a checkout and each linked worktree.

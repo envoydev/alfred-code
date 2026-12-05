@@ -64,7 +64,7 @@ const links = require('./links.js');
 const fixedRoot = require('./fixed-root.mts');
 const variables = require('./variables.js');
 const modes = require('./modes.js');
-const memoryDir = require('./memory-dir.js');
+const memoryDir = require('./memory-dir.mts');
 const { effectiveVersioning, chainValueOf, ownVersioningLine } = require('./versioning/effects.js');
 const { normaliseValue } = require('./versioning/rank.mts');
 const agentFolders = require('./agent-folders/effects.mts');
@@ -1159,7 +1159,7 @@ function ignoreStep(ctx, docsPath)
     const { projectRoot, log, note } = ctx;
     const root = ctx.dataInfo.root;
     const mode = ctx.versioning.value;
-    // The docs memory's union-merge attributes follow the versioning (memory-dir.js, R10).
+    // The docs memory's union-merge attributes follow the versioning (memory-dir.mts, R10).
     ctx.docsVersioningMode = mode;
     let data = null;
     try { data = docs.ensureDataIgnore({ projectRoot, root, docsPath, mode, scope: ctx.args.scope, linkedChild: isLinkedChild(ctx), log }); }
@@ -2755,7 +2755,7 @@ function ledgerOf(ctx)
         }));
     for (const [name, rows] of Object.entries(settings.carryMemberRows({ claudeDir: ctx.claudeDir, priorSettings: prior.settings, workspaceRows: ctx.workspaceRows })))
         settingsKeys[name] = { ...(settingsKeys[name] || {}), ...rows };
-    // Docs memory's row (memory-dir.js step) is decided there on every path, so it is set or dropped here, not carried.
+    // Docs memory's row (memory-dir.mts step) is decided there on every path, so it is set or dropped here, not carried.
     // Always last in its file: the carry puts a prior row before the workspace rows, so a kept place moved on a re-run.
     if (ctx.memoryDirRow !== undefined)
     {

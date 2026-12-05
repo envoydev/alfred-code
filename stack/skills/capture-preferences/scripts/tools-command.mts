@@ -1178,7 +1178,7 @@ const sha256 = (text: string): string => crypto.createHash('sha256').update(text
 // loader too old to know it) the row as an absolute value.
 const rowMatches = (value: unknown, hash: string | null): boolean => (typeof engine().memoryRowMatches === 'function' ? (engine().memoryRowMatches as (value: unknown, hash: string | null) => boolean)(value, hash)
     : hash !== null && sha256(JSON.stringify(value)) === hash);
-// The stamp's hash of the stack's own autoMemoryDirectory (the installer's ledger row, memory-dir.js), or null.
+// The stamp's hash of the stack's own autoMemoryDirectory (the installer's ledger row, memory-dir.mts), or null.
 function stackMemoryRow(projectRoot: string): string | null
 {
     const text = readText(path.join(projectRoot, '.claude', 'alfred-code.stamp')) || '';

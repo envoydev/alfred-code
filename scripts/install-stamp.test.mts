@@ -824,7 +824,7 @@ test('install-stamp: the ledger round-trips settings.local.json:autoMemoryEnable
     assert.deepStrictEqual(readLedger(dest), ledger);
 });
 
-// Memory P3: docs mode's row (memory-dir.js) is one more top-level key the ledger must read back, or no update, switch or
+// Memory P3: docs mode's row (memory-dir.mts) is one more top-level key the ledger must read back, or no update, switch or
 // uninstall could take it back.
 test('stamp: settings.local.json:autoMemoryDirectory=<hash> survives a render and read', () =>
 {

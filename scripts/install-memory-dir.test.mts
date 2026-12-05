@@ -1,48 +1,86 @@
-'use strict';
-// Memory P3 - docs mode, the installer half (scripts/install/memory-dir.js): the ledgered `autoMemoryDirectory` row in
+// Memory P3 - docs mode, the installer half (scripts/install/memory-dir.mts): the ledgered `autoMemoryDirectory` row in
 // .claude/settings.local.json, written, re-pointed and taken back, and every refusal (R4, plus the plan's 'garbage' and
 // the user's own value). Each case runs the Node seed end to end against a recording `claude` and reads the files left.
-const test = require('node:test');
-const assert = require('node:assert');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { seedRun, POSIX_ONLY, plantOlderRoot } = require('./seed-sandbox.mts');
-const memoryDir = require('./install/memory-dir.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const layout = require('../stack/hooks/layout.js');
-const stamp = require('./install/stamp.js');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import layoutModule from '../stack/hooks/layout.js';
+import * as memoryDir from './install/memory-dir.mts';
+import stamp from './install/stamp.js';
+import { seedRun, POSIX_ONLY, plantOlderRoot } from './seed-sandbox.mts';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+
+const require = createRequire(import.meta.url);
+
+type Env = Record<string, string | undefined>;
+// What settings.local.json holds that these tests read.
+interface LocalSettings { autoMemoryDirectory?: string; autoMemoryEnabled?: boolean; [key: string]: unknown }
+interface StaleLocal { file: string; dir: string; rootFile: string; rootSets: boolean }
+interface WorkspaceApi
+{
+    writeWorkspace(projectRoot: string, change: (record: unknown) => unknown, options: { env: Env }): { ok: boolean };
+    setParent(record: unknown, parent: string): unknown;
+    addChild(record: unknown, child: string): unknown;
+}
+// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
+interface LayoutApi
+{
+    readDotenv(file: string): { values?: Record<string, string> } | null;
+    docsMemoryDir(root: string, options?: { env: Env }): string;
+    memoryFiles(dir: string): string[];
+    memoryDirsOf(root: string, options: { env: Env; platform: string }): string[];
+    staleLocalMemory(root: string, options: { platform: string; home: string; tracked?: (file: string) => boolean }): StaleLocal | null;
+    staleLocalMemoryFiles(top: string, options: { platform: string; home?: string; tracked?: (file: string) => boolean; maxEntries?: number }): { found: StaleLocal[]; cut: boolean };
+}
+const layout = layoutModule as unknown as LayoutApi;
+// An item of a list the test has already shown to be there: the check names the missing one.
+// The result `each` read after a step, which the check asserts is there.
+function stepAt<T>(steps: readonly (T | null | undefined)[], index: number): T
+{
+    const step = steps[index];
+    assert.ok(step !== null && step !== undefined, `the result of step ${index} is there`);
+    return step;
+}
+function nth<T>(list: readonly T[], index: number): T
+{
+    const item = list[index];
+    assert.ok(item !== undefined, `item ${index} of the list exists`);
+    return item;
+}
 
 const SEL = 'rule markdown-docs\n';
-const real = (p) => fs.realpathSync.native(p);
-const memOf = (repo, data = '.alfred') => path.join(real(repo), ...data.split('/'), 'docs', 'memory');
-const readOr = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
-const json = (f) => { const t = readOr(f); return t === null ? null : JSON.parse(t); };
-const localOf = (repo) => json(path.join(repo, '.claude', 'settings.local.json'));
-const settingsOf = (repo) => json(path.join(repo, '.claude', 'settings.json')) || {};
-const stampOf = (repo) => readOr(path.join(repo, '.claude', 'alfred-code.stamp')) || '';
-const modeOf = (repo) => ((layout.readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {}).ALFRED_CODE_MEMORY;
+const real = (p: string): string => fs.realpathSync.native(p);
+const memOf = (repo: string, data = '.alfred'): string => path.join(real(repo), ...data.split('/'), 'docs', 'memory');
+const readOr = (f: string): string | null => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+const json = (f: string): LocalSettings | null => { const t = readOr(f); return t === null ? null : JSON.parse(t); };
+const localOf = (repo: string) => json(path.join(repo, '.claude', 'settings.local.json'));
+const settingsOf = (repo: string): LocalSettings => json(path.join(repo, '.claude', 'settings.json')) || {};
+const stampOf = (repo: string): string => readOr(path.join(repo, '.claude', 'alfred-code.stamp')) || '';
+const modeOf = (repo: string): string | undefined => ((layout.readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {}).ALFRED_CODE_MEMORY;
 // The stamp's row names the docs memory by its place under the project - `<project>/<data>/docs/memory` - the same on every
 // machine (P3 review finding 1), never this machine's absolute path.
-const rowHash = (want) => crypto.createHash('sha256').update(JSON.stringify(`<project>/${want.split(path.sep).slice(-3).join('/')}`)).digest('hex');
-const stampRow = (repo) => (/settings\.local\.json:autoMemoryDirectory=([0-9a-f]{64})/.exec(stampOf(repo)) || [])[1] || null;
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
-const writeLocal = (repo, value) =>
+const rowHash = (want: string): string => crypto.createHash('sha256').update(JSON.stringify(`<project>/${want.split(path.sep).slice(-3).join('/')}`)).digest('hex');
+const stampRow = (repo: string): string | null => (/settings\.local\.json:autoMemoryDirectory=([0-9a-f]{64})/.exec(stampOf(repo)) || [])[1] || null;
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+const writeLocal = (repo: string, value: unknown): void =>
 {
     fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`);
 };
 // The run's dates and its action word are no change.
-const noDates = (text) => text.split('\n').filter((l) => !/^(installed|installed-ms|initialised|action):/.test(l) && !/action \(or that skill\)/.test(l)).join('\n');
-const docsInspect = (repo) => ({ want: memOf(repo), local: localOf(repo), settings: settingsOf(repo), stamp: stampOf(repo), row: stampRow(repo), mode: modeOf(repo) });
+const noDates = (text: string): string => text.split('\n').filter((l) => !/^(installed|installed-ms|initialised|action):/.test(l) && !/action \(or that skill\)/.test(l)).join('\n');
+const docsInspect = (repo: string) => ({ want: memOf(repo), local: localOf(repo), settings: settingsOf(repo), stamp: stampOf(repo), row: stampRow(repo), mode: modeOf(repo) });
 
 test('docs: install --memory docs writes the absolute main-checkout path and its stamp row', POSIX_ONLY, () =>
 {
     const r = seedRun('install', SEL, { args: ['--memory', 'docs'], inspect: docsInspect });
-    assert.strictEqual(r.result.local.autoMemoryDirectory, r.result.want, r.out);
-    assert.ok(path.isAbsolute(r.result.local.autoMemoryDirectory));
+    assert.strictEqual(r.result.local?.autoMemoryDirectory, r.result.want, r.out);
+    assert.ok(path.isAbsolute(r.result.local?.autoMemoryDirectory ?? ''));
     assert.strictEqual(r.result.row, rowHash(r.result.want), 'the stamp records the sha256 of the place under the project');
     assert.ok(!Object.hasOwn(r.result.settings, 'autoMemoryDirectory'), 'never the committed settings.json');
     assert.strictEqual(r.result.mode, 'docs');
@@ -55,6 +93,7 @@ test('docs: a BOM, CRLF and 4-space settings.local.json keeps its shape when the
         prepare: (repo) => writeLocal(repo, '\uFEFF{\r\n    "mine": 1\r\n}\r\n'),
         inspect: (repo) => readOr(path.join(repo, '.claude', 'settings.local.json')) });
     const text = r.result;
+    assert.ok(text !== null, 'the local file is there');
     assert.ok(text.startsWith('\uFEFF'), `BOM kept: ${JSON.stringify(text.slice(0, 40))}`);
     assert.match(text, /\r\n {4}"autoMemoryDirectory"/);
     assert.ok(!/(^|[^\r])\n/.test(text), 'no lone LF');
@@ -66,16 +105,16 @@ test('docs: a second update changes nothing', POSIX_ONLY, () =>
         args: [['--memory', 'docs'], []],
         each: (repo) => ({ local: readOr(path.join(repo, '.claude', 'settings.local.json')), stamp: noDates(stampOf(repo)) }),
     });
-    assert.strictEqual(r.steps[1].local, r.steps[0].local, 'the local file is byte-equal');
-    assert.strictEqual(r.steps[1].stamp, r.steps[0].stamp, 'the stamp is equal bar its dates');
-    assert.doesNotMatch(r.outs[1], /autoMemoryDirectory (written|re-pointed)/);
+    assert.strictEqual(stepAt(r.steps, 1).local, stepAt(r.steps, 0).local, 'the local file is byte-equal');
+    assert.strictEqual(stepAt(r.steps, 1).stamp, stepAt(r.steps, 0).stamp, 'the stamp is equal bar its dates');
+    assert.doesNotMatch(nth(r.outs, 1), /autoMemoryDirectory (written|re-pointed)/);
 });
 
 // The temp-project matrix (Task 3, case 19x): a joined child in its own repository reads docs through the chain and writes
 // its own row beside the workspace rows in the same file. The row's place in the stamp is fixed, so a re-run is byte-equal.
 test('docs: a joined child\'s second install leaves its stamp unchanged - the row keeps its place beside the workspace rows', POSIX_ONLY, () =>
 {
-    const ws = require('./install/workspace.js');
+    const ws = require('./install/workspace.js') as WorkspaceApi;
     const r = seedRun(['install', 'install', 'install'], SEL, {
         args: [['--memory', 'docs'], [], []],
         cwds: ['repo', 'repo/api', 'repo/api'],
@@ -90,8 +129,10 @@ test('docs: a joined child\'s second install leaves its stamp unchanged - the ro
             return null;
         },
     });
-    const [, first, second] = r.steps;
-    assert.strictEqual(JSON.parse(first.local).autoMemoryDirectory, first.want, r.outs[1]);
+    const first = stepAt(r.steps, 1);
+    const second = stepAt(r.steps, 2);
+    assert.ok(first.local !== null, 'the child\'s local file is there');
+    assert.strictEqual(JSON.parse(first.local).autoMemoryDirectory, first.want, nth(r.outs, 1));
     assert.match(first.stamp, /settings\.local\.json:claudeMdExcludes\[/, 'the child carries workspace rows in the same file');
     assert.strictEqual(second.local, first.local, 'the local file is byte-equal');
     assert.strictEqual(second.stamp, first.stamp, 'the stamp is equal bar its dates');
@@ -101,18 +142,18 @@ test('docs: a joined child\'s second install leaves its stamp unchanged - the ro
 test('docs -> default removes the row and keeps the file the stack\'s other rows live in', POSIX_ONLY, () =>
 {
     const r = seedRun(['install', 'update'], SEL, { args: [['--memory', 'docs'], ['--memory', 'default']], inspect: docsInspect });
-    assert.ok(r.result.local, r.outs[1]);
-    assert.ok(!Object.hasOwn(r.result.local, 'autoMemoryDirectory'), r.outs[1]);
+    assert.ok(r.result.local, nth(r.outs, 1));
+    assert.ok(!Object.hasOwn(r.result.local, 'autoMemoryDirectory'), nth(r.outs, 1));
     assert.strictEqual(r.result.row, null);
     assert.strictEqual(r.result.mode, 'default');
-    assert.match(r.outs[1], /settings\.local\.json: autoMemoryDirectory removed - ALFRED_CODE_MEMORY is no longer docs, so Claude's own memory is back at its default place/);
-    assert.doesNotMatch(r.outs[1], /settings\.local\.json removed - it held nothing but the stack's entries/);
+    assert.match(nth(r.outs, 1), /settings\.local\.json: autoMemoryDirectory removed - ALFRED_CODE_MEMORY is no longer docs, so Claude's own memory is back at its default place/);
+    assert.doesNotMatch(nth(r.outs, 1), /settings\.local\.json removed - it held nothing but the stack's entries/);
 });
 
 test('docs -> custom: the row goes, autoMemoryEnabled false arrives', POSIX_ONLY, () =>
 {
     const r = seedRun(['install', 'update'], SEL, { args: [['--memory', 'docs'], ['--memory', 'custom']], inspect: docsInspect });
-    assert.ok(!(r.result.local && Object.hasOwn(r.result.local, 'autoMemoryDirectory')), r.outs[1]);
+    assert.ok(!(r.result.local && Object.hasOwn(r.result.local, 'autoMemoryDirectory')), nth(r.outs, 1));
     assert.strictEqual(r.result.row, null);
     assert.strictEqual(r.result.local && r.result.local.autoMemoryEnabled, false, 'P2\'s switch-off in the run\'s own file');
     assert.ok(!Object.hasOwn(r.result.settings, 'autoMemoryEnabled'), 'never the committed settings.json');
@@ -162,16 +203,16 @@ test('docs: the user\'s own other autoMemoryDirectory refuses and stays; their o
 {
     const other = seedRun('install', SEL, { args: ['--memory', 'docs'], prepare: (repo) => writeLocal(repo, { autoMemoryDirectory: '/elsewhere' }), inspect: docsInspect });
     assert.match(other.out, /!! memory: docs not written - \.claude\/settings\.local\.json sets its own autoMemoryDirectory - yours, so it stays; ALFRED_CODE_MEMORY stays 'default'/);
-    assert.strictEqual(other.result.local.autoMemoryDirectory, '/elsewhere');
+    assert.strictEqual(other.result.local?.autoMemoryDirectory, '/elsewhere');
     assert.strictEqual(other.result.mode, 'default');
     assert.strictEqual(other.result.row, null);
 
     const equal = seedRun(['install', 'update'], SEL, { args: [['--memory', 'docs'], []], prepare: (repo) => writeLocal(repo, { autoMemoryDirectory: memOf(repo) }), inspect: docsInspect });
     assert.strictEqual(equal.result.mode, 'docs');
-    assert.strictEqual(equal.result.local.autoMemoryDirectory, equal.result.want);
+    assert.strictEqual(equal.result.local?.autoMemoryDirectory, equal.result.want);
     assert.strictEqual(equal.result.row, null, 'the user\'s value is never recorded');
-    assert.match(equal.outs[0], /settings\.local\.json: autoMemoryDirectory already names \.alfred\/docs\/memory\/ - yours, kept and not recorded/);
-    assert.doesNotMatch(equal.outs[1], /autoMemoryDirectory/, 'a run with no --memory says nothing of it');
+    assert.match(nth(equal.outs, 0), /settings\.local\.json: autoMemoryDirectory already names \.alfred\/docs\/memory\/ - yours, kept and not recorded/);
+    assert.doesNotMatch(nth(equal.outs, 1), /autoMemoryDirectory/, 'a run with no --memory says nothing of it');
 });
 
 test('docs: a user value in settings.json is outranked and named once; a re-run does not name it again', POSIX_ONLY, () =>
@@ -181,8 +222,8 @@ test('docs: a user value in settings.json is outranked and named once; a re-run 
         prepare: (repo) => { fs.mkdirSync(path.join(repo, '.claude')); fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ autoMemoryDirectory: '/team' })); },
         inspect: docsInspect,
     });
-    assert.match(r.outs[0], /settings\.local\.json: autoMemoryDirectory outranks yours in \.claude\/settings\.json - Claude's own memory goes to \.alfred\/docs\/memory\/; yours stays/);
-    assert.doesNotMatch(r.outs[1], /outranks/);
+    assert.match(nth(r.outs, 0), /settings\.local\.json: autoMemoryDirectory outranks yours in \.claude\/settings\.json - Claude's own memory goes to \.alfred\/docs\/memory\/; yours stays/);
+    assert.doesNotMatch(nth(r.outs, 1), /outranks/);
     assert.strictEqual(r.result.settings.autoMemoryDirectory, '/team', 'yours stays');
 });
 
@@ -218,15 +259,17 @@ const R171_LINE = /!! memory: packages\/api\/\.claude\/settings\.local\.json set
 test('R171: an update names an old start-folder settings.local.json and the root file to move it to', POSIX_ONLY, () =>
 {
     const mem = path.join(os.tmpdir(), 'r171-mem');
-    const prepare = (repo) => { fs.mkdirSync(path.dirname(path.join(repo, OLD_LOCAL)), { recursive: true }); fs.writeFileSync(path.join(repo, OLD_LOCAL), JSON.stringify({ autoMemoryDirectory: mem })); };
+    const prepare = (repo: string): void => { fs.mkdirSync(path.dirname(path.join(repo, OLD_LOCAL)), { recursive: true }); fs.writeFileSync(path.join(repo, OLD_LOCAL), JSON.stringify({ autoMemoryDirectory: mem })); };
     const r = seedRun(['install', 'update'], SEL, { prepare,
         each: (repo) => ({ old: readOr(path.join(repo, OLD_LOCAL)), local: readOr(path.join(repo, '.claude', 'settings.local.json')), stamp: noDates(stampOf(repo)) }) });
-    assert.match(r.outs[0], R171_LINE, r.outs[0]);
-    assert.match(r.outs[1], R171_LINE, 'it stands until moved');
-    assert.strictEqual(r.steps[1].old, r.steps[0].old, 'the old file is untouched');
-    assert.strictEqual(JSON.parse(r.steps[1].old).autoMemoryDirectory, mem);
-    assert.strictEqual(r.steps[1].local, r.steps[0].local, 'the root file is not written');
-    assert.strictEqual(r.steps[1].stamp, r.steps[0].stamp, 'the stamp is equal bar its dates');
+    assert.match(nth(r.outs, 0), R171_LINE, nth(r.outs, 0));
+    assert.match(nth(r.outs, 1), R171_LINE, 'it stands until moved');
+    assert.strictEqual(stepAt(r.steps, 1).old, stepAt(r.steps, 0).old, 'the old file is untouched');
+    const oldText = stepAt(r.steps, 1).old;
+    assert.ok(oldText !== null, 'the old file is there');
+    assert.strictEqual(JSON.parse(oldText).autoMemoryDirectory, mem);
+    assert.strictEqual(stepAt(r.steps, 1).local, stepAt(r.steps, 0).local, 'the root file is not written');
+    assert.strictEqual(stepAt(r.steps, 1).stamp, stepAt(r.steps, 0).stamp, 'the stamp is equal bar its dates');
     assert.doesNotMatch(seedRun('install', SEL).out, /!! memory: .*sets autoMemoryDirectory/, 'no sub-folder file, no line');
     const rel = seedRun('install', SEL, { prepare: (repo) => { fs.mkdirSync(path.dirname(path.join(repo, OLD_LOCAL)), { recursive: true }); fs.writeFileSync(path.join(repo, OLD_LOCAL), JSON.stringify({ autoMemoryDirectory: 'mem' })); } });
     assert.doesNotMatch(rel.out, /!! memory: .*sets autoMemoryDirectory/, 'a relative value is no setting');
@@ -253,7 +296,7 @@ test('R171 review: staleLocalMemory offers no move for a tracked file, a linked 
         const of = (extra = {}) => layout.staleLocalMemory(api, { platform: 'linux', home, ...extra });
         fs.writeFileSync(old, JSON.stringify({ autoMemoryDirectory: mem }));
         assert.deepStrictEqual(of(), { file: old, dir: mem, rootFile, rootSets: false });
-        assert.strictEqual(of({ tracked: (f) => f === old }), null, 'a tracked file is the repository\'s');
+        assert.strictEqual(of({ tracked: (f: string) => f === old }), null, 'a tracked file is the repository\'s');
         assert.deepStrictEqual(layout.staleLocalMemoryFiles(repo, { platform: 'linux', home, tracked: () => true }).found, [], 'the walk asks the same');
         for (const v of ['~/', home, repo, top])
         {
@@ -264,9 +307,9 @@ test('R171 review: staleLocalMemory offers no move for a tracked file, a linked 
         assert.ok(of(), 'a folder inside the project holds neither');
         fs.writeFileSync(old, JSON.stringify({ autoMemoryDirectory: mem }));
         fs.writeFileSync(rootFile, JSON.stringify({ autoMemoryDirectory: path.join(top, 'mem2') }));
-        assert.strictEqual(of().rootSets, true, 'the top sets its own');
+        assert.strictEqual(of()?.rootSets, true, 'the top sets its own');
         fs.writeFileSync(rootFile, JSON.stringify({ autoMemoryDirectory: 'relative' }));
-        assert.strictEqual(of().rootSets, false, 'a relative value is no setting');
+        assert.strictEqual(of()?.rootSets, false, 'a relative value is no setting');
         fs.rmSync(rootFile);
         const elsewhere = path.join(top, 'claude-real');
         fs.mkdirSync(elsewhere);
@@ -294,7 +337,7 @@ test('R171 review: an update offers no move for a tracked old file, and names a 
         fs.writeFileSync(path.join(repo, OLD_LOCAL), JSON.stringify({ autoMemoryDirectory: mem }));
         fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), JSON.stringify({ autoMemoryDirectory: path.join(os.tmpdir(), 'r171-mem2') }));
-    }, inspect: (repo) => JSON.parse(readOr(path.join(repo, '.claude', 'settings.local.json'))).autoMemoryDirectory });
+    }, inspect: (repo) => localOf(repo)?.autoMemoryDirectory });
     assert.match(both.out, /!! memory: packages\/api\/\.claude\/settings\.local\.json sets autoMemoryDirectory, which Claude Code 2\.1\.211\+ ignores while \.claude\/settings\.local\.json sets its own - remove the key from packages\/api\/\.claude\/settings\.local\.json/, both.out);
     assert.doesNotMatch(both.out, /move the key into/);
     assert.strictEqual(both.result, path.join(os.tmpdir(), 'r171-mem2'), 'the top\'s own value stays');
@@ -310,17 +353,18 @@ test('R171: staleLocalMemoryFiles - win32 finds none; maxEntries 9 / 10 / 11 on 
         const flat = path.join(top, 'flat');
         for (const d of ['a/c', 'b']) fs.mkdirSync(path.join(flat, d), { recursive: true });
         for (const f of ['f1', 'f2', 'a/f3', 'a/f4', 'b/f5', 'a/c/f6', 'a/c/f7']) fs.writeFileSync(path.join(flat, f), 'x');
-        for (const [max, cut] of [[9, true], [10, false], [11, false]]) assert.strictEqual(layout.staleLocalMemoryFiles(flat, { maxEntries: max, platform: 'linux' }).cut, cut, `maxEntries ${max}`);
+        const entryLimits: [number, boolean][] = [[9, true], [10, false], [11, false]];
+        for (const [max, cut] of entryLimits) assert.strictEqual(layout.staleLocalMemoryFiles(flat, { maxEntries: max, platform: 'linux' }).cut, cut, `maxEntries ${max}`);
         // depth: a git repo whose old file sits 5, 6 and 7 folders below its top
         const repo = path.join(top, 'deep');
         fs.mkdirSync(repo);
         git(repo, 'init', '-q');
         const mem = path.join(top, 'mem');
-        const at = (n) => path.join(repo, ...Array.from({ length: n }, (_, i) => `d${n}-${i}`));
+        const at = (n: number): string => path.join(repo, ...Array.from({ length: n }, (_, i) => `d${n}-${i}`));
         for (const n of [5, 6, 7]) { fs.mkdirSync(path.join(at(n), '.claude'), { recursive: true }); fs.writeFileSync(path.join(at(n), '.claude', 'settings.local.json'), JSON.stringify({ autoMemoryDirectory: mem })); }
         const found = layout.staleLocalMemoryFiles(repo, { platform: 'linux' }).found.map((x) => x.file);
         assert.deepStrictEqual(found.sort(), [5, 6].map((n) => path.join(at(n), '.claude', 'settings.local.json')).sort());
-        const one = layout.staleLocalMemoryFiles(repo, { platform: 'linux' }).found[0];
+        const one = nth(layout.staleLocalMemoryFiles(repo, { platform: 'linux' }).found, 0);
         assert.strictEqual(one.dir, mem);
         assert.strictEqual(one.rootFile, path.join(repo, '.claude', 'settings.local.json'));
     }
@@ -334,12 +378,13 @@ test('docs: the row committed after the write is removed by the next update (D11
         each: (repo, i) => { if (i === 0) git(repo, 'add', '-f', '.claude/settings.local.json'); return { local: localOf(repo), row: stampRow(repo) }; },
         inspect: docsInspect,
     });
-    assert.match(r.outs[1], /settings\.local\.json: autoMemoryDirectory removed - \.claude\/settings\.local\.json is tracked in git, so Claude Code reads it as the repository's - untrack it \(git rm --cached \.claude\/settings\.local\.json, then add it to \.gitignore\) to allow docs mode/);
-    assert.ok(!(r.steps[1].local && Object.hasOwn(r.steps[1].local, 'autoMemoryDirectory')));
-    assert.strictEqual(r.steps[1].row, null);
+    assert.match(nth(r.outs, 1), /settings\.local\.json: autoMemoryDirectory removed - \.claude\/settings\.local\.json is tracked in git, so Claude Code reads it as the repository's - untrack it \(git rm --cached \.claude\/settings\.local\.json, then add it to \.gitignore\) to allow docs mode/);
+    const stepLocal = stepAt(r.steps, 1).local;
+    assert.ok(!(stepLocal && Object.hasOwn(stepLocal, 'autoMemoryDirectory')));
+    assert.strictEqual(stepAt(r.steps, 1).row, null);
     assert.strictEqual(r.result.mode, 'docs', 'the mode value is not changed');
-    assert.doesNotMatch(r.outs[2], /autoMemoryDirectory written/, 'a file still in the index is still tracked: no write next run');
-    assert.match(r.outs[2], /!! memory: ALFRED_CODE_MEMORY is docs, but \.claude\/settings\.local\.json is tracked in git/);
+    assert.doesNotMatch(nth(r.outs, 2), /autoMemoryDirectory written/, 'a file still in the index is still tracked: no write next run');
+    assert.match(nth(r.outs, 2), /!! memory: ALFRED_CODE_MEMORY is docs, but \.claude\/settings\.local\.json is tracked in git/);
 });
 
 test('docs: a moved repo folder is re-pointed on update', POSIX_ONLY, () =>
@@ -350,10 +395,10 @@ test('docs: a moved repo folder is re-pointed on update', POSIX_ONLY, () =>
         each: (repo, i) => { if (i === 0) fs.cpSync(repo, path.join(path.dirname(repo), 'moved'), { recursive: true }); return null; },
         inspect: (repo) => docsInspect(path.join(path.dirname(repo), 'moved')),
     });
-    const lines = r.outs[1].split('\n').filter((l) => /autoMemoryDirectory re-pointed/.test(l));
-    assert.strictEqual(lines.length, 1, r.outs[1]);
-    assert.match(lines[0], /settings\.local\.json: autoMemoryDirectory re-pointed - .*repo\/\.alfred\/docs\/memory -> \.alfred\/docs\/memory\/ \(the folder moved\)/);
-    assert.strictEqual(r.result.local.autoMemoryDirectory, r.result.want);
+    const lines = nth(r.outs, 1).split('\n').filter((l) => /autoMemoryDirectory re-pointed/.test(l));
+    assert.strictEqual(lines.length, 1, nth(r.outs, 1));
+    assert.match(nth(lines, 0), /settings\.local\.json: autoMemoryDirectory re-pointed - .*repo\/\.alfred\/docs\/memory -> \.alfred\/docs\/memory\/ \(the folder moved\)/);
+    assert.strictEqual(r.result.local?.autoMemoryDirectory, r.result.want);
     assert.strictEqual(r.result.row, rowHash(r.result.want));
 });
 
@@ -377,8 +422,8 @@ test('docs: the one-time move of an older data root carries memory/ and re-point
         },
         inspect: (repo) => ({ local: localOf(repo), want: memOf(repo), text: readOr(path.join(repo, '.alfred', 'docs', 'memory', 'MEMORY.md')), row: stampRow(repo), old: fs.existsSync(path.join(repo, '.data')) }),
     });
-    assert.strictEqual(r.result.text, '# Memory\n- a lesson\n', r.outs[1]);
-    assert.strictEqual(r.result.local.autoMemoryDirectory, r.result.want, r.outs[1]);
+    assert.strictEqual(r.result.text, '# Memory\n- a lesson\n', nth(r.outs, 1));
+    assert.strictEqual(r.result.local?.autoMemoryDirectory, r.result.want, nth(r.outs, 1));
     assert.strictEqual(r.result.row, rowHash(r.result.want));
     assert.strictEqual(r.result.old, false, 'the emptied older root is gone');
 });
@@ -390,9 +435,9 @@ test('docs: local scope writes the same file and keeps it across a switch to pro
         each: (repo) => ({ local: localOf(repo), row: stampRow(repo) }),
         inspect: docsInspect,
     });
-    assert.strictEqual(r.steps[0].local.autoMemoryDirectory, r.result.want, r.outs[0]);
-    assert.strictEqual(r.steps[0].row, rowHash(r.result.want));
-    assert.strictEqual(r.result.local.autoMemoryDirectory, r.result.want, r.outs[1]);
+    assert.strictEqual(stepAt(r.steps, 0).local?.autoMemoryDirectory, r.result.want, nth(r.outs, 0));
+    assert.strictEqual(stepAt(r.steps, 0).row, rowHash(r.result.want));
+    assert.strictEqual(r.result.local?.autoMemoryDirectory, r.result.want, nth(r.outs, 1));
     assert.strictEqual(r.result.row, rowHash(r.result.want));
 });
 
@@ -402,11 +447,12 @@ test('docs: user scope writes the project\'s settings.local.json, never the acco
         args: [['--scope', 'user', '--memory', 'docs'], []],
         each: (repo, i) => ({ ...docsInspect(repo), account: json(path.join(path.dirname(repo), 'acct', 'settings.json')) || {} }),
     });
-    const [after, gone] = r.steps;
-    assert.strictEqual(after.local.autoMemoryDirectory, after.want, r.outs[0]);
+    const after = stepAt(r.steps, 0);
+    const gone = stepAt(r.steps, 1);
+    assert.strictEqual(after.local?.autoMemoryDirectory, after.want, nth(r.outs, 0));
     assert.strictEqual(after.row, rowHash(after.want));
     assert.ok(!Object.hasOwn(after.account, 'autoMemoryDirectory'));
-    assert.ok(!(gone.local && Object.hasOwn(gone.local, 'autoMemoryDirectory')), r.outs[1]);
+    assert.ok(!(gone.local && Object.hasOwn(gone.local, 'autoMemoryDirectory')), nth(r.outs, 1));
 });
 
 // The installer's project root is always the git top level (alfred-code.js, rt.gitRoot), so a same-repo child cannot be
@@ -418,7 +464,8 @@ function sameRepoChild()
     const child = path.join(parent, 'api');
     fs.mkdirSync(child, { recursive: true });
     git(parent, 'init', '-q');
-    for (const [dir, record] of [[parent, { children: ['api'] }], [child, { parent: '..' }]])
+    const members: [string, Partial<WorkspaceRecord>][] = [[parent, { children: ['api'] }], [child, { parent: '..' }]];
+    for (const [dir, record] of members)
     {
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
@@ -427,16 +474,16 @@ function sameRepoChild()
     fs.writeFileSync(path.join(parent, '.alfred', '.variables'), 'ALFRED_CODE_MEMORY=docs\n');
     const configDir = path.join(top, 'acct');
     writeLocal(parent, { autoMemoryDirectory: layout.docsMemoryDir(parent, { env: { CLAUDE_CONFIG_DIR: configDir } }) });
-    const lines = [];
-    const ctx = (memory) => ({
+    const lines: string[] = [];
+    const ctx = (memory: string | undefined): memoryDir.MemoryCtx & { dataInfo: { root: string } } => ({
         projectRoot: child, claudeDir: path.join(child, '.claude'), configDir, args: { memory, memoryCopy: false },
-        ledger: stamp.emptyLedger(), dataInfo: { root: '.alfred' }, docsRootPending: false, log: (m) => lines.push(m), note: (m) => lines.push(`note: ${m}`),
+        ledger: stamp.emptyLedger(), dataInfo: { root: '.alfred' }, docsRootPending: false, log: (m: string) => lines.push(m), note: (m: string) => lines.push(`note: ${m}`),
     });
     return { top, parent, child, lines, ctx };
 }
 
 // A place as the installer's lines show it: home-relative when it sits under the home folder (a temp dir under HOME).
-const homeShown = (p) => { const rel = path.relative(fs.realpathSync.native(require('node:os').homedir()), p); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.split(path.sep).join('/')}` : p; };
+const homeShown = (p: string): string => { const rel = path.relative(fs.realpathSync.native(os.homedir()), p); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.split(path.sep).join('/')}` : p; };
 test('docs: a same-repo workspace child sharing its parent\'s docs memory - no write, no !! line, no stamp row; a re-run changes nothing', { skip: process.platform === 'win32' && 'win32 reads the start folder\'s file - the child takes its own row' }, () =>
 {
     const t = sameRepoChild();
@@ -487,8 +534,8 @@ test('docs: uninstall removes the row and names the memory folder as kept', POSI
 
 // ---- Task 4: the copy (R5) and the attributes file (R10) ------------------------------------------------------------
 // The default place in the sandbox account: <work>/acct/projects/<repo path, every non-alphanumeric as ->/memory.
-const defaultPlace = (repo) => path.join(path.dirname(repo), 'acct', 'projects', real(repo).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
-const seedMemory = (dir, files) =>
+const defaultPlace = (repo: string): string => path.join(path.dirname(repo), 'acct', 'projects', real(repo).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
+const seedMemory = (dir: string, files: Record<string, string | null>): void =>
 {
     fs.mkdirSync(dir, { recursive: true });
     for (const [name, text] of Object.entries(files))
@@ -497,10 +544,10 @@ const seedMemory = (dir, files) =>
         else fs.writeFileSync(path.join(dir, name), text);
     }
 };
-const mtimeOf = (f) => fs.statSync(f).mtimeMs;
-const ATTR = (repo) => path.join(repo, '.alfred', 'docs', 'memory', '.gitattributes');
+const mtimeOf = (f: string): number => fs.statSync(f).mtimeMs;
+const ATTR = (repo: string): string => path.join(repo, '.alfred', 'docs', 'memory', '.gitattributes');
 
-// Final review (2026-11-10, Critical): a refactor changed warnUnignoredLocal to (root, file, { rt, log }) while memory-dir.js
+// Final review (2026-11-10, Critical): a refactor changed warnUnignoredLocal to (root, file, { rt, log }) while memory-dir.mts
 // called it as (ctx, file), so every --memory docs run that created settings.local.json threw inside the row check and
 // reported a failed step. The row step creates the file in a repo that does not ignore it: the row lands, the !! line names
 // the file, and no step fails.
@@ -515,9 +562,9 @@ test('memory row: --memory docs creating settings.local.json in a repo that does
             return { local: readOr(file) };
         },
     });
-    const out = r.outs[1];
+    const out = nth(r.outs, 1);
     assert.doesNotMatch(out, /could not be checked|reported a failure/, out);
-    assert.match(String((JSON.parse(r.steps[1].local || '{}')).autoMemoryDirectory || ''), /docs\/memory/, out);
+    assert.match(String((JSON.parse(stepAt(r.steps, 1).local || '{}')).autoMemoryDirectory || ''), /docs\/memory/, out);
     assert.match(out, /!! settings\.local\.json: created for this machine's own values - git does not ignore it here; add \.claude\/settings\.local\.json to \.gitignore/);
 });
 
@@ -544,12 +591,13 @@ test('copy: default -> docs with --memory-copy copies every top-level .md, the o
             };
         },
     });
-    const [before, after] = r.steps;
-    assert.deepStrictEqual(after.now, ['# Memory\n- one\n', 'debug notes\n'], r.outs[1]);
+    const before = stepAt(r.steps, 0);
+    const after = stepAt(r.steps, 1);
+    assert.deepStrictEqual(after.now, ['# Memory\n- one\n', 'debug notes\n'], nth(r.outs, 1));
     assert.deepStrictEqual(after.old, after.now, 'the old files keep their content');
     assert.deepStrictEqual(after.mtimes, before.mtimes, 'the old files keep their mtime');
     assert.ok(!after.inner, 'a sub-folder is not copied');
-    assert.match(r.outs[1], /memory: copied 2 files from ~\/acct\/projects\/[^ ]+\/memory\/ to \.alfred\/docs\/memory\/ - the old ones stay where they are; 1 sub-folders left at ~\/acct\/projects\/[^ ]+\/memory\//);
+    assert.match(nth(r.outs, 1), /memory: copied 2 files from ~\/acct\/projects\/[^ ]+\/memory\/ to \.alfred\/docs\/memory\/ - the old ones stay where they are; 1 sub-folders left at ~\/acct\/projects\/[^ ]+\/memory\//);
 });
 
 test('copy: never overwrites - a file present at both places is skipped and counted', POSIX_ONLY, () =>
@@ -567,9 +615,9 @@ test('copy: never overwrites - a file present at both places is skipped and coun
             return { index: readOr(path.join(memOf(repo), 'MEMORY.md')), debug: readOr(path.join(memOf(repo), 'debugging.md')) };
         },
     });
-    assert.strictEqual(r.steps[1].index, '# old index\n', r.outs[1]);
-    assert.strictEqual(r.steps[1].debug, 'kept at the new place\n', 'never overwritten');
-    assert.match(r.outs[1], /memory: copied 1 files from [^ ]+ to \.alfred\/docs\/memory\/ - the old ones stay where they are; 1 already there, skipped\n/);
+    assert.strictEqual(stepAt(r.steps, 1).index, '# old index\n', nth(r.outs, 1));
+    assert.strictEqual(stepAt(r.steps, 1).debug, 'kept at the new place\n', 'never overwritten');
+    assert.match(nth(r.outs, 1), /memory: copied 1 files from [^ ]+ to \.alfred\/docs\/memory\/ - the old ones stay where they are; 1 already there, skipped\n/);
 });
 
 test('copy: skipped when the new place has a MEMORY.md', POSIX_ONLY, () =>
@@ -587,9 +635,9 @@ test('copy: skipped when the new place has a MEMORY.md', POSIX_ONLY, () =>
             return { files: fs.readdirSync(memOf(repo)).filter((n) => n.endsWith('.md')).sort(), index: readOr(path.join(memOf(repo), 'MEMORY.md')) };
         },
     });
-    assert.deepStrictEqual(r.steps[1].files, ['MEMORY.md'], r.outs[1]);
-    assert.strictEqual(r.steps[1].index, '# new\n');
-    assert.match(r.outs[1], /memory: copy skipped - \.alfred\/docs\/memory\/ already has a MEMORY\.md/);
+    assert.deepStrictEqual(stepAt(r.steps, 1).files, ['MEMORY.md'], nth(r.outs, 1));
+    assert.strictEqual(stepAt(r.steps, 1).index, '# new\n');
+    assert.match(nth(r.outs, 1), /memory: copy skipped - \.alfred\/docs\/memory\/ already has a MEMORY\.md/);
 });
 
 test('copy: docs -> default copies back into the default place', POSIX_ONLY, () =>
@@ -602,10 +650,11 @@ test('copy: docs -> default copies back into the default place', POSIX_ONLY, () 
             return { back: ['MEMORY.md', 'lesson.md'].map((n) => readOr(path.join(defaultPlace(repo), n))), old: readOr(path.join(memOf(repo), 'MEMORY.md')), local: localOf(repo) };
         },
     });
-    assert.deepStrictEqual(r.steps[1].back, ['# docs index\n', 'a lesson\n'], r.outs[1]);
-    assert.strictEqual(r.steps[1].old, '# docs index\n', 'the docs copy stays');
-    assert.ok(!r.steps[1].local || !Object.hasOwn(r.steps[1].local, 'autoMemoryDirectory'), 'the row is gone');
-    assert.match(r.outs[1], /memory: copied 2 files from \.alfred\/docs\/memory\/ to ~\/acct\/projects\/[^ ]+\/memory\/ - the old ones stay where they are\n/);
+    assert.deepStrictEqual(stepAt(r.steps, 1).back, ['# docs index\n', 'a lesson\n'], nth(r.outs, 1));
+    assert.strictEqual(stepAt(r.steps, 1).old, '# docs index\n', 'the docs copy stays');
+    const goneLocal = stepAt(r.steps, 1).local;
+    assert.ok(!goneLocal || !Object.hasOwn(goneLocal, 'autoMemoryDirectory'), 'the row is gone');
+    assert.match(nth(r.outs, 1), /memory: copied 2 files from \.alfred\/docs\/memory\/ to ~\/acct\/projects\/[^ ]+\/memory\/ - the old ones stay where they are\n/);
 });
 
 test('copy: without --memory-copy nothing is copied', POSIX_ONLY, () =>
@@ -618,8 +667,8 @@ test('copy: without --memory-copy nothing is copied', POSIX_ONLY, () =>
             return { md: layout.memoryFiles(memOf(repo)) };
         },
     });
-    assert.deepStrictEqual(r.steps[1].md, [], r.outs[1]);
-    assert.doesNotMatch(r.outs[1], /memory: cop(ied|y skipped)/);
+    assert.deepStrictEqual(stepAt(r.steps, 1).md, [], nth(r.outs, 1));
+    assert.doesNotMatch(nth(r.outs, 1), /memory: cop(ied|y skipped)/);
 });
 
 // G3 (2026-11-05): on Windows past 200 characters Claude Code names the folder from the path as typed, so the computed one
@@ -632,12 +681,13 @@ test('copy: on win32 past 200, no copy until Claude Code has made the folder', (
     const from = path.join(top, 'old-memory');
     fs.mkdirSync(from);
     fs.writeFileSync(path.join(from, 'MEMORY.md'), '# index\n');
-    const san = (p) => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
-    const rootOf = (n, stem) => { const r = path.join(top, stem + 'x'.repeat(n - (san(top).length + 1) - stem.length)); fs.mkdirSync(r); assert.strictEqual(san(r).length, n); return r; };
-    const run = (root, platform) =>
+    const san = (p: string): string => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
+    const rootOf = (n: number, stem: string): string => { const r = path.join(top, stem + 'x'.repeat(n - (san(top).length + 1) - stem.length)); fs.mkdirSync(r); assert.strictEqual(san(r).length, n); return r; };
+    const run = (root: string, platform: string): string =>
     {
-        const lines = [];
-        memoryDir.copyStep({ projectRoot: root, configDir, platform, memoryFrom: [from], log: (m) => lines.push(m), note: (m) => lines.push(`note: ${m}`) }, 'default');
+        const lines: string[] = [];
+        const ctx = { projectRoot: root, configDir, platform, memoryFrom: [from], log: (m: string) => lines.push(m), note: (m: string) => lines.push(`note: ${m}`) };
+        memoryDir.copyStep(ctx, 'default');
         return lines.join('\n');
     };
     const listed = () => (fs.existsSync(projects) ? fs.readdirSync(projects) : []);
@@ -647,7 +697,7 @@ test('copy: on win32 past 200, no copy until Claude Code has made the folder', (
         const out = run(long, 'win32');
         assert.match(out, /memory: copy skipped - on Windows Claude Code names a folder past 200 characters from the path as typed, and it has not made one here yet; copy the \.md files from .*old-memory\/ by hand once it has/);
         assert.deepStrictEqual(listed(), [], 'no folder made under projects');
-        const [to] = layout.memoryDirsOf(long, { env: { CLAUDE_CONFIG_DIR: configDir }, platform: 'win32' });
+        const to = nth(layout.memoryDirsOf(long, { env: { CLAUDE_CONFIG_DIR: configDir }, platform: 'win32' }), 0);
         fs.mkdirSync(path.dirname(to), { recursive: true });
         assert.match(run(long, 'win32'), /memory: copied 1 files from/);
         assert.strictEqual(readOr(path.join(to, 'MEMORY.md')), '# index\n', 'copied once Claude Code made the folder');
@@ -678,9 +728,10 @@ test('copy: a renamed project folder skips the copy', POSIX_ONLY, () =>
             return { md: layout.memoryFiles(memOf(repo)), local: localOf(repo) };
         },
     });
-    assert.match(r.outs[1], /memory: copy skipped - the old place is not one folder here/);
-    assert.deepStrictEqual(r.steps[1].md, [], 'nothing copied from the default-named folder');
-    assert.ok(r.steps[1].local && /\.alfred\/docs\/memory$/.test(r.steps[1].local.autoMemoryDirectory), 'docs mode is still written');
+    assert.match(nth(r.outs, 1), /memory: copy skipped - the old place is not one folder here/);
+    assert.deepStrictEqual(stepAt(r.steps, 1).md, [], 'nothing copied from the default-named folder');
+    const memoryRow = stepAt(r.steps, 1).local?.autoMemoryDirectory;
+    assert.ok(memoryRow !== undefined && /\.alfred\/docs\/memory$/.test(memoryRow), 'docs mode is still written');
 });
 
 test('attributes: written under git, removed on --docs-versioning local, removed on a switch to default, a hand-edited one kept', POSIX_ONLY, () =>
@@ -696,18 +747,18 @@ test('attributes: written under git, removed on --docs-versioning local, removed
         },
     });
     const [written, again, local, back, off, docs, kept] = r.steps;
-    assert.strictEqual(written, memoryDir.ATTRIBUTES_TEXT, r.outs[0]);
-    assert.match(r.outs[0], /memory: \.alfred\/docs\/memory\/\.gitattributes written - MEMORY\.md merges by union, so lessons added on two branches merge clean/);
+    assert.strictEqual(written, memoryDir.ATTRIBUTES_TEXT, nth(r.outs, 0));
+    assert.match(nth(r.outs, 0), /memory: \.alfred\/docs\/memory\/\.gitattributes written - MEMORY\.md merges by union, so lessons added on two branches merge clean/);
     assert.strictEqual(again, written, 'a re-run keeps it');
-    assert.doesNotMatch(r.outs[1], /\.gitattributes/);
-    assert.strictEqual(local, null, r.outs[2]);
-    assert.match(r.outs[2], /memory: \.alfred\/docs\/memory\/\.gitattributes removed - the docs are kept out of git/);
-    assert.strictEqual(back, memoryDir.ATTRIBUTES_TEXT, r.outs[3]);
-    assert.strictEqual(off, null, r.outs[4]);
-    assert.match(r.outs[4], /memory: \.alfred\/docs\/memory\/\.gitattributes removed - ALFRED_CODE_MEMORY is no longer docs/);
+    assert.doesNotMatch(nth(r.outs, 1), /\.gitattributes/);
+    assert.strictEqual(local, null, nth(r.outs, 2));
+    assert.match(nth(r.outs, 2), /memory: \.alfred\/docs\/memory\/\.gitattributes removed - the docs are kept out of git/);
+    assert.strictEqual(back, memoryDir.ATTRIBUTES_TEXT, nth(r.outs, 3));
+    assert.strictEqual(off, null, nth(r.outs, 4));
+    assert.match(nth(r.outs, 4), /memory: \.alfred\/docs\/memory\/\.gitattributes removed - ALFRED_CODE_MEMORY is no longer docs/);
     assert.strictEqual(docs, memoryDir.ATTRIBUTES_TEXT);
-    assert.strictEqual(kept, `${memoryDir.ATTRIBUTES_TEXT}*.md text eol=lf\n`, r.outs[6]);
-    assert.match(r.outs[6], /memory: \.alfred\/docs\/memory\/\.gitattributes kept - not the stack's text, so it is yours/);
+    assert.strictEqual(kept, `${memoryDir.ATTRIBUTES_TEXT}*.md text eol=lf\n`, nth(r.outs, 6));
+    assert.match(nth(r.outs, 6), /memory: \.alfred\/docs\/memory\/\.gitattributes kept - not the stack's text, so it is yours/);
 });
 
 test('attributes: a CRLF copy of the stack\'s text is the stack\'s (D8)', () =>
@@ -726,20 +777,20 @@ test('attributes: a CRLF copy of the stack\'s text is the stack\'s (D8)', () =>
 
 test('attributes: git status shows memory/ under git and not under local', POSIX_ONLY, () =>
 {
-    const status = (repo) => git(repo, 'status', '--porcelain', '--untracked-files=all');
+    const status = (repo: string): string => git(repo, 'status', '--porcelain', '--untracked-files=all');
     const r = seedRun(['install', 'update'], SEL, {
         args: [['--memory', 'docs'], ['--installed-only', '--docs-versioning', 'local']],
         each: (repo, i) => { if (i === 0) seedMemory(memOf(repo), { 'MEMORY.md': '# m\n' }); return status(repo); },
     });
-    assert.match(r.steps[0], /\.alfred\/docs\/memory\/MEMORY\.md/, r.steps[0]);
-    assert.match(r.steps[0], /\.alfred\/docs\/memory\/\.gitattributes/);
-    assert.doesNotMatch(r.steps[1], /\.alfred\/docs\/memory\//, r.steps[1]);
+    assert.match(stepAt(r.steps, 0), /\.alfred\/docs\/memory\/MEMORY\.md/, stepAt(r.steps, 0));
+    assert.match(stepAt(r.steps, 0), /\.alfred\/docs\/memory\/\.gitattributes/);
+    assert.doesNotMatch(stepAt(r.steps, 1), /\.alfred\/docs\/memory\//, stepAt(r.steps, 1));
 });
 
 test('R10: two branches each adding a line to MEMORY.md merge clean', () =>
 {
     const repo = real(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-r10-')));
-    const g = (...a) => git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a);
+    const g = (...a: string[]): string => git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a);
     try
     {
         g('init', '-q', '-b', 'main');
@@ -781,16 +832,16 @@ test('docs: a teammate\'s stamp (another checkout\'s run) still vouches for this
         },
         inspect: docsInspect,
     });
-    assert.ok(!(r.result.local && Object.hasOwn(r.result.local, 'autoMemoryDirectory')), r.outs[2]);
-    assert.match(r.outs[2], /autoMemoryDirectory removed - ALFRED_CODE_MEMORY is no longer docs/);
-    assert.doesNotMatch(r.outs[2].replace(/^==> report: .*$/m, ''), /yours/);
+    assert.ok(!(r.result.local && Object.hasOwn(r.result.local, 'autoMemoryDirectory')), nth(r.outs, 2));
+    assert.match(nth(r.outs, 2), /autoMemoryDirectory removed - ALFRED_CODE_MEMORY is no longer docs/);
+    assert.doesNotMatch(nth(r.outs, 2).replace(/^==> report: .*$/m, ''), /yours/);
 });
 
 // Finding 3: an empty settings.local.json is read as {} (settings.js readSettings), so docs mode is written into it.
 test('docs: an empty settings.local.json takes the row', POSIX_ONLY, () =>
 {
     const r = seedRun('install', SEL, { args: ['--memory', 'docs'], prepare: (repo) => writeLocal(repo, ''), inspect: docsInspect });
-    assert.strictEqual(r.result.local && r.result.local.autoMemoryDirectory, r.result.want, r.out);
+    assert.strictEqual(r.result.local && r.result.local?.autoMemoryDirectory, r.result.want, r.out);
     assert.strictEqual(r.result.mode, 'docs');
     assert.doesNotMatch(r.out, /not valid JSON/);
 });
@@ -807,15 +858,15 @@ test('a tracked settings.local.json holding only the stack\'s row ends as {} and
             const file = path.join(repo, '.claude', 'settings.local.json');
             if (i === 0)
             {
-                writeLocal(repo, { autoMemoryDirectory: localOf(repo).autoMemoryDirectory });
+                writeLocal(repo, { autoMemoryDirectory: localOf(repo)?.autoMemoryDirectory });
                 git(repo, 'add', '-f', '.claude/settings.local.json');
             }
             return { text: readOr(file), tracked: git(repo, 'ls-files', '--', '.claude/settings.local.json').trim() };
         },
     });
-    assert.strictEqual(r.steps[1].text, '{}\n', r.outs[1]);
-    assert.strictEqual(r.steps[1].tracked, '.claude/settings.local.json', 'still in the index');
-    assert.match(r.outs[1], /settings\.local\.json kept as \{\} - git tracks it/);
+    assert.strictEqual(stepAt(r.steps, 1).text, '{}\n', nth(r.outs, 1));
+    assert.strictEqual(stepAt(r.steps, 1).tracked, '.claude/settings.local.json', 'still in the index');
+    assert.match(nth(r.outs, 1), /settings\.local\.json kept as \{\} - git tracks it/);
 });
 
 // R162: --memory-copy while a hand-set docs root waits on update's ask dropped the copy without a word.
@@ -836,8 +887,8 @@ test('--memory-copy while the docs root is pending says the copy was not made', 
             return null;
         },
     });
-    assert.match(r.outs[1], /docs was set by hand - nothing moved yet/, r.outs[1]);
-    assert.match(r.outs[1], /memory: copy not made - the docs root waits on \/alfred-code:update's ask; an update with --memory-copy after it makes the copy/, r.outs[1]);
+    assert.match(nth(r.outs, 1), /docs was set by hand - nothing moved yet/, nth(r.outs, 1));
+    assert.match(nth(r.outs, 1), /memory: copy not made - the docs root waits on \/alfred-code:update's ask; an update with --memory-copy after it makes the copy/, nth(r.outs, 1));
 });
 
 // R161: a user's own .gitattributes in the docs memory printed 'kept - yours' on every flag-less docs-mode update.
@@ -847,7 +898,7 @@ test('a user .gitattributes prints no kept line on a flag-less update', POSIX_ON
         args: [['--memory', 'docs'], [], ['--installed-only', '--memory', 'docs']],
         each: (repo, i) => { if (i === 0) fs.writeFileSync(ATTR(repo), '*.md text eol=lf\n'); return readOr(ATTR(repo)); },
     });
-    assert.strictEqual(r.steps[1], '*.md text eol=lf\n', 'the user\'s file stays');
-    assert.doesNotMatch(r.outs[1], /\.gitattributes/, r.outs[1]);
-    assert.match(r.outs[2], /memory: \.alfred\/docs\/memory\/\.gitattributes kept - not the stack's text, so it is yours/, 'a run that asks names it');
+    assert.strictEqual(stepAt(r.steps, 1), '*.md text eol=lf\n', 'the user\'s file stays');
+    assert.doesNotMatch(nth(r.outs, 1), /\.gitattributes/, nth(r.outs, 1));
+    assert.match(nth(r.outs, 2), /memory: \.alfred\/docs\/memory\/\.gitattributes kept - not the stack's text, so it is yours/, 'a run that asks names it');
 });

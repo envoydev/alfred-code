@@ -171,7 +171,7 @@ export function audit(root: string): Row[]
     {
         const layout = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.js')) as typeof import('../stack/hooks/layout.js');
         const rel = (p: string): string => path.relative(root, p).split(path.sep).join('/');
-        const { staleTracked } = require(path.join(import.meta.dirname, 'install', 'memory-dir.js')) as typeof import('./install/memory-dir.js');
+        const { staleTracked } = require(path.join(import.meta.dirname, 'install', 'memory-dir.mts')) as typeof import('./install/memory-dir.mts');
         // @ts-expect-error - layout.js infers `tracked` as `() => boolean` from its default; type it `(file: string) => boolean` there to remove this
         for (const x of layout.staleLocalMemoryFiles(layout.gitTopOf(root) || root, { tracked: staleTracked }).found)
             rows.push(x.rootSets

@@ -234,7 +234,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   the whole tree, so it ships beside them): a leading BOM is stripped, and anything else wrong - a BOM plus
   garbage included - still throws, so it is still unreadable. Every installer WRITE of such a file goes back through the
   same module's `formatOf` / `stringifyLike`, handed the text it read (BOM included - a reader that strips it hands it back,
-  as `memory-dir.js readLocal` does): its BOM, line ends and indent kept, a file with no indented line written with two
+  as `memory-dir.mts readLocal` does): its BOM, line ends and indent kept, a file with no indented line written with two
   spaces (bug 4 of the complexity audit, 2026-11-10 - seventeen writers re-laid out a CRLF or 4-space settings.json), and so
   do the two init scripts that write a person's settings file, `plugin-settings.js` and `hud-statusline.js`;
   `install-json-shape.test.mts` fails an indented `JSON.stringify` write in `scripts/install/` or those two. Claude Code's own
