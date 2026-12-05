@@ -1,36 +1,46 @@
-'use strict';
 // The 2.1.4 audit's agents package (merged.md I11, I13-I18): what the seats are granted, what their
 // bodies claim, and the shared-rules pins that keep the multi-home sentences in step. Each test names
 // the finding it holds, so a regression reads as the audit line it reopens.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const yaml = require('js-yaml');
-const lint = require('./lint-skills.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+// @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
+import yaml from 'js-yaml';
+import lint from './lint-skills.js';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
 const AGENTS = path.join(ROOT, 'stack', 'agents');
-const squash = (s) => s.replace(/\s+/g, ' ');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 const seats = fs.readdirSync(AGENTS).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
-const read = (seat) => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
-const split = (text) =>
+const read = (seat: string): string => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
+const split = (text: string): { meta: Record<string, unknown>; body: string } =>
 {
     const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-    return { meta: yaml.load(m[1]), body: m[2] };
+    assert.ok(m !== null, 'the seat file opens with front matter');
+    const [, front = '', rest = ''] = m;
+    return { meta: yaml.load(front) as Record<string, unknown>, body: rest };
 };
 // `tools` and `disallowedTools` share one format: a comma-separated string (code.claude.com/docs/en/sub-agents).
-const list = (v) => String(v || '').split(',').map((t) => t.trim()).filter(Boolean);
-const tools = (seat) => list(split(read(seat)).meta.tools);
-const disallowed = (seat) => list(split(read(seat)).meta.disallowedTools);
+const list = (v: unknown): string[] => String(v || '').split(',').map((t) => t.trim()).filter(Boolean);
+const tools = (seat: string): string[] => list(split(read(seat)).meta.tools);
+const disallowed = (seat: string): string[] => list(split(read(seat)).meta.disallowedTools);
 // The two lines are generated (scripts/seat-tools.mts): a seat grants each server whole and removes what it must not
 // hold. `held` is what it holds as Claude Code resolves that, tool by tool; `intent` is meta/seat-tools.json's row -
 // where `<server>:*` says the seat takes a later pin's tools too.
-const held = (seat) => [...require('./seat-tools.mts').effectiveTools(split(read(seat)).meta.tools, split(read(seat)).meta.disallowedTools)];
-const intent = (seat) => (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'seat-tools.json'), 'utf8')).seats[seat] || []);
-const body = (seat) => split(read(seat)).body;
-const rules = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'shared-rules.json'), 'utf8')).rules;
-const copiesOf = (id) => { const r = rules()[id]; return [r.owner, ...(r.sites || [])]; };
+const held = (seat: string): string[] => [...(require('./seat-tools.mts') as typeof import('./seat-tools.mts')).effectiveTools(split(read(seat)).meta.tools, split(read(seat)).meta.disallowedTools)];
+const intent = (seat: string): string[] => (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'seat-tools.json'), 'utf8')).seats[seat] || []);
+const body = (seat: string): string => split(read(seat)).body;
+const rules = (): Record<string, { owner: { file: string; marker: string }; sites?: { file: string; marker: string }[] }> => JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'shared-rules.json'), 'utf8')).rules;
+const copiesOf = (id: string): { file: string; marker: string }[] =>
+{
+    const r = rules()[id];
+    assert.ok(r !== undefined, `shared rule ${id} exists`);
+    return [r.owner, ...(r.sites || [])];
+};
 const verifiers = seats.filter((s) => s.endsWith('-verifier'));
 
 // --- 2026-10-24, the user's ruling: the stack depends on no MCP server ------------------------------------------------

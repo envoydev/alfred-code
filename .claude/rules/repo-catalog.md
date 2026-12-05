@@ -93,7 +93,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   documentation tools the start line ranks, the vendor's own page when nothing else is registered); the five read-only
   gatherers do not. A seat reports through
   SubagentHandback when its tools include it, else its last message (`verifier-memory-before-report`);
-  `scripts/seat-grants.test.js` holds the grants. No seat names a server since 2.10.1; check 59 fails any plugin spelling, and check 67 a retired server id in a seat
+  `scripts/seat-grants.test.mts` holds the grants. No seat names a server since 2.10.1; check 59 fails any plugin spelling, and check 67 a retired server id in a seat
   body.
   Pins: resolvers `sonnet`/`high`, designers `opus`/`xhigh`, verifiers `sonnet`/`xhigh`, implementers
   `sonnet`/`medium`, support seats `sonnet`, and three read-only reasoners on `opus` - `issue-diagnoser-ci`

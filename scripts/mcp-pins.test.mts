@@ -1,24 +1,28 @@
-'use strict';
 // THE RECOGNITION PINS. The stack ships no MCP server since 2.10.1; meta/mcp-pins.json and meta/mcp-tools.json stay as
 // the adapter table's recognition data (spec N7) - each known server's package at a release, and its tool names there -
 // refreshed by refresh-mcp-pins.mts. Until 2.10.1 they were also the versions the stack launched, which is why no shipped
 // launch line may float on `@latest` still holds as a guard.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const FLOATING = /[\w@/.-]+@latest\b/;
 
 test('no shipped MCP launch line runs a package on @latest - manifest or the generated plugin manifest', () =>
 {
-    const manifest = JSON.parse(read('meta/stack-manifest.json'));
+    const manifest: { mcps: { name: string; args: string }[] } = JSON.parse(read('meta/stack-manifest.json'));
     const floatingRows = manifest.mcps.filter((r) => FLOATING.test(r.args)).map((r) => r.name);
     assert.deepStrictEqual(floatingRows, [], 'meta/stack-manifest.json still launches a floating package');
-    const core = JSON.parse(read('.claude-plugin/plugin.json'));
-    const floatingEntries = Object.entries(core.mcpServers || {}).map(([name, s]) => [name, (s.args || []).join(' ')])
+    const core: { mcpServers?: Record<string, { args?: string[] }> } = JSON.parse(read('.claude-plugin/plugin.json'));
+    const floatingEntries = Object.entries(core.mcpServers || {}).map(([name, s]): [string, string] => [name, (s.args || []).join(' ')])
         .filter(([, args]) => FLOATING.test(args)).map(([name]) => name);
     assert.deepStrictEqual(floatingEntries, [], 'a generated plugin entry still launches a floating package');
 });
@@ -28,8 +32,8 @@ test('no shipped MCP launch line runs a package on @latest - manifest or the gen
 // 0.8.6 (2026-09-26) needs Python 3.14 while 0.8.5 runs on 3.12 and up.
 test('refresh-mcp-pins: a PyPI pin never moves past what the pinned Python can install', () =>
 {
-    const { newestFor, admits } = require('./refresh-mcp-pins.mts');
-    const file = (requires, extra = {}) => [{ requires_python: requires, yanked: false, ...extra }];
+    const { newestFor, admits } = require('./refresh-mcp-pins.mts') as typeof import('./refresh-mcp-pins.mts');
+    const file = (requires: string | null, extra: { yanked?: boolean } = {}) => [{ requires_python: requires, yanked: false, ...extra }];
     const json = { info: { version: '0.8.6' }, releases: {
         '0.8.4': file('>=3.12'), '0.8.5': file('>=3.12'), '0.8.6': file('>=3.14'),
         '0.9.0rc1': file('>=3.12'), '0.8.7': file('>=3.12', { yanked: true }), '0.8.10': [],
@@ -38,7 +42,7 @@ test('refresh-mcp-pins: a PyPI pin never moves past what the pinned Python can i
     assert.strictEqual(newestFor(json, '3.14'), '0.8.6');
     assert.strictEqual(newestFor({ info: { version: '1.0.0' }, releases: { '1.0.0': file(null) } }, '3.13'), '1.0.0', 'no floor declared admits any Python');
     assert.strictEqual(newestFor({ info: { version: '2.0.0' }, releases: { '2.0.0': file('>=3.14') } }, '3.13'), null, 'nothing installable is no pin, never a pin that fails at launch');
-    for (const [spec, ok] of [['>=3.11', true], ['>=3.12,<3.14', true], ['>3.13', false], ['<3.13', false], ['~=3.12', true], ['!=3.13.*', false], ['==3.13.*', true], ['>=3.13.1', false]])
+    for (const [spec, ok] of [['>=3.11', true], ['>=3.12,<3.14', true], ['>3.13', false], ['<3.13', false], ['~=3.12', true], ['!=3.13.*', false], ['==3.13.*', true], ['>=3.13.1', false]] satisfies [string, boolean][])
         assert.strictEqual(admits(spec, '3.13'), ok, spec);
 });
 
@@ -47,8 +51,8 @@ test('refresh-mcp-pins: a PyPI pin never moves past what the pinned Python can i
 // one at all - an index line that came back would run a server nobody registered.
 test('M38 no shipped body runs a serena index command - the stack ships no navigation server', () =>
 {
-    const sites = [];
-    const walk = (dir) =>
+    const sites: string[][] = [];
+    const walk = (dir: string): void =>
     {
         for (const d of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }))
         {
@@ -65,8 +69,8 @@ test('M38 no shipped body runs a serena index command - the stack ships no navig
 // 2026-10-20b). No shipped body launches serena-agent since 2.10.1.
 test('no shipped body launches serena-agent - the stack ships no navigation server', () =>
 {
-    const bad = [];
-    const walk = (dir) =>
+    const bad: string[] = [];
+    const walk = (dir: string): void =>
     {
         for (const d of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }))
         {
@@ -83,10 +87,21 @@ test('no shipped body launches serena-agent - the stack ships no navigation serv
 // an editing tool that context would then serve unwatched. The shipped YAML records the upstream file's sha256; the
 // refresh keeps the navigation pin where it is until the new release's claude-code.yml hashes the same - i.e. until
 // someone re-checks the serena adapter row's `off` list against it and records the new hash on its `upstream` line.
-async function refreshRun({ navigation = '9.9.9', context = 'same', recorded = true, lists = {}, pinsRaw = null, committed = {}, argv = ['--write'], npm = {}, audit = () => null } = {})
+interface RefreshOptions
 {
-    const os = require('node:os');
-    const { main } = require('./refresh-mcp-pins.mts');
+    navigation?: string;
+    context?: string | null;
+    recorded?: boolean;
+    lists?: Record<string, string[]>;
+    pinsRaw?: string | null;
+    committed?: Record<string, unknown>;
+    argv?: string[];
+    npm?: Record<string, string | null>;
+    audit?: (pkg: string, version: string, before: string) => { critical: number; high: number; total: number } | null;
+}
+async function refreshRun({ navigation = '9.9.9', context = 'same', recorded = true, lists = {}, pinsRaw = null, committed = {}, argv = ['--write'], npm = {}, audit = () => null }: RefreshOptions = {})
+{
+    const { main } = require('./refresh-mcp-pins.mts') as typeof import('./refresh-mcp-pins.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-pins-'));
     const pinsFile = path.join(dir, 'mcp-pins.json');
     const toolsFile = path.join(dir, 'mcp-tools.json');
@@ -94,18 +109,24 @@ async function refreshRun({ navigation = '9.9.9', context = 'same', recorded = t
     if (pinsRaw === null) fs.copyFileSync(path.join(ROOT, 'meta', 'mcp-pins.json'), pinsFile); else fs.writeFileSync(pinsFile, pinsRaw);
     fs.writeFileSync(toolsFile, JSON.stringify({ servers: { "alfred-memory": { version: 'old', tools: ['kept_tool'] }, ...committed } }));
     const upstream = 'name: claude-code\nexcluded_tools: []\n';
-    const sha = require('node:crypto').createHash('sha256').update(upstream).digest('hex');
+    const sha = crypto.createHash('sha256').update(upstream).digest('hex');
     fs.writeFileSync(adaptersFile, JSON.stringify({ types: { serena: { pin: 'alfred-navigation', ...(recorded ? { upstream: `serena-agent 1.7.0 claude-code.yml sha256 ${sha}` } : {}) } } }));
-    const out = [];
-    const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'mcp-pins.json'), 'utf8')).pins;
-    const listed = [];
-    const asked = [];
+    const out: string[] = [];
+    const current: Record<string, { package: string; version: string | null }> = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'mcp-pins.json'), 'utf8')).pins;
+    const committedVersion = (pkg: string): string | null =>
+    {
+        const row = Object.values(current).find((r) => r.package === pkg);
+        assert.ok(row !== undefined, `${pkg} is a pinned package`);
+        return row.version;
+    };
+    const listed: string[] = [];
+    const asked: [string, string | undefined][] = [];
     const rc = await main(argv, {
-        pinsFile, toolsFile, adaptersFile, log: (l) => out.push(l), today: () => '2026-10-01',
-        npmLatest: (pkg) => (Object.hasOwn(npm, pkg) ? npm[pkg] : Object.values(current).find((r) => r.package === pkg).version),
-        pypiLatest: (pkg, python) => { asked.push([pkg, python]); return pkg === 'serena-agent' ? navigation : Object.values(current).find((r) => r.package === pkg).version; },
+        pinsFile, toolsFile, adaptersFile, log: (l) => { out.push(l); }, today: () => '2026-10-01',
+        npmLatest: (pkg) => (Object.hasOwn(npm, pkg) ? npm[pkg] ?? null : committedVersion(pkg)),
+        pypiLatest: (pkg, python) => { asked.push([pkg, python]); return pkg === 'serena-agent' ? navigation : committedVersion(pkg); },
         upstreamContext: () => (context === 'same' ? upstream : context),
-        listTools: (name) => { listed.push(name); return Object.hasOwn(lists, name) ? lists[name] : null; },
+        listTools: async (name) => { listed.push(name); return Object.hasOwn(lists, name) ? lists[name] ?? null : null; },
         npmAudit: audit,
     });
     const result = { rc, listed, asked, text: out.join('\n'), pins: JSON.parse(fs.readFileSync(pinsFile, 'utf8')), tools: JSON.parse(fs.readFileSync(toolsFile, 'utf8')) };
@@ -192,7 +213,7 @@ test('refresh-mcp-pins --only: the named npm row moves alone; a PyPI row is refu
 
 test('M31 meta/mcp-tools.json lists every pinned server at its pin', () =>
 {
-    const pins = JSON.parse(read('meta/mcp-pins.json')).pins;
+    const pins: Record<string, { version: string | null }> = JSON.parse(read('meta/mcp-pins.json')).pins;
     const tools = JSON.parse(read('meta/mcp-tools.json')).servers;
     for (const [name, row] of Object.entries(pins))
     {
@@ -207,8 +228,8 @@ test('M31 meta/mcp-tools.json lists every pinned server at its pin', () =>
 // and --write records the count on the row, where the mobile launcher's prerequisite note reads it.
 test('mcps T1-3 refresh-mcp-pins: each npm row is audited at its pin and cut-off, reported, and recorded on --write', async () =>
 {
-    const asked = [];
-    const audit = (pkg, version, before) => { asked.push([pkg, version, before]); return pkg === 'appium-mcp' ? { critical: 20, high: 21, total: 44 } : null; };
+    const asked: [string, string, string][] = [];
+    const audit = (pkg: string, version: string, before: string) => { asked.push([pkg, version, before]); return pkg === 'appium-mcp' ? { critical: 20, high: 21, total: 44 } : null; };
     const dry = await refreshRun({ argv: [], audit });
     assert.strictEqual(dry.rc, 0, 'an advisory never fails the refresh');
     assert.match(dry.text, /mobile-control: npm audit appium-mcp@\S+: 20 critical, 21 high of 44 \(report only\)/);
