@@ -2,22 +2,24 @@
 // Each case pins the wrong teaching absent and the corrected one present, so a later edit that restores it goes red
 // here instead of shipping to every seat that preloads the skill. Moves to references/ are pinned the M106 way: the
 // phrase lives in the reference, not the body, and the body cites the reference.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const skill = (name, file = 'SKILL.md') => read(`stack/skills/${name}/${file}`);
-const squash = (s) => s.replace(/\s+/g, ' ');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const skill = (name: string, file = 'SKILL.md'): string => read(`stack/skills/${name}/${file}`);
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 
 // Every .md file of one skill, as [relative path, text].
-function skillDocs(name)
+function skillDocs(name: string): [string, string][]
 {
-    const out = [];
-    const walk = (dir) =>
+    const out: [string, string][] = [];
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -31,18 +33,19 @@ function skillDocs(name)
 }
 
 // The text of one heading's section, up to the next heading of the same or higher level.
-function section(text, heading)
+function section(text: string, heading: string): string
 {
     const lines = text.split('\n');
     const start = lines.findIndex((l) => /^#+ /.test(l) && l.replace(/^#+\s*/, '') === heading);
     assert.ok(start >= 0, `section '${heading}' not found`);
-    const level = /^#+/.exec(lines[start])[0].length;
-    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && /^#+/.exec(l)[0].length <= level);
+    const levelOf = (l: string | undefined): number => /^#+/.exec(l ?? '')?.[0].length ?? 0;
+    const level = levelOf(lines[start]);
+    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && levelOf(l) <= level);
     if (end < 0) end = lines.length;
     return lines.slice(start, end).join('\n');
 }
 
-const description = (name) => (/^description:\s*"(.*)"\s*$/m.exec(skill(name)) || [])[1] || '';
+const description = (name: string): string => (/^description:\s*"(.*)"\s*$/m.exec(skill(name)) || [])[1] || '';
 
 // BLOCKER 4: the pre-commit checkpoint runs its own scoped review of the diff; `/security-review` is the unbounded
 // route it reaches for only when the whole branch is the scope. No stack skill may say the checkpoint runs it.
@@ -64,9 +67,9 @@ test('S9: dotnet-security triggers on desktop, console and service apps and maps
     assert.match(ref, /DataProtectionScope\.CurrentUser/, 'per-user secrets go to DPAPI');
     assert.match(ref, /ProcessStartInfo\.ArgumentList/, 'process starts take an argument list');
     assert.match(ref, /the web-only controls drop out: CORS, antiforgery, HSTS/, 'the browser-only controls are marked out');
-    const seeds = require(path.join(ROOT, 'meta', 'recommendations.json')).stacks;
+    const seeds = (require(path.join(ROOT, 'meta', 'recommendations.json')) as { stacks: Record<string, { skills: string[] }> }).stacks;
     for (const s of ['wpf', 'winforms', 'console', 'windows-service'])
-        assert.ok(seeds[s].skills.includes('dotnet-security'), `${s} keeps dotnet-security seeded`);
+        assert.ok(seeds[s]?.skills.includes('dotnet-security'), `${s} keeps dotnet-security seeded`);
 });
 
 test('B4: no stack skill says the pre-commit checkpoint runs /security-review', () =>
@@ -187,7 +190,9 @@ test('M dotnet-winforms: designer rule in the body, numbered leak proof with a u
 // MATERIAL dotnet-hosted-services:8 - the preamble names the boundary once and leaves the routes to When to use.
 test('M dotnet-hosted-services: one-line ownership preamble, lifecycle hooks in the reference', () =>
 {
-    const intro = squash(skill('dotnet-hosted-services').split('## When to use')[0]);
+    const head = skill('dotnet-hosted-services').split('## When to use')[0];
+    assert.ok(head !== undefined);
+    const intro = squash(head);
     assert.doesNotMatch(intro, /broker-messaging skill's/);
     assert.match(intro, /stops at the host boundary \(what lies past it: When to use\)/);
 });
@@ -383,14 +388,14 @@ test('M desktop-automation: the two stops ask through AskUserQuestion, and the l
     // audit 2026-10-14 SKS10: both stops are fenced ask templates, so lint check 61 holds the (Recommended) mark
     const raw = skill('desktop-automation');
     assert.strictEqual([...raw.matchAll(/^[ \t]*```ask[ \t]*$/gm)].length, 2, 'the two stops are ask templates');
-    assert.deepStrictEqual(require('./lint-skills.js').lintAskTemplates([{ file: 'desktop-automation/SKILL.md', text: raw }]), []);
+    assert.deepStrictEqual((require('./lint-skills.js') as typeof import('./lint-skills.js')).lintAskTemplates([{ file: 'desktop-automation/SKILL.md', text: raw }]), []);
     assert.match(text, /- 'I have dealt with it - continue \(Recommended\)' - .*- 'Stop the task' - /);
     assert.match(text, /- 'Granted and reconnected - continue \(Recommended\)' - .*- 'Stop here' - /);
     assert.match(description('desktop-automation'), /Not for web pages or the app code\.$/);
 });
 
 // Situational detail moved out of a preloaded or rule-forced body into a reference the body cites.
-const MOVED = [
+const MOVED: [string, string, string][] = [
     ['dotnet-code-quality', 'references/legacy-backlog.md', 'Never `CS8019`, a hidden diagnostic'],
     ['dotnet-hosted-services', 'references/deployment-and-observability.md', 'StartingAsync -> StartAsync -> StartedAsync'],
     ['dotnet-mvc-controllers', 'references/api-behavior-options.md', 'Leave it off; the mapping is what gives every 4xx/5xx'],

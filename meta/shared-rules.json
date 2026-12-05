@@ -7597,7 +7597,7 @@
       ]
     },
     "approval-stamp-auto-carve-out": {
-      "_note": "Every step that writes an APPROVED stamp leaves the hook's AUTO stamp standing under auto-run (stack audit 2026-10-20 S2, SKF2-02; 'auto-mode' renamed by the stack-modes spec of 2026-10-27): the registered modes paragraph says write none over it, but the nearest instruction wrote APPROVED unconditionally, and an APPROVED overwrite stops the auto answers. scripts/stack-audit-2026-10-20-skills.test.js fails a stamp instruction without it.",
+      "_note": "Every step that writes an APPROVED stamp leaves the hook's AUTO stamp standing under auto-run (stack audit 2026-10-20 S2, SKF2-02; 'auto-mode' renamed by the stack-modes spec of 2026-10-27): the registered modes paragraph says write none over it, but the nearest instruction wrote APPROVED unconditionally, and an APPROVED overwrite stops the auto answers. scripts/stack-audit-2026-10-20-skills.test.mts fails a stamp instruction without it.",
       "owner": {
         "file": "stack/skills/task-version-upgrade/SKILL.md",
         "marker": "(under auto-run the hook's `AUTO` stamp already stands - leave it)"

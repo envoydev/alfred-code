@@ -1,17 +1,23 @@
-'use strict';
 // Stack audit 2026-10-20, the skills track (rulings S1 / S2 / S3 / S9 and the Tier 2 rows). One file for the track's
 // prose pins, so the parallel apply branches never collide in a shared test file. The audit's seat reports sit in the
 // local audit folder; each block names its row.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
 const SK = path.join(ROOT, 'stack', 'skills');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-function walk(dir, out = [])
+interface SharedRule
+{
+    owner: { file: string };
+    sites: { file: string }[];
+}
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+function walk(dir: string, out: string[] = []): string[]
 {
     for (const e of fs.readdirSync(dir, { withFileTypes: true }))
     {
@@ -21,7 +27,7 @@ function walk(dir, out = [])
     }
     return out;
 }
-const skillFiles = () => walk(SK).map((p) => ({ rel: path.relative(ROOT, p).split(path.sep).join('/'), text: flat(fs.readFileSync(p, 'utf8')) }));
+const skillFiles = (): { rel: string; text: string }[] => walk(SK).map((p) => ({ rel: path.relative(ROOT, p).split(path.sep).join('/'), text: flat(fs.readFileSync(p, 'utf8')) }));
 
 const CARVE = "(under auto-run the hook's `AUTO` stamp already stands - leave it)";
 const TIMEOUT = "A question the idle timeout closed is no answer";
@@ -36,7 +42,12 @@ test('S1: only the two solve flows hand-write an AUTO stamp, and they say it the
         'stack/skills/task-solve-cross/references/execution-modes.md',
         'stack/skills/task-solve/SKILL.md',
     ]);
-    const waiver = (rel) => /\*\*Autonomy waiver \(AUTO\)\.\*\* (.*?AUTO starts after its answer\.)/.exec(flat(read(rel)))[1];
+    const waiver = (rel: string): string =>
+    {
+        const m = /\*\*Autonomy waiver \(AUTO\)\.\*\* (.*?AUTO starts after its answer\.)/.exec(flat(read(rel)));
+        assert.ok(m?.[1] !== undefined, `${rel} carries the autonomy waiver`);
+        return m[1];
+    };
     // task-solve-cross's SKILL.md sits at its 18,000-char cap, so its copy lives in the reference read before the first stop.
     // Both name the root `<project root>`, which every host's model fills in (project-root-placeholder.test.mts).
     assert.strictEqual(waiver('stack/skills/task-solve-cross/references/execution-modes.md'), waiver('stack/skills/task-solve/SKILL.md'));
@@ -143,7 +154,7 @@ test('row 5: dotnet-openapi says GenerateDocumentationFile is enough on the buil
 // or 'below the floor (.NET 8)' wording is left.
 test('row 6: the .NET floor line is registered and no .NET skill states the old target', () =>
 {
-    const reg = JSON.parse(read('meta/shared-rules.json')).rules['dotnet-floor-line'];
+    const reg: SharedRule = JSON.parse(read('meta/shared-rules.json')).rules['dotnet-floor-line'];
     const files = [reg.owner.file, ...reg.sites.map((s) => s.file)];
     for (const d of ['csharp-design-patterns', 'dotnet-data-access', 'dotnet-migrate', 'dotnet-performance', 'dotnet-project-setup', 'dotnet-winforms'])
         assert.ok(files.includes(`stack/skills/${d}/SKILL.md`), `${d} carries the registered floor line`);
@@ -178,20 +189,25 @@ test('row 8: task-verify-code no longer says a review always fans out', () =>
 // Row 12: the multi-home clusters the audit named are registered, so a one-copy edit goes red at lint 24.
 test('row 12: the stamp, loop-twin, quality-capture, coverage and size-row clusters are registered and in sync', () =>
 {
-    const { lintSharedRules } = require('./lint-skills.js');
-    const rules = JSON.parse(read('meta/shared-rules.json')).rules;
+    const { lintSharedRules } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const rules: Record<string, SharedRule> = JSON.parse(read('meta/shared-rules.json')).rules;
     const ids = ['approval-stamp-shape', 'approval-stamp-refused', 'approval-stamp-auto-carve-out', 'ask-idle-timeout-no-answer',
         'no-stops-waiver-solve-flows', 'no-stops-points-to-auto-mode', 'loop-substantial-steps', 'loop-round-cap',
         'testing-coverage-mechanics', 'quality-capture-run-gate-and-receipt', 'size-first-trivial-row', 'dotnet-floor-line'];
-    const sub = {};
-    for (const id of ids) { assert.ok(rules[id], `${id} is registered`); sub[id] = rules[id]; }
+    const sub: Record<string, SharedRule> = {};
+    for (const id of ids)
+    {
+        const rule = rules[id];
+        assert.ok(rule, `${id} is registered`);
+        sub[id] = rule;
+    }
     assert.deepStrictEqual(lintSharedRules({ rules: sub }, read), []);
 });
 
 // Row 13: prose stops became ask templates, so lint 61 holds their one mark.
 test('row 13: the named prose stops are ask templates, each marking one option first', () =>
 {
-    const { lintAskTemplates, ASK_FLOW_TEMPLATES } = require('./lint-skills.js');
+    const { lintAskTemplates, ASK_FLOW_TEMPLATES } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     assert.strictEqual(ASK_FLOW_TEMPLATES['task-version-upgrade'], 5);
     assert.strictEqual(ASK_FLOW_TEMPLATES['task-solve'], 12, 'row 13 raised it to 10; usage audit 2026-11-03 U28 to 11; session audit 2026-11-27 N04 to 12');
     assert.strictEqual(ASK_FLOW_TEMPLATES['issue-diagnoser'], 5);
@@ -208,7 +224,7 @@ test('row 13: the named prose stops are ask templates, each marking one option f
     for (const [rel, re] of Object.entries(want))
     {
         const text = read(`stack/skills/${rel}`);
-        const blocks = [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1]);
+        const blocks = [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1] ?? '');
         assert.ok(blocks.some((b) => re.test(b)), `${rel}: the stop is a template`);
         assert.deepStrictEqual(lintAskTemplates([{ file: rel, text }]), [], rel);
     }
@@ -220,7 +236,7 @@ test('row 13: the named prose stops are ask templates, each marking one option f
 test('S9: habits-explain-topic agrees with the budget rule', () =>
 {
     const t = read('stack/skills/habits-explain-topic/SKILL.md');
-    assert.match(t.split('---')[1], /'step by step'/, 'the description trigger stays');
+    assert.match(t.split('---')[1] ?? '', /'step by step'/, 'the description trigger stays');
     const b = flat(t);
     assert.match(b, /a bare 'explain X', 'what is X' or 'how does this work' is capped like any other answer/);
     assert.match(b, /Where they did not - a bare 'explain X', 'what is X', 'how does this work' - answer inside the house budget - 900 characters of prose, and bullets count - and offer the walkthrough in one line instead/, 'the exact budget, 2026-11-19');
