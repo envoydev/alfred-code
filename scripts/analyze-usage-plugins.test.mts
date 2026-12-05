@@ -1,39 +1,49 @@
-'use strict';
-
 // The PLUGIN layer of analyze-usage.js's inventory block, and the live-session exclusion of its
 // directory rollup. Every fixture here is synthetic: a config dir with its own registry, marketplace
 // list and settings, plugin roots that declare their servers, hooks and language servers the three
 // ways Claude Code reads them, and transcripts whose rows copy the real attachment shapes.
 
-const { test } = require('node:test');
-const assert = require('node:assert');
-const { spawnSync } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 
-const SCRIPT = path.join(__dirname, 'analyze-usage.js');
-const line = (o) => JSON.stringify(o) + '\n';
+const require = createRequire(import.meta.url);
+const SCRIPT = path.join(import.meta.dirname, 'analyze-usage.js');
+
+interface PluginRow { name: string; installedIn: number; sessionsUsed: number; source: string; used: string; how: string[] }
+interface PluginLayers { from: string[]; skills: { name: string }[] }
+interface Inventory { plugins: PluginRow[]; source: { sessions: number; plugins: string } }
+interface AnalyzerOutput {
+  inventory: Inventory;
+  sessions: { session: string }[];
+  excludedSessions: { session: string; why: string }[];
+}
+
+const line = (o: unknown): string => JSON.stringify(o) + '\n';
 const usage = { input_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 10, output_tokens: 1 };
-const writeJson = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o, null, 2)); };
-const row = (rows, name) => rows.find((r) => r.name === name);
+const writeJson = (f: string, o: unknown): void => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(o, null, 2)); };
+const row = (rows: PluginRow[], name: string): PluginRow | undefined => rows.find((r) => r.name === name);
 
 // One run, the environment pinned: the live-session id comes from the caller, never from the shell
 // this suite happens to run in.
-function run(args, env = {}) {
-  const base = { ...process.env };
+function run(args: string[], env: Record<string, string> = {}): string {
+  const base: NodeJS.ProcessEnv = { ...process.env };
   delete base.CLAUDE_CODE_SESSION_ID;
   const r = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8', env: { ...base, ...env } });
   assert.strictEqual(r.status, 0, r.stderr);
   return r.stdout;
 }
-const runJson = (args, env) => JSON.parse(run([...args, '--json'], env));
+const runJson = (args: string[], env?: Record<string, string>): AnalyzerOutput => JSON.parse(run([...args, '--json'], env));
 
 const SID = { a1: 'aaaaaaaa-0000-4000-8000-000000000001', a2: 'aaaaaaaa-0000-4000-8000-000000000002', b1: 'bbbbbbbb-0000-4000-8000-000000000001' };
 
 // The machine: a config dir holding the registry, the marketplace list and the user settings, and
 // two projects. Every plugin root is synthetic.
-function writeMachine(dir) {
+function writeMachine(dir: string) {
   const cfg = path.join(dir, 'cfg');
   const projA = path.join(dir, 'proj-a');
   const projB = path.join(dir, 'proj-b');
@@ -105,13 +115,13 @@ function writeMachine(dir) {
   return { cfg, projA, projB, registry: path.join(cfg, 'plugins', 'installed_plugins.json') };
 }
 
-const asst = (id, ts, content) => ({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage, content } });
-const toolUse = (id, name, input) => ({ type: 'tool_use', id, name, input: input || {} });
-const result = (id, ts) => ({ type: 'user', timestamp: ts, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
-const human = (cwd, ts) => ({ type: 'user', timestamp: ts, cwd, parentUuid: 'p0', origin: { kind: 'human' }, message: { content: 'go' } });
-const attach = (ts, attachment) => ({ type: 'attachment', timestamp: ts, attachment });
+const asst = (id: string, ts: string, content: unknown[]) => ({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage, content } });
+const toolUse = (id: string, name: string, input?: Record<string, unknown>) => ({ type: 'tool_use', id, name, input: input || {} });
+const result = (id: string, ts: string) => ({ type: 'user', timestamp: ts, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+const human = (cwd: string, ts: string) => ({ type: 'user', timestamp: ts, cwd, parentUuid: 'p0', origin: { kind: 'human' }, message: { content: 'go' } });
+const attach = (ts: string, attachment: unknown) => ({ type: 'attachment', timestamp: ts, attachment });
 
-function writeSession(corpus, sid, rows) {
+function writeSession(corpus: string, sid: string, rows: unknown[]): void {
   const d = path.join(corpus, 'proj');
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, `${sid}.jsonl`), rows.map(line).join(''));
@@ -120,7 +130,7 @@ function writeSession(corpus, sid, rows) {
 // proj-a session 1 (ends before late-plug's install): the inline servers, the hooks, a .ts diagnostic
 // proj-a session 2: nothing plugin-shaped at all
 // proj-b session 1: stray-plug's skill used where the registry never installed it
-function writeCorpus(dir, m) {
+function writeCorpus(dir: string, m: ReturnType<typeof writeMachine>): string {
   const corpus = path.join(dir, 'corpus');
   writeSession(corpus, SID.a1, [
     human(m.projA, '2026-07-15T07:00:00.000Z'),
@@ -162,14 +172,14 @@ test('plugins (a): a plugin counts only in the sessions its install and enable r
   const corpus = writeCorpus(dir, m);
   const inv = runJson([corpus, '--plugins', m.registry]).inventory;
   assert.strictEqual(inv.source.sessions, 3);
-  assert.strictEqual(row(inv.plugins, 'user-plug').installedIn, 3, 'user scope reaches every session');
-  assert.strictEqual(row(inv.plugins, 'proj-plug').installedIn, 2, "project scope reaches proj-a's two sessions and nothing else");
-  assert.strictEqual(row(inv.plugins, 'stray-plug').installedIn, 1,
+  assert.strictEqual(row(inv.plugins, 'user-plug')?.installedIn, 3, 'user scope reaches every session');
+  assert.strictEqual(row(inv.plugins, 'proj-plug')?.installedIn, 2, "project scope reaches proj-a's two sessions and nothing else");
+  assert.strictEqual(row(inv.plugins, 'stray-plug')?.installedIn, 1,
     'no install reaches proj-b, but a session that USED the plugin had it loaded - use proves the load');
-  assert.strictEqual(row(inv.plugins, 'stray-plug').sessionsUsed, 1);
-  assert.strictEqual(row(inv.plugins, 'late-plug').installedIn, 2, 'a session that ended before the install never had it');
-  assert.strictEqual(row(inv.plugins, 'off-plug').installedIn, 1, 'off in the user settings, on in the project settings of proj-b only');
-  assert.strictEqual(row(inv.plugins, 'hooks-only').installedIn, 2, 'project scope: proj-a only');
+  assert.strictEqual(row(inv.plugins, 'stray-plug')?.sessionsUsed, 1);
+  assert.strictEqual(row(inv.plugins, 'late-plug')?.installedIn, 2, 'a session that ended before the install never had it');
+  assert.strictEqual(row(inv.plugins, 'off-plug')?.installedIn, 1, 'off in the user settings, on in the project settings of proj-b only');
+  assert.strictEqual(row(inv.plugins, 'hooks-only')?.installedIn, 2, 'project scope: proj-a only');
   for (const r of inv.plugins) assert.ok(r.sessionsUsed <= r.installedIn || r.source === 'observed', `${r.name}: used ${r.sessionsUsed} > installed ${r.installedIn}`);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -179,9 +189,9 @@ test('plugins (b): a server declared inline in plugin.json or a marketplace entr
   const m = writeMachine(dir);
   const corpus = writeCorpus(dir, m);
   const inv = runJson([corpus, '--plugins', m.registry]).inventory;
-  assert.deepStrictEqual(row(inv.plugins, 'inline-mcp').how, ['mcp inline-srv x1'],
+  assert.deepStrictEqual(row(inv.plugins, 'inline-mcp')?.how, ['mcp inline-srv x1'],
     'inline in plugin.json - and the bare registration of the same server name is not the plugin');
-  assert.deepStrictEqual(row(inv.plugins, 'shared-mcp').how, ['mcp shared-mcp x1'], 'inline in the shared root\'s marketplace entry');
+  assert.deepStrictEqual(row(inv.plugins, 'shared-mcp')?.how, ['mcp shared-mcp x1'], 'inline in the shared root\'s marketplace entry');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -190,8 +200,8 @@ test('plugins (c): a diagnostics attachment is the language server\'s use, by th
   const m = writeMachine(dir);
   const corpus = writeCorpus(dir, m);
   const inv = runJson([corpus, '--plugins', m.registry]).inventory;
-  assert.deepStrictEqual(row(inv.plugins, 'ts-lsp').how, ['diagnostics .ts x1'], 'the .ts server, from the marketplace entry\'s extension map');
-  assert.strictEqual(row(inv.plugins, 'cs-lsp').used, 'no', 'the .cs server saw no .cs file');
+  assert.deepStrictEqual(row(inv.plugins, 'ts-lsp')?.how, ['diagnostics .ts x1'], 'the .ts server, from the marketplace entry\'s extension map');
+  assert.strictEqual(row(inv.plugins, 'cs-lsp')?.used, 'no', 'the .cs server saw no .cs file');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -201,9 +211,9 @@ test('plugins (d): a hook row naming the plugin\'s hook is a hooks-only plugin\'
   const corpus = writeCorpus(dir, m);
   const inv = runJson([corpus, '--plugins', m.registry]).inventory;
   const h = row(inv.plugins, 'hooks-only');
-  assert.strictEqual(h.used, 'yes');
-  assert.deepStrictEqual(h.how, ['hook x3'], 'the command, the statusMessage in its place, and the blocking error\'s command');
-  assert.strictEqual(h.sessionsUsed, 1);
+  assert.strictEqual(h?.used, 'yes');
+  assert.deepStrictEqual(h?.how, ['hook x3'], 'the command, the statusMessage in its place, and the blocking error\'s command');
+  assert.strictEqual(h?.sessionsUsed, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -235,7 +245,7 @@ test('plugins: a hook command two plugins declare goes to the one the session ha
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-plugins-'));
   const projA = path.join(dir, 'proj-a');
   fs.mkdirSync(projA, { recursive: true });
-  const hooked = (name) => {
+  const hooked = (name: string): string => {
     const root = path.join(dir, 'cache', name);
     writeJson(path.join(root, 'hooks', 'hooks.json'), { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard.js"' }] }] } });
     return root;
@@ -253,14 +263,14 @@ test('plugins: a hook command two plugins declare goes to the one the session ha
   const hookRow = attach('2026-07-15T07:00:01.000Z', { type: 'hook_success', hookName: 'SessionStart:startup', hookEvent: 'SessionStart', command: '${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard.js', exitCode: 0 });
   writeSession(corpus, SID.a1, [human(projA, '2026-07-15T07:00:00.000Z'), hookRow]);
   let inv = runJson([corpus, '--plugins', registry]).inventory;
-  assert.deepStrictEqual(row(inv.plugins, 'new-core').how, ['hook x1'], 'the plugin installed here owns the row');
+  assert.deepStrictEqual(row(inv.plugins, 'new-core')?.how, ['hook x1'], 'the plugin installed here owns the row');
   assert.strictEqual(row(inv.plugins, 'old-hooks'), undefined, 'the other claimant was never installed here and is not credited');
 
   fs.rmSync(corpus, { recursive: true, force: true });
   writeSession(corpus, SID.b1, [human(path.join(dir, 'proj-z'), '2026-07-15T07:00:00.000Z'), hookRow]);
   inv = runJson([corpus, '--plugins', registry]).inventory;
-  assert.strictEqual(row(inv.plugins, 'new-core').used, 'yes', 'neither claimant reaches proj-z: both are credited');
-  assert.strictEqual(row(inv.plugins, 'old-hooks').used, 'yes');
+  assert.strictEqual(row(inv.plugins, 'new-core')?.used, 'yes', 'neither claimant reaches proj-z: both are credited');
+  assert.strictEqual(row(inv.plugins, 'old-hooks')?.used, 'yes');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -277,14 +287,14 @@ test('plugins: an exec-form hook - command node, the script in args - is credite
   const hookRow = attach('2026-07-15T07:00:01.000Z', { type: 'hook_success', hookName: 'SessionStart:startup', hookEvent: 'SessionStart', command: 'node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard.js', exitCode: 0 });
   writeSession(corpus, SID.a1, [human(projA, '2026-07-15T07:00:00.000Z'), hookRow]);
   const inv = runJson([corpus, '--plugins', registry]).inventory;
-  assert.deepStrictEqual(row(inv.plugins, 'core').how, ['hook x1'], 'the exec-form declaration matches the recorded row');
+  assert.deepStrictEqual(row(inv.plugins, 'core')?.how, ['hook x1'], 'the exec-form declaration matches the recorded row');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('plugins: a language server with no readable extension map claims only what no known map does', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-plugins-'));
   const m = writeMachine(dir);
-  const reg = JSON.parse(fs.readFileSync(m.registry, 'utf8'));
+  const reg: { plugins: Record<string, unknown[]> } = JSON.parse(fs.readFileSync(m.registry, 'utf8'));
   // a registry copied off another machine: no install path, so no map to read
   reg.plugins['blind-lsp@elsewhere'] = [{ scope: 'user' }];
   writeJson(m.registry, reg);
@@ -294,8 +304,8 @@ test('plugins: a language server with no readable extension map claims only what
     attach('2026-07-15T07:00:01.000Z', { type: 'diagnostics', files: [{ uri: `file://${m.projA}/a.ts`, diagnostics: [] }, { uri: `file://${m.projA}/b.go`, diagnostics: [] }] }),
   ]);
   const inv = runJson([corpus, '--plugins', m.registry]).inventory;
-  assert.deepStrictEqual(row(inv.plugins, 'ts-lsp').how, ['diagnostics .ts x1']);
-  assert.deepStrictEqual(row(inv.plugins, 'blind-lsp').how, ['diagnostics .go x1'], 'the .go file no known map claims');
+  assert.deepStrictEqual(row(inv.plugins, 'ts-lsp')?.how, ['diagnostics .ts x1']);
+  assert.deepStrictEqual(row(inv.plugins, 'blind-lsp')?.how, ['diagnostics .go x1'], 'the .go file no known map claims');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -316,7 +326,7 @@ test('plugins: malformed registry, manifests and settings never throw, and a ses
   const corpus = path.join(dir, 'corpus');
   writeSession(corpus, SID.a1, [asst('m1', '2026-07-15T07:00:00.000Z', [toolUse('t1', 'Read', { file_path: 'x.md' })]), result('t1', '2026-07-15T07:00:01.000Z')]);
   const inv = runJson([corpus, '--plugins', path.join(cfg, 'plugins', 'installed_plugins.json')]).inventory;
-  assert.strictEqual(row(inv.plugins, 'bad').installedIn, 1, 'user scope reaches a session with no cwd');
+  assert.strictEqual(row(inv.plugins, 'bad')?.installedIn, 1, 'user scope reaches a session with no cwd');
   assert.strictEqual(row(inv.plugins, 'proj-only'), undefined, 'a project-scope record cannot be placed without a cwd');
   assert.strictEqual(row(inv.plugins, 'odd'), undefined);
 
@@ -329,7 +339,7 @@ test('plugins: malformed registry, manifests and settings never throw, and a ses
 });
 
 test('plugins: the two normalizers - a hook command across releases, a path across spellings', () => {
-  const { hookCommandKey, samePath } = require('./analyze-usage.js');
+  const { hookCommandKey, samePath } = require('./analyze-usage.js') as typeof import('./analyze-usage.js');
   assert.strictEqual(hookCommandKey('node "${CLAUDE_PLUGIN_ROOT}/stack/hooks/x.js"'), hookCommandKey('${CLAUDE_PLUGIN_ROOT}/stack/hooks/x.js'));
   assert.strictEqual(hookCommandKey('"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd"  session-start'), '$CLAUDE_PLUGIN_ROOT/hooks/run-hook.cmd session-start');
   assert.strictEqual(hookCommandKey('bash "${CLAUDE_PLUGIN_ROOT}/a.sh" "${CLAUDE_PLUGIN_ROOT}/b.py"'), '$CLAUDE_PLUGIN_ROOT/a.sh $CLAUDE_PLUGIN_ROOT/b.py');
@@ -347,20 +357,20 @@ test('plugins: a namespace no registry lists is scored in every session that use
   const registry = path.join(dir, 'cfg', 'plugins', 'installed_plugins.json');
   writeJson(registry, { version: 2, plugins: {} });
   const corpus = path.join(dir, 'corpus');
-  for (const [sid, ts] of [[SID.a1, '2026-07-15T07:00:00.000Z'], [SID.a2, '2026-07-16T07:00:00.000Z']]) {
+  for (const [sid, ts] of [[SID.a1, '2026-07-15T07:00:00.000Z'], [SID.a2, '2026-07-16T07:00:00.000Z']] as const) {
     writeSession(corpus, sid, [asst(`m-${sid}`, ts, [toolUse(`t-${sid}`, 'Skill', { skill: 'obs-plug:helper' })]), result(`t-${sid}`, ts)]);
   }
   const inv = runJson([corpus, '--plugins', registry]).inventory;
-  assert.strictEqual(row(inv.plugins, 'obs-plug').source, 'observed');
-  assert.strictEqual(row(inv.plugins, 'obs-plug').sessionsUsed, 2, 'the second session is a use too');
-  assert.deepStrictEqual(row(inv.plugins, 'obs-plug').how, ['namespaced skill/command x2']);
+  assert.strictEqual(row(inv.plugins, 'obs-plug')?.source, 'observed');
+  assert.strictEqual(row(inv.plugins, 'obs-plug')?.sessionsUsed, 2, 'the second session is a use too');
+  assert.deepStrictEqual(row(inv.plugins, 'obs-plug')?.how, ['namespaced skill/command x2']);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // Matrix F-BOM follow-up (2.1.6, V1): the enabled-plugin read of a config dir's settings goes through the shared
 // BOM-stripping reader - a BOM'd file read as no plugins, so the inventory lost every plugin's skills.
 test('plugin layers: a BOM\'d settings.json still names the enabled plugins, and a BOM plus garbage names none (V1)', () => {
-  const { loadPluginLayers } = require('./analyze-usage.js');
+  const { loadPluginLayers } = require('./analyze-usage.js') as { loadPluginLayers: (claudeDir: string) => PluginLayers };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-layers-bom-'));
   const saved = process.env.CLAUDE_CONFIG_DIR;
   try {
@@ -391,13 +401,13 @@ test('plugins: a moved plugins root is read for the registry; the user settings 
   fs.renameSync(path.join(m.cfg, 'plugins'), moved);
   const home = path.join(dir, 'home');
   const inv = runJson([corpus], { CLAUDE_CONFIG_DIR: m.cfg, CLAUDE_CODE_PLUGIN_CACHE_DIR: moved, HOME: home, USERPROFILE: home }).inventory;
-  assert.strictEqual(row(inv.plugins, 'proj-plug').installedIn, 2, 'the registry under the moved root is read');
-  assert.strictEqual(row(inv.plugins, 'off-plug').installedIn, 1, 'off in the config dir\'s settings.json, on in proj-b');
+  assert.strictEqual(row(inv.plugins, 'proj-plug')?.installedIn, 2, 'the registry under the moved root is read');
+  assert.strictEqual(row(inv.plugins, 'off-plug')?.installedIn, 1, 'off in the config dir\'s settings.json, on in proj-b');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('plugin layers: the cache under a moved plugins root is read (CLAUDE_CODE_PLUGIN_CACHE_DIR)', () => {
-  const { loadPluginLayers } = require('./analyze-usage.js');
+  const { loadPluginLayers } = require('./analyze-usage.js') as { loadPluginLayers: (claudeDir: string) => PluginLayers };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-layers-moved-'));
   const saved = [process.env.CLAUDE_CONFIG_DIR, process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR];
   try {
@@ -410,7 +420,7 @@ test('plugin layers: the cache under a moved plugins root is read (CLAUDE_CODE_P
     fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ enabledPlugins: { 'demo@mk': true } }));
     assert.deepStrictEqual(loadPluginLayers(dir).skills.map((s) => s.name), ['demo-skill']);
   } finally {
-    for (const [k, v] of [['CLAUDE_CONFIG_DIR', saved[0]], ['CLAUDE_CODE_PLUGIN_CACHE_DIR', saved[1]]]) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    for (const [k, v] of [['CLAUDE_CONFIG_DIR', saved[0]], ['CLAUDE_CODE_PLUGIN_CACHE_DIR', saved[1]]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

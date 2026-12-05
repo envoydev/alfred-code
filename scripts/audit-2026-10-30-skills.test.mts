@@ -1,18 +1,29 @@
-'use strict';
 // The 2026-10-30 report-only audit, track T3 (the flow, capture and habit skills): each block names the finding it
 // holds (skills-flows.md SKF-nn, skills-capture-habits.md SKC-nn, rules.md RU-nn), so an edit that brings the
 // defect back goes red here.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const skill = (name) => read(`stack/skills/${name}/SKILL.md`);
-const section = (text, heading) => (text.split(new RegExp(`^## ${heading}\\s*$`, 'm'))[1] || '').split(/^## /m)[0];
-const registry = () => JSON.parse(read('meta/shared-rules.json')).rules;
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+
+interface RegistrySite { file: string; marker: string }
+interface RegistryEntry { owner: RegistrySite; sites: RegistrySite[] }
+
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
+const skill = (name: string): string => read(`stack/skills/${name}/SKILL.md`);
+const section = (text: string, heading: string): string =>
+{
+    const first = (text.split(new RegExp(`^## ${heading}\\s*$`, 'm'))[1] || '').split(/^## /m)[0];
+    assert.ok(first !== undefined);
+    return first;
+};
+const registry = (): Record<string, RegistryEntry> => JSON.parse(read('meta/shared-rules.json')).rules;
 
 test('SKF-03: no skill names the alfred-architecture rule 3.5.0 removed', () =>
 {
@@ -33,14 +44,17 @@ test('SKF-04: the two reviewers read their target with one registered text', () 
     const files = [entry.owner, ...entry.sites].map((c) => c.file);
     for (const f of ['stack/skills/review-code/SKILL.md', 'stack/skills/review-security/SKILL.md']) assert.ok(files.includes(f), f);
     const count = /Run inline\. First count the target from its own diff: [\s\S]*?the convention rules the changed files attach/;
-    assert.strictEqual(count.exec(flat(security))[0], count.exec(flat(code))[0], 'the Dispatch count sentence is shared');
+    const securityCount = count.exec(flat(security));
+    const codeCount = count.exec(flat(code));
+    assert.ok(securityCount && codeCount, 'both reviewers carry the Dispatch count sentence');
+    assert.strictEqual(securityCount[0], codeCount[0], 'the Dispatch count sentence is shared');
 });
 
 // The compaction re-attach keeps a skill's first 5,000 tokens; the repo pins that at 17,700 body chars (18,000 for a while in PF1, restored by the owner 2026-11-14)
 // (audit-2026-10-20-skills.test.mts, task-solve's cap). A rule past it is gone after a compaction.
-const body = (name) => skill(name).replace(/^---\n[\s\S]*?\n---\n/, '');
+const body = (name: string): string => skill(name).replace(/^---\n[\s\S]*?\n---\n/, '');
 const REATTACH = 17700;
-const inside = (name, marker) =>
+const inside = (name: string, marker: string): void =>
 {
     const at = flat(body(name)).indexOf(flat(marker));
     assert.ok(at > -1, `${name}: '${marker}' present`);
@@ -51,6 +65,7 @@ test('SKF-05: the architecture loop runs its siblings\' anti-gaming sweep and re
 {
     const ref = 'stack/skills/loop-architecture-quality/references/anti-gaming-sweep.md';
     const entry = registry()['anti-gaming-sweep-commands'];
+    assert.ok(entry, 'registered as anti-gaming-sweep-commands');
     assert.ok([entry.owner, ...entry.sites].some((c) => c.file === ref), 'the vendored commands are registered');
     const t = flat(skill('loop-architecture-quality'));
     assert.match(t, /round 1 also records the sweep baseline/, 'round 1 records the baseline');
@@ -77,13 +92,15 @@ test('SKF-07: task-solve\'s Modes paragraph is in the reference read first, on e
 {
     assert.match(flat(read('stack/skills/task-solve/references/full-spec.md')), /\*\*Modes\.\*\* Auto-run, auto-compact and output scoring are modes/);
     assert.doesNotMatch(read('stack/skills/task-solve/references/step-mechanics.md'), /\*\*Modes\.\*\*/);
-    const sites = [registry()['auto-mode-contract'].owner, ...registry()['auto-mode-contract'].sites].map((c) => c.file);
+    const contract = registry()['auto-mode-contract'];
+    assert.ok(contract, 'registered as auto-mode-contract');
+    const sites = [contract.owner, ...contract.sites].map((c) => c.file);
     assert.ok(sites.includes('stack/skills/task-solve/references/full-spec.md'));
 });
 
 test('SKF-08: a findings-path hand-off reads as the diagnosed bug once the heredoc carries its lines', () =>
 {
-    const { classify } = require('../stack/skills/task-solve/scripts/spec-check-command.mts');
+    const { classify } = require('../stack/skills/task-solve/scripts/spec-check-command.mts') as typeof import('../stack/skills/task-solve/scripts/spec-check-command.mts');
     const bare = classify('.alfred/docs/work/diagnoses/orders-sync-disposed.md');
     assert.strictEqual(bare.bug, '', 'the bare path reads bug: no (the defect)');
     assert.strictEqual(bare.sizeFloor, 'trivial');
@@ -136,7 +153,7 @@ test('SKF-12: the refused-stamp ask offers the flow\'s own unit inline', () =>
 // SKF-13 + SKF-14: a skill reads another skill's folder only at a registered exception. mode-auto-run follows the
 // installed task-solve SKILL.md (the user's ruling: the one sanctioned route around its manual-only wall); the other
 // sites run capture-preferences' checker, which keeps no shared home (the plan's ruling), and say what to do without it.
-const CROSS_READS = {
+const CROSS_READS: Record<string, string> = {
     'mode-auto-run -> task-solve/SKILL.md': 'SKF-13',
     'capture-quality -> capture-preferences/scripts/preferences.js': 'preferences-by-hand',
     'review-code -> capture-preferences/scripts/preferences.js': 'SKF-14',
@@ -148,15 +165,15 @@ test('SKF-13: every cross-folder skill read is a registered exception', () =>
     const dir = path.join(ROOT, 'stack/skills');
     const names = new Set(fs.readdirSync(dir));
     const re = /(?:\.claude\/skills\/|\.\.\/|(?<![\w.-])skills\/)([a-z0-9-]+)\/((?:references|scripts|assets)\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]|SKILL\.md)/g;
-    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(path.join(d, e.name)) : /\.(md|js)$/.test(e.name) ? [path.join(d, e.name)] : []);
-    const seen = new Set();
+    const seen = new Set<string>();
     for (const f of walk(dir))
     {
         const own = path.relative(dir, f).split(path.sep)[0];
         for (const m of fs.readFileSync(f, 'utf8').matchAll(re))
         {
-            if (m[1] === own || !names.has(m[1])) continue;
+            if (m[1] === own || m[1] === undefined || !names.has(m[1])) continue;
             const key = `${own} -> ${m[1]}/${m[2]}`;
             assert.ok(CROSS_READS[key], `${path.relative(ROOT, f)}: unregistered cross-folder read ${key}`);
             seen.add(key);
@@ -168,7 +185,8 @@ test('SKF-13: every cross-folder skill read is a registered exception', () =>
 test('SKF-15/16: the runtime catalogue covers a production event\'s trace, and its When to use is one case and one boundary', () =>
 {
     const t = skill('issue-signatures-runtime');
-    const desc = /^description: "(.*)"$/m.exec(t)[1];
+    const desc = /^description: "(.*)"$/m.exec(t)?.[1];
+    assert.ok(desc !== undefined, 'a description line');
     assert.match(desc, /local or production stack trace/);
     assert.match(desc, /Not for red CI\.$/);
     const when = section(t, 'When to use');
@@ -199,20 +217,21 @@ test('SKF-19: both reviewers show one filled report row', () =>
     {
         const row = /A filled row: `([^`]+)`/.exec(section(skill(name), 'Report'));
         assert.ok(row, `${name}: a filled row`);
-        assert.strictEqual(row[1].split(' | ').length, 5, `${name}: the row fills every column`);
+        assert.strictEqual(row[1]?.split(' | ').length, 5, `${name}: the row fills every column`);
     }
 });
 
 test('SKF-20: the two long verify steps are split into one bullet per rule', () =>
 {
-    const subs = (name, head) =>
+    const subs = (name: string, head: string): string[] =>
     {
         const lines = skill(name).split('\n');
         const at = lines.findIndex((l) => l.startsWith(head));
         assert.ok(at > -1, `${name}: ${head}`);
-        assert.ok(lines[at].length < 120, `${name}: the step head stands alone`);
-        const out = [];
-        for (let i = at + 1; /^ {3}- /.test(lines[i] || ''); i++) out.push(lines[i]);
+        const stepHead = lines[at];
+        assert.ok(stepHead !== undefined && stepHead.length < 120, `${name}: the step head stands alone`);
+        const out: string[] = [];
+        for (let i = at + 1; /^ {3}- /.test(lines[i] || ''); i++) out.push(lines[i] ?? '');
         return out;
     };
     assert.strictEqual(subs('task-verify-plan', '1. **Risk coverage - the highest-leverage pass.**').length, 7);
@@ -242,7 +261,7 @@ test('SKF-23: no dated or opaque token in the code loop example or the scoring r
 test('SKF-24: no skill names a shipped rule by its retired baseline name', () =>
 {
     const dir = path.join(ROOT, 'stack/skills');
-    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.md') ? [path.join(d, e.name)] : []);
     for (const f of walk(dir))
         assert.doesNotMatch(flat(fs.readFileSync(f, 'utf8')), /\b(interaction|quality-gates|security|navigation|preferences|docs-root) baseline\b/, path.relative(ROOT, f));
@@ -292,7 +311,9 @@ test('SKC-06: a capture part reached only through its router carries no second M
 {
     const parts = ['capture-awareness/references/architecture.md', 'capture-awareness/references/project-code-style.md',
         'capture-quality/references/architecture-quality.md', 'capture-quality/references/code-quality.md', 'capture-quality/references/test-coverage-quality.md'];
-    const sites = [registry()['auto-mode-contract'].owner, ...registry()['auto-mode-contract'].sites].map((c) => c.file);
+    const contract = registry()['auto-mode-contract'];
+    assert.ok(contract, 'registered as auto-mode-contract');
+    const sites = [contract.owner, ...contract.sites].map((c) => c.file);
     for (const p of parts)
     {
         assert.doesNotMatch(read(`stack/skills/${p}`), /\*\*Modes\.\*\*/, p);
@@ -328,9 +349,9 @@ test('SKC-09/10/11: no navigation server, the exclusion clause conditional, the 
 
 test('SKC-14: the three habit stops are ask templates, the recommended option first', () =>
 {
-    const { lintAskTemplates } = require('./lint-skills.js');
+    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     for (const [name, first] of [['habits-root-cause', 'Redesign <the part> (Recommended)'], ['habits-execution-strategy', 'Run the trimmed plan (Recommended)'],
-        ['dev-log-convert', '<the shape the latest correction implies> (Recommended)']])
+        ['dev-log-convert', '<the shape the latest correction implies> (Recommended)']] as const)
     {
         const text = skill(name);
         assert.ok(text.includes(`- '${first}' - `), `${name}: ${first}`);
@@ -342,9 +363,10 @@ test('SKC-15: the preferences write paragraph is split into bullets', () =>
 {
     const lines = skill('capture-preferences').split('\n');
     const at = lines.findIndex((l) => l.startsWith('Write each touched doc whole:'));
-    assert.ok(at > -1 && lines[at].length < 700, 'the lead stands alone');
-    for (const [i, lead] of [[2, '- The personal code and architecture docs have no size cap'], [3, '- A `note:` that a `Scope:` glob reaches no file'], [4, '- Then `<script> reach --id <id>`']])
-        assert.ok(lines[at + i].startsWith(lead), lead);
+    const head = lines[at];
+    assert.ok(at > -1 && head !== undefined && head.length < 700, 'the lead stands alone');
+    for (const [i, lead] of [[2, '- The personal code and architecture docs have no size cap'], [3, '- A `note:` that a `Scope:` glob reaches no file'], [4, '- Then `<script> reach --id <id>`']] as const)
+        assert.ok(lines[at + i]?.startsWith(lead), lead);
 });
 
 test('SKC-16: explain-topic\'s closing checklist sits inside the re-attach window', () =>
@@ -391,8 +413,7 @@ test('RU-01: the imported usage policy recommends a fresh session only where a h
 // line, which the rule carries only when the map does, and lint 33 measures the line in place of its slot.
 test('RU-17: the map clause is written only with the map, and the always-on measure counts the line, not its slot', () =>
 {
-    const os = require('node:os');
-    const aw = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
+    const aw = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts') as typeof import('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ru17-'));
     try
     {
@@ -404,10 +425,11 @@ test('RU-17: the map clause is written only with the map, and the always-on meas
         assert.doesNotMatch(none.text, /architecture map/i, 'no map, no word of one');
         fs.writeFileSync(path.join(dir, 'ARCHITECTURE-AWARENESS.md'), '# Map\n');
         const withMap = aw.composeAwarenessRule({ projectRoot: tmp, docs: '.alfred/docs' });
+        assert.ok(withMap.text, 'a rule with imports and a map');
         assert.match(withMap.text, /^Architecture map: `\.alfred\/docs\/awareness\/ARCHITECTURE-AWARENESS\.md` - only pointed at, never imported: read it by section before a structural change\.$/m);
     }
     finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-    const { awarenessRuleText } = require('./always-on-surface.mts');
+    const { awarenessRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const measured = awarenessRuleText(skill('capture-awareness'));
     assert.doesNotMatch(measured, /<the script's/, 'no slot placeholder is counted');
     assert.ok(measured.includes(aw.MAP_LINE), 'the map line is counted in its slot');
@@ -427,7 +449,8 @@ test('SKC-24: the four rule-forced or preloaded habits leave the / menu and keep
     const html = read('docs/alfred-code.html');
     for (const name of ['habits-code-comments', 'habits-done-gate', 'habits-root-cause', 'habits-test-first'])
     {
-        const front = /^---\n([\s\S]*?)\n---/.exec(skill(name))[1];
+        const front = /^---\n([\s\S]*?)\n---/.exec(skill(name))?.[1];
+        assert.ok(front !== undefined, `${name}: a frontmatter block`);
         assert.match(front, /^user-invocable: false$/m, `${name}: user-invocable false`);
         assert.doesNotMatch(front, /^disable-model-invocation:/m, `${name}: its description stays in context`);
         assert.match(html, new RegExp(`\\["${name}",[^\\n]*"model-only"\\]`), `${name}: the inventory row says model-only`);
@@ -438,7 +461,7 @@ test('SKC-24: the four rule-forced or preloaded habits leave the / menu and keep
 // CLI where it would push, so the checkpoint's Publishing section names that act beside the push and the merge.
 test('hooks low row: the checkpoint names opening a change request that pushes as a publish', () =>
 {
-    const publishing = skill('habits-commit-checkpoint').replace(/\s+/g, ' ').split('## Publishing')[1].split('**A no-fast-forward publish')[0];
+    const publishing = skill('habits-commit-checkpoint').replace(/\s+/g, ' ').split('## Publishing')[1]?.split('**A no-fast-forward publish')[0] ?? '';
     assert.match(publishing, /`gh pr create`/);
     assert.match(publishing, /`glab mr create`/);
     assert.match(publishing, /would push/);
