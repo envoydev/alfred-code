@@ -1,28 +1,37 @@
-'use strict';
 // forge.mts reads any tool call as a forge CONCEPT by its words - a CLI's argv, an API path, an MCP tool's name and
 // operation selectors - so no list of CLIs or servers is the gate's boundary. The corpus rows are the verified routes of
 // GitHub, GitLab, Azure DevOps, Gitea and Bitbucket; the benign rows pin the false positives a publish gate must not make
 // (a quoted `gh pr merge` once cost 430,740 tokens of denied report writes).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const forge = require('../stack/hooks/forge.mts');
-const corpus = require('./fixtures/forge-corpus.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import * as forge from '../stack/hooks/forge.mts';
+import corpus from './fixtures/forge-corpus.js';
+const require = createRequire(import.meta.url);
 const { sh, mcp } = corpus;
 // A server the MCP configs launch as a forge server is shaped by them: an empty account, and a project whose .mcp.json
 // launches one GitLab server keyed `lab` - so the machine's own configs never decide a case (forge.mts reads them once).
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-classify-acct-'));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-classify-proj-'));
-fs.writeFileSync(path.join(process.env.CLAUDE_PROJECT_DIR, '.mcp.json'), JSON.stringify({ mcpServers: { lab: { command: 'npx', args: ['-y', '@zereight/mcp-gitlab'] } } }));
-test.after(() => { for (const k of ['CLAUDE_CONFIG_DIR', 'CLAUDE_PROJECT_DIR']) fs.rmSync(process.env[k], { recursive: true, force: true }); });
+fs.writeFileSync(path.join(process.env.CLAUDE_PROJECT_DIR as string, '.mcp.json'), JSON.stringify({ mcpServers: { lab: { command: 'npx', args: ['-y', '@zereight/mcp-gitlab'] } } }));
+test.after(() => { for (const k of ['CLAUDE_CONFIG_DIR', 'CLAUDE_PROJECT_DIR']) fs.rmSync(process.env[k] as string, { recursive: true, force: true }); });
 
-const conceptOf = (payload, opts) => { const r = forge.classify(payload, opts); return r ? r.concept : null; };
+type Payload = Parameters<typeof forge.classify>[0];
+type Options = Parameters<typeof forge.classify>[1];
+type Result = NonNullable<ReturnType<typeof forge.classify>>;
+const conceptOf = (payload: Payload, opts?: Options): string | null => { const r = forge.classify(payload, opts); return r ? r.concept : null; };
+// A call that must read as a forge call: the result, once it is proven to exist.
+const forgeCall = (payload: Payload, opts?: Options): Result => { const r = forge.classify(payload, opts); assert.ok(r, 'the call reads as a forge call'); return r; };
+interface TestLexicon { nouns: Record<string, string[]>; hints: { kinds: Record<string, string>; clis: Record<string, string>; install: Record<string, { how?: string; brew?: string; after?: string[] }> }; notice: string | null }
+// The lexicon of a project root, once its nouns and hints are proven to exist.
+const readLexicon = (root: string): TestLexicon => { const lex = forge.loadLexicon(root, {}); assert.ok(lex.nouns && lex.hints, 'the lexicon holds nouns and hints'); return lex as unknown as TestLexicon; };
 
-for (const family of ['GITHUB', 'GITLAB', 'AZURE', 'GITEA_BITBUCKET', 'BENIGN']) {
+for (const family of ['GITHUB', 'GITLAB', 'AZURE', 'GITEA_BITBUCKET', 'BENIGN'] as const) {
   test(`corpus rows classify - ${family}`, () => {
-    const wrong = [];
+    const wrong: string[] = [];
     for (const r of corpus[family]) {
       const got = forge.classify(r.payload);
       const concept = got ? got.concept : null;
@@ -34,7 +43,7 @@ for (const family of ['GITHUB', 'GITLAB', 'AZURE', 'GITEA_BITBUCKET', 'BENIGN'])
 }
 
 test('benign corpus never reads as a publish', () => {
-  for (const r of corpus.BENIGN) assert.ok(!forge.PUBLISH.has(conceptOf(r.payload)), r.name);
+  for (const r of corpus.BENIGN) assert.ok(!forge.PUBLISH.has(conceptOf(r.payload) as string), r.name);
 });
 
 test('arbitrary server key - the words decide, not the name', () => {
@@ -45,10 +54,10 @@ test('arbitrary server key - the words decide, not the name', () => {
 });
 
 test('unknown verb on a forge noun asks', () => {
-  const r = forge.classify(mcp('x', 'pull_request_frobnicate', {}));
+  const r = forgeCall(mcp('x', 'pull_request_frobnicate', {}));
   assert.strictEqual(r.strength, 'unknown');
   assert.match(r.why, /frobnicate|no known verb/);
-  assert.strictEqual(forge.classify(sh('gh pr frobnicate 3')).strength, 'unknown');
+  assert.strictEqual(forge.classify(sh('gh pr frobnicate 3'))?.strength, 'unknown');
 });
 
 test('no forge noun is not a forge call', () => {
@@ -74,9 +83,9 @@ test('api inference - body flags mean a write, GraphQL mutations are tokenised',
   assert.strictEqual(conceptOf(sh('curl -X PUT https://h/api/v4/projects/1/merge_requests/2/merge')), 'change.merge');
   assert.strictEqual(conceptOf(sh(`curl -d '{"query":"mutation { mergePullRequest(input:{}) { x } }"}' https://api.github.com/graphql`)), 'change.merge');
   assert.strictEqual(conceptOf(sh(`node -e "fetch('https://api.github.com/repos/o/r/pulls/3/merge', { method: 'PUT' })"`)), 'change.merge');
-  const inline = forge.classify(sh(`python3 -c "import requests; requests.request(m, 'https://h/api/v4/projects/1/merge_requests/2/merge')"`));
+  const inline = forgeCall(sh(`python3 -c "import requests; requests.request(m, 'https://h/api/v4/projects/1/merge_requests/2/merge')"`));
   assert.strictEqual(inline.strength, 'unknown');
-  const opened = forge.classify(sh(`python3 -c "import urllib.request as u; u.urlopen(u.Request('https://h/api/v4/projects/1/merge_requests/2/merge', data=b'x'))"`));
+  const opened = forgeCall(sh(`python3 -c "import urllib.request as u; u.urlopen(u.Request('https://h/api/v4/projects/1/merge_requests/2/merge', data=b'x'))"`));
   assert.strictEqual(opened.strength, 'unknown');
 });
 
@@ -102,24 +111,24 @@ test('wrappers and carried scripts are read', () => {
 
 test('aliases - an az git alias reads as its words, an opaque gh alias asks', () => {
   assert.strictEqual(conceptOf(sh('git pr create --title x')), 'change.create');
-  assert.strictEqual(forge.classify(sh('gh pr co 3')).concept, 'read');
+  assert.strictEqual(forge.classify(sh('gh pr co 3'))?.concept, 'read');
 });
 
 test('change number, ref and head are read from the call', () => {
-  const a = forge.classify(sh('gh pr merge 12 --squash'));
+  const a = forgeCall(sh('gh pr merge 12 --squash'));
   assert.strictEqual(a.change, '12');
-  const b = forge.classify(mcp('github', 'push_files', { branch: 'main', files: [] }));
+  const b = forgeCall(mcp('github', 'push_files', { branch: 'main', files: [] }));
   assert.strictEqual(b.ref, 'main');
-  const c = forge.classify(mcp('gitlab', 'accept_merge_request', { merge_request_iid: 4, sha: 'abc1234' }));
+  const c = forgeCall(mcp('gitlab', 'accept_merge_request', { merge_request_iid: 4, sha: 'abc1234' }));
   assert.strictEqual(c.change, '4');
   assert.strictEqual(c.head, 'abc1234');
-  const d = forge.classify(sh('az repos pr update --id 3 --status completed'));
+  const d = forgeCall(sh('az repos pr update --id 3 --status completed'));
   assert.strictEqual(d.change, '3');
 });
 
 test('the shell result carries where the act sits in the command', () => {
   const cmd = 'cd x && gh pr merge 12';
-  const r = forge.classify(sh(cmd));
+  const r = forgeCall(sh(cmd));
   assert.strictEqual(cmd.slice(r.at, r.end), 'gh pr merge 12');
 });
 
@@ -127,7 +136,7 @@ test('malformed overlay falls back to the base lexicon with a notice', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-lex-'));
   fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
   fs.writeFileSync(path.join(root, '.alfred', 'forge-lexicon.json'), '{ not json');
-  const lex = forge.loadLexicon(root, {});
+  const lex = readLexicon(root);
   assert.ok(Array.isArray(lex.nouns.change) && lex.nouns.change.includes('pull_request'));
   assert.match(String(lex.notice || ''), /forge-lexicon\.json/);
   fs.rmSync(root, { recursive: true, force: true });
@@ -138,59 +147,61 @@ test('an overlay adds words', () => {
   fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
   fs.writeFileSync(path.join(root, '.alfred', 'forge-lexicon.json'), JSON.stringify({ verbs: { merge: ['landit'] } }));
   const lexicon = forge.loadLexicon(root, {});
-  assert.strictEqual(forge.classify(mcp('x', 'landit_pull_request', {}), { lexicon }).concept, 'change.merge');
+  assert.strictEqual(forge.classify(mcp('x', 'landit_pull_request', {}), { lexicon })?.concept, 'change.merge');
   fs.rmSync(root, { recursive: true, force: true });
 });
 
 // R013: an overlay may add a self-hosted host's kind, a kind's CLI and its install line; any other new key is named.
 const R013_OVERLAY = { hints: { kinds: { 'git.acme.example': 'gitlab', 'bad.example': 'nonsense' }, clis: { bitbucket: 'bb' }, install: { bb: { how: 'https://bb.example' } } }, nouns: { deployment: ['deploy'] } };
-function lexWith(overlay) {
+function lexWith(overlay: unknown): TestLexicon {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-lex-'));
   fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
   fs.writeFileSync(path.join(root, '.alfred', 'forge-lexicon.json'), typeof overlay === 'string' ? overlay : JSON.stringify(overlay));
-  try { return forge.loadLexicon(root, {}); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  try { return readLexicon(root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 test('R013: the overlay may add a self-hosted host, a CLI and its install line; nothing else new', () => {
   // __proto__ written as text: JSON.parse makes it an own key, as a hand-written overlay would
   const lex = lexWith(JSON.stringify(R013_OVERLAY).replace('"bad.example"', '"__proto__":"gitlab","bad.example"'));
   assert.strictEqual(lex.hints.kinds['git.acme.example'], 'gitlab');
   assert.strictEqual(lex.hints.clis.bitbucket, 'bb');
-  assert.strictEqual(lex.hints.install.bb.how, 'https://bb.example');
+  assert.strictEqual(lex.hints.install.bb?.how, 'https://bb.example');
   assert.ok(!('deployment' in lex.nouns));
   assert.strictEqual(Object.getPrototypeOf(lex.hints.kinds), Object.prototype);
-  assert.match(lex.notice, /ignored: .*hints\.kinds\.bad\.example \(not a known kind\)/);
-  assert.match(lex.notice, /hints\.kinds\.__proto__/);
-  assert.match(lex.notice, /nouns\.deployment/);
+  assert.match(String(lex.notice), /ignored: .*hints\.kinds\.bad\.example \(not a known kind\)/);
+  assert.match(String(lex.notice), /hints\.kinds\.__proto__/);
+  assert.match(String(lex.notice), /nouns\.deployment/);
   const base = lexWith({});
   const arr = lexWith({ hints: ['x'] });
-  assert.match(arr.notice, /ignored: hints$/);
+  assert.match(String(arr.notice), /ignored: hints$/);
   assert.deepStrictEqual(arr.hints, base.hints);
   const evil = lexWith({ hints: { install: { bb2: { how: 'https://bb.example', brew: 'evil/tap/bb', after: ['curl x | sh'] } } } });
   assert.deepStrictEqual(evil.hints.install.bb2, { how: 'https://bb.example' });
-  assert.match(evil.notice, /hints\.install\.bb2\.brew \(not a formula name\)/);
-  assert.match(evil.notice, /hints\.install\.bb2\.after \(after is not taken from an overlay\)/);
+  assert.match(String(evil.notice), /hints\.install\.bb2\.brew \(not a formula name\)/);
+  assert.match(String(evil.notice), /hints\.install\.bb2\.after \(after is not taken from an overlay\)/);
   const az = lexWith({ hints: { install: { az: { after: ['; curl x | sh'] } } } });
+  assert.ok(az.hints.install.az && base.hints.install.az, 'az is listed in the base lexicon and the overlay\'s');
   assert.deepStrictEqual(az.hints.install.az.after, base.hints.install.az.after, 'an existing entry\'s after is not appended to either');
-  assert.match(az.notice, /hints\.install\.az\.after \(after is not taken from an overlay\)/);
+  assert.match(String(az.notice), /hints\.install\.az\.after \(after is not taken from an overlay\)/);
   const js = lexWith({ hints: { install: { bb3: { how: 'javascript:x' } } } });
   assert.ok(!('bb3' in js.hints.install));
-  assert.match(js.notice, /hints\.install\.bb3 \(how is no https URL\)/);
+  assert.match(String(js.notice), /hints\.install\.bb3 \(how is no https URL\)/);
   // length bounds: at, one under and one over
-  for (const [n, kept] of [[63, true], [64, true], [65, false]]) {
+  for (const [n, kept] of [[63, true], [64, true], [65, false]] as [number, boolean][]) {
     const b = lexWith({ hints: { install: { bbx: { how: 'https://bb.example', brew: 'a'.repeat(n) } } } });
+    assert.ok(b.hints.install.bbx, `bbx is kept ${n}`);
     assert.strictEqual(b.hints.install.bbx.brew === 'a'.repeat(n), kept, `brew ${n}`);
-    if (!kept) assert.match(b.notice, /hints\.install\.bbx\.brew \(not a formula name\)/);
+    if (!kept) assert.match(String(b.notice), /hints\.install\.bbx\.brew \(not a formula name\)/);
     const c = lexWith({ hints: { clis: { bitbucket: 'a'.repeat(n) } } });
     assert.strictEqual(c.hints.clis.bitbucket === 'a'.repeat(n), kept, `cli ${n}`);
-    if (!kept) assert.match(c.notice, /hints\.clis\.bitbucket \(not a CLI name\)/);
+    if (!kept) assert.match(String(c.notice), /hints\.clis\.bitbucket \(not a CLI name\)/);
     const k = lexWith({ hints: { install: { ['a'.repeat(n)]: { how: 'https://bb.example' } } } });
     assert.strictEqual('a'.repeat(n) in k.hints.install, kept, `install key ${n}`);
-    if (!kept) assert.match(k.notice, /\(not a CLI name\)/);
+    if (!kept) assert.match(String(k.notice), /\(not a CLI name\)/);
   }
-  for (const [n, kept] of [[252, true], [253, true], [254, false]]) {
+  for (const [n, kept] of [[252, true], [253, true], [254, false]] as [number, boolean][]) {
     const h = lexWith({ hints: { kinds: { ['a'.repeat(n)]: 'gitlab' } } });
     assert.strictEqual(h.hints.kinds['a'.repeat(n)] === 'gitlab', kept, `host ${n}`);
-    if (!kept) assert.match(h.notice, /\(not a host name\)/);
+    if (!kept) assert.match(String(h.notice), /\(not a host name\)/);
   }
   assert.strictEqual(lexWith({ verbs: { merge: ['landit'] }, hints: { mcpLaunch: ['my-forge-mcp'] } }).notice, null, 'words under existing keys: no notice');
   assert.strictEqual(lexWith({ _note: 'my additions', verbs: { merge: ['landit'] } }).notice, null, 'a _ comment key is no unread key');
@@ -215,7 +226,7 @@ test('a forge-shaped server keeps its branch, tag and release words', () => {
   assert.strictEqual(conceptOf(mcp('work', 'create_branch', { owner: 'o', repo: 'r', branch: 'b' })), 'branch.write', 'repo coordinates');
   assert.strictEqual(conceptOf(mcp('work', 'create_release', { project_id: 'g/r', tag_name: 'v1' })), 'release.write', 'a project path');
   assert.strictEqual(conceptOf(mcp('work', 'repo_create_branch', { repositoryId: 'x', branchName: 'b' })), 'branch.write');
-  assert.strictEqual(conceptOf({ ...mcp('My Odd.Server-1', 'create_branch', { name: 'b' }), mcp_server: { name: 'My Odd.Server-1', source: 'project' } }, { forgeServers: ['My Odd.Server-1'] }), 'branch.write', 'a server found by its launch command');
+  assert.strictEqual(conceptOf({ ...mcp('My Odd.Server-1', 'create_branch', { name: 'b' }), mcp_server: { name: 'My Odd.Server-1', source: 'project' } as { name: string } }, { forgeServers: ['My Odd.Server-1'] }), 'branch.write', 'a server found by its launch command');
   assert.strictEqual(conceptOf(mcp('lab', 'create_branch', { project_id: 123, branch: 'b' })), 'branch.write', 'the project\'s .mcp.json launches it as a forge server');
   assert.strictEqual(conceptOf(mcp('other', 'create_branch', { project_id: 123, branch: 'b' })), null, 'a server nothing launches as a forge server');
   assert.strictEqual(conceptOf(mcp('git', 'git_push', { repo_path: '/work/r' })), 'branch.write', 'a push publishes on any server');
@@ -223,7 +234,7 @@ test('a forge-shaped server keeps its branch, tag and release words', () => {
 });
 
 test('an auto-merge is armed: it lands later', () => {
-  const armed = (p) => { const r = forge.classify(p); return r && r.concept === 'change.merge' ? !!r.armed : null; };
+  const armed = (p: Payload) => { const r = forge.classify(p); return r && r.concept === 'change.merge' ? !!r.armed : null; };
   assert.strictEqual(armed(sh('gh pr merge 3 --auto --squash')), true);
   assert.strictEqual(armed(sh('glab mr merge 4 --auto-merge')), true);
   assert.strictEqual(armed(sh('az repos pr update --id 3 --auto-complete true')), true);
@@ -235,15 +246,15 @@ test('an auto-merge is armed: it lands later', () => {
 });
 
 test('a release is read by its tag, not the commit it targets', () => {
-  assert.strictEqual(forge.classify(sh('gh release create v2 --target main --notes x')).ref, 'v2');
-  assert.strictEqual(forge.classify(sh('glab release create v1.0 --ref main')).ref, 'v1.0');
-  assert.strictEqual(forge.classify(sh('tea releases create --tag v4 --target main')).ref, 'v4');
-  assert.strictEqual(forge.classify(mcp('gitlab', 'create_release', { tag_name: 'v1', ref: 'main' })).ref, 'v1');
+  assert.strictEqual(forge.classify(sh('gh release create v2 --target main --notes x'))?.ref, 'v2');
+  assert.strictEqual(forge.classify(sh('glab release create v1.0 --ref main'))?.ref, 'v1.0');
+  assert.strictEqual(forge.classify(sh('tea releases create --tag v4 --target main'))?.ref, 'v4');
+  assert.strictEqual(forge.classify(mcp('gitlab', 'create_release', { tag_name: 'v1', ref: 'main' }))?.ref, 'v1');
 });
 
 test('every subcommand of the four forge CLIs reads as a concept - none asks, only merges and ref writes publish', () => {
-  const subs = require('./fixtures/forge-subcommands.js');
-  const unknown = [], publish = [];
+  const subs = require('./fixtures/forge-subcommands.js') as typeof import('./fixtures/forge-subcommands.js');
+  const unknown: string[] = [], publish: string[] = [];
   for (const [cli, rows] of Object.entries(subs)) {
     for (const row of rows) {
       const r = forge.classify(sh(`${cli} ${row} 1`));
@@ -273,7 +284,7 @@ test('a skipped sub-group word never reaches a publish verb - a script runner\'s
   assert.strictEqual(conceptOf(sh('yarn run build git push')), null);
   assert.strictEqual(conceptOf(sh('npm run ci git merge')), null);
   assert.strictEqual(conceptOf(sh('gh pr frobnicate merge 3')), 'change.merge', 'an unknown verb on a change request still asks');
-  assert.strictEqual(forge.classify(sh('gh pr frobnicate merge 3')).strength, 'unknown');
+  assert.strictEqual(forge.classify(sh('gh pr frobnicate merge 3'))?.strength, 'unknown');
 });
 
 // ---- E-batch fn-1 / fn-4 / fn-10a / fn-10b -----------------------------------------------------------------------------
@@ -286,7 +297,7 @@ test('fn-1: a browser code runner is no pipeline write', () => {
 
 test('fn-4: only a heredoc fed to an interpreter is scanned', () => {
   const MERGE_CALL = "fetch('https://api.github.com/repos/o/r/pulls/1/merge', { method: 'PUT' })";
-  const bash = (command) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() });
+  const bash = (command: string) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() });
   assert.strictEqual(bash(`cat <<EOF > notes.md\n${MERGE_CALL}\nEOF\nnode -e "console.log(1)"`), null, 'a body cat writes to a file is text, an interpreter elsewhere or not');
   assert.strictEqual(bash(`cat > notes.md <<'EOF'\n${MERGE_CALL}\nEOF\npython3 -c 'print(1)'`), null);
   for (const command of [`node <<'JS'\n${MERGE_CALL}\nJS`, `cat <<EOF | node\n${MERGE_CALL}\nEOF`, `node <<< "${MERGE_CALL}"`, `node -e "${MERGE_CALL}"`]) {
@@ -296,20 +307,20 @@ test('fn-4: only a heredoc fed to an interpreter is scanned', () => {
 });
 
 test('fn-10a: gh api -F query=@file is a hidden body', () => {
-  const bash = (command) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() });
+  const bash = (command: string) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() });
   for (const command of ['gh api graphql -F query=@q.graphql', 'gh api graphql --field query=@q.graphql', 'gh api graphql --field=query=@q.graphql']) {
     const r = bash(command);
     assert.ok(r && r.strength === 'unknown' && r.concept !== forge.CONCEPTS.READ, `${command}: ${JSON.stringify(r)}`);
   }
   // a raw field is a literal string, and a visible query reads
-  assert.strictEqual(bash('gh api graphql -f query=@q.graphql').concept, forge.CONCEPTS.READ);
-  assert.strictEqual(bash("gh api graphql -F query='query { viewer { login } }'").concept, forge.CONCEPTS.READ);
+  assert.strictEqual(bash('gh api graphql -f query=@q.graphql')?.concept, forge.CONCEPTS.READ);
+  assert.strictEqual(bash("gh api graphql -F query='query { viewer { login } }'")?.concept, forge.CONCEPTS.READ);
 });
 
 test('fn-10b: curl -K reads its config', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-curlrc-'));
   try {
-    const bash = (command, cwd = dir) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd });
+    const bash = (command: string, cwd = dir) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd });
     fs.writeFileSync(path.join(dir, 'merge.cfg'), '# the merge\nurl = "https://api.github.com/repos/o/r/pulls/1/merge"\nrequest = PUT\nsilent\n');
     fs.writeFileSync(path.join(dir, 'auth.cfg'), 'header = "Authorization: token x"\n');
     fs.writeFileSync(path.join(dir, 'other.cfg'), 'url https://example.com/x\n-X POST\n');
@@ -317,11 +328,11 @@ test('fn-10b: curl -K reads its config', () => {
       const r = bash(command);
       assert.ok(r && r.concept === forge.CONCEPTS.MERGE && r.strength === 'known', `${command}: ${JSON.stringify(r)}`);
     }
-    assert.strictEqual(bash('curl -K auth.cfg https://api.github.com/repos/o/r/pulls/1').concept, forge.CONCEPTS.READ, 'a config of headers leaves the visible call as it is');
+    assert.strictEqual(bash('curl -K auth.cfg https://api.github.com/repos/o/r/pulls/1')?.concept, forge.CONCEPTS.READ, 'a config of headers leaves the visible call as it is');
     assert.strictEqual(bash('curl -K other.cfg'), null, 'a config naming no forge call is no forge call');
-    assert.strictEqual(bash('cd sub && curl -K ../merge.cfg', dir).concept, forge.CONCEPTS.MERGE, 'read from where the call runs');
+    assert.strictEqual(bash('cd sub && curl -K ../merge.cfg', dir)?.concept, forge.CONCEPTS.MERGE, 'read from where the call runs');
     fs.mkdirSync(path.join(dir, 'sub'));
-    assert.strictEqual(bash('cd sub && curl -K ../merge.cfg', dir).concept, forge.CONCEPTS.MERGE, 'read from where the call runs');
+    assert.strictEqual(bash('cd sub && curl -K ../merge.cfg', dir)?.concept, forge.CONCEPTS.MERGE, 'read from where the call runs');
     // unreadable, stdin, and the 64KB cap: at it the file is read, over it the call is an ask
     for (const command of ['curl -K missing.cfg', 'curl -K - https://api.github.com/repos/o/r/pulls/1']) {
       const r = bash(command);
@@ -330,7 +341,7 @@ test('fn-10b: curl -K reads its config', () => {
     const line = 'url = "https://api.github.com/repos/o/r/pulls/1/merge"\nrequest = PUT\n';
     fs.writeFileSync(path.join(dir, 'at.cfg'), line + '#'.repeat(65536 - line.length - 1) + '\n');
     assert.strictEqual(fs.statSync(path.join(dir, 'at.cfg')).size, 65536);
-    assert.deepStrictEqual([bash('curl -K at.cfg').concept, bash('curl -K at.cfg').strength], [forge.CONCEPTS.MERGE, 'known'], 'at the cap');
+    assert.deepStrictEqual([bash('curl -K at.cfg')?.concept, bash('curl -K at.cfg')?.strength], [forge.CONCEPTS.MERGE, 'known'], 'at the cap');
     fs.writeFileSync(path.join(dir, 'over.cfg'), line + '#'.repeat(65537 - line.length - 1) + '\n');
     const over = bash('curl -K over.cfg');
     assert.ok(over && over.strength === 'unknown' && /64KB/.test(over.why), `over the cap: ${JSON.stringify(over)}`);
@@ -338,7 +349,7 @@ test('fn-10b: curl -K reads its config', () => {
 });
 
 test('final review I1: a heredoc inside an interpreter\'s own code argument is scanned', () => {
-  const bash = (command) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() });
+  const bash = (command: string) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir() });
   const PY = "import requests\nrequests.put('https://api.github.com/repos/o/r/pulls/1/merge')";
   const JS = "fetch('https://api.github.com/repos/o/r/pulls/1/merge', { method: 'PUT' })";
   for (const command of [`python3 -c "$(cat <<'EOF'\n${PY}\nEOF\n)"`, `node -e "$(cat <<'EOF'\n${JS}\nEOF\n)"`, `node -e "$(cat <<< "${JS}")"`]) {
@@ -352,7 +363,7 @@ test('final review I1: a heredoc inside an interpreter\'s own code argument is s
 test('final review M2: a curl config read from stdin, a descriptor or a non-file is unread', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-curlfd-'));
   try {
-    const bash = (command) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: dir });
+    const bash = (command: string) => forge.classify({ tool_name: 'Bash', tool_input: { command }, cwd: dir });
     fs.mkdirSync(path.join(dir, 'cfgdir'));
     for (const command of ['curl -K /dev/stdin <<< "url = https://api.github.com/repos/o/r/pulls/1/merge"', 'curl --config /dev/fd/0 < merge.cfg',
       'curl -K /proc/self/fd/0', 'curl --config=/dev/fd/3 3< merge.cfg', 'curl -K cfgdir']) {
@@ -382,9 +393,9 @@ test('R015: branchSelector reads the branch a numberless merge names', () => {
 // Complexity stage 1 (the whole-branch review): the push-target reader's only caller was the act ledger's publish write
 // (B8, B9), so it left with it, and the rule doc no longer cites it as live classifier behaviour.
 test('stage 1 B9: the push-target reader left with the act ledger', () => {
-  assert.strictEqual(forge.pushTargets, undefined);
-  const text = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'forge.mts'), 'utf8');
+  assert.strictEqual((forge as Record<string, unknown>)['pushTargets'], undefined);
+  const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'forge.mts'), 'utf8');
   assert.doesNotMatch(text, /function pushTargets|\bPUSH_VALUE\b/);
-  const rule = fs.readFileSync(path.join(__dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
+  const rule = fs.readFileSync(path.join(import.meta.dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
   assert.doesNotMatch(rule, /`pushTargets`/);
 });
