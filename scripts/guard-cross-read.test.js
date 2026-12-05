@@ -267,8 +267,8 @@ test('HOME set to a filesystem root is no home: nothing is in the zone', { skip:
   passes(fx, read(process.execPath), { HOME: root, USERPROFILE: root }, 'a system file: the node binary');
 }));
 
-test('cross-read.js: the pure parts of the read half', () => {
-  const cross = require('../stack/hooks/cross-read.js');
+test('cross-read.mts: the pure parts of the read half', () => {
+  const cross = require('../stack/hooks/cross-read.mts');
   assert.strictEqual(cross.globPrefix('C:/**/*.db'), 'C:\\', 'a bare drive is the drive root, not the drive\'s cwd');
   assert.strictEqual(cross.globPrefix('c:\\**\\x'), 'c:\\');
   assert.strictEqual(cross.globPrefix('C:/Users/**/x'), 'C:/Users');
@@ -290,19 +290,19 @@ test('cross-read.js: the pure parts of the read half', () => {
   assert.match(cross.readText(hits.slice(0, 1), { boundary: '/b', homes: [], seat: true, platform: 'linux' }), /A subagent does not read outside/);
 });
 
-test('cross-read.js ships with the copied hooks, and a guard beside no copy of it reads nothing', withFixture((fx) => {
-  assert.ok(require('./install/alfred-code.js').HOOK_MODULES.includes('cross-read.js'), 'the copy route carries it');
+test('cross-read.mts ships with the copied hooks, and a guard beside no copy of it reads nothing', withFixture((fx) => {
+  assert.ok(require('./install/alfred-code.js').HOOK_MODULES.includes('cross-read.mts'), 'the copy route carries it');
   const hooks = path.join(__dirname, '..', 'stack', 'hooks');
   const copy = path.join(fx.outer, 'hooks-copy');
   fs.mkdirSync(copy);
-  for (const f of fs.readdirSync(hooks)) if (fs.statSync(path.join(hooks, f)).isFile() && f !== 'cross-read.js') fs.copyFileSync(path.join(hooks, f), path.join(copy, f));
+  for (const f of fs.readdirSync(hooks)) if (fs.statSync(path.join(hooks, f)).isFile() && f !== 'cross-read.mts') fs.copyFileSync(path.join(hooks, f), path.join(copy, f));
   const runCopy = () => spawnSync(process.execPath, [path.join(copy, 'guard-cross-project-write.js')], {
     cwd: fx.proj, encoding: 'utf8', env: envOf(fx), input: JSON.stringify({ cwd: fx.proj, session_id: 'xr', hook_event_name: 'PreToolUse', ...read(fx.other) }),
   });
   const without = runCopy();
   assert.strictEqual(without.status, 0, without.stderr);
   assert.strictEqual(without.stdout, '', 'the read half fails open with the module missing');
-  fs.copyFileSync(path.join(hooks, 'cross-read.js'), path.join(copy, 'cross-read.js'));
+  fs.copyFileSync(path.join(hooks, 'cross-read.mts'), path.join(copy, 'cross-read.mts'));
   assert.strictEqual(verdictOf(runCopy()), 'ask', 'the same copy asks once the module is beside it');
 }));
 

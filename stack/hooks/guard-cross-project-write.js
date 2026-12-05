@@ -759,10 +759,10 @@ const tool = payload.tool_name;
 // it asks too. No project file opens a read - a sibling is inside only through a workspace join or
 // ALFRED_CODE_ALLOW_WRITE_OUTSIDE, both the user's. `guard-cross-project-write:read` in ALFRED_CODE_HOOKS_OFF turns
 // this half off alone; every stand-down of the guard turns it off too.
-// The pure parts - the named values, the glob prefix, the first-segment test and the prompt text - are `cross-read.js`
+// The pure parts - the named values, the glob prefix, the first-segment test and the prompt text - are `cross-read.mts`
 // (HOOK_MODULES); a copy without it reads nothing past the boundary, as an older copy route did.
 let crossRead = null;
-try { crossRead = require('./cross-read.js'); } catch { /* an older copy route: no read half */ }
+try { crossRead = require('./cross-read.mts'); } catch { /* an older copy route: no read half */ }
 // HOME as a real path; a filesystem root (HOME=/) is no home, since every system path would be in the zone.
 const HOME_REAL = (() => {
   const real = HOME ? realish(HOME) : '';
@@ -974,9 +974,9 @@ const { isVar } = shell;
 // One normaliser per run: shell.anchorAt caches its compiled anchor by this function, so a fresh closure per write recompiled it each time.
 const anchorNorm = (t) => nativePath(expandTilde(shell.unquote(t)));
 const anchorAt = (index) => shell.anchorAt(scan.cds, index, SHELL_CWD, anchorNorm);
-// THE READ HALF on the shell route (the judging is cross-read.js `shellReadHits`): the units are the command itself and each
+// THE READ HALF on the shell route (the judging is cross-read.mts `shellReadHits`): the units are the command itself and each
 // script it carries - a heredoc or here-string into a shell, a `-c` string, a piped-in script, a script file - down to the
-// depth the shared reader scans (`SCAN_LIMITS.depth`, cross-read.js `scriptUnits`: at most eight scripts, each once) - and the
+// depth the shared reader scans (`SCAN_LIMITS.depth`, cross-read.mts `scriptUnits`: at most eight scripts, each once) - and the
 // bodies a runtime is handed. All come from the one scan above (shell-writes.js `scanShell`: `cmds`, `carried` with the
 // `carried` and `runtimes` of each, `runtimes`), so no script file is read, parsed or charged to the scan budget a second time.
 function shellReadHits() {

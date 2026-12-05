@@ -3,9 +3,35 @@
 // of the prompt. A copied hook module (HOOK_MODULES):
 // the guard requires it inside a try and reads nothing past the boundary without it. Nothing here touches the disk, the
 // process or the environment - the guard hands in what it knows.
-const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
-const READ_PATHS_SHOWN = 3;
-const READ_BRANCH = Object.freeze({ read: 'read-outside', search: 'search-outside' });
+interface ShellWord { raw: string; s: number }
+interface ShellRedirect { op: string; target: ShellWord }
+interface ShellCandidateWord { name: string; at: number; chain: readonly string[] }
+interface ShellCommand { redirs: readonly ShellRedirect[]; cands: readonly ShellCandidateWord[]; words: readonly ShellWord[] }
+interface ArgEntry { word: ShellWord; text: string; search: boolean }
+interface PathCandidate { text: string; index: number; search: boolean; scanned: boolean }
+interface FlagSpec { pattern: RegExp; file: RegExp | null; none: RegExp | null; values: Set<string> }
+interface ReadHit { tool: string | undefined; path: string; search: boolean }
+interface ScanUnit { cmds: readonly ShellCommand[]; expandVars: (text: string, at: number) => string; anchorAt: (at: number) => string | undefined; texts?: readonly { text: string; index: number }[] }
+interface ReadEnv {
+  dequote: (raw: string) => string;
+  isVar: (word: string) => boolean;
+  platform: string;
+  tool?: string | undefined;
+  root: string;
+  cwd: string;
+  resolve: (word: string, base: string) => string;
+  exists: (path: string) => boolean;
+  key: (path: string) => string;
+  inZone: (path: string) => boolean;
+  searchZone: (path: string) => boolean;
+}
+interface ReadTextOptions { boundary: string; homes: readonly (string | null | undefined)[]; seat?: boolean | undefined; platform: string }
+interface CarryingUnit<Entry> { carried?: readonly Entry[] | undefined; key?: string | undefined }
+type Dequote = (raw: string) => string;
+
+export const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
+export const READ_PATHS_SHOWN = 3;
+export const READ_BRANCH = Object.freeze({ read: 'read-outside', search: 'search-outside' });
 const READ_NEXT_STEP = 'Stay inside the workspace, or ask the user in chat why the files past it are needed before trying again - do not reach them by another command. The user can join that project to the workspace, or list it in ALFRED_CODE_ALLOW_WRITE_OUTSIDE.';
 const READ_SEAT_STEP = "A subagent does not read outside its session's workspace: stop this step and say in your result which files past it you needed - the main session asks the user.";
 const READ_GLOB_CHAR = /[*?[{]/;
@@ -13,13 +39,13 @@ const BARE_DRIVE = /^[A-Za-z]:$/;
 // Folders under HOME that hold tools, not projects.
 const TOOLCHAIN_SEGMENTS = Object.freeze(['go/pkg', 'miniconda3', 'anaconda3', 'miniforge3', 'snap', 'Android', 'flutter', 'sdk', 'development/flutter']);
 // The folders the OS keeps apart from user work, by platform.
-const OS_FOLDER = Object.freeze({ darwin: 'library', win32: 'appdata' });
+const OS_FOLDER: Readonly<Record<string, string>> = Object.freeze({ darwin: 'library', win32: 'appdata' });
 
 // The shell route: at most 64 existing paths are judged per command, 512 words looked at and 8 carried scripts read (work,
 // never time).
-const SHELL_PATHS_MAX = 64;
+export const SHELL_PATHS_MAX = 64;
 const SHELL_WORDS_MAX = 512;
-const SHELL_SCRIPTS_MAX = 8;
+export const SHELL_SCRIPTS_MAX = 8;
 const PROSE_VERBS = new Set(['echo', 'printf']);
 // `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand
 // before the `F` in a cluster (`-aF<file>`), so `-mFoo` stays a message. `-F-` is stdin, and a `~` right after the flag is no home
@@ -42,18 +68,18 @@ const PROSE_FLAGS = new Set(['-m', '--message', '--body', '--title', '--notes', 
 // that take the next word, one set for each verb.
 const EQ_PATTERN = /^(?:-e|--regexp)$/;
 const EQ_FILE = /^(?:-f|--file)$/;
-const GREP_FLAGS = Object.freeze({ pattern: EQ_PATTERN, file: EQ_FILE, none: null, values: new Set(['-A', '-B', '-C', '-m', '-d', '-D', '--include', '--exclude', '--exclude-dir',
+const GREP_FLAGS: FlagSpec = Object.freeze({ pattern: EQ_PATTERN, file: EQ_FILE, none: null, values: new Set(['-A', '-B', '-C', '-m', '-d', '-D', '--include', '--exclude', '--exclude-dir',
   '--exclude-from', '--max-count', '--context', '--after-context', '--before-context', '--label', '--binary-files', '--devices', '--directories']) });
-const RG_FLAGS = Object.freeze({ pattern: EQ_PATTERN, file: EQ_FILE, none: /^--(?:files|type-list)$/, values: new Set(['-A', '-B', '-C', '-m', '-g', '-t', '-T', '-j', '-d', '-M', '-E', '-r',
+const RG_FLAGS: FlagSpec = Object.freeze({ pattern: EQ_PATTERN, file: EQ_FILE, none: /^--(?:files|type-list)$/, values: new Set(['-A', '-B', '-C', '-m', '-g', '-t', '-T', '-j', '-d', '-M', '-E', '-r',
   '--glob', '--iglob', '--type', '--type-not', '--max-filesize', '--color', '--threads', '--context', '--max-depth', '--max-count', '--after-context', '--before-context', '--replace',
   '--engine', '--encoding', '--path-separator', '--pre', '--pre-glob', '--sort', '--sortr', '--max-columns', '--ignore-file', '--type-add', '--type-clear', '--colors']) });
 // ag and ack: `-g` takes a file-name pattern in place of the search pattern, and `-f` is no file flag - ack's `-f` lists the
 // files it would search, with no pattern at all.
-const AG_FLAGS = Object.freeze({ pattern: /^-g$/, file: null, none: null, values: new Set(['-A', '-B', '-C', '-G', '-m', '-p', '-W', '--depth', '--ignore', '--ignore-dir',
+const AG_FLAGS: FlagSpec = Object.freeze({ pattern: /^-g$/, file: null, none: null, values: new Set(['-A', '-B', '-C', '-G', '-m', '-p', '-W', '--depth', '--ignore', '--ignore-dir',
   '--file-search-regex', '--path-to-ignore', '--workers', '--pager', '--max-count']) });
-const ACK_FLAGS = Object.freeze({ pattern: /^-g$/, file: null, none: /^-f$/, values: new Set(['-A', '-B', '-C', '-m', '-t', '--ignore-dir', '--ignore-file', '--type', '--max-count',
+const ACK_FLAGS: FlagSpec = Object.freeze({ pattern: /^-g$/, file: null, none: /^-f$/, values: new Set(['-A', '-B', '-C', '-m', '-t', '--ignore-dir', '--ignore-file', '--type', '--max-count',
   '--after-context', '--before-context', '--context', '--pager']) });
-const PATTERN_VERBS = new Map([['grep', GREP_FLAGS], ['egrep', GREP_FLAGS], ['fgrep', GREP_FLAGS], ['rg', RG_FLAGS], ['ag', AG_FLAGS], ['ack', ACK_FLAGS]]);
+const PATTERN_VERBS = new Map<string, FlagSpec>([['grep', GREP_FLAGS], ['egrep', GREP_FLAGS], ['fgrep', GREP_FLAGS], ['rg', RG_FLAGS], ['ag', AG_FLAGS], ['ack', ACK_FLAGS]]);
 const SHORT_CLUSTER = /^-[A-Za-z]{2,}$/;
 // A verb whose every plain word is a root it walks, and the ones that walk only with a recursion flag.
 const ROOT_VERBS = new Set(['fd', 'fdfind', 'tree', 'du', 'locate', 'plocate']);
@@ -80,14 +106,14 @@ const PATH_IN_TEXT = /(?<![\w.~/\\:-])(?:~[\\/]|\$\{?(?:HOME|USERPROFILE)\}?[\\/
 const POWERSHELL_TOOL = /^PowerShell$/i;
 const READ_ALSO = 'Blocked: this call also reads outside this workspace (No keeps the work workspace only) - ';
 
-const foldsCase = (platform) => platform === 'win32' || platform === 'darwin';
-const foldFor = (platform) => (foldsCase(platform) ? (text) => String(text).toLowerCase() : (text) => String(text));
+const foldsCase = (platform: string) => platform === 'win32' || platform === 'darwin';
+const foldFor = (platform: string): ((text: string) => string) => (foldsCase(platform) ? (text) => String(text).toLowerCase() : (text) => String(text));
 
 // The segments of a glob pattern before its first glob character, as a path ('' when none leads it). A bare drive
 // (`C:/**/*.db`) is the drive's root: `C:` alone names the drive's own working folder.
-function globPrefix(pattern) {
+export function globPrefix(pattern: string): string {
   const segments = pattern.split(/[\\/]/);
-  const fixed = [];
+  const fixed: string[] = [];
   for (const segment of segments) { if (READ_GLOB_CHAR.test(segment)) break; fixed.push(segment); }
   const prefix = fixed.join('/');
   if (BARE_DRIVE.test(prefix)) return `${prefix}\\`;
@@ -96,7 +122,7 @@ function globPrefix(pattern) {
 
 // Whether the first folders of a path under HOME (its segments, home-relative) are a dot-folder, the OS folder or a
 // toolchain folder: not a project's work.
-function firstSegmentApart(segments, platform) {
+export function firstSegmentApart(segments: readonly string[], platform: string): boolean {
   const fold = foldFor(platform);
   const first = fold(segments[0] || '');
   if (first.startsWith('.') || first === OS_FOLDER[platform]) return true;
@@ -105,8 +131,8 @@ function firstSegmentApart(segments, platform) {
 }
 
 // ~/... in a shown path, whichever spelling of HOME it starts with.
-function shownPath(target, homes, platform) {
-  const fold = platform === 'win32' ? (text) => text.toLowerCase() : (text) => text;
+export function shownPath(target: string, homes: readonly (string | null | undefined)[], platform: string): string {
+  const fold = platform === 'win32' ? (text: string) => text.toLowerCase() : (text: string) => text;
   const sep = platform === 'win32' ? '\\' : '/';
   for (const home of homes) {
     if (home && fold(target) === fold(home)) return '~';
@@ -117,7 +143,7 @@ function shownPath(target, homes, platform) {
 
 // The prompt text: the first three paths with a count of the rest, then the next step for a session or a subagent. The
 // words the user must see come before the paths (askOrBlock shows the first sentence).
-function readText(hits, { boundary, homes, seat, platform }) {
+export function readText(hits: readonly [ReadHit, ...ReadHit[]], { boundary, homes, seat, platform }: ReadTextOptions): string {
   const names = hits.slice(0, READ_PATHS_SHOWN).map((hit) => shownPath(hit.path, homes, platform)).join(', ');
   const more = hits.length > READ_PATHS_SHOWN ? ` and ${hits.length - READ_PATHS_SHOWN} more` : '';
   return `${hits[0].tool} reads outside this workspace (it ends at ${shownPath(boundary, homes, platform)}) - No keeps the work workspace only: ${names}${more}. ` +
@@ -125,47 +151,49 @@ function readText(hits, { boundary, homes, seat, platform }) {
 }
 
 // Whether a word names a place by itself: absolute, `~`-rooted, reaching up with `..`, or a drive path on win32.
-function isExplicitPath(raw, platform) {
+export function isExplicitPath(raw: string, platform: string): boolean {
   return EXPLICIT_PATH.test(raw) || raw === '..' || raw.includes('/../') || (platform === 'win32' && WIN_ABS_PATH.test(raw));
 }
 
 // The flag a word stands for: a short cluster (`-rf`) ends in the flag that may take a value, `--file=x` is `--file`.
-const flagOf = (text) => (SHORT_CLUSTER.test(text) ? `-${text.slice(-1)}` : text.startsWith('--') ? text.split('=')[0] : text);
+const flagOf = (text: string): string => (SHORT_CLUSTER.test(text) ? `-${text.slice(-1)}` : text.startsWith('--') ? text.split('=')[0] as string : text);
 
 // The words of one command word's own arguments that can name a path, as { word, text, search } - `search` marks a root a
 // search verb walks. A pattern, a sentence flag's value and a quoted `~` (a literal name to the shell) are no path.
-function argEntries(name, words, dequote, powershell) {
-  const out = [];
+function argEntries(name: string, words: readonly ShellWord[], dequote: Dequote, powershell: boolean): ArgEntry[] {
+  const out: ArgEntry[] = [];
   const texts = words.map((word) => dequote(word.raw));
-  const keep = (at, text, search) => { if (!(QUOTED_TILDE.test(words[at].raw) && text.startsWith('~'))) out.push({ word: words[at], text, search }); };
+  const keep = (at: number, text: string, search: boolean) => { const word = words[at] as ShellWord; if (!(QUOTED_TILDE.test(word.raw) && text.startsWith('~'))) out.push({ word, text, search }); };
   const finds = FIND_VERBS.has(name);
   const gitFile = name === 'git' && texts.some((text) => GIT_FILE_VERBS.has(text));
   const spec = PATTERN_VERBS.get(name) || null;
-  const recurses = (text) => RECURSE_FLAG.test(text) || ((powershell || POWERSHELL_LISTING_VERB.test(name)) && POWERSHELL_RECURSE_FLAG.test(text));
+  const recurses = (text: string) => RECURSE_FLAG.test(text) || ((powershell || POWERSHELL_LISTING_VERB.test(name)) && POWERSHELL_RECURSE_FLAG.test(text));
   const walks = ROOT_VERBS.has(name) || (LISTING_VERB.test(name) && texts.some(recurses));
-  const patternGiven = (text) => { const flag = flagOf(text); return spec.pattern.test(flag) || (spec.file && spec.file.test(flag)) || (spec.none && spec.none.test(flag)); };
-  let needsPattern = spec !== null && !texts.some(patternGiven);
+  const patternGiven = (given: FlagSpec, text: string) => { const flag = flagOf(text); return given.pattern.test(flag) || (given.file && given.file.test(flag)) || (given.none && given.none.test(flag)); };
+  let needsPattern = spec !== null && !texts.some((text) => patternGiven(spec, text));
   let rootsEnded = false;
   let flagsEnded = false;
   for (let at = 0; at < words.length; at++) {
-    const text = texts[at];
+    const text = texts[at] as string;
+    const word = words[at] as ShellWord;
     const flag = flagOf(text);
     if (!flagsEnded && text === '--') { flagsEnded = true; continue; }
     if (!flagsEnded && spec && spec.pattern.test(flag) && !text.includes('=')) { at++; continue; }
-    if (!flagsEnded && spec && spec.file && spec.file.test(flag) && !text.includes('=')) { if (at + 1 < words.length) keep(at + 1, texts[at + 1], false); at++; continue; }
+    if (!flagsEnded && spec && spec.file && spec.file.test(flag) && !text.includes('=')) { if (at + 1 < words.length) keep(at + 1, texts[at + 1] as string, false); at++; continue; }
     if (!flagsEnded && spec && spec.values.has(flag) && !text.includes('=')) { at++; continue; }
     if (!flagsEnded && !spec && PROSE_FLAGS.has(text)) { at++; continue; }
     if (!flagsEnded && text.startsWith('-')) {
       const attached = gitFile ? GIT_FILE_ATTACHED.exec(text) : null;
       if (attached) {
-        if (attached[1] !== STDIN_WORD && !attached[1].startsWith('~')) out.push({ word: words[at], text: attached[1], search: false });
+        const attachedFile = attached[1] as string;
+        if (attachedFile !== STDIN_WORD && !attachedFile.startsWith('~')) out.push({ word, text: attachedFile, search: false });
         continue;
       }
       const eq = text.indexOf('=');
       if (finds && !FIND_OPTION.test(text)) rootsEnded = true;
       const literalTilde = LITERAL_TILDE_VERBS.includes(name) && LONG_FLAG_TILDE.test(text);
       if (eq > 0 && spec && spec.file && spec.file.test(flag)) { if (!literalTilde) keep(at, text.slice(eq + 1), false); }
-      else if (eq > 0 && !spec && !PROSE_FLAGS.has(text.slice(0, eq)) && !literalTilde) out.push({ word: words[at], text: text.slice(eq + 1), search: false });
+      else if (eq > 0 && !spec && !PROSE_FLAGS.has(text.slice(0, eq)) && !literalTilde) out.push({ word, text: text.slice(eq + 1), search: false });
       continue;
     }
     if (needsPattern) { needsPattern = false; continue; }
@@ -180,10 +208,10 @@ function argEntries(name, words, dequote, powershell) {
 // count when it runs another command with `-exec` - an input redirect's target, a here-string's text and each absolute,
 // `~` or `$HOME` stretch inside a script word of a runtime or a database client's argument. `echo` and `printf` are
 // skipped. `dequote` gives a word as the shell hands it on; `powershell` says the call runs under the PowerShell tool.
-function shellCandidates(cmds, dequote, powershell = false) {
-  const out = [];
-  const push = (text, index, search, scanned) => { if (out.length < SHELL_WORDS_MAX) out.push({ text, index, search, scanned }); };
-  const scanText = (text, index) => { for (const found of text.match(PATH_IN_TEXT) || []) push(found, index, false, true); };
+export function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powershell = false): PathCandidate[] {
+  const out: PathCandidate[] = [];
+  const push = (text: string, index: number, search: boolean, scanned: boolean) => { if (out.length < SHELL_WORDS_MAX) out.push({ text, index, search, scanned }); };
+  const scanText = (text: string, index: number) => { for (const found of text.match(PATH_IN_TEXT) || []) push(found, index, false, true); };
   for (const cmd of cmds) {
     for (const redir of cmd.redirs) {
       const text = dequote(redir.target.raw);
@@ -191,8 +219,7 @@ function shellCandidates(cmds, dequote, powershell = false) {
       else if (redir.op === '<<<') scanText(text, redir.target.s);
     }
     const { cands, words } = cmd;
-    for (let k = 0; k < cands.length; k++) {
-      const cand = cands[k];
+    for (const [k, cand] of cands.entries()) {
       const next = cands[k + 1];
       if (PROSE_VERBS.has(cand.name) || (next && next.chain.includes(cand.name))) continue; // a wrapper's own words are no paths
       const own = words.slice(cand.at + 1, next ? next.at : words.length);
@@ -212,12 +239,12 @@ function shellCandidates(cmds, dequote, powershell = false) {
 // what the guard knows: dequote, isVar, platform, tool, root (the project's), cwd, resolve(word, base), exists,
 // key (the case fold), inZone(path) and searchZone(path). A word is a path by its own shape or, once a `cd` moved the
 // anchor, by being any word; a glob is judged by the folder it starts in. Cheap tests first, the zone test last.
-function shellReadHits(units, env) {
-  const hits = [];
+export function shellReadHits(units: readonly ScanUnit[], env: ReadEnv): ReadHit[] {
+  const hits: ReadHit[] = [];
   const seen = new Set();
   let existing = 0;
   for (const unit of units) {
-    const cands = shellCandidates(unit.cmds, env.dequote, POWERSHELL_TOOL.test(String(env.tool || '')));
+    const cands: PathCandidate[] = shellCandidates(unit.cmds, env.dequote, POWERSHELL_TOOL.test(String(env.tool || '')));
     for (const body of unit.texts || []) for (const found of body.text.match(PATH_IN_TEXT) || []) cands.push({ text: found, index: body.index, search: false, scanned: true });
     for (const cand of cands) {
       if (existing >= SHELL_PATHS_MAX) return hits;
@@ -241,14 +268,15 @@ function shellReadHits(units, env) {
 // shared reader scanned (SCAN_LIMITS.depth). At most `max` scripts in all, so a deep chain shares the cap with a wide one,
 // and a script run again from the same folder (`unit.key`, its path and where it starts) only once, so a cycle ends. The
 // scripts a unit carries are its `carried`, in the shape scanShell hands back; `childOf(parent, entry)` builds each unit.
-function scriptUnits(top, childOf, max = SHELL_SCRIPTS_MAX) {
-  const units = [top];
+export function scriptUnits<Unit extends CarryingUnit<Entry>, Entry>(top: Unit, childOf: (parent: Unit, entry: Entry) => Unit, max = SHELL_SCRIPTS_MAX): Unit[] {
+  const units: Unit[] = [top];
   const seen = new Set();
   let taken = 0;
   for (let at = 0; at < units.length; at++) {
-    for (const entry of units[at].carried || []) {
+    const parent = units[at] as Unit;
+    for (const entry of parent.carried || []) {
       if (taken >= max) return units;
-      const unit = childOf(units[at], entry);
+      const unit = childOf(parent, entry);
       if (unit.key) { if (seen.has(unit.key)) continue; seen.add(unit.key); }
       taken++;
       units.push(unit);
@@ -259,6 +287,4 @@ function scriptUnits(top, childOf, max = SHELL_SCRIPTS_MAX) {
 
 // The text of a call whose own block also reads past the boundary: the clause that says so first, before any path, so
 // the prompt's first sentence keeps it, and the read verdict after it for the model.
-const joinRead = (text, readVerdict) => `${READ_ALSO}${text.replace(/^Blocked: /, '')}\nAlso: ${readVerdict}`;
-
-module.exports = { SHELL_PATHS_MAX, SHELL_SCRIPTS_MAX, scriptUnits, isExplicitPath, shellCandidates, shellReadHits, joinRead, READ_TOOLS, READ_PATHS_SHOWN, READ_BRANCH, globPrefix, firstSegmentApart, shownPath, readText };
+export const joinRead = (text: string, readVerdict: string): string => `${READ_ALSO}${text.replace(/^Blocked: /, '')}\nAlso: ${readVerdict}`;

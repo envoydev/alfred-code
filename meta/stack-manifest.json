@@ -1293,7 +1293,8 @@
       "guard-answer-length.js",
       "guard-answer.js",
       "memory-session.js",
-      "guard-desktop-exec.js"
+      "guard-desktop-exec.js",
+      "cross-read.js"
     ],
     "mcps": [
       "angular-cli",

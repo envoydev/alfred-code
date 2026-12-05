@@ -1616,7 +1616,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     THE READ HALF (plan outside-workspace-reads, 2026-11-26):
     a Read, Grep or Glob, or a shell command, whose target is past the boundary (`workspaceTop() || ROOT`) and in THE ZONE asks the
     user through the same `blockCall` as a write. THE ZONE is the home folder's project area: a folder under HOME that is not a
-    dot-folder, not `Library` / `AppData` and not a toolchain folder (`TOOLCHAIN_SEGMENTS` in `cross-read.js`: `go/pkg` but not
+    dot-folder, not `Library` / `AppData` and not a toolchain folder (`TOOLCHAIN_SEGMENTS` in `cross-read.mts`: `go/pkg` but not
     `go/src`, `miniconda3`, `anaconda3`, `miniforge3`, `snap`, `Android`, `flutter`, `sdk`, `development/flutter`), plus another
     project's Claude Code memory folder under the account dir's `projects/`. Open past the boundary: the OS temp dir and session
     scratch, an `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` tree (both halves), the project's own and its workspace members' memory (the keys
@@ -1629,14 +1629,14 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     first (a `node_modules/<dep>` link to a sibling). A Grep or Glob root that is HOME, a folder above it, or holds the account
     dir's `projects/` asks too (`searchRootInZone`); a Grep or Glob with no path judges the payload's `cwd`. `HOME=/` or no HOME:
     the half is off. THE ROUTES: the file tools (`readHitsOf`, a Glob pattern's fixed prefix counted) and the shell route
-    (`shellReadHits` in `cross-read.js`: the arguments of each command word past a wrapper, an input redirect's target, an
+    (`shellReadHits` in `cross-read.mts`: the arguments of each command word past a wrapper, an input redirect's target, an
     `--opt=value`, the path stretches inside a runtime's or `sqlite3`'s script words, `$HOME` / `~` expanded by the scan's own
     `expandVars`). A SEARCH PATTERN WORD IS NEVER JUDGED: the first plain word of `grep`, `egrep`, `fgrep`, `rg`, `ag` and `ack` is
     a pattern unless `-e` / `--regexp` (or, for ag and ack, `-g`) gives it, `rg --files` and `ack -f` have none, `-f` / `--file` (grep, rg) names a file of patterns, which is read like any file, and a quoted
     word whose text STARTS with `~` is a literal name, for every verb and for an input redirect; the value of a prose flag (`-m`, `--message`, `--body`, `--title`...) and of `echo`
-    / `printf` is a sentence, and `-F` is no sentence flag: `git commit -F <file>` and `git tag -F <file>` read that file, so it is a read like any other (`-F -` is stdin, no path), and so does the file attached to the flag, `-F<file>`, `-aF<file>` and `--file=<file>` (`cross-read.js GIT_FILE_ATTACHED`: git commit and tag only, a cluster holds only the verbs' boolean flags before the `F` so `-mFoo` stays a message, `-F-` and `--file=-` are stdin, and a `~` right after `-F` is a literal name, as the shell hands it on). For the verbs that open the word as written - `git`, `rg`, `ls`, `cat`, `sed` and `tar`, the frozen `LITERAL_TILDE_VERBS` list - a `~` right after `--<name>=` in one word is literal too (`LONG_FLAG_TILDE`: bash and zsh expand `~` at the start of a word and after `=` in an assignment only), so it names no place under HOME; every other verb asks as before, since `npm` expands `~/` itself in a path option (`npm --prefix=~/x prefix` printed the home path), and so does the grep the Bash tool runs (Claude Code's bundled ugrep reads `--file=~/x` from HOME), and `pnpm` and `yarn` are judged the same way; a plain `~/x` word and `NAME=~/x` still expand. Only a path that exists counts, deduped by resolved
+    / `printf` is a sentence, and `-F` is no sentence flag: `git commit -F <file>` and `git tag -F <file>` read that file, so it is a read like any other (`-F -` is stdin, no path), and so does the file attached to the flag, `-F<file>`, `-aF<file>` and `--file=<file>` (`cross-read.mts GIT_FILE_ATTACHED`: git commit and tag only, a cluster holds only the verbs' boolean flags before the `F` so `-mFoo` stays a message, `-F-` and `--file=-` are stdin, and a `~` right after `-F` is a literal name, as the shell hands it on). For the verbs that open the word as written - `git`, `rg`, `ls`, `cat`, `sed` and `tar`, the frozen `LITERAL_TILDE_VERBS` list - a `~` right after `--<name>=` in one word is literal too (`LONG_FLAG_TILDE`: bash and zsh expand `~` at the start of a word and after `=` in an assignment only), so it names no place under HOME; every other verb asks as before, since `npm` expands `~/` itself in a path option (`npm --prefix=~/x prefix` printed the home path), and so does the grep the Bash tool runs (Claude Code's bundled ugrep reads `--file=~/x` from HOME), and `pnpm` and `yarn` are judged the same way; a plain `~/x` word and `NAME=~/x` still expand. Only a path that exists counts, deduped by resolved
     path, at most 64 per command; 512 words per command and per carried script. CARRIED SCRIPTS are read down to the scan depth, THREE levels (`scanShell`'s `carried`, `runtimes`
-    and `cmds`, each script's own `carried` and `runtimes` kept beside them; `cross-read.js scriptUnits` walks them breadth first: the guard never
+    and `cmds`, each script's own `carried` and `runtimes` kept beside them; `cross-read.mts scriptUnits` walks them breadth first: the guard never
     reads a script twice - a script run again from the same folder is one unit, so a cycle ends - and takes at most 8 per command across
     all levels, each with its own 512 words). THE ONE PROMPT: the read hits ride `readHits`
     (declared above the telemetry exit wrapper, which runs on every exit); `blockCall` joins them into the first sentence of any
@@ -1649,14 +1649,14 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     past it you needed - the main session asks the user.' Where nobody can answer the ask is a deny with the same reason. Block rows:
     branch `read-outside`, `search-outside` for a search root (Grep, Glob and the shell search verbs), basenames only, never a content. THE SWITCH:
     `guard-cross-project-write:read` in `ALFRED_CODE_HOOKS_OFF` (`partOff`) turns this half off alone; every stand-down of the guard
-    does too, and a copy with no `cross-read.js` beside it reads nothing (it is in `HOOK_MODULES`). No new variable. No sweep marker:
+    does too, and a copy with no `cross-read.mts` beside it reads nothing (it is in `HOOK_MODULES`). No new variable. No sweep marker:
     every block goes through `blockCall`. KNOWN LIMITS:
     the CLI's `--add-dir` grants a directory only for that launch and no hook payload carries it, so such a directory still asks (list it in `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` or in the account settings' `additionalDirectories`);
     a `CLAUDE_CONFIG_DIR` outside HOME is judged only in part (its account dir asks on a Grep, its `projects/` does
     not, and a Read there is never in the zone); words past the 512th, paths past the 64th and scripts past the 8th fail open;
     `rm -rf` of another project's memory asks with 'reads' wording; `-m` as a prose flag on every verb also skips `ls -m <path>`;
     `rg -rf <file>` over-asks; a `CLAUDE_PLUGIN_ROOT` set to the account dir would open other projects' memory (Claude Code never sets it so); a glob that reaches only the own memory asks, since its fixed prefix is `projects/`. Update step:
-    none (the plugin replaces the hook files; the copy route re-copies `cross-read.js` on each run).
+    none (the plugin replaces the hook files; the copy route re-copies `cross-read.mts` on each run).
     The config dir's allowance stops at the RECORD (final review 2026-10-30 FC: a Write, an Edit or a shell append to a transcript passed, and the rows other hooks read back could be forged): a write to or removal of a `*.jsonl` under `<config dir>/projects/` (`CLAUDE_CONFIG_DIR`, else `~/.claude`) or of the payload's own `transcript_path` wherever it lives - a removal of a folder holding one (a bounded walk, 5,000 entries, past which it holds one), a copy or move into a folder holding one directly, a project-relative name when a transcript sits in the project - is blocked - an ask where a person can answer, a deny where nobody can - with no allowance route (`recordAt`, branch `transcript`); memory and `settings.json` stay open; a Read, a grep and a copy OUT are no write, and the read half asks for another project's transcript as for any read past the workspace.
     A PATH THE USER TYPED opened writes from 2026-11-03 to 2026-11-25 (usage audit U20); it left with the other chat-yes openers (a typed
     path is a chat yes), and `typedPaths` is gone from the prelude. The record rule above still wins.
