@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // PreToolUse gate: block a force-push or deletion of a protected branch (main / master /
 // develop). It is a deterministic, catastrophic, irreversible event - so it is enforced by a
@@ -38,6 +39,33 @@
     }
 }
 const fs = require('fs');
+
+/** @typedef {import('child_process').ExecFileSyncOptionsWithStringEncoding} GitOptions */
+/** @typedef {{ at: number, argv: string[], sub: string, config: string[], dirs: unknown[], gh?: boolean }} GitCall */
+/** @typedef {{ kind: string, unsure?: boolean, name?: string | undefined }} Cursor */
+/** @typedef {{ name: string | null | undefined, unsure: boolean }} HeadState */
+/** @typedef {{ branch?: string | undefined, detached?: boolean, prev?: boolean, verify?: boolean }} SwitchTarget */
+/**
+ * @typedef {object} GitRead
+ * @property {boolean} [failed]
+ * @property {{ cmds?: Array<{ words: Array<{ raw: string, s: number }> }> } | null} [parsed]
+ * @property {GitCall[]} calls
+ * @property {(a: number, b: number) => number} orderOf
+ * @property {(call: { at: number, dirs: unknown[] }) => string} callDir
+ * @property {{ eventOf: (name: string, at: number) => { bound?: boolean, at: number, raw?: unknown } | null, literalOf: (name: string, at: number) => string | null }} vars
+ */
+/**
+ * @typedef {object} ShellWrites
+ * @property {(command: string, cwd: string) => GitRead} gitText
+ * @property {(unused: null, parsed: unknown) => Array<{ name: string, argv: string[] }>} commandWords
+ */
+/** @typedef {{ cwd?: string, session_id?: unknown, agent_id?: unknown, tool_use_id?: unknown, hook_event_name?: string, tool_name?: string, tool_input?: { command?: unknown } }} Payload */
+/**
+ * @typedef {object} Prelude
+ * @property {(input: Payload, text: string, options: { guard: string, cls: string, route?: unknown }) => unknown} askOrBlock
+ * @property {(input: Payload, verdict: unknown) => number} blockExitCode
+ * @property {() => object} verdictFields
+ */
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
@@ -46,11 +74,13 @@ const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs
 const { execFileSync } = require('child_process');
 // Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.js gitSafe, audit 2026-10-20 H2) - the same two
 // inline when the prelude is absent, since a protective read must not skip git or run a repository's own program.
-const gitSafe = (() => { try { return require('./hook-prelude.js').gitSafe; } catch { return (argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]; } })();
+/** @type {(argv: string[], opts?: Partial<GitOptions>) => [string, string[], GitOptions]} */
+const gitSafe = (() => { try { return /** @type {(argv: string[], opts?: Partial<GitOptions>) => [string, string[], GitOptions]} */ (/** @type {unknown} */ (require('./hook-prelude.js').gitSafe)); } catch { return (/** @type {string[]} */ argv, /** @type {Partial<GitOptions>} */ opts = {}) => /** @type {[string, string[], GitOptions]} */ (/** @type {unknown} */ (['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }])); } })();
 
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
+/** @type {(env: Record<string, string | undefined>, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 // R86: a repo never set up keeps this guard live but gets no block row (R54) - false fails open to logging.
 let unsetRepo = false;
@@ -68,13 +98,15 @@ if (require.main === module) {
 
 // The reader every git guard shares; never a second, weaker reader here - without it the command is asked about below
 // (askUnread).
-let shellWrites = null;
-try { shellWrites = require('./shell-writes.js'); } catch { /* askUnread, once the command is read */ }
+/** @type {ShellWrites} */
+let shellWrites = /** @type {never} */ (null);
+try { shellWrites = /** @type {ShellWrites} */ (/** @type {unknown} */ (require('./shell-writes.js'))); } catch { /* askUnread, once the command is read */ }
 // A missing shell-writes.js (only on a broken install): this guard has no reader, so it reads the raw text alone. A
 // command that can break something it cannot undo goes to the user's permission prompt with that harm named and an
 // honest recommendation; every other command runs as before. Never a block, and never a prompt for a command that is
 // safe: the guard is there to help the task along, not to stall it (the user's ruling, 2026-11-19, on the hooks
 // audit's Q6 - a block stalled an auto-run and the repair, which runs through the shell).
+/** @param {string} command @param {(command: string) => { why: string, advice: string } | null} judge */
 function askUnread(command, judge)
 {
     const harm = judge(command);
@@ -87,16 +119,19 @@ function askUnread(command, judge)
 // word. Only the words of one segment are judged together, so `rm -rf dist && cd ..` is no recursive delete of `..`. A
 // script typed for another shell (`bash -c '...'`, `eval '...'`) is unwrapped first and judged by its own words.
 const CARRIER = /(?:^|[\s;&|(])(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?(?:\s+-[a-zA-Z]+)*?\s+-(?:[a-zA-Z]*c|command)\s+|(?:^|[\s;&|(])eval\s+/g;
+/** @param {unknown} c @returns {string[][]} */
 const segmentsOf = (c) => String(c).replace(CARRIER, ';').split(/&&|\|\||[;&|\n]/).map((s) => s.trim().split(/\s+/).filter(Boolean)
     .map((w) => w.replace(/^['"]+|['"]+$/g, ''))).filter((w) => w.length);
 // The verb after `git` (or `sudo git`), past git's own options; -C and -c take a value.
+/** @param {string[]} w @returns {{ verb: string | undefined, rest: string[] } | null} */
 const gitVerb = (w) =>
 {
     let i = w[0] === 'sudo' ? 1 : 0;
     if (!/^git(?:\.exe)?$/.test(w[i] || '')) return null;
-    for (i++; i < w.length && w[i].startsWith('-'); i += /^-[Cc]$/.test(w[i]) ? 2 : 1);
+    for (i++; i < w.length && /** @type {string} */ (w[i]).startsWith('-'); i += /^-[Cc]$/.test(/** @type {string} */ (w[i])) ? 2 : 1);
     return i < w.length ? { verb: w[i], rest: w.slice(i + 1) } : null;
 };
+/** @param {unknown} c @returns {{ why: string, advice: string } | null} */
 const PUSH_HARM = (c) =>
 {
     for (const w of segmentsOf(c))
@@ -109,7 +144,7 @@ const PUSH_HARM = (c) =>
         const forced = opts.some((a) => /^--(?:force(?:-with-lease|-if-includes)?(?:=.*)?|mirror|delete)$/.test(a) || /^-[a-zA-Z]*[fd][a-zA-Z]*$/.test(a))
             || refs.some((r) => /^[+:]/.test(r));
         if (!forced) continue;
-        const dsts = refs.map((r) => r.replace(/^\+/, '').split(':').pop().replace(/^refs\/heads\//, ''));
+        const dsts = refs.map((r) => /** @type {string} */ (r.replace(/^\+/, '').split(':').pop()).replace(/^refs\/heads\//, ''));
         if (opts.includes('--mirror') || dsts.some((d) => PROTECTED.includes(d)))
             return { why: `This force-pushes or deletes a shared branch (${PROTECTED.join(', ')}), rewriting history others build on`, advice: 'Recommended: deny, unless you meant to rewrite it.' };
         if (!dsts.length)
@@ -123,6 +158,7 @@ const FORCE_FLAG = /^(?:-f|--force|--force-with-lease|--force-if-includes)(?:=\S
 
 // Strip one layer of surrounding quotes (same shape as the rm guard) so a quoted
 // refspec - `git push origin "main" --force` - normalizes to the bare token.
+/** @param {string} tok @returns {string} */
 function unquote(tok)
 {
     const t = tok.trim();
@@ -136,12 +172,14 @@ function unquote(tok)
 
 // Branch name from a ref/refspec destination, normalized for the protected check:
 // unquote, then drop a leading '+' (force marker) and any 'refs/heads/' prefix.
+/** @param {string} ref @returns {string} */
 function normalizeBranch(ref)
 {
     return unquote(ref).replace(/^\+/, '').replace(/^refs\/heads\//, '');
 }
 
 // Destination side of a refspec: '+src:dst' / 'src:dst' -> 'dst'; 'dst' -> 'dst'.
+/** @param {string} token @returns {string} */
 function refDestination(token)
 {
     const ref = unquote(token).replace(/^\+/, '');
@@ -151,6 +189,7 @@ function refDestination(token)
 }
 
 // Source side of a refspec; '' for a deletion refspec like ':main'.
+/** @param {string} token @returns {string} */
 function refSource(token)
 {
     const ref = unquote(token).replace(/^\+/, '');
@@ -161,6 +200,7 @@ function refSource(token)
 
 // A "bare" push has no explicit refspec - at most the remote (e.g. `git push`,
 // `git push origin`, `git push --force`). Such a push targets the current branch.
+/** @param {string[]} tokensAfterPush @returns {boolean} */
 function isBarePush(tokensAfterPush)
 {
     const refs = tokensAfterPush.filter(t => !t.startsWith('-'));
@@ -168,6 +208,7 @@ function isBarePush(tokensAfterPush)
     return refs.length <= 1; // 0 = `git push`, 1 = the remote name only
 }
 
+/** @param {string} cwd @returns {string | null} */
 function currentBranch(cwd)
 {
     try
@@ -184,6 +225,7 @@ function currentBranch(cwd)
 // The remote's DEFAULT branch is protected too (audit 2026-10-20, the hooks track's minor list: a repository whose
 // default is `trunk` or `production` had it force-pushed unguarded). Read from the remote-tracking HEAD git keeps
 // (`refs/remotes/<remote>/HEAD`, set by clone or `git remote set-head`), no network; asked only of a force or a delete.
+/** @param {string} cwd @param {string} [remote] @returns {string | null | undefined} */
 function remoteDefault(cwd, remote)
 {
     try
@@ -213,12 +255,14 @@ const CURRENT_SUB = new RegExp(`\\$\\(${CURRENT_CMD}\\)|\`${CURRENT_CMD}\``, 'g'
 // (review 20, F2: `BR=$(git branch --show-current) && cd ../other && git push -f origin "$BR"` read the other checkout).
 // Past a checkout the replay cannot read it is unknown, as in 3.8.0 (review 21, F1: `for b in feat-a feat-b; do git
 // checkout "$b" && git push --force-with-lease origin "$(git branch --show-current)"; done` on main read main).
+/** @param {GitRead} read @param {number} at @returns {string | null} */
 function shellHeadAt(read, at)
 {
     const here = { at, dirs: [] };
     const st = headStateAt(read, here, read.callDir(here));
     return st && !st.unsure && st.name && !st.name.includes('$') ? st.name : null;
 }
+/** @param {GitRead} read @param {{ at: number }} call @param {string} name @returns {string[] | null} */
 function heldValues(read, call, name)
 {
     const ev = read.vars.eventOf(name, call.at);
@@ -238,9 +282,12 @@ function heldValues(read, call, name)
     const head = shellHeadAt(read, ev.at);
     return head ? [head] : null;
 }
+/** @param {GitRead} read @param {{ at: number }} call @param {string} dir @returns {(raw: unknown) => string[]} */
 function heldRefs(read, call, dir)
 {
+    /** @type {Map<string, string[] | null>} */
     const held = new Map();
+    /** @param {string} name */
     const valuesOf = (name) =>
     {
         if (!held.has(name))
@@ -249,7 +296,7 @@ function heldRefs(read, call, dir)
         }
         return held.get(name);
     };
-    return (raw) =>
+    return (/** @type {unknown} */ raw) =>
     {
         const word = String(raw).replace(CURRENT_SUB, (m) =>
         {
@@ -265,8 +312,9 @@ function heldRefs(read, call, dir)
         let last = 0;
         for (const v of vs)
         {
-            const vals = valuesOf(v[1] || v[2]);
+            const vals = valuesOf(/** @type {string} */ (v[1] || v[2]));
             const opts = vals && vals.length ? vals : [v[0]];
+            /** @type {string[]} */
             const next = [];
             for (const o of outs)
             {
@@ -289,17 +337,19 @@ function heldRefs(read, call, dir)
 // The push's words with each option's VALUE dropped: `-o ci.skip` read `ci.skip` as a refspec, so `git push -f -o
 // ci.skip origin` on main was no bare push and passed (audit 2026-10-08). A value attached with `=` is one word already.
 const VALUE_OPTIONS = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
+/** @param {string[]} argv @returns {string[]} */
 function pushWords(argv)
 {
+    /** @type {string[]} */
     const out = [];
     for (let i = 0; i < argv.length; i++)
     {
-        if (VALUE_OPTIONS.has(argv[i]))
+        if (VALUE_OPTIONS.has(/** @type {string} */ (argv[i])))
         {
             i++;
             continue;
         }
-        out.push(argv[i]);
+        out.push(/** @type {string} */ (argv[i]));
     }
 
     return out;
@@ -312,16 +362,19 @@ function pushWords(argv)
 // checkout main -- a.txt`, `git checkout main a.txt`), nor does a word naming no branch, local or remote-tracking
 // (`git checkout src/x.ts`) - a protected name is taken as the branch without asking git.
 const SWITCH_NEW = /^(?:-[cCbB]|--create|--force-create|--orphan)$/;
+/** @param {GitCall} call @returns {SwitchTarget | null} */
 function switchTarget(call)
 {
     const a = call.argv;
+    /** @type {string[]} */
     const before = [];
+    /** @type {string[]} */
     const after = [];
     let dashes = false;
     let track = false;
     for (let i = 0; i < a.length; i++)
     {
-        const w = a[i];
+        const w = /** @type {string} */ (a[i]);
         if (dashes)
         {
             after.push(w);
@@ -370,11 +423,12 @@ function switchTarget(call)
         return { prev: true };
     }
     // `git checkout -t origin/main` creates and switches to the local `main`
-    return track && before[0].includes('/') ? { branch: before[0].replace(/^[^/]+\//, '') } : { branch: before[0], verify: true };
+    return track && /** @type {string} */ (before[0]).includes('/') ? { branch: /** @type {string} */ (before[0]).replace(/^[^/]+\//, '') } : { branch: before[0], verify: true };
 }
 
 // A word git would check out as a branch: a local one, or a remote-tracking one it would create the local branch from.
 // A git that cannot answer reads as no branch, so the push keeps the branch it had - the stricter reading.
+/** @param {string} cwd @param {string} name @returns {boolean} */
 function namesBranch(cwd, name)
 {
     try
@@ -388,6 +442,7 @@ function namesBranch(cwd, name)
     }
 }
 
+/** @param {string} cwd @returns {string | null} */
 function previousBranch(cwd)
 {
     try
@@ -401,6 +456,7 @@ function previousBranch(cwd)
 }
 
 // One HEAD per checkout: the nearest folder holding `.git` (a linked worktree's `.git` file is its own checkout).
+/** @param {string} dir @returns {string} */
 function checkoutOf(dir)
 {
     const path = require('path');
@@ -425,12 +481,15 @@ function checkoutOf(dir)
 // The branch HEAD names when `push` runs in `dir`: every switch before it in that checkout replayed in run order, once
 // per point (review 19, F3: a switch to a held branch asks where HEAD was when it was bound, so eighteen `BR=$(git branch
 // --show-current); ... git checkout "$BR"` rounds took 15s). A point asked while it is being replayed names no branch.
+/** @type {WeakMap<GitRead, Map<string, HeadState | null>>} */
 const HEAD_AT = new WeakMap();
+/** @param {GitRead} read @param {{ at: number }} push @param {string} dir @returns {string | null | undefined} */
 function headAt(read, push, dir)
 {
     const st = headStateAt(read, push, dir);
     return st ? st.name : null;
 }
+/** @param {GitRead} read @param {{ at: number }} push @param {string} dir @returns {HeadState | null} */
 function headStateAt(read, push, dir)
 {
     let memo = HEAD_AT.get(read);
@@ -444,35 +503,41 @@ function headStateAt(read, push, dir)
         memo.set(key, null);
         memo.set(key, replayHead(read, push, dir));
     }
-    return memo.get(key);
+    return /** @type {HeadState | null} */ (memo.get(key));
 }
 // The calls in run order: a carried script's sit after the whole command in the text, but run where its carrier
 // stands (review 20, F1: `./scripts/sync-main.sh && git checkout main && git push -f` replayed the script's checkout back
 // to the feature branch last, and passed)
+/** @type {WeakMap<GitRead, GitCall[]>} */
 const RUN_ORDER = new WeakMap();
 // ... with each `gh pr checkout`, a switch no git call names (review 21, F1)
+/** @param {GitRead} read @returns {GitCall[]} */
 function callsInRunOrder(read)
 {
     if (!RUN_ORDER.has(read))
     {
+        /** @type {GitCall[]} */
         const gh = [];
         for (const k of (read.parsed && read.parsed.cmds) || [])
         {
             const w = k.words.map(x => x.raw);
             const pr = w.indexOf('pr');
-            if (pr > 0 && /(?:^|[\\/])gh(?:\.exe)?$/i.test(w[0]) && /^(?:checkout|co)$/.test(w[pr + 1] || ''))
+            if (pr > 0 && /(?:^|[\\/])gh(?:\.exe)?$/i.test(/** @type {string} */ (w[0])) && /^(?:checkout|co)$/.test(w[pr + 1] || ''))
             {
-                gh.push({ at: k.words[0].s, dirs: [], gh: true });
+                gh.push(/** @type {GitCall} */ (/** @type {unknown} */ ({ at: /** @type {{ s: number }} */ (k.words[0]).s, dirs: [], gh: true })));
             }
         }
         RUN_ORDER.set(read, read.calls.concat(gh).sort((x, y) => read.orderOf(x.at, y.at)));
     }
-    return RUN_ORDER.get(read);
+    return /** @type {GitCall[]} */ (RUN_ORDER.get(read));
 }
+/** @param {GitRead} read @param {{ at: number }} push @param {string} dir @returns {HeadState} */
 function replayHead(read, push, dir)
 {
     const key = checkoutOf(dir);
+    /** @type {Cursor} */
     let cur = { kind: 'current' };
+    /** @type {Cursor} */
     let prev = { kind: 'previous' };
     for (const c of callsInRunOrder(read))
     {
@@ -516,7 +581,7 @@ function replayHead(read, push, dir)
                 continue;
             }
         }
-        if (t.verify && !PROTECTED.includes(t.branch) && !namesBranch(cDir, t.branch))
+        if (t.verify && !PROTECTED.includes(/** @type {string} */ (t.branch)) && !namesBranch(cDir, /** @type {string} */ (t.branch)))
         {
             continue; // a path or a commit, not a branch
         }
@@ -535,12 +600,14 @@ function replayHead(read, push, dir)
 const CONFIG_VALUE_OPTIONS = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value']);
 const CONFIG_READ_FLAGS = /^(?:--get|--get-all|--get-regexp|--get-urlmatch|--get-color|--get-colorbool|--unset|--unset-all|-l|--list|--remove-section|--rename-section|-e|--edit)$/;
 const CONFIG_READ_SUBS = new Set(['get', 'list', 'unset', 'remove-section', 'rename-section', 'edit', 'rename', 'remove']);
+/** @param {string[]} argv @returns {string | null} */
 function configSet(argv)
 {
+    /** @type {string[]} */
     const pos = [];
     for (let i = 0; i < argv.length; i++)
     {
-        const w = argv[i];
+        const w = /** @type {string} */ (argv[i]);
         if (CONFIG_VALUE_OPTIONS.has(w))
         {
             i++;
@@ -556,7 +623,7 @@ function configSet(argv)
         }
         pos.push(w);
     }
-    if (CONFIG_READ_SUBS.has(pos[0]))
+    if (CONFIG_READ_SUBS.has(/** @type {string} */ (pos[0])))
     {
         return null;
     }
@@ -567,15 +634,18 @@ function configSet(argv)
 
     return pos.length >= 2 ? `${pos[0]}=${pos[1]}` : null;
 }
+/** @param {GitRead} read @param {{ at: number, config: string[] }} push @returns {Array<{ remote: string, key: string, value: string }>} */
 function configuredFor(read, push)
 {
+    /** @type {Array<{ remote: string, key: string, value: string }>} */
     const out = [];
+    /** @param {string | null | undefined} kv */
     const take = (kv) =>
     {
         const m = /^remote\.(.+)\.(push|mirror)=([\s\S]*)$/i.exec(kv || '');
         if (m)
         {
-            out.push({ remote: m[1], key: m[2].toLowerCase(), value: m[3].trim() });
+            out.push({ remote: /** @type {string} */ (m[1]), key: /** @type {string} */ (m[2]).toLowerCase(), value: /** @type {string} */ (m[3]).trim() });
         }
     };
     for (const c of read.calls)
@@ -597,14 +667,17 @@ function configuredFor(read, push)
 // `gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true` force-moves the branch on the server, `-X DELETE` on it
 // deletes it, and `gh repo sync --force` hard-resets a branch (the default one when no `--branch` is given).
 const GH_API_VALUE = new Set(['-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '-p', '--preview', '--cache']);
+/** @param {string[]} argv @returns {boolean} */
 function ghApiForce(argv)
 {
     let method = '';
+    /** @type {string | null} */
     let endpoint = null;
+    /** @type {string[]} */
     const fields = [];
     for (let i = 0; i < argv.length; i++)
     {
-        const w = argv[i];
+        const w = /** @type {string} */ (argv[i]);
         let m;
         if (w === '-X' || w === '--method')
         {
@@ -613,7 +686,7 @@ function ghApiForce(argv)
         }
         if ((m = /^(?:-X|--method=)(.+)$/.exec(w)))
         {
-            method = m[1];
+            method = /** @type {string} */ (m[1]);
             continue;
         }
         if (w === '-F' || w === '-f' || w === '--field' || w === '--raw-field')
@@ -623,7 +696,7 @@ function ghApiForce(argv)
         }
         if ((m = /^(?:-[Ff]|--field=|--raw-field=)(.+)$/.exec(w)))
         {
-            fields.push(m[1]);
+            fields.push(/** @type {string} */ (m[1]));
             continue;
         }
         if (GH_API_VALUE.has(w))
@@ -641,7 +714,7 @@ function ghApiForce(argv)
         }
     }
     const ref = endpoint && /(?:^|\/)repos\/[^/]+\/[^/]+\/git\/refs\/heads\/([^?]+?)\/?(?:\?.*)?$/.exec(endpoint);
-    let branch = ref ? ref[1] : '';
+    let branch = ref ? /** @type {string} */ (ref[1]) : '';
     try
     {
         branch = decodeURIComponent(branch);
@@ -655,13 +728,15 @@ function ghApiForce(argv)
 
     return verb === 'DELETE' || (verb === 'PATCH' && fields.some(f => /^force=true$/i.test(f)));
 }
+/** @param {string[]} argv @returns {boolean} */
 function ghRepoSyncForce(argv)
 {
     let force = false;
+    /** @type {string | null} */
     let branch = null;
     for (let i = 0; i < argv.length; i++)
     {
-        const w = argv[i];
+        const w = /** @type {string} */ (argv[i]);
         let m;
         if (w === '--force')
         {
@@ -673,7 +748,7 @@ function ghRepoSyncForce(argv)
         }
         else if ((m = /^(?:--branch=|-b)(.+)$/.exec(w)))
         {
-            branch = m[1];
+            branch = /** @type {string} */ (m[1]);
         }
         else if (w === '-s' || w === '--source')
         {
@@ -683,6 +758,7 @@ function ghRepoSyncForce(argv)
 
     return force && (branch === null || PROTECTED.includes(branch));
 }
+/** @param {GitRead} read @returns {string | null} */
 function ghForce(read)
 {
     for (const c of shellWrites.commandWords(null, read.parsed))
@@ -706,6 +782,7 @@ function ghForce(read)
 
 // Block a push that would force-update, delete, or mirror a protected branch. Returns the route that fired (the block
 // row's branch), or null.
+/** @param {string} command @param {string} cwd @returns {string | null} */
 function isProtectedForcePush(command, cwd)
 {
     const read = shellWrites.gitText(command, cwd);
@@ -734,13 +811,17 @@ function isProtectedForcePush(command, cwd)
         const after = ri < 0 ? words : words.slice(0, ri + 1).concat(words.slice(ri + 1).flatMap(heldRefs(read, call, gitCwd)));
         // HEAD and @ name the branch checked out where git runs when the push runs - `git push -f origin HEAD` on main
         // is the bare force spelled out, and read literally it named no protected branch and passed.
+        /** @type {string | null | undefined} */
         let head;
+        /** @param {string} ref */
         const branchOf = (ref) => (ref === 'HEAD' || ref === '@' ? (head === undefined ? (head = headAt(read, call, gitCwd)) : head) : ref);
         // The first non-option word names the remote; the default branch is read once per call, and only when asked.
         const remoteGiven = after.find(t => !t.startsWith('-'));
         const remote = remoteGiven || 'origin';
+        /** @type {string | null | undefined} */
         let dflt;
-        const isProtected = (name, risky) => PROTECTED.includes(name)
+        /** @param {string | null | undefined} name @param {boolean} risky */
+        const isProtected = (name, risky) => PROTECTED.includes(/** @type {string} */ (name))
             || (risky && !!name && name === (dflt === undefined ? (dflt = remoteDefault(gitCwd, unquote(remote))) : dflt));
 
         // FORCE_FLAG catches -f / --force / --force-with-lease / --force-if-includes as whole tokens;
@@ -767,6 +848,7 @@ function isProtectedForcePush(command, cwd)
         // under --prune (which deletes every remote branch the source side lacks), it is the --all case spelled as a
         // refspec, and it passed (audit 2026-10-08).
         const prune = after.some(t => t === '--prune');
+        /** @param {string} t */
         const wildRisky = (t) => refDestination(t).includes('*') && (unquote(t).startsWith('+') || hasForceFlag || prune);
         if (after.some(t => !t.startsWith('-') && wildRisky(t)))
         {
@@ -801,6 +883,7 @@ function isProtectedForcePush(command, cwd)
         // Explicit refspec whose destination is a protected branch, when the op is a
         // force ('+' prefix or a force flag) or a delete (--delete/-d, or ':dst').
         // Unquote first so a quoted token - `"main"` or `"+main"` - is read correctly.
+        /** @param {string} t */
         const risky = (t) => unquote(t).startsWith('+') || hasForceFlag || hasDeleteFlag || refSource(t) === '';
         const targets = after.filter(t => !t.startsWith('-') && isProtected(branchOf(normalizeBranch(refDestination(t))), t !== remote && risky(t)));
         for (const t of targets)
@@ -825,6 +908,7 @@ function isProtectedForcePush(command, cwd)
 
 function main()
 {
+    /** @type {Payload} */
     let payload;
     try
     {
@@ -848,10 +932,10 @@ function main()
     // telemetry never changes the verdict and never throws.
     (() => {
         let last = '';
-        const w = process.stderr.write.bind(process.stderr);
-        process.stderr.write = (chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); };
+        const w = /** @type {(chunk: unknown, ...rest: unknown[]) => boolean} */ (/** @type {unknown} */ (process.stderr.write.bind(process.stderr)));
+        process.stderr.write = /** @type {typeof process.stderr.write} */ (/** @type {unknown} */ (/** @type {(chunk: unknown, ...rest: unknown[]) => boolean} */ ((chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); })));
         const exit = process.exit.bind(process);
-        process.exit = (code) =>
+        process.exit = /** @type {typeof process.exit} */ (/** @type {unknown} */ (/** @type {(code?: number | string | null) => void} */ ((code) =>
         {
             if ((code === 2 || global.BLOCK_VERDICT) && !unsetRepo)
             {
@@ -873,19 +957,19 @@ function main()
                         // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
                         agent: payload.agent_id || null,
                         tool_use_id: payload.tool_use_id || null,
-                        reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0].slice(0, 200),
+                        reason: /** @type {string} */ ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0]).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }
             }
             exit(code);
-        };
+        })));
     })();
 
     const command = String(payload?.tool_input?.command ?? '');
@@ -906,17 +990,20 @@ function main()
 }
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
+/** @param {Payload} input @param {string} cls @param {string} text @param {unknown} [route] */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-protected-force-push', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-protected-force-push', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
 
 // Every git these helpers run is asked once per directory and name in a run (review 18, F3: each push replayed every
 // earlier checkout and spawned a git for each - 8.5 s for 40 chained branch pushes)
+/** @param {(...args: string[]) => unknown} fn @returns {(...args: string[]) => unknown} */
 const askedOnce = (fn) =>
 {
+    /** @type {Map<string, unknown>} */
     const seen = new Map();
     return (...args) =>
     {
@@ -928,9 +1015,13 @@ const askedOnce = (fn) =>
         return seen.get(key);
     };
 };
+// @ts-expect-error - a function declaration is reassigned with its memoised wrapper; no JSDoc form removes it, a let binding would
 namesBranch = askedOnce(namesBranch);
+// @ts-expect-error - a function declaration is reassigned with its memoised wrapper; no JSDoc form removes it, a let binding would
 currentBranch = askedOnce(currentBranch);
+// @ts-expect-error - a function declaration is reassigned with its memoised wrapper; no JSDoc form removes it, a let binding would
 previousBranch = askedOnce(previousBranch);
+// @ts-expect-error - a function declaration is reassigned with its memoised wrapper; no JSDoc form removes it, a let binding would
 remoteDefault = askedOnce(remoteDefault);
 
 main();
