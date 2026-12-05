@@ -47,7 +47,7 @@ test('every reader defaults to <data root>/docs - the installer, the layout modu
     assert.strictEqual(layout.docsRoot({}), '.alfred/docs');
     assert.strictEqual(layout.docsRoot({ ALFRED_CODE_DATA_PATH: '.data' }), '.alfred/docs', 'a hook reads no relative key');
     assert.strictEqual(layout.docsRoot({ ALFRED_CODE_DATA_PATH: '.data', ALFRED_CODE_DOCS_PATH: 'docs-ext' }), 'docs-ext', 'a leftover key is still read first for the 2.x line');
-    const prefs = require('../stack/skills/capture-preferences/scripts/preferences.js');
+    const prefs = require('../stack/skills/capture-preferences/scripts/preferences-command.mts');
     assert.strictEqual(prefs.docsRoot(root), '.alfred/docs');
     const rows = JSON.parse(fs.readFileSync(path.join(REPO, 'meta', 'environment.json'), 'utf8')).env;
     assert.strictEqual(rows.find((r) => r.key === 'ALFRED_CODE_DOCS_PATH'), undefined, 'the catalog retires the key');

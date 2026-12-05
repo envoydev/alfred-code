@@ -1,17 +1,24 @@
-'use strict';
 // The preferences engine (stack/skills/capture-preferences/scripts/preferences.js): `check` measures each entry's
 // `Check:` regex over the changed files or the tree, `lint` holds the entry docs to their shape, the git doc to 5,000
 // and the personal doc to 3,000 (the edit hold's two docs only to 5,000 per entry - the hook caps what it hands over,
 // the user's ruling of 2026-10-22) and the git doc to its locked entries. No rule is written: alfred-preferences.md ships and points at the docs (2026-10-21). A `Check:` is data - a regex and globs - never a command.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+type Preferences = typeof import('../stack/skills/capture-preferences/scripts/preferences-command.mts');
+interface PreferencesSession
+{
+    scopeOf: (value: string) => ((path: string) => boolean)[];
+}
+
+const ROOT = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(ROOT, 'stack', 'skills', 'capture-preferences', 'scripts', 'preferences.js');
 // Two caps, one per hold (the user's ruling S-Q3 of 2026-10-21): the edit hold's two docs together, the git doc alone.
 const CAP = 5000;
@@ -26,9 +33,9 @@ const C3 = [
     '- Except: extension-method holders; source-generator output.',
     '- Check: regex `\\bstatic class\\b` in `src/**/*.cs`, excluding `**/*Extensions.cs`',
 ].join('\n');
-const doc = (title, ...entries) => `# ${title}\n\nUpdated: 2026-10-20\n\n${entries.join('\n\n')}\n`;
+const doc = (title: string, ...entries: string[]): string => `# ${title}\n\nUpdated: 2026-10-20\n\n${entries.join('\n\n')}\n`;
 
-function git(cwd, ...args)
+function git(cwd: string, ...args: string[]): string
 {
     const r = spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
@@ -37,10 +44,10 @@ function git(cwd, ...args)
 
 // A git project with `files` committed (by default one C# file, so the C3 example's Scope: reaches a file), then `prefs` ({ 'PERSONAL-CODE', ARCHITECTURE, GIT, 'PROJECT-CODE' } doc texts)
 // under the docs root.
-function project({ files = { 'src/a.cs': 'class A {}\n' }, prefs = {}, docsRoot = '.alfred/docs', settings = null } = {})
+function project({ files = { 'src/a.cs': 'class A {}\n' }, prefs = {}, docsRoot = '.alfred/docs', settings = null }: { files?: Record<string, string>; prefs?: Record<string, string>; docsRoot?: string; settings?: Record<string, unknown> | null } = {})
 {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'preferences-')));
-    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
     git(dir, 'init', '-q', '-b', 'main');
     for (const [rel, text] of Object.entries(files)) put(rel, text);
     put('README.md', 'x\n');
@@ -56,7 +63,7 @@ function project({ files = { 'src/a.cs': 'class A {}\n' }, prefs = {}, docsRoot 
     return { dir, put, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-function run(dir, ...args)
+function run(dir: string, ...args: string[])
 {
     const env = { ...process.env };
     for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
@@ -66,7 +73,7 @@ function run(dir, ...args)
 
 test('parseDoc reads the spec\'s C3 example into its fields', () =>
 {
-    const { parseDoc } = require(SCRIPT);
+    const { parseDoc } = require(SCRIPT) as Preferences;
     const [entry, ...rest] = parseDoc(doc('Code preferences', C3));
     assert.deepStrictEqual(rest, []);
     assert.deepStrictEqual(entry, {
@@ -82,10 +89,11 @@ test('parseDoc reads the spec\'s C3 example into its fields', () =>
 
 test('parseDoc: an entry with no Check: carries check null, and several include globs are read', () =>
 {
-    const { parseDoc } = require(SCRIPT);
+    const { parseDoc } = require(SCRIPT) as Preferences;
     const [a, b] = parseDoc(doc('Code preferences',
         '## C1 - Wrap external packages\n<!-- id: c1 -->\n- Rule: call a package only through our own adapter.\n- Scope: src/**',
         '## C2 - No console\n<!-- id: c2 -->\n- Rule: log through the logger.\n- Check: regex `console\\.log\\(` in `src/**/*.ts`, `lib/**/*.ts`'));
+    assert.ok(a !== undefined && b !== undefined);
     assert.strictEqual(a.check, null);
     assert.deepStrictEqual(a.except, []);
     assert.deepStrictEqual(b.check, { regex: 'console\\.log\\(', include: ['src/**/*.ts', 'lib/**/*.ts'], exclude: [] });
@@ -93,7 +101,7 @@ test('parseDoc: an entry with no Check: carries check null, and several include 
 
 test('runCheck matches line by line and honours the exclude glob', () =>
 {
-    const { parseDoc, runCheck } = require(SCRIPT);
+    const { parseDoc, runCheck } = require(SCRIPT) as Preferences;
     const p = project({ files: { 'src/a.cs': 'namespace A;\npublic static class A {}\n', 'src/AExtensions.cs': 'public static class AExtensions {}\n' } });
     try
     {
@@ -173,7 +181,7 @@ test('an uncompilable regex is skipped with one skipped: line and exit 0', () =>
 // entry also holds, has nothing a verifier could cite - skipped with one line, never run under its heading.
 test('an entry with no id, or an id two entries share, is skipped with one skipped: line and exit 0', () =>
 {
-    const bad = (heading, id) => `## ${heading}\n<!-- id: ${id} -->\n- Rule: x.\n- Check: regex \`static class\` in \`src/**/*.cs\``;
+    const bad = (heading: string, id: string) => `## ${heading}\n<!-- id: ${id} -->\n- Rule: x.\n- Check: regex \`static class\` in \`src/**/*.cs\``;
     const p = project({
         files: { 'src/a.cs': 'static class A {}\n' },
         prefs: { 'PERSONAL-CODE': doc('Code preferences', C3, bad('No id here', 'x'), bad('C5 - First', 'c5'), bad('C5 - Second', 'c5')) },
@@ -194,7 +202,7 @@ test('an entry with no id, or an id two entries share, is skipped with one skipp
 
 // The by-hand line (app-seams-first, D3): an entry with no Check: is named after the summary, so a reader judges it
 // against the change instead of reading the summary as a pass.
-const noCheck = (id, title = `Entry ${id}`) => `## ${id.toUpperCase()} - ${title}\n<!-- id: ${id} -->\n- Rule: x.`;
+const noCheck = (id: string, title = `Entry ${id}`) => `## ${id.toUpperCase()} - ${title}\n<!-- id: ${id} -->\n- Rule: x.`;
 const BY_HAND = 'by hand: ';
 
 test('by hand lists the entries with no Check: after the summary', () =>
@@ -384,14 +392,14 @@ test('next prints one past the highest id used or retired, C1 for an absent doc'
 });
 
 // One CODE doc padded to exactly `n` chars: the edit hold's cap counts it with the architecture doc.
-const sized = (n) =>
+const sized = (n: number) =>
 {
     const base = doc('Code preferences', C3);
     return `${base}\n${'x'.repeat(n - base.length - 2)}\n`;
 };
 // The edit hold's two docs have no cap of their own since the user's ruling of 2026-10-22 - the hook caps what it hands
 // over - so past 5,000 lint only notes that the hold now hands them over in parts.
-for (const [n, over] of [[CAP + 1, true], [CAP, false], [CAP - 1, false]])
+for (const [n, over] of [[CAP + 1, true], [CAP, false], [CAP - 1, false]] satisfies [number, boolean][])
 {
     test(`lint ${over ? 'notes' : 'passes quietly'} the docs at ${n} chars (one hold's room is ${CAP}), never a problem`, () =>
     {
@@ -414,7 +422,7 @@ for (const [n, over] of [[CAP + 1, true], [CAP, false], [CAP - 1, false]])
 // side note on the user's ruling of 2026-10-22; the user's answer 'Flag dead patterns').
 test('lint notes each Scope: glob that reaches no file - never a live one, a plain area or a live folder', () =>
 {
-    const entry = (id, scope) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}`;
+    const entry = (id: string, scope: string) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}`;
     const p = project({
         files: { 'src/app.ts': 'x\n', 'api/Orders/Order.cs': 'x\n' },
         prefs: {
@@ -438,7 +446,7 @@ test('lint notes each Scope: glob that reaches no file - never a live one, a pla
 // mismatch a script can see - a Check: that measures files its Scope: never hands the entry over for.
 test('reach shows what each Scope: takes - a count, the file types, a few paths; one id alone with --id', () =>
 {
-    const entry = (id, scope) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}`;
+    const entry = (id: string, scope: string) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}`;
     const p = project({
         files: { 'src/app.ts': 'x\n', 'src/b.ts': 'x\n', 'api/Orders/Order.cs': 'x\n', 'api/Users/User.cs': 'x\n', 'api/x.cs': 'x\n', 'api/y.cs': 'x\n' },
         prefs: {
@@ -467,7 +475,7 @@ test('reach shows what each Scope: takes - a count, the file types, a few paths;
 
 test('lint notes a Check: that measures files its Scope: does not reach - never a plain area, a matching pair or excluded files', () =>
 {
-    const entry = (id, scope, check) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}\n- Check: ${check}`;
+    const entry = (id: string, scope: string, check: string) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}\n- Check: ${check}`;
     const p = project({
         files: { 'src/a.cs': 'class A {}\n', 'api/Orders/Order.cs': 'x\n', 'api/Gen/OrderExtensions.cs': 'x\n', 'web/app.ts': 'x\n' },
         prefs: {
@@ -495,8 +503,8 @@ test('lint notes a Check: that measures files its Scope: does not reach - never 
 
 test('the script and the hook read a Scope: alike - one table, every path', () =>
 {
-    const script = require(SCRIPT);
-    const hook = require(path.join(ROOT, 'stack', 'hooks', 'preferences-session.js'));
+    const script = require(SCRIPT) as Preferences;
+    const hook = require(path.join(ROOT, 'stack', 'hooks', 'preferences-session.js')) as PreferencesSession;
     const scopes = ['api/**/*.cs', '*.ts', '`src/**/*.ts`, `*.tsx`', 'every language', 'Node.js', 'api/', 'src/api', '/src/**', './web/*.{ts,html}', '**/*Extensions.cs', ',,', '', 'src/*.ts', 'src/?.ts', 'src/**/*.{ts,tsx}', '`*.{cs,ts}`, web/'];
     const paths = ['api/Orders/Order.cs', 'api/Program.cs', 'src/app.ts', 'src/a/b.tsx', 'src/b.ts', 'web/x.html', 'web/sub/x.ts', 'src/api/x.cs', 'src/apix/y.cs', 'lib/FooExtensions.cs', 'README.md'];
     for (const s of scopes)
@@ -510,16 +518,16 @@ test('the script and the hook read a Scope: alike - one table, every path', () =
     for (const f of [script.scopeOf('src/**/*.{ts,tsx}').map((x) => x.test), hook.scopeOf('src/**/*.{ts,tsx}')])
     {
         assert.strictEqual(f.length, 1, 'one glob, not two plain words');
-        assert.ok(f[0]('src/a/b.tsx') && f[0]('src/app.ts'), 'reaches both extensions');
-        assert.ok(!f[0]('src/x.py') && !f[0]('web/x.ts'), 'and nothing else');
+        assert.ok(f[0]?.('src/a/b.tsx') && f[0]?.('src/app.ts'), 'reaches both extensions');
+        assert.ok(!f[0]?.('src/x.py') && !f[0]?.('web/x.ts'), 'and nothing else');
     }
     assert.strictEqual(hook.scopeOf('`*.{cs,ts}`, web/').length, 2, 'a comma outside the braces still separates');
 });
 
 test('lint fails one entry past 5,000 chars - no hold hands it over whole', () =>
 {
-    const entryOf = (n) => { const head = '## C4 - Long one\n<!-- id: c4 -->\n- Rule: '; return `${head}${'y'.repeat(n - head.length)}`; };
-    for (const [n, over] of [[CAP + 1, true], [CAP, false]])
+    const entryOf = (n: number) => { const head = '## C4 - Long one\n<!-- id: c4 -->\n- Rule: '; return `${head}${'y'.repeat(n - head.length)}`; };
+    for (const [n, over] of [[CAP + 1, true], [CAP, false]] satisfies [number, boolean][])
     {
         const e = entryOf(n);
         assert.strictEqual(e.length, n);
@@ -555,8 +563,8 @@ test('a Check: holding $( or a pipe is rejected by lint as a command', () =>
         assert.match(r.out, /^lint: 2 problems$/m);
     }
     finally { p.rm(); }
-    const { parseDoc } = require(SCRIPT);
-    assert.strictEqual(parseDoc(doc('Code preferences', '## C1 - Sub\n<!-- id: c1 -->\n- Rule: x.\n- Check: $(rm -rf .)'))[0].check, null, 'a command is never parsed into a check');
+    const { parseDoc } = require(SCRIPT) as Preferences;
+    assert.strictEqual(parseDoc(doc('Code preferences', '## C1 - Sub\n<!-- id: c1 -->\n- Rule: x.\n- Check: $(rm -rf .)'))[0]?.check, null, 'a command is never parsed into a check');
 });
 
 
@@ -670,12 +678,12 @@ test('the personal doc: next --area personal is P<n>, lint holds its ids and rej
 });
 
 const PERSONAL_CAP = 3000;
-const personalSized = (n) =>
+const personalSized = (n: number) =>
 {
     const base = doc('Personal preferences', P1);
     return `${base}\n${'x'.repeat(n - base.length - 2)}\n`;
 };
-for (const [n, over] of [[PERSONAL_CAP + 1, true], [PERSONAL_CAP, false], [PERSONAL_CAP - 1, false]])
+for (const [n, over] of [[PERSONAL_CAP + 1, true], [PERSONAL_CAP, false], [PERSONAL_CAP - 1, false]] satisfies [number, boolean][])
 {
     test(`lint ${over ? 'flags' : 'passes'} the personal doc at ${n} chars (its own cap is ${PERSONAL_CAP}, outside the ${CAP})`, () =>
     {
@@ -696,7 +704,7 @@ for (const [n, over] of [[PERSONAL_CAP + 1, true], [PERSONAL_CAP, false], [PERSO
 // ---- audit 2026-10-21 (preferences.md PF-1, PF-4, PF-18, PF-19, PF-21, S-Q3, PF-T4-6) ------------------------------
 test('S-Q3: the git doc has its own cap, apart from the edit hold\'s two docs', () =>
 {
-    for (const [n, over] of [[GIT_CAP + 1, true], [GIT_CAP, false]])
+    for (const [n, over] of [[GIT_CAP + 1, true], [GIT_CAP, false]] satisfies [number, boolean][])
     {
         const base = seeded();
         const text = `${base}\n${'x'.repeat(n - base.length - 2)}\n`;
@@ -730,7 +738,7 @@ test('PF-1: a doc that is a link is a lint problem, and its target is never read
 
 test('PF-4: lint compares every field of a locked entry, refuses an unknown locked key and a lock-less copy of a locked title', () =>
 {
-    const cases = [
+    const cases: [string, RegExp][] = [
         [seeded().replace(/(<!-- locked: consent -->\n[\s\S]*?- Scope: )every commit, push, merge and publish/, '$1commits only'), /G1 is the locked 'consent' entry and its Scope: was changed/],
         [seeded().replace(/(<!-- locked: consent -->\n- Rule: [^\n]*\n)/, '$1- Except: hotfix branches\n'), /G1 is the locked 'consent' entry and its Except: was changed/],
         [`${seeded()}\n## G9 - Mine\n<!-- id: g9 -->\n<!-- locked: mine -->\n- Rule: x.\n`, /G9 carries locked: mine - only the house keys \(consent, checkpoint, safety, attribution, checks\) are locked; drop the line/],
@@ -837,9 +845,9 @@ test('the capture asks about each new or changed glob Scope:\'s reach, keeping i
     const ask = /```ask\n(<id>'s Scope: `<pattern>` takes <n> files[^\n]*\?)\n((?:- [^\n]*\n)+)```/.exec(body);
     assert.ok(ask, 'the reach ask is a template');
     assert.match(body, /`<script> reach --id <id>`[^]*?ask about each new or changed entry whose `Scope:` names a glob, its reach line in hand - up to four entries in one call/);
-    const options = ask[2].trim().split('\n');
-    assert.match(options[0], /^- 'Yes, those files \(Recommended\)' - /);
-    assert.match(options[1], /^- 'Change the pattern' - [^\n]*run reach again$/);
+    const options = (ask[2] as string).trim().split('\n');
+    assert.match(options[0] as string, /^- 'Yes, those files \(Recommended\)' - /);
+    assert.match(options[1] as string, /^- 'Change the pattern' - [^\n]*run reach again$/);
 });
 
 // Release 3, T4 (R3): readDirs - the project's own dirs, then each linked member's; the own alone without layout.js.
@@ -849,15 +857,15 @@ test('readDirs lists the own dirs first, then the root\'s; a copy with no layout
     const work = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-readdirs-')));
     try
     {
-        const put = (rel, text) => { const f = path.join(work, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+        const put = (rel: string, text: string) => { const f = path.join(work, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
         put('ws/.claude/alfred-code.stamp', 'sha: x\n'); putWorkspace(path.join(work, 'ws'), { children: ['api'] });
         put('ws/api/.claude/alfred-code.stamp', 'sha: x\n'); putWorkspace(path.join(work, 'ws', 'api'), { parent: '..' });
         const api = path.join(work, 'ws', 'api');
         const env = { CLAUDE_CONFIG_DIR: path.join(work, 'config') };
-        const real = require('../stack/skills/capture-preferences/scripts/preferences.js');
+        const real = require('../stack/skills/capture-preferences/scripts/preferences-command.mts') as Preferences;
         assert.deepStrictEqual(real.readDirs(api, { env }).map((e) => e.dir), [path.join(api, '.alfred', 'docs', 'preferences'), path.join(work, 'ws', '.alfred', 'docs', 'preferences')]);
-        put('lone/skills/capture-preferences/scripts/preferences.js', fs.readFileSync(require.resolve('../stack/skills/capture-preferences/scripts/preferences.js'), 'utf8'));
-        const lone = require(path.join(work, 'lone', 'skills', 'capture-preferences', 'scripts', 'preferences.js'));
+        put('lone/skills/capture-preferences/scripts/preferences.js', fs.readFileSync(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences.js'), 'utf8')); put('lone/skills/capture-preferences/scripts/preferences-command.mts', fs.readFileSync(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences-command.mts'), 'utf8'));
+        const lone = require(path.join(work, 'lone', 'skills', 'capture-preferences', 'scripts', 'preferences.js')) as Preferences;
         assert.deepStrictEqual(lone.readDirs(api, { env }).map((e) => e.dir), [path.join(api, '.alfred', 'docs', 'preferences')]);
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
