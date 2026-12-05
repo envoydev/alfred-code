@@ -1,34 +1,44 @@
-'use strict';
 // The flow and capture skills' prose facts - each block names the audit finding (2.1.5 Minors, M77-M104) it holds,
 // so a later edit that brings the wrong claim back goes red here.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { lintAskTemplates } = require('./lint-skills.js');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import lintSkills from './lint-skills.js';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const exists = (rel) => fs.existsSync(path.join(ROOT, rel));
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const body = (text) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
-const skill = (name) => read(`stack/skills/${name}/SKILL.md`);
-const description = (name) => (skill(name).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
+const { lintAskTemplates } = lintSkills;
+
+const ROOT = path.join(import.meta.dirname, '..');
+// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
+const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
+    const part = parts?.[index];
+    assert.ok(part !== undefined, `part ${index} of the match is there`);
+    return part;
+};
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const exists = (rel: string) => fs.existsSync(path.join(ROOT, rel));
+const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');
+const body = (text: unknown) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
+const skill = (name: string) => read(`stack/skills/${name}/SKILL.md`);
+const description = (name: string) => (skill(name).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
 // A `## <title>` section of a markdown text, up to the next H2.
-const section = (text, title) => {
+const section = (text: string, title: string) => {
     const at = text.indexOf(`\n## ${title}`);
     if (at < 0) return '';
     const next = text.indexOf('\n## ', at + 4);
     return text.slice(at, next < 0 ? undefined : next);
 };
-const asks = (text) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0], options: lines.filter((l) => /^- '/.test(l)).map((l) => (l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))[1]) };
+interface Ask { question: string; options: string[] }
+const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
+    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
+    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
 });
 const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
-const copiesOf = (entry) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
+const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
 // capture-quality's parts are references beside its router (2026-10-29)
-const part = (name) => read(`stack/skills/capture-quality/references/${name}.md`);
+const part = (name: string) => read(`stack/skills/capture-quality/references/${name}.md`);
 
 // ---- M77: the CI signatures skill counts the gatherer triggers its reference lists ------------------------------
 test('M77: signatures-ci leaves the dispatch triggers to its fan-out reference, which lists four', () => {
@@ -173,7 +183,7 @@ test('M88: no project-internal jargon in the implement and checkpoint bodies', (
 
 test('M89: the coverage capture, the coverage loop and the checkpoint keep their anecdotes in an evidence appendix', () => {
     // The coverage capture is capture-quality's test-coverage-quality part: its run files and appendix carry the part's name.
-    const cases = {
+    const cases: Record<string, { run: string[]; evidence?: string; pointer?: string; stories: RegExp[] }> = {
         'capture-quality': {
             run: ['references/test-coverage-quality.md'],
             evidence: 'test-coverage-quality-evidence.md', pointer: 'references/test-coverage-quality.md',
@@ -209,7 +219,7 @@ test('M90: the checkpoint publish step asks through a template, and names its ex
     const publish = asks(text).find((a) => /^Publish /.test(a.question));
     assert.ok(publish, 'the publish confirmation is an ask template');
     assert.deepStrictEqual(lintAskTemplates([{ file: 'commit-checkpoint', text }]), []);
-    assert.match(publish.options[0], /\(Recommended\)$/);
+    assert.match(groupAt(publish.options, 0), /\(Recommended\)$/);
     assert.doesNotMatch(text, /sixth line/);
     assert.strictEqual((flat(text).match(/adds an extra line/g) || []).length, 2, 'security: and scope: are each an extra line');
 });
@@ -365,8 +375,6 @@ test('M104: the Angular playbook says to load the Angular conventions skill once
 // ---- review-215-flow MINOR 1: a lookup that finds no script never runs the request as code --------------------
 // `node ""` reads its program from stdin, so an empty $SPEC executed the user's request text as JavaScript.
 test('the full-spec lookup with no script in either home prints the gated line and runs nothing', { skip: process.platform === 'win32' }, () => {
-    const { spawnSync } = require('node:child_process');
-    const os = require('node:os');
     // task-solve's lookup moved to its own references/full-spec.md (2026-10-08 audit), the cross-task flow's twin of it.
     for (const f of ['stack/skills/task-solve/references/full-spec.md', 'stack/skills/task-solve-cross/references/full-spec.md']) {
         const block = (read(f).match(/```bash\n(SPEC=[\s\S]*?)```/) || [])[1];
@@ -385,7 +393,7 @@ test('the full-spec lookup with no script in either home prints the gated line a
 
 // ---- review-215-flow MINOR 3: the diagnose flow and the plan-bound review keep their stories in an appendix ----
 test('the diagnoser and verify-code bodies carry no pilot anecdote, and each story is kept in its evidence appendix', () => {
-    for (const [name, story] of [['issue-diagnoser', /both diagnose runs/], ['task-verify-code', /\$6\.64/]]) {
+    for (const [name, story] of [['issue-diagnoser', /both diagnose runs/], ['task-verify-code', /\$6\.64/]] as const) {
         const b = body(skill(name));
         assert.doesNotMatch(b, /pilot 3/, `${name}: the anecdote left the run-time body`);
         assert.match(b, /`references\/evidence\.md` - an audit appendix, not a run-time load/, `${name}: the body names the appendix`);
@@ -410,7 +418,7 @@ test('a status-less seat return is a seat death in every orchestrator that route
         assert.match(text, /A return with no closing status line - a seat stopped at its `maxTurns` \(Claude Code marks the output partial from 2\.1\.246\) or killed mid-task - is never DONE and never resumed as-is/, f);
         assert.match(text, /a second status-less return from that task goes to the user as BLOCKED/, f);
     }
-    const routing = flat(read('stack/skills/task-solve-cross/references/domain-trio-protocol.md')).split('- **Status routing.**')[1].split('- **Seat death.**')[0];
+    const routing = groupAt(groupAt(flat(read('stack/skills/task-solve-cross/references/domain-trio-protocol.md')).split('- **Status routing.**'), 1).split('- **Seat death.**'), 0);
     assert.match(routing, /route it as a seat death/, 'the routing bullet itself carries the route');
 });
 
@@ -427,7 +435,7 @@ test('solve resumes by the feature and closes on the counted purge', () =>
     assert.match(solve, /Purge the notes - `node \.claude\/hooks\/handoff\.js purge <feature>` - then the purge count and the doc-drift close line \(`references\/step-mechanics\.md`\)/);
     // Usage audit 2026-10-10 (C20): the receipt rides the close stop's Result field, where the stop check reads.
     assert.match(solve, /The close stop's `Result:` line carries the receipts - `Completed <date>, notes purged: <names\|none>`/);
-    const line = (text) => (/The purge is counted, not claimed\.\*\* At close, from the project root: `([^`]+)`/.exec(text) || [])[1];
+    const line = (text: string) => (/The purge is counted, not claimed\.\*\* At close, from the project root: `([^`]+)`/.exec(text) || [])[1];
     const own = line(flat(read('stack/skills/task-solve/references/step-mechanics.md')));
     assert.strictEqual(own, 'node .claude/hooks/handoff.js left <feature>', 'the step mechanics carry the purge count line');
     assert.strictEqual(own, line(flat(read('stack/skills/task-solve-cross/references/domain-trio-protocol.md'))), 'the same line as the trio protocol');
@@ -597,7 +605,7 @@ test('PF1: task-implement ticks through the script, runs fail before its ask alo
     const all = asks(skill('task-implement'));
     assert.strictEqual(all.length, 11);
     const foreign = all.find((a) => /was started by another session/.test(a.question));
-    assert.deepStrictEqual(foreign.options, ['Leave it to that session (Recommended)', 'Take it over here']);
+    assert.deepStrictEqual(foreign?.options, ['Leave it to that session (Recommended)', 'Take it over here']);
     for (const lead of [/another session started this task - stops here with ONE ask \(plain-text options where the harness lacks the tool\)/,
         /gets ONE approval ask before task 1 \(plain-text options where the harness lacks the tool\)/])
         assert.match(text, lead, 'each ask this change adds or rewords keeps the plain-text fallback');
