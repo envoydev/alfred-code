@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // docs.js - the docs engine, over every DOMAIN under the docs root (a top-level folder holding a watch.json, plus
 // the grandfathered architecture/). Sections are addressed by id, found from code paths, versioned per branch,
 // merged back when a branch lands, flagged when their code moved, and linted. Every command is deterministic: the
@@ -51,9 +52,62 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync, spawnSync } = require('child_process');
 
+/**
+ * @typedef {object} Section
+ * @property {string} id
+ * @property {string} file
+ * @property {string} from
+ * @property {string} heading
+ * @property {number} level
+ * @property {number} start
+ * @property {number} end
+ * @property {number} ownEnd
+ * @property {string} text
+ * @property {number} chars
+ * @property {number} ownChars
+ * @property {string[]} covers
+ * @property {boolean} declared
+ * @property {string} declaredId
+ * @property {boolean} history
+ * @property {string} stamp
+ * @property {Record<string, string>} stampWith
+ * @property {boolean} overlaid
+ * @property {string} [overrideOf]
+ * @property {boolean} [conflict]
+ * @property {boolean} [orphan]
+ * @property {boolean} [added]
+ */
+/** @typedef {{ kind: string, globs: string[], sections: string[], domain: string }} WatchEntry */
+/** @typedef {{ globs: string[], sections: string[], domain: string }} NewModuleEntry */
+/** @typedef {{ sourceRoots: string[], watch: WatchEntry[], newModule: NewModuleEntry | null, notOwned: string[], recomputed: boolean, problems: string[], missing?: boolean }} DomainWatch */
+/** @typedef {{ branch: string | null, base: string | null, head: string | null, files: Record<string, string>, updated: string }} Meta */
+/** @typedef {{ s: Section, files: string[], reason: string }} StaleRow */
+/** @typedef {{ error?: string, wrote?: string, inPlace?: boolean, added?: boolean, resolved?: string[], base?: string, into?: string }} SetResult */
+/** @typedef {{ id: string, result: string, why?: string | undefined }} PromoteRow */
+/** @typedef {PromoteOk | { error: string, results?: undefined, removed?: undefined, changed?: undefined, locked?: undefined }} PromoteResult */
+/** @typedef {{ i: number, line: string, why: string, stale: string }} CeilingRow */
+/** @typedef {{ error: string, closed?: undefined } | CeilingsOk} CeilingsResult */
+/** @typedef {{ head: string | null, at: number, dirty: Record<string, string>, dirs: string[] }} Snapshot */
+/** @typedef {{ n: number, num: string, file: string, title: string, status: string }} AdrRecord */
+/** @typedef {{ file: string, error: string, rows?: undefined } | { file: string, rows: number, error?: undefined }} AdrIndexResult */
+/** @typedef {{ error: string, file?: undefined } | AdrNewOk} AdrNewResult */
+/** @typedef {{ error: string, text?: undefined, conflicts?: undefined } | { error?: undefined, text: string, conflicts: number }} MergeResult */
+/** @typedef {{ start: number, end: number, id: string, path?: string | undefined, conflict?: boolean, orphan?: boolean, added?: boolean }} OverrideRange */
+/** @typedef {{ id: string, domain: string, files: string[], chars: number }} NamingHit */
+/** @typedef {{ code?: string, signal?: string | null, status?: number | null }} ExecFailure */
+/** @typedef {{ level: number, heading: string, line: number }} Heading */
+/** @typedef {{ error?: undefined, results: PromoteRow[], removed: boolean, changed: boolean, locked?: boolean }} PromoteOk */
+/** @typedef {{ error?: undefined, file: string, num: string, seeded: string | null, index: AdrIndexResult }} AdrNewOk */
+/** @typedef {{ error?: undefined, closed: CeilingRow[], stale: CeilingRow[], total: number, chars?: number, moved?: number, wrote?: string | undefined, history?: string | undefined }} CeilingsOk */
+
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This engine ships alone (copied beside
 // docs-session.js, without hook-prelude.js), so its own copy of envOf is inline rather than required -
 // pinned with the hooks' copy as env-reader (meta/shared-rules.json).
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} suffix
+ * @returns {string | undefined}
+ */
 function envOf(env, suffix)
 {
     const value = env[`ALFRED_CODE_${suffix}`];
@@ -67,6 +121,10 @@ catch { /* the process env as it stands */ }
 const ROOT = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
+/**
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string}
+ */
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 const DOCS_ROOT = path.resolve(ROOT, docsRootEnv());
@@ -77,10 +135,16 @@ const DOCS_ROOT = path.resolve(ROOT, docsRootEnv());
 const MAP_DOMAINS = ['awareness', 'architecture'];
 const MAP_KEYS = ['ARCHITECTURE', 'ARCHITECTURE-AWARENESS'];
 const BLOCK_KEYS = ['ORIENTATION', 'ARCHITECTURE-ORIENTATION-AWARENESS'];
+/**
+ * @param {string} domain
+ * @returns {{ map: string, block: string }}
+ */
 const mapNames = (domain) => (domain === 'architecture'
   ? { map: 'ARCHITECTURE.md', block: 'ORIENTATION.md' } // the legacy home
   : { map: 'ARCHITECTURE-AWARENESS.md', block: 'ARCHITECTURE-ORIENTATION-AWARENESS.md' });
+/** @param {string} [docsRoot] */
 function mapDomain(docsRoot = DOCS_ROOT) {
+  /** @param {string} d */
   const holds = (d) => { const n = mapNames(d); return fs.existsSync(path.join(docsRoot, d, n.map)) || fs.existsSync(path.join(docsRoot, d, n.block)); };
   return holds('architecture') && !holds('awareness') ? 'architecture' : 'awareness';
 }
@@ -97,7 +161,9 @@ const BRANCHES = path.join(DOCS_ROOT, '.branches');
 // adds a domain after the module was already required.
 // 'memory' is Claude Code's own memory under docs mode (memory P3).
 const RESERVED_DOMAIN_NAMES = new Set(['references', 'history', 'memory']);
+/** @type {string[] | undefined} */
 let DOMAINS_CACHE;
+/** @returns {string[]} */
 const domains = () => {
   if (DOMAINS_CACHE) return DOMAINS_CACHE;
   try {
@@ -119,6 +185,7 @@ const domains = () => {
     return (DOMAINS_CACHE = found.sort());
   } catch { return []; }
 };
+/** @param {string} name */
 const domainDir = (name) => path.join(DOCS_ROOT, name);
 // watchOf below reads and parses one domain's watch.json; domainFiles calls it (through notOwnedOf) on
 // every file it lists, so an uncached watchOf is one read per domain per domainFiles call - 5 domains
@@ -126,6 +193,7 @@ const domainDir = (name) => path.join(DOCS_ROOT, name);
 // the same reason (a process runs one CLI command or one hook event; the docs root does not change
 // underfoot) and cleared by the same resetDomains(), which a fixture that rewrites watch.json after
 // require() must call again to see the new content.
+/** @type {Map<string, DomainWatch> | undefined} */
 let WATCH_CACHE;
 const resetDomains = () => { DOMAINS_CACHE = undefined; WATCH_CACHE = undefined; };
 const MAINLINE = ['develop', 'main', 'master', 'trunk'];
@@ -155,6 +223,7 @@ const PROVISIONAL = /provisional - replaced by the architecture capture/i;
 const HOOK_FOOTER = /^\s*(?:How this project is documented - read this before|The docs live under `|`[^`]*\bwhere <path>` names the sections covering a file|For a specific symbol the CODE wins)/;
 const COMMENT = /^\s*<!--.*-->\s*$/;
 const STOP = new Set(['test', 'tests', 'common', 'features', 'endpoints', 'endpoint', 'src', 'file', 'class', 'async', 'http', 'json', 'with', 'from', 'this', 'that', 'into', 'over', 'core', 'main', 'code']);
+/** @param {unknown} t */
 const norm = (t) => String(t).replace(/\r\n/g, '\n').replace(/\n+$/, '');
 
 // THE TIME BUDGET (card items 1, 2 and 9, the 2026-11-22/23 sessions): a hook caller sets an absolute deadline, and every
@@ -164,19 +233,34 @@ const norm = (t) => String(t).replace(/\r\n/g, '\n').replace(/\n+$/, '');
 // skill's call) changes nothing.
 const GIT_TIMEOUT_MS = 5000;
 const MIN_GIT_MS = 100;
+/** @type {number | null} */
 let DEADLINE = null;
 let OUT_OF_TIME = false;
+/** @param {number} at */
 const setDeadline = (at) => { DEADLINE = Number.isFinite(at) ? at : null; OUT_OF_TIME = false; };
 const outOfTime = () => OUT_OF_TIME;
 // The timeout a git call gets: its own, cut to the time left; 0 when the budget is spent and the call must not run.
+/**
+ * @param {number} [own]
+ * @returns {number}
+ */
 const budgetMs = (own = GIT_TIMEOUT_MS) => {
   if (DEADLINE === null) return own;
   const left = DEADLINE - Date.now();
   if (left < MIN_GIT_MS) { OUT_OF_TIME = true; return 0; }
   return Math.min(own, left);
 };
+/**
+ * @param {ExecFailure | null | undefined} e
+ * @returns {boolean}
+ */
 const timedOut = (e) => Boolean(e && (e.code === 'ETIMEDOUT' || (e.signal && e.status === null)));
 
+/**
+ * @param {string[]} args
+ * @param {{ raw?: boolean, timeout?: number, env?: NodeJS.ProcessEnv, input?: string, stdio?: import('child_process').StdioOptions }} [options]
+ * @returns {string | null}
+ */
 const git = (args, { raw = false, ...opts } = {}) => {
   const timeoutMs = budgetMs(opts.timeout || GIT_TIMEOUT_MS);
   if (!timeoutMs) return null;
@@ -184,16 +268,19 @@ const git = (args, { raw = false, ...opts } = {}) => {
     // quotePath off: a non-ASCII path arrives as written, not octal-escaped; maxBuffer: ls-files on a big tree passes the 1MB default
     const out = execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', ...args], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024, ...opts, timeout: timeoutMs, env: { ...((opts && opts.env) || process.env), GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
     return raw ? out : out.trim(); // porcelain rows start with a status column that may be a space
-  } catch (e) { if (timedOut(e) && DEADLINE !== null) OUT_OF_TIME = true; return null; }
+  } catch (e) { if (timedOut(/** @type {ExecFailure} */ (e)) && DEADLINE !== null) OUT_OF_TIME = true; return null; }
 };
 
+/** @param {unknown} b */
 const safe = (b) => String(b).replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '') || 'detached';
 // Six git-state probes - branch, hasGit, tracked, isShallow, mainlineRefs, isMainline - are re-derived by every
 // caller (autoPromote, refreshBaseMeta, status, lint and loadWatch each ask again). A process runs one CLI command
 // or one hook event and nothing here changes underfoot, so the first answer is cached for the rest of the process.
+/** @type {string | null | undefined} */
 let BRANCH_CACHE;
 // A repo with no commit yet has no HEAD to resolve, but HEAD still names its branch: without the symbolic-ref read a
 // first `set` there went to `.branches/null`, an overlay no reader serves (found by the C27 temp-project matrix, 2026-10-20).
+/** @returns {string | null} */
 function branch() {
   if (BRANCH_CACHE === undefined) {
     const b = git(['rev-parse', '--abbrev-ref', 'HEAD']) || git(['symbolic-ref', '--short', '-q', 'HEAD']);
@@ -202,37 +289,59 @@ function branch() {
   return BRANCH_CACHE;
 }
 
+/** @param {string} h */
 const slug = (h) => h.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 
+/** @param {unknown} s */
 const globList = (s) => String(s).split(/[,\s]+/).map((g) => g.trim()).filter(Boolean);
 // glob -> regex: '**' spans directories, '*' stops at one.
+/** @param {string} g */
 const globRe = (g) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('.*')}$`);
+/**
+ * @param {string[]} globs
+ * @param {string} p
+ */
 const matches = (globs, p) => globs.some((g) => globRe(g).test(p));
 
 // The comment lines directly under a heading carry its id, covers and stamp.
+/**
+ * @param {string[]} lines
+ * @param {number} at
+ */
 function metaUnder(lines, at) {
   const out = [];
-  for (let j = at + 1; j < lines.length && j <= at + 8 && COMMENT.test(lines[j]); j++) out.push(lines[j]);
+  for (let j = at + 1; j < lines.length && j <= at + 8 && COMMENT.test(/** @type {string} */ (lines[j])); j++) out.push(lines[j]);
   return out.join('\n');
 }
+/** @param {string | undefined} s */
 const parseWith = (s) => Object.fromEntries(String(s || '').split(/,\s*/).filter((x) => x.includes('='))
   .map((x) => [x.slice(0, x.lastIndexOf('=')).trim(), x.slice(x.lastIndexOf('=') + 1).trim()]));
 
+/** @param {{ id: string }} s */
 const sectionId = (s) => s.id.slice(s.id.indexOf('#') + 1);
+/** @param {string[]} lines */
 const trailingBlanks = (lines) => { let k = 0; while (k < lines.length && lines[lines.length - 1 - k] === '') k++; return k; };
 
 // A section text always starts with its heading and carries its id, so the override can be found again whatever the
 // writer left out; the file name of the override is the authority on the id.
+/**
+ * @param {unknown} text
+ * @param {string} id
+ * @param {string} fallbackHeading
+ * @returns {string[]}
+ */
 function ensureHeadingAndId(text, id, fallbackHeading) {
   const lines = String(text).replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
-  while (lines.length && !lines[0].trim()) lines.shift();
+  while (lines.length && !/** @type {string} */ (lines[0]).trim()) lines.shift();
   if (!/^#{2,4}\s+\S/.test(lines[0] || '')) lines.unshift(fallbackHeading);
   let j = 1;
+  /** @type {string[]} */
   const meta = [];
-  while (j < lines.length && COMMENT.test(lines[j])) meta.push(lines[j++]);
-  return [lines[0], `<!-- id: ${id} -->`, ...meta.filter((m) => !ID.test(m)), ...lines.slice(j)];
+  while (j < lines.length && COMMENT.test(/** @type {string} */ (lines[j]))) meta.push(/** @type {string} */ (lines[j++]));
+  return [/** @type {string} */ (lines[0]), `<!-- id: ${id} -->`, ...meta.filter((m) => !ID.test(m)), ...lines.slice(j)];
 }
 
+/** @param {unknown} p */
 function tokens(p) {
   return [...new Set(String(p).replace(/\.[A-Za-z]+$/, '').split(/[^A-Za-z0-9]+/)
     .flatMap((w) => w.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' '))
@@ -243,25 +352,35 @@ function tokens(p) {
 
 // The project's files, for measuring how much a glob covers: git's view when there is a repo (tracked plus untracked,
 // ignored excluded), a walk otherwise.
+/** @type {string[] | null} */
 let FILES = null;
+/** @returns {string[]} */
 function repoFiles() {
   if (FILES) return FILES;
   const listed = git(['ls-files', '-co', '--exclude-standard']);
   FILES = listed !== null && listed !== '' ? listed.split('\n').filter(Boolean) : allFiles();
   return FILES;
 }
+/** @type {Map<string, number>} */
 const WIDTH = new Map();
+/** @param {string} g */
 const globWidth = (g) => {
   if (!WIDTH.has(g)) { const re = globRe(g); WIDTH.set(g, repoFiles().filter((f) => re.test(f)).length); }
-  return WIDTH.get(g);
+  return /** @type {number} */ (WIDTH.get(g));
 };
 // How narrowly a section describes these paths: the file count of its narrowest glob that matches one of them.
+/**
+ * @param {string[]} covers
+ * @param {string[]} paths
+ */
 const coverWidth = (covers, paths) => Math.max(1, Math.min(...covers.filter((g) => paths.some((p) => matches([g], p))).map(globWidth)));
 // A glob spanning more than this is about an area, not about the file in hand.
 const narrowCap = () => Math.max(40, Math.round(repoFiles().length * 0.03));
 // ONE order for every list where() builds: the narrowest declared cover, then the section that declares its own
 // covers, then the shorter text. A second list ordered any other way (by the order the doc files happen to be
 // scanned in, say) would decide the expensive inline slot by accident.
+/** @param {{ width: number, declared: boolean, chars: number }} a
+ * @param {{ width: number, declared: boolean, chars: number }} b */
 const narrowestFirst = (a, b) => a.width - b.width || Number(b.declared) - Number(a.declared) || a.chars - b.chars;
 
 // What a merge folded into mainline and nobody has caught up with: the ids promoteLocked wrote into its own ledger
@@ -271,6 +390,10 @@ const narrowestFirst = (a, b) => a.width - b.width || Number(b.declared) - Numbe
 // stack's own receipt window: a working day later the fold is simply what the docs say. A missing or unreadable
 // ledger means nothing is fresh, which is the plain ranking.
 const FRESH_FOLD_MS = 8 * 3600 * 1000;
+/**
+ * @param {number} [now]
+ * @returns {string[]}
+ */
 function freshlyPromoted(now = Date.now()) {
   let rows;
   try { rows = fs.readFileSync(path.join(BRANCHES, 'promoted.jsonl'), 'utf8').split('\n').filter(Boolean); } catch { return []; }
@@ -294,19 +417,34 @@ function freshlyPromoted(now = Date.now()) {
 // what mainline says. It answers only where it covers the path, and never takes the last slot.
 // A recomputed domain's sections (the architecture assessment) only fill the slots the durable ones leave: a narrow
 // weakness note would otherwise outrank the decision written about its whole area.
+/**
+ * @param {string[]} paths
+ * @param {number} [limit]
+ * @returns {Section[]}
+ */
 function where(paths, limit = 3) {
   const news = freshlyPromoted();
   const current = allSections().filter((s) => !s.history);
+  /** @param {Section} s */
   const isRecomputed = (s) => recomputed(fileDomain(s.file));
   const durable = whereAmong(current.filter((s) => !isRecomputed(s)), paths, limit, news);
   const left = limit - durable.length;
   const rest = left > 0 ? current.filter(isRecomputed) : [];
   return rest.length ? [...durable, ...whereAmong(rest, paths, left, news)] : durable;
 }
+/**
+ * @param {Section[]} current
+ * @param {string[]} paths
+ * @param {number} limit
+ * @param {string[]} news
+ * @returns {Section[]}
+ */
 function whereAmong(current, paths, limit, news) {
   const want = [...new Set(paths.flatMap(tokens))];
   const cap = narrowCap();
+  /** @param {Section} s */
   const covering = (s) => s.covers.length && paths.some((p) => matches(s.covers, p));
+  /** @param {Section[]} list */
   const ranked = (list) => list.map((s) => ({ ...s, width: coverWidth(s.covers, paths) })).sort(narrowestFirst);
   const fresh = ranked(news.length ? current.filter((s) => news.includes(s.id) && covering(s)) : []).slice(0, Math.max(limit - 1, 0));
   const declared = ranked(current.filter((s) => covering(s) && !fresh.some((f) => f.id === s.id)));
@@ -322,9 +460,11 @@ function whereAmong(current, paths, limit, news) {
     const pick = room > 1 ? broad.find((b) => kept.filter((k) => k.file === b.file).length < 2) : null;
     return [...fresh, ...(pick ? [...kept, pick] : narrow.slice(0, room))];
   }
+  /** @type {Section[]} */
   const out = [...fresh, ...narrow];
   const seenFile = new Map();
   for (const s of out) seenFile.set(s.file, (seenFile.get(s.file) || 0) + 1);
+  /** @param {Section} s */
   const take = (s) => {
     const n = seenFile.get(s.file) || 0;
     if (n >= 2 || out.some((x) => x.id === s.id)) return; // never send the reader three sections of one file
@@ -336,8 +476,10 @@ function whereAmong(current, paths, limit, news) {
     // path word with these paths. Otherwise a new file named after the task ('BulkRestore...') lands on any section
     // whose prose happens to use the word ('a subscription restore').
     const pathWords = new Set(want);
+    /** @param {Section} s */
     const eligible = (s) => !s.covers.length || s.covers.some((g) => tokens(g.replace(/\*+/g, '')).some((t) => pathWords.has(t)));
     const lower = current.map((s) => ({ head: ` ${s.heading.toLowerCase()} ${key(s.file)} `, body: s.text.toLowerCase() }));
+    /** @type {Record<string, number>} */
     const weight = {};
     for (const t of want) {
       const df = lower.filter((s) => s.body.includes(t)).length;
@@ -348,11 +490,11 @@ function whereAmong(current, paths, limit, news) {
       let hits = 0;
       for (const t of want) {
         if (!weight[t]) continue;
-        const n = lower[i].body.split(t).length - 1;
+        const n = /** @type {{ head: string, body: string }} */ (lower[i]).body.split(t).length - 1;
         hits += n;
         // Density, not count: a 60k-char review log mentioning a word twelve times is not about it.
         score += (weight[t] * n * 1000) / Math.max(s.chars, 600);
-        if (lower[i].head.includes(t)) score += 5 * weight[t];
+        if (/** @type {{ head: string, body: string }} */ (lower[i]).head.includes(t)) score += 5 * weight[t];
       }
       return { ...s, score, hits };
     }).filter((s) => s.hits >= 2 && eligible(s)).sort((a, b) => b.score - a.score || a.chars - b.chars);
@@ -367,7 +509,14 @@ function whereAmong(current, paths, limit, news) {
 // sections stated no count for the changed contract, and the two naming it with a count were never offered). History
 // is never offered; the most paths named first, then the shorter text. `keep({ id, domain })` drops a section before
 // the cap, so a caller leaving a domain out still gets its full count of the rest.
+/**
+ * @param {string[]} files
+ * @param {number} [limit]
+ * @param {(hit: NamingHit) => boolean} [keep]
+ * @returns {NamingHit[]}
+ */
 function namingSections(files, limit = 3, keep = () => true) {
+  /** @param {string} s */
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const want = [...new Set(files)].filter((f) => typeof f === 'string' && f.length > 3 && !f.endsWith('/'))
     .map((f) => ({ f, re: new RegExp(`(?<![\\w./-])${esc(f)}(?![\\w/-]|\\.\\w)`) }));
@@ -385,6 +534,7 @@ function namingSections(files, limit = 3, keep = () => true) {
 
 // The block is paid for by every session, so every claim in it that CAN be checked against the repo is checked:
 // the sections it points at, the paths it names, and any count it states about a file it names.
+/** @returns {string[]} */
 function verifyBlock() {
   const problems = [];
   if (!fs.existsSync(BLOCK_FILE)) return [`no ${path.basename(BLOCK_FILE)}: sessions start with no map`];
@@ -408,14 +558,15 @@ function verifyBlock() {
   }
   // 'N things in <file>' - count the entries of the largest array in that JSON and compare.
   for (const m of block.matchAll(/(\d+)\s+[\w-]+(?:\s+[\w-]+){0,3}\s+in\s+`?([\w./-]+\.json)`?/gi)) {
-    const [, claimed, file] = m;
+    const [, claimed, file] = /** @type {[string, string, string]} */ (/** @type {unknown} */ (m));
     let json;
     try { json = JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8')); } catch { problems.push(`counts entries in a file that cannot be read: ${file}`); continue; }
     // Only the file's own top-level lists count: a doc counts codes, not the parameters inside each code.
     const lists = (Array.isArray(json) ? [json] : Object.values(json)).filter(Array.isArray);
     const arrays = lists.map((l) => l.length);
     const uniques = lists.flatMap((l) => {
-      const byKey = {};
+      /** @type {Record<string, Set<string>>} */
+    const byKey = {};
       for (const row of l.filter((x) => x && typeof x === 'object')) for (const [k, v] of Object.entries(row)) if (typeof v === 'string') (byKey[k] ||= new Set()).add(v);
       return Object.values(byKey).map((set) => set.size);
     });
@@ -427,8 +578,14 @@ function verifyBlock() {
   return problems;
 }
 
+/** @returns {string[]} */
 function allFiles() {
+  /** @type {string[]} */
   const out = [];
+  /**
+   * @param {string} dir
+   * @param {string} [rel]
+   */
   const walk = (dir, rel = '') => {
     let entries = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -446,11 +603,13 @@ function allFiles() {
 // Which covered files moved since the section was captured. Works in both modes: a feature branch outruns its docs
 // whether they are committed or not. A file the section was written together with is excused while its content is
 // still what the section saw.
+/** @type {Map<string, string | null>} */
 const DIFFS = new Map(); // one diff per stamp: most sections of a file share it
+/** @param {Section} section */
 function outgrownFiles(section) {
   if (!section.stamp || !section.covers.length) return [];
   if (!DIFFS.has(section.stamp)) DIFFS.set(section.stamp, git(['diff', '--name-only', `${section.stamp}...HEAD`]));
-  const changed = DIFFS.get(section.stamp);
+  const changed = /** @type {string | null} */ (DIFFS.get(section.stamp));
   if (changed === null) return [];
   const seen = section.stampWith || {};
   return changed.split('\n').filter(Boolean).filter((f) => matches(section.covers, f)).filter((f) => {
@@ -462,6 +621,7 @@ function outgrownFiles(section) {
 }
 
 // The stamp for a section written now: HEAD, plus the covered files that are changed but not committed yet.
+/** @param {string[]} covers */
 function captureStamp(covers) {
   const head = git(['rev-parse', '--short', 'HEAD']);
   if (!head) return '';
@@ -478,18 +638,24 @@ function captureStamp(covers) {
 // any added file listed every coverless section in an active repo for good. 1s for the order, 1.2s per diff and 0.5s per
 // tree, so the added work stays under 5s of the docs hook's 10s; a failed call lists nothing, today's reading.
 const COVERLESS_SHAS = 2;
+/** @type {Map<string, string[]>} */
 const ADDED = new Map();
+/** @param {string} sha */
 function addedSince(sha) {
   if (!ADDED.has(sha)) {
     const own = [DOCS_ROOT, path.dirname(DOCS_ROOT)].map((d) => path.relative(ROOT, d).split(path.sep).join('/')).filter((d) => d && !d.startsWith('..'));
     const out = git(['diff', '--name-only', '--diff-filter=A', sha, 'HEAD'], { timeout: 1200 });
     const tree = out === null ? null : git(['ls-tree', '--name-only', sha], { timeout: 500 });
     const had = new Set(tree === null ? [] : tree.split('\n').filter(Boolean));
-    ADDED.set(sha, tree === null ? [] : out.split('\n').filter(Boolean)
-      .filter((f) => !own.some((d) => f === d || f.startsWith(`${d}/`)) && f.includes('/') && !had.has(f.split('/')[0])));
+    ADDED.set(sha, tree === null ? [] : /** @type {string} */ (out).split('\n').filter(Boolean)
+      .filter((f) => !own.some((d) => f === d || f.startsWith(`${d}/`)) && f.includes('/') && !had.has(/** @type {string} */ (f.split('/')[0]))));
   }
-  return ADDED.get(sha);
+  return /** @type {string[]} */ (ADDED.get(sha));
 }
+/**
+ * @param {Section[]} secs
+ * @returns {StaleRow[]}
+ */
 function coverlessOutgrown(secs) {
   const cand = secs.filter((s) => s.stamp && !s.covers.length && !COVERLESS_DOMAINS.has(fileDomain(s.file)));
   const shas = [...new Set(cand.map((s) => s.stamp))];
@@ -497,33 +663,53 @@ function coverlessOutgrown(secs) {
   const order = git(['rev-list', '--no-walk', '--ignore-missing', ...shas], { timeout: 1000 });
   if (order === null) return [];
   const newest = order.split('\n').filter(Boolean).slice(0, COVERLESS_SHAS);
+  /** @param {string} sha */
   const full = (sha) => newest.find((h) => h.startsWith(sha));
-  return cand.filter((s) => full(s.stamp)).map((s) => ({ s, files: addedSince(full(s.stamp)), reason: 'no-covers-new-files' })).filter((x) => x.files.length);
+  return cand.filter((s) => full(s.stamp)).map((s) => ({ s, files: addedSince(/** @type {string} */ (full(s.stamp))), reason: 'no-covers-new-files' })).filter((x) => x.files.length);
 }
 // A recomputed domain is never outgrown: its capture rewrites it from the code, and the session close asks for it.
+/** @type {StaleRow[] | undefined} */
 let STALE_ROWS;
 const STALE = () => STALE_ROWS || (STALE_ROWS = stale());
+/** @returns {StaleRow[]} */
 function stale() {
   const secs = allSections().filter((s) => !s.history && !recomputed(fileDomain(s.file)));
   return [...secs.map((s) => ({ s, files: outgrownFiles(s), reason: 'covered-files-changed' })).filter((x) => x.files.length), ...coverlessOutgrown(secs)];
 }
 const orientationState = () => (!fs.existsSync(BLOCK_FILE) ? 'none' : PROVISIONAL.test(safeRead(BLOCK_FILE)) ? 'provisional' : 'captured');
 
+/**
+ * @param {string} dir
+ * @returns {string[]}
+ */
 const walkFiles = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
   .flatMap((e) => (e.isDirectory() ? walkFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]))
   .filter((f) => f.endsWith('.md'));
 
 // Splice a section's new text over [start, end) of a file's lines, keeping the blank lines that separated it.
+/**
+ * @param {string[]} lines
+ * @param {{ start: number, end: number }} s
+ * @param {unknown} text
+ */
 function spliceSection(lines, s, text) {
   const body = String(text).replace(/\n+$/, '').split('\n');
   return [...lines.slice(0, s.start), ...body, ...Array(trailingBlanks(lines.slice(s.start, s.end))).fill(''), ...lines.slice(s.end)];
 }
 
 // Three-way merge of three texts through git merge-file; conflicts come back as marked text.
+/**
+ * @param {string} ours
+ * @param {string} base
+ * @param {string} theirs
+ * @param {string} name
+ * @returns {MergeResult}
+ */
 function merge3(ours, base, theirs, name) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-merge-'));
+  /** @param {unknown} t */
   const trim = (t) => `${String(t).replace(/\n+$/, '')}\n`;
-  const [a, o, b] = ['mainline', 'base', 'branch'].map((n, i) => { const p = path.join(tmp, n); fs.writeFileSync(p, trim([ours, base, theirs][i])); return p; });
+  const [a, o, b] = /** @type {[string, string, string]} */ (['mainline', 'base', 'branch'].map((n, i) => { const p = path.join(tmp, n); fs.writeFileSync(p, trim([ours, base, theirs][i])); return p; }));
   const r = spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-file', '-p', '-L', 'mainline', '-L', 'base', '-L', name, a, o, b], { encoding: 'utf8', timeout: budgetMs() || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
   fs.rmSync(tmp, { recursive: true, force: true });
   if (r.status === null || r.status > 127) return { error: (r.stderr || 'git merge-file failed').trim() };
@@ -541,6 +727,7 @@ function merge3(ours, base, theirs, name) {
 // today but not committed yet must not flip a committed install onto the overlay. No durable domain at all - a fresh
 // project, or a docs root holding only a recomputed quality/ - reads as not tracked, exactly as an absent
 // architecture/ did: a recomputed domain casts no vote, here or in keptOutOfGit below.
+/** @type {boolean | undefined} */
 let TRACKED_CACHE;
 function tracked() {
   if (TRACKED_CACHE === undefined) TRACKED_CACHE = durableDomains().some((d) => git(['ls-files', '--error-unmatch', domainDir(d)]) !== null);
@@ -564,6 +751,7 @@ const declaredVersioning = () => {
 // does not exist yet (a fresh project), but a directory-only pattern ('.alfred/docs/') matches the bare name only
 // once the folder exists - the slash makes it match before. Relative to the project root, so a symlinked absolute
 // spelling can never read as 'outside the repository'.
+/** @type {boolean | undefined} */
 let IGNORED_CACHE;
 function rootIgnored() {
   if (IGNORED_CACHE === undefined) { const rel = docsRel(); IGNORED_CACHE = Boolean(rel) && git(['check-ignore', '-q', '--', `${rel}/`]) !== null; }
@@ -578,6 +766,7 @@ const keptOutOfGit = () => !tracked() && (durableDomains().length > 0 || rootIgn
 // ONE resolver, cached with the other git-state probes: a process runs one CLI command or one hook event, and
 // neither the environment nor the index changes underfoot. Without a repo nothing is versioned at all (status reports
 // 'none') and the fallback stays the 'local' it always was, so no path that reads the mode changes there.
+/** @type {string | undefined} */
 let MODE_CACHE;
 const docsMode = () => (MODE_CACHE || (MODE_CACHE = (declaredVersioning() || {}).mode || (!hasGit() || keptOutOfGit() ? 'local' : 'git')));
 const gitVersioned = () => docsMode() === 'git';
@@ -607,15 +796,18 @@ function versioningMismatch() {
   }
   return null;
 }
+/** @type {boolean | undefined} */
 let HAS_GIT_CACHE;
 const hasGit = () => (HAS_GIT_CACHE === undefined ? (HAS_GIT_CACHE = git(['rev-parse', '--git-dir']) !== null) : HAS_GIT_CACHE);
+/** @type {Map<string, boolean>} */
 const MAINLINE_CACHE = new Map();
+/** @param {string | null} b */
 function isMainline(b) {
   if (!b) return false;
   if (MAINLINE_CACHE.has(b)) return MAINLINE_CACHE.get(b);
   const names = MAINLINE.slice();
   const originHead = git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
-  if (originHead) names.push(originHead.split('/').pop());
+  if (originHead) names.push(/** @type {string} */ (originHead.split('/').pop()));
   const result = names.includes(b);
   MAINLINE_CACHE.set(b, result);
   return result;
@@ -624,7 +816,12 @@ function isMainline(b) {
 // overlay: the second would read the first's decisions as its own, overwrite them, and have them promoted under
 // its name. BASE.json records the branch the overlay was written for, and that record decides who owns it - a
 // branch that is not the owner reads mainline and is refused every write here.
+/** @param {string} dir */
 const overlayOwner = (dir) => { const m = readMetaAt(dir); return m && typeof m.branch === 'string' && m.branch ? m.branch : null; };
+/**
+ * @param {string} dir
+ * @param {string | null} b
+ */
 const overlayClash = (dir, b) => { const owner = overlayOwner(dir); return Boolean(owner && owner !== b); };
 const overlayDir = () => {
   const b = branch();
@@ -636,9 +833,15 @@ const overlayDir = () => {
 // One domain's own files - root, references/, history/ - the shape every domain is read from. A file
 // the domain's own watch.json (or the map's orientation block, a default folded in below) lists
 // under notOwned never counts as one of them: never sectioned, never overlaid, never a lint target.
+/** @param {string} d */
 function domainFiles(d) {
+  /** @type {string[]} */
   const out = [];
   const skip = notOwnedOf(d);
+  /**
+   * @param {string} dir
+   * @param {string} prefix
+   */
   const add = (dir, prefix) => {
     if (!fs.existsSync(dir)) return;
     for (const f of fs.readdirSync(dir)) {
@@ -665,19 +868,25 @@ function docFiles() {
 // every one passes a file that came from docFiles/domainFiles, from findFile, or composed under
 // domainDir, so it is already inside a domain. Kept rather than deleted because the alternative for a
 // file from somewhere else is relKey measuring from undefined - a wrong path instead of a legacy one.
+/** @param {string} file */
 const fileDomain = (file) => domains().find((d) => !path.relative(domainDir(d), file).startsWith('..')) || mapDomain();
+/** @param {string} file */
 const fileDomainDir = (file) => domainDir(fileDomain(file));
+/** @param {string} file */
 const relKey = (file) => path.relative(fileDomainDir(file), file).replace(/\.md$/, '').split(path.sep).join('/');
 // The map's own files, at either home: the map, its ORIENTATION, the legacy BRANCH-DELTA and its references/ and history/.
 // The run book, the related doc and the inventory share awareness/ and are never map files.
+/** @param {string} file */
 const isMapFile = (file) => {
   if (!MAP_DOMAINS.includes(fileDomain(file))) return false;
   const k = relKey(file);
   return MAP_KEYS.includes(k) || BLOCK_KEYS.includes(k) || k === 'BRANCH-DELTA' || /^(references|history)\//.test(k);
 };
+/** @param {string} file */
 const key = (file) => path.basename(file, '.md');
 // A file's key, qualified by its own domain - what a 'Known:' hint prints, so two domains holding the
 // same basename read as two distinguishable names rather than one repeated twice.
+/** @param {string} f */
 const knownKey = (f) => `${fileDomain(f)}/${relKey(f)}`;
 // A collision refuses rather than picks: docFiles() now spans every domain, and two domains can hold a
 // same-relKey file (every domain owns a references/ subfolder, and a shared topic name there is
@@ -687,6 +896,7 @@ const knownKey = (f) => `${fileDomain(f)}/${relKey(f)}`;
 // same way under show/toc/conflictView as it already does under set: findFile's own tiering used to let
 // an exact relKey match in one domain win outright, silently skipping a basename-only match in another,
 // where parseRef's per-domain search counts both and refuses. One algorithm now, not two.
+/** @param {unknown} fileKey */
 const findFile = (fileKey) => {
   const parsed = parseRef(fileKey);
   if (!parsed.domain) return undefined;
@@ -697,6 +907,7 @@ const findFile = (fileKey) => {
 // ('patterns#orders', 'references/patterns#orders', 'patterns.md#orders') - stripped once, here, so every
 // caller that peels a '.md' off a file key agrees on what counts rather than each carrying its own idea
 // (a '.md' peeled in one place and not another has already shipped a regression the whole suite missed).
+/** @param {unknown} s */
 const stripMd = (s) => String(s).replace(/\.md$/, '');
 // A ref is <domain>/<file>#<id>. A leading segment names a domain only when domains() actually has it -
 // so a domain's own references/ or history/ subfolder (and a typo of a real domain name) is never
@@ -709,6 +920,7 @@ const stripMd = (s) => String(s).replace(/\.md$/, '');
 // A filesystem path to a doc (`.alfred/docs/awareness/references/patterns.md`, absolute or project-relative) is the
 // same ref with the docs root in front: the root is stripped first, so the domain segment it leaves resolves as usual
 // (audit 2026-10-20 C27, ce3fd60a / add5a91e: 5 of 6 seats' first call was refused, the hint repeating the wrong form).
+/** @param {unknown} ref */
 function stripDocsRoot(ref) {
   const s = path.sep === '\\' ? String(ref).replace(/\\/g, '/') : String(ref);
   const abs = DOCS_ROOT.split(path.sep).join('/');
@@ -718,36 +930,44 @@ function stripDocsRoot(ref) {
   }
   return String(ref);
 }
+/**
+ * @param {unknown} ref
+ * @returns {{ domain: string | null, file: string, id: string }}
+ */
 function parseRef(ref) {
   const s = stripDocsRoot(ref);
   const slash = s.indexOf('/');
   const first = slash < 0 ? null : s.slice(0, slash);
-  const isDomain = Boolean(first) && domains().includes(first);
+  const isDomain = Boolean(first) && domains().includes(/** @type {string} */ (first));
   const bare = isDomain ? s.slice(slash + 1) : s;
   // relKey and key are both already extension-stripped, so the lookup strips it here too, once, rather
   // than a second explicit tier the way findFile used to carry on its own.
   const fileKey = stripMd(bare.split('#')[0]);
   if (!fileKey) throw new Error(`not a section ref: ${JSON.stringify(ref)} - want <file>#<id> or <domain>/<file>#<id>`);
+  /** @param {string} d */
   const findIn = (d) => domainFiles(d).find((f) => relKey(f) === fileKey || key(f) === fileKey);
   if (isDomain) {
-    const found = findIn(first);
+    const found = findIn(/** @type {string} */ (first));
     return { domain: first, file: found ? `${relKey(found)}.md` : `${fileKey}.md`, id: bare };
   }
   const matches = domains().map((d) => ({ d, f: findIn(d) })).filter((m) => m.f);
   if (matches.length > 1) throw new Error(`${bare} is in ${matches.map((m) => m.d).join(' and ')} - name one, as <domain>/${bare}`);
   if (!matches.length && first) throw new Error(`no domain or subfolder resolves ${bare} - name a file \`docs.js files\` lists, as <file>#<id> or <domain>/<file>#<id> (domains: ${domains().join(', ') || 'none'})`);
   const [hit] = matches;
-  return { domain: hit ? hit.d : null, file: hit ? `${relKey(hit.f)}.md` : `${fileKey}.md`, id: bare };
+  return { domain: hit ? hit.d : null, file: hit ? `${relKey(/** @type {string} */ (hit.f))}.md` : `${fileKey}.md`, id: bare };
 }
+/** @param {string} file */
 const safeRead = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+/** @param {string} file */
 const isHistory = (file) => relKey(file).startsWith('history/') || HISTORY.test(safeRead(file).slice(0, 600));
 
 // CommonMark fences: a ~~~ fence and a longer-than-three backtick fence are fences too, and only a closer of the same
 // character and at least the opener's length ends one. The returned test says whether a line ends up inside a fence.
+/** @returns {(line: string) => boolean} */
 function fencer() {
   let open = '';
   return (line) => {
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const m = /** @type {[string, string, string] | null} */ (/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line));
     if (!open) { if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = m[1]; }
     else if (m && m[1][0] === open[0] && m[1].length >= open.length && !m[2].trim()) open = '';
     return open !== '';
@@ -756,23 +976,29 @@ function fencer() {
 
 // Sections run from one heading (## to ####) to the next heading at the same or a higher level; a section's OWN text
 // stops at its first child heading, trailing blank lines dropped, and that is what the size budget measures.
+/**
+ * @param {string} file
+ * @param {string} raw
+ * @returns {Section[]}
+ */
 function parse(file, raw) {
   const lines = raw.split('\n');
+  /** @type {Heading[]} */
   const heads = [];
   const inFence = fencer();
   lines.forEach((line, i) => {
     if (inFence(line)) return;
-    const m = /^(#{1,4})\s+(.+?)\s*$/.exec(line);
+    const m = /** @type {[string, string, string] | null} */ (/^(#{1,4})\s+(.+?)\s*$/.exec(line));
     if (m && m[1].length >= 2) heads.push({ level: m[1].length, heading: m[2].replace(/[`*]/g, ''), line: i });
   });
-  const preamble = lines.slice(0, heads.length ? heads[0].line : lines.length).join('\n');
+  const preamble = lines.slice(0, heads.length ? /** @type {Heading} */ (heads[0]).line : lines.length).join('\n');
   const fileCovers = globList((COVERS.exec(preamble) || [])[1] || '');
   const history = relKey(file).startsWith('history/') || HISTORY.test(raw.slice(0, 600));
   const fileStamp = STAMP.exec(preamble) || [];
   return heads.map((h, i) => {
     let end = lines.length;
-    for (let j = i + 1; j < heads.length; j++) if (heads[j].level <= h.level) { end = heads[j].line; break; }
-    const ownEnd = i + 1 < heads.length ? Math.min(heads[i + 1].line, end) : end;
+    for (let j = i + 1; j < heads.length; j++) if (/** @type {Heading} */ (heads[j]).level <= h.level) { end = /** @type {Heading} */ (heads[j]).line; break; }
+    const ownEnd = i + 1 < heads.length ? Math.min(/** @type {Heading} */ (heads[i + 1]).line, end) : end;
     const text = lines.slice(h.line, end).join('\n');
     const meta = metaUnder(lines, h.line);
     const own = globList((COVERS.exec(meta) || [])[1] || '');
@@ -787,10 +1013,12 @@ function parse(file, raw) {
   });
 }
 
+/** @param {unknown} t */
 const stripStamp = (t) => norm(t).split('\n').filter((l) => !STAMP.test(l)).join('\n');
 // What a section SAYS, with the capture stamp left out: the stamp line is regenerated on every write, so hashing it
 // would report a lost update whenever a section was re-saved with the same words. Twelve hex characters - this is a
 // concurrency check between two agents of one session, not a signature.
+/** @param {unknown} text */
 const sectionHash = (text) => crypto.createHash('sha1').update(stripStamp(text)).digest('hex').slice(0, 12);
 // The section's FIRST SENTENCE, capped at QUOTE_CHARS: the finish ask quotes it so there is something concrete to
 // compare a change against, and a section that grew to 6000 chars must not grow the ask with it.
@@ -799,33 +1027,57 @@ const QUOTE_CHARS = 200;
 const LIST_MARKER_ONLY = /^\s*(?:[-*+]|\d+[.)])\s*$/;
 // ... and a marker that leads text is no part of the sentence: '1. Refunds are processed.' quotes 'Refunds are processed.', not '1.'.
 const LIST_MARKER_LEAD = /^(?:[-*+]|\d+[.)])\s+/;
+/** @param {string[]} lines */
 const excerptLine = (lines) => lines.find((l) => l.trim() && !COMMENT.test(l) && !LIST_MARKER_ONLY.test(l)) || '';
+/** @param {unknown} text */
 function firstSentence(text) {
   const body = excerptLine(norm(text).split('\n').slice(1));
   const line = body.trim().replace(LIST_MARKER_LEAD, '');
   const m = /^(.*?[.!?])(\s|$)/.exec(line);
-  const one = (m ? m[1] : line).trim();
+  const one = (m ? /** @type {string} */ (m[1]) : line).trim();
   return one.length > QUOTE_CHARS ? `${one.slice(0, QUOTE_CHARS - 3)}...` : one;
 }
+/** @param {unknown} t */
 const stampLineOf = (t) => norm(t).split('\n').find((l) => STAMP.test(l)) || '';
 // A merged text carries no stamp (both sides were stripped): the given one goes back after the heading's comments.
+/**
+ * @param {unknown} text
+ * @param {string} stamp
+ */
 function withStamp(text, stamp) {
   const lines = stripStamp(text).split('\n');
   let j = 1;
-  while (j < lines.length && COMMENT.test(lines[j])) j++;
+  while (j < lines.length && COMMENT.test(/** @type {string} */ (lines[j]))) j++;
   return [...lines.slice(0, j), ...(stamp ? [stamp] : []), ...lines.slice(j)].join('\n');
 }
 
+/**
+ * @param {string} file
+ * @param {string | null} dir
+ * @returns {Map<string, string>}
+ */
 function sectionOverrides(file, dir) {
   if (!dir) return new Map();
   const sdir = path.join(dir, fileDomain(file), ...relKey(file).split('/'));
   if (!fs.existsSync(sdir)) return new Map();
   return new Map(fs.readdirSync(sdir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => [e.name.slice(0, -3), path.join(sdir, e.name)]));
 }
+/**
+ * @param {string} dir
+ * @param {string} file
+ * @param {string} id
+ */
 const baseText = (dir, file, id) => safeRead(path.join(dir, '.base', ...overlayParts(file, id)));
 
 // What a branch reads for a section it overrides: its own text while mainline still holds the base it started from;
 // a three-way merge (stamps aside) once mainline moved; its own text, flagged, when both sides changed the same lines.
+/**
+ * @param {string} dir
+ * @param {string} file
+ * @param {string} id
+ * @param {string} mainlineText
+ * @param {string} overridePath
+ */
 function servedText(dir, file, id, mainlineText, overridePath) {
   const mine = fs.readFileSync(overridePath, 'utf8');
   const base = baseText(dir, file, id);
@@ -835,11 +1087,18 @@ function servedText(dir, file, id, mainlineText, overridePath) {
   return { text: withStamp(m.text, stampLineOf(mine)), conflict: false };
 }
 
+/**
+ * @param {string} file
+ * @param {string} raw
+ * @param {string | null} dir
+ * @returns {{ raw: string, ranges: OverrideRange[] }}
+ */
 function withSectionOverrides(file, raw, dir) {
   const over = sectionOverrides(file, dir);
   if (!over.size) return { raw, ranges: [] };
   const secs = parse(file, raw);
   const lines = raw.split('\n');
+  /** @type {{ s: Section, id: string }[]} */
   const chosen = [];
   const seen = new Set();
   for (const s of secs) {
@@ -849,13 +1108,15 @@ function withSectionOverrides(file, raw, dir) {
     if (chosen.some((c) => s.start >= c.s.start && s.end <= c.s.end)) continue;
     chosen.push({ s, id });
   }
+  /** @type {string[]} */
   const out = [];
+  /** @type {OverrideRange[]} */
   const ranges = [];
   let at = 0;
   for (const { s, id } of chosen) {
     out.push(...lines.slice(at, s.start));
-    const served = servedText(dir, file, id, s.text, over.get(id));
-    const body = ensureHeadingAndId(served.text, id, lines[s.start]);
+    const served = servedText(/** @type {string} */ (dir), file, id, s.text, /** @type {string} */ (over.get(id)));
+    const body = ensureHeadingAndId(served.text, id, /** @type {string} */ (lines[s.start]));
     ranges.push({ start: out.length, end: out.length + body.length, id, path: over.get(id), conflict: served.conflict });
     out.push(...body, ...Array(trailingBlanks(lines.slice(s.start, s.end))).fill(''));
     at = s.end;
@@ -863,7 +1124,7 @@ function withSectionOverrides(file, raw, dir) {
   out.push(...lines.slice(at));
   for (const [id, p] of over) {
     if (seen.has(id)) continue;
-    const orphan = Boolean(norm(baseText(dir, file, id)));
+    const orphan = Boolean(norm(baseText(/** @type {string} */ (dir), file, id)));
     const body = ensureHeadingAndId(fs.readFileSync(p, 'utf8'), id, `## ${id}`);
     if (out.length && out[out.length - 1] !== '') out.push('');
     ranges.push({ start: out.length, end: out.length + body.length, id, path: p, orphan, added: !orphan });
@@ -872,6 +1133,10 @@ function withSectionOverrides(file, raw, dir) {
   return { raw: out.join('\n'), ranges };
 }
 
+/**
+ * @param {string} file
+ * @returns {Section[]}
+ */
 function sections(file) {
   const dir = overlayDir();
   const { raw, ranges } = withSectionOverrides(file, fs.readFileSync(file, 'utf8'), dir);
@@ -885,10 +1150,15 @@ function sections(file) {
 
 // Both sides of a conflicting section, with git's markers, for reconciling by hand. On a feature branch the overlay is
 // the branch's own; on mainline, name the branch whose promote conflicted.
+/**
+ * @param {unknown} ref
+ * @param {string} [branchName]
+ * @returns {string}
+ */
 function conflictView(ref, branchName) {
   const [fileKey, id] = String(ref).split('#');
   let file;
-  try { file = findFile(fileKey); } catch (e) { return e.message; }
+  try { file = findFile(fileKey); } catch (e) { return /** @type {Error} */ (e).message; }
   if (!file || !id) return `name a section: show <file>#<id> --conflict [branch]`;
   const dir = branchName ? path.join(BRANCHES, safe(branchName)) : overlayDir();
   const label = branchName || branch() || 'branch';
@@ -906,6 +1176,7 @@ function conflictView(ref, branchName) {
 // Past PORCELAIN_CAP paths the ones a watch entry or a source root names are kept first: the cap took the first 2,000 in
 // git's order, so 2,000 untracked paths sorting ahead of a new `src/New/Program.cs` cost it its ask (audit 2026-10-08).
 const PORCELAIN_CAP = 2000;
+/** @returns {string[]} */
 const porcelainPaths = () => {
   const all = (git(['status', '--porcelain', '--untracked-files=all'], { raw: true }) || '')
     .split('\n').filter(Boolean).flatMap((l) => {
@@ -917,18 +1188,26 @@ const porcelainPaths = () => {
   try { w = loadWatch(); } catch { w = null; }
   const globs = w ? w.watch.flatMap((e) => e.globs || []) : [];
   const roots = w ? w.sourceRoots.map((r) => `${String(r).replace(/^\.\//, '').replace(/\/+$/, '')}/`) : [];
+  /** @param {string} p */
   const watched = (p) => roots.some((r) => p.startsWith(r)) || (globs.length > 0 && matches(globs, p));
+  /** @type {string[]} */
   const first = [];
+  /** @type {string[]} */
   const rest = [];
   for (const p of all) (watched(p) ? first : rest).push(p);
   return [...first, ...rest].slice(0, PORCELAIN_CAP);
 };
+/** @param {string} f */
 const blobOf = (f) => (fs.existsSync(path.join(ROOT, f)) ? (git(['hash-object', f]) || '').slice(0, 12) : '-');
 // One `git hash-object` per file is one PROCESS per file - 800 dirty files measured 4.5s for the snapshot alone,
 // and Stop pays changedSince at the END of every turn until a watch entry hits, so past roughly a thousand dirty
 // files the wired 10s timeout kills the hook and the end-of-session ask silently never fires. `--stdin-paths`
 // hashes the whole list in one process (the same 800 measured at 24ms). A path that is gone never reaches git:
 // ONE missing path fails the whole batch.
+/**
+ * @param {Iterable<string>} files
+ * @returns {Map<string, string>}
+ */
 function blobsOf(files) {
   const out = new Map();
   const live = [];
@@ -945,7 +1224,7 @@ function blobsOf(files) {
   const hashed = live.some((f) => /[\n\r]/.test(f)) ? null
     : git(['hash-object', '--stdin-paths'], { raw: true, input: `${live.join('\n')}\n`, stdio: ['pipe', 'pipe', 'ignore'] });
   const rows = hashed === null ? [] : hashed.split('\n').filter(Boolean);
-  if (rows.length === live.length) { live.forEach((f, i) => out.set(f, rows[i].slice(0, 12))); return out; }
+  if (rows.length === live.length) { live.forEach((f, i) => out.set(f, /** @type {string} */ (rows[i]).slice(0, 12))); return out; }
   // git refuses the WHOLE batch over one path it cannot hash (a directory, an unreadable file). One call per file
   // then: a hiccup costs time rather than reporting every file in the tree as changed.
   // A batch git gave up on for time is no refusal: one process per file then cost the start 31s (Speech-Direct,
@@ -956,7 +1235,13 @@ function blobsOf(files) {
 // Every path this engine PRINTS is project-relative and '/'-separated on every platform - the form the covers globs,
 // the watch roots and git itself use, so an answer read on Windows can be pasted back into a ref or a glob. Only the
 // platform's OWN separator is translated: on posix a backslash is a legal character in a file name.
+/**
+ * @param {string} root
+ * @param {string} p
+ * @param {typeof path} [P]
+ */
 const shownFrom = (root, p, P = path) => P.relative(root, p).split(P.sep).join('/');
+/** @param {string} p */
 const shown = (p) => shownFrom(ROOT, p);
 const docsRel = () => shown(DOCS_ROOT);
 
@@ -964,7 +1249,9 @@ const docsRel = () => shown(DOCS_ROOT);
 // and origin/HEAD's target. A git-flow repo (work on develop, origin/HEAD -> main) has several of these, and
 // they can be commits apart - a stale local mainline must never be the nearest candidate just because it is
 // local, so a branch cut from the remote-tracking ref is measured against that ref too.
+/** @type {string[] | undefined} */
 let MAINLINE_REFS_CACHE;
+/** @returns {string[]} */
 function mainlineRefs() {
   if (MAINLINE_REFS_CACHE) return MAINLINE_REFS_CACHE;
   const refs = MAINLINE.filter((n) => git(['rev-parse', '--verify', '--quiet', `refs/heads/${n}`]) !== null);
@@ -979,9 +1266,19 @@ function mainlineRefs() {
 // The files this branch COMMITTED since it left mainline, by their blob at that tip: the evidence that lets a later
 // mainline session tell the branch landed even when it was squashed or rebased. Uncommitted and untracked files stay
 // out - a log or scratch file never reaches mainline, and recording one would make the branch look unmerged forever.
+/**
+ * @param {string} ref
+ * @param {string} f
+ */
 const blobAt = (ref, f) => (git(['rev-parse', `${ref}:${f}`]) || '-').slice(0, 12);
+/**
+ * @param {string | null} base
+ * @param {string} [ref]
+ * @returns {Record<string, string>}
+ */
 function branchFiles(base, ref = 'HEAD') {
   const changed = base ? (git(['diff', '--name-only', `${base}..${ref}`]) || '').split('\n').filter(Boolean) : [];
+  /** @type {Record<string, string>} */
   const out = {};
   for (const f of changed.filter((x) => !x.startsWith(`${docsRel()}/`)).slice(0, 200)) out[f] = blobAt(ref, f);
   return out;
@@ -989,7 +1286,12 @@ function branchFiles(base, ref = 'HEAD') {
 
 // Ancestry cannot change under a single command or hook event, and the same pair is asked about by autoPromote,
 // status and prune in turn, so each answer is paid for once.
+/** @type {Map<string, boolean>} */
 const ANCESTRY = new Map();
+/**
+ * @param {string} sha
+ * @param {string} ref
+ */
 const isAncestor = (sha, ref) => {
   const k = `${sha}..${ref}`;
   if (!ANCESTRY.has(k)) ANCESTRY.set(k, spawnSync('git', ['-c', 'core.fsmonitor=false', 'merge-base', '--is-ancestor', sha, ref], { cwd: ROOT, timeout: budgetMs() || 1, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).status === 0);
@@ -997,7 +1299,9 @@ const isAncestor = (sha, ref) => {
 };
 // Is this a commit the repo actually has? A recorded fork point can name one it does not - pruned, re-cloned,
 // hand-edited - and then `head !== base` is true by accident and every measurement from it is fiction.
+/** @type {Map<string, boolean>} */
 const COMMITS = new Map();
+/** @param {string | null | undefined} sha */
 const isCommit = (sha) => {
   if (!sha) return false;
   if (!COMMITS.has(sha)) COMMITS.set(sha, git(['rev-parse', '--verify', `${sha}^{commit}`]) !== null);
@@ -1005,20 +1309,30 @@ const isCommit = (sha) => {
 };
 // Has this commit already reached mainline? Measured against every mainline ref that exists, so the answer does not
 // depend on which branch the session happens to sit on.
+/** @param {string} sha */
 const inMainline = (sha) => mainlineRefs().some((ref) => isAncestor(sha, ref));
 // Every local branch and its tip, in one call: an overlay is looked up here once per process rather than costing a
 // rev-parse each, and the live branch set below reads the same answer.
+/** @type {Map<string, string> | undefined} */
 let TIPS_CACHE;
+/** @returns {Map<string, string>} */
 const branchTips = () => (TIPS_CACHE || (TIPS_CACHE = new Map((git(['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads']) || '')
   .split('\n').filter(Boolean).map((row) => [row.slice(0, row.lastIndexOf(' ')), row.slice(row.lastIndexOf(' ') + 1)]))));
 const liveBranches = () => new Set([...branchTips().keys()].map(safe));
 // The branch's ref while it still exists. BASE.json is a snapshot, the ref is the branch itself: a snapshot taken
 // before the branch's first commit says head === base forever, and only the ref can correct it.
+/** @param {Meta | null | undefined} meta */
 const branchTip = (meta) => (meta && meta.branch ? branchTips().get(meta.branch) || null : null);
 
 // What a branch holds, measured from one ref: its fork point (the nearest mainline merge-base), its tip, and the
 // files it committed since. Sound only while the branch has NOT reached mainline - once it has, the merge-base
 // collapses onto the tip and the fork point is no longer measurable, which is why the snapshot is kept at all.
+/**
+ * @param {string | null} b
+ * @param {string} ref
+ * @param {string | null} [head]
+ * @returns {Meta}
+ */
 function metaFor(b, ref, head = git(['rev-parse', ref])) {
   const merged = mainlineRefs().map((r) => git(['merge-base', ref, r])).filter(Boolean)
     .map((mb) => ({ mb, count: Number(git(['rev-list', '--count', `${mb}..${ref}`]) || 0) }));
@@ -1030,6 +1344,11 @@ function metaFor(b, ref, head = git(['rev-parse', ref])) {
 // rewrite would say 'no commits of its own' about a branch that landed (stranding its sections forever) and 'own
 // commits' about one that only caught up (promoting sections still being written). The existing snapshot, taken
 // while both were still knowable, is kept whole: base, head and files.
+/**
+ * @param {string} dir
+ * @param {string | null} b
+ * @param {string} [ref]
+ */
 function writeBaseMeta(dir, b, ref = 'HEAD') {
   const head = git(['rev-parse', ref]);
   if (head && inMainline(head) && readMetaAt(dir)) return;
@@ -1047,24 +1366,39 @@ function refreshBaseMeta() {
     if (name === current) continue;
     const meta = readMeta(name);
     const tip = branchTip(meta);
-    if (!tip || tip === meta.head || inMainline(tip)) continue;
-    writeBaseMeta(path.join(BRANCHES, name), meta.branch, tip);
+    if (!tip || tip === /** @type {Meta} */ (meta).head || inMainline(tip)) continue;
+    writeBaseMeta(path.join(BRANCHES, name), /** @type {Meta} */ (meta).branch, tip);
   }
 }
+/**
+ * @param {string} dir
+ * @returns {Meta | null}
+ */
 function readMetaAt(dir) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, 'BASE.json'), 'utf8')); } catch { return null; }
 }
+/** @param {string} name */
 const readMeta = (name) => readMetaAt(path.join(BRANCHES, name));
 
 // The domain goes first: two domains can hold the same relKey (every domain owns a references/ folder, and a
 // shared topic name there is ordinary), so without it their overrides, bases and conflict markers would land on
 // the same path and the second write would silently erase the first.
+/**
+ * @param {string} file
+ * @param {string} id
+ */
 const overlayParts = (file, id) => [fileDomain(file), ...relKey(file).split('/'), `${id}.md`];
 
 // `expect` is the hash of the text the writer was SHOWN (the finish ask hands it over). Two agents that both rewrite
 // one section used to race: the second `set` won silently and the first's text was gone. A mismatch refuses the write
 // and hands the current text back, so the second re-applies on top instead of overwriting what it never read. A `set`
 // with no hash is unchanged - nothing that exists today has to pass one.
+/**
+ * @param {unknown} ref
+ * @param {unknown} newText
+ * @param {string} [expect]
+ * @returns {SetResult}
+ */
 function set(ref, newText, expect) {
   const [fileKey, sec] = String(ref).split('#');
   if (!sec) return { error: 'name one section: set <file>#<id> - whole-file writes are not supported' };
@@ -1075,7 +1409,7 @@ function set(ref, newText, expect) {
   // which has already excluded the file, so a bare ref to one resolves no domain at all. notOwnedMatch
   // covers that spelling too, over every domain's notOwnedOf, so the refusal is not qualified-spelling-only.
   let parsed;
-  try { parsed = parseRef(fileKey); } catch (e) { return { error: e.message }; }
+  try { parsed = parseRef(fileKey); } catch (e) { return { error: /** @type {Error} */ (e).message }; }
   if (parsed.domain && matches(notOwnedOf(parsed.domain), parsed.file)) {
     return { error: `${parsed.file} is maintained by another skill - this engine does not write it` };
   }
@@ -1084,7 +1418,7 @@ function set(ref, newText, expect) {
     if (bare) return { error: `${bare.file} is maintained by another skill - this engine does not write it` };
   }
   let file;
-  try { file = findFile(fileKey); } catch (e) { return { error: e.message }; }
+  try { file = findFile(fileKey); } catch (e) { return { error: /** @type {Error} */ (e).message }; }
   if (!file) return { error: `no such doc file: ${fileKey}` };
   if (!/^[\w.-]+$/.test(sec)) return { error: `not a valid section id: ${sec}` };
   if (!String(newText).trim()) return { error: 'empty section text: nothing written' };
@@ -1107,8 +1441,9 @@ function set(ref, newText, expect) {
   }
   const lines = ensureHeadingAndId(newText, sec, `${'#'.repeat(hit ? hit.level : 2)} ${hit ? hit.heading : sec.replace(/-/g, ' ')}`);
   let j = 2;
+  /** @type {string[]} */
   const meta = [];
-  while (j < lines.length && COMMENT.test(lines[j])) meta.push(lines[j++]);
+  while (j < lines.length && COMMENT.test(/** @type {string} */ (lines[j]))) meta.push(/** @type {string} */ (lines[j++]));
   const kept = meta.filter((m) => !STAMP.test(m));
   if (hit && hit.declared && !kept.some((m) => COVERS.test(m))) kept.unshift(`<!-- covers: ${hit.covers.join(', ')} -->`);
   const own = globList((COVERS.exec(kept.join('\n')) || [])[1] || '');
@@ -1124,6 +1459,12 @@ function set(ref, newText, expect) {
 // mainline - by any text, including mainline's own unchanged one - is the human's deliberate call: it clears
 // every branch's pending conflict marker for this id, discarding that branch's override rather than blending
 // it again.
+/**
+ * @param {string} file
+ * @param {string} sec
+ * @param {string} text
+ * @returns {SetResult}
+ */
 function writeInPlace(file, sec, text) {
   const raw = fs.readFileSync(file, 'utf8');
   const own = parse(file, raw).find((s) => s.id === `${key(file)}#${sec}`);
@@ -1149,6 +1490,13 @@ function writeInPlace(file, sec, text) {
 // Parent and child overrides never coexist: a section already served from an ancestor's override lands inside
 // that ancestor's file instead of a file of its own, and setting a parent absorbs (and drops) any override of
 // its own descendants - one override file per nested block, so every reader sees exactly one.
+/**
+ * @param {string} file
+ * @param {string} sec
+ * @param {string} text
+ * @param {string | null} b
+ * @returns {SetResult}
+ */
 function writeOverride(file, sec, text, b) {
   const dir = path.join(BRANCHES, safe(b));
   const owner = overlayOwner(dir);
@@ -1156,7 +1504,7 @@ function writeOverride(file, sec, text, b) {
   const current = sections(file);
   const hit = current.find((s) => s.id === `${key(file)}#${sec}`);
   if (hit && hit.overrideOf && hit.overrideOf !== sec) {
-    const ancestor = current.find((s) => sectionId(s) === hit.overrideOf);
+    const ancestor = /** @type {Section} */ (current.find((s) => sectionId(s) === hit.overrideOf));
     const spliced = spliceSection(ancestor.text.split('\n'), { start: hit.start - ancestor.start, end: hit.end - ancestor.start }, text);
     const target = path.join(dir, ...overlayParts(file, hit.overrideOf));
     const base = path.join(dir, '.base', ...overlayParts(file, hit.overrideOf));
@@ -1190,6 +1538,7 @@ function writeOverride(file, sec, text, b) {
   return { wrote: shown(target), base: shown(base) };
 }
 
+/** @returns {Section[]} */
 function allSections() {
   return docFiles().flatMap((f) => sections(f));
 }
@@ -1208,12 +1557,15 @@ function allSections() {
 const CEILINGS_REF = `${mapDomain()}/${mapNames(mapDomain()).map}#${KNOWN_CEILINGS}`;
 const CEILINGS_HISTORY = 'known-ceilings-closed.md';
 const CLOSED_CELL_RE = /^\s*\**(?:lifted|closed|resolved|done)\b/i;
+/** @param {string} line */
 const tableCells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+/** @returns {{ s: Section, lines: string[], header: string, rows: CeilingRow[] } | null} */
 function ceilingRows() {
   const file = path.join(DOCS, mapNames(mapDomain()).map);
   const s = allSections().find((x) => x.file === file && x.id === `${key(file)}#${KNOWN_CEILINGS}`);
   if (!s) return null;
   const lines = norm(s.text).split('\n');
+  /** @type {CeilingRow[]} */
   const rows = [];
   let header = -1;
   lines.forEach((line, i) => {
@@ -1223,15 +1575,19 @@ function ceilingRows() {
     const cells = tableCells(line);
     let why = '';
     let stale = '';
-    if (CLOSED_CELL_RE.test(cells[cells.length - 1] || '')) why = `marked ${cells[cells.length - 1].replace(/\*/g, '').split(/\s+/)[0].toLowerCase()}`;
+    if (CLOSED_CELL_RE.test(cells[cells.length - 1] || '')) why = `marked ${/** @type {string} */ (/** @type {string} */ (cells[cells.length - 1]).replace(/\*/g, '').split(/\s+/)[0]).toLowerCase()}`;
     else {
-      const named = ((/`([^`]+)`/.exec(cells[0] || '') || [])[1] || cells[0] || '').split(/[:#\s]/)[0];
+      const named = /** @type {string} */ (((/`([^`]+)`/.exec(cells[0] || '') || [])[1] || cells[0] || '').split(/[:#\s]/)[0]);
       if (named.includes('/') && !/[*?{[]/.test(named) && !fs.existsSync(path.join(ROOT, named))) stale = `${named} is gone`;
     }
     rows.push({ i, line, why, stale });
   });
-  return { s, lines, header: header < 0 ? '' : lines[header], rows };
+  return { s, lines, header: header < 0 ? '' : /** @type {string} */ (lines[header]), rows };
 }
+/**
+ * @param {boolean} [pruneRows]
+ * @returns {CeilingsResult}
+ */
 function ceilings(pruneRows) {
   const r = ceilingRows();
   if (!r) return { error: `no ${CEILINGS_REF} section - nothing to read` };
@@ -1260,6 +1616,7 @@ function ceilings(pruneRows) {
   return { closed, stale, total: r.rows.length, moved: closed.length, wrote: res.wrote, history: h.wrote };
 }
 
+/** @param {unknown} ref */
 function askRef(ref) {
   const [fileKey, sec] = String(ref).split('#');
   if (!sec) return null;
@@ -1291,6 +1648,10 @@ function askRef(ref) {
 // the caller (docs-session.js's sectionRefs) checks a watch hit's OWN domain here BEFORE any bare or
 // cross-domain resolution runs, which is what keeps a hit from ever being answered by a different
 // domain's same-named file once its own copy was made invisible by notOwned.
+/**
+ * @param {string} domain
+ * @param {unknown} ref
+ */
 function protectedRef(domain, ref) {
   if (!domains().includes(domain)) return null;
   const s = String(ref);
@@ -1319,19 +1680,27 @@ function protectedRef(domain, ref) {
   };
 }
 
+/**
+ * @param {unknown} fileKey
+ * @returns {string}
+ */
 function toc(fileKey) {
   let file;
-  try { file = findFile(fileKey); } catch (e) { return e.message; }
+  try { file = findFile(fileKey); } catch (e) { return /** @type {Error} */ (e).message; }
   if (!file) return `no such doc file: ${fileKey}. Known: ${docFiles().map(knownKey).join(', ')}`;
   const secs = sections(file);
   if (!secs.length) return `${key(file)} has no headings (${fs.statSync(file).size} chars)`;
   return secs.map((s) => `${s.id}  ${'  '.repeat(s.level - 2)}${s.heading} (${s.chars} chars)${s.overrideOf ? (s.conflict ? ' [this branch, CONFLICT]' : ' [this branch]') : ''}`).join('\n');
 }
 
+/**
+ * @param {unknown} ref
+ * @returns {string}
+ */
 function show(ref) {
   const [fileKey, sec] = String(ref).split('#');
   let file;
-  try { file = findFile(fileKey); } catch (e) { return e.message; }
+  try { file = findFile(fileKey); } catch (e) { return /** @type {Error} */ (e).message; }
   if (!file) return `no such doc file: ${fileKey}. Known: ${docFiles().map(knownKey).join(', ')}`;
   if (!sec) return toc(fileKey);
   const secs = sections(file);
@@ -1346,9 +1715,12 @@ function show(ref) {
   return `${where}${warn}\n\n${body}`;
 }
 
+/** @returns {string[]} */
 const overlayNames = () => (fs.existsSync(BRANCHES) ? fs.readdirSync(BRANCHES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : []);
+/** @type {boolean | undefined} */
 let SHALLOW_CACHE;
 const isShallow = () => (SHALLOW_CACHE === undefined ? (SHALLOW_CACHE = git(['rev-parse', '--is-shallow-repository']) === 'true') : SHALLOW_CACHE);
+/** @param {string} dir */
 const overrideFiles = (dir) => walkFiles(dir).filter((f) => {
   const parts = path.relative(dir, f).split(path.sep);
   return !parts.includes('.base') && !parts.includes('.conflict');
@@ -1356,6 +1728,7 @@ const overrideFiles = (dir) => walkFiles(dir).filter((f) => {
 
 // Direct proof that a branch was merged: a commit in mainline's history names the branch's tip as a parent other
 // than its first, so a merge commit brought it in.
+/** @param {string} tip */
 const mergedInto = (tip) => (git(['rev-list', '--parents', '--ancestry-path', '--merges', `${tip}..HEAD`]) || '')
   .split('\n').filter(Boolean).some((row) => row.split(' ').slice(2).includes(tip));
 // The proof above is not enough on its own. A branch that only caught UP with mainline sits on a mainline commit,
@@ -1364,7 +1737,12 @@ const mergedInto = (tip) => (git(['rev-list', '--parents', '--ancestry-path', '-
 // committed nothing. A commit on a mainline ref's own first-parent chain is mainline's work, never a branch's.
 // Memoised: each walk is O(commits since the fork point), and mergedBranches runs twice in one session start
 // (autoPromote, then status), asking about the same few tips each time.
+/** @type {Map<string, boolean>} */
 const FIRST_PARENT = new Map();
+/**
+ * @param {string} sha
+ * @param {string} base
+ */
 const onMainlineFirstParent = (sha, base) => {
   const k = `${sha}|${base}`;
   if (!FIRST_PARENT.has(k)) {
@@ -1377,6 +1755,7 @@ const onMainlineFirstParent = (sha, base) => {
 // A branch landed when its last recorded commit is part of HEAD - provided it had commits of its own - or when every
 // file it changed now holds, at HEAD, the content the branch gave it (a squash or a rebase leaves no ancestor), or
 // when a merge commit here names its tip.
+/** @returns {{ name: string, branch: string, how: string }[]} */
 function mergedBranches() {
   if (!hasGit() || gitVersioned() || isShallow()) return [];
   const here = branch() || '';
@@ -1399,7 +1778,7 @@ function mergedBranches() {
     // mainline's own commits apart. The blob route carries its own evidence and is left alone.
     const baseOk = isCommit(meta.base);
     const ownCommits = baseOk && meta.head !== meta.base;
-    const ancestor = ownCommits && isAncestor(meta.head, 'HEAD');
+    const ancestor = ownCommits && isAncestor(/** @type {string} */ (meta.head), 'HEAD');
     const files = Object.entries(meta.files || {});
     const landed = !ancestor && files.length > 0 && files.every(([f, blob]) => (blob === '-'
       ? git(['cat-file', '-e', `HEAD:${f}`]) === null
@@ -1408,7 +1787,7 @@ function mergedBranches() {
     // asked about that same commit. Everything else here keeps a branch that committed nothing of its own out of
     // it: the tip must have left the RECORDED fork point, and it must not be a commit mainline itself made.
     const byMerge = !ancestor && !landed && baseOk && Boolean(tip) && tip !== stored.head && tip !== meta.base
-      && isAncestor(tip, 'HEAD') && !onMainlineFirstParent(tip, meta.base) && mergedInto(tip);
+      && isAncestor(/** @type {string} */ (tip), 'HEAD') && !onMainlineFirstParent(/** @type {string} */ (tip), /** @type {string} */ (meta.base)) && mergedInto(/** @type {string} */ (tip));
     if (ancestor || landed || byMerge) out.push({ name, branch: meta.branch || name, how: ancestor ? 'ancestor' : landed ? 'blobs' : 'merge' });
   }
   return out;
@@ -1421,6 +1800,7 @@ function mergedBranches() {
 // Only a lock older than LOCK_STALE_MS is broken: a promote of every override of one branch is milliseconds, so a
 // minute can only mean a killed process.
 const LOCK_STALE_MS = 60000;
+/** @returns {(() => void) | null} */
 function takeLock() {
   const file = path.join(BRANCHES, '.promote.lock');
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -1428,7 +1808,7 @@ function takeLock() {
       fs.writeFileSync(file, `${JSON.stringify({ pid: process.pid, at: new Date().toISOString() })}\n`, { flag: 'wx' });
       return () => { try { fs.rmSync(file, { force: true }); } catch {} };
     } catch (e) {
-      if (e.code !== 'EEXIST') return null;
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EEXIST') return null;
       let ageMs = LOCK_STALE_MS + 1;
       try { ageMs = Date.now() - fs.statSync(file).mtimeMs; } catch {}
       if (ageMs < LOCK_STALE_MS) return null;
@@ -1438,6 +1818,10 @@ function takeLock() {
   return null;
 }
 
+/**
+ * @param {string} name
+ * @returns {PromoteResult}
+ */
 function promote(name) {
   const dir = path.join(BRANCHES, safe(name));
   if (!fs.existsSync(dir)) return { error: `no doc overrides for ${name}` };
@@ -1452,16 +1836,22 @@ function promote(name) {
   try { return promoteLocked(name, dir); } finally { release(); }
 }
 
+/**
+ * @param {string} name
+ * @param {string} dir
+ * @returns {PromoteResult}
+ */
 function promoteLocked(name, dir) {
+  /** @type {(PromoteRow & { path: string })[]} */
   const results = [];
   let freshConflict = false;
   for (let over of overrideFiles(dir)) {
     let rel = path.relative(dir, over).split(path.sep);
-    const id = path.basename(rel.pop(), '.md');
+    const id = path.basename(/** @type {string} */ (rel.pop()), '.md');
     // rel's own leading segment is the domain overlayParts wrote (kept in rel for the .base/.conflict
     // paths below, which mirror overlayParts' own shape); only the mainline file lives outside it.
-    const [domain, ...relParts] = rel;
-    let mainline = domain ? `${path.join(domainDir(domain), ...relParts)}.md` : null;
+    const [domain, ...relParts] = /** @type {[string, ...string[]]} */ (rel);
+    let mainline = /** @type {string} */ (domain ? `${path.join(domainDir(domain), ...relParts)}.md` : null);
     // The segment on disk is trusted only once it names a real domain, and - when the path it composes
     // happens to already exist - only once that existing file is actually one of that domain's own.
     // A composed path that does not exist at all is the ordinary 'mainline dropped this file' conflict
@@ -1475,6 +1865,7 @@ function promoteLocked(name, dir) {
     let stranded = !mainline || !domains().includes(domain)
       || (fs.existsSync(mainline) && !domainFiles(domain).includes(mainline));
     // the map's home that holds the file - its own home first: architecture/ until the awareness move, awareness/ after it
+    /** @param {string} d */
     const legacyOf = (d) => `${path.join(domainDir(d), ...rel)}.md`;
     const home = stranded && [mapDomain(), ...MAP_DOMAINS].find((d) => domains().includes(d) && domainFiles(d).includes(legacyOf(d)));
     if (home) {
@@ -1486,6 +1877,7 @@ function promoteLocked(name, dir) {
       // any .conflict twin already on disk onto `<home>/` first means every line below - base
       // read, marker path, post-fold cleanup - runs over one spelling, the same as an overlay this
       // version wrote itself.
+      /** @param {string} root */
       const migrate = (root) => {
         const from = path.join(root, ...rel, `${id}.md`);
         const to = path.join(root, home, ...rel, `${id}.md`);
@@ -1504,6 +1896,10 @@ function promoteLocked(name, dir) {
     // A standing conflict is flagged with a marker holding mainline's text at THIS moment - not to compare
     // against later (any set of the section on mainline resolves it, whatever it says), just for reference.
     // Only a marker that did not already exist counts toward whether this run changed anything.
+    /**
+     * @param {string} why
+     * @param {string} mainlineText
+     */
     const flagConflict = (why, mainlineText) => {
       if (!fs.existsSync(marker)) freshConflict = true;
       fs.mkdirSync(path.dirname(marker), { recursive: true });
@@ -1529,7 +1925,9 @@ function promoteLocked(name, dir) {
     const hit = parse(mainline, raw).find((s) => s.id === label);
     const base = safeRead(path.join(dir, '.base', ...rel, `${id}.md`));
     const mine = fs.readFileSync(over, 'utf8');
+    /** @param {unknown} t */
     const covers = (t) => globList((COVERS.exec(norm(t).split('\n').slice(0, 10).join('\n')) || [])[1] || '');
+    /** @param {unknown} t */
     const restamp = (t) => withStamp(t, captureStamp(covers(t)));
     if (!hit) {
       if (norm(base)) { flagConflict('mainline removed this section', ''); continue; }
@@ -1565,12 +1963,13 @@ function promoteLocked(name, dir) {
   return { results: results.map(({ id, result, why }) => ({ id, result, why })), removed, changed };
 }
 
+/** @returns {({ branch: string, how: string } & PromoteOk)[]} */
 function autoPromote() {
   const b = branch();
   if (!b || !isMainline(b) || gitVersioned()) return [];
   // By the branch the overlay records, never by its directory name: the two differ whenever the name was folded
   // (any slash), and only the recorded one passes promote's own owner check.
-  return mergedBranches().map((m) => ({ branch: m.branch, how: m.how, ...promote(m.branch) }));
+  return mergedBranches().map((m) => ({ branch: m.branch, how: m.how, .../** @type {PromoteOk} */ (promote(m.branch)) }));
 }
 
 // The overlays no promote will ever pick up by itself, in one pass over the branches (mergedBranches is the
@@ -1581,6 +1980,7 @@ function autoPromote() {
 //     fast-forwarded in, so the engine cannot choose - but saying nothing leaves the second kind stranded in
 //     silence. A branch still sitting ON its own fork point is not either of those: it has committed nothing, so
 //     nothing of it can have landed, and inviting a promote there would publish an unfinished decision.
+/** @returns {{ deleted: string[], onMainline: string[] }} */
 function unpromotable() {
   if (!hasGit() || gitVersioned()) return { deleted: [], onMainline: [] };
   const live = liveBranches();
@@ -1590,15 +1990,17 @@ function unpromotable() {
   // Only a session ON mainline can act on the second list, and only there is HEAD the ref to ask - which is also
   // the question mergedBranches just asked about most of these tips, so the answer is usually already paid for.
   const here = !isMainline(branch()) ? [] : rest.filter((n) => live.has(n))
-    .filter((n) => { const m = readMeta(n); const t = branchTip(m); return Boolean(t) && t !== m.base && isAncestor(t, 'HEAD'); });
+    .filter((n) => { const m = readMeta(n); const t = branchTip(m); return Boolean(t) && t !== /** @type {Meta} */ (m).base && isAncestor(/** @type {string} */ (t), 'HEAD'); });
   return { deleted: rest.filter((n) => !live.has(n)), onMainline: here };
 }
 const deletedUnmerged = () => unpromotable().deleted;
 
 // The newest mtime of any file under a directory - a fallback clock for an overlay whose BASE.json cannot
 // say when it was last touched (missing, unreadable, or written before 'updated' existed).
+/** @param {string} dir */
 function newestFileMs(dir) {
   let max = fs.statSync(dir).mtimeMs;
+  /** @param {string} d */
   const walk = (d) => {
     let entries = [];
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
@@ -1612,6 +2014,10 @@ function newestFileMs(dir) {
   return max;
 }
 
+/**
+ * @param {string} [name]
+ * @returns {string[]}
+ */
 function prune(name) {
   if (name) {
     const dir = path.join(BRANCHES, safe(name));
@@ -1692,6 +2098,7 @@ function status() {
 // The two breakages that make a doc untrustworthy to read - merge conflict markers and a duplicate id - and nothing else:
 // lint's own wording for each, one read and one parse per file. The SessionStart block reads this, never the whole lint,
 // which re-parsed every doc per watch id (audit 2026-10-08).
+/** @returns {string[]} */
 function integrity() {
   const problems = [];
   for (const f of docFiles()) {
@@ -1714,14 +2121,25 @@ function integrity() {
 // files (isMapFile), the ORIENTATION rows and the watch rows of 'architecture: ' entries - and the map's domain's newModule,
 // which only the architecture part writes - 'no-map' every other row; a watch row naming no entry (a file that is not
 // JSON, a top-level key) prints under both.
+/**
+ * @param {string | undefined} domain
+ * @param {{ part?: string | null }} [options]
+ * @returns {{ problems: string[], notes: string[] }}
+ */
 function lint(domain, { part = null } = {}) {
+  /** @type {string[]} */
   const problems = [];
+  /** @type {string[]} */
   const notes = [];
   if (domain && !domains().includes(domain)) return { problems: [`no domain '${domain}' under the docs root (domains: ${domains().join(', ') || 'none'})`], notes };
+  /** @param {string} d */
   const inScope = (d) => !domain || d === domain;
+  /** @param {boolean} isMap */
   const side = (isMap) => !part || (part === 'map') === isMap;
+  /** @param {string} p */
   const mtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return NaN; } };
   const mapAt = mtime(path.join(DOCS, mapNames(mapDomain()).map));
+  /** @param {string} f */
   const sameWritePass = (f) => Math.abs(mtime(f) - mapAt) <= WRITE_PASS_MS;
   for (const f of docFiles()) {
     if (!inScope(fileDomain(f)) || !side(isMapFile(f))) continue;
@@ -1766,10 +2184,12 @@ function lint(domain, { part = null } = {}) {
   const w = loadWatch();
   // a bad entry is named by its index (watch[i]); its own kind says whose it is
   const rawEntries = (() => {
-    try { const j = JSON.parse(fs.readFileSync(path.join(domainDir(domain), 'watch.json'), 'utf8')); return Array.isArray(j && j.watch) ? j.watch : []; }
+    try { const j = JSON.parse(fs.readFileSync(path.join(domainDir(/** @type {string} */ (domain)), 'watch.json'), 'utf8')); return Array.isArray(j && j.watch) ? j.watch : []; }
     catch { return []; }
   })();
+  /** @param {unknown} k */
   const archKind = (k) => typeof k === 'string' && k.startsWith('architecture: ');
+  /** @param {string} p */
   const entryRow = (p) => { const m = /watch\[(\d+)\]/.exec(p); return !m || !part || side(archKind((rawEntries[Number(m[1])] || {}).kind)); };
   problems.push(...(domain ? watchOf(domain).problems.filter(entryRow) : w.problems));
   // Resolved through ALL THREE attempts the session hook makes (docs-session.js resolveHit), in its order,
@@ -1814,6 +2234,10 @@ function lint(domain, { part = null } = {}) {
 
 // `onFile(file, n)` hears each file it rewrote (audit 2026-10-11, session d9035363: the CLI printed only a total, so
 // the usage analyzer could not name the 13 ids it wrote into two files).
+/**
+ * @param {(file: string, count: number) => void} [onFile]
+ * @returns {number}
+ */
 function seedIds(onFile = () => {}) {
   let added = 0;
   for (const f of docFiles()) {
@@ -1824,8 +2248,8 @@ function seedIds(onFile = () => {}) {
     let here = 0;
     for (let i = 0; i < lines.length; i++) {
       out.push(lines[i]);
-      if (inFence(lines[i])) continue;
-      const m = /^(#{2,4})\s+(.+?)\s*$/.exec(lines[i]);
+      if (inFence(/** @type {string} */ (lines[i]))) continue;
+      const m = /** @type {[string, string, string] | null} */ (/^(#{2,4})\s+(.+?)\s*$/.exec(/** @type {string} */ (lines[i])));
       if (!m || ID.test(metaUnder(lines, i))) continue;
       const baseId = slug(m[2].replace(/[`*]/g, '')) || 'section';
       let id = baseId;
@@ -1854,6 +2278,11 @@ const WATCH_ROOTS = ['src', 'tests'];
 // domainFiles/notOwnedOf call the way a copy-per-read would - the cache above exists precisely to keep
 // that call cheap. Generic over the shape rather than naming sourceRoots/watch/newModule/notOwned one by
 // one, so it keeps covering every field without needing a matching edit here when one is added.
+/**
+ * @template T
+ * @param {T} v
+ * @returns {T}
+ */
 const deepFreeze = (v) => {
   if (v && typeof v === 'object' && !Object.isFrozen(v)) {
     Object.freeze(v);
@@ -1861,13 +2290,21 @@ const deepFreeze = (v) => {
   }
   return v;
 };
+/**
+ * @param {string} domain
+ * @returns {DomainWatch}
+ */
 function watchOf(domain) {
   if (!WATCH_CACHE) WATCH_CACHE = new Map();
-  if (WATCH_CACHE.has(domain)) return WATCH_CACHE.get(domain);
+  if (WATCH_CACHE.has(domain)) return /** @type {DomainWatch} */ (WATCH_CACHE.get(domain));
   const result = deepFreeze(watchOfUncached(domain));
   WATCH_CACHE.set(domain, result);
   return result;
 }
+/**
+ * @param {string} domain
+ * @returns {DomainWatch}
+ */
 function watchOfUncached(domain) {
   // sourceRoots empty, not WATCH_ROOTS: a domain that declares none contributes none. The default belongs to
   // the UNION in loadWatch (nothing declared anywhere -> WATCH_ROOTS), and having it here as well made a
@@ -1875,19 +2312,27 @@ function watchOfUncached(domain) {
   // declaring nothing, turned a project whose source root is 'app' into 'app,src,tests', so the first-change
   // gate held changes under src/ and tests/ that no domain documents and `where` had nothing to hand over.
   // A single-domain install is unchanged: its empty union still falls back to WATCH_ROOTS.
+  /** @type {Omit<DomainWatch, 'problems' | 'missing'>} */
   const empty = { sourceRoots: [], watch: [], newModule: null, notOwned: [], recomputed: false };
   const file = path.join(domainDir(domain), 'watch.json');
   if (!fs.existsSync(file)) return { ...empty, problems: [], missing: true };
   let j;
-  try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { ...empty, problems: [`${domain}/watch.json is not valid JSON: ${e.message}`] }; }
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { ...empty, problems: [`${domain}/watch.json is not valid JSON: ${/** @type {Error} */ (e).message}`] }; }
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { ...empty, problems: [`${domain}/watch.json must be an object with sourceRoots, watch, newModule and notOwned`] };
   const problems = [];
+  /**
+   * @param {unknown} v
+   * @param {string} what
+   * @param {boolean} [required]
+   * @returns {string[] | null}
+   */
   const strings = (v, what, required) => {
     if (v === undefined) { if (required) problems.push(`${domain}/watch.json ${what} is missing`); return null; }
     if (!Array.isArray(v) || !v.length || v.some((x) => typeof x !== 'string' || !x)) { problems.push(`${domain}/watch.json ${what} must be a non-empty list of strings`); return null; }
     return v;
   };
   const sourceRoots = (strings(j.sourceRoots, 'sourceRoots') || []).map((r) => r.replace(/\/+$/, ''));
+  /** @type {WatchEntry[]} */
   const watch = [];
   if (j.watch !== undefined && !Array.isArray(j.watch)) problems.push(`${domain}/watch.json watch must be a list`);
   for (const [i, e] of (Array.isArray(j.watch) ? j.watch : []).entries()) {
@@ -1895,15 +2340,17 @@ function watchOfUncached(domain) {
     const secs = strings(e && e.sections, `watch[${i}].sections`, true);
     if (globs && secs) watch.push({ kind: typeof e.kind === 'string' && e.kind ? e.kind : `watch[${i}]`, globs, sections: secs, domain });
   }
+  /** @type {NewModuleEntry | null} */
   let newModule = null;
   if (j.newModule !== undefined) {
     const globs = strings(j.newModule && j.newModule.globs, 'newModule.globs', true);
     const secs = strings(j.newModule && j.newModule.sections, 'newModule.sections', true);
     if (globs && secs) newModule = { globs: globs.map((g) => (g.endsWith('/') ? g : `${g}/`)), sections: secs, domain };
   }
+  /** @type {string[]} */
   let notOwned = [];
   if (j.notOwned !== undefined) {
-    if (!Array.isArray(j.notOwned) || j.notOwned.some((x) => typeof x !== 'string' || !x)) problems.push(`${domain}/watch.json notOwned must be a list of strings`);
+    if (!Array.isArray(j.notOwned) || j.notOwned.some((/** @type {unknown} */ x) => typeof x !== 'string' || !x)) problems.push(`${domain}/watch.json notOwned must be a list of strings`);
     else notOwned = j.notOwned;
   }
   // A RECOMPUTED domain (quality/: a capture rewrites it whole from the code) is watched like any other, but its text
@@ -1912,10 +2359,12 @@ function watchOfUncached(domain) {
   if (j.recomputed !== undefined && typeof j.recomputed !== 'boolean') problems.push(`${domain}/watch.json recomputed must be true or false`);
   return { sourceRoots, watch, newModule, notOwned, recomputed: j.recomputed === true, problems };
 }
-const recomputed = (domain) => Boolean(domain) && watchOf(domain).recomputed === true;
+/** @param {string | null | undefined} domain */
+const recomputed = (domain) => Boolean(domain) && watchOf(/** @type {string} */ (domain)).recomputed === true;
 // The domains whose text is written to last: every domain but a recomputed one.
 const durableDomains = () => domains().filter((d) => !recomputed(d));
 // Whether a section ref names a recomputed domain's file; a ref nothing resolves is not one.
+/** @param {unknown} ref */
 const refRecomputed = (ref) => { try { return recomputed(parseRef(ref).domain); } catch { return false; } };
 
 // The ONE writer of model-written watch entries (D2): a part of a capture replaces only the entries in its SCOPE - the
@@ -1924,6 +2373,12 @@ const refRecomputed = (ref) => { try { return recomputed(parseRef(ref).domain); 
 // `seed` adds each top-level key the file lacks and never changes one it holds - but a key `own` names, which the
 // caller owns (the architecture part's sourceRoots and newModule in the domain it shares), is replaced by the seed's.
 // Returns { error } and writes nothing, or { kept, replaced, added, file }.
+/**
+ * @param {string} domain
+ * @param {string} input
+ * @param {{ kinds?: string[], kind?: string[], doc?: string[], seed?: string | null, own?: string[] }} [options]
+ * @returns {{ error?: string, kept?: number, replaced?: number, added?: number, file?: string }}
+ */
 function watchMerge(domain, input, { kinds = [], kind = [], doc = [], seed = null, own = [] } = {}) {
   if (!/^[A-Za-z0-9][\w-]*$/.test(String(domain || '')) || RESERVED_DOMAIN_NAMES.has(domain)) return { error: `not a domain name: ${JSON.stringify(domain)}` };
   if (!kinds.length && !kind.length && !doc.length) return { error: 'name the scope: --kinds <prefix>..., --kind <exact>... or --doc <DOC>' };
@@ -1931,28 +2386,33 @@ function watchMerge(domain, input, { kinds = [], kind = [], doc = [], seed = nul
   if (own.some((k) => k === 'watch' || UNSAFE.has(k))) return { error: '--own may not name watch: the entries come on stdin' };
   let seeded = null;
   if (seed !== null) {
-    try { seeded = JSON.parse(seed); } catch (e) { return { error: `--seed is not valid JSON: ${e.message}` }; }
+    try { seeded = JSON.parse(seed); } catch (e) { return { error: `--seed is not valid JSON: ${/** @type {Error} */ (e).message}` }; }
     if (!seeded || typeof seeded !== 'object' || Array.isArray(seeded)) return { error: '--seed must be a JSON object' };
     if (Object.keys(seeded).some((k) => k === 'watch' || UNSAFE.has(k))) return { error: '--seed may not name watch: the entries come on stdin' };
   }
   let entries;
-  try { entries = JSON.parse(input); } catch (e) { return { error: `stdin is not valid JSON: ${e.message}` }; }
+  try { entries = JSON.parse(input); } catch (e) { return { error: `stdin is not valid JSON: ${/** @type {Error} */ (e).message}` }; }
   if (!Array.isArray(entries)) return { error: 'stdin must be a JSON array of watch entries' };
+  /** @param {unknown} v */
   const strings = (v) => Array.isArray(v) && v.length && v.every((x) => typeof x === 'string' && x);
+  /** @param {{ kind: string }} e */
   const byKind = (e) => typeof e.kind === 'string' && (kinds.some((p) => e.kind.startsWith(p)) || kind.includes(e.kind));
-  const docOf = (ref) => String(ref).split('#')[0].replace(/\.md$/, '');
+  /** @param {unknown} ref */
+  const docOf = (ref) => /** @type {string} */ (String(ref).split('#')[0]).replace(/\.md$/, '');
   // A --doc merge takes in an older capture's free-text entries for that doc ONCE: the doc goes into `docAdopted`, and a
   // later merge leaves every entry outside its kinds alone, a hand-added one included (R082).
   let adopting = doc;
+  /** @param {{ sections: string[] }} e */
   const byDoc = (e) => adopting.length > 0 && strings(e.sections) && e.sections.every((r) => adopting.some((d) => docOf(r) === d || docOf(r) === `${domain}/${d}`));
   for (const [i, e] of entries.entries()) {
     if (!e || typeof e !== 'object' || Array.isArray(e) || !strings(e.globs) || !strings(e.sections)) return { error: `stdin entry ${i} needs a kind, a non-empty globs list and a non-empty sections list` };
     if (!byKind(e)) return { error: `stdin entry ${i} (${JSON.stringify(e.kind)}) is outside the scope this merge names - nothing written` };
   }
   const file = path.join(domainDir(domain), 'watch.json');
+  /** @type {Record<string, unknown>} */
   let j = {};
   if (fs.existsSync(file)) {
-    try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { error: `${domain}/watch.json is not valid JSON (${e.message}) - fix it by hand; nothing written` }; }
+    try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return { error: `${domain}/watch.json is not valid JSON (${/** @type {Error} */ (e).message}) - fix it by hand; nothing written` }; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) return { error: `${domain}/watch.json is not an object - fix it by hand; nothing written` };
     if (j.watch !== undefined && !Array.isArray(j.watch)) return { error: `${domain}/watch.json watch is not a list - fix it by hand; nothing written` };
   }
@@ -1985,7 +2445,7 @@ function watchMerge(domain, input, { kinds = [], kind = [], doc = [], seed = nul
       fs.renameSync(tmp, file);
     } catch (e) {
       try { fs.rmSync(tmp, { force: true }); } catch {}
-      return { error: `cannot write ${domain}/watch.json: ${e.message}` };
+      return { error: `cannot write ${domain}/watch.json: ${/** @type {Error} */ (e).message}` };
     }
     resetDomains();
   } else {
@@ -1997,6 +2457,7 @@ function watchMerge(domain, input, { kinds = [], kind = [], doc = [], seed = nul
 }
 // The declared notOwned list, exactly as that domain's own watch.json states it - no default folded
 // in, so a caller that wants the whole effective list (domainFiles, set) goes through notOwnedOf below.
+/** @param {string} domain */
 const unowned = (domain) => watchOf(domain).notOwned;
 // The orientation block is the map's own generated, byte-capped file (see BLOCK_FILE/BLOCK_BYTES in
 // lint) - unowned by the write path whatever that domain's watch.json says, so no existing watch.json
@@ -2008,7 +2469,9 @@ const unowned = (domain) => watchOf(domain).notOwned;
 // BLOCK_FILE alone. Since the awareness move (2026-10-29) the block sits in awareness/ under its own name, beside two
 // files the stack writes once and never sections - the agents inventory and the user's own USER-AWARENESS.md; the
 // architecture default stays for an install not yet moved.
+/** @type {Record<string, string[]>} */
 const NOT_OWNED_DEFAULTS = { architecture: ['ORIENTATION.md'] /* the legacy home */, awareness: ['AGENTS-AWARENESS.md', 'ARCHITECTURE-ORIENTATION-AWARENESS.md', 'USER-AWARENESS.md'] };
+/** @param {string} domain */
 const notOwnedOf = (domain) => (NOT_OWNED_DEFAULTS[domain] ? [...new Set([...NOT_OWNED_DEFAULTS[domain], ...unowned(domain)])] : unowned(domain));
 // A bare ref (no <domain>/ prefix) to a notOwned file resolves no domain at all: parseRef's own domain
 // search runs over domainFiles, which has already excluded the file, so 'no such doc file' is what a bare
@@ -2030,6 +2493,7 @@ const notOwnedOf = (domain) => (NOT_OWNED_DEFAULTS[domain] ? [...new Set([...NOT
 // domain-QUALIFIED spelling deliberately keeps claiming a file that does not exist (set's first
 // branch): there the caller named the protected domain itself, so 'this engine does not write it' is
 // the true answer to 'create an ADR here', not a diagnosis of a missing file.
+/** @param {unknown} fileKey */
 function notOwnedMatch(fileKey) {
   const stripped = stripMd(fileKey);
   const candidates = stripped.includes('/') ? [stripped] : [stripped, `references/${stripped}`, `history/${stripped}`];
@@ -2048,6 +2512,10 @@ function notOwnedMatch(fileKey) {
 // said it will never own this file again, however many times promote runs. Read once per override
 // file, not cached - both callers (promoteLocked, lint) run it over a handful of overlay files at most,
 // never the domainFiles/parseRef hot path watchOf's own cache exists for.
+/**
+ * @param {string} dir
+ * @param {string} over
+ */
 function notOwnedOverride(dir, over) {
   const rel = path.relative(dir, over).split(path.sep);
   rel.pop();
@@ -2086,11 +2554,14 @@ function loadWatch() {
 function watchesSourceRoot() {
   const w = loadWatch();
   const roots = w.sourceRoots.map((r) => `${String(r).replace(/^\.\//, '').replace(/\/+$/, '')}/`);
-  const reaches = (g) => { const head = String(g).replace(/^\.\//, '').split(/[*?[{]/)[0]; return roots.some((r) => head.startsWith(r) || r.startsWith(head)); };
+  /** @param {unknown} g */
+  const reaches = (g) => { const head = /** @type {string} */ (String(g).replace(/^\.\//, '').split(/[*?[{]/)[0]); return roots.some((r) => head.startsWith(r) || r.startsWith(head)); };
+  /** @param {string} d */
   const answers = (d) => !COVERLESS_DOMAINS.has(d) && !recomputed(d);
   if ([...w.watch, ...w.newModule].some((e) => answers(e.domain) && e.globs.some(reaches))) return true;
   for (const d of durableDomains().filter(answers)) {
     for (const f of domainFiles(d)) {
+      /** @type {Section[]} */
       let secs = [];
       try { secs = sections(f); } catch { secs = []; }
       if (secs.some((s) => !s.history && s.covers.some(reaches))) return true;
@@ -2099,8 +2570,13 @@ function watchesSourceRoot() {
   return false;
 }
 
+/**
+ * @param {string[]} files
+ * @param {string[]} [dirs]
+ */
 function watchHits(files, dirs = []) {
   const w = loadWatch();
+  /** @type {{ kind: string, files: string[], sections: string[], domain: string }[]} */
   const hits = [];
   for (const e of w.watch) {
     const hit = files.filter((f) => matches(e.globs, f));
@@ -2115,6 +2591,7 @@ function watchHits(files, dirs = []) {
 
 // The tree as a session found it: HEAD, the blob of every file already dirty or untracked, and every folder that held
 // a file. changedSince() compares against it, so a change a script made counts as much as a tool write.
+/** @returns {Snapshot | null} */
 function snapshot() {
   const dirty = Object.fromEntries(blobsOf(porcelainPaths()));
   const dirs = new Set();
@@ -2139,6 +2616,10 @@ function snapshot() {
 // initial) is the session's own; a rebase / pull --rebase / cherry-pick pick is a replay, its own only when the commit
 // was AUTHORED after the snapshot (the session's own work moved onto a new base); a pull, merge, checkout or reset brings
 // commits no entry names. With no reflog entry since the snapshot (logging off, a ref moved by a tool) the clock decides.
+/**
+ * @param {number} at
+ * @returns {{ own: Set<string>, replay: Set<string> } | null}
+ */
 function reflogSince(at) {
   const out = git(['reflog', 'show', '--date=unix', '--format=%H%x09%gd%x09%gs', 'HEAD']);
   if (out === null) return null;
@@ -2156,6 +2637,11 @@ function reflogSince(at) {
   }
   return any ? { own, replay } : null;
 }
+/**
+ * @param {Snapshot} snap
+ * @param {string[]} range
+ * @returns {string[]}
+ */
 function ownCommitFiles(snap, range) {
   if (!range.length || !Number.isFinite(snap.at)) return range;
   const listed = git(['rev-list', '--no-merges', '--format=%ct %at', `${snap.head}..HEAD`]);
@@ -2164,8 +2650,8 @@ function ownCommitFiles(snap, range) {
   const shas = [];
   const lines = listed.split('\n');
   for (let i = 0; i + 1 < lines.length; i += 2) {
-    const sha = (/^commit ([0-9a-f]{7,64})$/.exec(lines[i]) || [])[1];
-    const [ct, at] = String(lines[i + 1] || '').split(' ').map(Number);
+    const sha = (/^commit ([0-9a-f]{7,64})$/.exec(/** @type {string} */ (lines[i])) || [])[1];
+    const [ct, at] = /** @type {[number, number]} */ (String(lines[i + 1] || '').split(' ').map(Number));
     if (!sha) continue;
     if (log ? log.own.has(sha) || (log.replay.has(sha) && at >= snap.at) : ct >= snap.at) shas.push(sha);
   }
@@ -2174,6 +2660,7 @@ function ownCommitFiles(snap, range) {
   return range.filter((f) => touched.has(f));
 }
 
+/** @param {Snapshot | null | undefined} snap */
 function changedSince(snap) {
   const out = new Set();
   if (!snap) return { files: [], dirs: [] };
@@ -2210,9 +2697,15 @@ const ADR_FILE = /^(\d+)-[^/\\]+\.md$/;
 const ADR_INDEX = 'DECISIONS.md';
 const INDEX_HEAD = /^\|\s*ADR\s*\|\s*Title\s*\|\s*Status\s*\|\s*$/i;
 const INDEX_RULE = /^\|(\s*:?-{3,}:?\s*\|){3}\s*$/;
+/** @param {string} row */
 const cells = (row) => row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
+/** @param {unknown} s */
 const cellText = (s) => String(s).replace(/\|/g, '\\|');
 
+/**
+ * @param {string} [dir]
+ * @returns {AdrRecord[]}
+ */
 function adrRecords(dir = ADR_DIR()) {
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => ADR_FILE.test(n)); } catch { return []; }
@@ -2225,16 +2718,18 @@ function adrRecords(dir = ADR_DIR()) {
     const at = lines.findIndex((l) => /^##\s+Status\s*$/i.test(l));
     const under = at >= 0 ? lines.slice(at + 1).find((l) => l.trim()) || '' : '';
     const status = (fm ? fm.replace(/^status:\s*/i, '') : /^#/.test(under) ? '' : under).trim().replace(/^[*_]+|[*_]+$/g, '');
-    const num = ADR_FILE.exec(file)[1];
+    const num = /** @type {string} */ (/** @type {RegExpExecArray} */ (ADR_FILE.exec(file))[1]);
     return { n: Number(num), num, file, title, status: status || '-' };
   }).sort((a, b) => a.n - b.n || a.file.localeCompare(b.file));
 }
 
+/** @param {AdrRecord[]} recs */
 const indexTable = (recs) => ['| ADR | Title | Status |', '|---|---|---|', ...recs.map((r) => `| [${r.num}](${r.file}) | ${cellText(r.title)} | ${cellText(r.status)} |`)];
 
 // Rewrites only the table: every line outside it is kept byte for byte. A table the engine cannot map back to the
 // record files is left untouched and reported - a rewrite that silently dropped a row it did not write would lose
 // what a person put there.
+/** @returns {AdrIndexResult} */
 function adrIndex() {
   const dir = ADR_DIR();
   const file = path.join(dir, ADR_INDEX);
@@ -2256,7 +2751,7 @@ function adrIndex() {
     let at = lines.length;
     const inFence = fencer();
     for (let i = 0; i < lines.length; i++) {
-      if (!inFence(lines[i]) && /^##\s/.test(lines[i])) { at = i; break; }
+      if (!inFence(/** @type {string} */ (lines[i])) && /^##\s/.test(/** @type {string} */ (lines[i]))) { at = i; break; }
     }
     const before = lines.slice(0, at);
     while (before.length && before[before.length - 1] === '') before.pop();
@@ -2264,16 +2759,16 @@ function adrIndex() {
     out = [...before, ...(before.length ? [''] : []), ...table, ...(after.length ? [''] : []), ...after];
     if (!after.length) out.push('');
   } else {
-    const h = heads[0];
+    const h = /** @type {number} */ (heads[0]);
     if (!INDEX_RULE.test(lines[h + 1] || '')) return { file, error: `line ${h + 2}: the row under the index header is not a |---|---|---| rule` };
     const known = new Set(recs.map((r) => r.file));
     let end = h + 2;
-    for (; end < lines.length && /^\s*\|/.test(lines[end]); end++) {
-      const c = cells(lines[end]);
+    for (; end < lines.length && /^\s*\|/.test(/** @type {string} */ (lines[end])); end++) {
+      const c = cells(/** @type {string} */ (lines[end]));
       if (c.length !== 3) return { file, error: `line ${end + 1}: ${c.length} cells, the index has 3` };
-      const link = /^\[\d+\]\((?:\.\/)?([^)]+)\)$/.exec(c[0]);
+      const link = /^\[\d+\]\((?:\.\/)?([^)]+)\)$/.exec(/** @type {string} */ (c[0]));
       if (!link) return { file, error: `line ${end + 1}: the first cell is not an [NNNN](file) link` };
-      if (!known.has(link[1])) return { file, error: `line ${end + 1}: names ${link[1]}, which is not a record in ${shown(dir)} - the rewrite would drop that row` };
+      if (!known.has(/** @type {string} */ (link[1]))) return { file, error: `line ${end + 1}: names ${link[1]}, which is not a record in ${shown(dir)} - the rewrite would drop that row` };
     }
     out = [...lines.slice(0, h), ...table, ...lines.slice(end)];
   }
@@ -2281,6 +2776,10 @@ function adrIndex() {
   return { file, rows: recs.length };
 }
 
+/**
+ * @param {unknown} title
+ * @returns {AdrNewResult}
+ */
 function adrNew(title) {
   const t = String(title || '').replace(/\s+/g, ' ').trim();
   if (!t) return { error: "adr new needs a title: docs.js adr new '<title>'" };
@@ -2301,7 +2800,7 @@ function adrNew(title) {
     '## Decision', 'We will <the decision, in full sentences>.', '',
     '## Consequences', 'Positive: <...>', 'Negative: <...>', 'Neutral: <...>', '',
   ].join('\n');
-  try { fs.writeFileSync(file, body, { flag: 'wx' }); } catch (e) { return { error: `${shown(file)} already exists - nothing written (${e.code || e.message})` }; }
+  try { fs.writeFileSync(file, body, { flag: 'wx' }); } catch (e) { return { error: `${shown(file)} already exists - nothing written (${/** @type {NodeJS.ErrnoException} */ (e).code || /** @type {Error} */ (e).message})` }; }
   return { file, num, seeded: seeded ? watch : null, index: adrIndex() };
 }
 
@@ -2309,6 +2808,7 @@ module.exports = {
   ROOT, DOCS_ROOT, DOCS, BLOCK_FILE, HOOK_FOOTER, BRANCHES, RESERVED_DOMAIN_NAMES, domains, domainDir, resetDomains,
   MAP_DOMAINS, MAP_KEYS, BLOCK_KEYS, mapDomain, mapNames, isMapFile, fileDomain,
   // the run book's one rule lives in layout.js, which installer-side readers load without this engine's side effects
+  /** @param {string} docsDir */
   runBookKey: (docsDir) => require('./layout.js').runBookKey(docsDir),
   git, setDeadline, outOfTime, tracked, VERSIONING_KEYS, docsMode, gitVersioned, versioningMismatch, hasGit, branch, isMainline, safe, overlayDir, docFiles, relKey, key, findFile, parseRef, isHistory,
   parse, sections, allSections, where, namingSections, show, toc, matches, outgrownFiles, stale,
@@ -2319,10 +2819,12 @@ module.exports = {
   recomputed, refRecomputed, durableDomains, watchMerge,
   sectionHash, firstSentence, excerptLine, ceilings, askRef, protectedRef, shownFrom, adrRecords, adrIndex, adrNew, orientationState,
 };
+// @ts-expect-error - a top-level return is legal in a CommonJS module, the module wrapper is a function; the checker reads the file as a script. Wrapping the CLI half in a function would remove it.
 if (require.main !== module) return;
 
 // stdout and stderr block, so a pipe gets every byte before process.exit (macOS writes a pipe async) - the
 // prelude's blockingStdio, inline because this engine ships without the prelude beside it on one route (blocking-stdio in meta/shared-rules.json).
+/** @param {(NodeJS.WriteStream & { _handle?: { setBlocking?: (blocking: boolean) => void } })[]} [streams] */
 function blockingStdio(streams = [process.stdout, process.stderr])
 {
     for (const s of streams)
@@ -2333,12 +2835,13 @@ function blockingStdio(streams = [process.stdout, process.stderr])
 }
 blockingStdio();
 
-const cmd = process.argv[2];
+const cmd = /** @type {string} */ (process.argv[2]);
 const args = process.argv.slice(3);
 // Beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.js copied beside this engine) - every
 // ledger in this stack lives there, never committed; an older copy route without layout.js keeps the docs root.
 // A row names the session that ran the command (CLAUDE_CODE_SESSION_ID, set in every Bash call of a session) - the usage
 // collector keeps a session's rows by it, and a doc set from Bash reached no bundle without it (O3, burn-down 2026-11-04).
+/** @param {Record<string, unknown>} row */
 const docsLog = (row) => {
   try {
     let file = path.join(DOCS_ROOT, 'docs-log.jsonl');
@@ -2348,6 +2851,7 @@ const docsLog = (row) => {
     fs.appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...(session ? { session } : {}), ...row })}\n`);
   } catch {}
 };
+/** @type {Record<string, () => void>} */
 const commands = {
   toc: () => console.log(toc(args[0])),
   show: () => {
@@ -2380,7 +2884,7 @@ const commands = {
     const expect = at >= 0 ? args[at + 1] : '';
     const [ref, from] = at >= 0 ? [...args.slice(0, at), ...args.slice(at + 2)] : args;
     let text = '';
-    try { text = from ? fs.readFileSync(from, 'utf8') : fs.readFileSync(0, 'utf8'); } catch (e) { console.log(`cannot read the new text: ${e.message}`); process.exit(1); }
+    try { text = from ? fs.readFileSync(from, 'utf8') : fs.readFileSync(0, 'utf8'); } catch (e) { console.log(`cannot read the new text: ${/** @type {Error} */ (e).message}`); process.exit(1); }
     const r = set(ref, text, expect);
     if (r.error) { console.log(r.error); process.exit(1); }
     docsLog({ event: 'doc-set', ref, wrote: r.wrote, inPlace: Boolean(r.inPlace) });
@@ -2402,7 +2906,7 @@ const commands = {
       }
       return;
     }
-    const p = promote(args[0]);
+    const p = /** @type {PromoteOk} */ (promote(/** @type {string} */ (args[0])));
     if (p.error) { console.log(p.error); process.exit(1); }
     if (p.locked) { console.log('another promote is running: nothing promoted'); return; }
     if (p.changed) docsLog({ event: 'promote', branch: args[0], how: 'manual', results: p.results });
@@ -2444,7 +2948,7 @@ const commands = {
     process.exit(problems.length ? 1 : 0);
   },
   ceilings: () => {
-    const r = ceilings(args.includes('--prune'));
+    const r = /** @type {CeilingsOk} */ (ceilings(args.includes('--prune')));
     if (r.error) { console.log(r.error); process.exit(1); }
     for (const x of r.closed) console.log(`closed: ${x.why} - ${x.line.trim().slice(0, 160)}`);
     for (const x of r.stale) console.log(`stale:  ${x.stale} - kept; re-anchor the where cell, or mark the revisit cell lifted if the shortcut went with it - ${x.line.trim().slice(0, 160)}`);
@@ -2465,23 +2969,26 @@ const commands = {
     console.log(hits.length ? hits.map((h) => `${h.kind}: ${h.files.join(', ')} -> ${h.sections.join(', ')}`).join('\n') : 'nothing hit');
   },
   'watch-merge': () => {
-    const [domain, ...rest] = args;
+    const [domain, ...rest] = /** @type {[string, ...string[]]} */ (args);
+    /** @type {{ kinds: string[], kind: string[], doc: string[], seed: string | null, own: string[] }} */
     const opts = { kinds: [], kind: [], doc: [], seed: null, own: [] };
+    /** @type {string | null} */
     let flag = null;
     for (const a of rest) {
       if (['--kinds', '--kind', '--doc', '--seed', '--own'].includes(a)) { flag = a.slice(2); continue; }
       if (!flag || a.startsWith('--')) { console.log(`watch-merge: unexpected ${JSON.stringify(a)} - usage: docs.js watch-merge <domain> [--seed '<JSON object>'] [--own <key>...] [--kinds <prefix>...] [--kind <exact>...] [--doc <DOC>] < entries.json`); process.exit(1); }
-      if (flag === 'seed') { opts.seed = a; flag = null; } else opts[flag].push(a);
+      if (flag === 'seed') { opts.seed = a; flag = null; } else /** @type {string[]} */ (opts[/** @type {'kinds' | 'kind' | 'doc' | 'own'} */ (flag)]).push(a);
     }
     if (flag === 'seed') { console.log('watch-merge: --seed needs a JSON object'); process.exit(1); }
     let input = '';
-    try { input = fs.readFileSync(0, 'utf8'); } catch (e) { console.log(`watch-merge: cannot read stdin: ${e.message}`); process.exit(1); }
+    try { input = fs.readFileSync(0, 'utf8'); } catch (e) { console.log(`watch-merge: cannot read stdin: ${/** @type {Error} */ (e).message}`); process.exit(1); }
     const r = watchMerge(domain, input, opts);
     if (r.error) { console.log(`watch-merge: ${r.error}`); process.exit(1); }
     docsLog({ event: 'watch-merge', domain, kept: r.kept, replaced: r.replaced, added: r.added });
     console.log(`watch-merge ${domain}: kept ${r.kept}, replaced ${r.replaced} with ${r.added}`);
   },
   adr: () => {
+    /** @param {AdrIndexResult} ix */
     const indexLine = (ix) => {
       if (!ix.error) { console.log(`index rewritten: ${shown(ix.file)} (${ix.rows} record${ix.rows === 1 ? '' : 's'})`); return true; }
       console.log(`index NOT rewritten - ${shown(ix.file)} ${ix.error}. Fix that table by hand, then run 'docs.js adr index'.`);
@@ -2489,7 +2996,7 @@ const commands = {
     };
     if (args[0] === 'index') process.exit(indexLine(adrIndex()) ? 0 : 1);
     if (args[0] !== 'new') { console.log("usage: docs.js adr new '<title>' | adr index"); process.exit(1); }
-    const r = adrNew(args.slice(1).join(' '));
+    const r = /** @type {AdrNewOk} */ (adrNew(args.slice(1).join(' ')));
     if (r.error) { console.log(r.error); process.exit(1); }
     docsLog({ event: 'adr-new', file: shown(r.file) });
     console.log(`created ${shown(r.file)} - ADR-${r.num}, status Proposed: write its Context, Decision and Consequences`);
