@@ -118,7 +118,7 @@
           "marker": "return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.js').dataRootOf({ projectDir: projectRoot }).root}/docs`;"
         },
         {
-          "file": "scripts/stamp-docs-root.js",
+          "file": "scripts/stamp-docs-root-command.mts",
           "marker": "return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.js').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;"
         },
         {

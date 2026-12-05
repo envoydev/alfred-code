@@ -1,19 +1,22 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { hashItem } = require('./install/library.js');
-const { renderStamp } = require('./install/stamp.js');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import library from './install/library.js';
+import stampLib from './install/stamp.js';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const SCRIPT = path.join(__dirname, 'stamp-docs-root.js');
-const SOURCE_RULE = path.join(__dirname, '..', 'stack', 'rules', 'alfred-docs-root.md');
+const { hashItem } = library;
+const { renderStamp } = stampLib;
+
+const SCRIPT = path.join(import.meta.dirname, 'stamp-docs-root.js');
+const SOURCE_RULE = path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-docs-root.md');
 
 // A minimal install stamp naming ONE library rule hash, so a test can assert whether this script
 // re-records it after it rewrites the rule the stamp is naming.
-function writeStamp(claudeDir, rulesHash)
+function writeStamp(claudeDir: string, rulesHash: Record<string, string | null>): void
 {
     fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({
         repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'a'.repeat(40), version: '1.0.0', installed: '2026-09-24T00:00:00Z',
@@ -21,9 +24,9 @@ function writeStamp(claudeDir, rulesHash)
         library: { skills: {}, agents: {}, rules: rulesHash },
     }));
 }
-const libraryRulesLine = (claudeDir) => (/^library-rules: (.*)$/m.exec(fs.readFileSync(path.join(claudeDir, 'alfred-code.stamp'), 'utf8')) || [])[1];
+const libraryRulesLine = (claudeDir: string): string | undefined => (/^library-rules: (.*)$/m.exec(fs.readFileSync(path.join(claudeDir, 'alfred-code.stamp'), 'utf8')) || [])[1];
 
-function makeProject(settings)
+function makeProject(settings: string | null): string
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-'));
     fs.mkdirSync(path.join(root, '.claude', 'rules'), { recursive: true });
@@ -32,9 +35,9 @@ function makeProject(settings)
     return root;
 }
 
-const run = root => execFileSync('node', [SCRIPT, root], { encoding: 'utf8' });
-const stampLine = root => fs.readFileSync(path.join(root, '.claude', 'rules', 'alfred-docs-root.md'), 'utf8')
-    .split('\n').find(l => l.includes("This install's root"));
+const run = (root: string): string => execFileSync('node', [SCRIPT, root], { encoding: 'utf8' });
+const stampLine = (root: string): string => fs.readFileSync(path.join(root, '.claude', 'rules', 'alfred-docs-root.md'), 'utf8')
+    .split('\n').find(l => l.includes("This install's root")) ?? '';
 
 test('stamps the placeholder with the settings env value', () => {
     const root = makeProject('{"env":{"ALFRED_CODE_DOCS_PATH":"docs"}}');
@@ -97,8 +100,10 @@ test('a stamp naming no other rule, or none at all, is left alone beyond the one
         writeStamp(claudeDir, { 'alfred-docs-root': 'deadbeef', 'alfred-git': 'cafef00d' });
         fs.writeFileSync(path.join(claudeDir, 'settings.json'), '{"env":{"ALFRED_CODE_DOCS_PATH":"team/docs"}}');
         run(root);
-        assert.match(libraryRulesLine(claudeDir), /alfred-git=cafef00d/, 'a sibling rule\'s recorded hash is untouched');
-        assert.doesNotMatch(libraryRulesLine(claudeDir), /alfred-docs-root=deadbeef/, 'the owned key was updated');
+        const recorded = libraryRulesLine(claudeDir);
+        assert.ok(recorded !== undefined, 'the stamp still carries a library-rules line');
+        assert.match(recorded, /alfred-git=cafef00d/, 'a sibling rule\'s recorded hash is untouched');
+        assert.doesNotMatch(recorded, /alfred-docs-root=deadbeef/, 'the owned key was updated');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -121,20 +126,20 @@ test('no stamp, or a stamp with no library-rules line, is left alone - nothing t
 // --reprobe-versioning: the docs-versioning seed is probed at the path the file held when the INSTALL ran, and on
 // the setup route the user's chosen docs root is applied afterwards. The walk that moves the path re-probes at the
 // new one - and only when its own run seeded the key, so a decision an earlier install wrote is never re-probed.
-const gitIn = (root, ...args) => execFileSync('git', ['-c', 'user.email=t@e.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
+const gitIn = (root: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@e.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' });
 // The flag carries the value the install SEEDED, and the script refuses when the file holds anything else: the
 // condition that an existing install is never switched silently is then machine-checked, not advisory prose.
-const reprobe = (root, seeded = 'local') => execFileSync('node', [SCRIPT, root, '--reprobe-versioning', seeded], { encoding: 'utf8' });
-const envOf = root => JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')).env;
+const reprobe = (root: string, seeded = 'local'): string => execFileSync('node', [SCRIPT, root, '--reprobe-versioning', seeded], { encoding: 'utf8' });
+const envOf = (root: string): Record<string, string | undefined> => JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8')).env;
 // Since 3.0.0 the key is one of the stack's variables (workspace roles and variables, D5): the seed and the re-probe
 // write <data root>/.variables, and the decision they guard is the team's - .variables, then settings.json beneath it.
-const varsFile = root => path.join(root, '.alfred', '.variables');
-const varsIn = root => { try { return Object.fromEntries(fs.readFileSync(varsFile(root), 'utf8').split('\n').filter(Boolean).map(l => l.split('='))); } catch { return {}; } };
-const teamOf = root => varsIn(root).ALFRED_CODE_DOCS_VERSIONING ?? envOf(root).ALFRED_CODE_DOCS_VERSIONING;
+const varsFile = (root: string): string => path.join(root, '.alfred', '.variables');
+const varsIn = (root: string): Record<string, string | undefined> => { try { return Object.fromEntries(fs.readFileSync(varsFile(root), 'utf8').split('\n').filter(Boolean).map(l => l.split('='))); } catch { return {}; } };
+const teamOf = (root: string): string | undefined => varsIn(root).ALFRED_CODE_DOCS_VERSIONING ?? envOf(root).ALFRED_CODE_DOCS_VERSIONING;
 
 // `domain` names the ONE folder the committed docs live in - 'architecture' carries no watch.json (it is
 // grandfathered in), any other folder is a domain only because of the watch.json written beside its doc.
-function projectWithCommittedDocs(docsPath, versioning, domain = 'architecture')
+function projectWithCommittedDocs(docsPath: string, versioning: string, domain = 'architecture')
 {
     const root = makeProject(JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: docsPath, ALFRED_CODE_DOCS_VERSIONING: versioning } }));
     gitIn(root, 'init', '-q', '-b', 'develop', '.');
@@ -215,7 +220,7 @@ test('--reprobe-versioning is a no-op where there is no key, no repo or no proje
 // --seed-versioning: the MISSING-row case validate.md (and any other reader) uses instead of the environment.json
 // catalog constant - the value is DETECTED, not asked, so a reader offering the catalog default would write 'git'
 // over a project whose docs are kept out of git, the exact switch the rule forbids.
-const seed = (root) => execFileSync('node', [SCRIPT, root, '--seed-versioning'], { encoding: 'utf8' });
+const seed = (root: string): string => execFileSync('node', [SCRIPT, root, '--seed-versioning'], { encoding: 'utf8' });
 
 test('--seed-versioning writes the probed value when the key is absent', () => {
     const uncommitted = makeProject(JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs' } }));
@@ -279,8 +284,7 @@ test('--seed-versioning leaves an existing value untouched, byte for byte', () =
 });
 
 // Workspace versioning D10: a linked child whose workspace root answers the key holds no seed of its own.
-const { putWorkspace } = require('./workspace-fixture.mts');
-function linkedChild(rootText, childText)
+function linkedChild(rootText: string | null, childText?: string)
 {
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-ws-')));
     const ws = path.join(top, 'ws');
@@ -298,8 +302,8 @@ function linkedChild(rootText, childText)
     if (childText !== undefined) fs.writeFileSync(path.join(child, '.alfred', '.variables'), childText);
     return { top, child };
 }
-const seedIn = (root, acct) => execFileSync('node', [SCRIPT, root, '--seed-versioning'], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_WORKSPACE: '1', CLAUDE_CONFIG_DIR: acct } });
-const lastLine = (text) => text.trim().split('\n').pop();
+const seedIn = (root: string, acct: string): string => execFileSync('node', [SCRIPT, root, '--seed-versioning'], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_WORKSPACE: '1', CLAUDE_CONFIG_DIR: acct } });
+const lastLine = (text: string): string | undefined => text.trim().split('\n').pop();
 
 test('--seed-versioning writes nothing when the chain answers', () => {
     const at = linkedChild('ALFRED_CODE_DOCS_VERSIONING=local\n');
@@ -408,7 +412,7 @@ test('--claude-dir stamps a global install from the account dir itself', () => {
         fs.copyFileSync(SOURCE_RULE, path.join(dir, 'rules', 'alfred-docs-root.md'));
         fs.writeFileSync(path.join(dir, 'settings.json'), '{"env":{"ALFRED_CODE_DOCS_PATH":"global/docs"}}');
         execFileSync('node', [SCRIPT, '--claude-dir', dir], { encoding: 'utf8' });
-        const line = fs.readFileSync(path.join(dir, 'rules', 'alfred-docs-root.md'), 'utf8').split('\n').find(l => l.includes("This install's root"));
+        const line = fs.readFileSync(path.join(dir, 'rules', 'alfred-docs-root.md'), 'utf8').split('\n').find(l => l.includes("This install's root")) ?? '';
         assert.match(line, /This install's root: `global\/docs`/);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -422,7 +426,7 @@ test('a local-scope install: the root comes from settings.local.json and the ver
     const root = makeProject(JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs/shared' } }));
     const claudeDir = path.join(root, '.claude');
     const localFile = path.join(claudeDir, 'settings.local.json');
-    const stampScope = (scope) => fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({
+    const stampScope = (scope: string): void => fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({
         repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'a'.repeat(40), version: '2.0.0', installed: '2026-09-25T00:00:00Z',
         action: 'install', scope, hooks: [], alwaysRules: [], alwaysMcps: [], picked: {}, library: { skills: {}, agents: {}, rules: {} },
     }));
