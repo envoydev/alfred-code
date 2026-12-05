@@ -818,7 +818,7 @@ test('PF1 close: the script\'s complete line closes the cycle', () => {
 });
 
 test('PF1 close: not from an echo of other words', () => {
-    const read = call('Read', { file_path: 'scripts/plan-status.test.js' });
+    const read = call('Read', { file_path: 'scripts/plan-status.test.mts' });
     const cases: [string, Row[]][] = [
         ['an echo', planCallRows('c1', 'echo "plan-status: complete ok - plan csv (.alfred/docs/work/plans/csv/)"', CLOSED)],
         ['a Read of a test file', [read.row, result(read.id, CLOSED)]],

@@ -444,7 +444,7 @@ const SPENT_SCAN_BYTES = 1024 * 1024;
 // PF1 (spec 6): a folder plan spends the waiver through its status.json - a file of at most SPENT_SCAN_BYTES, newer than
 // the stamp, whose read is ok with completedAt set. Listed by layout.planFiles; an older layout.js copy keeps the flat loop.
 let planStatusMod;
-const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status.js'); } catch { planStatusMod = null; } } return planStatusMod; };
+const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts'); } catch { planStatusMod = null; } } return planStatusMod; };
 function folderSpent(p, stampMs) {
   const status = path.join(p.dir, 'status.json');
   let st;

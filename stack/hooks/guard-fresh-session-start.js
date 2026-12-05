@@ -286,7 +286,7 @@ function tickCall() {
 // PF1 (D12, spec 6): a main-session shell call of the plan writer script names its plan. The substring test is all a call
 // that names no plan pays; the engine is required on first use, and one that did not load is no evidence.
 let planStatusMod;
-const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status.js'); } catch { planStatusMod = null; } } return planStatusMod; };
+const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts'); } catch { planStatusMod = null; } } return planStatusMod; };
 function planCall() {
   try {
     if (payload.agent_id || !/^(?:Bash|PowerShell|Monitor)$/.test(String(payload.tool_name || ''))) return null;

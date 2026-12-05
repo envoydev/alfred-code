@@ -1,24 +1,36 @@
-'use strict';
 // stack/hooks/plan-status.js - PF1 D7: the one writer of a plan folder's status.json.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, spawn } = require('node:child_process');
-const { scrubbed } = require('./hook-test-env.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync, spawn } from 'node:child_process';
+import { scrubbed } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';          // lint check 71: no JS-resolver realpath in a new test file
+import type { Done, Result, Status, Task } from '../stack/hooks/plan-status-command.mts';
 
-const ENGINE = path.join(__dirname, '..', 'stack', 'hooks', 'plan-status.js');
-const P = require(ENGINE);
+const require = createRequire(import.meta.url);
+const ENGINE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status.js');
+type Engine = typeof import('../stack/hooks/plan-status-command.mts');
+// readStatus and resolvePlan answer with a union; the suite reads `why`, `detail` and the plan's fields off either shape, so it types each as one.
+interface ReadView { ok: boolean; why?: string; detail?: string; status?: Status }
+interface PlanView { ok: boolean; why?: string; id?: string; dir?: string; md?: string; rel?: string; root?: string }
+type EngineView = Omit<Engine, 'readStatus' | 'resolvePlan'> & {
+    readStatus(dir: string): ReadView;
+    resolvePlan(ref: unknown, options?: { cwd?: string; env?: NodeJS.ProcessEnv }): PlanView;
+};
+const P = require(ENGINE) as EngineView;
 const T0 = '2026-11-13T10:00:00Z';
-const { realLong } = require('./test-paths.mts');          // lint check 71: no JS-resolver realpath in a new test file
 const tmp = () => realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-status-')));
-const CARDS = [[1, 'Export projection', 25], [2, 'Streamed endpoint', 30], [3, 'Docs page', 10]];
-const markdown = (cards = CARDS, eol = '\n') => ['# CSV export - plan', '', 'Oriented: docs.js show api', 'Asked: none', '', '## Tasks', '',
+type CardRow = [number, string, number | null];
+const CARDS: CardRow[] = [[1, 'Export projection', 25], [2, 'Streamed endpoint', 30], [3, 'Docs page', 10]];
+const markdown = (cards: CardRow[] = CARDS, eol = '\n'): string => ['# CSV export - plan', '', 'Oriented: docs.js show api', 'Asked: none', '', '## Tasks', '',
     ...cards.flatMap(([n, title, min]) => [`### Task ${n} - ${title}`, '', '- files: src/x.cs', ...(min === null ? [] : [`- estimate: ${min}m`]), '']),
     '## Decisions', '', '- none', ''].join(eol);
 // A throwaway project holding one plan folder; `md: null` leaves the Markdown out.
-function plan({ id = 'csv', md = markdown() } = {})
+interface Plan { root: string; id: string; dir: string; file: string; rel: string }
+function plan({ id = 'csv', md = markdown() }: { id?: string; md?: string | null } = {}): Plan
 {
     const root = tmp();
     const dir = path.join(root, '.alfred', 'docs', 'work', 'plans', id);
@@ -26,9 +38,13 @@ function plan({ id = 'csv', md = markdown() } = {})
     if (md !== null) fs.writeFileSync(path.join(dir, `${id}.md`), md);
     return { root, id, dir, file: path.join(dir, 'status.json'), rel: `.alfred/docs/work/plans/${id}/` };
 }
-const call = (p, argv, stdin = '', at = T0, env = {}) => P.run(argv, { cwd: p.root, stdin, now: () => new Date(at), env: { CLAUDE_PROJECT_DIR: p.root, ...env } });
-const read = (p) => JSON.parse(fs.readFileSync(p.file, 'utf8'));
-const seed = (p, change = () => {}) => { const s = P.emptyStatus('CSV export', P.stamp(new Date(T0))); change(s); fs.writeFileSync(p.file, `${JSON.stringify(s, null, 2)}\n`); return s; };
+const call = (p: Plan, argv: string[], stdin = '', at = T0, env: Record<string, string> = {}): Result => P.run(argv, { cwd: p.root, stdin, now: () => new Date(at), env: { CLAUDE_PROJECT_DIR: p.root, ...env } });
+// The status file as JSON.parse gives it: the suite reads and edits fields the Status type does not promise.
+const read = (p: Plan) => JSON.parse(fs.readFileSync(p.file, 'utf8'));
+type Doc = ReturnType<typeof read>;
+// The first of a list the test expects to hold one.
+const head = (list: string[]): string => { const [first] = list; assert.ok(first !== undefined, 'a first entry'); return first; };
+const seed = (p: Plan, change: (s: Status) => void = () => {}): Status => { const s = P.emptyStatus('CSV export', P.stamp(new Date(T0))); change(s); fs.writeFileSync(p.file, `${JSON.stringify(s, null, 2)}\n`); return s; };
 
 test('stamp: UTC to the minute', () =>
 {
@@ -46,18 +62,18 @@ test('emptyStatus is valid and carries every key in the file order', () =>
 
 test('validate names each problem by its field; an unknown key is none', () =>
 {
-    const bad = (change) => { const s = P.emptyStatus('t', '2026-11-13T10:00Z'); change(s); return P.validate(s); };
+    const bad = (change: (s: Doc) => void): string[] => { const s: Doc = P.emptyStatus('t', '2026-11-13T10:00Z'); change(s); return P.validate(s); };
     const task = (over = {}) => ({ id: '1', title: 't', status: 'todo', estimateMin: null, startedAt: null, doneAt: null, result: null, needs: null, why: null, card: null, by: null, ...over });
     assert.deepStrictEqual(bad((s) => { s.later = 1; s.tasks.push({ ...task(), extra: true }); }), []);
-    assert.match(bad((s) => { s.tasks.push(task(), task()); })[0], /^tasks\[1\]\.id - /, 'one id twice');
-    assert.match(bad((s) => { s.tasks.push(task({ id: '01' })); })[0], /^tasks\[0\]\.id - /);
-    assert.match(bad((s) => { s.retiredIds = ['1']; s.tasks.push(task()); })[0], /^tasks\[0\]\.id - /, 'a retired id');
-    assert.match(bad((s) => { s.tasks.push(task({ estimateMin: 2.5 })); })[0], /^tasks\[0\]\.estimateMin - /);
-    assert.match(bad((s) => { s.tasks.push(task({ doneAt: 'yesterday' })); })[0], /^tasks\[0\]\.doneAt - /);
-    assert.match(bad((s) => { s.gate = { at: 'x', verdict: 'passed', block: '' }; })[0], /^gate\.at - /);
-    assert.match(bad((s) => { s.approval = { mode: 'auto', words: null }; })[0], /^approval\.mode - /);
-    assert.match(bad((s) => { s.decisions.push({ at: 'x' }); })[0], /^decisions\[0\]\.at - /);
-    assert.match(bad((s) => { s.resume = null; })[0], /^resume - /);
+    assert.match(head(bad((s) => { s.tasks.push(task(), task()); })), /^tasks\[1\]\.id - /, 'one id twice');
+    assert.match(head(bad((s) => { s.tasks.push(task({ id: '01' })); })), /^tasks\[0\]\.id - /);
+    assert.match(head(bad((s) => { s.retiredIds = ['1']; s.tasks.push(task()); })), /^tasks\[0\]\.id - /, 'a retired id');
+    assert.match(head(bad((s) => { s.tasks.push(task({ estimateMin: 2.5 })); })), /^tasks\[0\]\.estimateMin - /);
+    assert.match(head(bad((s) => { s.tasks.push(task({ doneAt: 'yesterday' })); })), /^tasks\[0\]\.doneAt - /);
+    assert.match(head(bad((s) => { s.gate = { at: 'x', verdict: 'passed', block: '' }; })), /^gate\.at - /);
+    assert.match(head(bad((s) => { s.approval = { mode: 'auto', words: null }; })), /^approval\.mode - /);
+    assert.match(head(bad((s) => { s.decisions.push({ at: 'x' }); })), /^decisions\[0\]\.at - /);
+    assert.match(head(bad((s) => { s.resume = null; })), /^resume - /);
     assert.strictEqual(bad((s) => { delete s.title; delete s.gate; }).length, 2, 'every problem, not the first alone');
     for (const not of [null, [], 'x', 7]) assert.strictEqual(P.validate(not).length, 1);
 });
@@ -70,11 +86,11 @@ test('readStatus: absent, unreadable in each form, a bad shape and a good file -
     {
         fs.writeFileSync(p.file, garbage);
         const r = P.readStatus(p.dir);
-        assert.deepStrictEqual([r.ok, ['unreadable', 'shape'].includes(r.why)], [false, true], JSON.stringify(garbage));
+        assert.deepStrictEqual([r.ok, ['unreadable', 'shape'].includes(String(r.why))], [false, true], JSON.stringify(garbage));
     }
     for (const garbage of ['', '{', '\ufeff{}']) { fs.writeFileSync(p.file, garbage); assert.strictEqual(P.readStatus(p.dir).why, 'unreadable', JSON.stringify(garbage)); }
     seed(p, (s) => { s.schema = 2; });
-    assert.deepStrictEqual([P.readStatus(p.dir).why, /^schema - /.test(P.readStatus(p.dir).detail)], ['shape', true]);
+    assert.deepStrictEqual([P.readStatus(p.dir).why, /^schema - /.test(String(P.readStatus(p.dir).detail))], ['shape', true]);
     const good = seed(p);
     assert.deepStrictEqual(P.readStatus(p.dir), { ok: true, status: good });
     fs.rmSync(p.file); fs.mkdirSync(p.file);
@@ -85,7 +101,7 @@ test('readStatus: absent, unreadable in each form, a bad shape and a good file -
 test('readStatus: a file of exactly 1 MB reads, one byte over is unreadable (M7)', () =>
 {
     const p = plan();
-    const sized = (bytes) => { const s = P.emptyStatus('t', '2026-11-13T10:00Z'); s.resume.note = ''; const base = Buffer.byteLength(`${JSON.stringify(s, null, 2)}\n`); s.resume.note = 'x'.repeat(bytes - base); fs.writeFileSync(p.file, `${JSON.stringify(s, null, 2)}\n`); return fs.statSync(p.file).size; };
+    const sized = (bytes: number) => { const s = P.emptyStatus('t', '2026-11-13T10:00Z'); s.resume.note = ''; const base = Buffer.byteLength(`${JSON.stringify(s, null, 2)}\n`); s.resume.note = 'x'.repeat(bytes - base); fs.writeFileSync(p.file, `${JSON.stringify(s, null, 2)}\n`); return fs.statSync(p.file).size; };
     assert.strictEqual(sized(P.MAX_BYTES - 1), P.MAX_BYTES - 1); assert.strictEqual(P.readStatus(p.dir).ok, true);
     assert.strictEqual(sized(P.MAX_BYTES), P.MAX_BYTES); assert.strictEqual(P.readStatus(p.dir).ok, true);
     assert.strictEqual(sized(P.MAX_BYTES + 1), P.MAX_BYTES + 1); assert.deepStrictEqual([P.readStatus(p.dir).why, P.readStatus(p.dir).detail], ['unreadable', 'over 1 MB']);
@@ -106,7 +122,7 @@ test('writeWhole: the text lands whole, no temp file is left, an old temp is swe
 test('writeWhole: a rename refused as busy is retried five times, then throws and leaves no temp file', () =>
 {
     const p = plan();
-    const busy = (code) => Object.assign(new Error(code), { code });
+    const busy = (code: string) => Object.assign(new Error(code), { code });
     let calls = 0;
     P.writeWhole(p.file, 'a\n', { rename: (from, to) => { if (++calls < 3) throw busy('EPERM'); fs.renameSync(from, to); } });
     assert.deepStrictEqual([calls, fs.readFileSync(p.file, 'utf8')], [3, 'a\n']);
@@ -120,12 +136,12 @@ test('writeWhole: a rename refused as busy is retried five times, then throws an
 });
 
 const REL = '.alfred/docs/work/plans/csv/';
-const lines = (r) => r.out.split('\n').filter(Boolean);
-const ok = (r, re) => { assert.strictEqual(r.code, 0, r.err); assert.strictEqual(r.err, ''); if (re) assert.match(r.out, re); return r; };
-const refused = (r, code, re) => { assert.deepStrictEqual([r.code, r.out], [code, ''], r.err); assert.match(r.err, re); assert.strictEqual(r.err.trimEnd().split('\n').length, 1, 'one line'); return r; };
-const untouched = (p, fn) => { const state = () => (fs.existsSync(p.file) ? [fs.readFileSync(p.file, 'utf8'), fs.statSync(p.file).mtimeMs] : null); const before = state(); const r = fn(); assert.deepStrictEqual(state(), before, 'the bytes and the mtime'); return r; };
-const edit = (p, change) => { const s = read(p); change(s); fs.writeFileSync(p.file, `${JSON.stringify(s, null, 2)}\n`); };
-const mdOf = (p) => path.join(p.dir, `${p.id}.md`);
+const lines = (r: Result): string[] => r.out.split('\n').filter(Boolean);
+const ok = (r: Result, re?: RegExp): Result => { assert.strictEqual(r.code, 0, r.err); assert.strictEqual(r.err, ''); if (re) assert.match(r.out, re); return r; };
+const refused = (r: Result, code: number, re: RegExp): Result => { assert.deepStrictEqual([r.code, r.out], [code, ''], r.err); assert.match(r.err, re); assert.strictEqual(r.err.trimEnd().split('\n').length, 1, 'one line'); return r; };
+const untouched = <T,>(p: Plan, fn: () => T): T => { const state = () => (fs.existsSync(p.file) ? [fs.readFileSync(p.file, 'utf8'), fs.statSync(p.file).mtimeMs] : null); const before = state(); const r = fn(); assert.deepStrictEqual(state(), before, 'the bytes and the mtime'); return r; };
+const edit = (p: Plan, change: (s: Doc) => void): void => { const s = read(p); change(s); fs.writeFileSync(p.file, `${JSON.stringify(s, null, 2)}\n`); };
+const mdOf = (p: Plan): string => path.join(p.dir, `${p.id}.md`);
 
 test('run: a usage refusal is exit 2 with one stderr line and no stdout', () =>
 {
@@ -152,9 +168,9 @@ test('resolvePlan: a bare id, the folder, its Markdown and a backslash path name
     assert.strictEqual(P.resolvePlan('new-one', at).dir, path.join(path.dirname(p.dir), 'new-one'), 'the folder need not exist');
     const other = tmp();
     assert.strictEqual(P.resolvePlan(p.dir, { cwd: other, env: { CLAUDE_PROJECT_DIR: other } }).rel, `${p.dir.split(path.sep).join('/')}/`, 'outside the root: the absolute path');
-    const rows = [['', /no --plan/], ['csv.md', /a plan id carries no \.md/], ['con', /is not a plan id/], ['csv.', /is not a plan id/], ['a'.repeat(129), /is not a plan id/],
+    const rows: [string, RegExp][] = [['', /no --plan/], ['csv.md', /a plan id carries no \.md/], ['con', /is not a plan id/], ['csv.', /is not a plan id/], ['a'.repeat(129), /is not a plan id/],
         ['.alfred/docs/work/plans/old-export.md', /a flat plan has no status\.json/], ['.alfred/docs/work/plans/csv/other.md', /not a plan folder/], ['src/csv', /not a plan folder/]];
-    for (const [ref, re] of rows) { const r = P.resolvePlan(ref, at); assert.strictEqual(r.ok, false, ref); assert.match(r.why, re, ref); }
+    for (const [ref, re] of rows) { const r = P.resolvePlan(ref, at); assert.strictEqual(r.ok, false, ref); assert.match(String(r.why), re, ref); }
 });
 
 test('resolvePlan: the disk\'s spelling of the id', (t) =>
@@ -162,7 +178,7 @@ test('resolvePlan: the disk\'s spelling of the id', (t) =>
     const p = plan();
     if (!fs.existsSync(path.join(path.dirname(p.dir), 'CSV'))) return t.skip('a case-sensitive disk');
     const r = P.resolvePlan('.alfred/docs/work/plans/CSV', { cwd: p.root, env: { CLAUDE_PROJECT_DIR: p.root } });
-    assert.deepStrictEqual([r.id, r.rel, path.basename(r.md)], ['csv', REL, 'csv.md']);
+    assert.deepStrictEqual([r.id, r.rel, path.basename(String(r.md))], ['csv', REL, 'csv.md']);
 });
 
 test('parseStdin: a label starts its value once; other lines continue it; a $ and a backtick stay text', () =>
@@ -189,7 +205,7 @@ test('parseCards: the title, the cards, the estimates; CRLF; each problem', () =
     assert.deepStrictEqual(P.parseCards(markdown([[1, 'A', 5], [1, 'B', 5]])).problems, ['task 1 - two cards carry this id']);
     assert.deepStrictEqual(P.parseCards(markdown([[1, 'A', 5], [2, 'B', null]])).problems, ['estimates on some cards only (none on task 2)']);
     for (const bad of ['### Task - A', '### Task 02 - A', '### Task 1a - A', '### Task'])
-        assert.match(P.parseCards(`# T - plan\n\n${bad}\n`).problems[0], /^line 3 - a card with no whole-number id$/, bad);
+        assert.match(head(P.parseCards(`# T - plan\n\n${bad}\n`).problems), /^line 3 - a card with no whole-number id$/, bad);
     assert.deepStrictEqual(P.parseCards('# T - plan\n\n### Tasks overview\n').problems, [], 'not a card heading');
 });
 
@@ -201,7 +217,7 @@ test('sync: a heading inside a fence is no card', () =>
 
 test('counts and resumeText: what the lines and the hooks read', () =>
 {
-    const s = P.emptyStatus('t', '2026-11-13T10:00Z');
+    const s: Doc = P.emptyStatus('t', '2026-11-13T10:00Z');
     assert.deepStrictEqual([P.counts(s), P.resumeText(s)], [{ total: 0, done: 0, todo: 0, in_progress: 0, blocked: 0, failed: 0 }, 'no task left']);
     s.tasks = ['done', 'blocked', 'todo'].map((status, i) => ({ id: String(i + 1), status }));
     s.resume = { note: 'step 4 BUILD\n  mode session', next: '2', at: s.updatedAt };
@@ -214,7 +230,7 @@ test('sync: creates status.json from the Markdown; run again with nothing new it
     assert.deepStrictEqual(lines(ok(call(p, ['sync', '--plan', 'csv']))), [`plan-status: sync ok - plan csv (${REL})`, 'Tasks: 0 of 3 done', 'Resume: next task 1']);
     const s = read(p);
     assert.deepStrictEqual(Object.keys(s), P.KEYS);
-    assert.deepStrictEqual(s.tasks.map((t) => [t.id, t.title, t.status, t.estimateMin, Object.keys(t).join()]),
+    assert.deepStrictEqual(s.tasks.map((t: Task) => [t.id, t.title, t.status, t.estimateMin, Object.keys(t).join()]),
         [['1', 'Export projection', 'todo', 25, P.TASK_KEYS.join()], ['2', 'Streamed endpoint', 'todo', 30, P.TASK_KEYS.join()], ['3', 'Docs page', 'todo', 10, P.TASK_KEYS.join()]]);
     assert.deepStrictEqual([s.title, s.updatedAt, s.approvedAt, s.resume], ['CSV export', '2026-11-13T10:00Z', null, { note: null, next: '1', at: '2026-11-13T10:00Z' }]);
     assert.strictEqual(fs.readFileSync(p.file, 'utf8'), `${JSON.stringify(s, null, 2)}\n`, 'two-space JSON, LF, one final newline');
@@ -236,18 +252,18 @@ test('sync again: a new card at its place, a todo title and a never-started esti
     fs.writeFileSync(mdOf(p), markdown([[1, 'Export projection v2', 40], [4, 'Auth check', 15], [3, 'Docs page v2', 99]]));
     ok(call(p, ['sync', '--plan', 'csv'], '', '2026-11-13T10:30:00Z'));
     const s = read(p);
-    assert.deepStrictEqual(s.tasks.map((t) => [t.id, t.title, t.estimateMin]), [['1', 'Export projection v2', 40], ['4', 'Auth check', 15], ['3', 'Docs page', 10]], 'a started task keeps its title and its estimate');
+    assert.deepStrictEqual(s.tasks.map((t: Task) => [t.id, t.title, t.estimateMin]), [['1', 'Export projection v2', 40], ['4', 'Auth check', 15], ['3', 'Docs page', 10]], 'a started task keeps its title and its estimate');
     assert.deepStrictEqual([s.dropped, s.retiredIds], [[{ id: '2', title: 'Streamed endpoint', at: '2026-11-13T10:30Z', why: 'card removed from the plan' }], ['2']]);
     fs.writeFileSync(mdOf(p), markdown([[1, 'A', 40], [4, 'B', 15]]));
     ok(call(p, ['sync', '--plan', 'csv']));
-    assert.deepStrictEqual(read(p).tasks.map((t) => t.id), ['1', '4', '3'], 'a task past todo whose card is gone stays, after the task it followed');
+    assert.deepStrictEqual(read(p).tasks.map((t: Task) => t.id), ['1', '4', '3'], 'a task past todo whose card is gone stays, after the task it followed');
     fs.writeFileSync(mdOf(p), markdown([[1, 'A', 40], [2, 'Back again', 5], [4, 'B', 15]]));
     untouched(p, () => refused(call(p, ['sync', '--plan', 'csv']), 2, /^plan-status: sync refused: task 2 - a retired id\n$/));
 });
 
 test('sync: each refusal is exit 2 and writes nothing', () =>
 {
-    const rows = [[markdown([[1, 'A', 5], [1, 'B', 5]]), /sync refused: task 1 - two cards carry this id/], [markdown().replace('### Task 2 - ', '### Task - '), /sync refused: line \d+ - a card with no whole-number id/],
+    const rows: [string, RegExp][] = [[markdown([[1, 'A', 5], [1, 'B', 5]]), /sync refused: task 1 - two cards carry this id/], [markdown().replace('### Task 2 - ', '### Task - '), /sync refused: line \d+ - a card with no whole-number id/],
         [markdown([[1, 'A', 5], [2, 'B', null]]), /sync refused: estimates on some cards only/]];
     for (const [md, re] of rows) { const p = plan({ md }); refused(call(p, ['sync', '--plan', 'csv']), 2, re); assert.strictEqual(fs.existsSync(p.file), false); }
     const named = plan({ md: null });
@@ -262,7 +278,7 @@ test('sync: each refusal is exit 2 and writes nothing', () =>
 
 test('a status.json that is not a schema 1 file is exit 3, names the field and is never overwritten', () =>
 {
-    const withTask = (change) => { const s = P.emptyStatus('t', '2026-11-13T10:00Z'); s.tasks.push({ id: '1', title: 't', status: 'todo', estimateMin: null, startedAt: null, doneAt: null, result: null, needs: null, why: null, card: null, by: null }); change(s); return JSON.stringify(s); };
+    const withTask = (change: (s: Doc) => void) => { const s: Doc = P.emptyStatus('t', '2026-11-13T10:00Z'); s.tasks.push({ id: '1', title: 't', status: 'todo', estimateMin: null, startedAt: null, doneAt: null, result: null, needs: null, why: null, card: null, by: null }); change(s); return JSON.stringify(s); };
     const forms = { empty: '', brace: '{', bom: '\ufeff{}', 'over 1 MB': ' '.repeat(P.MAX_BYTES + 1), 'schema 2': withTask((s) => { s.schema = 2; }), 'a missing key': withTask((s) => { delete s.gate; }),
         'a bad status': withTask((s) => { s.tasks[0].status = 'DONE'; }), 'a bad time': withTask((s) => { s.updatedAt = '2026-11-13 10:00'; }) };
     for (const [name, text] of Object.entries(forms))
@@ -335,7 +351,7 @@ test('list: every folder plan on a line, the flat plans counted in one', () =>
     const p = plan();
     ok(call(p, ['sync', '--plan', 'csv']));
     const plans = path.dirname(p.dir);
-    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(plans, rel)), { recursive: true }); fs.writeFileSync(path.join(plans, rel), text); };
+    const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(plans, rel)), { recursive: true }); fs.writeFileSync(path.join(plans, rel), text); };
     put('draft/draft.md', markdown()); put('broken/broken.md', markdown()); put('broken/status.json', '{'); put('notes/readme.md', 'x');
     put('old-a.md', '# a\n'); put('old-b.md', '# b\n\nCompleted: 2026-10-01\n');
     assert.deepStrictEqual(lines(ok(call(p, ['list']))), ['plan-status: list ok', 'broken - unreadable (.alfred/docs/work/plans/broken/)',
@@ -346,7 +362,7 @@ test('list: every folder plan on a line, the flat plans counted in one', () =>
 test('the CLI: the exit code is the verb\'s, stdout and stderr carry the lines', () =>
 {
     const p = plan();
-    const cli = (argv, input = '') => spawnSync(process.execPath, [ENGINE, ...argv], { cwd: p.root, input, encoding: 'utf8', env: { ...scrubbed(process.env), CLAUDE_PROJECT_DIR: p.root } });
+    const cli = (argv: string[], input = '') => spawnSync(process.execPath, [ENGINE, ...argv], { cwd: p.root, input, encoding: 'utf8', env: { ...scrubbed(process.env), CLAUDE_PROJECT_DIR: p.root } });
     const first = cli(['sync', '--plan', '.alfred/docs/work/plans/csv']);
     assert.deepStrictEqual([first.status, first.stderr, first.stdout.split('\n')[0]], [0, '', `plan-status: sync ok - plan csv (${REL})`]);
     assert.match(read(p).updatedAt, P.TIME_RE);
@@ -361,7 +377,7 @@ const GATE = ['Oriented:  verified', 'Asked:     verified', 'Decisions: 2 entrie
     'Passes:    risk pass | scope pass | existence pass | edges pass | soundness pass', 'Findings:  none', 'Gated:     passed'].join('\n');
 const SUITE = 'suite: npm test - 412 passed, 0 failed\n';
 // A plan approved at 10:05 from the three cards.
-function approved(opts) { const p = plan(opts); ok(call(p, ['approve', '--plan', 'csv', '--mode', 'session'], '', '2026-11-13T10:05:00Z')); return p; }
+function approved(opts?: { id?: string; md?: string | null }): Plan { const p = plan(opts); ok(call(p, ['approve', '--plan', 'csv', '--mode', 'session'], '', '2026-11-13T10:05:00Z')); return p; }
 
 test('gate: stores the eight-field block, its verdict and the time; a missing label is refused', () =>
 {
@@ -434,7 +450,7 @@ test('redesign: reopens the design with approvedAt kept, takes the task in fligh
 test('cursor, decide, deviate, conformance: what each stores and refuses; a value is cut at its cap', () =>
 {
     const p = approved();
-    const c = (verb, stdin, at = T0, extra = []) => call(p, [verb, '--plan', 'csv', ...extra], stdin, at);
+    const c = (verb: string, stdin: string, at = T0, extra: string[] = []) => call(p, [verb, '--plan', 'csv', ...extra], stdin, at);
     assert.strictEqual(lines(ok(c('cursor', 'note: step 4 BUILD - mode session\n', '2026-11-13T10:10:00Z'))).pop(), 'Resume: step 4 BUILD - mode session - next task 1');
     assert.deepStrictEqual(read(p).resume, { note: 'step 4 BUILD - mode session', next: '1', at: '2026-11-13T10:10Z' });
     untouched(p, () => ok(c('cursor', 'note: step 4 BUILD - mode session\n', '2026-11-13T12:00:00Z'), /cursor - nothing to change/));
@@ -462,7 +478,7 @@ test('cursor, decide, deviate, conformance: what each stores and refuses; a valu
 test('complete: needs the approval, a suite, no task in flight and every task done unless --with-open; then every write is refused', () =>
 {
     const p = approved();
-    const done = (t) => Object.assign(t, { status: 'done', startedAt: '2026-11-13T10:06Z', doneAt: '2026-11-13T10:30Z', result: 'r' });
+    const done = (t: Task) => Object.assign(t, { status: 'done', startedAt: '2026-11-13T10:06Z', doneAt: '2026-11-13T10:30Z', result: 'r' });
     refused(call(p, ['complete', '--plan', 'csv']), 2, /^plan-status: complete needs a suite: line\n$/);
     untouched(p, () => refused(call(p, ['complete', '--plan', 'csv'], SUITE), 2, /^plan-status: complete refused: tasks 1, 2, 3 are not done - finish or drop them, or pass --with-open\n$/));
     edit(p, (s) => { s.tasks[0].status = 'in_progress'; });
@@ -471,7 +487,7 @@ test('complete: needs the approval, a suite, no task in flight and every task do
     assert.deepStrictEqual(lines(ok(call(p, ['complete', '--plan', 'csv', '--with-open'], SUITE, '2026-11-13T12:00:00Z'))), [`plan-status: complete ok - plan csv (${REL})`, 'Completed: 2026-11-13T12:00Z', 'Resume: no task left']);
     const s = read(p);
     assert.deepStrictEqual([s.completedAt, s.completion, s.resume.next], ['2026-11-13T12:00Z', { suite: 'npm test - 412 passed, 0 failed', open: ['2', '3'] }, null]);
-    const writes = [['sync'], ['gate', GATE], ['approve', '', '--mode', 'session'], ['redesign', 'why: x\n'], ['cursor', 'note: x\n'], ['decide', 'choice: a\nprecedent: b\n'],
+    const writes: [string, ...string[]][] = [['sync'], ['gate', GATE], ['approve', '', '--mode', 'session'], ['redesign', 'why: x\n'], ['cursor', 'note: x\n'], ['decide', 'choice: a\nprecedent: b\n'],
         ['deviate', 'what: a\nwhy: b\n'], ['conformance', 'verdict: v\nreviewer: r\n'], ['complete', SUITE]];
     for (const [verb, stdin = '', ...flags] of writes) untouched(p, () => refused(call(p, [verb, '--plan', 'csv', ...flags], stdin), 2, new RegExp(`^plan-status: ${verb} refused: new scope is a new plan\\n$`)));
     const all = approved();
@@ -484,13 +500,13 @@ test('complete: needs the approval, a suite, no task in flight and every task do
 });
 
 const CARD = '### Task - Rate limit the export\n\n- files: src/limit.cs\n- estimate: 15m\n';
-const task = (p, id) => read(p).tasks.find((t) => t.id === id);
+const task = (p: Plan, id: string) => read(p).tasks.find((t: Task) => t.id === id);
 
 test('start, done, block, fail, reopen: each move, its fields and its lines', () =>
 {
     const p = approved();
     const me = { CLAUDE_CODE_SESSION_ID: 'aaaaaaaa-1111-4222-8333-444444444444' };
-    const c = (verb, id, stdin = '', at = T0, env = me) => call(p, [verb, '--plan', 'csv', '--task', id], stdin, at, env);
+    const c = (verb: string, id: string, stdin = '', at = T0, env: Record<string, string> = me) => call(p, [verb, '--plan', 'csv', '--task', id], stdin, at, env);
     assert.deepStrictEqual(lines(ok(c('start', '1', '', '2026-11-13T10:06:00Z'))), [`plan-status: start ok - plan csv (${REL})`, 'Tasks: 0 of 3 done - task 1 in_progress', 'Resume: next task 1']);
     assert.deepStrictEqual([task(p, '1').status, task(p, '1').startedAt, task(p, '1').by], ['in_progress', '2026-11-13T10:06Z', me.CLAUDE_CODE_SESSION_ID]);
     assert.strictEqual(lines(untouched(p, () => ok(c('start', '1', '', '2026-11-13T10:07:00Z'))))[0], `plan-status: start - nothing to change - plan csv (${REL})`);
@@ -539,7 +555,8 @@ test('task verbs wait for the approval and stop while the design is reopened', (
     refused(call(p, ['add-task', '--plan', 'csv'], CARD), 2, /^plan-status: add-task refused: the plan is not approved\n$/);
     ok(call(p, ['approve', '--plan', 'csv', '--mode', 'session']));
     ok(call(p, ['redesign', '--plan', 'csv'], 'why: x\n'));
-    for (const [verb, stdin] of [['start', ''], ['done', 'result: r\n'], ['block', 'needs: n\n'], ['fail', 'why: w\n'], ['reopen', 'why: w\n'], ['drop', 'why: w\n']])
+    const taskVerbs: [string, string][] = [['start', ''], ['done', 'result: r\n'], ['block', 'needs: n\n'], ['fail', 'why: w\n'], ['reopen', 'why: w\n'], ['drop', 'why: w\n']];
+    for (const [verb, stdin] of taskVerbs)
         untouched(p, () => refused(call(p, [verb, '--plan', 'csv', '--task', '1'], stdin), 2, new RegExp(`^plan-status: ${verb} refused: approve the design again first\\n$`)));
     untouched(p, () => refused(call(p, ['add-task', '--plan', 'csv'], CARD), 2, /add-task refused: approve the design again first/));
 });
@@ -548,13 +565,13 @@ test('add-task and drop: the next free id, a retired id never reused, the place'
 {
     const p = approved();
     assert.strictEqual(lines(ok(call(p, ['add-task', '--plan', 'csv', '--after', '1'], `\n${CARD}\n\n`)))[1], 'Tasks: 0 of 4 done - task 4 added');
-    assert.deepStrictEqual(read(p).tasks.map((t) => t.id), ['1', '4', '2', '3']);
+    assert.deepStrictEqual(read(p).tasks.map((t: Task) => t.id), ['1', '4', '2', '3']);
     assert.deepStrictEqual([task(p, '4').title, task(p, '4').status, task(p, '4').estimateMin, task(p, '4').card, task(p, '4').startedAt], ['Rate limit the export', 'todo', 15, CARD.trimEnd(), null]);
     assert.strictEqual(lines(ok(call(p, ['drop', '--plan', 'csv', '--task', '4'], 'why: folded into task 2\n', '2026-11-13T10:25:00Z')))[1], 'Tasks: 0 of 3 done - task 4 dropped');
     const s = read(p);
-    assert.deepStrictEqual([s.tasks.map((t) => t.id), s.retiredIds, s.dropped], [['1', '2', '3'], ['4'], [{ id: '4', title: 'Rate limit the export', at: '2026-11-13T10:25Z', why: 'folded into task 2' }]]);
+    assert.deepStrictEqual([s.tasks.map((t: Task) => t.id), s.retiredIds, s.dropped], [['1', '2', '3'], ['4'], [{ id: '4', title: 'Rate limit the export', at: '2026-11-13T10:25Z', why: 'folded into task 2' }]]);
     ok(call(p, ['add-task', '--plan', 'csv'], CARD));
-    assert.deepStrictEqual(read(p).tasks.map((t) => t.id), ['1', '2', '3', '5'], 'last, and never id 4 again');
+    assert.deepStrictEqual(read(p).tasks.map((t: Task) => t.id), ['1', '2', '3', '5'], 'last, and never id 4 again');
     untouched(p, () => refused(call(p, ['add-task', '--plan', 'csv'], '### Task - No estimate\n\n- files: a\n'), 2, /^plan-status: add-task refused: the other tasks carry an estimate and this card has none\n$/));
     untouched(p, () => refused(call(p, ['add-task', '--plan', 'csv'], '### Task 7 - Numbered\n- estimate: 5m\n'), 2, /add-task refused: the heading is '### Task - <title>' - the script gives the id/));
     untouched(p, () => refused(call(p, ['add-task', '--plan', 'csv', '--after', '9'], CARD), 2, /add-task refused: unknown task 9/));
@@ -577,8 +594,8 @@ test('sync and approve after a reopen: an added task stays as it was, after the 
     fs.writeFileSync(mdOf(p), markdown([[5, 'New first', 5], [1, 'Export projection', 25]]));   // cards 2 and 3 are gone
     ok(call(p, ['approve', '--plan', 'csv', '--mode', 'session'], '', '2026-11-13T11:00:00Z'));
     const s = read(p);
-    assert.deepStrictEqual(s.tasks.map((t) => t.id), ['5', '1', '4', '3'], 'the cards in card order; 4 after 1; done task 3 after the task it followed');
-    assert.deepStrictEqual([task(p, '4'), s.retiredIds, s.dropped.map((d) => d.id)], [before, ['2'], ['2']]);
+    assert.deepStrictEqual(s.tasks.map((t: Task) => t.id), ['5', '1', '4', '3'], 'the cards in card order; 4 after 1; done task 3 after the task it followed');
+    assert.deepStrictEqual([task(p, '4'), s.retiredIds, s.dropped.map((d: { id: string }) => d.id)], [before, ['2'], ['2']]);
     ok(call(p, ['redesign', '--plan', 'csv'], 'why: again\n'));
     fs.writeFileSync(mdOf(p), markdown([[5, 'New first', 5], [1, 'Export projection', 25], [4, 'Clash', 5]]));
     untouched(p, () => refused(call(p, ['sync', '--plan', 'csv']), 2, /^plan-status: sync refused: task 4 - an added task holds this id\n$/));
@@ -589,7 +606,7 @@ test('sync and approve after a reopen: an added task stays as it was, after the 
 function built()
 {
     const p = approved();
-    const c = (argv, stdin = '', at = T0) => ok(call(p, [argv[0], '--plan', 'csv', ...argv.slice(1)], stdin, at));
+    const c = (argv: [string, ...string[]], stdin = '', at = T0) => ok(call(p, [argv[0], '--plan', 'csv', ...argv.slice(1)], stdin, at));
     c(['start', '--task', '1'], '', '2026-11-13T10:06:00Z');
     c(['deviate', '--task', '1'], 'what: a DTO, not the entity\nwhy: the entity leaks the tenant id\nasked: yes, use a DTO\n', '2026-11-13T10:30:00Z');
     c(['done', '--task', '1'], 'result: dotnet test - 4 passed, 0 failed\ncost: $5 `echo`\n', '2026-11-13T10:37:00Z');
@@ -601,7 +618,7 @@ function built()
     c(['cursor'], 'note: step 4 BUILD - mode session\n');
     return p;
 }
-const HEAD = (verb) => `plan-status: ${verb} ok - plan csv (${REL})`;
+const HEAD = (verb: string): string => `plan-status: ${verb} ok - plan csv (${REL})`;
 
 test('show: the stamps that are set, one to a line, then Resume and Tasks; a read never writes or waits on the lock', () =>
 {
@@ -613,7 +630,7 @@ test('show: the stamps that are set, one to a line, then Resume and Tasks; a rea
     assert.deepStrictEqual(lines(ok(call(p, ['show', '--plan', 'csv']))), [HEAD('show'), 'Resume: next task 1', 'Tasks: 0 of 3 done']);
     ok(call(p, ['gate', '--plan', 'csv'], GATE));
     ok(call(p, ['approve', '--plan', 'csv'], 'words: go ahead\n', '2026-11-13T10:05:00Z'));
-    edit(p, (s) => { s.tasks.forEach((t) => Object.assign(t, { status: 'done', startedAt: '2026-11-13T10:06Z', doneAt: '2026-11-13T10:30Z', result: 'r' })); });
+    edit(p, (s) => { s.tasks.forEach((t: Task) => Object.assign(t, { status: 'done', startedAt: '2026-11-13T10:06Z', doneAt: '2026-11-13T10:30Z', result: 'r' })); });
     ok(call(p, ['conformance', '--plan', 'csv'], 'verdict: conforms\nreviewer: r\n'));
     ok(call(p, ['cursor', '--plan', 'csv'], 'note: step 5 CLOSE\n'));
     ok(call(p, ['complete', '--plan', 'csv'], SUITE, '2026-11-13T12:00:00Z'));
@@ -698,7 +715,7 @@ test('resume: past the cap a shell result shows whole, the long part is named fo
 
 test('parseCall: the verb, the plan ref and the task from a shell command\'s text', () =>
 {
-    const rows = [
+    const rows: [string, { verb: string; plan: string | null; task: string | null } | null][] = [
         ['node .claude/hooks/plan-status.js done --plan .alfred/docs/work/plans/csv --task 3 <<\'EOF\'\nresult: ok\nEOF', { verb: 'done', plan: '.alfred/docs/work/plans/csv', task: '3' }],
         ['node .claude/hooks/plan-status.js resume --plan csv', { verb: 'resume', plan: 'csv', task: null }],
         ['cd api && node "../.claude/hooks/plan-status.js" start --task 2 --plan "my plans/csv"', { verb: 'start', plan: 'my plans/csv', task: '2' }],
@@ -721,7 +738,7 @@ test('parseCall: the verb, the plan ref and the task from a shell command\'s tex
 test('race: two processes, fifty writes each - the file parses and holds all hundred', async () =>
 {
     const p = approved();
-    const child = (tag) => new Promise((resolve, reject) =>
+    const child = (tag: string) => new Promise<void>((resolve, reject) =>
     {
         const code = `const P = require(${JSON.stringify(ENGINE)}); const at = { cwd: ${JSON.stringify(p.root)}, env: { CLAUDE_PROJECT_DIR: ${JSON.stringify(p.root)} } };
             for (let i = 0; i < 50; i++) { let r; do { r = P.run(['decide', '--plan', 'csv'], { ...at, stdin: 'choice: ${tag}' + i + '\\nprecedent: p\\n' }); } while (r.code === 4);
@@ -736,7 +753,7 @@ test('race: two processes, fifty writes each - the file parses and holds all hun
     const s = read(p);
     assert.deepStrictEqual(P.validate(s), []);
     const want = ['a', 'b'].flatMap((tag) => Array.from({ length: 50 }, (_, i) => `${tag}${i}`));
-    assert.deepStrictEqual(s.decisions.map((d) => d.choice).sort(), want.sort());
+    assert.deepStrictEqual(s.decisions.map((d: { choice: string }) => d.choice).sort(), want.sort());
     assert.deepStrictEqual(fs.readdirSync(p.dir).sort(), ['csv.md', 'status.json'], 'no lock and no temp file left');
 });
 
@@ -764,8 +781,8 @@ test('lock: a create refused with EPERM or EBUSY and no lock on disk is exit 4 w
 // Review fix pass (PF1): the engine never writes a file its own read refuses; at 1 MB it writes, one byte over it refuses.
 test('size: a write that would land past 1 MB is refused at exit 2 and the file stays the last good one; at 1 MB it lands', () =>
 {
-    const pad = (p, n) => seed(p, (s) => { s.pad = 'x'.repeat(n); });
-    const step = (p) => call(p, ['decide', '--plan', 'csv'], 'choice: c\nprecedent: p\n');
+    const pad = (p: Plan, n: number) => seed(p, (s) => { s.pad = 'x'.repeat(n); });
+    const step = (p: Plan) => call(p, ['decide', '--plan', 'csv'], 'choice: c\nprecedent: p\n');
     const probe = plan();
     pad(probe, 0);
     const before = fs.statSync(probe.file).size;
@@ -812,7 +829,7 @@ test('a stdin label passed as a flag is the same label: --suite x is suite: x; t
 {
     // 3 of 3 auto-close runs wrote `complete --suite ...` and met 'unknown flag --suite'; one never closed the plan
     const p = approved();
-    const done = (t) => Object.assign(t, { status: 'done', startedAt: '2026-11-13T10:06Z', doneAt: '2026-11-13T10:30Z', result: 'r' });
+    const done = (t: Task) => Object.assign(t, { status: 'done', startedAt: '2026-11-13T10:06Z', doneAt: '2026-11-13T10:30Z', result: 'r' });
     ok(call(p, ['cursor', '--plan', 'csv', '--note', 'step 6 CLOSE']));
     assert.strictEqual(read(p).resume.note, 'step 6 CLOSE');
     ok(call(p, ['decide', '--plan', 'csv', '--choice', 'a map', '--precedent', 'none - first one']));

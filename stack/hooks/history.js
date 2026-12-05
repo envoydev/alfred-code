@@ -38,7 +38,7 @@ catch { /* the process env as it stands */ }
 // PF1 (D12, D15): a folder plan's state is read from its status.json through the writer script, required on first use;
 // a script that did not load answers as an unreadable status - the path alone, no hold, no write.
 let planStatusMod;
-const planStatus = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status.js'); } catch { planStatusMod = null; } } return planStatusMod; };
+const planStatus = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts'); } catch { planStatusMod = null; } } return planStatusMod; };
 // A path as a folder plan's Markdown (<id>/<id>.md under plans/), else null.
 function folderPlanOf(file) {
   if (!layout || !layout.planOf) return null;

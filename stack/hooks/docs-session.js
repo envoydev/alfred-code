@@ -1465,7 +1465,7 @@ function stampAfterTimeoutWrite(input, root) {
 // lookup, and for any actor. The JSON denial stands whatever the file holds (R31); the approval denial reads the status
 // and fails open on anything it cannot read. A folder with no Markdown is no plan (R32).
 let planStatusMod;
-const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status.js'); } catch { planStatusMod = null; } } return planStatusMod; };
+const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts'); } catch { planStatusMod = null; } } return planStatusMod; };
 function planFolderWrite(input, root) {
   try {
     if (!layout || typeof layout.planOf !== 'function') return false;

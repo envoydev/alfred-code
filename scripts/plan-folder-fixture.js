@@ -3,7 +3,7 @@
 // a fixed order - sync, approve, start, done, block, cursor, redesign, complete - each one required to exit 0.
 const fs = require('node:fs');
 const path = require('node:path');
-const P = require('../stack/hooks/plan-status.js');
+const P = require('../stack/hooks/plan-status-command.mts');
 
 const PLANS = '.alfred/docs/work/plans';
 
