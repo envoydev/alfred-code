@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // A hook run in THIS process, for the suites that drive one hook hundreds of times. A spawned node costs about 50ms
 // on macOS (22ms of it node's own boot) and about six times that on the Windows runner; guard-stop-fresh.test.mts ran
@@ -19,12 +20,18 @@ const { spawnSync } = require('node:child_process');
 
 const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
 
+/**
+ * @param {string} hook
+ * @param {unknown} payload
+ * @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} [options]
+ */
 function inProcess(hook, payload, { env = process.env, cwd = process.cwd() } = {})
 {
     for (const key of Object.keys(require.cache)) if (key.startsWith(HOOKS + path.sep)) delete require.cache[key];
     const { runGuard } = require(path.join(HOOKS, 'shell-guards.js'));
     const savedEnv = { ...process.env };
     const savedCwd = process.cwd();
+    /** @param {NodeJS.ProcessEnv} to */
     const setEnv = (to) => { for (const key of Object.keys(process.env)) delete process.env[key]; Object.assign(process.env, to); };
     setEnv(env);
     process.chdir(cwd);
@@ -41,12 +48,22 @@ function inProcess(hook, payload, { env = process.env, cwd = process.cwd() } = {
     return { status: r.code, stdout: r.stdout, stderr: r.stderr };
 }
 
+/**
+ * @param {string} hook
+ * @param {unknown} payload
+ * @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} [options]
+ */
 function spawned(hook, payload, { env = process.env, cwd = process.cwd() } = {})
 {
     const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: typeof payload === 'string' ? payload : JSON.stringify(payload), encoding: 'utf8', env, cwd });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
+/**
+ * @param {string} hook
+ * @param {unknown} payload
+ * @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} [opts]
+ */
 const runHook = (hook, payload, opts) => (process.env.HOOK_TEST_SPAWN === '1' ? spawned : inProcess)(hook, payload, opts);
 
 module.exports = { runHook, inProcess, spawned, HOOKS };

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
+// @ts-check
 //
 // rules-session.js - the rule loader: the rules in `.alfred/stack/rules` (and each workspace member's) sent as context.
 // A SessionStart and a SubagentStart row (`--part 1`) send part 1 alone on Claude Code: the always-on rules it does not load
@@ -36,6 +37,7 @@ const NO_RULES_SEAT = /^(Explore|Plan)$/;   // the built-in types load no projec
 const MEMBER_LINES = 12;
 const MEMBER_CHARS = 1500;
 const MEMBER_HEAD = 'Workspace members - before you plan or edit inside one, Read its instructions. Its rule files load natively when the session works in that folder; a Cursor start sends them here.';
+/** @param {number} left */
 const MEMBER_MORE = (left) => `- and ${left} more (the workspace record lists them)`;
 const MEMBER_MORE_LINE = /^- and \d+ more \(/;
 const UPDATE_HINT = 'Rules not yet in .claude/rules - run /alfred-code:update so Claude Code loads them itself.';
@@ -44,8 +46,25 @@ const SEATS_ROUTE_PLUGIN = /^seats-route: plugin$/m;
 const INSTRUCTION_FILES = Object.freeze([['AGENTS.md'], ['CLAUDE.md'], ['.claude', 'AGENTS.md'], ['.claude', 'CLAUDE.md']]);
 const RULE_FILES = ['.claude', 'rules'];
 
+/**
+ * @typedef {object} Rule A rule as the loader sends it.
+ * @property {string} name
+ * @property {string} rel
+ * @property {string} text
+ * @property {string[]} [globs]
+ * @property {string[]} [lines]
+ * @property {string} [note]
+ */
+/** @typedef {Rule & { file: string, root: string, globs: string[] }} LoadedRule */
+/** @typedef {{ rel: string, name?: string, text: string }} Block */
+/** @typedef {{ blocks: Block[], own: boolean, used: number }} Packed */
+/** @typedef {{ root: string, ignores: { category: string, name: string }[], kept?: string[] }} Holder */
+/** @typedef {{ project: string | null, hasStore: boolean, always: LoadedRule[], scoped: LoadedRule[], natives: string[], notes: string[], holders?: Holder[] }} RuleSet */
+/** @typedef {{ checkoutsOf: (start: string) => string[], INSTALL_RECORDS: string[][] }} Prelude */
+
 // What the model is sent of a rule: Claude Code drops the frontmatter and block-level HTML comments, a fenced one
 // kept (code.claude.com/docs/en/memory). Lint check 33 counts the always-on surface with this same function.
+/** @param {unknown} text @returns {string} */
 function render(text)
 {
     const lines = String(text).replace(/\r\n/g, '\n').split('\n');
@@ -58,10 +77,11 @@ function render(text)
     const out = [];
     let fence = null;
     let inComment = false;
+    /** @param {string} line */
     const afterClose = (line) => line.slice(line.indexOf('-->') + 3);
     for (; i < lines.length; i++)
     {
-        const line = lines[i];
+        const line = lines[i] ?? '';
         if (inComment)
         {
             if (!line.includes('-->')) continue;
@@ -89,20 +109,22 @@ function render(text)
 }
 
 // The frontmatter's `paths:` as a list: an inline `["a", "b"]`, a scalar or `- item` lines; [] when there is none.
+/** @param {unknown} text @returns {string[]} */
 function pathsOf(text)
 {
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text));
-    const m = fm && /^paths:[ \t]*(.*)((?:\r?\n[ \t]*-.*)*)/m.exec(fm[1]);
+    const m = fm && /^paths:[ \t]*(.*)((?:\r?\n[ \t]*-.*)*)/m.exec(fm[1] ?? '');
     if (!m) return [];
-    const inline = m[1].trim();
+    const inline = (m[1] ?? '').trim();
     const list = /^\[(.*)\]$/.exec(inline);
-    const items = !inline ? m[2].split(/\r?\n/).map((l) => l.replace(/^\s*-/, '')) : list ? list[1].match(/"[^"]*"|'[^']*'|[^,]+/g) || [] : [inline];
+    const items = !inline ? (m[2] ?? '').split(/\r?\n/).map((l) => l.replace(/^\s*-/, '')) : list ? (list[1] ?? '').match(/"[^"]*"|'[^']*'|[^,]+/g) || [] : [inline];
     return items.map((s) => s.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
 }
 
 // A glob as an anchored RegExp, the way Claude Code matches a rule's paths: `**/` any folders, a trailing `/**` all below,
 // `*` and `?` within a segment, `[...]` a class, `{a,b}` (nested too) either, a leading `/` the rule's own folder;
 // null on a negation or an unclosed brace or class.
+/** @param {unknown} glob @returns {RegExp | null} */
 function pathGlob(glob)
 {
     const g = String(glob).replace(/^\//, '');
@@ -126,7 +148,7 @@ function pathGlob(glob)
         else if (g[i] === '{') { re += '(?:'; depth += 1; i += 1; }
         else if (g[i] === '}' && depth) { re += ')'; depth -= 1; i += 1; }
         else if (g[i] === ',' && depth) { re += '|'; i += 1; }
-        else { re += g[i].replace(/[.+^$()|\\\]}]/, (c) => `\\${c}`); i += 1; }
+        else { re += (g[i] ?? '').replace(/[.+^$()|\\\]}]/, (c) => `\\${c}`); i += 1; }
     }
     return depth ? null : new RegExp(`^${re}$`);
 }
@@ -136,6 +158,7 @@ function pathGlob(glob)
 // '?' before whitespace or the end, never inside a code span nor before a lowercase word - cut at KEY_LINE_CHARS with ', ...'.
 const KEY_LINE_CHARS = 240;
 const KEY_LINE_TAIL = ', ...';
+/** @param {unknown} text @returns {string} */
 function keyLine(text)
 {
     let body = String(text).replace(/\r\n/g, '\n');
@@ -149,7 +172,7 @@ function keyLine(text)
     for (let i = 0; i < flat.length; i++)
     {
         if (flat[i] === '`') inCode = !inCode;
-        else if (!inCode && /[.!?]/.test(flat[i]) && (i + 1 === flat.length || (flat[i + 1] === ' ' && !/[a-z]/.test(flat[i + 2] || ''))))
+        else if (!inCode && /[.!?]/.test(flat[i] ?? '') && (i + 1 === flat.length || (flat[i + 1] === ' ' && !/[a-z]/.test(flat[i + 2] || ''))))
         { end = i + 1; break; }
     }
     const sentence = flat.slice(0, end);
@@ -159,17 +182,23 @@ function keyLine(text)
     return `${sentence.slice(0, cut > 0 ? cut : room).replace(/[,;:\s-]+$/, '')}${KEY_LINE_TAIL}`;
 }
 
+/** @param {number} k @param {number} n */
 const opening = (k, n) => `Project rules, part ${k} of ${n} - binding instructions for this project`;
+/** @param {number} k @param {number} n */
 const closing = (k, n) => `End of project rules, part ${k} of ${n}`;
 const BASE = opening(1, 1).length + closing(1, 1).length + 2;   // k and n stay one digit, so the room never moves
 // A rule's heading and the lines under it: a Cursor member rule's binding line, a path rule's globs.
+/** @param {Rule} r @param {boolean} [more] */
 const headingOf = (r, more) => [`## ${r.name} (${r.rel})${more ? ' - continued' : ''}${r.note ? ` - ${r.note}` : ''}`, ...(r.lines || []),
     ...(r.globs && r.globs.length ? [`- applies to: ${r.globs.join(', ')}`] : [])].join('\n');
+/** @param {{ name: string, rel: string }} a @param {{ name: string, rel: string }} b */
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
 
 // A rule too long for one part, cut at line ends (a single longer line at the room) into chunks of a part each.
+/** @param {Rule} r @param {number} lead @returns {{ rel: string, text: string }[]} */
 function cut(r, lead)
 {
+    /** @type {{ rel: string, text: string }[]} */
     const chunks = [];
     for (let rest = r.text; rest;)
     {
@@ -186,14 +215,23 @@ function cut(r, lead)
 // The always-on rules in 1 to `limit` (RULE_PARTS) parts: a cut rule's chunks alone but its last, the rest first fit, largest first, ties by
 // name; with `limit` 1 a rule too long for the part is left out whole, never cut. Part 1 opens with the natives line and the members `index`, both counted in its room. Past the last part a rule is
 // unsent, and so is that part's last block while the unsent line has no room beside it.
+/**
+ * @param {Rule[]} always
+ * @param {{ natives?: string[], index?: string, limit?: number }} [options]
+ */
 function parts(always, { natives = [], index = '', limit = RULE_PARTS } = {})
 {
     const nativeLine = natives.length ? `loaded natively: ${natives.join(', ')}` : '';
     const lead = [nativeLine, index].reduce((room, text) => room + (text ? text.length + 2 : 0), 0);
+    /** @type {Packed[]} */
     const packed = [];
-    const open = (own) => packed[packed.push({ blocks: [], own, used: BASE + (packed.length ? 0 : lead) }) - 1];
+    /** @param {boolean} own */
+    const open = (own) => /** @type {Packed} */ (packed[packed.push({ blocks: [], own, used: BASE + (packed.length ? 0 : lead) }) - 1]);
+    /** @param {Packed} p @param {Block} b */
     const add = (p, b) => { p.blocks.push(b); p.used += b.text.length + 2; };
+    /** @type {(Block & { name: string })[]} */
     const blocks = [];
+    /** @type {string[]} */
     const tooLong = [];
     for (const r of [...always].sort(byName))
     {
@@ -212,11 +250,11 @@ function parts(always, { natives = [], index = '', limit = RULE_PARTS } = {})
     if (!packed.length) open(false);
     const unsent = new Set([...tooLong, ...packed.slice(limit).flatMap((p) => p.blocks.map((b) => b.rel))]);
     const kept = packed.slice(0, limit);
-    const last = kept[kept.length - 1];
+    const last = /** @type {Packed} */ (kept[kept.length - 1]);
     const unsentLine = () => `Not sent - past part ${limit}: ${[...unsent].sort().join(', ')}`;
     while (unsent.size && last.blocks.length && last.used + unsentLine().length + 2 > PART_ROOM)
     {
-        const b = last.blocks.pop();
+        const b = /** @type {Block} */ (last.blocks.pop());
         last.used -= b.text.length + 2;
         unsent.add(b.rel);
     }
@@ -228,13 +266,18 @@ function parts(always, { natives = [], index = '', limit = RULE_PARTS } = {})
 
 const RULES = ['.alfred', 'stack', 'rules'];
 const STAMP = ['.claude', 'alfred-code.stamp'];
+/** @param {string} p */
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+/** @param {string} p */
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
+/** @param {string} dir */
 const mdFiles = (dir) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith('.md') && isFile(path.join(dir, f))).sort(); } catch { return []; } };
+/** @param {string} from @param {string} to */
 const posix = (from, to) => path.relative(from, to).split(path.sep).join('/');
 
 // The child folders of a workspace root's record that are folders and whose own record points back at this root (hop rule N1),
 // the ignored ones out; [] when there is none or the workspace switch is 0. Never throws.
+/** @param {string} project @param {NodeJS.ProcessEnv} [env] @returns {string[]} */
 function memberChildren(project, env = process.env)
 {
     try
@@ -244,14 +287,16 @@ function memberChildren(project, env = process.env)
         if (!layout.workspaceOn({ env, projectRoot: project })) return [];
         const read = file.readRecord(path.join(project, layout.dataRootOf(project, { env })));
         const view = file.viewOf(read.state === 'ok' ? read.record : file.emptyRecord());
+        /** @param {string} child */
         const pointsBack = (child) => { const first = layout.workspaceChain(path.join(project, child), { env }).members[0]; return !!first && layout.pathKey(first.root) === layout.pathKey(project); };
-        return view.children.filter((c) => isDir(path.join(project, c)) && pointsBack(c));
+        return view.children.filter((/** @type {string} */ c) => isDir(path.join(project, c)) && pointsBack(c));
     }
     catch { return []; }
 }
 
 // The members index of a workspace root: one line a child (memberChildren), naming the instruction file and the count of
 // rule files under it; '' when there is no such child. Never throws.
+/** @param {string} project @param {NodeJS.ProcessEnv} [env] */
 function memberIndex(project, env = process.env)
 {
     const lines = memberChildren(project, env).map((c) =>
@@ -262,6 +307,7 @@ function memberIndex(project, env = process.env)
         return `- ${c}: instructions ${instructions || 'none'}; rules ${rules ? `${count} under ${[c, ...RULE_FILES].join('/')}` : 'none'}`;
     });
     if (!lines.length) return '';
+    /** @param {number} shown */
     const text = (shown) => [MEMBER_HEAD, ...lines.slice(0, shown), ...(shown < lines.length ? [MEMBER_MORE(lines.length - shown)] : [])].join('\n');
     let shown = Math.min(lines.length, MEMBER_LINES);
     while (shown > 0 && text(shown).length > MEMBER_CHARS) shown -= 1;
@@ -271,6 +317,7 @@ function memberIndex(project, env = process.env)
 // Each child's own store rules, always-on and path rules both, named from the project's folder, each under the binding line
 // and, where the workspace holds a rule of the name (`held`), the replaces note: what a Cursor start sends of a member,
 // since Cursor has no touch event to carry it.
+/** @param {string} project @param {NodeJS.ProcessEnv} [env] @param {string[]} [held] */
 function memberRules(project, env = process.env, held = [])
 {
     return memberChildren(project, env).flatMap((child) =>
@@ -284,6 +331,7 @@ function memberRules(project, env = process.env, held = [])
 }
 
 // True when the stamp says the seats came through the plugin and no seat of the stack is linked into .claude/agents yet.
+/** @param {string} project */
 function seatsMoved(project)
 {
     try { if (!SEATS_ROUTE_PLUGIN.test(fs.readFileSync(path.join(project, ...STAMP), 'utf8'))) return false; } catch { return false; }
@@ -292,13 +340,14 @@ function seatsMoved(project)
 }
 
 // The first checkout holding `.alfred`; with no install record in them, the nearest stamped folder above; else null.
+/** @param {string} start @param {Prelude} prelude @returns {string | null} */
 function projectOf(start, prelude)
 {
     const roots = prelude.checkoutsOf(start);
     const found = roots.find((d) => isDir(path.join(d, '.alfred')));
     if (found || roots.some((d) => prelude.INSTALL_RECORDS.some((r) => fs.existsSync(path.join(d, '.claude', ...r))))) return found || null;
     const home = require('node:os').homedir();
-    for (let at = path.dirname(roots[roots.length - 1]); at !== path.dirname(at) && at !== home; at = path.dirname(at))
+    for (let at = path.dirname(/** @type {string} */ (roots[roots.length - 1])); at !== path.dirname(at) && at !== home; at = path.dirname(at))
     {
         if (!fs.existsSync(path.join(at, ...STAMP))) continue;
         // W3: a folder the stamped one's record ignores (or a record nobody can read) is sent nothing.
@@ -314,17 +363,26 @@ function projectOf(start, prelude)
 // The rules for a session or seat started in `start`: each holder's (the project, then its workspace members) store
 // rules, the nearest holder winning by name, a native `.claude/rules` file at one holder first (Claude Code only).
 // `prelude` can be handed in (W3's keepRules): the installer walks with a stub, never loading hook-prelude.js into its process.
+/**
+ * @param {string} start
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ host?: string, prelude?: Prelude }} [options]
+ * @returns {RuleSet}
+ */
 function rulesFor(start, env = process.env, { host = 'claude', prelude = loadPrelude() } = {})
 {
     const layout = require(path.join(__dirname, 'layout.js'));
     let from = path.resolve(start);
     try { from = fs.realpathSync.native(from); } catch { /* as given */ }
+    /** @type {RuleSet} */
     const out = { project: projectOf(from, prelude), hasStore: false, always: [], scoped: [], natives: [], notes: [] };
     if (!out.project) return out;
     const chain = layout.workspaceChain(out.project, { env });   // the switch off freezes the chain, never cuts it (4c review I3)
+    /** @type {Holder[]} */
     const holders = out.holders = [{ root: out.project, ignores: chain ? chain.ignores : [] }, ...(chain ? chain.members : [])];
     out.hasStore = holders.some((h) => isDir(path.join(h.root, ...RULES)));
     if (!out.hasStore) return out;
+    /** @type {Map<string, { name: string, file: string, rel: string, root: string, depth: number } | null>} */
     const won = new Map();
     holders.forEach((h, depth) =>
     {
@@ -339,14 +397,16 @@ function rulesFor(start, env = process.env, { host = 'claude', prelude = loadPre
             else if (st.isFile() && !won.has(f)) won.set(f, { name: f.slice(0, -3), file, rel, root: h.root, depth });
         }
     });
+    /** @param {string} dir @param {string} key @returns {string[]} */
     const picks = (dir, key) =>
     {
         try { return (new RegExp(`^${key}: (.*)$`, 'm').exec(fs.readFileSync(path.join(dir, ...STAMP), 'utf8')) || [])[1]?.split(',') || []; }
         catch { out.notes.push(`stamp not read: ${posix(from, path.join(dir, ...STAMP)) || '.'}`); return []; }
     };
     const top = chain && chain.members.length ? holders.length - 1 : -1;
-    const memberPicks = top > 0 ? picks(holders[top].root, 'member-picks') : [];
+    const memberPicks = top > 0 ? picks(/** @type {Holder} */ (holders[top]).root, 'member-picks') : [];
     // A holder keeps lines for the holder just below it: the rules among them count as picked there, and hide that holder's own ignore of them.
+    /** @param {Holder} h */
     const keptRules = (h) => (h.kept || []).filter((line) => line.startsWith('rule ')).map((line) => `rule/${line.slice(5)}`);
     const picked = memberPicks.length ? [...holders.slice(0, top).flatMap((h) => picks(h.root, 'own-picks')), ...holders.flatMap(keptRules)] : [];
     const keptOnly = top < 0 ? picks(out.project, 'kept-only') : [];
@@ -365,10 +425,12 @@ function rulesFor(start, env = process.env, { host = 'claude', prelude = loadPre
         for (const g of rule.globs) if (!pathGlob(g)) out.notes.push(`glob not matched: ${g} in ${rule.rel}`);
         (rule.globs.length ? out.scoped : out.always).push(rule);
     }
+    // @ts-expect-error - the three lists hold rules and plain names, and one comparator reads both; a typed fix splits the loop
     for (const list of [out.always, out.scoped, out.natives]) list.sort((a, b) => byName({ name: a.name || a }, { name: b.name || b }));
     return out;
 }
 
+/** @param {string[]} [argv] @param {NodeJS.ProcessEnv} [env] */
 function main(argv = process.argv, env = process.env)
 {
     const prelude = loadPrelude();
@@ -407,6 +469,7 @@ function main(argv = process.argv, env = process.env)
     if (!fallback.length && !lead) return;
     const out = parts(fallback, cursor ? { index: lead } : { index: lead, limit: 1 });
     if (!out.parts[part - 1]) return;
+    /** @param {unknown} id */
     const safe = (id) => (prelude ? prelude.safeSession(id) : String(id).replace(/[^\w.-]/g, '_'));
     const sid = (cursor && input.conversation_id) || input.session_id;
     const session = sid ? safe(sid) : null;

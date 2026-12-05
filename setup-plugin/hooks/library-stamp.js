@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 'use strict';
 // SessionStart, core entry: plugins update themselves, LIBRARY copies move only on
 // /alfred-code:update. When the project's copies are from an older release than the stack that is
@@ -49,6 +50,7 @@ function main()
 
 // A1 (R10): node from one nvm version folder is lost with that version. Said once per session, on a startup only.
 // The module is read from the plugin's own tree: a layout without it gives no line.
+/** @param {{ source?: string }} input */
 function nvmWarning(input)
 {
     if (input.source !== SESSION_START_SOURCE.startup) return '';
@@ -62,6 +64,7 @@ function nvmWarning(input)
 
 // The Node floor for the stack's TypeScript: a Node under it cannot load the stack's code. Said once per session, on a
 // startup only, from the same module init and update use; a layout without it gives no line.
+/** @param {{ source?: string }} input */
 function floorWarning(input)
 {
     if (input.source !== SESSION_START_SOURCE.startup) return '';
@@ -74,6 +77,7 @@ function floorWarning(input)
 }
 
 // The stale-copy and shadowed-skill line, or '' for silence.
+/** @param {{ cwd?: string }} input @param {string} root */
 function libraryWarning(input, root)
 {
     const project = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
@@ -94,10 +98,14 @@ function libraryWarning(input, root)
     // text: only a plain release number is ever read as one.
     const release = /^\d+\.\d+\.\d+$/;
     if (!release.test(String(lib.version)) || !release.test(String(stack))) return '';
-    const n = (v) => String(v).split('.').map((x) => parseInt(x, 10) || 0);
+    // The release test above holds each side to three numbers, so the tuple type is true.
+    /** @param {string} v @returns {[number, number, number]} */
+    const n = (v) => /** @type {[number, number, number]} */ (String(v).split('.').map((x) => parseInt(x, 10) || 0));
+    /** @param {[number, number, number]} x @param {[number, number, number]} y */
     const newer = (x, y) => (x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : (x[2] || 0) > (y[2] || 0));
     const [a, b] = [n(stack), n(lib.version)];
     const older = newer(a, b);
+    /** @type {[number, number, number]} */
     const MOVE = [2, 1, 0];
     const moved = older && !newer(MOVE, a) && newer(MOVE, b) && !(readSeatsRoute && readSeatsRoute(projectStampFile));
     // I6 (R47, fix round 1): a personal skill in the ACCOUNT dir overrides a project library copy of

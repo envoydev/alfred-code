@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // The named values of the Node floor (install/node-floor.js).
 
@@ -6,6 +7,7 @@ const NODE_FLOOR_RANGE = '>=26.13.1';
 const FLOOR = Object.freeze({ major: 26, minor: 13, patch: 1 });
 // 'v22.12.0', '22.12.0', '26.13.1-nightly2026', '22.12.0+build': the three numbers, any prefix 'v' and suffix dropped.
 const VERSION_SHAPE = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/;
+/** @param {string} version */
 const FLOOR_LINE = (version) => `!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ${version}. Update Node, then start Claude Code or run the command again.`;
 
 // The canonical text of the pinned inline copy (`node-floor-inline`): an entry an install copies into a user's project
