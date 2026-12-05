@@ -451,7 +451,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
     const history = require('../stack/hooks/history-command.mts');
     const cap = require('../stack/hooks/agent-cap.js');
     const fresh = require('../stack/hooks/fresh-session.js');
-    const tools = require('../stack/skills/capture-preferences/scripts/tools.js');
+    const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts');
     const installDocs = require('./install/docs.js');
     const empty = fs.mkdtempSync(path.join(TMP, 'empty-'));
     const freshAt = (key, env) =>

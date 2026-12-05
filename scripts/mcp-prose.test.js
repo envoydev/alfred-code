@@ -220,7 +220,7 @@ test('M44 the memory ToolSearch line has one home, the tool order\'s start line'
         fs.mkdirSync(path.join(root, 'repo', '.claude'), { recursive: true });
         fs.mkdirSync(config);
         fs.writeFileSync(path.join(root, 'repo', '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'alfred-memory@envoydev': true } }));
-        const tools = require('../stack/skills/capture-preferences/scripts/tools.js');
+        const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts');
         const text = tools.toolsLine({ projectRoot: path.join(root, 'repo'), env: { ...process.env, CLAUDE_CONFIG_DIR: config }, seat: null, suggest: false });
         assert.ok(text.includes(line), text);
     }
