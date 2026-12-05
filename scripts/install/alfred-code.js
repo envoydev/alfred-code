@@ -143,7 +143,7 @@ const NAV_CONTEXT = 'navigation-context.yml';
 // from its own root - so the copy route ships them and the plugin route removes them with the hooks.
 // shell-guards.js and file-guards.js are the dispatchers the copy route wires for the picked shell and file guards (no catalog row).
 const HOOK_MODULES = ['hook-prelude.js', 'asked-calls.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.js', 'forge.js', 'forge-lexicon.json', 'shell-guards.js',
-    'file-guards.js', 'file-guards-command.mts', 'agent-cap.js', 'agent-models.js', 'session-status.js', 'mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts'];
+    'file-guards.js', 'file-guards-command.mts', 'agent-cap.js', 'agent-models.js', 'session-status.js', 'mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'forge-session-command.mts'];
 // The one rule copy.stampDocsRoot rewrites in place, after copyLibrary already hashed it - its
 // bare name, matching a copyLibrary/stamp key (no .md).
 const DOCS_ROOT_RULE = 'alfred-docs-root';
@@ -2153,7 +2153,7 @@ function forgeCliStep(ctx)
     let plan;
     try
     {
-        const fsn = require('../../stack/hooks/forge-session.js');
+        const fsn = require('../../stack/hooks/forge-session-command.mts');
         plan = fsn.cliPlan(fsn.profile(ctx.projectRoot, { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.projectRoot }), { platform: ctx.rt.platform || process.platform, hasBrew: Boolean(ctx.rt.which('brew', { env: ctx.env })), env: ctx.env });
     }
     catch (err) { ctx.note(`forge CLI: the forge could not be read (${err.message}) - nothing installed`); return; }

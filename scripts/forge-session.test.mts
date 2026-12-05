@@ -1,32 +1,38 @@
-'use strict';
 // The forge line at session and seat start: which forge the remote is, which forge CLIs are on PATH, which MCP servers
 // are forge servers (by their launch command or URL, never their name) - facts the model maps each concept onto, so it
 // never guesses the remote. No network.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
+isolateHookSuite();
+const require = createRequire(import.meta.url);
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'forge-session.js');
-const { profile, profileLine } = require(HOOK);
+type ForgeSession = typeof import('../stack/hooks/forge-session-command.mts');
+interface TestEnv { PATH: string; HOME: string; CLAUDE_CONFIG_DIR: string; CLAUDE_PROJECT_DIR: string; [key: string]: string }
+interface RunOptions { flag?: boolean; platform?: string; brew?: boolean; fail?: boolean; extraEnv?: Record<string, string> }
+
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'forge-session.js');
+const { profile, profileLine } = require(HOOK) as ForgeSession;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-session-'));
 
-function repo(url) {
+function repo(url: string | null): string {
   const dir = fs.mkdtempSync(path.join(TMP, 'repo-'));
   spawnSync('git', ['init', '-q', dir]);
   if (url) spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', url]);
   return dir;
 }
 // An env with an empty account dir and an empty PATH dir, so the machine's own CLIs and servers never leak into a case.
-function envFor(dir, extra = {}) {
+function envFor(dir: string, extra: Record<string, string> = {}): TestEnv {
   const acct = fs.mkdtempSync(path.join(TMP, 'acct-'));
   const bin = fs.mkdtempSync(path.join(TMP, 'bin-'));
   return { PATH: bin, HOME: acct, CLAUDE_CONFIG_DIR: acct, CLAUDE_PROJECT_DIR: dir, ...extra };
 }
-const onPath = (env, name) => {
+const onPath = (env: TestEnv, name: string): void => {
   const file = path.join(env.PATH, process.platform === 'win32' ? `${name}.cmd` : name);
   fs.writeFileSync(file, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\n');
   fs.chmodSync(file, 0o755);
@@ -108,7 +114,7 @@ test('line length', () => {
 });
 
 // --- the hook entry -------------------------------------------------------------------------------------------------
-const runHook = (dir, payload, env) => spawnSync(process.execPath, [HOOK], {
+const runHook = (dir: string, payload: string | Record<string, unknown>, env: NodeJS.ProcessEnv) => spawnSync(process.execPath, [HOOK], {
   input: typeof payload === 'string' ? payload : JSON.stringify({ cwd: dir, session_id: 'fs-1', ...payload }),
   encoding: 'utf8', cwd: dir, env: { ...process.env, ...env },
 });
@@ -167,7 +173,7 @@ test('stage 1 B9: PostToolUse and Stop are no-ops; the start line has no ref wat
   spawnSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
   const dir = path.join(base, 'repo');
   spawnSync('git', ['clone', '-q', remote, dir]);
-  const g = (...a) => spawnSync('git', ['-C', dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+  const g = (...a: string[]) => spawnSync('git', ['-C', dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   g('add', '-A'); g('commit', '-qm', 'seed'); g('branch', '-M', 'main'); g('push', '-q', '-u', 'origin', 'main');
   fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
@@ -192,19 +198,19 @@ test('stage 1 B9: PostToolUse and Stop are no-ops; the start line has no ref wat
   const line = JSON.parse(start.stdout).hookSpecificOutput.additionalContext;
   assert.match(line, /^Forge: /);
   assert.doesNotMatch(line, /ref watch/);
-  const hooksDir = path.join(__dirname, '..', 'stack', 'hooks');
+  const hooksDir = path.join(import.meta.dirname, '..', 'stack', 'hooks');
   const naming = fs.readdirSync(hooksDir).filter((n) => /FORGE_WATCH|forge-session:watch/.test(fs.readFileSync(path.join(hooksDir, n), 'utf8')));
   assert.deepStrictEqual(naming, [], 'no hook reads the retired key or the watch part');
 });
 
 // --- the forge CLI: which one, and how it is installed (--forge-cli, init's ask, the prerequisite check) ------------
-const { cliPlan } = require(HOOK);
+const { cliPlan } = require(HOOK) as ForgeSession;
 test('the forge CLI plan follows the origin kind', () => {
   const lab = repo('git@gitlab.com:g/r.git');
   const p = profile(lab, envFor(lab));
   assert.deepStrictEqual(cliPlan(p, { platform: 'darwin', hasBrew: true }), { action: 'brew', cli: 'glab', formula: 'glab', after: null, how: 'https://gitlab.com/gitlab-org/cli' });
   assert.strictEqual(cliPlan(p, { platform: 'darwin', hasBrew: false }).action, 'manual');
-  assert.match(cliPlan(p, { platform: 'darwin', hasBrew: false }).how, /install Homebrew, then brew install glab/);
+  assert.match(cliPlan(p, { platform: 'darwin', hasBrew: false }).how ?? '', /install Homebrew, then brew install glab/);
   assert.deepStrictEqual(cliPlan(p, { platform: 'linux', hasBrew: false }), { action: 'manual', cli: 'glab', need: 'glab', how: 'install glab by hand: https://gitlab.com/gitlab-org/cli' });
   const az = repo('https://org@dev.azure.com/org/p/_git/r');
   assert.deepStrictEqual(cliPlan(profile(az, envFor(az)), { platform: 'darwin', hasBrew: true }).after, ['az', 'extension', 'add', '--name', 'azure-devops']);
@@ -240,8 +246,8 @@ test('R013 review: the CLI plan reads the overlay of the profiled project, not o
 // The CLI runs git, so its PATH keeps the machine's dirs - minus any that hold a forge CLI this machine happens to have.
 // A dropped dir's own git keeps its place through a link in a folder of its own: GitHub's Ubuntu runners keep gh and
 // git side by side in /usr/bin, and dropping it left the hook no git at all.
-const gitOnlyPath = (env) => [env.PATH, ...String(process.env.PATH).split(path.delimiter).flatMap((d) => {
-  const has = (n) => fs.existsSync(path.join(d, n)) || fs.existsSync(path.join(d, `${n}.exe`));
+const gitOnlyPath = (env: TestEnv): string => [env.PATH, ...String(process.env.PATH).split(path.delimiter).flatMap((d) => {
+  const has = (n: string) => fs.existsSync(path.join(d, n)) || fs.existsSync(path.join(d, `${n}.exe`));
   if (!['gh', 'glab', 'tea', 'az'].some(has)) return [d];
   const git = ['git', 'git.exe'].map((n) => path.join(d, n)).find((f) => fs.existsSync(f));
   if (!git) return [];
@@ -256,7 +262,7 @@ test('init reads the profile and its ask condition from one call', () => {
   const r = spawnSync(process.execPath, [HOOK, '--profile', lab], { encoding: 'utf8', env: { ...process.env, ...env } });
   assert.strictEqual(r.status, 0, r.stderr);
   const [line, ask] = r.stdout.trim().split('\n');
-  assert.match(line, /^Forge: gitlab\.com \(gitlab\), remote origin;/);
+  assert.match(line ?? '', /^Forge: gitlab\.com \(gitlab\), remote origin;/);
   assert.strictEqual(ask, 'forge-cli: ask - glab is not on PATH and no forge MCP server is configured');
   fs.writeFileSync(path.join(lab, '.mcp.json'), JSON.stringify({ mcpServers: { work: { command: 'npx', args: ['@zereight/mcp-gitlab'] } } }));
   const r2 = spawnSync(process.execPath, [HOOK, '--profile', lab], { encoding: 'utf8', env: { ...process.env, ...env } });
@@ -267,11 +273,11 @@ test('init reads the profile and its ask condition from one call', () => {
 });
 
 test('--forge-cli installs the forge CLI with Homebrew, or names how', () => {
-  const { forgeCliStep } = require(path.join(__dirname, 'install', 'alfred-code.js'));
-  const run = (dir, { flag = true, platform = 'darwin', brew = true, fail = false, extraEnv = {} } = {}) => {
-    const calls = [], logs = [], notes = [];
-    const ctx = { args: { forgeCli: flag }, projectRoot: dir, env: { ...envFor(dir), ...extraEnv }, log: (s) => logs.push(s), note: (s) => notes.push(s),
-      rt: { platform, which: (c) => c === 'brew' && brew, execCommand: (bin, argv) => { calls.push([bin, ...argv]); if (fail) throw new Error('Command failed: brew\nno network'); return ''; } } };
+  const { forgeCliStep } = require(path.join(import.meta.dirname, 'install', 'alfred-code.js')) as typeof import('./install/alfred-code.js');
+  const run = (dir: string, { flag = true, platform = 'darwin', brew = true, fail = false, extraEnv = {} }: RunOptions = {}) => {
+    const calls: string[][] = [], logs: string[] = [], notes: string[] = [];
+    const ctx = { args: { forgeCli: flag }, projectRoot: dir, env: { ...envFor(dir), ...extraEnv }, log: (s: string) => logs.push(s), note: (s: string) => notes.push(s),
+      rt: { platform, which: (c: string) => c === 'brew' && brew, execCommand: (bin: string, argv: string[]) => { calls.push([bin, ...argv]); if (fail) throw new Error('Command failed: brew\nno network'); return ''; } } };
     forgeCliStep(ctx);
     return { calls, logs, notes };
   };
@@ -283,6 +289,6 @@ test('--forge-cli installs the forge CLI with Homebrew, or names how', () => {
   const az = repo('https://org@dev.azure.com/org/p/_git/r');
   assert.deepStrictEqual(run(az).calls, [['brew', 'install', 'azure-cli'], ['az', 'extension', 'add', '--name', 'azure-devops']]);
   assert.deepStrictEqual(run(lab, { platform: 'linux', brew: false }).notes, ['forge CLI: install glab by hand: https://gitlab.com/gitlab-org/cli']);
-  assert.match(run(lab, { fail: true }).notes[0], /^forge CLI: brew install glab failed \(Command failed: brew\) - https:\/\/gitlab\.com/);
+  assert.match(run(lab, { fail: true }).notes[0] ?? '', /^forge CLI: brew install glab failed \(Command failed: brew\) - https:\/\/gitlab\.com/);
   assert.deepStrictEqual(run(repo('https://code.example.com/x.git')).calls, [], 'no CLI known, nothing run');
 });
