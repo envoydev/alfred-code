@@ -50,17 +50,25 @@ function format(mins: number | null): string {
   return `${m}m`;
 }
 
+// The stream handle blockingStdio reads, which Node has and its typings leave out.
+declare global
+{
+    namespace NodeJS
+    {
+        interface WriteStream
+        {
+            _handle?: { setBlocking?: (blocking: boolean) => void };
+        }
+    }
+}
+
 // stdout and stderr block, so a pipe gets every byte before process.exit (macOS writes a pipe async) - the
 // prelude's blockingStdio, inline because a skill copy has no prelude beside it (blocking-stdio in meta/shared-rules.json).
-function blockingStdio(streams: object[] = [process.stdout, process.stderr]): void
+function blockingStdio(streams = [process.stdout, process.stderr])
 {
     for (const s of streams)
     {
-        try
-        {
-            const handle: unknown = s && '_handle' in s ? s._handle : undefined;
-            if (handle && typeof handle === 'object' && 'setBlocking' in handle && typeof handle.setBlocking === 'function') handle.setBlocking(true);
-        }
+        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }
         catch { /* a stream that cannot block keeps Node's default */ }
     }
 }

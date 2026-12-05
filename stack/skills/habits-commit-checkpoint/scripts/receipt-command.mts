@@ -77,14 +77,14 @@ export function parseArgs(argv: string[]): Args {
 }
 
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset (env-reader in meta/shared-rules.json pins the copies).
-function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined
+const envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = function envOf(env, suffix)
 {
     const value = env[`ALFRED_CODE_${suffix}`];
     return value === '' ? undefined : value;
-}
+};
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env: Record<string, string | undefined> = process.env): string => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
+const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 
 function fail(msg: string): never { process.stderr.write(`receipt: ${msg}\n`); process.exit(2); }
 const gitIn = (cwd: string) => (args: string[]): string => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
@@ -263,17 +263,25 @@ function main(): void {
   process.stdout.write(`${args['dry-run'] ? 'would write' : 'wrote'} ${path.relative(process.cwd(), file) || file}:\n${body}`);
 }
 
+// The stream handle blockingStdio reads, which Node has and its typings leave out.
+declare global
+{
+    namespace NodeJS
+    {
+        interface WriteStream
+        {
+            _handle?: { setBlocking?: (blocking: boolean) => void };
+        }
+    }
+}
+
 // stdout and stderr block, so a pipe gets every byte before process.exit (macOS writes a pipe async) - the
 // prelude's blockingStdio, inline because a skill copy has no prelude beside it (blocking-stdio in meta/shared-rules.json).
-function blockingStdio(streams: object[] = [process.stdout, process.stderr]): void
+function blockingStdio(streams = [process.stdout, process.stderr])
 {
     for (const s of streams)
     {
-        try
-        {
-            const handle: unknown = s && '_handle' in s ? s._handle : undefined;
-            if (handle && typeof handle === 'object' && 'setBlocking' in handle && typeof handle.setBlocking === 'function') handle.setBlocking(true);
-        }
+        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }
         catch { /* a stream that cannot block keeps Node's default */ }
     }
 }
