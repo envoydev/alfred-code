@@ -260,7 +260,7 @@ const PINNED: Record<string, string> = {
     'COMPACT-STATE-': 'guard-fresh-session-start.js',
     'AUTO-TAKEN-': 'guard-fresh-session-start.js',
     'AUTO-SAID-': 'guard-fresh-session-start.js',
-    'turn-check-': 'check-turn-build.js',
+    'turn-check-': 'check-turn-build-command.mts',
     'AGENT-CAP-': 'agent-cap.js',
     'review-snapshot-': 'hook-prelude.js',
     'untracked-': 'docs-session.js',
