@@ -1,14 +1,19 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
 
-const SCRIPT = path.join(__dirname, 'stamp-compare.js');
+const SCRIPT = path.join(import.meta.dirname, 'stamp-compare.js');
 
-function makeDirs({ stamp, releaseSource, fixture })
+interface RunResult
+{
+    out: string;
+    code: number;
+}
+
+function makeDirs({ stamp, releaseSource, fixture }: { stamp: string | null; releaseSource: string | null; fixture?: object }): { snap: string; stampFile: string; fixtureFile: string }
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stampcmp-'));
     const snap = path.join(root, 'repo');
@@ -21,10 +26,16 @@ function makeDirs({ stamp, releaseSource, fixture })
     return { snap, stampFile, fixtureFile };
 }
 
-function run(args)
+function failedRun(e: unknown): RunResult
+{
+    assert.ok(typeof e === 'object' && e !== null && 'stdout' in e && 'status' in e, 'the script ran and exited non-zero');
+    return { out: String(e.stdout), code: Number(e.status) };
+}
+
+function run(args: string[]): RunResult
 {
     try { return { out: execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8' }), code: 0 }; }
-    catch (e) { return { out: e.stdout, code: e.status }; }
+    catch (e) { return failedRun(e); }
 }
 
 const FIXTURE = { files: [
@@ -79,7 +90,7 @@ test('300-file fixture leads with TRUNCATED', () => {
         fixture: { files },
     });
     const { out } = run(['--snapshot', snap, '--stamp', stampFile, '--fixture', fixtureFile]);
-    assert.match(out.trim().split('\n')[2], /^TRUNCATED - /);
+    assert.match(out.trim().split('\n')[2] ?? '', /^TRUNCATED - /);
 });
 
 // A plugin-cache snapshot carries no RELEASE-SOURCE and no .git: its plugin version tag is the head,
@@ -108,9 +119,9 @@ test('the default --stamp reads .claude/alfred-code.stamp in the working directo
     const project = path.dirname(stampFile);   // the temp root: a project whose .claude holds the stamp
     fs.mkdirSync(path.join(project, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(project, '.claude', 'alfred-code.stamp'), 'sha: same999\nversion: 1.3.0\n');
-    let dflt;
+    let dflt: RunResult;
     try { dflt = { out: execFileSync('node', [SCRIPT, '--snapshot', snap], { encoding: 'utf8', cwd: project }), code: 0 }; }
-    catch (e) { dflt = { out: e.stdout, code: e.status }; }
+    catch (e) { dflt = failedRun(e); }
     assert.strictEqual(dflt.code, 0, dflt.out);
     assert.match(dflt.out, /^version: 1\.3\.0 -> 2\.0\.0$/m);
     fs.rmSync(project, { recursive: true, force: true });

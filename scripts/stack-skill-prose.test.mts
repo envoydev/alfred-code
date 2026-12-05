@@ -1,32 +1,40 @@
 // Content assertions for the stack-skill Minors of the 2026-09-29 audit (merged.md M105-M128).
 // Each case pins the wrong claim absent and the verified claim present, so a later edit that
 // restores the old teaching goes red here instead of shipping to every seat that loads the skill.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { lintAskTemplates, lintSharedRules } = require('./lint-skills.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import lintSkills from './lint-skills.js';
 
-const ROOT = path.join(__dirname, '..');
+const { lintAskTemplates, lintSharedRules } = lintSkills;
+
+const ROOT = path.join(import.meta.dirname, '..');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
 const AGENTS = path.join(ROOT, 'stack', 'agents');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const skill = (name, file = 'SKILL.md') => read(`stack/skills/${name}/${file}`);
-const squash = (s) => s.replace(/\s+/g, ' ');
+interface SharedRule
+{
+    owner: { file: string };
+    sites: { file: string }[];
+}
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const skill = (name: string, file = 'SKILL.md'): string => read(`stack/skills/${name}/${file}`);
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 
 // The text of one heading's section, up to the next heading of the same or higher level.
-function section(text, heading)
+function section(text: string, heading: string): string
 {
     const lines = text.split('\n');
     const start = lines.findIndex((l) => /^#+ /.test(l) && l.replace(/^#+\s*/, '') === heading);
     assert.ok(start >= 0, `section '${heading}' not found`);
-    const level = /^#+/.exec(lines[start])[0].length;
-    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && /^#+/.exec(l)[0].length <= level);
+    const levelOf = (l: string | undefined): number => /^#+/.exec(l ?? '')?.[0].length ?? 0;
+    const level = levelOf(lines[start]);
+    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && levelOf(l) <= level);
     if (end < 0) end = lines.length;
     return lines.slice(start, end).join('\n');
 }
 
-const askCount = (text) => [...text.matchAll(/^[ \t]*```ask[ \t]*$/gm)].length;
+const askCount = (text: string): number => [...text.matchAll(/^[ \t]*```ask[ \t]*$/gm)].length;
 
 test('M105: a central package version moves through the dotnet CLI in the upgrade playbook too', () =>
 {
@@ -43,7 +51,7 @@ test('M105: a central package version moves through the dotnet CLI in the upgrad
 
 // The preloaded hubs ride into every seat that lists them; situational detail waits in references/.
 const HUB_CAPS = { csharp: 16500, 'angular-conventions': 15000, 'database-conventions': 15500 };
-const MOVED = [
+const MOVED: [string, string, string][] = [
     ['csharp', 'references/csharp-style.md', 'case A:'],
     ['angular-conventions', 'references/http-routing-forms.md', 'withComponentInputBinding()'],
     ['angular-conventions', 'references/performance-budgets.md', '500 KB gzipped'],
@@ -65,7 +73,8 @@ test('M106: the three preloaded hubs keep their rules and move situational detai
         assert.ok(body.includes(`\`${ref}\``), `${name}/SKILL.md never cites ${ref}`);
     }
     // review-215-stack: a verifier preloads these hubs too, so each moved-section pointer names the review
-    for (const [name, ref] of [['angular-conventions', 'references/http-routing-forms.md'], ['angular-conventions', 'references/performance-budgets.md'], ['database-conventions', 'references/stores-procedures-views.md']])
+    const pointers: [string, string][] = [['angular-conventions', 'references/http-routing-forms.md'], ['angular-conventions', 'references/performance-budgets.md'], ['database-conventions', 'references/stores-procedures-views.md']];
+    for (const [name, ref] of pointers)
     {
         const line = skill(name).split('\n').find((l) => /\bread \`/i.test(l) && l.includes(`\`${ref}\``)) || '';
         assert.match(line, /or reviewing/, `${name}: the ${ref} pointer reaches a reviewer`);
@@ -77,8 +86,12 @@ test('M106: the three preloaded hubs keep their rules and move situational detai
     for (const f of fs.readdirSync(AGENTS).filter((n) => n.endsWith('.md')))
     {
         const fm = fs.readFileSync(path.join(AGENTS, f), 'utf8').split('\n---')[0];
+        assert.ok(fm !== undefined);
         for (const m of fm.matchAll(/^\s+- ([a-z0-9-]+)\s*$/gm))
-            if (m[1] in HUB_CAPS) assert.ok(fs.existsSync(path.join(SKILLS, m[1], 'SKILL.md')), `${f} preloads a missing ${m[1]}`);
+        {
+            const hub = m[1];
+            if (hub !== undefined && hub in HUB_CAPS) assert.ok(fs.existsSync(path.join(SKILLS, hub, 'SKILL.md')), `${f} preloads a missing ${hub}`);
+        }
     }
 });
 
@@ -232,10 +245,10 @@ test('M122: the SQLite DROP COLUMN blockers match the documented list', () =>
 // and the domain-trio protocol copies are a registered shared rule owned by the flow skills.
 test('M123: no stack skill file names another skill\'s `references/` or `scripts/` in the backticked-name form', () =>
 {
-    const exempt = (dir, file) => dir === 'dotnet' || file === 'domain-trio-protocol.md';
+    const exempt = (dir: string, file: string): boolean => dir === 'dotnet' || file === 'domain-trio-protocol.md';
     for (const dir of fs.readdirSync(SKILLS))
     {
-        const files = [['SKILL.md', path.join(SKILLS, dir, 'SKILL.md')]];
+        const files: [string, string][] = [['SKILL.md', path.join(SKILLS, dir, 'SKILL.md')]];
         const refs = path.join(SKILLS, dir, 'references');
         if (fs.existsSync(refs)) for (const f of fs.readdirSync(refs)) if (f.endsWith('.md')) files.push([f, path.join(refs, f)]);
         for (const [name, file] of files)
@@ -250,15 +263,17 @@ test('M123: no stack skill file names another skill\'s `references/` or `scripts
 
 test('M124: the Windows Service floors and the WinForms / WPF project-config clause are registered', () =>
 {
-    const rules = JSON.parse(read('meta/shared-rules.json')).rules;
+    const rules: Record<string, SharedRule> = JSON.parse(read('meta/shared-rules.json')).rules;
     const floors = rules['windows-service-floors'];
+    const outranksRule = rules['project-config-outranks-conventions'];
+    assert.ok(outranksRule, 'project-config-outranks-conventions is registered');
     assert.ok(floors, 'windows-service-floors is registered');
     assert.strictEqual(floors.owner.file, 'stack/skills/dotnet-windows-service/SKILL.md');
     assert.deepStrictEqual(floors.sites.map((s) => s.file), ['stack/skills/dotnet-hosted-services/SKILL.md']);
-    const outranks = rules['project-config-outranks-conventions'].sites.map((s) => s.file);
+    const outranks = outranksRule.sites.map((s) => s.file);
     for (const f of ['stack/skills/dotnet-winforms/SKILL.md', 'stack/skills/dotnet-wpf/SKILL.md'])
         assert.ok(outranks.includes(f), `${f} is not a project-config-outranks site`);
-    const registry = { rules: { floors, outranks: rules['project-config-outranks-conventions'] } };
+    const registry = { rules: { floors, outranks: outranksRule } };
     assert.deepStrictEqual(lintSharedRules(registry, read), [], 'every registered copy carries its marker');
 });
 
