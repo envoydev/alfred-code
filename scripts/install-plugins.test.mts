@@ -1522,7 +1522,7 @@ test('seed plan: --print-plan over a project with cut plugins prints no removal 
     assert.ok(!/plugin pruned|add it back:|plugin removed/.test(out), out.split('\n').filter((l) => /plugin pruned|add it back:|plugin removed/.test(l)).join('\n'));
 });
 
-const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.js', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'workspace-file.js', 'model-windows.json', 'package.json'];
+const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.js', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.js', 'model-windows.json', 'package.json'];
 function hooksRouteSandbox(prefix: string, selection = 'skill markdown-style\n')
 {
     const { main } = require('./install/alfred-code.js') as { main(argv: string[], env: Record<string, string>, io: { out: (line: string) => unknown; err: () => unknown; cwd: string }): number };
