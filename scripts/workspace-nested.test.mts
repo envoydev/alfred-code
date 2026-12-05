@@ -1,17 +1,19 @@
-'use strict';
 // REMOVE-NESTED, END TO END (2026-11-19) - a root installs, then a folder below it installs as its own git repository, and
 // its `.git` is deleted: the plain subfolder an older release left. `workspace.js plan --rescan` names it `nested:` (never
 // `rescan:`), and `remove-nested` takes out the stack's own files recorded in THAT folder's stamp and nothing else: no byte
 // outside the folder changes - the root's install, git's exclude file, the account - and no `claude` call is made.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { POSIX_ONLY } from './seed-sandbox.mts';
+import { SOURCE, WORKSPACE, SELECTION, COPY_ROUTE, PLUGINS, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested, seedRun } from './nested-sandbox.mts';
 
-const { POSIX_ONLY } = require('./seed-sandbox.mts');
-const { SOURCE, WORKSPACE, SELECTION, COPY_ROUTE, PLUGINS, EXIT_REFUSED, hashOf, treeHash, layOutNested, sandboxEnv, withNested, seedRun } = require('./nested-sandbox.mts');
+const require = createRequire(import.meta.url);
+interface RunResult { code: number | null; out: string; err: string }
 
 test('plan --rescan names an install in a plain subfolder as nested, never as a rescan row', POSIX_ONLY, () =>
 {
@@ -31,7 +33,8 @@ test('remove-nested takes the folder\'s own stack files and keeps its edited cop
         fs.writeFileSync(note, 'mine\n');
         fs.appendFileSync(agent, '\nmy own line\n');
         const skill = fs.readdirSync(path.join(pkg, '.claude', 'skills'))[0];
-        const outside = (at) => at === path.join(repo, 'pkg') || at === path.join(repo, '.git');
+        assert.ok(skill !== undefined, 'the nested install has a copied skill');
+        const outside = (at: string) => at === path.join(repo, 'pkg') || at === path.join(repo, '.git');
         const before = {
             tree: treeHash(repo, repo, outside),
             exclude: hashOf(path.join(repo, '.git', 'info', 'exclude')),
@@ -101,7 +104,7 @@ test('remove-nested refuses, exit 2 and one !! line each: an escaping path, an a
         fs.mkdirSync(path.join(work, 'acct'), { recursive: true });
         const account = treeHash(path.join(work, 'acct'), work);
         const before = treeHash(repo, repo, (at) => at === path.join(repo, '.git') || at === path.join(repo, 'alias'));
-        const refusals = {
+        const refusals: Record<string, RunResult> = {
             parent: run(['remove-nested', '--root', '.', '--path', '../x']),
             absolute: run(['remove-nested', '--root', '.', '--path', path.join(repo, 'pkg')]),
             root: run(['remove-nested', '--root', '.', '--path', '.']),
@@ -123,7 +126,7 @@ test('remove-nested refuses, exit 2 and one !! line each: an escaping path, an a
         assert.strictEqual(r.out.split('\n').filter((l) => l.startsWith('!!')).length, 1, `${name} prints one !! line`);
         assert.doesNotMatch(r.out, /^remove-nested: /m, `${name} removes nothing`);
     }
-    assert.match(got.refusals.ownGit.out, /own git repository/);
+    assert.match(got.refusals.ownGit?.out ?? '', /own git repository/);
     assert.ok(got.untouched, 'a refusal changes no file');
 });
 
@@ -144,26 +147,26 @@ test('remove-nested never reaches the root: run with the root as the folder it i
 
 // The folder-level links the review probed (2026-11-19): each pointed the nested folder's own path at the ROOT's copy, and the
 // removal deleted or rewrote the root's files through it. Every shape must now be refused before a byte moves.
-const link = (at, to) => { fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.symlinkSync(to, at); };
-const LINKED = {
-    '.alfred': (pkg) => link(path.join(pkg, '.alfred'), '../.alfred'),
-    '.alfred/stack': (pkg) => link(path.join(pkg, '.alfred', 'stack'), '../../.alfred/stack'),
-    '.claude/agents': (pkg) => link(path.join(pkg, '.claude', 'agents'), '../../.claude/agents'),
-    '.claude/skills': (pkg) => link(path.join(pkg, '.claude', 'skills'), '../../.claude/skills'),
-    '.claude/settings.local.json': (pkg, repo) =>
+const link = (at: string, to: string): void => { fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.symlinkSync(to, at); };
+const LINKED: Record<string, (pkg: string, repo: string) => void> = {
+    '.alfred': (pkg: string) => link(path.join(pkg, '.alfred'), '../.alfred'),
+    '.alfred/stack': (pkg: string) => link(path.join(pkg, '.alfred', 'stack'), '../../.alfred/stack'),
+    '.claude/agents': (pkg: string) => link(path.join(pkg, '.claude', 'agents'), '../../.claude/agents'),
+    '.claude/skills': (pkg: string) => link(path.join(pkg, '.claude', 'skills'), '../../.claude/skills'),
+    '.claude/settings.local.json': (pkg: string, repo: string) =>
     {
         const rootFile = path.join(repo, '.claude', 'settings.local.json');
         const data = fs.existsSync(rootFile) ? JSON.parse(fs.readFileSync(rootFile, 'utf8')) : {};
         fs.writeFileSync(rootFile, JSON.stringify({ ...data, myOwn: 1 }, null, 2));
         link(path.join(pkg, '.claude', 'settings.local.json'), '../../.claude/settings.local.json');
     },
-    '.claude/hooks': (pkg, repo) =>
+    '.claude/hooks': (pkg: string, repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude', 'hooks'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'hooks', 'root-hook.js'), '// the root\'s\n');
         link(path.join(pkg, '.claude', 'hooks'), '../../.claude/hooks');
     },
-    '.mcp.json': (pkg, repo) =>
+    '.mcp.json': (pkg: string, repo: string) =>
     {
         fs.writeFileSync(path.join(repo, '.mcp.json'), '{"mcpServers":{"mine":{"command":"x"}}}\n');
         link(path.join(pkg, '.mcp.json'), '../.mcp.json');
@@ -176,7 +179,7 @@ for (const [shape, mutate] of Object.entries(LINKED))
         {
             const pkg = path.join(repo, 'pkg');
             mutate(pkg, repo);
-            const outside = (at) => at === pkg || at === path.join(repo, '.git');
+            const outside = (at: string) => at === pkg || at === path.join(repo, '.git');
             const before = JSON.stringify(treeHash(repo, repo, outside));
             const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
             return { ran, same: JSON.stringify(treeHash(repo, repo, outside)) === before, stamp: fs.existsSync(path.join(pkg, '.claude', 'alfred-code.stamp')) };
@@ -184,7 +187,7 @@ for (const [shape, mutate] of Object.entries(LINKED))
         const bang = got.ran.out.split('\n').filter((l) => l.startsWith('!!'));
         assert.strictEqual(got.ran.code, EXIT_REFUSED);
         assert.strictEqual(bang.length, 1);
-        assert.ok(bang[0].includes(`pkg/${shape}`), 'the line names the path');
+        assert.ok(bang[0]?.includes(`pkg/${shape}`), 'the line names the path');
         assert.doesNotMatch(got.ran.out, /^remove-nested: /m, 'nothing was removed');
         assert.ok(got.same, 'no file outside the folder changed');
         assert.ok(got.stamp, 'the folder\'s stamp stays');
@@ -196,10 +199,11 @@ test('remove-nested only unlinks an item-level link to the root\'s copy and leav
     {
         const pkg = path.join(repo, 'pkg');
         const skill = fs.readdirSync(path.join(pkg, '.claude', 'skills'))[0];
+        assert.ok(skill !== undefined, 'the nested install has a copied skill');
         link(path.join(pkg, '.claude', 'skills', skill), `../../../.claude/skills/${skill}`);
         link(path.join(pkg, '.claude', 'agents', 'aspnet-implementer.md'), '../../../.claude/agents/aspnet-implementer.md');
         link(path.join(pkg, '.alfred', 'stack', 'rules', 'markdown-docs.md'), '../../../../.alfred/stack/rules/markdown-docs.md');
-        const outside = (at) => at === pkg || at === path.join(repo, '.git');
+        const outside = (at: string) => at === pkg || at === path.join(repo, '.git');
         const before = JSON.stringify(treeHash(repo, repo, outside));
         const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
         return { ran, same: JSON.stringify(treeHash(repo, repo, outside)) === before, rootSkill: fs.existsSync(path.join(repo, '.claude', 'skills', skill)) };
@@ -211,8 +215,8 @@ test('remove-nested only unlinks an item-level link to the root\'s copy and leav
 
 test('remove-nested also takes the stamp\'s .mcp.json entries, mcp-denied rows and tool-ignore block, and names a kept .mcp.json', POSIX_ONLY, () =>
 {
-    const { entryHash } = require('./install/stamp.js');
-    const { MARK, END } = require('./install/tool-ignores.mts');
+    const { entryHash } = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const { MARK, END } = require('./install/tool-ignores.mts') as typeof import('./install/tool-ignores.mts');
     const got = withNested((repo, run, work) =>
     {
         const pkg = path.join(repo, 'pkg');
@@ -225,7 +229,7 @@ test('remove-nested also takes the stamp\'s .mcp.json entries, mcp-denied rows a
         const stamp = path.join(pkg, '.claude', 'alfred-code.stamp');
         const text = fs.readFileSync(stamp, 'utf8').split('\n').filter((l) => !/^(managed-mcp|mcp-denied|tool-ignores):/.test(l));
         fs.writeFileSync(stamp, [...text.filter(Boolean), `managed-mcp: srv=${entryHash(ours)}`, 'mcp-denied: local:gone', 'tool-ignores: .prettierignore=created', ''].join('\n'));
-        const outside = (at) => at === pkg || at === path.join(repo, '.git');
+        const outside = (at: string) => at === pkg || at === path.join(repo, '.git');
         const before = JSON.stringify(treeHash(repo, repo, outside));
         const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
         return { ran, same: JSON.stringify(treeHash(repo, repo, outside)) === before,
@@ -242,7 +246,7 @@ test('remove-nested also takes the stamp\'s .mcp.json entries, mcp-denied rows a
 
 test('the guard allows a folder\'s own files, refuses a target whose folder is a link out, and never writes through a link', POSIX_ONLY, () =>
 {
-    const { guardFor, ledgerWithout } = require('./install/nested-guard.mts');
+    const { guardFor, ledgerWithout } = require('./install/nested-guard.mts') as typeof import('./install/nested-guard.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nested-guard-'));
     try
     {
@@ -259,8 +263,9 @@ test('the guard allows a folder\'s own files, refuses a target whose folder is a
         assert.ok(!guard.canRemove(path.join(nested, '.claude', 'skills', 'x')), 'an item below a linked folder');
         assert.ok(!guard.canWrite(path.join(nested, '.claude', 'settings.json')), 'a write through a linked file');
         assert.ok(guard.canRemove(path.join(nested, '.claude', 'settings.json')), 'a linked file is only unlinked');
-        const left = ledgerWithout({ env: { 'a.json': { K: 'h' }, 'b.json': { K: 'h' } }, deny: [{ file: 'a.json', entry: 'e' }], hooks: [{ file: 'b.json', id: 'i' }], settings: {} }, ['a.json']);
-        assert.deepStrictEqual([Object.keys(left.env), left.deny.length, left.hooks.length], [['b.json'], 0, 1]);
+        const ledger = { env: { 'a.json': { K: 'h' }, 'b.json': { K: 'h' } }, deny: [{ file: 'a.json', entry: 'e' }], hooks: [{ file: 'b.json', id: 'i' }], settings: {} };
+        const left = ledgerWithout(ledger, ['a.json']);
+        assert.deepStrictEqual([Object.keys(left.env ?? {}), left.deny?.length, left.hooks?.length], [['b.json'], 0, 1]);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -273,7 +278,7 @@ test('a joined child that lost its .git is no project row: plan prints it only a
         {
             const work = path.dirname(repo);
             const pkg = path.join(repo, 'pkg');
-            const run = (args, cwd = repo) => { const g = spawnSync(process.execPath, [WORKSPACE, ...args], { cwd, env: sandboxEnv(work), encoding: 'utf8' }); return { code: g.status, out: String(g.stdout || '') }; };
+            const run = (args: string[], cwd = repo) => { const g = spawnSync(process.execPath, [WORKSPACE, ...args], { cwd, env: sandboxEnv(work), encoding: 'utf8' }); return { code: g.status, out: String(g.stdout || '') }; };
             const joined = run(['join', '--root', 'pkg', '--answer', 'join']);
             fs.rmSync(path.join(pkg, '.git'), { recursive: true, force: true });
             const stamp = path.join(pkg, '.claude', 'alfred-code.stamp');

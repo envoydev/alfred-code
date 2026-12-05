@@ -1,4 +1,4 @@
-// The sandbox the remove-nested tests share (workspace-nested.test.js, workspace-nested-hard.test.js): a root install and, below it,
+// The sandbox the remove-nested tests share (workspace-nested.test.mts, workspace-nested-hard.test.mts): a root install and, below it,
 // a second install whose `.git` is deleted - the plain subfolder an older release left - plus the hash helpers that prove no
 // byte outside that folder changed. Requiring it exports this tree to a temp folder (removed after the requiring file's tests).
 import { spawnSync } from 'node:child_process';

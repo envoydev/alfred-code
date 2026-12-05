@@ -1,34 +1,42 @@
-'use strict';
 // REMOVE-NESTED, THE GUARD'S SECOND ROUND (2026-11-19 re-review) - a hard link realpaths to itself, so a settings file, a
 // `.mcp.json` or an ignore file hard-linked to the root's was rewritten in place; a link swapped in AFTER the checks was
 // opened by the settings pass; and a run that skipped a path still removed the stamp. Also pins the docs-root read order.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { POSIX_ONLY } from './seed-sandbox.mts';
+import { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } from './nested-sandbox.mts';
+import library from './install/library.js';
+import stamp from './install/stamp.js';
+import { MARK, END } from './install/tool-ignores.mts';
 
-const { POSIX_ONLY } = require('./seed-sandbox.mts');
-const { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } = require('./nested-sandbox.mts');
-const { hashItem } = require('./install/library.js');
-const { entryHash } = require('./install/stamp.js');
-const { MARK, END } = require('./install/tool-ignores.mts');
+const require = createRequire(import.meta.url);
+const { hashItem } = library;
+const { entryHash } = stamp;
 
-const REPO = path.join(__dirname, '..');
-const stampOf = (pkg) => path.join(pkg, '.claude', 'alfred-code.stamp');
-const addStamp = (pkg, line, drop) =>
+interface AwarenessState { composeAwarenessRule: (options: { projectRoot: string; docs: string }) => { text: string } }
+type Prepare = (repo: string, pkg: string) => void;
+interface RaceResult { code: number; lines: string[]; same: boolean; stamp: boolean }
+
+const REPO = path.join(import.meta.dirname, '..');
+const stampOf = (pkg: string): string => path.join(pkg, '.claude', 'alfred-code.stamp');
+const addStamp = (pkg: string, line: string, drop: RegExp): void =>
 {
     const kept = fs.readFileSync(stampOf(pkg), 'utf8').split('\n').filter((l) => l && !drop.test(l));
     fs.writeFileSync(stampOf(pkg), [...kept, line, ''].join('\n'));
 };
-const hardLink = (from, to) => { fs.rmSync(to, { force: true }); fs.linkSync(from, to); };
-const outsideOf = (repo) => (at) => at === path.join(repo, 'pkg') || at === path.join(repo, '.git');
+const hardLink = (from: string, to: string): void => { fs.rmSync(to, { force: true }); fs.linkSync(from, to); };
+const outsideOf = (repo: string) => (at: string): boolean => at === path.join(repo, 'pkg') || at === path.join(repo, '.git');
 
 // Each shape makes one of the folder's files share its data with the root's.
-const HARD = {
+const HARD: Record<string, Prepare> = {
     '.claude/settings.local.json': (repo, pkg) =>
     {
-        const [rootFile, pkgFile] = ['repo', 'pkg'].map((b) => path.join(b === 'repo' ? repo : pkg, '.claude', 'settings.local.json'));
+        const rootFile = path.join(repo, '.claude', 'settings.local.json');
+        const pkgFile = path.join(pkg, '.claude', 'settings.local.json');
         const merged = { ...JSON.parse(fs.readFileSync(rootFile, 'utf8')), ...JSON.parse(fs.readFileSync(pkgFile, 'utf8')), myOwn: 1 };
         fs.writeFileSync(pkgFile, JSON.stringify(merged, null, 2));
         hardLink(pkgFile, rootFile);
@@ -61,7 +69,7 @@ for (const [shape, mutate] of Object.entries(HARD))
         const bang = got.ran.out.split('\n').filter((l) => l.startsWith('!!'));
         assert.strictEqual(got.ran.code, EXIT_REFUSED);
         assert.strictEqual(bang.length, 1);
-        assert.ok(bang[0].includes(`pkg/${shape} shares its data with another file (a hard link) - nothing is removed through it`), 'the line names the path and the cause');
+        assert.ok(bang[0]?.includes(`pkg/${shape} shares its data with another file (a hard link) - nothing is removed through it`), 'the line names the path and the cause');
         assert.ok(got.same, 'no file outside the folder changed');
         assert.ok(got.stamp, 'the stamp stays');
     });
@@ -85,7 +93,7 @@ const lines = [];
 const code = nested.removeNested({ ...checked, sourceDir: ${JSON.stringify(SOURCE)}, shippedDeny: require(${JSON.stringify(path.join(REPO, 'scripts', 'install', 'alfred-code.js'))}).SHIPPED_DENY, out: (l) => lines.push(l) });
 console.log(JSON.stringify({ code, lines }));
 `;
-function race(shape, prepare = () => {})
+function race(shape: string, prepare: Prepare = () => {}): RaceResult
 {
     return withNested((repo, run, work) =>
     {
@@ -93,10 +101,10 @@ function race(shape, prepare = () => {})
         prepare(repo, pkg);
         const before = JSON.stringify(treeHash(repo, repo, outsideOf(repo)));
         const got = spawnSync(process.execPath, ['-e', RACE_SCRIPT, repo, shape], { cwd: repo, env: sandboxEnv(work), encoding: 'utf8' });
-        return { ...JSON.parse(got.stdout.trim().split('\n').pop()), same: JSON.stringify(treeHash(repo, repo, outsideOf(repo))) === before, stamp: fs.existsSync(stampOf(pkg)) };
+        return { ...JSON.parse(got.stdout.trim().split('\n').pop() ?? ''), same: JSON.stringify(treeHash(repo, repo, outsideOf(repo))) === before, stamp: fs.existsSync(stampOf(pkg)) };
     });
 }
-const settingsRace = (repo, pkg) =>
+const settingsRace: Prepare = (repo, pkg) =>
 {
     const ours = { command: 'x' };
     fs.writeFileSync(path.join(pkg, '.mcp.json'), JSON.stringify({ mcpServers: { srv: ours, mine: { command: 'y' } } }));
@@ -105,28 +113,28 @@ const settingsRace = (repo, pkg) =>
     fs.writeFileSync(rootFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(rootFile, 'utf8')), enabledMcpjsonServers: ['srv', 'rootOwn'] }, null, 2));
 };
 // The root holds a generated awareness rule that reads as the folder's own unedited one: through a linked rules folder it would be taken.
-const rulesRace = (repo, pkg) =>
+const rulesRace: Prepare = (repo, pkg) =>
 {
     fs.mkdirSync(path.join(pkg, '.alfred', 'docs', 'awareness'), { recursive: true });
     fs.writeFileSync(path.join(pkg, '.alfred', 'docs', 'awareness', 'AGENTS-AWARENESS.md'), '# x\nbody\n');
-    const { composeAwarenessRule } = require(path.join(SOURCE, 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js'));
+    const { composeAwarenessRule } = require(path.join(SOURCE, 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js')) as AwarenessState;
     fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-awareness.md'), composeAwarenessRule({ projectRoot: pkg, docs: '.alfred/docs' }).text);
 };
 // The root's hooks folder holds only the CommonJS marker: through a linked hooks folder it would read as empty of the user's files and go.
-const hooksRace = (repo) =>
+const hooksRace = (repo: string): void =>
 {
     fs.mkdirSync(path.join(repo, '.claude', 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(repo, '.claude', 'hooks', 'package.json'), '{"type":"commonjs"}\n');
 };
-for (const [shape, prepare] of [['skills'], ['alfred'], ['settings', settingsRace], ['rules', rulesRace], ['hooks', hooksRace]])
+for (const [shape, prepare] of [['skills'], ['alfred'], ['settings', settingsRace], ['rules', rulesRace], ['hooks', hooksRace]] satisfies Array<[string, Prepare?]>)
     test(`a ${shape} link swapped in after the checks: nothing outside the folder changes, the stamp stays, the run ends not done with exit 1`, POSIX_ONLY, () =>
     {
         const got = race(shape, prepare);
         assert.strictEqual(got.code, 1);
         assert.ok(got.same, 'no file outside the folder changed');
         assert.ok(got.stamp, 'the stamp stays so a re-run finds the skipped paths');
-        assert.match(got.lines[got.lines.length - 1], /^remove-nested: not done pkg - \d+ path\(s\) outside this folder were left; the stamp stays so a re-run finds them$/);
+        assert.match(got.lines[got.lines.length - 1] ?? '', /^remove-nested: not done pkg - \d+ path\(s\) outside this folder were left; the stamp stays so a re-run finds them$/);
         assert.ok(!got.lines.some((l) => /^remove-nested: done pkg$/.test(l)), 'no done line');
     });
 
@@ -136,6 +144,7 @@ test('the generated awareness rule of a custom docs root goes: the docs root is 
     {
         const pkg = path.join(repo, 'pkg');
         const rules = ['.alfred/stack/rules', '.claude/rules'].map((d) => path.join(pkg, d, 'alfred-docs-root.md')).find((f) => fs.existsSync(f));
+        assert.ok(rules !== undefined, 'the install carries its docs-root rule');
         const text = fs.readFileSync(rules, 'utf8');
         fs.writeFileSync(rules, text.replace(/This install's root: `[^`]*`/g, 'This install\'s root: `docs/custom`'));
         const stamp = fs.readFileSync(stampOf(pkg), 'utf8').replace(/(alfred-docs-root=)[0-9a-f]{64}/, `$1${hashItem(rules)}`);
@@ -145,7 +154,7 @@ test('the generated awareness rule of a custom docs root goes: the docs root is 
             fs.mkdirSync(path.join(pkg, docs, 'awareness'), { recursive: true });
             fs.writeFileSync(path.join(pkg, docs, 'awareness', 'AGENTS-AWARENESS.md'), '# x\nbody\n');
         }
-        const { composeAwarenessRule } = require(path.join(SOURCE, 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js'));
+        const { composeAwarenessRule } = require(path.join(SOURCE, 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js')) as AwarenessState;
         const generated = path.join(pkg, '.claude', 'rules', 'alfred-awareness.md');
         fs.mkdirSync(path.dirname(generated), { recursive: true });
         fs.writeFileSync(generated, composeAwarenessRule({ projectRoot: pkg, docs: 'docs/custom' }).text);

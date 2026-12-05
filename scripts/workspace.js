@@ -36,7 +36,7 @@ const stamp = require('./install/stamp.js');
 // (settings.js -> derive-state.js -> hook-prelude.js, and copy.js), whose line 67 runs `layout.applyVariables(<cwd project>)` at load
 // and changes `process.env`, which `role --answer leave` then reads (AC15, AC24 of install-workspace.test.mts).
 const nestedMod = () => require('./install/nested.mts');
-const includeFx = () => require('./workspace-include/effects.js');
+const includeFx = () => require('./workspace-include/effects.mts');
 const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-include/constants.mts');
 const rt = require('./install/runtime.mts');
 const { parseArgs } = require('./install/args.mts');
@@ -749,7 +749,7 @@ function includeVerb(out)
 {
     const { FLAG } = require('./workspace-include/constants.mts');
     const given = Object.values(FLAG).filter(has);
-    const result = require('./workspace-include/effects.js').runInclude({ root: rootArg(), values: Object.fromEntries(given.map((flag) => [flag, arg(flag)])) }, { env, out });
+    const result = require('./workspace-include/effects.mts').runInclude({ root: rootArg(), values: Object.fromEntries(given.map((flag) => [flag, arg(flag)])) }, { env, out });
     if (result.code) throw new Exit(result.code, result.line);
 }
 

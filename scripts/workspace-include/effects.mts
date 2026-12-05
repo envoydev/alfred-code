@@ -1,28 +1,74 @@
-'use strict';
 // workspace-include: the one file of the feature that touches the outside world - the workspace record, the stamp and the
 // output. It gathers what the pure rules in select.mts and keep.mts need, and writes what they decide.
 
-const path = require('node:path');
-const ws = require('../install/workspace.js');
-const stamp = require('../install/stamp.js');
-const recordFile = require('../../stack/hooks/workspace-file.js');
-const select = require('./select.mts');
-const keep = require('./keep.mts');
-const { FLAG, EXIT, READ, WRITE_WHY, ERROR_PREFIX, LINE, TOP_RELS, MIN_BELOW_DEPTH } = require('./constants.mts');
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import wsModule from '../install/workspace.js';
+import stampModule from '../install/stamp.js';
+import recordFileModule from '../../stack/hooks/workspace-file.js';
+import * as select from './select.mts';
+import * as keep from './keep.mts';
+import { FLAG, EXIT, READ, WRITE_WHY, ERROR_PREFIX, LINE, TOP_RELS, MIN_BELOW_DEPTH } from './constants.mts';
 
-const quiet = () => {};
+const require = createRequire(import.meta.url);
+
+type Env = NodeJS.ProcessEnv;
+type Log = (line: string) => void;
+interface RecordView
+{
+    children: string[];
+    includedChildren: string[];
+    includeAsked: string[];
+    keptFor: Record<string, string[]>;
+    ignores: Array<{ category: string; name: string }>;
+}
+interface WorkspaceRead { state: string; file: string; view: RecordView }
+type WorkspaceWrite = { ok: true; why?: undefined; view: RecordView } | { ok: false; why: string; view: RecordView };
+interface SubtreeRow extends select.SubtreeRow { root: string; depth: number }
+// The members of the JavaScript modules this file uses, as their callers here pass and read them (the modules' own
+// inferred types are narrower than that: a default parameter of `[]` reads as `never[]`).
+interface WorkspaceApi
+{
+    workspaceOn: (options: { env: Env; projectRoot: string }) => boolean;
+    readWorkspace: (projectRoot: string, options: { env: Env }) => WorkspaceRead;
+    roleOf: (projectRoot: string, options: { env: Env; log: Log }) => { kind: string };
+    subtree: (projectRoot: string, options: { env: Env; log?: Log }) => SubtreeRow[];
+    sayGarbage: (file: string | null, from: string, log: Log) => void;
+    writeWorkspace: (projectRoot: string, mutate: (record: select.IncludeRecord & { keptFor: Record<string, string[]> }) => void, options: { env: Env; log: Log }) => WorkspaceWrite;
+}
+interface StampApi
+{
+    stampFiles: (at: { projectRoot: string }) => { read: string | null };
+    readOwnPicks: (file: string) => string[] | null;
+}
+interface RecordFileApi
+{
+    low: (text: string) => string;
+    isIgnoreEntry: (...words: string[]) => boolean;
+}
+const ws = wsModule as unknown as WorkspaceApi;
+const stamp = stampModule as unknown as StampApi;
+const recordFile = recordFileModule as unknown as RecordFileApi;
+
+interface Options { env: Env; log?: Log }
+interface IncludeRead { state: string; rows: select.ChildState[]; below: string[]; file: string | null }
+interface IncludeWrite { ok: boolean; code: number; why?: string; rows: select.ChildState[] }
+interface KeepWrite { ok: boolean; code: number; why?: string | undefined; kept: string[]; ignoring: string[] }
+interface Outcome { code: number; line?: string }
+
+const quiet: Log = () => {};
 // A kept key is compared with a child the way the hook's `keptLinesFor` does: case folded where the disk folds it.
-const low = (text) => recordFile.low(text);
-const childRoot = (root, rel) => path.join(root, ...rel.split('/'));
-const writeCode = (why) => (why === WRITE_WHY.locked ? EXIT.locked : EXIT.failed);
-const ignoreLinesOf = (root, rel, env) => ws.readWorkspace(childRoot(root, rel), { env }).view.ignores.map((entry) => `${entry.category} ${entry.name}`);
-const ignoresOf = (root, rels, env) => Object.fromEntries(rels.map((rel) => [rel, ignoreLinesOf(root, rel, env)]));
-const ownPicksOf = (root) => { const file = stamp.stampFiles({ projectRoot: root }).read; return (file && stamp.readOwnPicks(file)) || []; };
+const low = (text: string): string => recordFile.low(text);
+const childRoot = (root: string, rel: string): string => path.join(root, ...rel.split('/'));
+const writeCode = (why: string): number => (why === WRITE_WHY.locked ? EXIT.locked : EXIT.failed);
+const ignoreLinesOf = (root: string, rel: string, env: Env): string[] => ws.readWorkspace(childRoot(root, rel), { env }).view.ignores.map((entry) => `${entry.category} ${entry.name}`);
+const ignoresOf = (root: string, rels: string[], env: Env): Record<string, string[]> => Object.fromEntries(rels.map((rel) => [rel, ignoreLinesOf(root, rel, env)]));
+const ownPicksOf = (root: string): string[] => { const file = stamp.stampFiles({ projectRoot: root }).read; return (file && stamp.readOwnPicks(file)) || []; };
 
 // The root's joined children with their states, and each project below them: { state, rows, below, file }.
-function readInclude(root, { env, log = quiet })
+export function readInclude(root: string, { env, log = quiet }: Options): IncludeRead
 {
-    const none = (state, file = null) => ({ state, rows: [], below: [], file });
+    const none = (state: string, file: string | null = null): IncludeRead => ({ state, rows: [], below: [], file });
     if (!ws.workspaceOn({ env, projectRoot: root })) return none(READ.off);
     const read = ws.readWorkspace(root, { env });
     if (read.state === 'garbage') return none(READ.garbage, read.file);
@@ -33,7 +79,7 @@ function readInclude(root, { env, log = quiet })
 }
 
 // The answer merged into the record under its lock: { ok, code, why, rows }. A usage fault is code 2 with its text in `why`.
-function writeInclude(root, answer, { env, log = quiet })
+export function writeInclude(root: string, answer: select.Answer, { env, log = quiet }: Options): IncludeWrite
 {
     const read = ws.readWorkspace(root, { env });
     if (read.state === 'garbage') { ws.sayGarbage(read.file, root, log); return { ok: false, code: EXIT.failed, why: WRITE_WHY.garbage, rows: [] }; }
@@ -51,12 +97,12 @@ function writeInclude(root, answer, { env, log = quiet })
 }
 
 // `line` kept for each set-aside child that does not ignore it: { ok, code, why, kept, ignoring }.
-function writeKeep(root, line, { env, log = quiet })
+export function writeKeep(root: string, line: string, { env, log = quiet }: Options): KeepWrite
 {
-    const failed = (code, why, ignoring = []) => ({ ok: false, code, why, kept: [], ignoring });
+    const failed = (code: number, why: string | undefined, ignoring: string[] = []): KeepWrite => ({ ok: false, code, why, kept: [], ignoring });
     const read = ws.readWorkspace(root, { env });
     if (read.state === 'garbage') { ws.sayGarbage(read.file, root, log); return failed(EXIT.failed, WRITE_WHY.garbage); }
-    const isEntry = (text) => recordFile.isIgnoreEntry(...text.split(' '));
+    const isEntry = (text: string): boolean => recordFile.isIgnoreEntry(...text.split(' '));
     const targets = keep.keepTargets(read.view, line, ignoresOf(root, select.setAsideRels(read.view), env), isEntry);
     if (targets.error) return failed(EXIT.usage, targets.error);
     if (!targets.kept.length) return { ok: true, code: EXIT.ok, kept: [], ignoring: targets.ignoring };
@@ -66,10 +112,10 @@ function writeKeep(root, line, { env, log = quiet })
 }
 
 // The `subtree()` rows a parent's record sets aside, with each parent's record read once.
-function readAside(top, rows, { env })
+export function readAside(top: string, rows: SubtreeRow[], { env }: { env: Env }): Set<string>
 {
     const rootByRel = new Map(rows.map((row) => [row.rel, row.root]));
-    const views = Object.create(null);
+    const views: Record<string, select.ChildView> = Object.create(null);
     for (const parentRel of new Set(rows.map((row) => row.parentRel).filter((rel) => rel !== null && rel !== undefined)))
     {
         const dir = rootByRel.get(parentRel) || (TOP_RELS.includes(parentRel) ? top : childRoot(top, parentRel));
@@ -80,17 +126,17 @@ function readAside(top, rows, { env })
 
 // What `plan` and `cascade` skip: { skipped, heads, without } - the rels they run nothing in, the ones `plan` names, and a filter
 // that takes a rel list (a disk walk's, say) less the skipped ones.
-function readSkipped(top, rows, { env })
+export function readSkipped(top: string, rows: SubtreeRow[], { env }: { env: Env })
 {
     const skipped = select.skippedRows(rows, readAside(top, rows, { env }));
-    return { skipped, heads: select.asideHeads(rows, skipped), without: (rels) => select.withoutSkipped(rels, skipped, low) };
+    return { skipped, heads: select.asideHeads(rows, skipped), without: (rels: string[]) => select.withoutSkipped(rels, skipped, low) };
 }
 
-const usage = (text) => ({ code: EXIT.usage, line: `${ERROR_PREFIX}${text}` });
-const writeFailure = (result) => (result.why === WRITE_WHY.garbage ? { code: result.code }
+const usage = (text: string | null | undefined): Outcome => ({ code: EXIT.usage, line: `${ERROR_PREFIX}${text}` });
+const writeFailure = (result: { code: number; why?: string | undefined }): Outcome => (result.why === WRITE_WHY.garbage ? { code: result.code }
     : { code: result.code, line: `${ERROR_PREFIX}this project's workspace file could not be written (${result.why})` });
 
-function runRead(read, { env, out })
+function runRead(read: IncludeRead, { env, out }: { env: Env; out: Log }): Outcome
 {
     if (read.state === READ.notRoot) out(LINE.notRoot);
     else if (read.state === READ.noChildren) out(LINE.noChildren);
@@ -98,13 +144,14 @@ function runRead(read, { env, out })
     {
         for (const line of select.lines(read.rows, read.below)) out(line);
         // init-plan.js loads the installer's whole tree, so it is read only here, after every record this run needs.
-        if (require('../init-plan-command.mts').isUnattended(env)) out(LINE.unattended);
+        const { isUnattended } = require('../init-plan-command.mts') as typeof import('../init-plan-command.mts');
+        if (isUnattended(env)) out(LINE.unattended);
     }
     return { code: EXIT.ok };
 }
 
 // The verb: `values` maps each flag the command line named to its value. Returns { code, line } - a line is an error to print last.
-function runInclude({ root, values }, { env, out })
+export function runInclude({ root, values }: { root: string; values: Record<string, string | undefined> }, { env, out }: { env: Env; out: Log }): Outcome
 {
     const faulty = select.flagError(values);
     if (faulty) return usage(faulty);
@@ -113,10 +160,11 @@ function runInclude({ root, values }, { env, out })
     if (read.state === READ.garbage) { ws.sayGarbage(read.file, root, out); return { code: EXIT.failed }; }
     if (Object.hasOwn(values, FLAG.keep))
     {
-        const kept = writeKeep(root, values[FLAG.keep], { env, log: out });
+        const keptLine = values[FLAG.keep] as string;
+        const kept = writeKeep(root, keptLine, { env, log: out });
         if (kept.code === EXIT.usage) return usage(kept.why);
         if (!kept.ok) return writeFailure(kept);
-        for (const line of keep.keepLines(values[FLAG.keep], kept.kept, kept.ignoring)) out(line);
+        for (const line of keep.keepLines(keptLine, kept.kept, kept.ignoring)) out(line);
         if (!kept.kept.length && !kept.ignoring.length) out(LINE.noneAside);
         return { code: EXIT.ok };
     }
@@ -130,5 +178,3 @@ function runInclude({ root, values }, { env, out })
     }
     return runRead(read, { env, out });
 }
-
-module.exports = { readInclude, writeInclude, writeKeep, readAside, readSkipped, runInclude };

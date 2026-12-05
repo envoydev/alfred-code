@@ -1,19 +1,18 @@
-'use strict';
 // workspace-include effects: readAside reads each parent's record once over the subtree() rows and returns the set-aside rels.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const ws = require('./install/workspace.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const { readAside } = require('./workspace-include/effects.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import ws from './install/workspace.js';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+import { readAside } from './workspace-include/effects.mts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-include-effects-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ENV = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct'), ALFRED_CODE_WORKSPACE: '1' };
 
-function folder(top, rel, record)
+function folder(top: string, rel: string, record: Partial<WorkspaceRecord>): string
 {
     const dir = path.join(top, ...rel.split('/'));
     fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
@@ -21,7 +20,7 @@ function folder(top, rel, record)
     putWorkspace(dir, record);
     return fs.realpathSync.native(dir);
 }
-const asideOf = (top) => [...readAside(top, ws.subtree(top, { env: ENV }), { env: ENV })];
+const asideOf = (top: string): string[] => [...readAside(top, ws.subtree(top, { env: ENV }), { env: ENV })];
 
 test('readAside returns a grandchild its middle root set aside, and nothing for a tree that sets none aside', () =>
 {

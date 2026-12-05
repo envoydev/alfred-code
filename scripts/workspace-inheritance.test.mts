@@ -1,20 +1,31 @@
-'use strict';
 // What a workspace root passes to its children, proved end to end: a real root and three children are installed from a
 // clean export of THIS tree (plugin route, the core enabled at user scope through a stub `claude`), then each channel is
 // read from the files and the hooks' own output - skills as links into the root's store, seats un-denied, the core's
 // hooks left on, the root's variables, the rules a child's start sends, and the member index a root's start opens with.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const { spawnSync } = require('node:child_process');
-const { cleanExport } = require('./clean-export.mts');
-const { POSIX_ONLY, scrubStackEnv } = require('./seed-sandbox.mts');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { cleanExport } from './clean-export.mts';
+import { POSIX_ONLY, scrubStackEnv } from './seed-sandbox.mts';
+import { realLong } from './test-paths.mts';
 
-const REPO = path.resolve(__dirname, '..');
+const require = createRequire(import.meta.url);
+
+interface RunResult { code: number | null; out: string; stdout: string }
+interface SettingsJson { permissions?: { deny?: string[] }; enabledPlugins?: Record<string, unknown>; hooks?: { PreToolUse?: unknown[] } }
+// The members of the exported tree's hooks layout this suite calls.
+interface Layout
+{
+    variablesOf: (projectRoot: string, options: { env: NodeJS.ProcessEnv }) => { values: Record<string, string> };
+    applyVariables: (projectRoot: string, env: NodeJS.ProcessEnv) => void;
+}
+
+const REPO = path.resolve(import.meta.dirname, '..');
 const CORE = 'alfred-code@envoydev';
 const SEAT_KEPT = 'code-quality-analyzer';
 const SEAT_ABSENT = 'security-auditor';
@@ -38,14 +49,14 @@ const HOME_DIRS = '.claude/\n.alfred/\n';
 
 const work = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-inherit-')));
 const exportDir = path.join(work, 'export');
-const env = {};
-let installs;
+const env: NodeJS.ProcessEnv = {};
+let installs: Record<string, RunResult>;
 
-const at = (rel = '.') => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
-const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const at = (rel = '.'): string => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
+const readJson = (file: string): SettingsJson => JSON.parse(fs.readFileSync(file, 'utf8'));
+const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
-function buildEnv()
+function buildEnv(): void
 {
     const bin = path.join(work, 'bin');
     fs.mkdirSync(bin);
@@ -61,36 +72,36 @@ function buildEnv()
     scrubStackEnv(env);
 }
 
-function run(cwd, argv, extraEnv = {}, input)
+function run(cwd: string, argv: string[], extraEnv: NodeJS.ProcessEnv = {}, input?: string): RunResult
 {
     const done = spawnSync(process.execPath, argv, { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, input });
     return { code: done.status, out: `${done.stdout || ''}${done.stderr || ''}`, stdout: done.stdout || '' };
 }
 
-const selectionFile = (text) =>
+const selectionFile = (text: string): string =>
 {
     const file = path.join(work, `selection-${crypto.randomBytes(4).toString('hex')}.txt`);
     fs.writeFileSync(file, text);
     return file;
 };
-const installer = () => path.join(exportDir, 'scripts', 'install', 'alfred-code.js');
-const workspaceCli = () => path.join(exportDir, 'scripts', 'workspace.js');
+const installer = (): string => path.join(exportDir, 'scripts', 'install', 'alfred-code.js');
+const workspaceCli = (): string => path.join(exportDir, 'scripts', 'workspace.js');
 
-function git(cwd, ...argv)
+function git(cwd: string, ...argv: string[]): string
 {
     const done = spawnSync('git', argv, { cwd, env, encoding: 'utf8' });
     assert.strictEqual(done.status, 0, `git ${argv.join(' ')} in ${cwd}: ${done.stdout}${done.stderr}`);
     return done.stdout;
 }
 
-function makeGitProject(rel, { ignoreHomes = true } = {})
+function makeGitProject(rel: string, { ignoreHomes = true }: { ignoreHomes?: boolean } = {}): void
 {
     fs.mkdirSync(at(rel), { recursive: true });
     git(work, 'init', '-q', at(rel));
     if (ignoreHomes) put(path.join(at(rel), '.gitignore'), HOME_DIRS);
 }
 
-function installChild(rel, selection)
+function installChild(rel: string, selection: string): RunResult
 {
     const plan = path.join(work, `parent-${crypto.randomBytes(4).toString('hex')}.json`);
     const scope = run(at('.'), [path.join(exportDir, 'scripts', 'install', 'stamp.js'), 'scope', '.']).out.trim();
@@ -101,7 +112,7 @@ function installChild(rel, selection)
     return run(at(rel), args);
 }
 
-function buildWorkspace()
+function buildWorkspace(): Record<string, RunResult>
 {
     cleanExport(REPO, exportDir);
     buildEnv();
@@ -126,7 +137,7 @@ function buildWorkspace()
     return { root, rootRole, api, web, tracked };
 }
 
-function hookOutput(rel, argv, payload, sessionId)
+function hookOutput(rel: string, argv: string[], payload: Record<string, unknown>, sessionId: string): string
 {
     const input = JSON.stringify({ session_id: sessionId, cwd: at(rel), transcript_path: path.join(work, 'none.jsonl'), ...payload });
     const done = run(at(rel), [path.join(exportDir, 'stack', 'hooks', ...HOOK_START), ...argv], { CLAUDE_PROJECT_DIR: at(rel), CLAUDE_PLUGIN_ROOT: exportDir }, input);
@@ -134,22 +145,22 @@ function hookOutput(rel, argv, payload, sessionId)
     return done.stdout;
 }
 
-function contextOf(stdout)
+function contextOf(stdout: string): string
 {
     try { return String(JSON.parse(stdout).hookSpecificOutput.additionalContext || ''); } catch { return ''; }
 }
 
-function startContext(rel, source, part, sessionId = `s-${crypto.randomBytes(3).toString('hex')}`)
+function startContext(rel: string, source: string, part: number, sessionId: string = `s-${crypto.randomBytes(3).toString('hex')}`)
 {
     return contextOf(hookOutput(rel, ['--part', String(part)], { hook_event_name: 'SessionStart', source }, sessionId));
 }
 
-const readOutput = (rel, target, sessionId) => hookOutput(rel, [], {
+const readOutput = (rel: string, target: string, sessionId: string): string => hookOutput(rel, [], {
     hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: path.join(at(target), 'AGENTS.md') }, tool_response: {},
 }, sessionId);
 
-const denyOf = (rel) => ((readJson(path.join(at(rel), '.claude', 'settings.local.json')).permissions || {}).deny || []);
-const realUnderStore = (rel, name) => realLong(path.join(at(rel), '.claude', 'skills', name)).startsWith(path.join(realLong(at('.')), '.alfred', 'stack', 'skills'));
+const denyOf = (rel: string): string[] => ((readJson(path.join(at(rel), '.claude', 'settings.local.json')).permissions || {}).deny || []);
+const realUnderStore = (rel: string, name: string): boolean => realLong(path.join(at(rel), '.claude', 'skills', name)).startsWith(path.join(realLong(at('.')), '.alfred', 'stack', 'skills'));
 
 test.before(() => { if (POSIX_ONLY.skip) return; installs = buildWorkspace(); }, { timeout: TEST_TIMEOUT_MS });
 test.after(() => { fs.rmSync(work, { recursive: true, force: true }); });
@@ -208,8 +219,8 @@ test('hooks: the core rides the user-scope row, so a child run never switches it
 
 test('variables: the root value reaches a hook started in the child, and the child own value wins', POSIX_ONLY, () =>
 {
-    const layout = require(path.join(exportDir, 'stack', 'hooks', 'layout.js'));
-    const valueIn = (rel) => layout.variablesOf(at(rel), { env: { ...env } }).values[VARIABLE_KEY];
+    const layout = require(path.join(exportDir, 'stack', 'hooks', 'layout.js')) as Layout;
+    const valueIn = (rel: string) => layout.variablesOf(at(rel), { env: { ...env } }).values[VARIABLE_KEY];
     assert.strictEqual(valueIn('api'), '7', 'the root key reads 7 in api');
     put(path.join(at('api'), '.alfred', '.variables'), `${VARIABLE_KEY}=3\n`);
     assert.strictEqual(valueIn('api'), '3', 'the child own key wins');
