@@ -60,7 +60,7 @@ test('the listers count a linked skill and a linked agent once', () =>
     assert.deepStrictEqual(inventory.skills.map((r) => r.name), ['linked-skill']);
     assert.deepStrictEqual(inventory.agents.map((r) => r.name), ['linked-seat']);
 
-    const { surface } = require('./session-surface.js');
+    const { surface } = require('./session-surface-command.mts');
     const s = surface(proj, { configDir: path.join(TMP, 'listers-acct'), home: TMP, inventory: { skills: new Set(), rules: new Set(), generated: new Set(), plugins: new Set() } });
     const start = s.rows.filter((r) => r.loadPoint === 'session-start');
     assert.strictEqual(start.filter((r) => r.listing === 'skill').length, 1, 'the floor lists the linked skill once');

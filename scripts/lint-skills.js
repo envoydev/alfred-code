@@ -3169,7 +3169,7 @@ const REALPATH_PINS = {
     'scripts/secrets-run.test.js': 1,
     'scripts/session-scope.test.mts': 1,
     'scripts/session-status.test.mts': 2,
-    'scripts/session-surface.test.js': 1,
+    'scripts/session-surface.test.mts': 1,
     'scripts/shell-guards.test.mts': 7,
     'scripts/shell-writes.test.mts': 1,
     'scripts/source-cache.test.js': 2,

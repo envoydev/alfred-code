@@ -1,26 +1,49 @@
-'use strict';
 // THE SESSION SURFACE MAPS WHAT A FRESH SESSION IS SENT - per load point and owner, on synthetic installs: the
 // project's files, an account dir with a plugin registry, a marketplace and cached plugins whose hooks are tiny
 // node scripts. The real-install run is the temp-project matrix's; these pin the rules the map is built by.
-const test = require('node:test');
-const { isolateHookSuite } = require('./hook-test-env.mts');
-isolateHookSuite({ ownTmp: true });
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { surface, matches, main } = require('./session-surface.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { main, matches, surface } from './session-surface-command.mts';
+import type { Flag, Inventory, Row, Surface, SurfaceOptions } from './session-surface-command.mts';
 
-const INVENTORY = {
+isolateHookSuite({ ownTmp: true });
+const require = createRequire(import.meta.url);
+
+// What a fixture writes: a file's text, or an object written as JSON.
+type Files = Record<string, string | object>;
+// A cached plugin: its files, its marketplace entry and the scope it is installed at.
+interface PluginFixture { files?: Files; entry?: object; scope?: string }
+interface InstallOptions { project?: Files; account?: Files; plugins?: Record<string, PluginFixture>; enabled?: Record<string, boolean> }
+
+// The element a test expects: a failure where the list has none.
+function nth<Item>(list: readonly Item[], index: number): Item
+{
+    const item = list[index];
+    assert.ok(item !== undefined, `the list holds item ${index}`);
+    return item;
+}
+// A found element: a failure where the search came up empty.
+function found<Item>(item: Item | undefined): Item
+{
+    assert.ok(item !== undefined, 'the search found it');
+    return item;
+}
+
+const INVENTORY: Inventory = {
     skills: new Set(['house-skill', 'manual-skill']),
     rules: new Set(['alfred-git', 'ts-conventions']),
     generated: new Set(['alfred-agent-awareness']),
     plugins: new Set(['claude-hud']),
 };
-const roots = [];
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 
-function write(root, files)
+function write(root: string, files: Files): void
 {
     for (const [rel, body] of Object.entries(files))
     {
@@ -29,14 +52,14 @@ function write(root, files)
         fs.writeFileSync(p, typeof body === 'string' ? body : JSON.stringify(body, null, 2));
     }
 }
-const skill = (name, description, extra = '') => `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\n# ${name}\n\nBody of ${name}.\n`;
-const agent = (name, description, tools = 'Read, Grep') => `---\nname: ${name}\ndescription: ${description}\ntools: ${tools}\n---\n\nYou are ${name}.\n`;
+const skill = (name: string, description: string, extra = ''): string => `---\nname: ${name}\ndescription: ${description}\n${extra}---\n\n# ${name}\n\nBody of ${name}.\n`;
+const agent = (name: string, description: string, tools = 'Read, Grep'): string => `---\nname: ${name}\ndescription: ${description}\ntools: ${tools}\n---\n\nYou are ${name}.\n`;
 // A hook that prints `context` as additionalContext for the event it is handed.
-const hookScript = (context, extra = '') => `${extra}\nlet s='';process.stdin.on('data',(d)=>{s+=d;});process.stdin.on('end',()=>{const p=JSON.parse(s);`
+const hookScript = (context: string, extra = ''): string => `${extra}\nlet s='';process.stdin.on('data',(d)=>{s+=d;});process.stdin.on('end',()=>{const p=JSON.parse(s);`
     + `process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:p.hook_event_name,additionalContext:${JSON.stringify(context)}}}));});\n`;
 
 // One install: `project/` and `acct/`; `plugins` maps a spec to { files, entry } - the cache copy and its marketplace entry.
-function install({ project = {}, account = {}, plugins = {}, enabled = {} } = {})
+function install({ project = {}, account = {}, plugins = {}, enabled = {} }: InstallOptions = {})
 {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'surface-')));
     roots.push(root);
@@ -44,12 +67,12 @@ function install({ project = {}, account = {}, plugins = {}, enabled = {} } = {}
     const acct = path.join(root, 'acct');
     fs.mkdirSync(proj, { recursive: true });
     fs.mkdirSync(acct, { recursive: true });
-    const registry = { version: 2, plugins: {} };
-    const markets = {};
-    const catalogs = {};
+    const registry: { version: number; plugins: Record<string, object[]> } = { version: 2, plugins: {} };
+    const markets: Record<string, object> = {};
+    const catalogs: Record<string, object[]> = {};
     for (const [spec, p] of Object.entries(plugins))
     {
-        const [name, market] = spec.split('@');
+        const [name, market] = spec.split('@') as [string, string];
         const cache = path.join(acct, 'plugins', 'cache', market, name, '1.0.0');
         fs.mkdirSync(cache, { recursive: true });
         write(cache, p.files || {});
@@ -60,12 +83,12 @@ function install({ project = {}, account = {}, plugins = {}, enabled = {} } = {}
     for (const [market, list] of Object.entries(catalogs)) write(path.join(acct, 'mp', market), { '.claude-plugin/marketplace.json': { name: market, plugins: list } });
     write(acct, { 'plugins/installed_plugins.json': registry, 'plugins/known_marketplaces.json': markets, ...account });
     const settings = project['.claude/settings.json'];
-    const enabledPlugins = Object.fromEntries(Object.keys(plugins).filter((s) => !(plugins[s].scope === 'user')).map((s) => [s, true]));
+    const enabledPlugins = Object.fromEntries(Object.keys(plugins).filter((s) => !(plugins[s]?.scope === 'user')).map((s) => [s, true]));
     write(proj, { ...project, ...(typeof settings === 'string' ? {} : { '.claude/settings.json': { enabledPlugins: { ...enabledPlugins, ...enabled }, ...(settings || {}) } }) });
-    return { root, proj, acct, run: (opts = {}) => surface(proj, { configDir: acct, inventory: INVENTORY, home: root, ...opts }) };
+    return { root, proj, acct, run: (opts: SurfaceOptions = {}): Surface => surface(proj, { configDir: acct, inventory: INVENTORY, home: root, ...opts }) };
 }
 // main() prints the map; the suite's own stdout stays the runner's.
-function quiet(fn)
+function quiet(fn: () => number): number
 {
     const [out, err] = [process.stdout.write, console.error];
     process.stdout.write = () => true;
@@ -73,8 +96,8 @@ function quiet(fn)
     try { return fn(); }
     finally { process.stdout.write = out; console.error = err; }
 }
-const rowsAt = (s, point) => s.rows.filter((r) => r.loadPoint === point);
-const flagsOf = (s, kind) => s.flags.filter((f) => f.kind === kind);
+const rowsAt = (s: Surface, point: string): Row[] => s.rows.filter((r) => r.loadPoint === point);
+const flagsOf = (s: Surface, kind: string): Flag[] => s.flags.filter((f) => f.kind === kind);
 
 test('a matcher is a name, a | list or a regex; empty and * match everything', () =>
 {
@@ -117,15 +140,15 @@ test('a fresh install: rules, listings and seats land at their load points, each
     const s = fx.run();
 
     const start = rowsAt(s, 'session-start');
-    const rule = start.find((r) => r.source === '.claude/rules/alfred-git.md');
+    const rule = found(start.find((r) => r.source === '.claude/rules/alfred-git.md'));
     assert.equal(rule.owner, 'house');
     assert.equal(rule.chars, "Commit only on the user's word.".length, 'frontmatter and HTML comments are not sent');
-    assert.equal(start.find((r) => r.source.endsWith('alfred-agent-awareness.md')).owner, 'generated');
-    assert.equal(start.find((r) => r.source.endsWith('my-own.md')).owner, 'project');
-    assert.equal(start.find((r) => r.source === '.claude/AGENTS.md').owner, 'generated', 'the stack seeds AGENTS.md');
+    assert.equal(found(start.find((r) => r.source.endsWith('alfred-agent-awareness.md'))).owner, 'generated');
+    assert.equal(found(start.find((r) => r.source.endsWith('my-own.md'))).owner, 'project');
+    assert.equal(found(start.find((r) => r.source === '.claude/AGENTS.md')).owner, 'generated', 'the stack seeds AGENTS.md');
     const scoped = rowsAt(s, 'path-scoped');
     assert.equal(scoped.length, 1);
-    assert.match(scoped[0].note, /paths \*\*\/\*\.ts - names house-skill/);
+    assert.match(nth(scoped, 0).note, /paths \*\*\/\*\.ts - names house-skill/);
     assert.ok(!start.some((r) => r.source.endsWith('ts-conventions.md')), 'a path-scoped rule is not sent at session start');
 
     const listing = start.filter((r) => r.listing === 'skill');
@@ -133,11 +156,11 @@ test('a fresh install: rules, listings and seats land at their load points, each
     assert.equal(s.totals.skillListing.manualOnly, 1, 'a manual-only skill is left out of the listing and counted');
     const seats = start.filter((r) => r.listing === 'agent');
     assert.deepEqual(seats.map((r) => r.source), ['alfred-code:reviewer'], 'a denied seat leaves the listing');
-    assert.equal(seats[0].chars, 'alfred-code:reviewer'.length + 'Use when reviewing.'.length + ' (Tools: Read, Grep)'.length);
+    assert.equal(nth(seats, 0).chars, 'alfred-code:reviewer'.length + 'Use when reviewing.'.length + ' (Tools: Read, Grep)'.length);
     assert.equal(s.totals.agentListing.denied, 1);
     const tool = rowsAt(s, 'per-tool');
     assert.equal(tool.length, 1);
-    assert.match(tool[0].note, /PreToolUse Bash - may deny, timeout 5/);
+    assert.match(nth(tool, 0).note, /PreToolUse Bash - may deny, timeout 5/);
     assert.ok(s.notMeasured.some((n) => /not run/.test(n)), 'without --run-hooks the hook output is named as not measured');
     assert.deepEqual(s.writes, { project: [], stray: [] }, 'a static run writes nothing');
 });
@@ -152,22 +175,22 @@ test("the user's own hook and MCP server stay the project's; a shared event and 
     const cache = path.join(fx.acct, 'plugins', 'cache', 'envoydev', 'alfred-code', '1.0.0');
     write(fx.proj, { '.mcp.json': { mcpServers: { 'my-nav': { command: 'node', args: [`${cache}/server.js`] } } } });
     const s = fx.run();
-    const mine = rowsAt(s, 'per-tool').find((r) => r.source === 'my-hook.js');
+    const mine = found(rowsAt(s, 'per-tool').find((r) => r.source === 'my-hook.js'));
     assert.equal(mine.owner, 'project');
     assert.match(mine.note, /timeout default/, 'an untimed hook is named as running on the default');
     const shared = flagsOf(s, 'shared-event');
     assert.equal(shared.length, 1);
-    assert.match(shared[0].detail, /^PreToolUse Bash: wired by house, project/, 'only the tool both matchers take is shared');
+    assert.match(nth(shared, 0).detail, /^PreToolUse Bash: wired by house, project/, 'only the tool both matchers take is shared');
     const ep = flagsOf(s, 'mcp-endpoint');
     assert.equal(ep.length, 1);
-    assert.match(ep[0].detail, /my-nav \(project \(\.mcp\.json\)\) and nav \(plugin alfred-code@envoydev\)/);
-    assert.ok(!ep[0].detail.includes(fx.acct), 'no machine path in a flag');
-    assert.match(ep[0].detail, /~config\/plugins\/cache/);
+    assert.match(nth(ep, 0).detail, /my-nav \(project \(\.mcp\.json\)\) and nav \(plugin alfred-code@envoydev\)/);
+    assert.ok(!nth(ep, 0).detail.includes(fx.acct), 'no machine path in a flag');
+    assert.match(nth(ep, 0).detail, /~config\/plugins\/cache/);
 });
 
 test('a plugin that lists its commands folder: a command one folder down is on the surface', () =>
 {
-    const command = (description) => `---\ndescription: ${description}\n---\n\nDo it.\n`;
+    const command = (description: string): string => `---\ndescription: ${description}\n---\n\nDo it.\n`;
     const fx = install({
         plugins: {
             'alfred-code@envoydev': {
@@ -197,14 +220,14 @@ test('malformed settings JSON is flagged unreadable and read as empty, never a c
     const s = fx.run();
     const bad = flagsOf(s, 'unreadable');
     assert.equal(bad.length, 2);
-    assert.match(bad[0].detail, /project settings \(\.claude\/settings\.json\) is not valid JSON/);
-    assert.match(bad[1].detail, /\.mcp\.json is not valid JSON/);
+    assert.match(nth(bad, 0).detail, /project settings \(\.claude\/settings\.json\) is not valid JSON/);
+    assert.match(nth(bad, 1).detail, /\.mcp\.json is not valid JSON/);
 });
 
 test('an enabled plugin missing from the cache is a dangling row of its own', () =>
 {
     const fx = install({ enabled: { 'ghost@envoydev': true } });
-    assert.match(flagsOf(fx.run(), 'dangling')[0].detail, /ghost@envoydev is enabled \(project\) but not in the plugin cache/);
+    assert.match(nth(flagsOf(fx.run(), 'dangling'), 0).detail, /ghost@envoydev is enabled \(project\) but not in the plugin cache/);
 });
 
 test("a seat granted a server the install does not run is a dangling cite; a hidden plugin's server is not", () =>
@@ -223,7 +246,7 @@ test("a seat granted a server the install does not run is a dangling cite; a hid
     });
     const dangling = flagsOf(fx.run(), 'dangling');
     assert.equal(dangling.length, 1, 'one flag per seat, and none for a seat whose grants all resolve');
-    assert.equal(dangling[0].detail, 'seat alfred-code:gatherer is granted mcp__plugin_chrome-control_chrome-control - no such server in this install'); // mcp-fixture
+    assert.equal(nth(dangling, 0).detail, 'seat alfred-code:gatherer is granted mcp__plugin_chrome-control_chrome-control - no such server in this install'); // mcp-fixture
 });
 
 test('--run-hooks captures each injection at its load point; a turn is one prompt, not the samples summed', () =>
@@ -241,13 +264,13 @@ test('--run-hooks captures each injection at its load point; a turn is one promp
         },
     });
     const s = fx.run({ runHooks: true });
-    const start = rowsAt(s, 'session-start').find((r) => r.source === 'start.js');
+    const start = found(rowsAt(s, 'session-start').find((r) => r.source === 'start.js'));
     assert.equal(start.chars, 'The memory tag is project:x.'.length);
     assert.match(start.note, /SessionStart:startup - exit 0/);
     assert.equal(rowsAt(s, 'compaction').filter((r) => r.source === 'start.js').length, 0, "a 'startup' matcher does not run after compaction");
     assert.equal(rowsAt(s, 'per-turn').length, 2, 'one row per sample prompt');
     assert.equal(s.totals.perLoadPoint['per-turn'], 'Keep answers short.'.length);
-    assert.match(rowsAt(s, 'stop')[0].note, /Stop - may block the stop/, 'a Stop hook is listed, never run');
+    assert.match(nth(rowsAt(s, 'stop'), 0).note, /Stop - may block the stop/, 'a Stop hook is listed, never run');
     assert.deepEqual(s.writes.stray, []);
 });
 
@@ -280,7 +303,7 @@ test('a hook past its timeout is flagged, never waited out', () =>
     const started = Date.now();
     const s = fx.run({ runHooks: true });
     assert.ok(Date.now() - started < 4500, 'the probe stops at the hook timeout');
-    assert.match(flagsOf(s, 'hook-timeout')[0].detail, /slow\.js on SessionStart:startup ran past 1s/);
+    assert.match(nth(flagsOf(s, 'hook-timeout'), 0).detail, /slow\.js on SessionStart:startup ran past 1s/);
 });
 
 test('a hook that writes outside the project fails the run; one that writes inside is listed', () =>
@@ -294,7 +317,7 @@ test('a hook that writes outside the project fails the run; one that writes insi
     const s = fx.run({ runHooks: true, configDir: fx.acct });
     assert.deepEqual(s.writes.project, [path.join('.alfred', 'docs', 'ledger.jsonl')]);
     assert.equal(s.writes.stray.length, 1);
-    assert.match(flagsOf(s, 'stray-write')[0].detail, /~config\/leak\.txt/);
+    assert.match(nth(flagsOf(s, 'stray-write'), 0).detail, /~config\/leak\.txt/);
     fs.rmSync(path.join(fx.acct, 'leak.txt'));
     assert.equal(quiet(() => main([fx.proj, '--config-dir', fx.acct, '--run-hooks'])), 1);
 });
@@ -323,14 +346,14 @@ test('a project seat held as a folder <name>/<name>.md is listed beside a flat o
     } });
     const rows = fx.run().rows.filter((r) => r.listing === 'agent' && r.owner === 'project');
     assert.deepEqual(rows.map((r) => r.source).sort(), ['both', 'flat', 'folded']);
-    const chars = (name) => rows.find((r) => r.source === name).chars;
+    const chars = (name: string): number => found(rows.find((r) => r.source === name)).chars;
     assert.strictEqual(chars('both') - chars('flat'), 'Use when the folder is read.'.length - 'Use when flat.'.length, 'one listing, from the folder');
 });
 
 test('the listing budget: at, one under and one over', () =>
 {
     // window 1000 tokens x 0.01 x 4 chars = 40; an entry costs its listed name plus its description.
-    const at = (descLength) => install({ project: { '.claude/skills/ab/SKILL.md': skill('ab', 'x'.repeat(descLength)) } }).run({ window: 1000, listingFraction: 0.01 });
+    const at = (descLength: number): Surface => install({ project: { '.claude/skills/ab/SKILL.md': skill('ab', 'x'.repeat(descLength)) } }).run({ window: 1000, listingFraction: 0.01 });
     const exact = at(38);
     assert.equal(exact.totals.skillListing.chars, 40);
     assert.equal(exact.totals.skillListing.status, 'at');
@@ -338,7 +361,7 @@ test('the listing budget: at, one under and one over', () =>
     assert.equal(at(37).totals.skillListing.status, 'within');
     const over = at(39);
     assert.equal(over.totals.skillListing.status, 'over');
-    assert.match(flagsOf(over, 'listing-budget')[0].detail, /41 chars is over the 40 budget/);
+    assert.match(nth(flagsOf(over, 'listing-budget'), 0).detail, /41 chars is over the 40 budget/);
     assert.ok(exact.notMeasured.some((n) => /bundled skills share the 40-char listing budget and are not counted - 'at' is the stack's/.test(n)),
         "the harness's own skills are named as outside the count");
     const none = install().run({ window: 1000 });
@@ -365,7 +388,7 @@ test('an injection that repeats a rule is flagged as paid twice', () =>
     const s = fx.run({ runHooks: true });
     const overlap = flagsOf(s, 'injection-overlap');
     assert.equal(overlap.length, 1);
-    assert.ok(overlap[0].detail.includes('hook:house:echo.js:SessionStart') && overlap[0].detail.includes('rule:.claude/rules/alfred-git.md'), overlap[0].detail);
+    assert.ok(nth(overlap, 0).detail.includes('hook:house:echo.js:SessionStart') && nth(overlap, 0).detail.includes('rule:.claude/rules/alfred-git.md'), nth(overlap, 0).detail);
 });
 
 test('the rule loader\'s store rules count once with its hook run, and are no overlap with the text that sent them', () =>
@@ -399,7 +422,7 @@ test('a bare name beside a namespaced one shadows it; two namespaces sharing a n
     });
     const s = fx.run();
     assert.equal(flagsOf(s, 'name-shadow').length, 1, 'the project skill shadows');
-    assert.equal(s.rows.find((r) => r.note === 'skill listing claude-hud:setup').owner, 'plugin:claude-hud', 'a plugin the stack installs is its own owner');
+    assert.equal(found(s.rows.find((r) => r.note === 'skill listing claude-hud:setup')).owner, 'plugin:claude-hud', 'a plugin the stack installs is its own owner');
     const two = install({ plugins: {
         'alfred-code@envoydev': { files: { 'commands/setup.md': '---\ndescription: a\n---\n' } },
         'claude-hud@claude-hud': { files: { 'commands/setup.md': '---\ndescription: b\n---\n' } },
@@ -413,7 +436,7 @@ test('an @import in a memory file is followed; a bare @word is not an import', (
     const fx = install({ project: { 'CLAUDE.md': '# Top\n\n@docs/run-book.md\n@Stop is an event name.\n', 'docs/run-book.md': 'Run npm test.\n', '.claude/AGENTS.md': 'ignored beside a CLAUDE.md\n' } });
     const start = rowsAt(fx.run(), 'session-start');
     assert.deepEqual(start.map((r) => r.source), ['CLAUDE.md', 'docs/run-book.md'], 'a path prints with forward slashes on every OS');
-    assert.match(start[1].note, /imported by CLAUDE\.md/);
+    assert.match(nth(start, 1).note, /imported by CLAUDE\.md/);
 });
 
 test('imports: four hops deep, never from a code span or a fenced block', () =>
@@ -448,13 +471,13 @@ test('a plugin under a moved plugins root (CLAUDE_CODE_PLUGIN_CACHE_DIR) is read
     fs.renameSync(path.join(fx.acct, 'plugins'), moved);
     const reg = path.join(moved, 'installed_plugins.json');
     const j = JSON.parse(fs.readFileSync(reg, 'utf8'));
-    for (const rows of Object.values(j.plugins)) for (const r of rows) r.installPath = r.installPath.replace(path.join(fx.acct, 'plugins'), moved);
+    for (const rows of Object.values<{ installPath: string }[]>(j.plugins)) for (const r of rows) r.installPath = r.installPath.replace(path.join(fx.acct, 'plugins'), moved);
     fs.writeFileSync(reg, JSON.stringify(j));
     const s = fx.run({ env: { ...process.env, CLAUDE_CODE_PLUGIN_CACHE_DIR: moved } });
     assert.deepEqual(flagsOf(s, 'dangling'), [], 'no dangling row');
     assert.ok(rowsAt(s, 'session-start').some((r) => r.listing === 'skill' && /alfred-code:core$/.test(r.note)), 'the moved plugin\'s skill is listed');
     const unmoved = fx.run({ env: { ...process.env, CLAUDE_CODE_PLUGIN_CACHE_DIR: '' } });
-    assert.match(flagsOf(unmoved, 'dangling')[0].detail, /alfred-code@envoydev is enabled \(project\) but not in the plugin cache/, 'unset, the config dir\'s plugins/ is read');
+    assert.match(nth(flagsOf(unmoved, 'dangling'), 0).detail, /alfred-code@envoydev is enabled \(project\) but not in the plugin cache/, 'unset, the config dir\'s plugins/ is read');
 });
 test('4c surface: a store rule is named from the project as given when the loader spells its real path another way', { skip: process.platform === 'win32' && 'a link needs privilege here' }, () =>
 {
@@ -462,11 +485,12 @@ test('4c surface: a store rule is named from the project as given when the loade
     const fx = install({ project: { '.git/HEAD': 'x', '.claude/alfred-code.stamp': 'source: test\n', '.alfred/stack/rules/alfred-security.md': 'Never print a credential.\n' } });
     const other = path.join(fx.root, 'long-name');
     fs.symlinkSync(fx.proj, other, 'dir');
-    const native = fs.realpathSync.native;
-    fs.realpathSync.native = (p, ...rest) => { const r = native(p, ...rest); return r.startsWith(fx.proj) ? other + r.slice(fx.proj.length) : r; };
-    let rows;
+    const realpath = fs.realpathSync as { native: typeof fs.realpathSync.native };
+    const native = realpath.native;
+    realpath.native = ((...args: Parameters<typeof native>) => { const r = String(native(...args)); return r.startsWith(fx.proj) ? other + r.slice(fx.proj.length) : r; }) as typeof native;
+    let rows: Row[];
     try { rows = rowsAt(fx.run(), 'session-start'); }
-    finally { fs.realpathSync.native = native; }
+    finally { realpath.native = native; }
     assert.ok(rows.some((r) => r.source === '.alfred/stack/rules/alfred-security.md'), JSON.stringify(rows.map((r) => r.source)));
 });
 test('4c surface: the status floor counts the rules the loader sends, a root\'s included, and a native rule once', () =>
@@ -488,7 +512,7 @@ test('4c surface: the status floor counts the rules the loader sends, a root\'s 
     assert.ok(store, `a store rule is a session-start row: ${JSON.stringify(start.map((r) => r.source))}`);
     assert.equal(store.owner, 'project', 'owned by the inventory, which lists no alfred-security here');
     assert.equal(store.chars, 'Never print a credential.'.length);
-    assert.equal(rowsAt(fx.run(), 'path-scoped').find((r) => /ts-conventions/.test(r.source)).owner, 'house', 'a listed rule is the house\'s');
+    assert.equal(found(rowsAt(fx.run(), 'path-scoped').find((r) => /ts-conventions/.test(r.source))).owner, 'house', 'a listed rule is the house\'s');
     assert.ok(rowsAt(fx.run(), 'path-scoped').some((r) => r.source === '.alfred/stack/rules/ts-conventions.md'), 'a scoped store rule');
 
     const root = fx.proj;
@@ -501,7 +525,7 @@ test('4c surface: the status floor counts the rules the loader sends, a root\'s 
 
 // ---- stage 5: the members a session entered, from the rule loader's markers ---------------------------------------------
 const K1 = 'a1b2c3d4e5f6';
-function markers(proj, list)
+function markers(proj: string, list: [string, string][]): void
 {
     const dir = path.join(proj, '.alfred', 'state', 'sessions');
     fs.mkdirSync(dir, { recursive: true });
@@ -514,7 +538,7 @@ function markers(proj, list)
     });
 }
 const X = 'api/.alfred/stack/rules/x.md';
-const BASE_MARKS = [[`rules-s0-main-m-${K1}-1`, '/ api 100 s0 main\n#head\n'], [`rules-s1-main-m-${K1}-1`, '/ api 4200 s1 main\n#head\nown\n'],
+const BASE_MARKS: [string, string][] = [[`rules-s0-main-m-${K1}-1`, '/ api 100 s0 main\n#head\n'], [`rules-s1-main-m-${K1}-1`, '/ api 4200 s1 main\n#head\nown\n'],
     [`rules-s1-main-m-${K1}-2`, `/ api 900 s1 main\n/ not sent: ${X}\nb\n`]];
 
 test('surface: the members a session entered are listed from its markers', () =>
@@ -523,7 +547,7 @@ test('surface: the members a session entered are listed from its markers', () =>
     markers(fx.proj, BASE_MARKS);
     const s = fx.run();
     assert.deepStrictEqual(s.members, [{ member: 'api', actor: 'main', parts: 2, chars: 5100, unsent: [X] }]);
-    const text = require('./session-surface.js').render(s);
+    const text = (require('./session-surface.js') as typeof import('./session-surface.js')).render(s);
     assert.ok(text.includes('MEMBERS ENTERED\n  api  main  2 part(s), 5100 chars'), text);
     assert.ok(text.includes(`  api  main  not sent - past part 5: ${X}`));
 });
