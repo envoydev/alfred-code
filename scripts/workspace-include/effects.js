@@ -98,7 +98,7 @@ function runRead(read, { env, out })
     {
         for (const line of select.lines(read.rows, read.below)) out(line);
         // init-plan.js loads the installer's whole tree, so it is read only here, after every record this run needs.
-        if (require('../init-plan.js').isUnattended(env)) out(LINE.unattended);
+        if (require('../init-plan-command.mts').isUnattended(env)) out(LINE.unattended);
     }
     return { code: EXIT.ok };
 }

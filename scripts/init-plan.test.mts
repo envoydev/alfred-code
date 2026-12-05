@@ -1,31 +1,32 @@
-'use strict';
 // init-plan.js - what /alfred-code:init does in THIS project, stated by a script so the command
 // never infers it: the machine-level installs the kept plugins need (probed, each with its exact
 // command), then the captures whose skill AND seat the install lists, in the fixed order. The stack ships no MCP server
 // since 2.10.1, so no uv, Python, browser, index or model is on the list.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { plan, render, unattended, isUnattended, DESTRUCTIVE_MACHINE } from './init-plan-command.mts';
+import { putWorkspace } from './workspace-fixture.mts';
+import type { WorkspaceRecord } from './workspace-fixture.mts';
 
-const { plan, render } = require('./init-plan.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
-
-const SCRIPT = path.join(__dirname, 'init-plan.js');
+const require = createRequire(import.meta.url);
+const SCRIPT = path.join(import.meta.dirname, 'init-plan.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'init-plan-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
-function project({ settings } = {})
+function project({ settings }: { settings?: object } = {}): string
 {
     const root = path.join(TMP, `p-${seq++}`);
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
     if (settings) fs.writeFileSync(path.join(root, '.claude', 'settings.json'), JSON.stringify(settings));
     return root;
 }
-const INV = (over = {}) => ({
+const INV = (over: Record<string, unknown> = {}) => ({
     skills: ['capture-awareness'],
     agents: ['related-project-analyzer', 'architecture-analyzer', 'code-style-analyzer'],
     plugins: [{ name: 'alfred-code', scope: 'project' }, { name: 'csharp-lsp', scope: 'project' }],
@@ -33,14 +34,15 @@ const INV = (over = {}) => ({
     ...over,
 });
 const ACCT = path.join(TMP, 'acct');   // never the real account's settings
-const E = (extra = {}) => ({ CLAUDE_CONFIG_DIR: ACCT, HOME: path.join(TMP, 'home'), ...extra });
+const E = (extra: Record<string, string | undefined> = {}) => ({ CLAUDE_CONFIG_DIR: ACCT, HOME: path.join(TMP, 'home'), ...extra });
 const NONE = { has: () => false, file: () => false };
-const lineOf = (lines, re) => lines.find((l) => re.test(l)) || '';
+const lineOf = (lines: string[], re: RegExp): string => lines.find((l) => re.test(l)) || '';
 
 test('machine: nothing installed - the kept language servers, then the hud; no server item on any OS', () =>
 {
     const root = project();
-    for (const platform of ['darwin', 'linux', 'win32'])
+    const platforms: NodeJS.Platform[] = ['darwin', 'linux', 'win32'];
+    for (const platform of platforms)
     {
         const lines = render(plan({ inv: INV(), root, platform, env: E(), probe: NONE }));
         assert.match(lineOf(lines, /^machine: csharp-ls /), /^machine: csharp-ls - blocked: needs the \.NET 10 SDK \(dotnet\) first/);
@@ -68,14 +70,14 @@ test('machine: the claude-hud item - skip without it, missing with its one comma
     fs.writeFileSync(path.join(cached, 'dist', 'index.js'), '');
     fs.writeFileSync(path.join(acct, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'claude-hud@claude-hud': [{ scope: 'user', installPath: cached, version: '0.8.0' }] } }));
     const missing = render(plan({ inv: INV(), root, env, probe: NONE }));
-    const command = `node "${path.join(__dirname, 'hud-statusline.js')}" --config-dir "${acct}" --project "${root}"`;
+    const command = `node "${path.join(import.meta.dirname, 'hud-statusline.js')}" --config-dir "${acct}" --project "${root}"`;
     // The keys the row adds ride the command as a shell comment: named in the ask, inert when run.
     assert.strictEqual(lineOf(missing, HUD),
         `machine: claude-hud status line + compact layout - missing: ${command} # adds 13 claude-hud keys: lineLayout, showSeparators, display (8), gitStatus (2), statusLine.refreshInterval`);
-    assert.match(missing[missing.length - 1], /^init-plan: 1 to install, 1 blocked, /, 'counted with the other missing items - one ask');
+    assert.match(missing[missing.length - 1] ?? '', /^init-plan: 1 to install, 1 blocked, /, 'counted with the other missing items - one ask');
 
     // Applied: nothing left to do.
-    const r = spawnSync(process.execPath, [path.join(__dirname, 'hud-statusline.js'), '--config-dir', acct], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(TMP, 'home') } });
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'hud-statusline.js'), '--config-dir', acct], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(TMP, 'home') } });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     assert.strictEqual(hudLine(), 'machine: claude-hud status line + compact layout - present');
 
@@ -86,7 +88,7 @@ test('machine: the claude-hud item - skip without it, missing with its one comma
     fs.writeFileSync(settings0, JSON.stringify(doc));
     const refresh = render(plan({ inv: INV(), root, env, probe: NONE }));
     assert.strictEqual(lineOf(refresh, HUD), `machine: claude-hud status line + compact layout - refresh: ${command}`);
-    assert.match(refresh[refresh.length - 1], /^init-plan: 1 to install, 1 blocked, /, 'a refresh is one of the ask\'s options');
+    assert.match(refresh[refresh.length - 1] ?? '', /^init-plan: 1 to install, 1 blocked, /, 'a refresh is one of the ask\'s options');
 
     // A status line the user owns, with the hud keys already in: not an option, one line naming the way over.
     const settings = path.join(acct, 'settings.json');
@@ -116,13 +118,13 @@ test('machine: a project-scope claude-hud gets its status line in this project\'
     const cached = path.join(acct, 'plugins', 'cache', 'claude-hud', 'claude-hud', '0.8.0');
     fs.mkdirSync(path.join(cached, 'dist'), { recursive: true });
     fs.writeFileSync(path.join(cached, 'dist', 'index.js'), '');
-    const rows = (projectPath) => fs.writeFileSync(path.join(acct, 'plugins', 'installed_plugins.json'),
+    const rows = (projectPath: string): void => fs.writeFileSync(path.join(acct, 'plugins', 'installed_plugins.json'),
         JSON.stringify({ version: 2, plugins: { 'claude-hud@claude-hud': [{ scope: 'project', projectPath, installPath: cached, version: '0.8.0' }] } }));
     rows(path.join(TMP, 'another-project'));
     assert.strictEqual(hudLine(), 'machine: claude-hud status line + compact layout - skip: claude-hud is not installed for this project or this account', 'another project\'s row serves nothing here');
     rows(root);
     assert.match(hudLine(), / - missing: node .* --project /);
-    const r = spawnSync(process.execPath, [path.join(__dirname, 'hud-statusline.js'), '--config-dir', acct, '--project', root], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(TMP, 'home') } });
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'hud-statusline.js'), '--config-dir', acct, '--project', root], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(TMP, 'home') } });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /statusLine written - .*in the project \(\.claude\/settings\.local\.json\)/);
     const local = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.local.json'), 'utf8'));
@@ -160,7 +162,7 @@ test('machine: everything present is reported present, and csharp-ls is asked on
     const probe = { has: () => true };
     const lines = render(plan({ inv: INV(), root, platform: 'linux', env: E(), probe }));
     assert.ok(lines.includes('machine: csharp-ls - present'), lines.join('\n'));
-    assert.match(lines[lines.length - 1], /^init-plan: 0 to install, 0 blocked, /);
+    assert.match(lines[lines.length - 1] ?? '', /^init-plan: 0 to install, 0 blocked, /);
     const noLsp = render(plan({ inv: INV({ plugins: [{ name: 'alfred-code', scope: 'project' }] }), root, platform: 'linux', env: E(), probe }));
     assert.ok(!noLsp.some((l) => /csharp-ls/.test(l)));
     const dotnetOnly = render(plan({ inv: INV(), root, platform: 'linux', env: E(), probe: { ...probe, has: (b) => b !== 'csharp-ls' }, }));
@@ -193,7 +195,7 @@ test('machine: a server whose TypeScript has no tsserver.js is missing, with the
 {
     const root = project();
     const ts = INV({ plugins: [{ name: 'alfred-code', scope: 'project' }, { name: 'typescript-lsp', scope: 'project' }] });
-    const has = (b) => b === 'typescript-language-server';
+    const has = (b: string): boolean => b === 'typescript-language-server';
     const broken = render(plan({ inv: ts, root, platform: 'linux', env: E(), probe: { ...NONE, has, tsServer: () => 'missing' } }));
     assert.match(lineOf(broken, /^machine: typescript-language-server /),
         /^machine: typescript-language-server - missing: npm install -g typescript@6 # .*tsserver\.js/);
@@ -206,7 +208,7 @@ test('machine: a server whose TypeScript has no tsserver.js is missing, with the
 
 test('a plan path is project-relative inside, absolute outside, and forward-slashed on one drive or two', () =>
 {
-    const { shownPath } = require('./init-plan.js');
+    const { shownPath } = require('./init-plan-command.mts') as typeof import('./init-plan-command.mts');
     const w = path.win32;
     assert.strictEqual(shownPath('C:\\t\\proj', 'C:\\t\\proj\\notes\\ai\\A.md', w), 'notes/ai/A.md');
     // one drive - a real Windows machine: this printed C:\a\repo\... before
@@ -223,7 +225,7 @@ test('captures: the fixed order; run, done and skip each say why; the library co
     fs.mkdirSync(path.join(root, 'notes', 'ai', 'awareness'), { recursive: true });
     fs.writeFileSync(path.join(root, 'notes', 'ai', 'awareness', 'ARCHITECTURE-AWARENESS.md'), '# map\n');
     const inv = INV({ left_out: ['agent code-style-analyzer'] });
-    const captures = () => render(plan({ inv, root, platform: 'linux', env: E(), probe: NONE, pluginRoot: path.join(__dirname, '..') }))
+    const captures = () => render(plan({ inv, root, platform: 'linux', env: E(), probe: NONE, pluginRoot: path.join(import.meta.dirname, '..') }))
         .filter((l) => l.startsWith('capture:'));
     const lines = captures();
     assert.deepStrictEqual(lines.map((l) => l.split(' - ')[0]), ['architecture', 'project-code-style', 'project', 'related-projects', 'agents'].map((t) => `capture: capture-awareness ${t}`));
@@ -231,7 +233,7 @@ test('captures: the fixed order; run, done and skip each say why; the library co
     assert.strictEqual(lines[1], 'capture: capture-awareness project-code-style - skip: its seat code-style-analyzer is switched off');
     // A path outside the project is printed with forward slashes on every OS: init reads it through Bash, where a
     // backslash is an escape (windows-2025 CI printed `D:/a/...` against a native-separator expectation).
-    const libPath = (skill) => path.join(__dirname, '..', 'stack', 'skills', skill, 'SKILL.md').split(path.sep).join('/');
+    const libPath = (skill: string): string => path.join(import.meta.dirname, '..', 'stack', 'skills', skill, 'SKILL.md').split(path.sep).join('/');
     // The parts with no seat run whenever the skill is installed: each decides from disk whether it has work.
     assert.strictEqual(lines[2], `capture: capture-awareness project - run: read ${libPath('capture-awareness')}`);
     // A library copy wins over the plugin's; an awareness doc on disk is no 'done' - each part decides from disk.
@@ -264,31 +266,31 @@ test('captures: one row per awareness part', () =>
         `capture: capture-awareness related-projects - ${read}`,
         `capture: capture-awareness agents - ${read}`,
     ], 'related-projects runs INLINE without its opt-in seat');
-    assert.match(render(plan({ inv: INV({ agents: ['architecture-analyzer'] }), root, platform: 'linux', env: E(), probe: NONE })).find((l) => l.startsWith('init-plan:')), /4 captures to run$/);
+    assert.match(render(plan({ inv: INV({ agents: ['architecture-analyzer'] }), root, platform: 'linux', env: E(), probe: NONE })).find((l) => l.startsWith('init-plan:')) ?? '', /4 captures to run$/);
 });
 
 // AC-4 (2026-11-10): session be3a0031 planned the architecture and code-style captures on a root holding six child
 // repositories and no repository of its own - each child is the project those captures describe.
 test('captures: a workspace root with no repository of its own plans no architecture or code-style capture', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const GIT = E({ PATH: process.env.PATH });
     const BARE = 'skip: a workspace root with no repository of its own - each child captures its own';
-    const withChildren = (n, record) =>
+    const withChildren = (n: number, record?: Partial<WorkspaceRecord>): string =>
     {
         const root = project();
         for (let i = 0; i < n; i++) execFileSync('git', ['init', '-q', path.join(root, `child-${i}`)]);
         if (record) putWorkspace(root, record);
         return root;
     };
-    const rows = (root, env = GIT) =>
+    const rows = (root: string, env: NodeJS.ProcessEnv = GIT) =>
     {
         const lines = render(plan({ inv: INV(), root, platform: process.platform, env, probe: NONE }));
         return { seats: lines.filter((l) => /^capture: capture-awareness (?:architecture|project-code-style) - /.test(l)).map((l) => l.split(' - ').slice(1).join(' - ')),
             count: lineOf(lines, /^init-plan:/).replace(/.* blocked, /, '') };
     };
-    for (const [name, root] of [['six git children, no record', withChildren(6)], ['two git children, no record (at)', withChildren(2)],
-        ['a role root record, one git child', withChildren(1, { role: 'root' })]])
+    const bareRoots: [string, string][] = [['six git children, no record', withChildren(6)], ['two git children, no record (at)', withChildren(2)],
+        ['a role root record, one git child', withChildren(1, { role: 'root' })]];
+    for (const [name, root] of bareRoots)
     {
         const r = rows(root);
         assert.deepStrictEqual(r.seats, [BARE, BARE], name);
@@ -296,8 +298,9 @@ test('captures: a workspace root with no repository of its own plans no architec
     }
     const inited = withChildren(6);
     execFileSync('git', ['init', '-q', inited]);
-    for (const [name, root, env] of [['the same root after git init', inited, GIT], ['one git child, no record (one under)', withChildren(1), GIT],
-        ['no git on PATH', withChildren(6), E({ PATH: path.join(TMP, 'no-bin') })]])
+    const unrecorded: [string, string, NodeJS.ProcessEnv][] = [['the same root after git init', inited, GIT], ['one git child, no record (one under)', withChildren(1), GIT],
+        ['no git on PATH', withChildren(6), E({ PATH: path.join(TMP, 'no-bin') })]];
+    for (const [name, root, env] of unrecorded)
     {
         const r = rows(root, env);
         assert.ok(r.seats.every((d) => d.startsWith('run: ')), `${name}: ${r.seats}`);
@@ -309,9 +312,8 @@ test('captures: a workspace root with no repository of its own plans no architec
 // reads it the same way), and a child linked to a repository is a child checkout.
 test('captures: a workspace root under a dotfiles repository at HOME, or with linked child checkouts, plans no seat capture', () =>
 {
-    const { execFileSync } = require('node:child_process');
     const BARE = 'skip: a workspace root with no repository of its own - each child captures its own';
-    const seats = (root, env) => render(plan({ inv: INV(), root, platform: process.platform, env, probe: NONE }))
+    const seats = (root: string, env: NodeJS.ProcessEnv): string[] => render(plan({ inv: INV(), root, platform: process.platform, env, probe: NONE }))
         .filter((l) => /^capture: capture-awareness (?:architecture|project-code-style) - /.test(l)).map((l) => l.split(' - ').slice(1).join(' - '));
     const home = path.join(TMP, `dotfiles-${seq++}`);
     fs.mkdirSync(home, { recursive: true });
@@ -336,7 +338,7 @@ test('CLI: probes the machine on PATH, reads the plan-out file, refuses a missin
     const root = project();
     const bin = path.join(root, 'bin');
     fs.mkdirSync(bin);
-    const stub = (name, body) => { fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`); fs.chmodSync(path.join(bin, name), 0o755); };
+    const stub = (name: string, body: string): void => { fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`); fs.chmodSync(path.join(bin, name), 0o755); };
     stub('uv', 'echo "uv 0.9.0"');
     stub('dotnet', 'exit 0');
     const inv = path.join(root, 'installed.json');
@@ -347,7 +349,7 @@ test('CLI: probes the machine on PATH, reads the plan-out file, refuses a missin
     const lines = r.stdout.trim().split('\n');
     assert.ok(!lines.some((l) => /^machine: (uv|python)/.test(l)), `a uv on PATH is no item: ${r.stdout}`);
     assert.ok(lines.includes('machine: csharp-ls - missing: dotnet tool install --global csharp-ls'), r.stdout);
-    assert.match(lines[lines.length - 1], /^init-plan: 1 to install, 0 blocked, 5 captures to run$/);
+    assert.match(lines[lines.length - 1] ?? '', /^init-plan: 1 to install, 0 blocked, 5 captures to run$/);
 
     const missing = spawnSync(process.execPath, [SCRIPT, '--installed', path.join(root, 'nope.json'), '--root', root], { env, encoding: 'utf8' });
     assert.strictEqual(missing.status, 2);
@@ -368,8 +370,8 @@ test('captures: at local scope the docs root is the personal file\'s, at project
     fs.mkdirSync(path.join(root, 'docs', 'mine', 'awareness'), { recursive: true });
     fs.writeFileSync(path.join(root, 'docs', 'mine', 'awareness', 'ARCHITECTURE-AWARENESS.md'), '# map\n');
     const line = () => render(plan({ inv: INV(), root, platform: 'linux', env: E(), probe: NONE }))
-        .find((l) => l.startsWith('capture: capture-awareness architecture'));
-    const stamp = (scope) => fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), `source: x\nscope: ${scope}\n`);
+        .find((l) => l.startsWith('capture: capture-awareness architecture')) ?? '';
+    const stamp = (scope: string): void => fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), `source: x\nscope: ${scope}\n`);
     stamp('local');
     assert.strictEqual(line(), 'capture: capture-awareness architecture - done: docs/mine/awareness/ARCHITECTURE-AWARENESS.md exists');
     stamp('project');
@@ -380,11 +382,15 @@ test('captures: at local scope the docs root is the personal file\'s, at project
 // (the shared-rules pin covers only the 'agent-capabilities LAST' clause, which is how the template drifted).
 test('capture order: setup-plugin/references/post-install.md names the captures in CAPTURES order', () =>
 {
-    const { CAPTURES } = require('./init-plan.js');
+    const { CAPTURES } = require('./init-plan-command.mts') as typeof import('./init-plan-command.mts');
     const names = CAPTURES.map((c) => `${c.skill} ${c.topic}`);
-    const text = fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', 'references', 'post-install.md'), 'utf8');
-    const firstSeen = [];
-    for (const m of text.matchAll(/\/(capture-[a-z-]+ [a-z-]+)/g)) if (names.includes(m[1]) && !firstSeen.includes(m[1])) firstSeen.push(m[1]);
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'references', 'post-install.md'), 'utf8');
+    const firstSeen: string[] = [];
+    for (const m of text.matchAll(/\/(capture-[a-z-]+ [a-z-]+)/g))
+    {
+        const name = m[1];
+        if (name !== undefined && names.includes(name) && !firstSeen.includes(name)) firstSeen.push(name);
+    }
     assert.deepStrictEqual(firstSeen, names);
 });
 
@@ -392,7 +398,7 @@ test('capture order: setup-plugin/references/post-install.md names the captures 
 // the capture order, and the order lives in post-install.md alone, so the template cannot drift from it again.
 test('capture order: the template prints no post-install order', () =>
 {
-    const flat = fs.readFileSync(path.join(__dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8').replace(/\s+/g, ' ');
+    const flat = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8').replace(/\s+/g, ' ');
     assert.doesNotMatch(flat, /post-install order/);
 });
 
@@ -400,8 +406,6 @@ test('capture order: the template prints no post-install order', () =>
 // Nobody answers: init takes each ask's recommended option unless it is destructive or needs a person,
 // and says so in one `unattended:` line per ask. The asks init itself owns are decided HERE, so the
 // command never judges them; init.md defines the rule for the asks a capture reaches.
-const { unattended, isUnattended, DESTRUCTIVE_MACHINE } = require('./init-plan.js');
-
 test('unattended: the switch is ALFRED_CODE_UNATTENDED=1 and nothing else', () =>
 {
     assert.strictEqual(isUnattended({ ALFRED_CODE_UNATTENDED: '1' }), true);
@@ -437,7 +441,7 @@ test('unattended: the CLI prints the mode on --mode, and the decisions after the
     const root = project();
     const inv = path.join(root, 'installed.json');
     fs.writeFileSync(inv, JSON.stringify(INV({ plugins: [] })));
-    const env = (on) => ({ PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: root, CLAUDE_CONFIG_DIR: ACCT, ...(on ? { ALFRED_CODE_UNATTENDED: '1' } : {}) });
+    const env = (on: boolean): NodeJS.ProcessEnv => ({ PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: root, CLAUDE_CONFIG_DIR: ACCT, ...(on ? { ALFRED_CODE_UNATTENDED: '1' } : {}) });
     assert.strictEqual(spawnSync(process.execPath, [SCRIPT, '--mode'], { env: env(true), cwd: root, encoding: 'utf8' }).stdout, 'unattended: on\nleftovers: none\n');
     assert.strictEqual(spawnSync(process.execPath, [SCRIPT, '--mode'], { env: env(false), cwd: root, encoding: 'utf8' }).stdout, 'unattended: off\nleftovers: none\n');
     const on = spawnSync(process.execPath, [SCRIPT, '--installed', inv, '--root', root], { env: env(true), encoding: 'utf8' }).stdout.trim().split('\n');
@@ -449,7 +453,7 @@ test('unattended: the CLI prints the mode on --mode, and the decisions after the
 
 test('unattended: init\'s bootstrap phase defines destructive and the rule every other ask follows, and names the code\'s own classification', () =>
 {
-    const body = fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', 'references', 'init-bootstrap.md'), 'utf8');
+    const body = fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'references', 'init-bootstrap.md'), 'utf8');
     const section = body.slice(body.indexOf('## Unattended'), body.indexOf('\n## ', body.indexOf('## Unattended') + 3));
     assert.ok(body.includes('## Unattended'), 'the section exists');
     assert.match(section, /\*\*Destructive\*\* means/);
@@ -462,19 +466,19 @@ test('unattended: init\'s bootstrap phase defines destructive and the rule every
 test('unattended: update\'s preflight says it too, so update answers its own asks by the same rule', () =>
 {
     const root = project();
-    const snap = path.join(__dirname, '..');
-    const run = (extra) => spawnSync(process.execPath, [path.join(__dirname, 'update-preflight.js'), '--snapshot', snap, '--root', root, '--fixture', path.join(root, 'none.json')],
+    const snap = path.join(import.meta.dirname, '..');
+    const run = (extra: Record<string, string>): string => spawnSync(process.execPath, [path.join(import.meta.dirname, 'update-preflight.js'), '--snapshot', snap, '--root', root, '--fixture', path.join(root, 'none.json')],
         { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: ACCT, ...extra } }).stdout;
     assert.match(run({ ALFRED_CODE_UNATTENDED: '1' }), /^unattended: on$/m);
     assert.doesNotMatch(run({}), /^unattended:/m);
-    const body = fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', 'references', 'update-walk.md'), 'utf8');
+    const body = fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'references', 'update-walk.md'), 'utf8');
     assert.match(body, /`unattended: on`[^\n]*\n?[^\n]*init-bootstrap\.md/, 'update-walk.md (the update walk, audit 2026-10-20 C15) reads the line and points at the one rule');
 });
 
 test('unattended: a mode already chosen gets no line - step 4 asks only while it is the stack\'s default', () =>
 {
     const base = { machine: [], captures: [] };
-    const lines = (extra) => unattended({ ...base, ...extra }).filter((l) => /Memory|Navigation/.test(l));
+    const lines = (extra: Record<string, unknown>): string[] => unattended({ ...base, ...extra }).filter((l) => /Memory|Navigation/.test(l));
     assert.deepStrictEqual(lines({ memory: 'custom', ownNavigation: true }), []);
     assert.deepStrictEqual(lines({ memory: 'custom' }), ['unattended: Navigation in files? -> Agent decides, the stack\'s order (Recommended)']);
     assert.deepStrictEqual(lines({ ownNavigation: true }), ['unattended: Memory for this project? -> Native, Claude\'s default place (Recommended)']);
@@ -563,11 +567,12 @@ test('unattended: the CLI reads docs writable and the copy count from the projec
 // D5 (workspace layering): a joined child with a CLAUDE.md above it is asked once to load both instruction files.
 test('init-plan prints instructions-both: ask before its last line, and unattended prints unattended: instructions-both -> load', () =>
 {
-    const { unattended } = require('./init-plan.js');
+    const { unattended } = require('./init-plan-command.mts') as typeof import('./init-plan-command.mts');
     const top = fs.mkdtempSync(path.join(TMP, 'd5-'));
     const ws = path.join(top, 'ws');
     const api = path.join(ws, 'api');
-    for (const [dir, record] of [[ws, { children: ['api'] }], [api, { parent: '..' }]])
+    const records: [string, Partial<WorkspaceRecord>][] = [[ws, { children: ['api'] }], [api, { parent: '..' }]];
+    for (const [dir, record] of records)
     {
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
@@ -578,7 +583,7 @@ test('init-plan prints instructions-both: ask before its last line, and unattend
     const planned = plan({ inv: INV(), root: fs.realpathSync(api), env, probe: NONE });
     const lines = render(planned);
     assert.strictEqual(lines[lines.length - 2], 'instructions-both: ask', lines.join('\n'));
-    assert.match(lines[lines.length - 1], /^init-plan: /);
+    assert.match(lines[lines.length - 1] ?? '', /^init-plan: /);
     assert.ok(unattended(planned).includes('unattended: instructions-both -> load'));
     const standalone = render(plan({ inv: INV(), root: project(), env, probe: NONE }));
     assert.ok(!standalone.some((l) => l.startsWith('instructions-both')), 'a standalone project is never asked');
@@ -589,7 +594,7 @@ test('init-plan prints instructions-both: ask before its last line, and unattend
 // U01 of the 2026-11-03 usage audit: the stack's marketplace auto-update, asked once per account in step 4's call.
 test('init-plan prints the auto-update line before instructions-both, and unattended turns it on only on ask', () =>
 {
-    const { unattended } = require('./init-plan.js');
+    const { unattended } = require('./init-plan-command.mts') as typeof import('./init-plan-command.mts');
     const acct = path.join(TMP, `u01-acct-${seq++}`);
     fs.mkdirSync(path.join(acct, 'plugins'), { recursive: true });
     const managedFile = path.join(TMP, 'no-managed', 'managed-settings.json');
@@ -601,7 +606,7 @@ test('init-plan prints the auto-update line before instructions-both, and unatte
     const asked = plan({ inv: INV(), root: project(), env, probe: NONE, managedFile });
     const lines = render(asked);
     assert.ok(lines.includes('auto-update: ask envoydev'), lines.join('\n'));
-    assert.match(lines[lines.length - 1], /^init-plan: /);
+    assert.match(lines[lines.length - 1] ?? '', /^init-plan: /);
     assert.ok(unattended(asked).includes('unattended: auto-update -> Turn it on (Recommended)'));
     fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ extraKnownMarketplaces: { envoydev: { source: { source: 'github', repo: 'envoydev/plugins-marketplaces' }, autoUpdate: false } } }));
     const answered = plan({ inv: INV(), root: project(), env, probe: NONE, managedFile });
@@ -613,7 +618,7 @@ test('init-plan prints the auto-update line before instructions-both, and unatte
 // there, and nothing said so before the install. --mode names what an earlier install left, before screen A.
 test('--mode names an earlier install\'s leftovers: the data root with no stamp', { skip: process.platform === 'win32' && 'shell stubs' }, () =>
 {
-    const mode = (root, extra = {}) => spawnSync(process.execPath, [SCRIPT, '--mode'], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: root, CLAUDE_CONFIG_DIR: ACCT, ...extra }, cwd: root, encoding: 'utf8' }).stdout.split('\n')[1];
+    const mode = (root: string, extra: Record<string, string> = {}): string | undefined => spawnSync(process.execPath, [SCRIPT, '--mode'], { env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: root, CLAUDE_CONFIG_DIR: ACCT, ...extra }, cwd: root, encoding: 'utf8' }).stdout.split('\n')[1];
     const root = project();
     assert.strictEqual(mode(root), 'leftovers: none', 'no data root');
     fs.mkdirSync(path.join(root, '.alfred'));

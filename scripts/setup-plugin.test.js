@@ -244,7 +244,7 @@ test('init bootstrap phase: the order - read, plan, one machine ask, memory and 
     assert.match(flat(init), /follow it inline, start to finish - never a Skill call/);
     // The captures, in the brief's order, are the SCRIPT's table - the body cites the script. Since the capture-awareness
     // merge (2026-10-29) they are that skill's five parts, the seat parts first and the inventory last.
-    const { CAPTURES } = require('./init-plan.js');
+    const { CAPTURES } = require('./init-plan-command.mts');
     assert.deepStrictEqual(CAPTURES.map((c) => c.skill), Array(5).fill('capture-awareness'));
     assert.deepStrictEqual(CAPTURES.map((c) => c.topic), ['architecture', 'project-code-style', 'project', 'related-projects', 'agents']);
     assert.deepStrictEqual(CAPTURES.map((c) => c.seat), ['architecture-analyzer', 'code-style-analyzer', null, null, null]);
