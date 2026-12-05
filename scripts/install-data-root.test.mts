@@ -1,4 +1,3 @@
-'use strict';
 // THE DATA ROOT, END TO END THROUGH THE SEED - `.alfred`, always, holds the stack's own data: the docs, the state and the
 // project's sensitive data. A fresh install lays them there; an update over a 2.0.0 layout moves the docs from
 // .claude/docs unasked; an older install's custom root is carried into .alfred once (the fixed-root block at the end).
@@ -7,26 +6,78 @@
 // and a `data-pending:` line an earlier release recorded for its launcher goes. The docs root is always <data root>/docs
 // (2.8.0): a leftover ALFRED_CODE_DOCS_PATH is drained unasked - the stack's docs move from the root it names, the
 // project's own files there stay, the key goes.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import stampLib from './install/stamp.js';
+import seedSandbox from './seed-sandbox.js';
 
-const { seedRun, POSIX_ONLY, plantOlderRoot, plantSharedInstall } = require('./seed-sandbox.js');
-const { valueHash } = require('./install/stamp.js');
+const require = createRequire(import.meta.url);
+const { valueHash } = stampLib;
+
+// seed-sandbox.js's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
+interface SeedRunOptions<Result, Step>
+{
+    args?: unknown; env?: Record<string, string>; plugins?: string; failOk?: boolean;
+    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; out: string; outs: string[]; steps: Step[]; code: number };
+    POSIX_ONLY: TestOptions;
+    plantOlderRoot(repo: string, root?: string): string;
+    plantSharedInstall(repo: string): string;
+}
+const { seedRun, POSIX_ONLY, plantOlderRoot, plantSharedInstall } = seedSandbox as unknown as SeedSandbox;
+
+// The settings and manifest files these cases read back, and one repository snapshot.
+interface JsonFile { env: Record<string, string>; permissions?: { deny?: string[] }; version: string }
+type Snapshot = Map<string, string | null>;
+// The two modules this file loads where it uses them, whose inferred types do not hold: the members it uses.
+interface CopyApi { ruleAt(repo: string, name: string): string; resolveDocsRoot(repo: string, scope: string): string }
+interface LayoutApi { readDotenv(file: string): { values?: Record<string, string> } | null }
+interface Look
+{
+    env: Record<string, string>; local: Record<string, string>; stamp: string; rule: string | undefined; ignore: string | null;
+    has(rel: string): boolean; text(rel: string): string | null; repo: string;
+}
+// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
+const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outs[index];
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
+const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
+{
+    const step = steps[index];
+    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
+    return step;
+};
 
 const COPY_ENV = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
 const SELECTION = 'rule alfred-docs-root\n';
-const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const json = (file) => JSON.parse(read(file) || '{}');
-const put = (file, text = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-const ignored = (repo, rel) => { try { execFileSync('git', ['check-ignore', '-q', rel], { cwd: repo, stdio: 'ignore' }); return true; } catch { return false; } };
-// A snapshot of the tree, taken before the sandbox is removed: every file outside .git with its text.
-function snapshot(repo)
+const read = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const json = (file: string): JsonFile => JSON.parse(read(file) || '{}') as JsonFile;
+// A value the case needs: a failure where it is missing.
+const present = <Value,>(value: Value | null | undefined, what = 'the value'): Value =>
 {
-    const files = new Map();
-    const walk = (dir, rel) =>
+    assert.ok(value !== null && value !== undefined, `${what} is there`);
+    return value;
+};
+const readOk = (file: string): string => present(read(file), file);
+const put = (file: string, text = 'x'): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const ignored = (repo: string, rel: string): boolean => { try { execFileSync('git', ['check-ignore', '-q', rel], { cwd: repo, stdio: 'ignore' }); return true; } catch { return false; } };
+// A snapshot of the tree, taken before the sandbox is removed: every file outside .git with its text.
+function snapshot(repo: string): Snapshot
+{
+    const files: Snapshot = new Map();
+    const walk = (dir: string, rel: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -39,30 +90,30 @@ function snapshot(repo)
     walk(repo, '');
     return files;
 }
-const look = (repo) =>
+const look = (repo: string): Look =>
 {
     const files = snapshot(repo);
     return {
         env: json(path.join(repo, '.claude', 'settings.json')).env || {},
         local: json(path.join(repo, '.claude', 'settings.local.json')).env || {},
         stamp: read(path.join(repo, '.claude', 'alfred-code.stamp')) || '',
-        rule: (/This install's root: `([^`]*)`/.exec(read(require('./install/copy.js').ruleAt(repo, 'alfred-docs-root')) || '') || [])[1],
+        rule: (/This install's root: `([^`]*)`/.exec(read((require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root')) || '') || [])[1],
         ignore: read(path.join(repo, '.alfred', '.gitignore')),
-        has: (rel) => files.has(rel) || files.has(`${rel}/`),
-        text: (rel) => files.get(rel) ?? null,
+        has: (rel: string) => files.has(rel) || files.has(`${rel}/`),
+        text: (rel: string) => files.get(rel) ?? null,
         repo,
     };
 };
-const pendingOf = (stamp) => stamp.split('\n').filter((l) => l.startsWith('data-pending: ')).sort();
-const addStampLines = (repo, lines) =>
+const pendingOf = (stamp: string): string[] => stamp.split('\n').filter((l) => l.startsWith('data-pending: ')).sort();
+const addStampLines = (repo: string, lines: string[]): void =>
 {
     const stampFile = path.join(repo, '.claude', 'alfred-code.stamp');
-    fs.writeFileSync(stampFile, `${read(stampFile).replace(/\n*$/, '')}\n${lines.join('\n')}\n`);
+    fs.writeFileSync(stampFile, `${readOk(stampFile).replace(/\n*$/, '')}\n${lines.join('\n')}\n`);
 };
 
 // A 2.0.0 install's data, laid over what the current seed just installed: the docs at the old default with the stack's
 // own ledger entry for it, no DATA_PATH key, and every server's folder at its 2.0.0 place.
-function twoZeroLayout(repo)
+function twoZeroLayout(repo: string): null
 {
     const claude = path.join(repo, '.claude');
     // A 2.0.0 install wrote its rows to settings.json (mode v2 stage 2 moved them to settings.local.json).
@@ -71,17 +122,17 @@ function twoZeroLayout(repo)
     delete settings.env.ALFRED_CODE_DATA_PATH;
     settings.env.ALFRED_CODE_DOCS_PATH = '.claude/docs';
     // Before 3.0.0 the stack's variables sat in settings.json, ledgered there (workspace roles and variables, D5).
-    Object.assign(settings.env, (require('../stack/hooks/layout.js').readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {});
+    Object.assign(settings.env, ((require('../stack/hooks/layout.js') as LayoutApi).readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {});
     fs.writeFileSync(path.join(claude, 'settings.json'), JSON.stringify(settings, null, 2));
     const stampFile = path.join(claude, 'alfred-code.stamp');
-    const stamp = read(stampFile)
+    const stamp = readOk(stampFile)
         .replace(/settings\.json:ALFRED_CODE_DOCS_PATH=[0-9a-f]{64}/, `settings.json:ALFRED_CODE_DOCS_PATH=${valueHash('.claude/docs')}`)
         .replace(/(^|,)\.variables:/gm, '$1settings.json:')
         .split('\n').filter((l) => !/^data-/.test(l)).join('\n');
     fs.writeFileSync(stampFile, stamp);
     // A 2.0.0 install held its rules in .claude/rules (workspace stage 4c moved them into the store this removes).
     const store = path.join(repo, '.alfred', 'stack', 'rules');
-    for (const f of fs.existsSync(store) ? fs.readdirSync(store) : []) put(path.join(claude, 'rules', f), read(path.join(store, f)));
+    for (const f of fs.existsSync(store) ? fs.readdirSync(store) : []) put(path.join(claude, 'rules', f), readOk(path.join(store, f)));
     fs.rmSync(path.join(repo, '.alfred'), { recursive: true, force: true });
     put(path.join(repo, '.claude', 'docs', 'architecture', 'ARCHITECTURE.md'), '# arch\n');
     put(path.join(repo, '.serena', 'project.yml'), 'project_name: repo\nlanguage_servers: ["typescript"]\n');
@@ -106,18 +157,18 @@ test('fresh install: the docs, the state and the sensitive data land under .alfr
     assert.strictEqual(r.env.ALFRED_CODE_DOCS_PATH, undefined, 'no run writes a path key');
     assert.strictEqual(r.local.ALFRED_CODE_MEMORY_DB, undefined, 'no memory database is named - no server ships');
     assert.strictEqual(r.rule, '.alfred/docs');
-    assert.match(r.ignore, /^\/\*$/m);
-    assert.match(r.ignore, /^!\/docs\/$/m, 'the docs stay visible to git, or the versioning seed reads them as kept out');
+    assert.match(present(r.ignore), /^\/\*$/m);
+    assert.match(present(r.ignore), /^!\/docs\/$/m, 'the docs stay visible to git, or the versioning seed reads them as kept out');
     // I1: the root's .gitignore re-includes itself - with `/*` alone it ignored its own file, so it never reached a clone.
-    assert.deepStrictEqual([r.self, r.state, r.docs], [false, true, false], r.ignore);
-    assert.match(r.text('.alfred/.secrets'), /^# alfred-code: this project's sensitive data/);
+    assert.deepStrictEqual([r.self, r.state, r.docs], [false, true, false], r.ignore ?? undefined);
+    assert.match(present(r.text('.alfred/.secrets')), /^# alfred-code: this project's sensitive data/);
     assert.doesNotMatch(r.stamp, /^data-root:/m);
     assert.deepStrictEqual(pendingOf(r.stamp), []);
     for (const made of [...SERVER_DATA_IN_ROOT.map((n) => `.alfred/${n}`), '.serena', '.playwright', '.memory-mcp', '.claude/docs'])
         assert.ok(!r.has(made), `${made} was created`);
 });
 
-for (const [label, answer] of [['no answer', []]])
+for (const [label, answer] of [['no answer', []]] as [string, string[]][])
 {
     test(`update over a 2.0.0 layout, ${label}: the docs move, the servers' data stays where it is with no move offered or owed, and a re-run is quiet`, POSIX_ONLY, () =>
     {
@@ -126,17 +177,17 @@ for (const [label, answer] of [['no answer', []]])
             each: (repo, i) => (i === 0 ? twoZeroLayout(repo) : { pending: pendingOf(look(repo).stamp), settings: read(path.join(repo, '.claude', 'settings.json')) }),
             inspect: look,
         });
-        assert.match(outs[1], /docs root: moved \.claude\/docs -> \.alfred\/docs/, outs[1]);
+        assert.match(outAt(outs, 1), /docs root: moved \.claude\/docs -> \.alfred\/docs/, outAt(outs, 1));
         assert.strictEqual(r.env.ALFRED_CODE_DOCS_PATH, undefined, 'the retired key goes once the docs moved');
         assert.strictEqual(r.env.ALFRED_CODE_DATA_PATH, undefined);
         assert.strictEqual(r.rule, '.alfred/docs');
         assert.ok(r.has('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md') && !r.has('.claude/docs'));
-        for (const rel of SERVER_DATA_2_0) assert.ok(r.has(rel), `${rel} was moved or removed:\n${outs[1]}`);
+        for (const rel of SERVER_DATA_2_0) assert.ok(r.has(rel), `${rel} was moved or removed:\n${outAt(outs, 1)}`);
         for (const n of SERVER_DATA_IN_ROOT) assert.ok(!r.has(`.alfred/${n}`), `.alfred/${n} was created`);
         assert.deepStrictEqual(pendingOf(r.stamp), []);
-        for (const i of [1, 2]) assert.doesNotMatch(outs[i], /offers the move|next start|not moved yet|still holds data/, outs[i]);
-        assert.deepStrictEqual(steps[2], steps[1], 'a re-run changed settings.json or the pending lines');
-        assert.doesNotMatch(outs[2], /docs root: moved/);
+        for (const i of [1, 2]) assert.doesNotMatch(outAt(outs, i), /offers the move|next start|not moved yet|still holds data/, outAt(outs, i));
+        assert.deepStrictEqual(stepAt(steps, 2), stepAt(steps, 1), 'a re-run changed settings.json or the pending lines');
+        assert.doesNotMatch(outAt(outs, 2), /docs root: moved/);
     });
 }
 
@@ -160,10 +211,10 @@ test('update: a server-data pending line an earlier release recorded goes, and i
         },
         inspect: look,
     });
-    assert.deepStrictEqual(pendingOf(r.stamp), [], outs[1]);
-    assert.ok(r.has('.serena/project.yml') && r.has('.playwright/chrome/Cookies'), outs[1]);
+    assert.deepStrictEqual(pendingOf(r.stamp), [], outAt(outs, 1));
+    assert.ok(r.has('.serena/project.yml') && r.has('.playwright/chrome/Cookies'), outAt(outs, 1));
     assert.ok(!r.has('.alfred/serena') && !r.has('.alfred/chrome-control') && !r.has('.alfred/.alfred-memory'));
-    assert.doesNotMatch(outs[1], /not moved yet|next start|restart/i, outs[1]);
+    assert.doesNotMatch(outAt(outs, 1), /not moved yet|next start|restart/i, outAt(outs, 1));
 });
 
 // 2.1.0-2.3.x kept the browser profiles at <root>/browser/<engine>, and 2.4.0-2.10.0 at <root>/<engine>-control. No engine
@@ -181,11 +232,11 @@ test('update over an older release\'s browser profiles under the root: nothing m
         },
         inspect: (repo) => ({ ...look(repo), ignored: PROFILES.map((rel) => ignored(repo, rel)) }),
     });
-    for (const rel of PROFILES) assert.strictEqual(r.text(rel), `session ${rel}`, outs[1]);
+    for (const rel of PROFILES) assert.strictEqual(r.text(rel), `session ${rel}`, outAt(outs, 1));
     assert.ok(!r.has('.alfred/chrome-control'), 'the shared folder was relaid out');
     assert.deepStrictEqual(r.ignored, [true, true], 'a profile reached git');
-    for (const i of [1, 2]) assert.doesNotMatch(outs[i], /data root: moved|next start|offers the move/, outs[i]);
-    assert.deepStrictEqual([steps[1], steps[2]], [[], []]);
+    for (const i of [1, 2]) assert.doesNotMatch(outAt(outs, i), /data root: moved|next start|offers the move/, outAt(outs, i));
+    assert.deepStrictEqual([stepAt(steps, 1), stepAt(steps, 2)], [[], []]);
 });
 
 test('a docs root the user set, moved on the answer to update\'s ask: the stack\'s docs go to <data root>/docs, the project\'s own files stay, the key goes', POSIX_ONLY, () =>
@@ -206,14 +257,14 @@ test('a docs root the user set, moved on the answer to update\'s ask: the stack\
         },
         inspect: look,
     });
-    assert.match(outs[1], /docs root: moved docs -> \.alfred\/docs/, outs[1]);
-    assert.match(outs[1], /docs root: docs keeps README\.md - not the stack's, left in place/, outs[1]);
+    assert.match(outAt(outs, 1), /docs root: moved docs -> \.alfred\/docs/, outAt(outs, 1));
+    assert.match(outAt(outs, 1), /docs root: docs keeps README\.md - not the stack's, left in place/, outAt(outs, 1));
     assert.strictEqual(r.env.ALFRED_CODE_DOCS_PATH, undefined);
     assert.strictEqual(r.rule, '.alfred/docs');
     assert.strictEqual(r.text('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md'), '# mine\n', 'moved, then on to the awareness home');
     assert.ok(r.has('docs/README.md') && !r.has('docs/architecture'), 'the project\'s own file stays, the stack\'s left');
     assert.ok(r.has('.serena/project.yml') && !r.has('.alfred/serena'), 'a server\'s data was moved');
-    assert.match(r.ignore, /^!\/docs\/$/m, 'the docs live under the root now');
+    assert.match(present(r.ignore), /^!\/docs\/$/m, 'the docs live under the root now');
 });
 
 // Final review M8: the language-server check sat inside the docs block, which a hand-set docs root still waiting on
@@ -237,8 +288,8 @@ test('a docs root still waiting on update\'s ask: the language-server check runs
         },
         inspect: look,
     });
-    assert.match(outs[1], /docs root: docs was set by hand - nothing moved yet/, outs[1]);
-    assert.ok(r.has(coverage), `the update wrote the check's result:\n${outs[1]}`);
+    assert.match(outAt(outs, 1), /docs root: docs was set by hand - nothing moved yet/, outAt(outs, 1));
+    assert.ok(r.has(coverage), `the update wrote the check's result:\n${outAt(outs, 1)}`);
 });
 
 // M11: the captures bake the LITERAL docs root into their generated pointer rules (the run book, the
@@ -246,19 +297,19 @@ test('a docs root still waiting on update\'s ask: the language-server check runs
 // carries the docs elsewhere re-stamps each of them with the new root, as it re-stamps alfred-docs-root;
 // a rule of the project's own is never touched, and a re-run changes nothing.
 const OLD_ARCH_CMD = ['/capture', 'architecture'].join('-');
-const POINTERS = {
+const POINTERS: Record<string, (root: string) => string> = {
     'alfred-project-awareness.md': (root) => `---\ndescription: Project run book pointer - generated by /capture-awareness; edit via a re-run.\n---\n\nRun book: \`${root}/project-capabilities/PROJECT-CAPABILITIES.md\` - read it before you build.\n`,
     // the retired marker keeps its command as written (3.5.1, M4: removed, never re-spelled); only its root is re-stamped
     'alfred-architecture.md': (root) => `---\ndescription: Project architecture docs pointer - generated by ${OLD_ARCH_CMD}; edit via a re-run.\n---\n\nArchitecture docs: \`${root}/architecture/\` - read them before a structural change.\n`,
     'project-code-style.md': (root) => `---\npaths:\n  - "**/*.ts"\n---\n# Project code style (generated)\n\nFull capture: \`${root}/code-style/CODE-STYLE.md\`.\n`,
 };
-const MINE = (root) => `# my rule\n\nOld notes sit in \`${root}/notes/\` - keep them there.\n`;
-const writePointers = (repo, root) =>
+const MINE = (root: string): string => `# my rule\n\nOld notes sit in \`${root}/notes/\` - keep them there.\n`;
+const writePointers = (repo: string, root: string): void =>
 {
     for (const [name, text] of Object.entries(POINTERS)) put(path.join(repo, '.claude', 'rules', name), text(root));
     put(path.join(repo, '.claude', 'rules', 'my-own-rule.md'), MINE(root));
 };
-const rulesOf = (repo) => Object.fromEntries([...Object.keys(POINTERS), 'my-own-rule.md'].map((n) => [n, read(path.join(repo, '.claude', 'rules', n))]));
+const rulesOf = (repo: string) => Object.fromEntries([...Object.keys(POINTERS), 'my-own-rule.md'].map((n) => [n, read(path.join(repo, '.claude', 'rules', n))]));
 
 test('M11 a data move re-stamps every generated rule that names the docs root - an older custom root, and the 2.0.0 move', POSIX_ONLY, () =>
 {
@@ -269,21 +320,21 @@ test('M11 a data move re-stamps every generated rule that names the docs root - 
             if (i === 0)
             {
                 plantR(repo);
-                const rule = require('./install/copy.js').ruleAt(repo, 'alfred-docs-root');
-                fs.writeFileSync(rule, read(rule).split('.alfred/docs').join('var/data/docs'));   // as the older run stamped it
+                const rule = (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+                fs.writeFileSync(rule, readOk(rule).split('.alfred/docs').join('var/data/docs'));   // as the older run stamped it
                 writePointers(repo, 'var/data/docs');
             }
             return rulesOf(repo);
         },
         inspect: (repo) => ({ ...look(repo), rules: rulesOf(repo) }),
     });
-    assert.strictEqual(custom.result.rule, '.alfred/docs', custom.outs[1]);
+    assert.strictEqual(custom.result.rule, '.alfred/docs', outAt(custom.outs, 1));
     for (const [name, text] of Object.entries(POINTERS))
-        assert.strictEqual(custom.result.rules[name], text('.alfred/docs'), `${name} still names the old root:\n${custom.outs[1]}`);
+        assert.strictEqual(custom.result.rules[name], text('.alfred/docs'), `${name} still names the old root:\n${outAt(custom.outs, 1)}`);
     assert.strictEqual(custom.result.rules['my-own-rule.md'], MINE('var/data/docs'), 'a rule of the project\'s own is never rewritten');
-    assert.match(custom.outs[1], /generated rule\(s\) re-stamped: var\/data\/docs -> \.alfred\/docs/, custom.outs[1]);
-    assert.deepStrictEqual(custom.steps[2], custom.steps[1], 'a re-run rewrote a rule');
-    assert.doesNotMatch(custom.outs[2], /re-stamped/);
+    assert.match(outAt(custom.outs, 1), /generated rule\(s\) re-stamped: var\/data\/docs -> \.alfred\/docs/, outAt(custom.outs, 1));
+    assert.deepStrictEqual(stepAt(custom.steps, 2), stepAt(custom.steps, 1), 'a re-run rewrote a rule');
+    assert.doesNotMatch(outAt(custom.outs, 2), /re-stamped/);
 
     const twoZero = seedRun(['install', 'update'], SELECTION, {
         args: [['--scope', 'project'], UPDATE],
@@ -291,16 +342,16 @@ test('M11 a data move re-stamps every generated rule that names the docs root - 
         {
             if (i !== 0) return null;
             twoZeroLayout(repo);
-            const rule = require('./install/copy.js').ruleAt(repo, 'alfred-docs-root');
-            fs.writeFileSync(rule, read(rule).split('.alfred/docs').join('.claude/docs'));   // as 2.0.0 stamped it
+            const rule = (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+            fs.writeFileSync(rule, readOk(rule).split('.alfred/docs').join('.claude/docs'));   // as 2.0.0 stamped it
             writePointers(repo, '.claude/docs');
             return null;
         },
         inspect: (repo) => ({ ...look(repo), rules: rulesOf(repo) }),
     });
-    assert.strictEqual(twoZero.result.rule, '.alfred/docs', twoZero.outs[1]);
+    assert.strictEqual(twoZero.result.rule, '.alfred/docs', outAt(twoZero.outs, 1));
     for (const [name, text] of Object.entries(POINTERS))
-        assert.strictEqual(twoZero.result.rules[name], text('.alfred/docs'), `${name} still names .claude/docs:\n${twoZero.outs[1]}`);
+        assert.strictEqual(twoZero.result.rules[name], text('.alfred/docs'), `${name} still names .claude/docs:\n${outAt(twoZero.outs, 1)}`);
     assert.strictEqual(twoZero.result.rules['my-own-rule.md'], MINE('.claude/docs'));
 });
 
@@ -309,8 +360,8 @@ test('M11 a data move re-stamps every generated rule that names the docs root - 
 // rule that names it to that last home.
 test('an update moves the loose orientation doc into awareness/ and re-points its rule; a re-run is quiet', POSIX_ONLY, () =>
 {
-    const RULE = (p) => `---\ndescription: generated\n---\n\nThe evidence lives in the committed \`${p}\`.\n`;
-    const files = (repo) => ({
+    const RULE = (p: string): string => `---\ndescription: generated\n---\n\nThe evidence lives in the committed \`${p}\`.\n`;
+    const files = (repo: string) => ({
         loose: read(path.join(repo, '.alfred', 'docs', 'PROJECT-RELATED-CONTEXT.md')),
         doc: read(path.join(repo, '.alfred', 'docs', 'awareness', 'RELATED-PROJECTS-AWARENESS.md')),
         watch: read(path.join(repo, '.alfred', 'docs', 'awareness', 'watch.json')),
@@ -329,11 +380,11 @@ test('an update moves the loose orientation doc into awareness/ and re-points it
             return files(repo);
         },
     });
-    assert.deepStrictEqual(r.steps[1], { loose: null, doc: '# Related projects\n', watch: '{\n  "notOwned": [\n    "AGENTS-AWARENESS.md"\n  ]\n}\n', passing: false,
-        rule: RULE('.alfred/docs/awareness/RELATED-PROJECTS-AWARENESS.md') }, r.outs[1]);
-    assert.match(r.outs[1], /docs migration: \.claude\/rules\/alfred-related-context\.md - 1 path\(s\) re-pointed/);
-    assert.deepStrictEqual(r.steps[2], r.steps[1], 'a re-run changed something');
-    assert.doesNotMatch(r.outs[2], /docs migration/);
+    assert.deepStrictEqual(stepAt(r.steps, 1), { loose: null, doc: '# Related projects\n', watch: '{\n  "notOwned": [\n    "AGENTS-AWARENESS.md"\n  ]\n}\n', passing: false,
+        rule: RULE('.alfred/docs/awareness/RELATED-PROJECTS-AWARENESS.md') }, outAt(r.outs, 1));
+    assert.match(outAt(r.outs, 1), /docs migration: \.claude\/rules\/alfred-related-context\.md - 1 path\(s\) re-pointed/);
+    assert.deepStrictEqual(stepAt(r.steps, 2), stepAt(r.steps, 1), 'a re-run changed something');
+    assert.doesNotMatch(outAt(r.outs, 2), /docs migration/);
 });
 
 // The project's sensitive data (<root>/.secrets, `.sensitive-data` before item 3 - the user's ruling of 2026-10-13) is the user's file, not a server's:
@@ -341,7 +392,7 @@ test('an update moves the loose orientation doc into awareness/ and re-points it
 // written first, and every install denies the Read tool on it.
 test('sensitive data: an older custom root\'s store is carried to .alfred on the plugin and the copy route; a re-run is quiet; the Read deny is written', POSIX_ONLY, () =>
 {
-    for (const [route, env] of [['plugin', {}], ['copy', COPY_ENV]])
+    for (const [route, env] of [['plugin', {}], ['copy', COPY_ENV]] as [string, Record<string, string>][])
     {
         const { result: r, outs, steps } = seedRun(['install', 'update', 'update'], SELECTION, {
             env, args: [['--scope', 'project'], UPDATE, UPDATE],
@@ -353,13 +404,13 @@ test('sensitive data: an older custom root\'s store is carried to .alfred on the
             // the stack's deny rows land in settings.local.json at every scope (mode v2 stage 2)
             inspect: (repo) => ({ ...look(repo), deny: (json(path.join(repo, '.claude', 'settings.local.json')).permissions || {}).deny || [] }),
         });
-        assert.strictEqual(r.text('.alfred/.secrets'), 'API_TOKEN=tok-abcdef123456\n', `${route}: moved as it was\n${outs[1]}`);
+        assert.strictEqual(r.text('.alfred/.secrets'), 'API_TOKEN=tok-abcdef123456\n', `${route}: moved as it was\n${outAt(outs, 1)}`);
         assert.ok(!r.has('var/data'), `${route}: the emptied folder is gone`);
         assert.doesNotMatch(r.stamp, /^data-root:/m, route);
         assert.ok(!/data-pending: sensitive/.test(r.stamp), `${route}: nothing is owed`);
         assert.ok(r.deny.includes('Read(.secrets)') && r.deny.includes('Read(.sensitive-data)'), `${route}: ${JSON.stringify(r.deny)}`);
         assert.ok(!outs.join('\n').includes('tok-abcdef123456'), `${route}: a value was printed`);
-        assert.deepStrictEqual(steps[2], steps[1], `${route}: a re-run changed settings.json or the pending lines`);
+        assert.deepStrictEqual(stepAt(steps, 2), stepAt(steps, 1), `${route}: a re-run changed settings.json or the pending lines`);
     }
 });
 
@@ -367,14 +418,14 @@ test('sensitive data: an older custom root\'s store is carried to .alfred on the
 // values never printed - and the run book names the store; a re-run says nothing; a clash is said and moves nothing.
 test('old credentials: an update moves credentials.local.env into the store and re-points the run book; a re-run is quiet', POSIX_ONLY, () =>
 {
-    const CAP = (repo) => path.join(repo, '.alfred', 'docs', 'project-capabilities');
-    const old = (repo) =>
+    const CAP = (repo: string): string => path.join(repo, '.alfred', 'docs', 'project-capabilities');
+    const old = (repo: string): void =>
     {
         put(path.join(CAP(repo), 'credentials.local.env'), 'ADMIN_EMAIL=me@x.io\nADMIN_PASSWORD=pa55-w0rd-xyz\n');
         put(path.join(CAP(repo), '.gitignore'), 'credentials.local.env\n');
         put(path.join(CAP(repo), 'PROJECT-CAPABILITIES.md'), '- Credentials live in: `.alfred/docs/project-capabilities/credentials.local.env`, key `ADMIN_PASSWORD`\n');
     };
-    for (const [route, env] of [['plugin', {}], ['copy', COPY_ENV]])
+    for (const [route, env] of [['plugin', {}], ['copy', COPY_ENV]] as [string, Record<string, string>][])
     {
         const { steps, outs } = seedRun(['install', 'update', 'update'], SELECTION, {
             env, args: [['--scope', 'project'], UPDATE, UPDATE],
@@ -387,23 +438,23 @@ test('old credentials: an update moves credentials.local.env into the store and 
             },
         });
         // The install itself already moves a file present before it ran; here the file lands after it, so the first update moves it.
-        assert.ok(steps[0].cred, route);
-        assert.match(outs[1], /sensitive data: \.alfred\/docs\/project-capabilities\/credentials\.local\.env -> \.alfred\/\.secrets \(ADMIN_EMAIL, ADMIN_PASSWORD added\); the run book names it now/, `${route}:\n${outs[1]}`);
-        assert.match(steps[1].store, /^ADMIN_PASSWORD=pa55-w0rd-xyz$/m, route);
-        assert.ok(!steps[1].cred, route);
-        assert.strictEqual(steps[1].book, '- Credentials live in: `.alfred/.secrets`, key `ADMIN_PASSWORD`\n', route);
-        assert.ok(!steps[1].oldBook, `${route}: the run book left project-capabilities/`);
-        assert.match(outs[1], /docs migration \(project awareness\): PROJECT-CAPABILITIES\.md -> /, `${route}:\n${outs[1]}`);
+        assert.ok(stepAt(steps, 0).cred, route);
+        assert.match(outAt(outs, 1), /sensitive data: \.alfred\/docs\/project-capabilities\/credentials\.local\.env -> \.alfred\/\.secrets \(ADMIN_EMAIL, ADMIN_PASSWORD added\); the run book names it now/, `${route}:\n${outAt(outs, 1)}`);
+        assert.match(present(stepAt(steps, 1).store), /^ADMIN_PASSWORD=pa55-w0rd-xyz$/m, route);
+        assert.ok(!stepAt(steps, 1).cred, route);
+        assert.strictEqual(stepAt(steps, 1).book, '- Credentials live in: `.alfred/.secrets`, key `ADMIN_PASSWORD`\n', route);
+        assert.ok(!stepAt(steps, 1).oldBook, `${route}: the run book left project-capabilities/`);
+        assert.match(outAt(outs, 1), /docs migration \(project awareness\): PROJECT-CAPABILITIES\.md -> /, `${route}:\n${outAt(outs, 1)}`);
         assert.ok(!outs.join('\n').includes('pa55-w0rd-xyz') && !outs.join('\n').includes('me@x.io'), `${route}: a value was printed`);
-        assert.doesNotMatch(outs[2], /sensitive data:/, `${route}: the re-run says nothing`);
-        assert.deepStrictEqual(steps[2], steps[1], route);
+        assert.doesNotMatch(outAt(outs, 2), /sensitive data:/, `${route}: the re-run says nothing`);
+        assert.deepStrictEqual(stepAt(steps, 2), stepAt(steps, 1), route);
     }
     const clash = seedRun(['install', 'update', 'update'], SELECTION, {
         env: COPY_ENV, args: [['--scope', 'project'], UPDATE, UPDATE],
         each: (repo, i) => { if (i === 0) { old(repo); put(path.join(repo, '.alfred', '.secrets'), 'ADMIN_PASSWORD=another\n'); } return read(path.join(repo, '.alfred', '.secrets')); },
     });
-    for (const i of [1, 2]) assert.match(clash.outs[i], /!! sensitive data: \.alfred\/docs\/project-capabilities\/credentials\.local\.env not moved - \.alfred\/\.secrets holds ADMIN_PASSWORD with another value/, clash.outs[i]);
-    assert.strictEqual(clash.steps[2], 'ADMIN_PASSWORD=another\n');
+    for (const i of [1, 2]) assert.match(outAt(clash.outs, i), /!! sensitive data: \.alfred\/docs\/project-capabilities\/credentials\.local\.env not moved - \.alfred\/\.secrets holds ADMIN_PASSWORD with another value/, outAt(clash.outs, i));
+    assert.strictEqual(stepAt(clash.steps, 2), 'ADMIN_PASSWORD=another\n');
 });
 
 // Found by the temp-project matrix: a docs root only settings.local.json names is the one a session (and so the capture)
@@ -423,31 +474,31 @@ test('old credentials: a run book under a docs root only settings.local.json nam
             return read(path.join(repo, '.alfred', '.secrets'));
         },
     });
-    assert.match(outs[1], /!! docs root: handbook was set by hand - nothing moved/, outs[1]);
-    assert.match(outs[1], /sensitive data: handbook\/project-capabilities\/credentials\.local\.env -> \.alfred\/\.secrets \(ADMIN_PASSWORD added\)/, outs[1]);
-    assert.match(steps[1] || '', /^ADMIN_PASSWORD=pa55-w0rd-xyz$/m);
+    assert.match(outAt(outs, 1), /!! docs root: handbook was set by hand - nothing moved/, outAt(outs, 1));
+    assert.match(outAt(outs, 1), /sensitive data: handbook\/project-capabilities\/credentials\.local\.env -> \.alfred\/\.secrets \(ADMIN_PASSWORD added\)/, outAt(outs, 1));
+    assert.match(stepAt(steps, 1) || '', /^ADMIN_PASSWORD=pa55-w0rd-xyz$/m);
 });
 
 // Item 3, the phased rename. A 2.10.1 install laid over what this tree's install wrote: the store under its old name, no
 // `secrets:` line.
-const oldSecrets = (repo, text = 'K=v\n') =>
+const oldSecrets = (repo: string, text = 'K=v\n'): void =>
 {
     fs.rmSync(path.join(repo, '.alfred', '.secrets'), { force: true });
     put(path.join(repo, '.alfred', '.sensitive-data'), text);
     const stampFile = path.join(repo, '.claude', 'alfred-code.stamp');
-    fs.writeFileSync(stampFile, read(stampFile).replace(/^secrets: .*\n/m, ''));
+    fs.writeFileSync(stampFile, readOk(stampFile).replace(/^secrets: .*\n/m, ''));
 };
-const setStamper = (repo, by) =>
+const setStamper = (repo: string, by: string): void =>
 {
     const stampFile = path.join(repo, '.claude', 'alfred-code.stamp');
-    fs.writeFileSync(stampFile, read(stampFile).replace(/^secrets: .*$/m, `secrets: dual ${by}`));
+    fs.writeFileSync(stampFile, readOk(stampFile).replace(/^secrets: .*$/m, `secrets: dual ${by}`));
 };
 // the stack's deny rows land in settings.local.json at every scope (mode v2 stage 2)
-const denyRows = (repo) => (json(path.join(repo, '.claude', 'settings.local.json')).permissions || {}).deny || [];
+const denyRows = (repo: string): string[] => (json(path.join(repo, '.claude', 'settings.local.json')).permissions || {}).deny || [];
 const NO_SESSION = { CLAUDE_CODE_SESSION_ID: '' };   // the suite may run inside a session: each run here is its own
 // M9: on the plugin route the dual line waits for the core read back at this release, so the listing carries it.
-const RELEASE = json(path.join(__dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json')).version;
-const coreAt = (version) => JSON.stringify([{ id: 'alfred-code@envoydev', scope: 'user', enabled: true, ...(version ? { version } : {}) }]);
+const RELEASE = json(path.join(import.meta.dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json')).version;
+const coreAt = (version?: string): string => JSON.stringify([{ id: 'alfred-code@envoydev', scope: 'user', enabled: true, ...(version ? { version } : {}) }]);
 const CORE_HERE = coreAt(RELEASE);
 
 test('the rename waits one update: dual first, renamed second, nothing third (item 3, Review Focus 2)', POSIX_ONLY, () =>
@@ -459,16 +510,16 @@ test('the rename waits one update: dual first, renamed second, nothing third (it
         each: (repo, i) => { if (i === 0) oldSecrets(repo); const l = look(repo); return { stamp: l.stamp, oldText: l.text('.alfred/.sensitive-data'), newText: l.text('.alfred/.secrets'), deny: denyRows(repo) }; },
         inspect: look,
     });
-    assert.match(steps[1].stamp, /^secrets: dual run-\d+$/m);
-    assert.deepStrictEqual([steps[1].oldText, steps[1].newText], ['K=v\n', null], 'phase 1 renames nothing and writes no .secrets');
-    assert.match(outs[1], /\.sensitive-data becomes \.secrets at the next update/);
-    assert.deepStrictEqual([steps[2].oldText, steps[2].newText], [null, 'K=v\n']);
-    assert.match(outs[2], /renamed \.sensitive-data -> \.secrets - restart any session opened before this update/);
-    assert.deepStrictEqual(steps[2].deny.filter((d) => /secrets|sensitive-data/.test(d)).sort(), ['Read(.secrets)', 'Read(.sensitive-data)']);
-    assert.doesNotMatch(outs[3], /renamed|becomes \.secrets/);
-    const strip = (s) => s.replace(/^installed(?:-ms)?: .*$/gm, '');
-    assert.strictEqual(strip(steps[3].stamp), strip(steps[2].stamp));
-    assert.strictEqual(/^secrets: .*$/m.exec(steps[3].stamp)[0], /^secrets: .*$/m.exec(steps[1].stamp)[0], 'the stamper is kept as first written');
+    assert.match(stepAt(steps, 1).stamp, /^secrets: dual run-\d+$/m);
+    assert.deepStrictEqual([stepAt(steps, 1).oldText, stepAt(steps, 1).newText], ['K=v\n', null], 'phase 1 renames nothing and writes no .secrets');
+    assert.match(outAt(outs, 1), /\.sensitive-data becomes \.secrets at the next update/);
+    assert.deepStrictEqual([stepAt(steps, 2).oldText, stepAt(steps, 2).newText], [null, 'K=v\n']);
+    assert.match(outAt(outs, 2), /renamed \.sensitive-data -> \.secrets - restart any session opened before this update/);
+    assert.deepStrictEqual(stepAt(steps, 2).deny.filter((d) => /secrets|sensitive-data/.test(d)).sort(), ['Read(.secrets)', 'Read(.sensitive-data)']);
+    assert.doesNotMatch(outAt(outs, 3), /renamed|becomes \.secrets/);
+    const strip = (s: string): string => s.replace(/^installed(?:-ms)?: .*$/gm, '');
+    assert.strictEqual(strip(stepAt(steps, 3).stamp), strip(stepAt(steps, 2).stamp));
+    assert.strictEqual(present(/^secrets: .*$/m.exec(stepAt(steps, 3).stamp))[0], present(/^secrets: .*$/m.exec(stepAt(steps, 1).stamp))[0], 'the stamper is kept as first written');
 });
 
 test('a second run in the session that wrote the dual stamp renames nothing; another session renames (item 3)', POSIX_ONLY, () =>
@@ -480,10 +531,10 @@ test('a second run in the session that wrote the dual stamp renames nothing; ano
         each: (repo, i) => { if (i === 0) oldSecrets(repo); if (i === 2) setStamper(repo, 'S0'); return { has: look(repo).has }; },
         inspect: look,
     });
-    assert.ok(steps[1].has('.alfred/.sensitive-data') && !steps[1].has('.alfred/.secrets'));
-    assert.ok(steps[2].has('.alfred/.sensitive-data') && !steps[2].has('.alfred/.secrets'), 'S1 wrote the stamp: its own second run waits');
-    assert.doesNotMatch(outs[2], /renamed/);
-    assert.ok(steps[3].has('.alfred/.secrets') && !steps[3].has('.alfred/.sensitive-data'), 'a stamp of S0 read by S1 renames');
+    assert.ok(stepAt(steps, 1).has('.alfred/.sensitive-data') && !stepAt(steps, 1).has('.alfred/.secrets'));
+    assert.ok(stepAt(steps, 2).has('.alfred/.sensitive-data') && !stepAt(steps, 2).has('.alfred/.secrets'), 'S1 wrote the stamp: its own second run waits');
+    assert.doesNotMatch(outAt(outs, 2), /renamed/);
+    assert.ok(stepAt(steps, 3).has('.alfred/.secrets') && !stepAt(steps, 3).has('.alfred/.sensitive-data'), 'a stamp of S0 read by S1 renames');
 });
 
 test('the one-time move carries the store under the name it has (item 3)', POSIX_ONLY, () =>
@@ -495,7 +546,7 @@ test('the one-time move carries the store under the name it has (item 3)', POSIX
         each: (repo, i) => { if (i === 0) { oldSecrets(repo, 'K=v\n'); plantR(repo); } return null; },
         inspect: look,
     });
-    assert.strictEqual(r.text('.alfred/.sensitive-data'), 'K=v\n', outs[1]);
+    assert.strictEqual(r.text('.alfred/.sensitive-data'), 'K=v\n', outAt(outs, 1));
     assert.ok(!r.has('.alfred/.secrets') && !r.has('var/data'), 'the move renames nothing, and the emptied folder is gone');
 });
 
@@ -516,19 +567,19 @@ test('M9: the dual stamp waits until the core plugin reads back at this release,
         },
         inspect: look,
     });
-    assert.doesNotMatch(steps[1].stamp, /^secrets:/m, 'a core at 2.10.0 records no dual line');
-    assert.ok(steps[1].has('.alfred/.sensitive-data') && !steps[1].has('.alfred/.secrets'));
-    assert.match(outs[1], /sensitive: \.sensitive-data stays - the core plugin reads back at 2\.10\.0, not [\d.]+ or later; the rename waits for an update that finds it there/, outs[1]);
-    assert.doesNotMatch(outs[1], /becomes \.secrets at the next update/);
-    assert.match(steps[2].stamp, /^secrets: dual run-\d+$/m, 'the core at this release records it');
-    assert.ok(steps[2].has('.alfred/.sensitive-data') && !steps[2].has('.alfred/.secrets'), 'and still renames nothing that run');
-    assert.match(outs[2], /\.sensitive-data becomes \.secrets at the next update/);
-    assert.ok(steps[3].has('.alfred/.secrets') && !steps[3].has('.alfred/.sensitive-data'));
+    assert.doesNotMatch(stepAt(steps, 1).stamp, /^secrets:/m, 'a core at 2.10.0 records no dual line');
+    assert.ok(stepAt(steps, 1).has('.alfred/.sensitive-data') && !stepAt(steps, 1).has('.alfred/.secrets'));
+    assert.match(outAt(outs, 1), /sensitive: \.sensitive-data stays - the core plugin reads back at 2\.10\.0, not [\d.]+ or later; the rename waits for an update that finds it there/, outAt(outs, 1));
+    assert.doesNotMatch(outAt(outs, 1), /becomes \.secrets at the next update/);
+    assert.match(stepAt(steps, 2).stamp, /^secrets: dual run-\d+$/m, 'the core at this release records it');
+    assert.ok(stepAt(steps, 2).has('.alfred/.sensitive-data') && !stepAt(steps, 2).has('.alfred/.secrets'), 'and still renames nothing that run');
+    assert.match(outAt(outs, 2), /\.sensitive-data becomes \.secrets at the next update/);
+    assert.ok(stepAt(steps, 3).has('.alfred/.secrets') && !stepAt(steps, 3).has('.alfred/.sensitive-data'));
 });
 
 test('M9: no core row, or one with no version, records no dual line; the copy route needs no read-back', POSIX_ONLY, () =>
 {
-    for (const [label, plugins] of [['no core row', '[]'], ['no version', coreAt('')]])
+    for (const [label, plugins] of [['no core row', '[]'], ['no version', coreAt('')]] as [string, string][])
     {
         const { outs, result } = seedRun(['install', 'update'], SELECTION, {
             env: NO_SESSION, plugins,
@@ -537,7 +588,7 @@ test('M9: no core row, or one with no version, records no dual line; the copy ro
             inspect: look,
         });
         assert.doesNotMatch(result.stamp, /^secrets:/m, label);
-        assert.match(outs[1], /\.sensitive-data stays - the core plugin reads back at (nothing|\?), not/, `${label}: ${outs[1]}`);
+        assert.match(outAt(outs, 1), /\.sensitive-data stays - the core plugin reads back at (nothing|\?), not/, `${label}: ${outAt(outs, 1)}`);
     }
     const copy = seedRun(['install', 'update'], SELECTION, {
         env: { ...COPY_ENV, ...NO_SESSION },
@@ -546,13 +597,13 @@ test('M9: no core row, or one with no version, records no dual line; the copy ro
         inspect: look,
     });
     assert.match(copy.result.stamp, /^secrets: dual run-\d+$/m, 'hooks copied from this snapshot are this release');
-    assert.match(copy.outs[1], /\.sensitive-data becomes \.secrets at the next update/);
+    assert.match(outAt(copy.outs, 1), /\.sensitive-data becomes \.secrets at the next update/);
 });
 
 // ------------------------------------------------------------------ the fixed root (2026-11-11)
 // The data root is always `.alfred`. An older install whose data sits under R is this seed's own install with its folder
 // renamed to R, the key and the stamp's line naming it - what a 3.10.0 run with a custom root left.
-function plantR(repo, R = 'var/data', { docsKey = null } = {})
+function plantR(repo: string, R = 'var/data', { docsKey = null }: { docsKey?: string | null } = {}): null
 {
     const to = plantOlderRoot(repo, R);
     if (docsKey)
@@ -566,8 +617,8 @@ function plantR(repo, R = 'var/data', { docsKey = null } = {})
     put(path.join(to, 'state', 'approvals', 'a.json'), '{}\n');
     return null;
 }
-const under = (snap, prefix) => [...snap].filter(([k]) => k.startsWith(`${prefix}/`)).map(([k, v]) => `${k}=${v}`).sort();
-const withoutDates = (snap) => [...snap].map(([k, v]) => `${k}=${k.endsWith('alfred-code.stamp') ? String(v).replace(/^installed(-ms)?: .*$/gm, '') : v}`).sort();
+const under = (snap: Snapshot, prefix: string): string[] => [...snap].filter(([k]) => k.startsWith(`${prefix}/`)).map(([k, v]) => `${k}=${v}`).sort();
+const withoutDates = (snap: Snapshot): string[] => [...snap].map(([k, v]) => `${k}=${k.endsWith('alfred-code.stamp') ? String(v).replace(/^installed(-ms)?: .*$/gm, '') : v}`).sort();
 
 test('fixed root: an update over a custom root moves it and prints the line', POSIX_ONLY, () =>
 {
@@ -576,14 +627,14 @@ test('fixed root: an update over a custom root moves it and prints the line', PO
         each: (repo, i) => (i === 0 ? plantR(repo) : i === 1 ? withoutDates(snapshot(repo)) : null),
         inspect: look,
     });
-    assert.match(outs[1], /^==> {3}data root: moved var\/data to \.alfred$/m, outs[1]);
+    assert.match(outAt(outs, 1), /^==> {3}data root: moved var\/data to \.alfred$/m, outAt(outs, 1));
     for (const rel of ['.alfred/docs/awareness/NOTES.md', '.alfred/state/approvals/a.json', '.alfred/.variables', '.alfred/.secrets', '.alfred/.gitignore'])
         assert.ok(r.has(rel), `${rel} under .alfred`);
     assert.ok(!r.has('var/data'), 'the old folder is gone');
     assert.notStrictEqual(r.env.ALFRED_CODE_DATA_PATH, 'var/data', 'the key no longer names the old folder');
     assert.doesNotMatch(r.stamp, /^data-root: var\/data$/m);
     assert.strictEqual(r.rule, '.alfred/docs');
-    assert.doesNotMatch(outs[2], /data root: moved/, 'a second run moves nothing');
+    assert.doesNotMatch(outAt(outs, 2), /data root: moved/, 'a second run moves nothing');
 });
 
 // Review C1, end to end: what the old folder keeps stays ignored, and no later step of the run reads that folder as the
@@ -595,15 +646,15 @@ test('fixed root: an update over a custom root that keeps an older server\'s fol
         each: (repo, i) => { if (i === 0) { plantR(repo); put(path.join(repo, 'var', 'data', 'serena', 'project.yml'), 'p\n'); } return null; },
         inspect: (repo) => ({
             left: fs.readdirSync(path.join(repo, 'var', 'data')).sort(),
-            ignored: require('node:child_process').spawnSync('git', ['check-ignore', '-q', '--', 'var/data/serena/project.yml'], { cwd: repo }).status,
+            ignored: spawnSync('git', ['check-ignore', '-q', '--', 'var/data/serena/project.yml'], { cwd: repo }).status,
             docs: fs.existsSync(path.join(repo, '.alfred', 'docs', 'awareness', 'NOTES.md')),
         }),
     });
-    assert.match(outs[1], /^==> {3}data root: moved var\/data to \.alfred, var\/data keeps serena - not the stack's, still under its \.gitignore$/m, outs[1]);
+    assert.match(outAt(outs, 1), /^==> {3}data root: moved var\/data to \.alfred, var\/data keeps serena - not the stack's, still under its \.gitignore$/m, outAt(outs, 1));
     assert.deepStrictEqual(r.left, ['.gitignore', 'serena'], 'no later step wrote into the old folder');
     assert.strictEqual(r.ignored, 0, 'git still ignores what the old folder keeps');
     assert.ok(r.docs, 'the docs are under .alfred');
-    assert.doesNotMatch(outs[2], /data root:/, outs[2]);
+    assert.doesNotMatch(outAt(outs, 2), /data root:/, outAt(outs, 2));
 });
 
 test('fixed root: --print-plan and uninstall over a custom root move nothing and print their line', POSIX_ONLY, () =>
@@ -613,26 +664,26 @@ test('fixed root: --print-plan and uninstall over a custom root move nothing and
         each: (repo, i) => { if (i === 0) plantR(repo); return { tree: under(snapshot(repo), 'var/data'), alfred: fs.existsSync(path.join(repo, '.alfred')) }; },
         inspect: (repo) => under(snapshot(repo), 'var/data'),
     });
-    assert.match(outs[1], /^==> data root: var\/data moves to \.alfred at the next update$/m, outs[1]);
-    assert.deepStrictEqual(steps[1].tree, steps[0].tree, 'a plan moves nothing');
-    assert.strictEqual(steps[1].alfred, false, 'a plan makes no .alfred');
-    assert.match(outs[2], /^==> data root: var\/data is left where it is - a later install uses \.alfred$/m, outs[2]);
+    assert.match(outAt(outs, 1), /^==> data root: var\/data moves to \.alfred at the next update$/m, outAt(outs, 1));
+    assert.deepStrictEqual(stepAt(steps, 1).tree, stepAt(steps, 0).tree, 'a plan moves nothing');
+    assert.strictEqual(stepAt(steps, 1).alfred, false, 'a plan makes no .alfred');
+    assert.match(outAt(outs, 2), /^==> data root: var\/data is left where it is - a later install uses \.alfred$/m, outAt(outs, 2));
     // The uninstall takes back the values its ledger records in .variables, under this folder as under .alfred; the rest
     // of the folder - the docs, the state, the store, the ignore file - is the user's and stays byte for byte.
-    const kept = (tree) => tree.filter((row) => !row.startsWith('var/data/.variables='));
-    assert.deepStrictEqual(kept(result), kept(steps[0].tree), 'the uninstall leaves the folder where it is');
+    const kept = (tree: string[]): string[] => tree.filter((row) => !row.startsWith('var/data/.variables='));
+    assert.deepStrictEqual(kept(result), kept(stepAt(steps, 0).tree), 'the uninstall leaves the folder where it is');
     assert.ok(result.some((row) => row.startsWith('var/data/docs/awareness/NOTES.md=')));
 });
 
 test('fixed root: --data-path and --data-move are ignored with one line each', POSIX_ONLY, () =>
 {
-    const run = (extra) => seedRun(['install', 'update'], SELECTION, {
+    const run = (extra: string[]) => seedRun(['install', 'update'], SELECTION, {
         args: [['--scope', 'project'], [...UPDATE, ...extra]],
         inspect: (repo) => withoutDates(snapshot(repo)),
     });
     const flagged = run(['--data-path', 'x', '--data-move', 'move']);
-    assert.match(flagged.outs[1], /--data-path ignored - the data root is always \.alfred/);
-    assert.match(flagged.outs[1], /--data-move ignored - the data root is always \.alfred/);
+    assert.match(outAt(flagged.outs, 1), /--data-path ignored - the data root is always \.alfred/);
+    assert.match(outAt(flagged.outs, 1), /--data-move ignored - the data root is always \.alfred/);
     assert.strictEqual(flagged.code, 0);
     assert.deepStrictEqual(flagged.result, run([]).result, 'the tree equals a run without them');
 });
@@ -645,11 +696,11 @@ test('fixed root: validate\'s checks, init\'s plan and --print-plan over a custo
         {
             if (i === 0) plantR(repo);
             // library-check, agents-md-check, init-plan, the preflight and stamp-docs-root all resolve through this one.
-            return require('./install/copy.js').resolveDocsRoot(repo, 'project');
+            return (require('./install/copy.js') as CopyApi).resolveDocsRoot(repo, 'project');
         },
     });
     assert.deepStrictEqual(steps, ['var/data/docs', 'var/data/docs']);
-    assert.doesNotMatch(outs[1], /\.alfred\/docs/);
+    assert.doesNotMatch(outAt(outs, 1), /\.alfred\/docs/);
 });
 
 test('fixed root: a leftover docs key under a moved source is drained from its new place', POSIX_ONLY, () =>
@@ -659,7 +710,7 @@ test('fixed root: a leftover docs key under a moved source is drained from its n
         each: (repo, i) => (i === 0 ? plantR(repo, 'var/data', { docsKey: 'var/data/docs' }) : null),
         inspect: look,
     });
-    assert.ok(r.has('.alfred/docs/awareness/NOTES.md'), outs[1]);
+    assert.ok(r.has('.alfred/docs/awareness/NOTES.md'), outAt(outs, 1));
     assert.strictEqual(r.env.ALFRED_CODE_DOCS_PATH, undefined, 'the docs key goes');
     assert.strictEqual(r.rule, '.alfred/docs');
     assert.ok(!r.has('var/data'));
@@ -669,15 +720,15 @@ test('fixed root: a leftover docs key under a moved source is drained from its n
 // project files, and the stamp names no folder.
 const PATH_KEYS = ['ALFRED_CODE_DATA_PATH', 'ALFRED_CODE_DOCS_PATH'];
 const SCOPES = ['project', 'user', 'local'];
-const settingsOf = (repo) => ({
+const settingsOf = (repo: string) => ({
     shared: read(path.join(repo, '.claude', 'settings.json')),
     local: read(path.join(repo, '.claude', 'settings.local.json')),
     account: read(path.join(path.dirname(repo), 'acct', 'settings.json')),
 });
 // A settings file's parsed object without the retired key - and without an `env` the key was alone in.
-const minusKey = (text) =>
+const minusKey = (text: string | null): object =>
 {
-    const data = JSON.parse(text || '{}');
+    const data = JSON.parse(text || '{}') as { env?: Record<string, string> };
     if (data.env) { delete data.env.ALFRED_CODE_DATA_PATH; if (!Object.keys(data.env).length) delete data.env; }
     return data;
 };
@@ -712,10 +763,10 @@ test('fixed root: an update removes the key from both project files at every sco
             },
             inspect: settingsOf,
         });
-        for (const name of ['shared', 'local'])
+        for (const name of ['shared', 'local'] as const)
         {
             assert.ok(!String(result[name] || '').includes('ALFRED_CODE_DATA_PATH'), `${scope}: ${name} still holds the key`);
-            assert.deepStrictEqual(minusKey(result[name]), minusKey(steps[0][name]), `${scope}: ${name} - every other key and hook as it was`);
+            assert.deepStrictEqual(minusKey(result[name]), minusKey(stepAt(steps, 0)[name]), `${scope}: ${name} - every other key and hook as it was`);
         }
     }
 });
@@ -730,10 +781,10 @@ test('fixed root: an update with no --scope takes the stamp\'s scope before the 
         inspect: (repo) => ({ tree: under(snapshot(repo), 'var/data'), alfred: fs.existsSync(path.join(repo, '.alfred')), stamp: read(path.join(repo, '.claude', 'alfred-code.stamp')) }),
         failOk: true,
     });
-    assert.match(result.stamp, /^scope: local$/m, 'the install under test is a local-scope one');
-    assert.match(outs[1], /!! data root: var\/data is the team's \(named in \.claude\/settings\.json\) - a project-scope update moves it; nothing changed/, outs[1]);
+    assert.match(present(result.stamp), /^scope: local$/m, 'the install under test is a local-scope one');
+    assert.match(outAt(outs, 1), /!! data root: var\/data is the team's \(named in \.claude\/settings\.json\) - a project-scope update moves it; nothing changed/, outAt(outs, 1));
     assert.notStrictEqual(code, 0, 'the run stops');
-    assert.deepStrictEqual(result.tree, steps[0], 'the folder is byte-identical');
+    assert.deepStrictEqual(result.tree, stepAt(steps, 0), 'the folder is byte-identical');
     assert.strictEqual(result.alfred, false, 'and no .alfred was made');
 });
 
@@ -741,8 +792,8 @@ test('fixed root: the stamp carries no data line', POSIX_ONLY, () =>
 {
     const { result } = seedRun('install', SELECTION, { args: ['--scope', 'project'], inspect: look });
     assert.doesNotMatch(result.stamp, /^data-(root|pending|move):/m);
-    const { readDataLines } = require('./install/stamp.js');
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'older-stamp-'));
+    const { readDataLines } = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'older-stamp-'));
     try
     {
         const older = path.join(dir, 'alfred-code.stamp');
@@ -767,8 +818,8 @@ test('fixed root: a folder nothing names is never a source', POSIX_ONLY, () =>
         },
         inspect: (repo) => under(snapshot(repo), 'var/data'),
     });
-    assert.match(outs[1], /data root: moved var\/data to \.alfred/, outs[1]);
-    assert.doesNotMatch(outs[2], /data root:/, outs[2]);
-    assert.deepStrictEqual(result, steps[1], 'the folder is byte-identical');
+    assert.match(outAt(outs, 1), /data root: moved var\/data to \.alfred/, outAt(outs, 1));
+    assert.doesNotMatch(outAt(outs, 2), /data root:/, outAt(outs, 2));
+    assert.deepStrictEqual(result, stepAt(steps, 1), 'the folder is byte-identical');
     assert.ok(result.some((row) => row.startsWith('var/data/state/x.json=')));
 });
