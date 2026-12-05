@@ -1,15 +1,51 @@
-'use strict';
 // THE RULE RENAME (2.1.6): the seven shipped rules and the generated per-project rules moved from the
 // `baseline-` prefix to `alfred-`. A fresh install writes only the new names; an update over an install
 // written before it prunes the old library copies (`retired.rules`), writes the new ones, and MOVES each
 // generated file with its content kept - its capture never re-runs by itself. End to end against the seed.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { hashItem } = require('./install/library.js');
-const seeds = require('./install/seeds.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import retiredRuleTexts from './fixtures/retired-rules.js';
+import { shippedText } from './install/retired-rules.mts';
+import library from './install/library.js';
+import seeds from './install/seeds.js';
+import seedSandbox from './seed-sandbox.js';
+
+const require = createRequire(import.meta.url);
+const { hashItem } = library;
+
+// The one JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
+// `Steps` is the tuple of what each step's `each` answered, one element per action.
+interface SeedRunOptions<Result, Steps extends readonly unknown[]>
+{
+    args?: string[][]; failOk?: boolean; prepare?: (repo: string) => unknown;
+    each?: (repo: string, step: number) => Steps[number]; inspect?: (repo: string) => Result;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null, Steps extends readonly unknown[] = unknown[]>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Steps>):
+        { result: Result; out: string; outs: string[]; steps: Steps; code: number };
+    POSIX_ONLY: TestOptions;
+}
+const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
+// One step's output of a run, or one rule file's text: a failure where the run had no such step or the snapshot no such file.
+const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outs[index];
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
+const textOf = (files: Record<string, string>, name: string): string =>
+{
+    const text = files[name];
+    assert.ok(text !== undefined, `${name} is there`);
+    return text;
+};
+interface Snapshot { files: Record<string, string>; stamp: Record<string, string> }
+interface SeedState { text: string; template: string | null; hash: string | null; ledgered: string | undefined }
 
 // alfred-git retired on 2026-10-21 (its lines are the seeded GIT-PREFERENCES.md); baseline-git's successor is the preferences rule.
 // alfred-memory retired on 2026-10-24 (the stack depends on no MCP server): baseline-memory's successor is gone, so its old
@@ -20,29 +56,33 @@ const SEL = `skill markdown-style\nrule markdown-docs\n${SHIPPED.map((n) => `rul
 const UPDATE = (scope = 'project') => ['--scope', scope, '--installed-only'];
 const GENERATED = ['agent-capabilities', 'related-context', 'architecture', 'run-book'];
 // The name each generated pointer carries since the 2026-10-13 rename (selection.js GENERATED_RULES).
-const NOW = { 'agent-capabilities': 'alfred-agent-awareness', 'related-context': 'alfred-related-context', architecture: 'alfred-architecture', 'run-book': 'alfred-project-awareness' };
-const body = (n) => `---\ndescription: generated ${n}\n---\n\n${n} body - kept byte for byte\n`;
+const NOW: Record<string, string> = { 'agent-capabilities': 'alfred-agent-awareness', 'related-context': 'alfred-related-context', architecture: 'alfred-architecture', 'run-book': 'alfred-project-awareness' };
+const body = (n: string) => `---\ndescription: generated ${n}\n---\n\n${n} body - kept byte for byte\n`;
 
-const rulesOf = (repo) => path.join(repo, '.claude', 'rules');
+const rulesOf = (repo: string) => path.join(repo, '.claude', 'rules');
 // Workspace stage 4c: a fresh install keeps its rules in the store; an install from before it held them in .claude/rules,
 // so a case that builds an older install first moves them back there. A run's result is read from both folders.
-const storeOf = (repo) => path.join(repo, '.alfred', 'stack', 'rules');
-function oldShape(repo)
+const storeOf = (repo: string) => path.join(repo, '.alfred', 'stack', 'rules');
+function oldShape(repo: string)
 {
     fs.mkdirSync(rulesOf(repo), { recursive: true });
     for (const f of fs.existsSync(storeOf(repo)) ? fs.readdirSync(storeOf(repo)) : []) fs.renameSync(path.join(storeOf(repo), f), path.join(rulesOf(repo), f));
     return rulesOf(repo);
 }
-const ruleFiles = (repo) => [...new Set([storeOf(repo), rulesOf(repo)].flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d) : [])))].sort();
-const ruleFile = (repo, f) => (fs.existsSync(path.join(storeOf(repo), f)) ? path.join(storeOf(repo), f) : path.join(rulesOf(repo), f));
-const stampOf = (repo) => path.join(repo, '.claude', 'alfred-code.stamp');
-const stampRules = (repo) => Object.fromEntries((((/^library-rules: (.*)$/m.exec(fs.readFileSync(stampOf(repo), 'utf8')) || [])[1]) || '')
-    .split(',').filter((s) => s.includes('=')).map((s) => s.split('=')));
+const ruleFiles = (repo: string) => [...new Set([storeOf(repo), rulesOf(repo)].flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d) : [])))].sort();
+const ruleFile = (repo: string, f: string) => (fs.existsSync(path.join(storeOf(repo), f)) ? path.join(storeOf(repo), f) : path.join(rulesOf(repo), f));
+const stampOf = (repo: string) => path.join(repo, '.claude', 'alfred-code.stamp');
+const stampRules = (repo: string) => Object.fromEntries((((/^library-rules: (.*)$/m.exec(fs.readFileSync(stampOf(repo), 'utf8')) || [])[1]) || '')
+    .split(',').filter((s) => s.includes('=')).map((s): [string, string] =>
+    {
+        const [name = '', hash = ''] = s.split('=');
+        return [name, hash];
+    }));
 
 // What a run left: the rule files with their bytes, and the stamp's library-rules names.
-function snap(repo)
+function snap(repo: string): Snapshot
 {
-    const files = {};
+    const files: Record<string, string> = {};
     for (const f of ruleFiles(repo)) files[f] = fs.readFileSync(ruleFile(repo, f), 'utf8');
     return { files, stamp: stampRules(repo) };
 }
@@ -50,12 +90,12 @@ function snap(repo)
 // Turn a fresh (new-shape) install into what 2.1.5 left: the seven library copies under their old names with
 // the stamp's hashes to match (the file name is part of a copy's hash), the generated files under theirs,
 // and two files the stack never wrote.
-function makeOld(repo, { edit = [] } = {})
+function makeOld(repo: string, { edit = [] }: { edit?: string[] } = {})
 {
     const dir = oldShape(repo);
     const text = fs.readFileSync(stampOf(repo), 'utf8');
     const rows = Object.entries(stampRules(repo));
-    const moved = rows.map(([name, hash]) =>
+    const moved = rows.map(([name, hash]): [string, string | null] =>
     {
         const m = /^alfred-(docs-root|interaction|navigation|quality-gates|security)$/.exec(name);
         if (!m) return [name, hash];
@@ -66,7 +106,7 @@ function makeOld(repo, { edit = [] } = {})
     // 2.1.5 had no preferences rule and shipped the git rule as baseline-git, and the memory rule as baseline-memory:
     // their real texts, recorded.
     fs.rmSync(path.join(dir, 'alfred-preferences.md'));
-    for (const old of ['baseline-git', 'baseline-memory'])
+    for (const old of ['baseline-git', 'baseline-memory'] as const)
     {
         fs.writeFileSync(path.join(dir, `${old}.md`), SHIPPED_OLD[old]);
         moved.push([old, hashItem(path.join(dir, `${old}.md`))]);
@@ -124,7 +164,7 @@ test('a second update over the migrated install changes nothing', POSIX_ONLY, ()
         args: [[], UPDATE(), UPDATE()], each: (repo, i) => (i === 0 ? makeOld(repo) : snap(repo)),
     });
     assert.deepStrictEqual(steps[2], steps[1]);
-    assert.ok(!/rule pruned|moved: rule/.test(outs[2]), `the re-run still acted: ${outs[2]}`);
+    assert.ok(!/rule pruned|moved: rule/.test(outAt(outs, 2)), `the re-run still acted: ${outs[2]}`);
 });
 
 test('a hand-edited old copy is kept and named, never pruned with its edits (audit F2/F3)', POSIX_ONLY, () =>
@@ -135,7 +175,7 @@ test('a hand-edited old copy is kept and named, never pruned with its edits (aud
     assert.ok('baseline-git.md' in r.files, 'the edited copy was deleted');
     assert.match(r.files['baseline-git.md'], /a hand edit/, 'its edit is intact');
     assert.ok('alfred-preferences.md' in r.files, 'the successor is written beside it');
-    assert.match(outs[1], /!! rule kept: baseline-git\.md.*edited/, `no kept line: ${outs[1]}`);
+    assert.match(outAt(outs, 1), /!! rule kept: baseline-git\.md.*edited/, `no kept line: ${outs[1]}`);
     assert.ok(!('baseline-interaction.md' in r.files), 'an unedited old copy is still pruned');
     assert.ok(/baseline-git\.md/.test(out), 'and a re-run keeps naming it');
 });
@@ -152,14 +192,14 @@ test('a retired rule name the stamp does not record is the project\'s own: kept 
         },
     });
     for (const n of ['web-conventions', 'aspnet-conventions', 'house-baseline']) assert.strictEqual(r.files[`${n}.md`], `my own ${n}\n`, `${n}.md was deleted`);
-    assert.match(outs[1], /!! rule kept: web-conventions\.md.*yours/, outs[1]);
+    assert.match(outAt(outs, 1), /!! rule kept: web-conventions\.md.*yours/, outs[1]);
 });
 
 // A garbled line, or a stamp from before library-rules (0.2.x / 1.x), records no hash: an old copy is still the stack's
 // when it opens with its alfred-* successor's first line, so it goes - a file under the old name that opens
 // otherwise is the project's own and stays, named. (2.2.0: a 0.2.87 install's seven baseline-* copies were all kept.)
-for (const [label, unstamp] of [['a garbled library-rules line', (t) => t.replace(/^library-rules: .*$/m, 'library-rules: garbage')],
-    ['a stamp from before library-rules', (t) => t.replace(/^library-rules: .*\n/m, '')]])
+for (const [label, unstamp] of [['a garbled library-rules line', (t: string) => t.replace(/^library-rules: .*$/m, 'library-rules: garbage')],
+    ['a stamp from before library-rules', (t: string) => t.replace(/^library-rules: .*\n/m, '')]] as const)
 {
     test(`${label} records nothing: old copies that open with their successor's line are pruned, one that does not is kept`, POSIX_ONLY, () =>
     {
@@ -176,8 +216,8 @@ for (const [label, unstamp] of [['a garbled library-rules line', (t) => t.replac
         for (const n of SHIPPED) assert.ok(`alfred-${n}.md` in r.files, `alfred-${n}.md missing`);
         for (const n of [...SHIPPED.filter((x) => x !== 'security'), 'memory']) assert.ok(!(`baseline-${n}.md` in r.files), `baseline-${n}.md survived: ${outs[1]}`);
         assert.strictEqual(r.files['baseline-security.md'], '# My own security notes\n', 'a copy that opens otherwise is the project\'s');
-        assert.match(outs[1], /!! rule kept: baseline-security\.md.*yours/, 'the kept copy is named');
-        assert.match(outs[1], /rule pruned \(retired upstream\): baseline-git\.md/, outs[1]);
+        assert.match(outAt(outs, 1), /!! rule kept: baseline-security\.md.*yours/, 'the kept copy is named');
+        assert.match(outAt(outs, 1), /rule pruned \(retired upstream\): baseline-git\.md/, outs[1]);
         assert.strictEqual(r.files['baseline-mine.md'], 'my own rule\n', 'a retired-looking name with no successor is never touched');
         assert.strictEqual(r.files['alfred-project-awareness.md'], body('run-book'));
     });
@@ -187,10 +227,9 @@ for (const [label, unstamp] of [['a garbled library-rules line', (t) => t.replac
 // stamp that run wrote records the alfred-* rules, so the opening-line claim above (no rule recorded) never ran again and
 // both sets loaded on every message (34,059 chars). The copies are real shipped texts (scripts/fixtures/retired-rules.js -
 // three of the seven, whose history holds a text free of the retired 1.x name).
-const SHIPPED_OLD = require('./fixtures/retired-rules.js');
-const { shippedText } = require('./install/retired-rules.mts');
+const SHIPPED_OLD = retiredRuleTexts;
 
-function make220(repo, { edit = [], crlf = [], unrecord = [] } = {})
+function make220(repo: string, { edit = [], crlf = [], unrecord = [] }: { edit?: string[]; crlf?: string[]; unrecord?: string[] } = {})
 {
     oldShape(repo);
     for (const [name, text] of Object.entries(SHIPPED_OLD))
@@ -228,7 +267,7 @@ for (const scope of ['project', 'user', 'local'])
         for (const name of Object.keys(SHIPPED_OLD))
         {
             assert.ok(!(`${name}.md` in r.files), `${name}.md survived: ${outs[1]}`);
-            assert.match(outs[1], new RegExp(`rule pruned \\(retired upstream\\): ${name}\\.md`));
+            assert.match(outAt(outs, 1), new RegExp(`rule pruned \\(retired upstream\\): ${name}\\.md`));
         }
         for (const n of SHIPPED) assert.ok(`alfred-${n}.md` in r.files && `alfred-${n}` in r.stamp, `alfred-${n} lost`);
         assert.deepStrictEqual(Object.keys(r.stamp).filter((f) => /^baseline-/.test(f)), []);
@@ -245,12 +284,12 @@ test('a 2.2.0-shaped stamp: an edited old copy stays and is named, a CRLF one go
             return snap(repo).files;
         },
     });
-    assert.match(r.files['baseline-git.md'], /a hand edit\n$/, 'the edited copy was deleted or changed');
-    assert.match(outs[1], /!! rule kept: baseline-git\.md.*yours/, `no kept line: ${outs[1]}`);
+    assert.match(textOf(r.files, 'baseline-git.md'), /a hand edit\n$/, 'the edited copy was deleted or changed');
+    assert.match(outAt(outs, 1), /!! rule kept: baseline-git\.md.*yours/, `no kept line: ${outs[1]}`);
     assert.ok(!('baseline-memory.md' in r.files), 'a CRLF copy of a shipped text survived');
     assert.ok(!('baseline-quality-gates.md' in r.files), 'an unedited copy survived');
     assert.deepStrictEqual(steps[2], steps[1], 'the re-run changed the rules folder');
-    assert.ok(!/rule pruned/.test(outs[2]), `the re-run pruned again: ${outs[2]}`);
+    assert.ok(!/rule pruned/.test(outAt(outs, 2)), `the re-run pruned again: ${outs[2]}`);
 });
 
 // 2026-10-21: alfred-git retired and baseline-git's successor became alfred-preferences. A 2.8.0 stamp records alfred-git,
@@ -266,7 +305,7 @@ test('a 2.8.0-shaped stamp records alfred-git: the git copy and a leftover shipp
             const dir = oldShape(repo);
             fs.renameSync(path.join(dir, 'alfred-preferences.md'), path.join(dir, 'alfred-git.md'));
             fs.writeFileSync(path.join(dir, 'baseline-git.md'), SHIPPED_OLD['baseline-git']);
-            const rows = Object.entries(stampRules(repo)).filter(([name]) => name !== 'alfred-preferences');
+            const rows: [string, string | null][] = Object.entries(stampRules(repo)).filter(([name]) => name !== 'alfred-preferences');
             rows.push(['alfred-git', hashItem(path.join(dir, 'alfred-git.md'))]);
             const text = fs.readFileSync(stampOf(repo), 'utf8');
             fs.writeFileSync(stampOf(repo), text.replace(/^library-rules: .*$/m, `library-rules: ${rows.map(([n, h]) => `${n}=${h}`).join(',')}`));
@@ -275,8 +314,8 @@ test('a 2.8.0-shaped stamp records alfred-git: the git copy and a leftover shipp
     assert.ok(!('alfred-git.md' in r.files), `the recorded git copy survived: ${outs[1]}`);
     assert.ok(!('baseline-git.md' in r.files), `the shipped baseline-git survived: ${outs[1]}`);
     assert.ok('alfred-preferences.md' in r.files && 'alfred-preferences' in r.stamp && !('alfred-git' in r.stamp), 'the successor is written and recorded');
-    assert.match(outs[1], /rule pruned \(retired upstream\): alfred-git\.md/);
-    assert.match(outs[1], /rule pruned \(retired upstream\): baseline-git\.md/);
+    assert.match(outAt(outs, 1), /rule pruned \(retired upstream\): alfred-git\.md/);
+    assert.match(outAt(outs, 1), /rule pruned \(retired upstream\): baseline-git\.md/);
 });
 
 test('a stamp that records rules but not the old copy\'s successor: the copy stays, named', POSIX_ONLY, () =>
@@ -285,7 +324,7 @@ test('a stamp that records rules but not the old copy\'s successor: the copy sta
         args: [[], UPDATE()], inspect: snap, each: (repo, i) => (i === 0 ? make220(repo, { unrecord: ['quality-gates'] }) : null),
     });
     assert.strictEqual(r.files['baseline-quality-gates.md'], SHIPPED_OLD['baseline-quality-gates']);
-    assert.match(outs[1], /!! rule kept: baseline-quality-gates\.md.*yours/, outs[1]);
+    assert.match(outAt(outs, 1), /!! rule kept: baseline-quality-gates\.md.*yours/, outs[1]);
     assert.ok(!('baseline-git.md' in r.files), 'a copy whose successor is recorded survived');
 });
 
@@ -294,7 +333,7 @@ test('a stamp that records rules but not the old copy\'s successor: the copy sta
 // stack names) and its opening line is the shipped rule's (an older copy of the stack's). On a fresh install it is the user's.
 test('a project\'s own rule under a shipped name is kept and named, never overwritten; an older stack copy still updates (audit F4)', POSIX_ONLY, () =>
 {
-    const shipped = fs.readFileSync(path.join(__dirname, '..', 'stack', 'rules', 'sql-conventions.md'), 'utf8');
+    const shipped = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'sql-conventions.md'), 'utf8');
     const { result: r, out } = seedRun('install', `${SEL}rule csharp-conventions\nrule sql-conventions\n`, {
         inspect: snap,
         prepare: (repo) =>
@@ -339,19 +378,19 @@ const OLD_TABLE = ['git', 'interaction', 'docs-root'].map((n) => `| \`.claude/ru
 // (the 2026-10-17 update matrix). An edited seed is the project's: kept byte for byte, its old names only named.
 test('a seeded AGENTS.md the ledger still holds is rewritten from this release\'s template, an edited one is kept, and a re-run is quiet', POSIX_ONLY, () =>
 {
-    const seedAt = (repo) => path.join(repo, '.claude', 'AGENTS.md');
-    const agentsMd = (repo) => fs.readFileSync(seedAt(repo), 'utf8');
-    const ledgered = (repo) => (/AGENTS\.md=([0-9a-f]+)/.exec(fs.readFileSync(stampOf(repo), 'utf8')) || [])[1];
+    const seedAt = (repo: string) => path.join(repo, '.claude', 'AGENTS.md');
+    const agentsMd = (repo: string) => fs.readFileSync(seedAt(repo), 'utf8');
+    const ledgered = (repo: string) => (/AGENTS\.md=([0-9a-f]+)/.exec(fs.readFileSync(stampOf(repo), 'utf8')) || [])[1];
     // The 2.1.5 seed the ledger still holds: the old table appended, its ledger row moved to the new bytes.
-    const plant = (repo, { edited = false } = {}) =>
+    const plant = (repo: string, { edited = false }: { edited?: boolean } = {}) =>
     {
         fs.appendFileSync(seedAt(repo), `\n${OLD_TABLE}\n`);
         if (edited) return;
         const stamp = stampOf(repo);
         fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/AGENTS\.md=[0-9a-f]+/, `AGENTS.md=${hashItem(seedAt(repo))}`));
     };
-    const template = (repo) => seeds.agentsMdBody({ projectRoot: repo, sourceDir: path.join(__dirname, '..') });
-    const ours = seedRun(['install', 'update', 'update'], SEL, {
+    const template = (repo: string) => seeds.agentsMdBody({ projectRoot: repo, sourceDir: path.join(import.meta.dirname, '..') });
+    const ours = seedRun<null, [SeedState, SeedState, SeedState]>(['install', 'update', 'update'], SEL, {
         args: [[], UPDATE(), UPDATE()],
         each: (repo, i) =>
         {
@@ -363,10 +402,10 @@ test('a seeded AGENTS.md the ledger still holds is rewritten from this release\'
     assert.strictEqual(a.text, a.template, 'the held seed is not the release template after the update');
     assert.ok(!/baseline-|alfred-(agent-awareness|related-context|project-awareness)\.md/.test(a.text), 'an old name survived the refresh');
     assert.strictEqual(a.ledgered, a.hash, 'the ledger does not hold the refreshed seed');
-    assert.match(ours.outs[1], /AGENTS\.md: the unfilled seed refreshed from this release's template/);
+    assert.match(outAt(ours.outs, 1), /AGENTS\.md: the unfilled seed refreshed from this release's template/);
     assert.strictEqual(b.text, a.text);
-    assert.ok(!/AGENTS\.md: the unfilled seed refreshed/.test(ours.outs[2]), 'the re-run refreshed again');
-    const yours = seedRun(['install', 'update', 'update'], SEL, {
+    assert.ok(!/AGENTS\.md: the unfilled seed refreshed/.test(outAt(ours.outs, 2)), 'the re-run refreshed again');
+    const yours = seedRun<null, [string, string, string]>(['install', 'update', 'update'], SEL, {
         args: [[], UPDATE(), UPDATE()],
         each: (repo, i) =>
         {
@@ -376,7 +415,7 @@ test('a seeded AGENTS.md the ledger still holds is rewritten from this release\'
     });
     assert.strictEqual(yours.steps[1], yours.steps[0], 'an edited seed was changed');
     assert.ok(yours.steps[1].includes('.claude/rules/baseline-mine.md') && yours.steps[1].includes('.claude/rules/baseline-git.md'), 'an edited seed lost its rows');
-    assert.ok(!/unfilled seed refreshed/.test(yours.outs[1]), 'an edited seed was refreshed');
+    assert.ok(!/unfilled seed refreshed/.test(outAt(yours.outs, 1)), 'an edited seed was refreshed');
     assert.strictEqual(yours.steps[2], yours.steps[1]);
 });
 
@@ -419,7 +458,7 @@ test('a run that dies after the old rules are pruned would leave none: the old c
 });
 
 // A capture that ran before /alfred-code:update wrote the new-name file; the old one is what it superseded.
-const bothExist = (mode) => seedRun(['install', 'update'], SEL, {
+const bothExist = (mode: string) => seedRun(['install', 'update'], SEL, {
     args: [[], UPDATE()], inspect: snap,
     each: (repo, i) =>
     {
@@ -499,9 +538,9 @@ test('a project holding both legacy spellings: the 2.3.x file moves, the older 2
 
 test('the generated set is named, never a prefix: no shipped rule takes a generated name, and every generated name is excluded', () =>
 {
-    const { GENERATED_RULES, RULE_EXCLUDE } = require('./install/selection.js');
+    const { GENERATED_RULES, RULE_EXCLUDE } = require('./install/selection.js') as typeof import('./install/selection.js');
     assert.deepStrictEqual(GENERATED_RULES, NOW);
-    for (const f of fs.readdirSync(path.join(__dirname, '..', 'stack', 'rules')))
+    for (const f of fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'rules')))
         assert.ok(!RULE_EXCLUDE.test(f.replace(/\.md$/, '')), `${f} is a shipped rule under a generated name`);
     for (const n of [...Object.values(NOW), 'project-code-style', ...GENERATED.map((g) => `alfred-project-${g}`)]) assert.ok(RULE_EXCLUDE.test(n), n);
     for (const n of ['alfred-memory', 'alfred-project-notes', 'alfred-navigation']) assert.ok(!RULE_EXCLUDE.test(n), `${n} is not generated`);

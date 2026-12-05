@@ -1,4 +1,3 @@
-'use strict';
 // THE SEED'S PRUNES - what a run takes OFF a project, end to end against a recording CLI.
 //
 // Measured on the 1.0.0 release check, an update over a real 0.2.87 install: the copied hooks were
@@ -6,17 +5,37 @@
 // plugin's own, so the 0.2.87 seats kept running; and none of the upstream-retired names the twin
 // prunes (skills, agents, rules, hooks, the ponytail plugin) was touched, because the seed never read
 // those lists. The twin did all three; these cases hold the seed to it.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
-const { hashItem } = require('./install/library.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestOptions } from 'node:test';
+import library from './install/library.js';
+import seedSandbox from './seed-sandbox.js';
+
+const { hashItem } = library;
+
+// The one JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
+// `Steps` is the tuple of what each step's `each` answered, one element per action.
+interface SeedRunOptions<Result, Steps extends readonly unknown[]>
+{
+    plugins?: string; env?: Record<string, string>; args?: string[] | string[][]; failOk?: boolean; prepare?: (repo: string) => unknown;
+    each?: (repo: string, step: number) => Steps[number]; inspect?: (repo: string) => Result;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null, Steps extends readonly unknown[] = null[]>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Steps>):
+        { result: Result; out: string; outs: string[]; steps: Steps; calls: string[]; code: number };
+    POSIX_ONLY: TestOptions;
+}
+interface RenamedSeed { ledger: string; agents: boolean; claude: boolean; hash: string | null }
+interface UpdatedSeed { ledger: string; seed: string | null; seedThere: boolean; own: string }
+const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
 
 const SELECTION = 'skill markdown-style\nrule markdown-docs\n';
 const COPY_ROUTE = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' };
 
-function write(repo, rel, text = 'x\n')
+function write(repo: string, rel: string, text = 'x\n')
 {
     fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
     fs.writeFileSync(path.join(repo, rel), text);
@@ -24,7 +43,7 @@ function write(repo, rel, text = 'x\n')
 
 // A 0.2.x copy-route project: the stack's shipped copies, upstream-retired leftovers, and the user's
 // own files beside them, with the hooks wired the way 0.2.87 wrote them.
-function oldLayout(repo, { recorded = false } = {})
+function oldLayout(repo: string, { recorded = false }: { recorded?: boolean } = {})
 {
     for (const rel of [
         '.claude/agents/aspnet-implementer.md', '.claude/agents/code-analyzer.md', '.claude/agents/my-own-seat.md',
@@ -32,13 +51,13 @@ function oldLayout(repo, { recorded = false } = {})
         '.claude/skills/frontend/SKILL.md', '.claude/skills/my-own-skill/SKILL.md',
         '.claude/rules/house-baseline.md', '.claude/rules/my-own-rule.md',
     ]) write(repo, rel);
-    const wire = (file) => ({ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"` });
+    const wire = (file: string) => ({ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"` });
     write(repo, '.claude/settings.json', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Read',
         hooks: [wire('guard-secret-value.js'), wire('require-convention-skill.js'), wire('my-own-hook.js')] }] } }, null, 2));
     // What a stamped install records for the retired copies: the stack's own record is what lets a run prune them (audit F2/F3).
     if (recorded)
     {
-        const at = (rel) => hashItem(path.join(repo, rel));
+        const at = (rel: string) => hashItem(path.join(repo, rel));
         write(repo, '.claude/alfred-code.stamp', [
             'version: 2.1.5', 'sha: 0000000', 'hooks-route: copy',
             `library-skills: frontend=${at('.claude/skills/frontend')}`, `library-agents: code-analyzer=${at('.claude/agents/code-analyzer.md')}`,
@@ -49,10 +68,10 @@ function oldLayout(repo, { recorded = false } = {})
 }
 
 // A SNAPSHOT, taken before the sandbox is removed: every path under .claude, and the hook wiring.
-function after(repo)
+function after(repo: string)
 {
-    const files = new Set();
-    const walk = (dir) =>
+    const files = new Set<string>();
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -63,7 +82,7 @@ function after(repo)
     };
     walk(path.join(repo, '.claude'));
     const wired = JSON.stringify(JSON.parse(fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8')).hooks || {});
-    return { has: (rel) => files.has(rel), wired, hooks: [...files].filter((f) => /^\.claude\/hooks\/[^/]+$/.test(f)).map((f) => f.slice(14)).sort() };
+    return { has: (rel: string) => files.has(rel), wired, hooks: [...files].filter((f) => /^\.claude\/hooks\/[^/]+$/.test(f)).map((f) => f.slice(14)).sort() };
 }
 
 for (const action of ['update', 'install'])
@@ -134,7 +153,7 @@ test('seed update: a retired plugin is uninstalled by its full spec at the run\'
 // is installed - so it must not forget the picks the last stamp recorded: they are written back verbatim.
 test('seed update: a blind listing read keeps the stamp picks it cannot see', POSIX_ONLY, () =>
 {
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-interaction.md'), 'x\n');
@@ -152,8 +171,8 @@ test('seed update: a blind listing read keeps the stamp picks it cannot see', PO
 // whole update at its last step - the files ledger hashed it and threw EACCES. Its row now stands as recorded.
 test('seed update: an unreadable recorded file keeps its ledger row and the run completes', { skip: POSIX_ONLY.skip || (process.getuid && process.getuid() === 0 && 'root reads a mode-000 file') }, () =>
 {
-    const ledger = (repo) => (/^managed-files: (.*)$/m.exec(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8')) || [])[1] || '';
-    const { steps, code } = seedRun(['install', 'update'], SELECTION, {
+    const ledger = (repo: string) => (/^managed-files: (.*)$/m.exec(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8')) || [])[1] || '';
+    const { steps, code } = seedRun<null, [string, string]>(['install', 'update'], SELECTION, {
         args: [[], ['--installed-only']], failOk: true,
         each: (repo, i) =>
         {
@@ -164,7 +183,7 @@ test('seed update: an unreadable recorded file keeps its ledger row and the run 
         },
     });
     assert.strictEqual(code, 0, 'the update failed on the unreadable file');
-    const row = (s) => (/AGENTS\.md=[0-9a-f]+/.exec(s) || [])[0];
+    const row = (s: string) => (/AGENTS\.md=[0-9a-f]+/.exec(s) || [])[0];
     assert.ok(row(steps[0]), `the install did not record its seed: ${steps[0]}`);
     assert.strictEqual(row(steps[1]), row(steps[0]), 'the row moved or went');
 });
@@ -173,9 +192,9 @@ test('seed update: an unreadable recorded file keeps its ledger row and the run 
 // answer, passed to the project unsaid: the answer skipped the unedited-seed move, and only an AGENTS.md row was re-keyed.
 // (2) A seed the answer could not rename (a root file already carried the other name) had its row read under the answered
 // name - the project's own root file.
-const ledgerOf = (repo) => (/^managed-files: (.*)$/m.exec(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8')) || [])[1] || '';
-const rowOf = (s, name) => (new RegExp(`(?:^|,)${name.replace('.', '\\.')}=([0-9a-f]+)`).exec(s) || [])[1] || '';
-const stampRow = (repo, from, to) =>
+const ledgerOf = (repo: string) => (/^managed-files: (.*)$/m.exec(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8')) || [])[1] || '';
+const rowOf = (s: string, name: string) => (new RegExp(`(?:^|,)${name.replace('.', '\\.')}=([0-9a-f]+)`).exec(s) || [])[1] || '';
+const stampRow = (repo: string, from: string, to: string) =>
 {
     const f = path.join(repo, '.claude', 'alfred-code.stamp');
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(new RegExp(`(^managed-files: .*?)(?:^|(?<=[ ,]))${from.replace('.', '\\.')}=[0-9a-f]+`, 'm'), `$1${to}`));
@@ -183,11 +202,11 @@ const stampRow = (repo, from, to) =>
 
 test('name answer: a 2.1.6 .claude/CLAUDE.md seed renamed on an agents answer stays the stack\'s - refreshed, ledgered under AGENTS.md', () =>
 {
-    const { steps } = seedRun(['install', 'update'], SELECTION, {
+    const { steps } = seedRun<null, [string, RenamedSeed]>(['install', 'update'], SELECTION, {
         args: [[], ['--installed-only', '--instructions-file', 'agents']],
         each: (repo, i) =>
         {
-            const at = (name) => path.join(repo, '.claude', name);
+            const at = (name: string) => path.join(repo, '.claude', name);
             if (i === 0)
             {
                 // the 2.1.6 shape: the seed is .claude/CLAUDE.md under a CLAUDE.md row
@@ -207,7 +226,7 @@ test('name answer: a 2.1.6 .claude/CLAUDE.md seed renamed on an agents answer st
 
 test('name answer: a seed the answer could not rename keeps its row where it sits - the project\'s root file is never read as it', () =>
 {
-    const { steps } = seedRun(['install', 'update', 'uninstall'], SELECTION, {
+    const { steps } = seedRun<null, [{ ledger: string; seed: string | null }, UpdatedSeed, { seedThere: boolean; own: string | null }]>(['install', 'update', 'uninstall'], SELECTION, {
         args: [[], ['--installed-only', '--instructions-file', 'claude'], ['--instructions-seed', 'remove']],
         each: (repo, i) =>
         {
