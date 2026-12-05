@@ -1,20 +1,22 @@
-'use strict';
 // stack-select.js --redundant --ignored-in <dir>: a root's fit check skips what a child project already ignores.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const CLI = path.join(__dirname, 'stack-select.js');
-const RECS = path.join(__dirname, '..', 'meta', 'recommendations.json');
-const GRAPH = path.join(__dirname, '..', 'meta', 'stack-graph.json');
+const CLI = path.join(import.meta.dirname, 'stack-select.js');
+const RECS = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
+const GRAPH = path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');
 const INVENTORY = { rules: ['wpf-conventions'], agents: ['wpf-implementer'], skills: ['dotnet-wpf', 'csharp'], mcps: [], plugins: [], hooks: [] };
 const ALL_ROWS = ['redundant: agent wpf-implementer', 'redundant: rule wpf-conventions', 'redundant: skill dotnet-wpf'];
 
-function withChild(body)
+interface RunResult { rows: (string | undefined)[]; err: string; code: number | null }
+type RunCli = (...extra: string[]) => RunResult;
+
+function withChild(body: (run: RunCli, child: string, dir: string) => void): void
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-ignored-'));
     try
@@ -23,7 +25,7 @@ function withChild(body)
         fs.writeFileSync(inventory, JSON.stringify(INVENTORY));
         const child = path.join(dir, 'child');
         fs.mkdirSync(child);
-        const run = (...extra) =>
+        const run: RunCli = (...extra) =>
         {
             const r = spawnSync(process.execPath, [CLI, '--redundant', '--installed', inventory, '--recs', RECS, '--graph', GRAPH, '--stacks', 'aspnet', ...extra], { encoding: 'utf8' });
             const rows = r.stdout.split('\n').filter(Boolean).map((l) => l.split(' - ')[0]).sort();

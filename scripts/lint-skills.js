@@ -3165,7 +3165,7 @@ const REALPATH_PINS = {
     'scripts/preferences-session.test.mts': 2,
     'scripts/preferences.test.js': 4,
     'scripts/profile-fixture.test.js': 1,
-    'scripts/scan-evidence.test.js': 1,
+    'scripts/scan-evidence.test.mts': 1,
     'scripts/secrets-run.test.js': 1,
     'scripts/session-scope.test.mts': 1,
     'scripts/session-status.test.mts': 2,

@@ -1,20 +1,22 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync, spawnSync as run } from 'node:child_process';
+import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+import { prefixHit, mergeFound, underAny, childList, withBelow } from './scan-evidence-children/merge.mts';
+import { CHILD_LINE } from './scan-evidence-children/constants.mts';
+import walkerModule from './scan-evidence.js';
 
-const SCRIPT = path.join(__dirname, 'scan-evidence.js');
-const CATALOG = path.join(__dirname, '..', 'meta', 'evidence.json');
+const SCRIPT = path.join(import.meta.dirname, 'scan-evidence.js');
+const CATALOG = path.join(import.meta.dirname, '..', 'meta', 'evidence.json');
 
 // One fixture tree exercising every signal kind, the skip-list, and the depth cap.
-function buildFixture()
+function buildFixture(): string
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-'));
-    const put = (rel, text) =>
+    const put = (rel: string, text: string): void =>
     {
         const p = path.join(root, rel);
         fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -56,7 +58,10 @@ function buildFixture()
     return root;
 }
 
-function scan(root)
+type Layer = Record<string, string>;
+type Found = { skills: Layer; mcps: Layer; plugins: Layer };
+
+function scan(root: string): Found
 {
     const out = execFileSync('node', [SCRIPT, '--root', root, '--catalog', CATALOG], { encoding: 'utf8' });
     return JSON.parse(out).found;
@@ -67,16 +72,16 @@ test('scanner finds package, central-package, csproj-property, npm, and file sig
     try
     {
         const found = scan(root);
-        assert.match(found.skills['dotnet-messaging'], /MassTransit in src\/Api\/Api\.csproj/);
-        assert.match(found.skills['dotnet-openapi'], /Swashbuckle\.AspNetCore in src\/Api\/Api\.csproj/);
-        assert.match(found.skills['dotnet-data-access'], /Npgsql in src\/Worker\/Worker\.csproj/, 'a CPM version-less PackageReference is the usage signal');
-        assert.match(found.skills['dotnet-source-generators'], /IsRoslynComponent/, 'csproj property signal');
-        assert.match(found.skills['angular-material'], /@angular\/material in web\/package\.json/, 'npm dependency');
+        assert.match(found.skills['dotnet-messaging'] ?? '', /MassTransit in src\/Api\/Api\.csproj/);
+        assert.match(found.skills['dotnet-openapi'] ?? '', /Swashbuckle\.AspNetCore in src\/Api\/Api\.csproj/);
+        assert.match(found.skills['dotnet-data-access'] ?? '', /Npgsql in src\/Worker\/Worker\.csproj/, 'a CPM version-less PackageReference is the usage signal');
+        assert.match(found.skills['dotnet-source-generators'] ?? '', /IsRoslynComponent/, 'csproj property signal');
+        assert.match(found.skills['angular-material'] ?? '', /@angular\/material in web\/package\.json/, 'npm dependency');
         assert.deepStrictEqual(found.mcps, {}, 'no MCP signal - the stack seeds no server (2026-10-24)');
-        assert.match(found.skills['nx'], /nx\.json/, 'file-existence signal');
-        assert.match(found.skills['dotnet-minimal-api'], /minimal-API Map\* wiring in Program\.cs in src\/Api\/Program\.cs/, 'content signal over a named code file, labeled');
-        assert.match(found.skills['dotnet-mvc-controllers'], /ApiController\/Controller classes in src\/Web\/HomeController\.cs/, 'a base-class-only view controller fires the signal');
-        assert.match(found.skills['dotnet-architecture'], /Shop\.Domain\.csproj present/, 'clean-architecture layer naming is a file signal');
+        assert.match(found.skills['nx'] ?? '', /nx\.json/, 'file-existence signal');
+        assert.match(found.skills['dotnet-minimal-api'] ?? '', /minimal-API Map\* wiring in Program\.cs in src\/Api\/Program\.cs/, 'content signal over a named code file, labeled');
+        assert.match(found.skills['dotnet-mvc-controllers'] ?? '', /ApiController\/Controller classes in src\/Web\/HomeController\.cs/, 'a base-class-only view controller fires the signal');
+        assert.match(found.skills['dotnet-architecture'] ?? '', /Shop\.Domain\.csproj present/, 'clean-architecture layer naming is a file signal');
         assert.strictEqual(found.skills['dotnet-realtime'], undefined, 'the SignalR server regex does not fire on plain Map* endpoints');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -110,7 +115,7 @@ test('scanner with --judgment computes version conflicts from found package majo
     {
         const out = execFileSync('node', [SCRIPT, '--root', root, '--catalog', CATALOG, '--judgment', JUDGMENT], { encoding: 'utf8' });
         const conflicts = JSON.parse(out).judgment.versionConflicts;
-        assert.deepStrictEqual(conflicts.map(c => c.item), ['skill:angular-material'], 'no version found = no claim');
+        assert.deepStrictEqual(conflicts.map((c: { item: string }) => c.item), ['skill:angular-material'], 'no version found = no claim');
         const row = conflicts[0];
         assert.ok(row, '@angular/core ^16 is below the catalog threshold 17');
         assert.strictEqual(row.package, '@angular/core');
@@ -133,7 +138,7 @@ test('scanner on an empty project yields an empty found map', () => {
 
 // R27: the optional plugins - the LSP pair since 2.0.0 retired the other two - are picks the scan
 // SUGGESTS, each on its own evidence, off the shipped catalog.
-function pluginTree(files)
+function pluginTree(files: Record<string, string>): string
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-plugins-'));
     for (const [rel, text] of Object.entries(files))
@@ -145,7 +150,7 @@ function pluginTree(files)
 }
 
 test('the plugins layer suggests each optional plugin on its own evidence, naming the manifest matched', () => {
-    const cases = [
+    const cases: [string, Record<string, string>, RegExp][] = [
         ['csharp-lsp', { 'src/Api/Api.csproj': '<Project Sdk="Microsoft.NET.Sdk"></Project>' }, /src\/Api\/Api\.csproj present/],
         ['csharp-lsp', { 'Shop.sln': 'Microsoft Visual Studio Solution File\n' }, /Shop\.sln present/],
         ['typescript-lsp', { 'web/tsconfig.json': '{}' }, /web\/tsconfig\.json present/],
@@ -172,7 +177,6 @@ test('a project with none of the signals gets no optional plugin suggested', () 
 // The lint checks catalog names and labels, not regex syntax - a regex that does not compile must
 // skip its one signal with a named warning instead of killing the whole scan.
 test('a catalog regex that does not compile is skipped with a named warning, the scan still completes', () => {
-    const { spawnSync } = require('node:child_process');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-badre-'));
     const catalogFile = path.join(root, 'catalog.json');
     try
@@ -203,9 +207,8 @@ test('every reported path uses forward slashes, on every platform', () =>
 // --orientation (plan 4.12): the first-look scan. The same manifests the evidence scan reads, printed as a provisional
 // ORIENTATION.md - stack, modules, build / test / run commands, entry points - so a project with no architecture
 // capture still starts its sessions with a map. Every row is read from a manifest; nothing is inferred.
-const { spawnSync } = require('node:child_process');
 const MARKER = 'provisional - replaced by the architecture capture';
-function tree(files)
+function tree(files: Record<string, string>): string
 {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-orient-')));
     for (const [rel, text] of Object.entries(files))
@@ -215,8 +218,8 @@ function tree(files)
     }
     return root;
 }
-const orient = (root, ...extra) => spawnSync('node', [SCRIPT, '--orientation', '--root', root, ...extra], { encoding: 'utf8' });
-const csproj = (sdk, props = '', refs = '') => `<Project Sdk="${sdk}">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>${props}\n  </PropertyGroup>\n  <ItemGroup>${refs}</ItemGroup>\n</Project>\n`;
+const orient = (root: string, ...extra: string[]) => spawnSync('node', [SCRIPT, '--orientation', '--root', root, ...extra], { encoding: 'utf8' });
+const csproj = (sdk: string, props = '', refs = ''): string => `<Project Sdk="${sdk}">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>${props}\n  </PropertyGroup>\n  <ItemGroup>${refs}</ItemGroup>\n</Project>\n`;
 const DOTNET = {
     'Shop.sln': 'Microsoft Visual Studio Solution File, Format Version 12.00\n',
     'src/Api/Api.csproj': csproj('Microsoft.NET.Sdk.Web'),
@@ -275,12 +278,12 @@ test('--orientation on node packages: the package manager, declared scripts and 
 
 test('--orientation stamps the branch and commit, and a large tree stays under the 4096-byte cap', () =>
 {
-    const files = { ...DOTNET };
+    const files: Record<string, string> = { ...DOTNET };
     for (let i = 0; i < 40; i++) files[`src/Module${i}/Module${i}.csproj`] = csproj('Microsoft.NET.Sdk');
     const root = tree(files);
     try
     {
-        const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
+        const git = (...a: string[]) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim();
         git('init', '-q', '-b', 'develop');
         git('-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'seed');
         const r = orient(root);
@@ -433,9 +436,8 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
 // read another project's manifests (sqlite, csharp-lsp from a child folder) with no word of it. The scan names the root
 // it read and warns on a nested repo or a root below a repo's top; the found map is unchanged.
 {
-    const { spawnSync: run } = require('node:child_process');
-    const git = (cwd, ...a) => run('git', ['-C', cwd, ...a], { encoding: 'utf8' });
-    const scanOut = (root) =>
+    const git = (cwd: string, ...a: string[]) => run('git', ['-C', cwd, ...a], { encoding: 'utf8' });
+    const scanOut = (root: string) =>
     {
         const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-out-')), 'found.json');
         const r = run('node', [SCRIPT, '--root', root, '--catalog', CATALOG, '--out', out], { encoding: 'utf8' });
@@ -472,7 +474,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
     // answer reaches the scan as --role root - the role file is not there yet.
     test('a Root answer passed as --role root before the role is written: no nested-repo warning', () =>
     {
-        const scanWith = (root, extra) =>
+        const scanWith = (root: string, extra: string[]) =>
         {
             const r = run('node', [SCRIPT, '--root', root, '--catalog', CATALOG, ...extra], { encoding: 'utf8' });
             return r.stderr.split('\n').filter((l) => l.startsWith('!!'));
@@ -514,8 +516,6 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
 }
 
 // ---- --children: a workspace root reads the joined children it includes, each as its own root ----
-const { prefixHit, mergeFound, underAny, childList, withBelow } = require('./scan-evidence-children/merge.mts');
-const { CHILD_LINE } = require('./scan-evidence-children/constants.mts');
 
 test('prefixHit puts the child folder in front of both hit shapes', () =>
 {
@@ -554,16 +554,17 @@ test('childList reads none as no child and a csv as its words', () =>
 
 test('withBelow gives each named child, then every row below it in row order', () =>
 {
-    const rows = [{ rel: '.' }, { rel: 'app' }, { rel: 'app/tool' }, { rel: 'app/tool/deep' }, { rel: 'api' }, { rel: 'app-two' }];
+    const row = (rel: string) => ({ rel, depth: 0, state: '', root: '' });
+    const rows = ['.', 'app', 'app/tool', 'app/tool/deep', 'api', 'app-two'].map(row);
     assert.deepStrictEqual(withBelow(['api', 'app'], rows), ['api', 'app', 'app/tool', 'app/tool/deep']);
     assert.deepStrictEqual(withBelow([], rows), []);
 });
 
 // A workspace root `ws` joined to `app` (angular-material) and `api` (dotnet), `app` joined to `app/tool` (capacitor).
-function childrenFixture({ git: useGit })
+function childrenFixture({ git: useGit }: { git: boolean }): string
 {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-kids-'));
-    const folder = (rel, files, record, ownGit) =>
+    const folder = (rel: string, files: Record<string, string>, record: Partial<WorkspaceRecord>, ownGit: boolean): string =>
     {
         const dir = path.join(base, ...rel.split('/'));
         fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
@@ -583,13 +584,13 @@ function childrenFixture({ git: useGit })
     folder('ws/api', { 'Api.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web">\n  <ItemGroup>\n    <PackageReference Include="MassTransit" Version="8.0.0" />\n  </ItemGroup>\n</Project>' }, { parent: '..' }, true);
     return ws;
 }
-const kids = (root, ...extra) =>
+const kids = (root: string, ...extra: string[]) =>
 {
     const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-kids-out-')), 'found.json');
     const r = spawnSync('node', [SCRIPT, '--root', root, '--catalog', CATALOG, '--out', out, ...extra], { encoding: 'utf8' });
     return { r, lines: r.stdout.split('\n').filter(Boolean), found: JSON.parse(fs.readFileSync(out, 'utf8')).found };
 };
-const hits = (found) => Object.values(found).flatMap((layer) => Object.values(layer));
+const hits = (found: Found): string[] => Object.values(found).flatMap((layer) => Object.values(layer));
 
 test('--children reads each child repository at a git root and names the folder', () =>
 {
@@ -671,9 +672,15 @@ test('--children with a garbage child record and no --out: stdout stays the JSON
 
 // --- walk: the child-folder prune and the cap report (root-children-only-picks, Task 1) ---
 
-const walker = require('./scan-evidence.js');
+interface WalkReport { capped?: boolean }
+interface Walker
+{
+    walk(root: string, nested?: string[] | null, options?: { exclude?: string[] | undefined; report?: WalkReport | null | undefined; pruneRepos?: boolean | undefined }): string[];
+    scan(root: string, catalog: object, nested?: string[] | null, options?: { exclude?: string[] | undefined; files?: string[] | null | undefined }): Found;
+}
+const walker: Walker = walkerModule;
 
-function walkRoot(files, { git = false } = {})
+function walkRoot(files: string[], { git = false }: { git?: boolean } = {}): string
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evwalk-'));
     for (const rel of files)
@@ -685,18 +692,18 @@ function walkRoot(files, { git = false } = {})
     if (git) execFileSync('git', ['init', '-q'], { cwd: root });
     return root;
 }
-const relOf = (root, list) => list.map((file) => path.relative(root, file).split(path.sep).join('/'));
+const relOf = (root: string, list: string[]): string[] => list.map((file) => path.relative(root, file).split(path.sep).join('/'));
 const DEEP_SEVEN = 'a/b/c/d/e/f/g.ts';
 const DEEP_SIX = 'a/b/c/d/e/g.ts';
 
 test('walk prunes an excluded child folder before the cap is judged', () =>
 {
     const root = walkRoot([`kid/${DEEP_SEVEN}`, 'own.txt']);
-    const pruned = {};
+    const pruned: WalkReport = {};
     const kept = walker.walk(root, null, { exclude: ['kid'], report: pruned });
     assert.strictEqual(pruned.capped, undefined, 'a pruned child never reaches the cap');
     assert.deepStrictEqual(relOf(root, kept), ['own.txt']);
-    const open = {};
+    const open: WalkReport = {};
     walker.walk(root, null, { report: open });
     assert.strictEqual(open.capped, true, 'the same child, not excluded, is cut at the cap');
     fs.rmSync(root, { recursive: true, force: true });
@@ -705,8 +712,8 @@ test('walk prunes an excluded child folder before the cap is judged', () =>
 test('walk with pruneRepos skips a repository of its own', () =>
 {
     const root = walkRoot(['clone/.git/HEAD', `clone/${DEEP_SEVEN}`, 'own.txt']);
-    const report = {};
-    const nested = [];
+    const report: WalkReport = {};
+    const nested: string[] = [];
     const files = walker.walk(root, nested, { pruneRepos: true, report });
     assert.strictEqual(report.capped, undefined);
     assert.deepStrictEqual(relOf(root, files), ['own.txt']);
@@ -718,10 +725,10 @@ test('walk with pruneRepos does not report the cap for a clone, or an empty fold
 {
     const root = walkRoot(['a/b/c/d/e/f/clone/.git/HEAD', 'a/b/c/d/e/f/clone/x.ts', 'own.txt']);
     fs.mkdirSync(path.join(root, 'a', 'b', 'c', 'd', 'e', 'f', 'empty'));
-    const pruned = {};
+    const pruned: WalkReport = {};
     walker.walk(root, null, { pruneRepos: true, report: pruned });
     assert.strictEqual(pruned.capped, undefined);
-    const open = {};
+    const open: WalkReport = {};
     walker.walk(root, null, { report: open });
     assert.strictEqual(open.capped, true, 'without the prune the clone is a folder left out');
     fs.rmSync(root, { recursive: true, force: true });
@@ -730,12 +737,12 @@ test('walk with pruneRepos does not report the cap for a clone, or an empty fold
 test('walk reports the cap on a git root', () =>
 {
     const root = walkRoot([`x/${DEEP_SEVEN}`, `y/${DEEP_SIX}`], { git: true });
-    const over = {};
+    const over: WalkReport = {};
     const seen = relOf(root, walker.walk(root, null, { report: over }));
     assert.strictEqual(over.capped, true, 'x/a/b/c/d/e/f/g.ts is 8 segments');
     assert.deepStrictEqual(seen, ['y/a/b/c/d/e/g.ts']);
     const underRoot = walkRoot([`z/${DEEP_SIX}`], { git: true });
-    const under = {};
+    const under: WalkReport = {};
     assert.deepStrictEqual(relOf(underRoot, walker.walk(underRoot, null, { report: under })), ['z/a/b/c/d/e/g.ts']);
     assert.strictEqual(under.capped, undefined, '7 segments is inside the cap');
     fs.rmSync(root, { recursive: true, force: true });
@@ -753,7 +760,7 @@ test('walk without options returns what it returned before', () =>
 test('scan with files reads only those', () =>
 {
     const root = walkRoot([]);
-    const lock = (rel) =>
+    const lock = (rel: string): void =>
     {
         fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
         fs.writeFileSync(path.join(root, rel), '{}');
