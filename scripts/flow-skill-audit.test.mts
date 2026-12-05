@@ -1,21 +1,28 @@
-'use strict';
 // The 2026-10-08 skills audit - the flow, loop and diagnose skills (seat skills-flows). Each block names the
 // audit row it holds (skills.md BLOCKER n, a MATERIAL / MINOR row by skill and line, or a duplication /
 // contradiction id), so a later edit that brings the defect back goes red here.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { lintSharedRules, lintAskTemplates } = require('./lint-skills.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import lintSkills from './lint-skills.js';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s) => String(s).replace(/\s+/g, ' ');
-const skill = (name) => read(`stack/skills/${name}/SKILL.md`);
+const { lintSharedRules, lintAskTemplates } = lintSkills;
+
+const ROOT = path.join(import.meta.dirname, '..');
+// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
+const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
+    const part = parts?.[index];
+    assert.ok(part !== undefined, `part ${index} of the match is there`);
+    return part;
+};
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');
+const skill = (name: string) => read(`stack/skills/${name}/SKILL.md`);
 const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
-const copiesOf = (entry) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
+const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
 // The registry findings for the named entries only - the rest of the registry is lint's job.
-const registryFindings = (...names) => lintSharedRules({ rules: Object.fromEntries(names.map((n) => [n, shared()[n]])) }, read);
+const registryFindings = (...names: string[]) => lintSharedRules({ rules: Object.fromEntries(names.map((n) => [n, shared()[n]])) }, read);
 
 const TRIO_OWNER = 'stack/skills/task-solve-cross/references/domain-trio-protocol.md';
 const TRIO_COPIES = [TRIO_OWNER, ...['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch']
@@ -56,12 +63,12 @@ test('trio protocol: two failed fix rounds end in ONE marked ask, never a bare e
 const LOOPS = ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'];
 const BLOCKED_RETRY = "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it";
 // The ask templates a skill carries (lint check 61's shape): the question line, then each option's label in order.
-const asksIn = (text) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) =>
+const asksIn = (text: unknown) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) =>
 {
-    const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0], options: lines.filter((l) => /^- '/.test(l)).map((l) => l.replace(/^- '(.*)' - .*$/, '$1')) };
+    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
+    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => l.replace(/^- '(.*)' - .*$/, '$1')) };
 });
-const askWith = (text, first) => asksIn(text).find((a) => a.options[0] === first);
+const askWith = (text: string, first: string) => asksIn(text).find((a) => a.options[0] === first);
 
 // C5, D5, MATERIAL loop-architecture-quality:27 / loop-code-quality:33: guard-fresh-session-start re-arms on 1.5x growth
 // (scripts/guard-hooks.test.js 'the size offer is answerable - the retry passes'), so a loop retries an answered block.
@@ -162,7 +169,7 @@ test('task-implement: a surfaced shared contract is ONE marked ask naming /task-
     const text = flat(skill('task-implement'));
     assert.doesNotMatch(text, /stop - that is `task-solve-cross` territory/, 'the bare stop is gone');
     assert.match(text, /stop the task and put it through ONE ask/);
-    assert.deepStrictEqual(askWith(skill('task-implement'), 'Hand it to the cross-domain flow (Recommended)').options,
+    assert.deepStrictEqual(askWith(skill('task-implement'), 'Hand it to the cross-domain flow (Recommended)')?.options,
         ['Hand it to the cross-domain flow (Recommended)', 'Keep it in this plan as a scoped change', 'Stop the build']);
     assert.match(text, /- 'Hand it to the cross-domain flow \(Recommended\)' - you run `\/task-solve-cross`; this build stops here/);
     assert.match(text, /BLOCKED_CONTRACT_CHANGE discipline the dispatched seats follow/);
@@ -179,7 +186,7 @@ test('C13: task-implement\'s fifth-red ask stands alone, with no see-also into t
 test('task-implement: the mode, approval, fifth-red, FAILED, scope and reviewer asks each mark one option', () => {
     const text = flat(skill('task-implement'));
     const raw = skill('task-implement');
-    const opts = (first) => (askWith(raw, first) || {}).options;
+    const opts = (first: string) => askWith(raw, first)?.options;
     assert.match(text, /ask ONE question before building and hold the answer; a mode the run already picked is inherited, never re-asked\. The mark sits on the mode the `habits-execution-strategy` verdict picks/);
     assert.deepStrictEqual(opts('In this chat (Recommended)'), ['In this chat (Recommended)', 'Dispatch the implementer seats']);
     assert.deepStrictEqual(opts('Approve - build task 1 (Recommended)'), ['Approve - build task 1 (Recommended)', 'Changes needed']);
@@ -255,7 +262,7 @@ test('task-version-upgrade: a hard stop puts re-plan, roll back or stop through 
 });
 
 // ---- the two solve flows and the plan-bound review -------------------------------------------------------------
-const body = (text) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
+const body = (text: unknown) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
 
 // MINOR task-solve/references/step-mechanics.md:40: the dispatch guard reads a pre-session stamp as stale.
 test('task-solve: the AUTO stamp ends with the session; a resumed session re-writes it only from that session\'s words', () => {
@@ -323,7 +330,7 @@ test('task-verify-code: the output carries a Regression field, and the worked ex
     const text = skill('task-verify-code');
     assert.match(flat(text), /\*\*Six named fields, every run, each with a value\.\*\*/);
     assert.match(text, /^Regression: <callers checked: N, vacuous tests: none \| the test and why>$/m);
-    const example = (text.split('## Example')[1] || '').match(/```text\n([\s\S]*?)```/)[1];
+    const example = groupAt((text.split('## Example')[1] || '').match(/```text\n([\s\S]*?)```/));
     assert.match(example, /^Regression: callers checked: \d+, vacuous tests: none$/m);
     assert.match(shared()['verifier-output-named-fields']._note, /task-verify-code carries six/);
 });
@@ -378,7 +385,7 @@ test('issue-signatures-runtime: the match states its hypothesis and proof, and t
     const block = (text.match(/```text\n(Evidence:[\s\S]*?)```/) || [])[1] || '';
     assert.deepStrictEqual(block.split('\n').filter(Boolean).map((l) => l.split(':')[0]), ['Evidence', 'Signature', 'Isolate', 'Hypothesis', 'Proof']);
     assert.match(block, /^Hypothesis: the singleton job stores the scoped DbContext it resolved at startup$/m);
-    const exec = flat(text.split('## Execution modes')[1].split('\n## ')[0]);
+    const exec = flat(groupAt(text.split('## Execution modes'), 1).split('\n## ')[0]);
     assert.match(exec, /Do NOT dispatch the diagnoser seat from this skill/);
     assert.doesNotMatch(read('stack/skills/issue-signatures-runtime/references/gatherer-fan-out.md'), /## Never the diagnoser seat/);
     assert.deepStrictEqual(registryFindings('catalogue-dispatch-explicit-only'), []);
@@ -410,10 +417,10 @@ const flowFiles = () => FLOW_SKILLS.flatMap((n) => {
     const refs = fs.existsSync(path.join(dir, 'references')) ? fs.readdirSync(path.join(dir, 'references')).map((f) => `references/${f}`) : [];
     return ['SKILL.md', ...refs].filter((f) => f.endsWith('.md')).map((f) => `stack/skills/${n}/${f}`);
 });
-const description = (name) => (skill(name).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
-const askBlocks = (text) => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = m[1].split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0], options: lines.slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]).filter(Boolean) };
+const description = (name: string) => (skill(name).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
+const askBlocks = (text: string) => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
+    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
+    return { question: groupAt(lines, 0), options: lines.slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]).filter((label): label is string => Boolean(label)) };
 });
 
 // SKF-05: 042640ca moved the cursor and handoff notes to alfred-memory; five lines still sent them to the navigation server.
@@ -566,11 +573,11 @@ test('N04: the asked push template in task-solve has a reason on each option, an
     const solve = skill('task-solve');
     const m = /^[ \t]*```ask\n[ \t]*(You asked for this push[^\n]*)\n([^\n]*)\n([^\n]*)\n/m.exec(solve);
     assert.ok(m, 'the asked template');
-    assert.match(m[2], /^\s*- 'Push now \(Recommended\)' - the checkpoint's publish half takes this answer as its confirmation$/);
-    assert.match(m[3], /^\s*- 'Hold - push later' - nothing leaves this machine$/);
+    assert.match(groupAt(m, 2), /^\s*- 'Push now \(Recommended\)' - the checkpoint's publish half takes this answer as its confirmation$/);
+    assert.match(groupAt(m, 3), /^\s*- 'Hold - push later' - nothing leaves this machine$/);
     assert.ok(!solve.includes('Doc-drift awareness'), 'the line left the body');
     assert.ok(flat(solve).includes('then the purge count and the doc-drift close line (`references/step-mechanics.md`)'), "step 6 still cues the doc-drift close line");
-    assert.ok(/^   - /.test(m[2]) && /^   - /.test(m[3]), 'the option lines share one indent');
+    assert.ok(/^   - /.test(groupAt(m, 2)) && /^   - /.test(groupAt(m, 3)), 'the option lines share one indent');
     assert.ok(read('stack/skills/task-solve/references/step-mechanics.md').includes('**Doc-drift awareness** - one line at most in the close report, never auto-run'), 'and sits in step-mechanics');
     assert.strictEqual(shared()['flow-doc-drift-awareness'].owner.file, 'stack/skills/task-solve/references/step-mechanics.md');
 });
