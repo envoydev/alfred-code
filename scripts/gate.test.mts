@@ -1,18 +1,20 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
-const leg = require('./gate-leg.mts');
-const gate = require('./gate.js');
-const testsArg = require('./gate/tests-arg.mts');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import * as leg from './gate-leg.mts';
+import * as gate from './gate.mts';
+import * as testsArg from './gate/tests-arg.mts';
+
+const require = createRequire(import.meta.url);
 
 const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
 const ZERO = '0'.repeat(40);
-const tmp = prefix => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+const tmp = (prefix: string) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 test('gate: the Windows leg works under C:\\Claude-MacOs\\alfred-code\\gate and passes files under the share\'s Claude-MacOs folder', () => {
     const share = { name: 'Home', hostPath: path.join(os.tmpdir(), 'share-host'), guestPath: '\\\\Mac\\Home' };
@@ -48,8 +50,8 @@ test('gate-leg: failing test names come out without indentation, TODO failures l
 });
 
 test('gate-leg: a leg passes only when every step exits 0 and tests ran with none failed', () => {
-    const steps = (lint = 0, testStatus = 0) => [{ name: 'checkout', status: 0 }, { name: 'install', status: 0 }, { name: 'lint', status: lint }, { name: 'test', status: testStatus }];
-    const counts = (tests, fail = 0, cancelled = 0) => ({ tests, pass: tests - fail, fail, cancelled, skipped: 0, todo: 0 });
+    const steps = (lint = 0, testStatus = 0) => [{ name: 'checkout', status: 0, ms: 0 }, { name: 'install', status: 0, ms: 0 }, { name: 'lint', status: lint, ms: 0 }, { name: 'test', status: testStatus, ms: 0 }];
+    const counts = (tests: number, fail = 0, cancelled = 0) => ({ tests, pass: tests - fail, fail, cancelled, skipped: 0, todo: 0 });
     assert.deepStrictEqual(leg.verdict(steps(), counts(10)), { ok: true, reasons: [] });
     // the historic trap: exit 0, zero tests
     assert.match(leg.verdict(steps(), counts(0)).reasons.join(), /0 tests ran/);
@@ -57,7 +59,7 @@ test('gate-leg: a leg passes only when every step exits 0 and tests ran with non
     assert.match(leg.verdict(steps(), counts(10, 0, 1)).reasons.join(), /1 test\(s\) cancelled/);
     assert.match(leg.verdict(steps(), null).reasons.join(), /no TAP summary/);
     assert.deepStrictEqual(leg.verdict(steps(3), counts(10)).reasons, ['lint exited 3'], 'a lint failure fails the leg on its own');
-    assert.deepStrictEqual(leg.verdict([{ name: 'checkout', status: 0 }, { name: 'install', status: 1 }], null).reasons, ['install exited 1', 'the tests never ran']);
+    assert.deepStrictEqual(leg.verdict([{ name: 'checkout', status: 0, ms: 0 }, { name: 'install', status: 1, ms: 0 }], null).reasons, ['install exited 1', 'the tests never ran']);
 });
 
 test('gate-leg: the runner env drops git plumbing, npm, Claude Code and stack variables, and sets CI and (when asked) temp', () => {
@@ -79,7 +81,7 @@ test('gate-leg: the runner env drops git plumbing, npm, Claude Code and stack va
 test('gate-leg: on Windows the env keeps one spelling per variable and gains Git\'s Unix tools, as a runner has them', () => {
     const git = 'C:\\Program Files\\Git';
     const files = new Set([`${git}\\cmd\\git.exe`, `${git}\\bin\\bash.exe`, `${git}\\usr\\bin\\bash.exe`]);
-    const exists = p => files.has(p);
+    const exists = (p: string) => files.has(p);
     const env = leg.runnerEnv({ Path: `C:\\Windows;${git}\\cmd`, Temp: 'C:\\old' }, { tmp: 'C:\\w\\tmp', platform: 'win32', exists });
     assert.deepStrictEqual(Object.keys(env).filter(k => /^(path|temp)$/i.test(k)), ['Path', 'TEMP'], 'no second Path or Temp key');
     assert.strictEqual(env.Path, `C:\\Windows;${git}\\cmd;${git}\\bin`, 'the launcher dir, never usr\\bin');
@@ -111,22 +113,23 @@ test('gate: pre-push lines - deletions and refs the remote already has gate noth
 });
 
 test('gate: the Node major comes from ci.yml, so the gate follows CI rather than repeating it', () => {
-    const ci = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
-    assert.ok(Number.isInteger(gate.ciNodeMajor(ci)) && gate.ciNodeMajor(ci) >= 18);
+    const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const major = gate.ciNodeMajor(ci);
+    assert.ok(major !== null && Number.isInteger(major) && major >= 18);
     assert.strictEqual(gate.ciNodeMajor("node-version: '24'"), 24);
     assert.strictEqual(gate.ciNodeMajor('steps: []'), null);
 });
 
 test('gate: .nvmrc, ci.yml and lint.yml pin one Node major, so dev, CI and the gate run the same Node', () => {
-    const root = path.join(__dirname, '..');
-    const workflow = (name) => gate.ciNodeMajor(fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8'));
+    const root = path.join(import.meta.dirname, '..');
+    const workflow = (name: string) => gate.ciNodeMajor(fs.readFileSync(path.join(root, '.github', 'workflows', name), 'utf8'));
     const nvmrc = Number(fs.readFileSync(path.join(root, '.nvmrc'), 'utf8').trim().replace(/^v/, '').split('.')[0]);
     assert.deepStrictEqual({ ci: workflow('ci.yml'), lint: workflow('lint.yml') }, { ci: nvmrc, lint: nvmrc });
 });
 
 test('gate: the mac leg finds the pinned Node major under nvm or Homebrew, else flags the current one', () => {
     const brew = path.join('/opt/homebrew/opt', 'node@22', 'bin', 'node');
-    const exists = p => p.split(path.sep).join('/').includes('/nvm/') || p === brew;   // path.join spells \\ on Windows
+    const exists = (p: string) => p.split(path.sep).join('/').includes('/nvm/') || p === brew;   // path.join spells \\ on Windows
     const list = () => ['v20.1.0', 'v22.9.0', 'v22.16.0', 'v24.11.0'];
     const seams = { current: '/cur/node', version: 'v24.11.0', env: { NVM_DIR: '/nvm' }, exists, list };
     assert.deepStrictEqual(gate.findNode(24, seams), { bin: '/cur/node', version: 'v24.11.0', matches: true });
@@ -182,14 +185,14 @@ test('gate: legs come from --legs, then GATE_LEGS, then git config gate.legs; a 
 });
 
 test('gate: a leg on an older release of the pinned major than the node image is named; another major is left to its own note', () => {
-    const v = (leg, node, note = '') => ({ leg, note, result: node && { node } });
+    const v = (leg: string, node: string, note = '') => ({ leg, note, result: node ? { node } : undefined });
     const verdicts = [v('mac', 'v22.16.0'), v('linux', 'v22.23.3'), v('win', 'v22.23.3'), v('x', 'v24.1.0', 'other major')];
     gate.nodeSkew(verdicts, 22);
-    assert.match(verdicts[0].note, /node v22\.16\.0 here, older than the v22\.23\.3 in node:22/);
+    assert.match(String(verdicts[0]?.note), /node v22\.16\.0 here, older than the v22\.23\.3 in node:22/);
     assert.deepStrictEqual(verdicts.slice(1).map(x => x.note), ['', '', 'other major']);
     const noLinux = [v('mac', 'v22.1.0')];
     gate.nodeSkew(noLinux, 22);
-    assert.strictEqual(noLinux[0].note, '');
+    assert.strictEqual(noLinux[0]?.note, '');
 });
 
 test('gate: one gate per machine - a live holder is named, a dead or half-written one is taken over', () => {
@@ -220,10 +223,10 @@ test('gate: a leg without a result line, or one whose exit code disagrees with i
 });
 
 test('gate: the pre-push hook is executable and hands its arguments to the gate', { skip: process.platform === 'win32' && 'file modes are not posix here' }, () => {
-    const prePush = path.join(__dirname, 'git-hooks', 'pre-push');
+    const prePush = path.join(import.meta.dirname, 'git-hooks', 'pre-push');
     assert.ok(fs.statSync(prePush).mode & 0o111, 'pre-push must be executable or git skips it');
     const body = fs.readFileSync(prePush, 'utf8');
-    assert.match(body, /^#!\/bin\/sh\n[\s\S]*exec node "\$\(git rev-parse --show-toplevel\)\/scripts\/gate\.js" --pre-push "\$@"\n$/);
+    assert.match(body, /^#!\/bin\/sh\n[\s\S]*exec node "\$\(git rev-parse --show-toplevel\)\/scripts\/gate\.mts" --pre-push "\$@"\n$/);
     // no node on PATH (a GUI client) blocks the push with a reason, never skips the gate silently
     const r = spawnSync('/bin/sh', [prePush], { encoding: 'utf8', env: { PATH: '/nonexistent' } });
     assert.strictEqual(r.status, 1);
@@ -237,7 +240,7 @@ function fixtureRepo({ lint = 'node -e 0', withTest = true } = {})
     const dir = tmp('gate-fx-');
     const repo = path.join(dir, 'src');
     fs.mkdirSync(repo);
-    const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
     git('init', '-q', '-b', 'main');
     fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'fx', version: '1.0.0', private: true, scripts: { lint, test: 'node --test' } }));
     fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\npackage-lock.json\n');
@@ -256,11 +259,11 @@ function fixtureRepo({ lint = 'node -e 0', withTest = true } = {})
     return { dir, repo, bundle, git };
 }
 
-function runLeg(fx, extra = {})
+function runLeg(fx: ReturnType<typeof fixtureRepo>, extra = {})
 {
     const cfg = path.join(fx.dir, 'leg.json');
     fs.writeFileSync(cfg, JSON.stringify({ bundle: fx.bundle, gateRef: 'refs/alfred-gate/t', mainRef: 'refs/heads/main', branch: 'develop', name: 'fx', work: path.join(fx.dir, 'work'), ...extra }));
-    const r = spawnSync(process.execPath, [path.join(__dirname, 'gate-leg.mts'), cfg], { encoding: 'utf8', env: { ...process.env, GIT_DIR: path.join(fx.dir, 'not-a-repo') } });
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'gate-leg.mts'), cfg], { encoding: 'utf8', env: { ...process.env, GIT_DIR: path.join(fx.dir, 'not-a-repo') } });
     const line = r.stdout.split('\n').find(l => l.startsWith(leg.RESULT));
     return { status: r.status, result: line && JSON.parse(line.slice(leg.RESULT.length)), out: r.stdout + r.stderr };
 }
@@ -272,11 +275,11 @@ test('gate-leg: a fixture repo passes - checked out on its branch with a local m
         const r = runLeg(fx, { keep: true });
         assert.strictEqual(r.status, 0, r.out);
         assert.strictEqual(r.result.ok, true);
-        assert.deepStrictEqual(r.result.steps.map(s => [s.name, s.status]), [['checkout', 0], ['install', 0], ['lint', 0], ['test', 0]]);
+        assert.deepStrictEqual(r.result.steps.map((s: { name: string; status: number }) => [s.name, s.status]), [['checkout', 0], ['install', 0], ['lint', 0], ['test', 0]]);
         assert.strictEqual(r.result.tests.tests, 2);
         assert.strictEqual(r.result.head, fx.git('rev-parse', 'develop'));
         const clone = path.join(fx.dir, 'work', 'fx');
-        const cg = (...args) => execFileSync('git', ['-C', clone, ...args], { encoding: 'utf8' }).trim();
+        const cg = (...args: string[]) => execFileSync('git', ['-C', clone, ...args], { encoding: 'utf8' }).trim();
         assert.strictEqual(cg('symbolic-ref', '--short', 'HEAD'), 'develop');
         assert.strictEqual(cg('rev-parse', 'main'), fx.git('rev-parse', 'main'), 'ci.yml needs a local main');
     }
@@ -290,7 +293,7 @@ test('gate-leg: zero tests and a failing lint each fail the leg, though npm test
         const r = runLeg(fx);
         assert.strictEqual(r.status, 1, r.out);
         assert.strictEqual(r.result.ok, false);
-        assert.deepStrictEqual(r.result.steps.map(s => [s.name, s.status]), [['checkout', 0], ['install', 0], ['lint', 3], ['test', 0]]);
+        assert.deepStrictEqual(r.result.steps.map((s: { name: string; status: number }) => [s.name, s.status]), [['checkout', 0], ['install', 0], ['lint', 3], ['test', 0]]);
         assert.deepStrictEqual(r.result.reasons, ['lint exited 3', '0 tests ran - a gate that runs nothing passes nothing']);
         assert.ok(!fs.existsSync(path.join(fx.dir, 'work')), 'the work dir is removed unless keep is set');
     }
@@ -307,7 +310,7 @@ test('gate: end to end on macOS - a pass is stamped and skipped next time, the t
         fs.mkdirSync(home);
         // and its own lock: the machine-wide one is held when this test runs inside a gate
         const lock = path.join(fx.dir, 'gate.lock');
-        const run = (args, input) => spawnSync(process.execPath, [path.join(__dirname, 'gate.js'), ...args], { cwd: fx.repo, encoding: 'utf8', input, env: { ...process.env, HOME: home, GATE_LEGS: 'mac', GATE_LOCK_DIR: lock } });
+        const run = (args: string[], input?: string) => spawnSync(process.execPath, [path.join(import.meta.dirname, 'gate.mts'), ...args], { cwd: fx.repo, encoding: 'utf8', input, env: { ...process.env, HOME: home, GATE_LEGS: 'mac', GATE_LOCK_DIR: lock } });
         const first = run([]);
         assert.strictEqual(first.status, 0, first.stdout + first.stderr);
         assert.match(first.stdout, /mac\s+PASS\s+2 tests, 0 failed, 0 skipped/);
@@ -361,7 +364,12 @@ test('gate: --tests runs only the named test files, never skips on a stamp and n
     assert.strictEqual(gate.parseArgs([]).tests, null);
     assert.throws(() => gate.parseArgs(['--tests']), /--tests takes a comma-separated list of test files/);
     assert.throws(() => gate.parseArgs(['--tests', ',']), /--tests takes a comma-separated list of test files/);
-    const testStep = (cfg) => leg.steps(cfg).find(s => s.name === 'test').args;
+    const testStep = (cfg: { concurrency?: number; tests?: string[] }) =>
+    {
+        const step = leg.steps(cfg).find(s => s.name === 'test');
+        assert.ok(step !== undefined, 'the test step is there');
+        return step.args;
+    };
     assert.deepStrictEqual(testStep({ concurrency: 2, tests: ['scripts/a.test.js'] }).slice(-1), ['scripts/a.test.js'], 'the files go last, after every flag');
     assert.ok(testStep({ concurrency: 2 }).every(a => !(a.endsWith('.test.js') || a.endsWith('.test.mts'))), 'no files named: the default pattern');
     // a partial run proves nothing about the commit: no skip on a full run's stamp, no stamp of its own
@@ -375,7 +383,7 @@ test('gate: --tests runs only the named test files, never skips on a stamp and n
 
 // 2026-11-24: Node 26 in the VM sat in the signed-in user's nvm for Windows, off SYSTEM's PATH, so `prlctl exec <vm> node`
 // found none and the win leg 'printed no result'. The gate now lists the VM's node.exe files and picks CI's major.
-const winNode = require('./gate/win-node.mts');
+const winNode = require('./gate/win-node.mts') as typeof import('./gate/win-node.mts');
 
 test('pickNode takes the newest node.exe of the asked major from the VM probe', () =>
 {
@@ -419,8 +427,8 @@ test('the leg puts its own node folder first on a Windows PATH, so npm.cmd besid
 // 2026-11-24: Node 26 run from the share failed reading \\?\UNC\Mac\package.json - nothing runs from the share.
 test('the win leg stage script sweeps old runs, copies the share\'s files into the leg folder and fails when the copy is missing', () =>
 {
-    const stage = require('./gate/win-stage.mts').stageScript({ sweep: 'C:\\G\\*', guestDir: '\\\\Mac\\Home\\x', leg: 'C:\\G\\id\\leg' });
-    const at = (s) => stage.indexOf(s);
+    const stage = (require('./gate/win-stage.mts') as typeof import('./gate/win-stage.mts')).stageScript({ sweep: 'C:\\G\\*', guestDir: '\\\\Mac\\Home\\x', leg: 'C:\\G\\id\\leg' });
+    const at = (s: string) => stage.indexOf(s);
     assert.ok(at("Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'C:\\G\\*'") === 0, 'the sweep runs first');
     assert.ok(at("Copy-Item -Recurse -Force '\\\\Mac\\Home\\x\\*' 'C:\\G\\id\\leg'") > 0, stage);
     assert.ok(at("if (-not (Test-Path 'C:\\G\\id\\leg\\gate-leg.mts')) { exit 1 }") > at('Copy-Item'), stage);
@@ -428,19 +436,19 @@ test('the win leg stage script sweeps old runs, copies the share\'s files into t
 
 test('--tests names only committed test files: a bare name, a missing file or a non-test file is refused before a run', () =>
 {
-    const committed = new Set(['scripts/shell-guards.test.mts', 'scripts/gate.js']);
+    const committed = new Set(['scripts/shell-guards.test.mts', 'scripts/gate.mts']);
     assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/shell-guards.test.mts'], committed), []);
     assert.deepStrictEqual(testsArg.unknownTestFiles(['shell-guards'], committed), ['shell-guards'], 'a bare name ran the whole suite');
     assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/gone.test.js'], committed), ['scripts/gone.test.js']);
-    assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/gate.js'], committed), ['scripts/gate.js'], 'not a test file');
+    assert.deepStrictEqual(testsArg.unknownTestFiles(['scripts/gate.mts'], committed), ['scripts/gate.mts'], 'not a test file');
 });
 
 test('the VM stop retries the in-guest shutdown when one exec fails, and never forces it', () =>
 {
-    const calls = [];
+    const calls: string[] = [];
     let state = 'running';
     let shutdowns = 0;
-    const run = (args) =>
+    const run = (args: string[]) =>
     {
         calls.push(args.join(' '));
         if (args.includes('echo ready')) return 'ready';
@@ -462,7 +470,7 @@ test('the VM stop retries the in-guest shutdown when one exec fails, and never f
 test('the VM stop names the last exec error when the VM never stops', () =>
 {
     let clock = 0;
-    const run = (args) => { if (args.includes('shutdown')) throw Object.assign(new Error('x'), { stderr: 'exec timed out' }); return 'ready'; };
+    const run = (args: string[]) => { if (args.includes('shutdown')) throw Object.assign(new Error('x'), { stderr: 'exec timed out' }); return 'ready'; };
     const problem = gate.restoreVm('vm', 'stop', { timeoutMs: 60000, run, info: () => ({ State: 'running' }), sleep: (ms) => { clock += ms; }, now: () => clock });
     assert.match(problem, /is running, not stopped/);
     assert.match(problem, /exec timed out/);
@@ -470,21 +478,22 @@ test('the VM stop names the last exec error when the VM never stops', () =>
 
 test('the win leg runs no more test workers than the VM has CPUs less one, as node --test does on a runner', () =>
 {
-    const { guestWorkers } = require('./gate/workers.mts');
+    const { guestWorkers } = require('./gate/workers.mts') as typeof import('./gate/workers.mts');
     assert.strictEqual(guestWorkers(11, 6), 5, 'win alone on a 12-core Mac: 11 workers on 6 vCPUs ran 6 hook-budget tests red');
     assert.strictEqual(guestWorkers(3, 6), 3, 'three legs: the host share is already lower');
     assert.strictEqual(guestWorkers(11, 1), 1, 'never under one');
+    // @ts-expect-error - guestWorkers types its CPU count as number; a VM that reports none is what this case pins
     assert.strictEqual(guestWorkers(11, undefined), 11, 'an unreadable CPU count keeps the host share');
 });
 
 // 2026-11-26: with all three legs running, the win leg hit its 45-minute limit; alone it takes 36 minutes.
 test('the win run waits for the other legs and its timer starts only at its own run', async () =>
 {
-    const { runAfterOthers } = require('./gate/after-others.mts');
-    const events = [];
+    const { runAfterOthers } = require('./gate/after-others.mts') as typeof import('./gate/after-others.mts');
+    const events: string[] = [];
     let clock = 0;
-    let othersDone;
-    const finished = () => new Promise((resolve) => { othersDone = resolve; });
+    let othersDone: () => void = () => { throw new Error('the others were never awaited'); };
+    const finished = () => new Promise<void>((resolve) => { othersDone = resolve; });
     const run = runAfterOthers({ leg: 'win', others: ['mac', 'linux'], finished, say: (line) => events.push(line), start: async () => { events.push(`start at ${clock}`); return { code: 0 }; } });
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepStrictEqual(events, ['  [win] waiting for mac, linux to finish'], 'the run has not started while the others run');
@@ -496,8 +505,8 @@ test('the win run waits for the other legs and its timer starts only at its own 
 
 test('the win run does not wait, and prints nothing extra, when no other leg is selected', async () =>
 {
-    const { runAfterOthers } = require('./gate/after-others.mts');
-    const events = [];
+    const { runAfterOthers } = require('./gate/after-others.mts') as typeof import('./gate/after-others.mts');
+    const events: string[] = [];
     const run = runAfterOthers({ leg: 'win', others: [], finished: () => { throw new Error('nothing to wait for'); }, say: (line) => events.push(line), start: async () => { events.push('start'); return { code: 0 }; } });
     assert.deepStrictEqual(events, ['start'], 'start is called at once, before any await');
     assert.deepStrictEqual(await run, { code: 0 });
@@ -506,7 +515,7 @@ test('the win run does not wait, and prints nothing extra, when no other leg is 
 
 test('the other legs split the host cores between them and the win leg, run alone after them, has them all', () =>
 {
-    const { hostShares } = require('./gate/workers.mts');
+    const { hostShares } = require('./gate/workers.mts') as typeof import('./gate/workers.mts');
     assert.deepStrictEqual(hostShares(12, ['mac', 'linux', 'win']), { others: 5, win: 11 });
     assert.deepStrictEqual(hostShares(12, ['mac', 'linux']), { others: 5, win: 11 });
     assert.deepStrictEqual(hostShares(12, ['win']), { others: 11, win: 11 }, 'win alone: nothing to share with');
@@ -542,7 +551,7 @@ test('a boot time read twice by the same VM counts as one boot when only its fra
 
 test('the win leg has 60 minutes, the other legs 45', () =>
 {
-    const { LEG_TIMEOUT_MS } = require('./gate/constants.mts');
-    const minutes = leg => LEG_TIMEOUT_MS[leg] / 60000;
+    const { LEG_TIMEOUT_MS } = require('./gate/constants.mts') as typeof import('./gate/constants.mts');
+    const minutes = (leg: keyof typeof LEG_TIMEOUT_MS) => LEG_TIMEOUT_MS[leg] / 60000;
     assert.deepStrictEqual({ mac: minutes('mac'), linux: minutes('linux'), win: minutes('win') }, { mac: 45, linux: 45, win: 60 });
 });

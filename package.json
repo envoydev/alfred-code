@@ -29,7 +29,7 @@
     "graph": "node scripts/stack-graph.js --write",
     "test": "node scripts/run-tests.mts",
     "typecheck": "tsc -p tsconfig.json",
-    "gate": "node scripts/gate.js",
+    "gate": "node scripts/gate.mts",
     "corpus": "node scripts/corpus-replay.mts",
     "protocol-blocks": "node scripts/protocol-blocks.mts",
     "plugin-manifest": "node scripts/build-marketplace.mts --write && node scripts/build-marketplace.mts --write-manifest",

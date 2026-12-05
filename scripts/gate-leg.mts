@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ONE leg of the local CI gate (`scripts/gate.js`): what a GitHub runner does for this repo, run on
+// ONE leg of the local CI gate (`scripts/gate.mts`): what a GitHub runner does for this repo, run on
 // whatever machine this file is started on - the Mac itself, a node container, a Windows VM.
 //
 // It is copied next to a git bundle and started there, with the one helper it needs beside it

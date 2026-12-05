@@ -64,7 +64,7 @@ test('buildTable lists the resolve block spellings and the scripts the bodies ru
     assert.equal(table.resolves.length, 2);
     assert.ok('scripts/install/alfred-code.js' in table.scripts);
     assert.ok('scripts/install/stamp.js' in table.scripts);
-    assert.ok(!('scripts/gate.js' in table.scripts));
+    assert.ok(!('scripts/gate.mts' in table.scripts));
     assert.ok(!('scripts/run-tests.mts' in table.scripts));
     const bare = withoutComments(normalize(resolveBlock));
     assert.notEqual(bare, normalize(resolveBlock));

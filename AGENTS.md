@@ -60,7 +60,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   the GitHub default branch. Lint + test workflows gate every push and PR; `npm run gate` runs both here on
   the committed tree, on macOS, Linux (Docker) and Windows (a Parallels VM) in parallel - run it by hand before
   a push that changes Windows path or process handling. The pre-push hook is off (the user's ruling of
-  2026-11-03: GitHub CI runs all three OSes on every push); `node scripts/gate.js --install-hook` turns it back on.
+  2026-11-03: GitHub CI runs all three OSes on every push); `node scripts/gate.mts --install-hook` turns it back on.
 - **CI's commands run here first** (the user's ruling, 2026-11-15). Before a push, run `npm run lint` and
   `npm test` here and push only when both pass; then watch the remote lint and test runs to their end - they are
   what proves Linux and Windows. This is the session's own step: the pre-push hook stays off.
