@@ -82,7 +82,7 @@ const toolsLib = () => {
   }
   return toolsCache;
 };
-try { forgeLib = require(path.join(__dirname, 'forge.js')); } catch { /* no classifier: forge writes past git go unread */ }
+try { forgeLib = require(path.join(__dirname, 'forge.mts')); } catch { /* no classifier: forge writes past git go unread */ }
 const prelude = () => { try { return require('./hook-prelude.js'); } catch { return null; } };
 
 const envOf = (env, suffix) => { const v = env[`ALFRED_CODE_${suffix}`]; return v === '' ? undefined : v; };
@@ -864,7 +864,7 @@ function gitWrites(command, cwd, at) {
     if (c.sub === 'branch' && c.argv.some((a) => !a.startsWith('-')) && !c.argv.some((a) => BRANCH_LIST.test(a))) return true;
     if (c.sub === 'worktree' && c.argv[0] === 'add' && c.argv.some((a) => /^-[bB]/.test(a))) return true;
   }
-  // A forge write by concept, on any CLI or API call (forge.js): opening or merging a change request, a branch write, a
+  // A forge write by concept, on any CLI or API call (forge.mts): opening or merging a change request, a branch write, a
   // release - `gh pr merge` and `glab mr create` alike. An unknown forge call is held too: it may be one of them.
   try {
     for (const r of forgeLib.classifyCommand(read.command, cwd, { parsed: read.parsed }))

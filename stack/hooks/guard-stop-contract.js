@@ -623,11 +623,11 @@ const BACKGROUND_STALE_MS = 60 * 60 * 1000;
 const NEVER_ENDS_EXTRA_RE = /\s-w\b|--watch\w*|\bdocker\s+run\b[^;&|\n]*\s(?:-p|--publish)\b|\bvite\b(?!\s+build)|(?:(?:^|[;&|]\s*|\b(?:npx|bunx|dlx|exec)\s+)storybook\b|\bstorybook\s+dev\b|(?<![\w-])start-storybook\b|\b(?:npm|pnpm|yarn)\b(?![^;&|\n]*\s(?:install|i|add|ci|remove|uninstall|update|up)\b)[^;&|\n]*?\s(?:run\s+)?storybook\b(?![-\w])|\b(?:nx|turbo)\s+run\s+(?:\S*:)?storybook\b(?![-\w]))(?![\s:-]build\b)|\bjupyter\s+(?:notebook|lab)\b|\bkubectl\s+proxy\b|\bssh\b[^;&|\n]*\s-N\b|\bng\s+test\b(?![^;&|]*--watch=false)|\blogs?\s+-f\b|port-forward|\bngrok\b|runserver/;
 // A CI watch ENDS with the run it watches (`gh run watch`, `gh pr checks --watch`): read as a never-ending watcher, a close
 // waiting on an armed one was blocked while it ran for 9 more minutes (audit 2026-10-10 C15, bba03dad).
-// On any forge it is the concept (forge.js `pipeline.watch`: `gh run watch`, `glab ci status --live`, a CLI nobody
+// On any forge it is the concept (forge.mts `pipeline.watch`: `gh run watch`, `glab ci status --live`, a CLI nobody
 // listed); the regex is the reading when the classifier is missing.
 const FINITE_WATCH_RE = /\bgh\s+(?:run\s+watch|pr\s+checks\b[^;&|\n]*--watch)\b/;
 let forgeLib = null;
-try { forgeLib = require(require('path').join(__dirname, 'forge.js')); } catch { /* no classifier: the gh regexes read */ }
+try { forgeLib = require(require('path').join(__dirname, 'forge.mts')); } catch { /* no classifier: the gh regexes read */ }
 const forgeActs = (c) => { try { return forgeLib ? forgeLib.classifyCommand(String(c || ''), process.cwd()) : null; } catch { return null; } };
 const finiteWatch = (c) => { const acts = forgeActs(c); return acts ? acts.some((r) => r.concept === forgeLib.CONCEPTS.WATCH) : FINITE_WATCH_RE.test(c); };
 // A shell variable named like a server word is no server (usage audit 2026-11-03 U07: `start=$(date +%s); npm test; echo

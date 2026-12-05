@@ -1,7 +1,7 @@
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 //
 // forge-session.js - SessionStart + SubagentStart: ONE line of facts about this repo's forge, so the model maps each
-// concept (merge a change, write a branch, watch a pipeline - forge.js) onto whatever tool it has and never guesses the
+// concept (merge a change, write a branch, watch a pipeline - forge.mts) onto whatever tool it has and never guesses the
 // remote: the host and its kind, the remote the branch pushes to, the forge CLIs on PATH and the MCP servers that are
 // forge servers. A forge MCP server is found by its launch command or URL in the MCP configs
 // (forge-lexicon.json hints.mcpLaunch), never by its name - a server keyed 'github' that runs something else is not
@@ -16,7 +16,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./forge-session.js', import.meta.url))
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of forge.js and hook-prelude.js this file reads, and the shapes it builds.
+// The members of forge.mts and hook-prelude.js this file reads, and the shapes it builds.
 interface InstallHint { brew?: string; after?: string[]; how?: string }
 interface Hints { clis?: Record<string, string>; kinds?: Record<string, string>; mcpLaunch?: unknown; install?: Record<string, InstallHint> }
 interface Lexicon { hints?: Hints; notice?: string }
@@ -41,7 +41,7 @@ interface HookPayload { hook_event_name?: string; cwd?: string }
 
 // The classifier engine beside it; an install without it says nothing (fail-open, like a missing prelude).
 let forge: Forge | null = null;
-try { forge = require(path.join(import.meta.dirname, 'forge.js')) as Forge; } catch { /* no engine: no line */ }
+try { forge = require(path.join(import.meta.dirname, 'forge.mts')) as Forge; } catch { /* no engine: no line */ }
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every hook. Fail-open: no
 // prelude runs the hook ungated.
 let prelude: Prelude | null = null;
@@ -89,7 +89,7 @@ export function profile(cwd: string, env: NodeJS.ProcessEnv = process.env): Prof
   const host = remote ? hostOf(url) : null;
   const clis = clisOnPath([...new Set(Object.values(h.clis || {}))], env);
   let mcp: string[] = [];
-  // A forge MCP server is found by its launch command or URL in the MCP configs (forge.js forgeServersOf).
+  // A forge MCP server is found by its launch command or URL in the MCP configs (forge.mts forgeServersOf).
   try { mcp = engine.forgeServersOf(path.resolve(root), env, h.mcpLaunch); } catch { /* a config we cannot read lists no server */ }
   return { host, kind: remote && host !== null ? kindOf(host, h.kinds) : null, remote, clis, mcp, root };
 }

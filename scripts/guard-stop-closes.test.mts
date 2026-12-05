@@ -320,7 +320,7 @@ test('SD10: a merge, PR or remote ask is backed only by a remote-aware read', ()
   assert.match(ask(ran('ls'), 'Commit the staged files now?'), /no `git status`/, '... and its own note without one');
 });
 
-// The forge is any forge: a watch and a remote read are concepts (forge.js), so GitLab's CLI, an MCP server or a CLI
+// The forge is any forge: a watch and a remote read are concepts (forge.mts), so GitLab's CLI, an MCP server or a CLI
 // nobody listed back them the way `gh` does.
 test('a pipeline watch and a forge read count on every transport', () => {
   const ci = "I'm waiting for the pipeline on the branch head. Once it goes green I merge; a background watch tells me when it finishes.";

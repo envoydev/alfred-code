@@ -2087,11 +2087,11 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     backticks (R26).
     Nine files carry `PF1 flat plan - until 4.0.0` (`scripts/plan-flat-readers.test.mts` lists them): one grep finds
     what 4.0.0 removes.
-  - `forge-session.js` (`SessionStart` + `SubagentStart`) with its engine `forge.js` (a library, the classifier) and `forge-lexicon.json` (the vocabulary, overlaid by
+  - `forge-session.js` (`SessionStart` + `SubagentStart`) with its engine `forge.mts` (a library, the classifier) and `forge-lexicon.json` (the vocabulary, overlaid by
     `<data root>/forge-lexicon.json`: words under the keys the base has, and R013's three open maps - a host's kind in
     `hints.kinds`, a known kind's CLI in `hints.clis`, its `how` (https) and tap-less `brew` in `hints.install`, never an
     `after`; every other new key is named in the start's `Forge:` line, never dropped silently) - the forge-neutral half of the git gates (spec 2026-10-23, the user's rulings: concepts,
-    not a list of CLIs or servers). `forge.js` reads any call as a concept by its WORDS - a CLI's noun then verb, an API
+    not a list of CLIs or servers). `forge.mts` reads any call as a concept by its WORDS - a CLI's noun then verb, an API
     call's method and path, an MCP tool's name and its selector values - so `guard-ungated-commit.js` gates a merge or a
     branch write on every transport and `preferences-session.js` holds the first one; a forge noun with no known verb is
     `unknown` (an ask, a deny where nobody can answer - `dontAsk`, `bypassPermissions`, print mode, `ALFRED_CODE_UNATTENDED=1`, `ALFRED_CODE_GUARD_ASK=0`, Cursor). On the MCP route a branch, tag, file or release word counts only on a
@@ -2110,7 +2110,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     push is gated as if it stood alone (E-batch 4b, a side review of fn-9): it needs the receipt when the push moves
     nothing (a dry run, nothing ahead - the denial names the chained act); a merge behind it is refused under a reviewed
     head (R015 below) and passes under a waiver.
-    A merge naming no number checks its branch's tip (R015, `forge.js branchSelector` / `branchHead`: the current or the
+    A merge naming no number checks its branch's tip (R015, `forge.mts branchSelector` / `branchHead`: the current or the
     named branch on its push remote - `branch.<b>.pushRemote`, else `remote.pushDefault` - else its own remote, else the
     checkout's; a branch checked out from a PR ref reads that change's head). The merge is judged on the repository and
     its remote as they stand BEFORE the command runs, so under a reviewed head only a merge nothing runs ahead of is
@@ -2123,13 +2123,13 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     anywhere, or a substitution the shared reader never opened (`${X:-$(...)}`, `$(( $(...) ))`, an unquoted heredoc
     body) refuses it, naming what runs first - seven reviews 2026-11-05 broke every reading of what runs first (a push's
     join, remote, refspec and sources, a pull, reset, checkout or config write, an exported HOME, a function, an
-    expansion); the cost is one call more for `git push && gh pr merge`. The push gate reads a push's words with `forge.js pushRead`: a dry run goes
+    expansion); the cost is one call more for `git push && gh pr merge`. The push gate reads a push's words with `forge.mts pushRead`: a dry run goes
     ungated only when certain (an unknown or abbreviated option, a later `--no-dry-run`, `--end-of-options`, a word the
     shell expands - `$X`, `$(...)`, a brace list, a glob - or `--exec` / `--receive-pack` read as a real push; `-on` is
     the push option 'n'), and a dry run or a push with nothing ahead goes ungated only as the command's ONE push
     (`pushAlone`: no other push or built git subcommand, only plain git reads before it, nothing beside or inside it, no
     loop, background part, carried script, prefix, call-level setting or checkout - audit 2026-10-08's `git status &&
-    git push` stays ungated). 'Nothing ahead' is git's own answer (`forge.js pushWouldMove`: the push's words, push
+    git push` stays ungated). 'Nothing ahead' is git's own answer (`forge.mts pushWouldMove`: the push's words, push
     options left out, as `git push --dry-run --porcelain --no-verify`, 6s cap; a move, an error or no answer is ahead),
     since `push.default=matching`, a remote's push refspec, a local upstream or a stale tracking ref send what HEAD
     against `@{u}` calls level. A git call whose subcommand the shell builds (`git $S`, `xargs git`, `xargs -I{} git

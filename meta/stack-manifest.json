@@ -808,13 +808,13 @@
       "file": "guard-ungated-commit.js",
       "matcher": "Bash|PowerShell|Monitor",
       "event": "",
-      "note": "block a non-trivial git commit without the data-root state/approvals/COMMIT-GATE receipt (VERIFIED/WAIVED), and a git push or a change-request merge on any CLI or API route (gh pr merge, glab mr merge, az repos pr update --status completed, a curl PUT .../merge) without state/approvals/PUSH-GATE; a forge call forge.js cannot read is an ask, a deny when unattended (guard-ungated-commit:push in ALFRED_CODE_HOOKS_OFF turns that half off)"
+      "note": "block a non-trivial git commit without the data-root state/approvals/COMMIT-GATE receipt (VERIFIED/WAIVED), and a git push or a change-request merge on any CLI or API route (gh pr merge, glab mr merge, az repos pr update --status completed, a curl PUT .../merge) without state/approvals/PUSH-GATE; a forge call forge.mts cannot read is an ask, a deny when unattended (guard-ungated-commit:push in ALFRED_CODE_HOOKS_OFF turns that half off)"
     },
     {
       "file": "guard-ungated-commit.js",
       "matcher": "^mcp__.*",
       "event": "",
-      "note": "the publish half on every MCP server: forge.js reads the tool by its words (accept_merge_request, repo_pull_request_write with autoComplete, push_files), so a merge or a branch write through any forge server needs the PUSH-GATE receipt git push and a CLI merge do; a forge call with no known verb is an ask (a deny when nobody is at the terminal); every MCP server is judged (the stack ships none since 2026-10-24), a navigation, documentation or memory type's tool never a forge call (forge.js localTool)"
+      "note": "the publish half on every MCP server: forge.mts reads the tool by its words (accept_merge_request, repo_pull_request_write with autoComplete, push_files), so a merge or a branch write through any forge server needs the PUSH-GATE receipt git push and a CLI merge do; a forge call with no known verb is an ask (a deny when nobody is at the terminal); every MCP server is judged (the stack ships none since 2026-10-24), a navigation, documentation or memory type's tool never a forge call (forge.mts localTool)"
     },
     {
       "file": "guard-stop-contract.js",
@@ -1018,7 +1018,7 @@
       "file": "preferences-session.js",
       "matcher": "^mcp__.*",
       "event": "",
-      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), and so do a filesystem server's write_file, edit_file and move_file (tool_input.path, a move's source and destination; an edit_file dry run is no edit - hooks audit 2026-11-29 B2-X1), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.js reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
+      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), and so do a filesystem server's write_file, edit_file and move_file (tool_input.path, a move's source and destination; an edit_file dry run is no edit - hooks audit 2026-11-29 B2-X1), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.mts reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
     },
     {
       "file": "preferences-session.js",
@@ -1108,7 +1108,7 @@
       "file": "forge-session.js",
       "matcher": "@SessionStart",
       "event": "",
-      "note": "one line of forge facts at start (no network): the remote's host and kind, the forge CLIs on PATH, the MCP servers that are forge servers by their launch command or URL (never their name) - the model maps each concept onto the tool it has and never guesses the remote; engine forge.js beside it"
+      "note": "one line of forge facts at start (no network): the remote's host and kind, the forge CLIs on PATH, the MCP servers that are forge servers by their launch command or URL (never their name) - the model maps each concept onto the tool it has and never guesses the remote; engine forge.mts beside it"
     },
     {
       "file": "forge-session.js",
@@ -1298,7 +1298,8 @@
       "reply-budget.js",
       "rules-summary.js",
       "secret-chain.js",
-      "discard-consent.js"
+      "discard-consent.js",
+      "forge.js"
     ],
     "mcps": [
       "angular-cli",

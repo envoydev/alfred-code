@@ -188,10 +188,10 @@ const gitRead = sw.gitText(String((payload.tool_input || {}).command || ''), git
 const { command, parsed, calls } = gitRead;
 // The text of the simple command a call stands in, one line - what a denial names.
 const actText = (c) => command.slice(c.at, c.stop).trim().replace(/\s+/g, ' ');
-// A push's dry run, only when git certainly reads its words as one (forge.js pushDryRun: `-on` is a push option, an
-// abbreviation or a shell expansion reads as a real push); without forge.js every push is gated.
-const pushDry = (argv) => { try { return require('./forge.js').pushDryRun(argv); } catch { return false; } };
-const pushPlain = (argv) => { try { return require('./forge.js').pushPlain(argv); } catch { return false; } };
+// A push's dry run, only when git certainly reads its words as one (forge.mts pushDryRun: `-on` is a push option, an
+// abbreviation or a shell expansion reads as a real push); without forge.mts every push is gated.
+const pushDry = (argv) => { try { return require('./forge.mts').pushDryRun(argv); } catch { return false; } };
+const pushPlain = (argv) => { try { return require('./forge.mts').pushPlain(argv); } catch { return false; } };
 // The shape both one-act rules read: a loop runs its body again after what follows, and a part sent to the background
 // runs beside what follows it.
 // The seventh review (2026-11-05): a loop keyword need not lead its command (`{ until ...`, `! until`, `time until`), and a
@@ -284,7 +284,7 @@ const plainRead = (k) => {
     && (k.redirs || []).every((r) => (/^[<>]&$/.test(r.op) ? /^(\d+|-)$/.test(targetText(r.target)) : targetText(r.target) === '/dev/null'));
 };
 // A push the gate may let out ungated (a certain dry run, nothing ahead) is the command's ONE push: a literal `git push`
-// with certain words (forge.js pushPlain - no program named, no abbreviation), nothing in front of `git` (a variable,
+// with certain words (forge.mts pushPlain - no program named, no abbreviation), nothing in front of `git` (a variable,
 // `env`), no call-level setting or other checkout; no other push or git call whose subcommand the shell builds anywhere;
 // before it only plain git reads; nothing inside its words or beside it, no loop, no background part, no carried script
 // and nothing the reader could not read. The sixth review (2026-11-05): `git push -n origin x; git push -f origin wip:x`,
@@ -384,7 +384,7 @@ const commitCall = calls.find((c) => c.sub === 'commit' && !commitArgs(c.argv).f
 const opaqueCall = commitCall ? null : calls.find((c) => c.opaque);
 // A git server's own commit tool (`git_commit {repo_path, message}`) commits the index of the repo it names, and it passed
 // with nothing judged while the shell's `git commit` asked (hooks audit 2026-11-29 B10-RG1): it is judged as a plain
-// `git commit` run in that repo. One naming no repo is left to forge.js, which asks about it as a forge call it cannot read.
+// `git commit` run in that repo. One naming no repo is left to forge.mts, which asks about it as a forge call it cannot read.
 const MCP_COMMIT_TOOL = /^mcp__.+__git_commit$/;
 const MCP_REPO_KEYS = Object.freeze(['repo_path', 'repoPath', 'path']);
 function mcpCommitCall(input) {
@@ -404,7 +404,7 @@ const PUSH_GATE_ON = !(() => { try { return require('./hook-prelude.js').partOff
 // commit message is text, not an act - the false-positive pair this gate MUST not reproduce cost 430,740 tokens when a
 // report write was denied for quoting a merge command. `--dry-run` / `-n` publishes nothing, and neither does a push
 // with nothing ahead of its upstream.
-// Past `git push`, a publish is read by CONCEPT on every transport (forge.js): a merge or a branch write through any CLI
+// Past `git push`, a publish is read by CONCEPT on every transport (forge.mts): a merge or a branch write through any CLI
 // (`gh pr merge`, `glab mr merge`, `az repos pr update --status completed`, one nobody listed), a raw API call, or an
 // MCP tool (`accept_merge_request`, `repo_pull_request_write {autoComplete: true}`, `push_files`) needs the same receipt.
 // A forge call whose verb the lexicon does not know is an ask - a deny where no prompt can show (dontAsk, bypassPermissions, print mode, an unattended run, ALFRED_CODE_GUARD_ASK=0, Cursor).
@@ -430,7 +430,7 @@ const publishVerb = (match) => {
 let publishMatch = null;
 let askMatch = null;
 let forgeLib = null;
-try { forgeLib = require(path.join(__dirname, 'forge.js')); } catch { /* an install without it: the git parse alone */ }
+try { forgeLib = require(path.join(__dirname, 'forge.mts')); } catch { /* an install without it: the git parse alone */ }
 const isMcpCall = /^mcp__/.test(String(payload.tool_name || ''));
 const HISTORY_MOVER = new Set(['commit', 'merge', 'cherry-pick', 'am', 'rebase', 'revert', 'pull', 'reset']);
 if (forgeLib || PUSH_GATE_ON) {
@@ -1835,7 +1835,7 @@ if (publishMatch) {
   // the gate lets a dry run or a push with nothing ahead out only as the command's one act (pushAlone)
   // 'Nothing ahead' is git's own answer, not HEAD against a local @{u} (the seventh review, 2026-11-05: push.default=matching,
   // a remote's push refspec, a local upstream or a stale tracking ref published with no receipt): the lone push's words as
-  // a dry run (forge.js pushWouldMove); a move, an error or no answer counts as ahead.
+  // a dry run (forge.mts pushWouldMove); a move, an error or no answer counts as ahead.
   if (isGitPush && alone && !dryRun && !ahead) {
     let moves = null;
     try { moves = forgeLib ? forgeLib.pushWouldMove(publishMatch.call.argv, gitCwd) : null; } catch { moves = null; }
@@ -1869,7 +1869,7 @@ if (publishMatch) {
     }
   }
   // A merge lands the CHANGE's head, not this checkout's: the receipt's head: must be that head or a descendant of it
-  // (forge.js unseenHead - read with plain git, so on every forge and transport; no change ref or no network leaves the
+  // (forge.mts unseenHead - read with plain git, so on every forge and transport; no change ref or no network leaves the
   // local-HEAD rule above standing). The atomic receipt in the command is the newest, then the file.
   // Every merge in the command: the lead act, and each chained behind a push (Task 4b).
   // Every merge the command names, whatever leads it (the seventh review: `gh pr merge 3 && gh pr merge 4` judged the lead

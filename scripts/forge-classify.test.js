@@ -1,5 +1,5 @@
 'use strict';
-// forge.js reads any tool call as a forge CONCEPT by its words - a CLI's argv, an API path, an MCP tool's name and
+// forge.mts reads any tool call as a forge CONCEPT by its words - a CLI's argv, an API path, an MCP tool's name and
 // operation selectors - so no list of CLIs or servers is the gate's boundary. The corpus rows are the verified routes of
 // GitHub, GitLab, Azure DevOps, Gitea and Bitbucket; the benign rows pin the false positives a publish gate must not make
 // (a quoted `gh pr merge` once cost 430,740 tokens of denied report writes).
@@ -8,11 +8,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const forge = require('../stack/hooks/forge.js');
+const forge = require('../stack/hooks/forge.mts');
 const corpus = require('./fixtures/forge-corpus.js');
 const { sh, mcp } = corpus;
 // A server the MCP configs launch as a forge server is shaped by them: an empty account, and a project whose .mcp.json
-// launches one GitLab server keyed `lab` - so the machine's own configs never decide a case (forge.js reads them once).
+// launches one GitLab server keyed `lab` - so the machine's own configs never decide a case (forge.mts reads them once).
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-classify-acct-'));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-classify-proj-'));
 fs.writeFileSync(path.join(process.env.CLAUDE_PROJECT_DIR, '.mcp.json'), JSON.stringify({ mcpServers: { lab: { command: 'npx', args: ['-y', '@zereight/mcp-gitlab'] } } }));
@@ -383,7 +383,7 @@ test('R015: branchSelector reads the branch a numberless merge names', () => {
 // (B8, B9), so it left with it, and the rule doc no longer cites it as live classifier behaviour.
 test('stage 1 B9: the push-target reader left with the act ledger', () => {
   assert.strictEqual(forge.pushTargets, undefined);
-  const text = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'forge.js'), 'utf8');
+  const text = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'forge.mts'), 'utf8');
   assert.doesNotMatch(text, /function pushTargets|\bPUSH_VALUE\b/);
   const rule = fs.readFileSync(path.join(__dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
   assert.doesNotMatch(rule, /`pushTargets`/);

@@ -47,8 +47,8 @@ const mcp = (tool, input) => ({ tool_name: `mcp__gitlab__${tool}`, tool_input: i
 const bash = (command) => ({ tool_name: 'Bash', tool_input: { command } });
 const decision = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision; } catch { return null; } };
 
-test('stage 1 B9: forge.js carries no act ledger', () => {
-  const f = require('../stack/hooks/forge.js');
+test('stage 1 B9: forge.mts carries no act ledger', () => {
+  const f = require('../stack/hooks/forge.mts');
   assert.deepEqual(['sessionFile', 'actsPath', 'ledgerRoot', 'recordAct', 'ledgerRows', 'readActs', 'confirmAct'].filter((n) => n in f), []);
 });
 
@@ -484,7 +484,7 @@ test('push gate: a command the shared reader leaves unread is gated as a push, w
   }
   assert.strictEqual(bare("echo $(( 1 + 2 )); git status").status, 0, 'control: a read command');
 });
-// The push gate's dry run (forge.js pushDryRun): a dry run publishes nothing and is not gated, so only a CERTAIN one counts -
+// The push gate's dry run (forge.mts pushDryRun): a dry run publishes nothing and is not gated, so only a CERTAIN one counts -
 // an option it does not know, an abbreviation, a later --no-dry-run or --end-of-options make the push a real one, gated.
 test('push gate: only a certain dry run goes ungated; -on, --no-dry-run, abbreviations and --end-of-options are gated', () => {
   const { dir, git } = pushRepo();
