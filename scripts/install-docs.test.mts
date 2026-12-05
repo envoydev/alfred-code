@@ -1,26 +1,85 @@
-'use strict';
 // THE DOCS LAYER OF THE NODE SEED - Phase 7, T4.
 //
 // The versioning seed is the part worth the most care: it decides how every capture's documents
 // follow a branch, it is silent when wrong, and it lives in four homes that one table pins
 // together. The migration half is absent-only in both directions, which is what keeps an update
 // from eating a project's documents.
-const test = require('node:test');
-// the run-book tests spawn the docs engine (its lint), so the suite takes the hook containment (2.1.5 M5)
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
 
-const docs = require('./install/docs.js');
+// the run-book tests spawn the docs engine (its lint), so the suite takes the hook containment (2.1.5 M5)
+isolateHookSuite();
+const require = createRequire(import.meta.url);
+
+// The members of ./install/docs.js and ./install/selection.js this file uses, typed by hand: the modules are plain JavaScript
+// whose inferred types do not hold in a test that feeds them partial input and stub spawns.
+type Log = (message: string) => unknown;
+interface SpawnResult { status: number | null; stdout: string; error?: Error }
+type Spawn = (command: string, args: string[], options: { timeout: number }) => SpawnResult;
+interface SpawnCall { cmd: string; args: string[]; opts: { timeout: number } }
+interface GitProbe { tracked: (docsPath: string) => boolean; ignored: (root: string) => boolean }
+interface DocsOptions
+{
+    projectRoot: string;
+    docsPath?: string;
+    dataPath?: string;
+    base?: string;
+    keys?: unknown;
+    log?: Log;
+    rules?: unknown;
+    instructions?: unknown;
+    engineText?: string | null;
+    spawn?: Spawn;
+    git?: GitProbe;
+    scope?: string;
+    child?: boolean;
+}
+interface MigrationResult
+{
+    moved: string[];
+    switched: string[];
+    repointed: string[];
+    awareness: { respelled: string[]; overlays: string[]; agents: string; rule: string };
+    preferences: { git: string; rule: string; watch: string; scopes: string[]; reach: string[]; tools: string[] };
+}
+interface ArchitectureResult { moved: string[]; kept: string[]; merged: string; respelled: string[]; removed: boolean; overlays: string[] }
+interface DocsApi
+{
+    docsVersioningSeed(options: DocsOptions): string;
+    domains(docsDir: string): string[];
+    migrateDocsDomains(options: DocsOptions): MigrationResult;
+    assessmentWatchLine(options: DocsOptions): boolean;
+    revertRecomputed(options: DocsOptions): boolean;
+    ensureQualityNotOwned(options: DocsOptions): string;
+    migratePlans(options: DocsOptions): Record<string, string>;
+    lspCoverageLines(projectRoot: string, log: Log, options: { spawn: Spawn }): string[];
+    docsVersioningAdvice(options: DocsOptions): { value: string; reason: string; firm: boolean };
+    migrateArchitecture(options: DocsOptions): ArchitectureResult;
+    nameForeignRefs(options: DocsOptions): string[];
+    completedKeys(base: string, domain: string, renames: unknown): unknown;
+    KEY_RENAMES: unknown;
+    STACK_DOCS: Set<string>;
+}
+interface SelectionApi
+{
+    generatedRules(projectRoot: string): unknown;
+    instructionFiles(projectRoot: string): unknown;
+    respellDocsRoot(options: { projectRoot: string; from: string; to: string }): number;
+}
+type StepError = Error & { step?: number };
+const docs = require('./install/docs.js') as DocsApi;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-docs-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
-function project({ domains = {}, files = {}, ignore, commit = [] } = {})
+function project({ domains = {}, files = {}, ignore, commit = [] }: { domains?: Record<string, string | null>; files?: Record<string, string>; ignore?: string; commit?: string[] } = {})
 {
     const root = path.join(TMP, `p-${seq++}`);
     fs.mkdirSync(root, { recursive: true });
@@ -46,11 +105,11 @@ function project({ domains = {}, files = {}, ignore, commit = [] } = {})
     return root;
 }
 
-const seed = (root) => docs.docsVersioningSeed({ projectRoot: root, docsPath: '.claude/docs' });
+const seed = (root: string) => docs.docsVersioningSeed({ projectRoot: root, docsPath: '.claude/docs' });
 // No awareness doc under the docs root: the awareness step moves nothing and writes no rule.
 const NO_AWARENESS = { respelled: [], overlays: [], agents: 'none', rule: 'not written - no awareness doc yet' };
 // Every project's first run seeds the git doc (the preferences layout, 2026-10-21); a later run finds it there.
-const PREFS_RESULT = (git) => ({ respelled: [], overlays: [], watch: 'none', git, rule: 'none', scopes: [], reach: [], tools: [] });
+const PREFS_RESULT = (git: string) => ({ respelled: [], overlays: [], watch: 'none', git, rule: 'none', scopes: [], reach: [], tools: [] });
 
 // --- the versioning seed, the four-home rule ------------------------------
 
@@ -123,10 +182,10 @@ test('versioning: the git probes are asked with forward slashes on every platfor
 {
     // A backslash pathspec can fail to match, and a false negative seeds `local` over committed
     // docs - the exact silent switch this seed exists to prevent.
-    const asked = [];
+    const asked: string[] = [];
     docs.docsVersioningSeed({
         projectRoot: 'C:\\repo', docsPath: '.claude\\docs',
-        git: { tracked: (d) => { asked.push(d); return false; }, ignored: (r) => { asked.push(r); return false; } },
+        git: { tracked: (d: string) => { asked.push(d); return false; }, ignored: (r: string) => { asked.push(r); return false; } },
     });
     for (const a of asked) assert.ok(!a.includes('\\'), `a backslash reached git: ${a}`);
     assert.deepStrictEqual(asked, ['.claude/docs']);
@@ -137,7 +196,7 @@ test('versioning: the git probes are asked with forward slashes on every platfor
 test('migration: a document at the old path MOVES, byte-identical, and its domain is switched on', () =>
 {
     const root = project({ files: { '.claude/docs/PROJECT-CODE-STYLE.md': '# style\n\n## naming\n' } });
-    const logs = [];
+    const logs: string[] = [];
     const out = docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', log: (m) => logs.push(m) });
     assert.deepStrictEqual(out.moved, ['code-style/CODE-STYLE.md', 'preferences/PROJECT-CODE-PREFERENCES.md'], 'two hops in one run');
     assert.deepStrictEqual(out.switched, ['preferences']);
@@ -154,7 +213,7 @@ test('migration: a file ALREADY at the new path is never overwritten, and the ol
         '.claude/docs/PROJECT-CODE-STYLE.md': '# old\n',
         '.claude/docs/preferences/PROJECT-CODE-PREFERENCES.md': '# new\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', log: (m) => logs.push(m) });
     assert.strictEqual(fs.readFileSync(path.join(root, '.claude/docs/preferences/PROJECT-CODE-PREFERENCES.md'), 'utf8'), '# new\n');
     assert.strictEqual(fs.readFileSync(path.join(root, '.claude/docs/PROJECT-CODE-STYLE.md'), 'utf8'), '# old\n');
@@ -200,10 +259,10 @@ test('migration: the architecture assessment takes its ARCHITECTURE-ASSESSMENT.m
         '.alfred/docs/quality/CODE-ASSESSMENT.md': '# code\n',
         '.claude/rules/alfred-architecture.md': RC_RULE('.alfred/docs/quality/ASSESSMENT.md'),
     } });
-    const logs = [];
+    const logs: string[] = [];
     const run = () => docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), log: (m) => logs.push(m) });
     const out = run();
-    const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+    const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
     assert.deepStrictEqual(out.moved, ['quality/ARCHITECTURE-ASSESSMENT.md']);
     assert.strictEqual(read('.alfred/docs/quality/ARCHITECTURE-ASSESSMENT.md'), '# newer\n', 'the 2.0.0 home wins over the older one');
     assert.ok(!fs.existsSync(path.join(root, '.alfred/docs/quality/ASSESSMENT.md')));
@@ -229,7 +288,7 @@ test('migration: a doc that already carries section ids is switched on WITHOUT t
 {
     const root = project({ files: { '.claude/docs/preferences/PROJECT-CODE-PREFERENCES.md': '## naming <!-- id: s1 -->\n' } });
     fs.mkdirSync(path.join(root, '.claude/docs/preferences/GIT-PREFERENCES.md'));
-    const logs = [];
+    const logs: string[] = [];
     docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', log: (m) => logs.push(m) });
     assert.ok(logs.some((m) => /preferences\/ switched on/.test(m)), logs.join(' | '));
     assert.ok(!logs.some((m) => /predate section ids/.test(m)), logs.join(' | '));
@@ -245,14 +304,14 @@ test('migration: an absent docs root is nothing to do, never a crash', () =>
 // the engine until its capture runs again, so every run names it - and writes nothing for it: only the capture knows
 // the entries.
 const D6_LINE = '!! quality/ARCHITECTURE-ASSESSMENT.md predates its watch - run /capture-quality architecture-quality to put it under the session-close docs check';
-const d6Lines = (logs) => logs.filter((l) => l.includes('predates its watch')).map((l) => l.trim());
+const d6Lines = (logs: string[]) => logs.filter((l) => l.includes('predates its watch')).map((l) => l.trim());
 
 test('D6: an assessment with no quality/watch.json is named once per run, and nothing is written under quality/', () =>
 {
     const root = project({ files: { '.claude/docs/quality/ARCHITECTURE-ASSESSMENT.md': '# a\n' } });
     for (const run of [1, 2])
     {
-        const logs = [];
+        const logs: string[] = [];
         docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', log: (m) => logs.push(m) });
         assert.deepStrictEqual(d6Lines(logs), [D6_LINE], `run ${run}`);
     }
@@ -263,11 +322,11 @@ test('D6: an assessment with no quality/watch.json is named once per run, and no
 // The way back (the docs-watch design, Rollout; AC19): a code revert alone would leave a recomputed quality/watch.json
 // for an engine that reads it as an ordinary domain, so the migration deletes it - but only beside an engine with no
 // refRecomputed, which makes it dormant in the release that ships it.
-const ENGINE_TEXT = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'docs.js'), 'utf8');
+const ENGINE_TEXT = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs.js'), 'utf8');
 const OLD_ENGINE = "'use strict';\n// an engine from before recomputed domains\nfunction watchOfUncached() { return {}; }\n";
 const RECOMPUTED = '{\n  "recomputed": true,\n  "notOwned": ["CODE-ASSESSMENT.md", "references/**"],\n  "watch": []\n}\n';
-const qualityOf = (root) => path.join(root, '.claude/docs/quality');
-const qualityFiles = (root) => Object.fromEntries(fs.readdirSync(qualityOf(root)).sort().map((f) => [f, fs.readFileSync(path.join(qualityOf(root), f), 'utf8')]));
+const qualityOf = (root: string) => path.join(root, '.claude/docs/quality');
+const qualityFiles = (root: string) => Object.fromEntries(fs.readdirSync(qualityOf(root)).sort().map((f) => [f, fs.readFileSync(path.join(qualityOf(root), f), 'utf8')]));
 
 test('migration dormant beside this engine: a recomputed quality/watch.json is byte-identical after', () =>
 {
@@ -285,7 +344,7 @@ test('the way back: beside an engine with no refRecomputed only a recomputed qua
         '.claude/docs/quality/CODE-ASSESSMENT.md': '# c\n',
     } });
     const before = qualityFiles(root);
-    const logs = [];
+    const logs: string[] = [];
     docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', engineText: OLD_ENGINE, log: (m) => logs.push(m) });
     const after = qualityFiles(root);
     delete before['watch.json'];
@@ -301,7 +360,7 @@ test('the way back: a watch.json without the key, an unparseable one, no engine 
     const falsy = project({ files: { '.claude/docs/quality/watch.json': '{"recomputed":"yes"}\n' } });
     const garbage = project({ files: { '.claude/docs/quality/watch.json': '{not json' } });
     const unread = project({ files: { '.claude/docs/quality/watch.json': RECOMPUTED } });
-    for (const [root, text] of [[plain, OLD_ENGINE], [falsy, OLD_ENGINE], [garbage, OLD_ENGINE], [unread, null]])
+    for (const [root, text] of [[plain, OLD_ENGINE], [falsy, OLD_ENGINE], [garbage, OLD_ENGINE], [unread, null]] as [string, string | null][])
     {
         const before = qualityFiles(root);
         assert.strictEqual(docs.revertRecomputed({ projectRoot: root, docsPath: '.claude/docs', engineText: text }), false, root);
@@ -313,8 +372,8 @@ test('the way back: a watch.json without the key, an unparseable one, no engine 
 
 // 2026-10-29 (capture-quality): the coverage doc moves into quality/, a recomputed domain, so its watch.json must
 // list COVERAGE-QUALITY.md as not owned - else the engine sections it as an architecture-assessment document.
-const notOwnedOf = (root) => docs.ensureQualityNotOwned({ projectRoot: root, docsPath: '.claude/docs', log: () => {} });
-const watchText = (root) => fs.readFileSync(path.join(qualityOf(root), 'watch.json'), 'utf8');
+const notOwnedOf = (root: string) => docs.ensureQualityNotOwned({ projectRoot: root, docsPath: '.claude/docs', log: () => {} });
+const watchText = (root: string) => fs.readFileSync(path.join(qualityOf(root), 'watch.json'), 'utf8');
 
 test('quality notOwned: COVERAGE-QUALITY.md is added once, every other key kept, and a one-line file written with two spaces', () =>
 {
@@ -352,11 +411,11 @@ test('quality notOwned: no watch.json creates nothing, an unreadable one is left
     for (const text of ['garbage', '[]'])
     {
         const root = project({ files: { '.claude/docs/quality/watch.json': text } });
-        const logs = [];
+        const logs: string[] = [];
         assert.strictEqual(docs.ensureQualityNotOwned({ projectRoot: root, docsPath: '.claude/docs', log: (m) => logs.push(m) }), 'unreadable', text);
         assert.strictEqual(watchText(root), text, text);
         assert.strictEqual(logs.length, 1, text);
-        assert.ok(logs[0].includes(path.join(qualityOf(root), 'watch.json')), logs[0]);
+        assert.ok(logs[0]?.includes(path.join(qualityOf(root), 'watch.json')), logs[0]);
     }
 });
 
@@ -366,7 +425,7 @@ test('D6: nothing named and nothing thrown with the watch present, with no quali
     const noQuality = project({ files: { '.claude/docs/architecture/ARCHITECTURE.md': '# m\n' } });
     for (const root of [watched, noQuality, path.join(TMP, 'no-docs-root')])
     {
-        const logs = [];
+        const logs: string[] = [];
         docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', log: (m) => logs.push(m) });
         assert.deepStrictEqual(d6Lines(logs), [], root);
         assert.strictEqual(docs.assessmentWatchLine({ projectRoot: root, docsPath: '.claude/docs', log: () => {} }), false, root);
@@ -376,9 +435,9 @@ test('D6: nothing named and nothing thrown with the watch present, with no quali
 // 2026-10-10: a 0.2.x project kept the orientation doc loose at the docs root - its pre-folder home - and the data
 // move carried it to .alfred/docs/ that way; only its capture moved it, and a capture never re-runs by itself. Its
 // always-on pointer rule and the project's AGENTS.md named the loose path, so a bare move would leave them dangling.
-const RC_RULE = (p) => `---\ndescription: generated\n---\n\nEverything past awareness lives in the committed \`${p}\`; read it when a task touches a seam.\n`;
-const rulesOf = (root) => require('./install/selection.js').generatedRules(root);
-const instructionsOf = (root) => require('./install/selection.js').instructionFiles(root);
+const RC_RULE = (p: string) => `---\ndescription: generated\n---\n\nEverything past awareness lives in the committed \`${p}\`; read it when a task touches a seam.\n`;
+const rulesOf = (root: string) => (require('./install/selection.js') as SelectionApi).generatedRules(root);
+const instructionsOf = (root: string) => (require('./install/selection.js') as SelectionApi).instructionFiles(root);
 
 test('migration: the orientation doc loose at the docs root moves on to awareness/, its pointer rule follows, the project\'s AGENTS.md is named, and a re-run is quiet', () =>
 {
@@ -389,10 +448,10 @@ test('migration: the orientation doc loose at the docs root moves on to awarenes
         '.claude/rules/my-notes.md': RC_RULE('.alfred/docs/PROJECT-RELATED-CONTEXT.md'),
         '.claude/AGENTS.md': 'See `.alfred/docs/PROJECT-RELATED-CONTEXT.md`.\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const run = () => docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), instructions: instructionsOf(root), log: (m) => logs.push(m) });
     const out = run();
-    const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+    const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
     assert.deepStrictEqual({ ...out, awareness: { ...out.awareness, rule: out.awareness.rule.replace(/\d+ bytes/, 'N bytes') } }, {
         moved: ['related-projects/RELATED-PROJECTS.md', 'awareness/RELATED-PROJECTS-AWARENESS.md'], switched: ['preferences'], repointed: ['.claude/rules/alfred-related-context.md'],
         awareness: { respelled: [], overlays: [], agents: 'none', rule: 'created - .claude/rules/alfred-awareness.md, N bytes, imports 1' },
@@ -421,7 +480,7 @@ test('migration: both homes present - the folder form wins, the loose one stays 
         '.alfred/docs/related-context/PROJECT-RELATED-CONTEXT.md': '# folder\n',
         '.claude/rules/alfred-related-context.md': RC_RULE('.alfred/docs/PROJECT-RELATED-CONTEXT.md'),
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), log: (m) => logs.push(m) });
     assert.deepStrictEqual(out.moved, ['related-projects/RELATED-PROJECTS.md', 'awareness/RELATED-PROJECTS-AWARENESS.md']);
     assert.strictEqual(fs.readFileSync(path.join(root, '.alfred/docs/awareness/RELATED-PROJECTS-AWARENESS.md'), 'utf8'), '# folder\n');
@@ -437,7 +496,7 @@ test('migration: both homes present - the folder form wins, the loose one stays 
 
 test('migration: a move an earlier run made without re-pointing heals - a generated rule follows to the last home; a path inside a longer one is no hit', () =>
 {
-    const map = (p) => `---\ndescription: generated\n---\n\nThe code style: \`${p}\`.\n`;
+    const map = (p: string) => `---\ndescription: generated\n---\n\nThe code style: \`${p}\`.\n`;
     const root = project({ files: {
         '.claude/docs/code-style/CODE-STYLE.md': '## naming <!-- id: s1 -->\n',
         '.claude/rules/alfred-architecture.md': map('.claude/docs/PROJECT-CODE-STYLE.md') + 'Old copy: `.claude/docs/PROJECT-CODE-STYLE.md.bak`, `x/.claude/docs/PROJECT-CODE-STYLE.md`.\n',
@@ -459,10 +518,10 @@ test('migration: the superpowers/ move names the project\'s AGENTS.md lines, re-
         '.claude/rules/alfred-architecture.md': 'Plans: `.alfred/docs/superpowers/plans/`.\n',
         '.claude/AGENTS.md': 'Plans live under `.alfred/docs/superpowers/plans/`\nand `.alfred/docs/superpowers/specs/`; superpowers plans/specs.\nNot ours: `x/.alfred/docs/superpowers/plans/`.\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const run = () => docs.migratePlans({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), instructions: instructionsOf(root), log: (m) => logs.push(m) });
     assert.deepStrictEqual(run(), { plans: 'merged', specs: 'moved' });
-    const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+    const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
     assert.strictEqual(read('.claude/rules/alfred-architecture.md'), 'Plans: `.alfred/docs/plans/`.\n');
     assert.match(read('.claude/AGENTS.md'), /superpowers\/plans/, 'the project\'s AGENTS.md is named, never rewritten');
     for (const entry of ['plans', 'specs'])
@@ -480,7 +539,7 @@ test('migration: a superpowers/ entry still there (a clash kept it) is no stale 
         '.alfred/docs/plans/a.md': '# new a\n',
         '.claude/AGENTS.md': 'Plans: `.alfred/docs/superpowers/plans/`.\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     docs.migratePlans({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), instructions: instructionsOf(root), log: (m) => logs.push(m) });
     assert.ok(fs.existsSync(path.join(root, '.alfred/docs/superpowers/plans/a.md')), 'the clash stays');
     assert.ok(!logs.some((m) => /AGENTS\.md is yours/.test(m)), `a path that still exists was named stale: ${logs.join(' | ')}`);
@@ -494,24 +553,24 @@ test('migration: a superpowers/ entry still there (a clash kept it) is no stale 
 // the installer's own entry, then read back: the files, the rule, and the docs engine's own lint.
 // The old rules named the capture that wrote them; those names are assembled so the rename sweep
 // (install-renames.test.js) reads them as the shipped text they are, not a cite.
-const oldCapture = (part) => `/${['capture', part].join('-')}`;
-const OLD_POINTER = (root, shape = 'current') => (shape === 'first'
+const oldCapture = (part: string) => `/${['capture', part].join('-')}`;
+const OLD_POINTER = (root: string, shape = 'current') => (shape === 'first'
     ? `---\ndescription: Project run book pointer - generated by ${oldCapture('project-awareness')}; edit via a re-run.\n---\nRun book: \`${root}/project-capabilities/PROJECT-CAPABILITIES.md\` - read it before you build, start, log into or hand-check the app.\n`
     : `---\ndescription: Project run book pointer - generated by ${oldCapture('project-awareness')}; edit via a re-run.\n---\n\nRun book: \`${root}/project-capabilities/PROJECT-CAPABILITIES.md\` - read it before you build, start, log into or hand-check the app.\n`);
 // The 2026-10-15 rule (develop only): it imported the run book from project-awareness/.
-const IMPORT_RULE = (root) => `---\ndescription: Project run book import - generated by ${oldCapture('project-awareness')}; edit via a re-run.\n---\n\nRun book: \`${root}/project-awareness/PROJECT-AWARENESS.md\` - the project's workflow, imported below at every session start; follow it before you build, start, log into or hand-check the app, and if its text is not below, Read it first.\n\n@../../${root}/project-awareness/PROJECT-AWARENESS.md\n`;
+const IMPORT_RULE = (root: string) => `---\ndescription: Project run book import - generated by ${oldCapture('project-awareness')}; edit via a re-run.\n---\n\nRun book: \`${root}/project-awareness/PROJECT-AWARENESS.md\` - the project's workflow, imported below at every session start; follow it before you build, start, log into or hand-check the app, and if its text is not below, Read it first.\n\n@../../${root}/project-awareness/PROJECT-AWARENESS.md\n`;
 const INVENTORY_BODY = '# This project\'s capabilities\n\nCaptured: 2026-10-01 from 2.5.0@abc1234\n\n## Usage policy (fixed - stamped verbatim, every run)\n<!-- policy-rev: 508df73f -->\n- Load a skill for the work at hand.\n\n## Subagent seats\nalfred-code:aspnet-verifier\n';
 const INVENTORY_RULE = `---\ndescription: Project capabilities awareness - generated by ${oldCapture('agent-awareness')}; edit via a re-run, not by hand.\n---\n\n${INVENTORY_BODY}`;
-const RELATED_RULE = (root) => `---\ndescription: Related projects awareness - generated by ${oldCapture('related-projects')}; edit via a re-run, not by hand.\n---\n\n- acme-api - ../acme-api, provides-to. Everything past awareness lives in \`${root}/related-projects/RELATED-PROJECTS.md\`.\n`;
+const RELATED_RULE = (root: string) => `---\ndescription: Related projects awareness - generated by ${oldCapture('related-projects')}; edit via a re-run, not by hand.\n---\n\n- acme-api - ../acme-api, provides-to. Everything past awareness lives in \`${root}/related-projects/RELATED-PROJECTS.md\`.\n`;
 const RUN_BOOK_DOC = 'Captured: main@abc1234, 2026-10-01\n\n# Run book\n\n## Build\n<!-- id: build -->\n<!-- covers: **package.json -->\n- `npm run build` (package.json)\n\n## Start\n<!-- id: start -->\n- `npm start` - see PROJECT-CAPABILITIES#build first\n- Credentials live in: `.alfred/docs/project-capabilities/credentials.local.env`\n';
 const RUN_BOOK_WATCH = '{\n  "sourceRoots": ["src"],\n  "watch": [\n    { "kind": "build", "globs": ["**package.json"], "sections": ["PROJECT-CAPABILITIES#build", "project-capabilities/PROJECT-CAPABILITIES.md#start"] }\n  ]\n}\n';
 const RELATED_DOC = 'Captured: main@abc1234, 2026-10-01\n\n# Related projects\n\n## acme-api\n<!-- id: acme-api -->\n\n```yaml\nlocation:   ../acme-api\nrelation:   provides-to\n```\n\nSee RELATED-PROJECTS#acme-api for the seam.\n';
-const engineLint = (root, docsPath) => require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'stack', 'hooks', 'docs.js'), 'lint'],
+const engineLint = (root: string, docsPath: string) => spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs.js'), 'lint'],
     { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_DOCS_PATH: docsPath, ALFRED_CODE_DOCS_VERSIONING: '' } });
-const importsOf = (text) => text.split(/\r?\n/).filter((l) => l.startsWith('@')).map((l) => l.slice(1));
-const awarenessRuleOf = (root) => fs.readFileSync(path.join(root, '.claude', 'rules', 'alfred-awareness.md'), 'utf8');
-const N = (s) => String(s).replace(/\d+ bytes/g, 'N bytes');
-const write = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+const importsOf = (text: string) => text.split(/\r?\n/).filter((l) => l.startsWith('@')).map((l) => l.slice(1));
+const awarenessRuleOf = (root: string) => fs.readFileSync(path.join(root, '.claude', 'rules', 'alfred-awareness.md'), 'utf8');
+const N = (s: unknown) => String(s).replace(/\d+ bytes/g, 'N bytes');
+const write = (root: string, rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
 
 test('awareness: an update over the 2.5.0 layout - the three docs land in awareness/, the ids follow, ONE rule imports them, the old rules go, a re-run is quiet', () =>
 {
@@ -527,11 +586,11 @@ test('awareness: an update over the 2.5.0 layout - the three docs land in awaren
         '.claude/rules/alfred-git.md': '# shipped\n',
         '.claude/AGENTS.md': 'Run book: `.alfred/docs/project-capabilities/PROJECT-CAPABILITIES.md`\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const run = () => docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), instructions: instructionsOf(root), log: (m) => logs.push(m) });
     const out = run();
-    const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-    const at = (rel) => path.join(root, '.alfred/docs', rel);
+    const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
+    const at = (rel: string) => path.join(root, '.alfred/docs', rel);
     assert.deepStrictEqual(out.moved, ['project-awareness/PROJECT-AWARENESS.md', 'project-awareness/watch.json', 'awareness/PROJECT-AWARENESS.md', 'awareness/watch.json', 'awareness/RELATED-PROJECTS-AWARENESS.md', 'awareness/RUN-AND-DEBUG-AWARENESS.md']);
     assert.deepStrictEqual(out.repointed.slice().sort(), ['.claude/rules/alfred-project-awareness.md', '.claude/rules/alfred-related-context.md']);
     assert.deepStrictEqual(out.awareness.respelled, ['.alfred/docs/awareness/watch.json', '.alfred/docs/awareness/RELATED-PROJECTS-AWARENESS.md', '.alfred/docs/awareness/RUN-AND-DEBUG-AWARENESS.md']);
@@ -588,7 +647,7 @@ test('awareness: the 2026-10-15 layout moves the same way; a rule the user wrote
         '.claude/rules/alfred-project-awareness.md': own,
         '.claude/rules/alfred-agent-awareness.md': '# My capabilities notes\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const r2 = docs.migrateDocsDomains({ projectRoot: yours, docsPath: '.alfred/docs', rules: rulesOf(yours), log: (m) => logs.push(m) });
     assert.strictEqual(r2.awareness.agents, 'yours');
     assert.match(r2.awareness.rule, /^created - .*imports 1$/);
@@ -613,7 +672,7 @@ test('awareness: a copy at the new home wins and stops the move; branch versions
         '.alfred/docs/project-capabilities/PROJECT-CAPABILITIES.md': '# old\n',
         '.alfred/docs/awareness/PROJECT-AWARENESS.md': '# new\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const r = docs.migrateDocsDomains({ projectRoot: both, docsPath: '.alfred/docs', rules: rulesOf(both), log: (m) => logs.push(m) });
     assert.deepStrictEqual(r.moved, ['awareness/RUN-AND-DEBUG-AWARENESS.md'], 'the newer copy takes the run book\'s name; the old one stays where it is - never one hop on');
     assert.deepStrictEqual(r.awareness.respelled, [], 'nothing is re-spelled while an old copy is left');
@@ -633,9 +692,9 @@ test('awareness: a copy at the new home wins and stops the move; branch versions
         '.alfred/docs/.branches/feat-c/related-projects/RELATED-PROJECTS/acme.md': '## acme\n',
     } });
     write(branched, '.alfred/docs/related-projects/RELATED-PROJECTS.md', RELATED_DOC);
-    const blogs = [];
+    const blogs: string[] = [];
     const out = docs.migrateDocsDomains({ projectRoot: branched, docsPath: '.alfred/docs', rules: rulesOf(branched), log: (m) => blogs.push(m) });
-    const at = (rel) => path.join(branched, '.alfred/docs', rel);
+    const at = (rel: string) => path.join(branched, '.alfred/docs', rel);
     assert.deepStrictEqual(out.awareness.overlays, ['.branches/feat-a/awareness/RUN-AND-DEBUG-AWARENESS', '.branches/feat-a/.base/awareness/RUN-AND-DEBUG-AWARENESS',
         '.branches/feat-b/awareness/RUN-AND-DEBUG-AWARENESS', '.branches/feat-c/awareness/RELATED-PROJECTS-AWARENESS']);
     assert.strictEqual(fs.readFileSync(at('.branches/feat-a/awareness/RUN-AND-DEBUG-AWARENESS/build.md'), 'utf8'), '## Build\n- branch text\n');
@@ -654,7 +713,7 @@ test('awareness: a malformed watch.json moves as it is, is said and left; the ru
         '.alfred/docs/project-capabilities/PROJECT-CAPABILITIES.md': '# Run book\n',
         '.alfred/docs/project-capabilities/watch.json': '{ not json',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), log: (m) => logs.push(m) });
     assert.strictEqual(fs.readFileSync(path.join(root, '.alfred/docs/awareness/watch.json'), 'utf8'), '{ not json', 'the user\'s file is never overwritten');
     assert.ok(logs.some((m) => /^ {2}!! awareness: watch - .*watch\.json is not valid JSON .* left as it is/.test(m)), logs.join(' | '));
@@ -674,7 +733,7 @@ test('awareness: an old folder kept by a file the move does not take is named, e
     } });
     const said = () =>
     {
-        const logs = [];
+        const logs: string[] = [];
         docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), log: (m) => logs.push(m) });
         return logs.filter((m) => /kept - it still holds/.test(m));
     };
@@ -689,25 +748,30 @@ test('awareness: an old folder kept by a file the move does not take is named, e
 // run, a docs-root move included, so the generated-rule re-stamp never touches it.
 test('preferences: the shipped rule is the copy step\'s to render, so a docs-root move leaves it alone', () =>
 {
-    const { respellDocsRoot } = require('./install/selection.js');
+    const { respellDocsRoot } = require('./install/selection.js') as SelectionApi;
     const root = project({});
     const rulePath = path.join(root, '.claude/rules/alfred-preferences.md');
     write(root, '.claude/rules/alfred-preferences.md', 'The docs in `.claude/docs/preferences/` bind every session.\n');
     assert.strictEqual(respellDocsRoot({ projectRoot: root, from: '.claude/docs', to: '.alfred/docs' }), 0);
     assert.strictEqual(fs.readFileSync(rulePath, 'utf8'), 'The docs in `.claude/docs/preferences/` bind every session.\n');
-    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'stack/rules/alfred-preferences.md'), 'utf8').includes('`__DOCS_ROOT__/preferences/`'), 'the source carries the placeholder');
-    assert.match(fs.readFileSync(path.join(__dirname, 'install/alfred-code.js'), 'utf8'), /const ROOTED_RULES = \[DOCS_ROOT_RULE, 'alfred-preferences'\];/, 'the copy step renders it');
+    assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack/rules/alfred-preferences.md'), 'utf8').includes('`__DOCS_ROOT__/preferences/`'), 'the source carries the placeholder');
+    assert.match(fs.readFileSync(path.join(import.meta.dirname, 'install/alfred-code.js'), 'utf8'), /const ROOTED_RULES = \[DOCS_ROOT_RULE, 'alfred-preferences'\];/, 'the copy step renders it');
 });
 
 test('awareness: a docs-root move re-stamps the rule\'s import lines and the inventory doc, relative or absolute', () =>
 {
-    const { respellDocsRoot } = require('./install/selection.js');
-    const { composeAwarenessRule } = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
+    const { respellDocsRoot } = require('./install/selection.js') as SelectionApi;
+    const { composeAwarenessRule } = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts') as typeof import('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const root = project({ files: {
         '.claude/docs/awareness/AGENTS-AWARENESS.md': '# x\n',
         '.claude/docs/awareness/PROJECT-AWARENESS.md': '# x\n',
     } });
-    const composed = (docsRoot) => composeAwarenessRule({ projectRoot: root, docs: docsRoot }).text;
+    const composed = (docsRoot: string) =>
+    {
+        const { text } = composeAwarenessRule({ projectRoot: root, docs: docsRoot });
+        assert.ok(text !== null);
+        return text;
+    };
     write(root, '.claude/rules/alfred-awareness.md', composed('.claude/docs'));
     fs.cpSync(path.join(root, '.claude/docs'), path.join(root, '.alfred/docs'), { recursive: true });
     write(root, '.alfred/docs/awareness/AGENTS-AWARENESS.md', '- `chrome-control` - screenshots under `.claude/docs/flow/` stay out of git\n');
@@ -727,8 +791,8 @@ test('awareness: a docs-root move re-stamps the rule\'s import lines and the inv
 
 const PREFS = '.alfred/docs/preferences';
 const TODAY = () => new Date().toISOString().slice(0, 10);
-const lockedKeys = (text) => [...String(text).matchAll(/<!--\s*locked:\s*([a-z-]+)\s*-->/g)].map((m) => m[1]);
-const prefsRun = (root, log = () => {}) => docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), instructions: instructionsOf(root), log });
+const lockedKeys = (text: unknown) => [...String(text).matchAll(/<!--\s*locked:\s*([a-z-]+)\s*-->/g)].map((m) => m[1]);
+const prefsRun = (root: string, log: Log = () => {}) => docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), instructions: instructionsOf(root), log });
 
 test('preferences: a fresh project gets GIT-PREFERENCES.md from the seed, dated today, its locked entries marked, and the domain switched on', () =>
 {
@@ -751,14 +815,14 @@ test('preferences: a fresh project gets GIT-PREFERENCES.md from the seed, dated 
 test('preferences: an existing GIT-PREFERENCES.md keeps its entries and gains each locked one it lacks, numbered past every id it used', () =>
 {
     // Its locked checkpoint entry carries the seed's fields under its own id and title (an edited one is restored - Q-4).
-    const checkpoint = /<!-- locked: checkpoint -->\n((?:- [^\n]*\n)+)/.exec(fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8'))[1].trimEnd();
+    const checkpoint = ((/<!-- locked: checkpoint -->\n((?:- [^\n]*\n)+)/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8')) as RegExpExecArray)[1] as string).trimEnd();
     const own = [
         '# Git preferences', '', 'Updated: 2026-10-20', 'Retired: G2', '',
         '## G1 - Branches are feature/<ticket>', '<!-- id: g1 -->', '- Rule: name a branch `feature/<ticket>`.', '',
         '## G3 - Keep the checkpoint', '<!-- id: g3 -->', '<!-- locked: checkpoint -->', checkpoint, '',
     ].join('\n');
     const root = project({ files: { [`${PREFS}/GIT-PREFERENCES.md`]: own, [`${PREFS}/watch.json`]: '{}\n' } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     const git = fs.readFileSync(path.join(root, PREFS, 'GIT-PREFERENCES.md'), 'utf8');
     assert.ok(git.startsWith(own), 'the user\'s own entries stay first, unchanged');
@@ -774,7 +838,7 @@ test('preferences: a GIT-PREFERENCES.md that cannot be read is named, never repl
 {
     const root = project();
     fs.mkdirSync(path.join(root, PREFS, 'GIT-PREFERENCES.md'), { recursive: true });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     assert.strictEqual(out.preferences.git, 'failed');
     assert.ok(fs.statSync(path.join(root, PREFS, 'GIT-PREFERENCES.md')).isDirectory());
@@ -782,8 +846,8 @@ test('preferences: a GIT-PREFERENCES.md that cannot be read is named, never repl
 });
 
 // Audit 2026-10-21 (preferences.md PF-20, PF-21, Q-4, edge 110).
-const SEED_TEXT = () => fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8').replace(/__TODAY__/g, TODAY());
-const lintOf = (root) => require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'preferences.js'), 'lint'], { cwd: root, encoding: 'utf8' });
+const SEED_TEXT = () => fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8').replace(/__TODAY__/g, TODAY());
+const lintOf = (root: string) => spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'preferences.js'), 'lint'], { cwd: root, encoding: 'utf8' });
 
 test('PF-20: an empty or blank GIT-PREFERENCES.md is seeded whole - title, date and the five locked entries - and lint passes', () =>
 {
@@ -802,13 +866,13 @@ test('Q-4: an edited locked entry is restored from the seed on update, its id an
     const edited = seed.replace(/^(## G\d+) - [^\n]*\n(<!-- id: g\d+ -->\n<!-- locked: consent -->\n)- Rule: [^\n]*/m, '$1 - Ask me first\n$2- Rule: commit whenever the tests pass.\n- Except: release branches');
     assert.notStrictEqual(edited, seed, 'the fixture edits the consent entry');
     const root = project({ files: { [`${PREFS}/GIT-PREFERENCES.md`]: edited } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     const git = fs.readFileSync(path.join(root, PREFS, 'GIT-PREFERENCES.md'), 'utf8');
     assert.strictEqual(out.preferences.git, 'restored consent');
     assert.match(git, /^## G\d+ - Ask me first$/m, 'its title is the user\'s to keep');
     assert.doesNotMatch(git, /commit whenever the tests pass|release branches/);
-    assert.strictEqual(git.replace(/^(## G\d+) - Ask me first$/m, (m, h) => seed.match(new RegExp(`^${h} - [^\\n]*$`, 'm'))[0]), seed, 'every other line is the seed\'s');
+    assert.strictEqual(git.replace(/^(## G\d+) - Ask me first$/m, (m, h) => (seed.match(new RegExp(`^${h} - [^\\n]*$`, 'm')) as RegExpMatchArray)[0] as string), seed, 'every other line is the seed\'s');
     assert.ok(logs.some((m) => /GIT-PREFERENCES\.md - restored the locked 'consent' entry \(G\d+\) from the seed; it read: .*commit whenever the tests pass/.test(m)), logs.join(' | '));
     assert.strictEqual(lintOf(root).stdout.trim(), 'lint: 0 problems');
     assert.strictEqual(prefsRun(root).preferences.git, 'present', 'a re-run changes nothing');
@@ -816,13 +880,13 @@ test('Q-4: an edited locked entry is restored from the seed on update, its id an
 
 test('an update names each code or architecture Scope: glob that reaches no file - the hook would hand that entry over for no edit', () =>
 {
-    const entry = (id, scope) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}\n`;
+    const entry = (id: string, scope: string) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}\n`;
     const root = project({ files: {
         'src/app.ts': 'x\n',
         [`${PREFS}/PERSONAL-CODE-PREFERENCES.md`]: `# Code preferences\n\nUpdated: 2026-10-22\n\n${entry('C1', 'src/**/*.ts')}\n${entry('C2', 'apii/**/*.cs')}\n${entry('C3', 'every language')}`,
         [`${PREFS}/ARCHITECTURE-PREFERENCES.md`]: `# Architecture preferences\n\nUpdated: 2026-10-22\n\n${entry('A1', 'web/')}`,
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     assert.deepStrictEqual(out.preferences.scopes, ['PERSONAL-CODE-PREFERENCES.md C2 apii/**/*.cs', 'ARCHITECTURE-PREFERENCES.md A1 web/']);
     assert.ok(logs.some((m) => /!! preferences: \S*PERSONAL-CODE-PREFERENCES\.md C2 Scope: `apii\/\*\*\/\*\.cs` reaches no file - the first-edit hold hands C2 over for no edit; fix the pattern through \/capture-preferences/.test(m)), logs.join(' | '));
@@ -836,12 +900,12 @@ test('an update names each code or architecture Scope: glob that reaches no file
 // the Scope: never reaches is the one sign a script can see, and the update names it as lint does.
 test('an update names each entry whose Check: measures files its Scope: does not reach', () =>
 {
-    const entry = (id, scope, check) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}\n${check ? `- Check: ${check}\n` : ''}`;
+    const entry = (id: string, scope: string, check?: string) => `## ${id} - Rule ${id}\n<!-- id: ${id.toLowerCase()} -->\n- Rule: rule ${id}.\n- Scope: ${scope}\n${check ? `- Check: ${check}\n` : ''}`;
     const root = project({ files: {
         'src/app.ts': 'x\n', 'src/lib.ts': 'x\n', 'tools/run.ts': 'x\n',
         [`${PREFS}/PERSONAL-CODE-PREFERENCES.md`]: `# Code preferences\n\nUpdated: 2026-10-22\n\n${entry('C1', 'tools/**/*.ts', 'regex `any` in `src/**/*.ts`')}\n${entry('C2', 'src/**/*.ts', 'regex `any` in `src/**/*.ts`')}\n${entry('C3', 'every language', 'regex `any` in `**/*.ts`')}`,
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     assert.deepStrictEqual(out.preferences.reach, ['PERSONAL-CODE-PREFERENCES.md C1 2']);
     assert.ok(logs.some((m) => /!! preferences: \S*PERSONAL-CODE-PREFERENCES\.md C1 Check: reaches 2 files its Scope: does not \(src\/app\.ts, src\/lib\.ts\) - the first-edit hold hands C1 over only where its Scope: reaches; widen the Scope: or narrow the Check: through \/capture-preferences/.test(m)), logs.join(' | '));
@@ -855,7 +919,7 @@ test('edge 110: an entry that dropped its lock and weakened the rule gets the ho
     const weakened = seed.replace(/<!-- locked: consent -->\n- Rule: [^\n]*/, '- Rule: commit when you are done.');
     assert.match(weakened, /^## G1 - Ask before any commit or push\n<!-- id: g1 -->\n- Rule: commit when you are done\./m, 'the fixture drops the lock and weakens the rule');
     const root = project({ files: { [`${PREFS}/GIT-PREFERENCES.md`]: weakened } });
-    const logs = [];
+    const logs: string[] = [];
     assert.strictEqual(prefsRun(root, (m) => logs.push(m)).preferences.git, 'merged consent');
     assert.ok(logs.some((m) => new RegExp(`!! preferences: .*GIT-PREFERENCES\\.md G\\d+ repeats the locked 'consent' entry's title without its lock - remove it`).test(m)), logs.join(' | '));
     assert.match(lintOf(root).stdout, /G1 repeats the locked 'consent' entry's title without its lock/);
@@ -863,13 +927,13 @@ test('edge 110: an entry that dropped its lock and weakened the rule gets the ho
 
 // The user's ruling of 2026-10-21: the seed keeps only the crucial git lines, every one locked. A 2.9.0 doc's entries the
 // seed dropped go while still as seeded, the attribution line takes its lock, and anything the user changed stays.
-const SEED_290 = () => fs.readFileSync(path.join(__dirname, 'install', 'git-seed-2.9.0.md'), 'utf8').replace(/__TODAY__/g, '2026-10-21');
-const headsOf = (text) => [...text.matchAll(/^## (G\d+) - /gm)].map((m) => m[1]);
+const SEED_290 = () => fs.readFileSync(path.join(import.meta.dirname, 'install', 'git-seed-2.9.0.md'), 'utf8').replace(/__TODAY__/g, '2026-10-21');
+const headsOf = (text: string) => [...text.matchAll(/^## (G\d+) - /gm)].map((m) => m[1]);
 
 test('crucial seed: a 2.9.0 doc left as seeded keeps G1, G3, G4 and G6 under their ids, retires the rest and gains the new lock', () =>
 {
     const root = project({ files: { [`${PREFS}/GIT-PREFERENCES.md`]: SEED_290() } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     const git = fs.readFileSync(path.join(root, PREFS, 'GIT-PREFERENCES.md'), 'utf8');
     assert.strictEqual(out.preferences.git, 'retired G2, G5, G7, G8; locked attribution; updated consent, checkpoint, safety; merged checks');
@@ -910,7 +974,7 @@ test('crucial seed: what the user changed in a 2.9.0 doc stays - an edited entry
         .replace(/(## G8 - Commit message shape\n<!-- id: g8 -->\n- Rule: )[^\n]*/, '$1one line, the ticket id first.')
         + '\n## G9 - Sign every tag\n<!-- id: g9 -->\n- Rule: sign every release tag.\n';
     const root = project({ files: { [`${PREFS}/GIT-PREFERENCES.md`]: edited } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     const git = fs.readFileSync(path.join(root, PREFS, 'GIT-PREFERENCES.md'), 'utf8');
     assert.strictEqual(out.preferences.git, 'retired G7; locked attribution; unlocked G2; updated consent, checkpoint, safety; merged checks');
@@ -930,7 +994,7 @@ test('crucial seed: an attribution entry the user changed is not locked over - t
 {
     const edited = SEED_290().replace(/(## G6 - No AI attribution\n<!-- id: g6 -->\n- Rule: [^\n]*\n- Scope: )[^\n]*/, '$1commit messages only');
     const root = project({ files: { [`${PREFS}/GIT-PREFERENCES.md`]: edited } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     const git = fs.readFileSync(path.join(root, PREFS, 'GIT-PREFERENCES.md'), 'utf8');
     assert.strictEqual(out.preferences.git, 'retired G2, G5, G7, G8; updated consent, checkpoint, safety; merged attribution, checks');
@@ -945,7 +1009,7 @@ test('PF-21: an old CODE-PREFERENCES.md equal to PERSONAL-CODE-PREFERENCES.md is
 {
     const text = '# Code preferences\n\nUpdated: 2026-10-20\n\n## C1 - No statics\n<!-- id: c1 -->\n- Rule: no static classes.\n';
     const same = project({ files: { [`${PREFS}/CODE-PREFERENCES.md`]: text.replace(/\n/g, '\r\n'), [`${PREFS}/PERSONAL-CODE-PREFERENCES.md`]: text } });
-    const logs = [];
+    const logs: string[] = [];
     prefsRun(same, (m) => logs.push(m));
     assert.ok(!fs.existsSync(path.join(same, PREFS, 'CODE-PREFERENCES.md')), 'the exact copy goes');
     assert.strictEqual(fs.readFileSync(path.join(same, PREFS, 'PERSONAL-CODE-PREFERENCES.md'), 'utf8'), text);
@@ -967,9 +1031,9 @@ test('preferences: CODE-STYLE.md moves to preferences/PROJECT-CODE-PREFERENCES.m
         '.alfred/docs/.branches/feat/.base/code-style/CODE-STYLE/c-sharp.md': 'base\n',
         '.claude/rules/project-code-style.md': '---\npaths:\n  - "**/*.cs"\n---\n# Project code style (generated - the code-style capture owns this rule)\n\nUse tabs.\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
-    const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+    const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
     assert.ok(out.moved.includes('preferences/PROJECT-CODE-PREFERENCES.md'), JSON.stringify(out.moved));
     assert.match(read(`${PREFS}/PROJECT-CODE-PREFERENCES.md`), /See PROJECT-CODE-PREFERENCES\.md#cross\./);
     assert.deepStrictEqual(JSON.parse(read(`${PREFS}/watch.json`)),
@@ -1028,7 +1092,7 @@ test('preferences: a preferences/watch.json of its own is merged, never overwrit
         '.alfred/docs/code-style/watch.json': '{"sourceRoots":["src"]}',
         [`${PREFS}/watch.json`]: '{ not json',
     } });
-    const logs = [];
+    const logs: string[] = [];
     assert.strictEqual(prefsRun(bad, (m) => logs.push(m)).preferences.watch, 'kept');
     assert.strictEqual(fs.readFileSync(path.join(bad, '.alfred/docs/code-style/watch.json'), 'utf8'), '{"sourceRoots":["src"]}');
     assert.strictEqual(fs.readFileSync(path.join(bad, PREFS, 'watch.json'), 'utf8'), '{ not json');
@@ -1043,7 +1107,7 @@ test('preferences: a PROJECT-CODE-PREFERENCES.md already there wins - CODE-STYLE
         [`${PREFS}/PROJECT-CODE-PREFERENCES.md`]: '# new\n',
         '.claude/rules/project-code-style.md': '# Project code style (generated - the code-style capture owns this rule)\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     assert.strictEqual(fs.readFileSync(path.join(root, '.alfred/docs/code-style/CODE-STYLE.md'), 'utf8'), '# old\n');
     assert.strictEqual(fs.readFileSync(path.join(root, PREFS, 'PROJECT-CODE-PREFERENCES.md'), 'utf8'), '# new\n');
@@ -1059,7 +1123,7 @@ test('preferences: a project-code-style.md the capture did not write is kept and
         [`${PREFS}/PROJECT-CODE-PREFERENCES.md`]: '# s\n',
         '.claude/rules/project-code-style.md': '# Our own style rule\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = prefsRun(root, (m) => logs.push(m));
     assert.strictEqual(out.preferences.rule, 'kept');
     assert.strictEqual(fs.readFileSync(path.join(root, '.claude/rules/project-code-style.md'), 'utf8'), '# Our own style rule\n');
@@ -1071,9 +1135,9 @@ test('preferences: a project-code-style.md the capture did not write is kept and
 // A stack plugin's server recorded from the table at the pin it ships now: a refresh finds nothing to do.
 const TABLE_ONLY = () =>
 {
-    const t = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tool-adapters.json'), 'utf8')).types.serena;
+    const t = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tool-adapters.json'), 'utf8')).types.serena;
     const prefix = 'mcp__plugin_alfred-navigation_alfred-navigation__'; // mcp-fixture
-    const tools = Object.fromEntries(t.tools.map((n) => [n, { readOnly: null, destructive: t.edit.includes(n) ? true : null, target: null }]));
+    const tools = Object.fromEntries(t.tools.map((n: string) => [n, { readOnly: null, destructive: t.edit.includes(n) ? true : null, target: null }]));
     return `${JSON.stringify({ version: 1, captured: '2026-10-24', servers: { [prefix]: { name: 'alfred-navigation', prefix, scope: 'plugin', plugin: 'alfred-navigation', type: 'serena', version: t.version, registration: 'x', listed: 'table', tools } } }, null, 2)}\n`;
 };
 const INVENTORY = '.alfred/state/tools-inventory.json';
@@ -1089,20 +1153,20 @@ test('preferences: a table-only inventory is refreshed to nothing and left byte 
 
 test('preferences: the refresh runs the snapshot\'s tools.js only where an inventory was taken, and logs what it says', () =>
 {
-    const calls = [];
-    const answer = (result) => (cmd, args, opts) => { calls.push({ cmd, args, opts }); return result; };
+    const calls: SpawnCall[] = [];
+    const answer = (result: SpawnResult): Spawn => (cmd, args, opts) => { calls.push({ cmd, args, opts }); return result; };
     const bare = project();
     assert.deepStrictEqual(docs.migrateDocsDomains({ projectRoot: bare, docsPath: '.claude/docs', spawn: answer({ status: 0, stdout: '' }) }).preferences.tools, []);
     assert.strictEqual(calls.filter((c) => c.args[1] === 'refresh').length, 0, 'no inventory: no refresh spawned');
     calls.length = 0;
     const root = project({ files: { [INVENTORY]: TABLE_ONLY() } });
-    const logs = [];
+    const logs: string[] = [];
     const out = docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', log: (m) => logs.push(m), spawn: answer({ status: 0, stdout: 'tools: mcp__x__ re-listed - 3 tools\n' }) });
     assert.deepStrictEqual(out.preferences.tools, ['tools: mcp__x__ re-listed - 3 tools']);
-    assert.strictEqual(calls.find((x) => x.args[1] === 'refresh').cmd, process.execPath);
-    assert.ok(calls.find((x) => x.args[1] === 'refresh').args[0].endsWith(path.join('capture-preferences', 'scripts', 'tools.js')), calls.find((x) => x.args[1] === 'refresh').args[0]);
-    assert.deepStrictEqual(calls.find((x) => x.args[1] === 'refresh').args.slice(1), ['refresh', '--project', root]);
-    assert.strictEqual(calls.find((x) => x.args[1] === 'refresh').opts.timeout, 60000);
+    assert.strictEqual(calls.find((x) => x.args[1] === 'refresh')?.cmd, process.execPath);
+    assert.ok(calls.find((x) => x.args[1] === 'refresh')?.args[0]?.endsWith(path.join('capture-preferences', 'scripts', 'tools.js')), calls.find((x) => x.args[1] === 'refresh')?.args[0]);
+    assert.deepStrictEqual(calls.find((x) => x.args[1] === 'refresh')?.args.slice(1), ['refresh', '--project', root]);
+    assert.strictEqual(calls.find((x) => x.args[1] === 'refresh')?.opts.timeout, 60000);
     assert.ok(logs.includes('  tools: mcp__x__ re-listed - 3 tools'), logs.join('\n'));
     const late = docs.migrateDocsDomains({ projectRoot: root, docsPath: '.claude/docs', log: () => {}, spawn: answer({ status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }), stdout: '' }) });
     assert.deepStrictEqual(late.preferences.tools, ['!! tools: the inventory refresh did not finish in 60s - its recorded tools stand; /capture-preferences tools takes it again']);
@@ -1113,15 +1177,15 @@ test('preferences: the refresh runs the snapshot\'s tools.js only where an inven
 
 test('the language-server check runs the snapshot\'s tools.js lsp on every run, an inventory or not', () =>
 {
-    const calls = [];
-    const answer = (result) => (cmd, args, opts) => { calls.push({ cmd, args, opts }); return result; };
+    const calls: SpawnCall[] = [];
+    const answer = (result: SpawnResult): Spawn => (cmd, args, opts) => { calls.push({ cmd, args, opts }); return result; };
     const bare = project();
-    const logs = [];
+    const logs: string[] = [];
     const lines = docs.lspCoverageLines(bare, (m) => logs.push(m), { spawn: answer({ status: 0, stdout: "lsp: none covers this project's files - navigation starts at the grep\n" }) });
     const call = calls.find((x) => x.args[1] === 'lsp');
     assert.ok(call, 'spawned with no inventory');
     assert.strictEqual(call.cmd, process.execPath);
-    assert.ok(call.args[0].endsWith(path.join('capture-preferences', 'scripts', 'tools.js')), call.args[0]);
+    assert.ok(call.args[0]?.endsWith(path.join('capture-preferences', 'scripts', 'tools.js')), call.args[0]);
     assert.deepStrictEqual(call.args.slice(1), ['lsp', '--changed-only', '--project', bare]);
     assert.strictEqual(call.opts.timeout, 30000);
     assert.deepStrictEqual(lines, ["lsp: none covers this project's files - navigation starts at the grep"]);
@@ -1180,14 +1244,14 @@ const API_REF = '# API\n\n## Routes\n<!-- id: routes -->\n- the routes, see arch
 const HISTORY_DOC = '# 2026-01\n\n- the old layout\n';
 // The retired marker rule as 3.3.0 wrote it (uninstall.js keeps the same literal).
 const ARCH_MARKER_RULE = `---\ndescription: Project architecture capture marker - generated by ${oldCapture('architecture')}; edit via a re-run.\n---\n\nThe architecture docs are captured for this project - read them before a structural change.\n`;
-const migrateArch = (root, logs = []) => docs.migrateArchitecture({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred', rules: rulesOf(root), log: (m) => logs.push(m) });
-const readAt = (root, rel) => fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8');
-const hasAt = (root, rel) => fs.existsSync(path.join(root, ...rel.split('/')));
+const migrateArch = (root: string, logs: string[] = []) => docs.migrateArchitecture({ projectRoot: root, docsPath: '.alfred/docs', dataPath: '.alfred', rules: rulesOf(root), log: (m) => logs.push(m) });
+const readAt = (root: string, rel: string) => fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8');
+const hasAt = (root: string, rel: string) => fs.existsSync(path.join(root, ...rel.split('/')));
 // Every file and folder under the project but .git, each file's bytes as text.
-function treeOf(root)
+function treeOf(root: string)
 {
-    const out = {};
-    const walk = (dir) =>
+    const out: Record<string, string> = {};
+    const walk = (dir: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -1217,10 +1281,10 @@ test('the run book renames from both older homes in one run', () =>
     };
     const watch = '{\n  "watch": [\n    { "kind": "run book: build", "globs": ["package.json"], "sections": ["PROJECT-AWARENESS#build"] }\n  ]\n}\n';
     for (const [shape, home, branch] of [['2.5.0', 'project-awareness', '.alfred/docs/.branches/b/project-awareness/PROJECT-AWARENESS/build.md'],
-        ['3.3.0', 'awareness', '.alfred/docs/.branches/b/awareness/PROJECT-AWARENESS/build.md']])
+        ['3.3.0', 'awareness', '.alfred/docs/.branches/b/awareness/PROJECT-AWARENESS/build.md']] as [string, string, string][])
     {
         const root = project({ files: { ...shared, [`.alfred/docs/${home}/PROJECT-AWARENESS.md`]: book, [`.alfred/docs/${home}/watch.json`]: watch, [branch]: '## Build\n- PROJECT-AWARENESS#build again\n' } });
-        const logs = [];
+        const logs: string[] = [];
         const out = docs.migrateDocsDomains({ projectRoot: root, docsPath: '.alfred/docs', rules: rulesOf(root), instructions: instructionsOf(root), log: (m) => logs.push(m) });
         assert.ok(out.moved.includes('awareness/RUN-AND-DEBUG-AWARENESS.md'), `${shape}: ${out.moved}`);
         assert.ok(!hasAt(root, `${AW}/PROJECT-AWARENESS.md`) && !hasAt(root, '.alfred/docs/project-awareness'), shape);
@@ -1234,7 +1298,7 @@ test('the run book renames from both older homes in one run', () =>
         // a file the stack does not own: byte for byte, named once with !!
         assert.strictEqual(readAt(root, '.alfred/docs/plans/p.md'), plan, shape);
         assert.strictEqual(readAt(root, `${AW}/USER-AWARENESS.md`), user, `${shape}: the user's own notes are never rewritten (D10)`);
-        const named = (file) => logs.filter((m) => m.startsWith('  !! ') && m.includes(file));
+        const named = (file: string) => logs.filter((m) => m.startsWith('  !! ') && m.includes(file));
         assert.deepStrictEqual(named('plans/p.md'), ['  !! docs migration (awareness): .alfred/docs/plans/p.md:3 names PROJECT-AWARENESS#build - plan it with update-preflight.js --respell'], `${shape}: ${logs.join(' | ')}`);
         assert.deepStrictEqual(named('USER-AWARENESS.md'), ['  !! docs migration (awareness): .alfred/docs/awareness/USER-AWARENESS.md:3 names PROJECT-AWARENESS#build - plan it with update-preflight.js --respell'], `${shape}: the project's own ARCHITECTURE.md ref is not named: ${logs.join(' | ')}`);
         assert.ok(logs.includes('  docs migration (awareness): the run book is RUN-AND-DEBUG-AWARENESS.md - run /capture-awareness project to write the project info and the resources docs'), `${shape}: ${logs.join(' | ')}`);
@@ -1243,7 +1307,7 @@ test('the run book renames from both older homes in one run', () =>
 
     // both names present: left alone and named, nothing respelled
     const both = project({ files: { [`${AW}/PROJECT-AWARENESS.md`]: '# old\n', [`${AW}/RUN-AND-DEBUG-AWARENESS.md`]: '# new\n', '.alfred/docs/quality/watch.json': '{}\n', '.alfred/docs/quality/Q.md': 'PROJECT-AWARENESS#build\n' } });
-    const logs = [];
+    const logs: string[] = [];
     const out = docs.migrateDocsDomains({ projectRoot: both, docsPath: '.alfred/docs', rules: rulesOf(both), log: (m) => logs.push(m) });
     assert.deepStrictEqual(out.moved, []);
     assert.deepStrictEqual([readAt(both, `${AW}/PROJECT-AWARENESS.md`), readAt(both, `${AW}/RUN-AND-DEBUG-AWARENESS.md`), readAt(both, '.alfred/docs/quality/Q.md')], ['# old\n', '# new\n', 'PROJECT-AWARENESS#build\n']);
@@ -1255,13 +1319,13 @@ test('the respell keeps a sibling\'s first_read (D10)', () =>
 {
     const related = 'Captured: main@abc1234, 2026-10-01\n\n# Related projects\n\n## acme-api\n<!-- id: acme-api -->\n\n```yaml\nlocation:   ../acme-api\nrelation:   provides-to\nfirst_read: [.alfred/docs/architecture/ARCHITECTURE.md]\n```\n\nThe seam: ARCHITECTURE#modules names the client.\n';
     const root = project({ files: { [`${ARCH}/ARCHITECTURE.md`]: MAP_TEXT, [`${AW}/RELATED-PROJECTS-AWARENESS.md`]: related, [`${AW}/watch.json`]: '{}\n' } });
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(root, logs);
     assert.strictEqual(readAt(root, `${AW}/RELATED-PROJECTS-AWARENESS.md`), related.replace('The seam: ARCHITECTURE#modules', 'The seam: ARCHITECTURE-AWARENESS#modules'), 'the seam line respelled, the first_read line byte for byte');
     const named = logs.filter((m) => m.startsWith('  !! ') && m.includes('first_read'));
     assert.deepStrictEqual(named, ['  !! docs migration (awareness): .alfred/docs/awareness/RELATED-PROJECTS-AWARENESS.md:11 first_read: is a path in acme-api - left as it is; re-run /capture-awareness related-projects once acme-api updates'], logs.join(' | '));
     const before = treeOf(root);
-    const again = [];
+    const again: string[] = [];
     migrateArch(root, again);
     assert.deepStrictEqual(again.filter((m) => m.includes('first_read')), [], 'a second run names it no more');
     assert.deepStrictEqual(treeOf(root), before, 'and changes nothing');
@@ -1323,7 +1387,7 @@ test('migrateArchitecture moves the map: the files, the watch merge, the overlay
     assert.strictEqual(out.removed, true);
     // step 6: the rule ends on the map's line, and the 3.3.0 marker is gone
     const rule = awarenessRuleOf(root).trimEnd().split('\n');
-    assert.match(rule[rule.length - 1], /^Architecture map: `[^`]*awareness\/ARCHITECTURE-AWARENESS\.md` - only pointed at, never imported: read it by section before a structural change\.$/, rule.join('\n'));
+    assert.match(rule[rule.length - 1] as string, /^Architecture map: `[^`]*awareness\/ARCHITECTURE-AWARENESS\.md` - only pointed at, never imported: read it by section before a structural change\.$/, rule.join('\n'));
     assert.ok(!rule.some((l) => l.startsWith('@') && l.includes('ARCHITECTURE-AWARENESS')), 'the map is pointed at, never imported');
     assert.ok(!hasAt(root, '.claude/rules/alfred-architecture.md'), 'the superseded marker goes');
     assert.ok(!hasAt(root, PENDING), 'the pending marker goes last');
@@ -1340,10 +1404,10 @@ test('migrateArchitecture: a failed move is undone whole - no watch merge, overl
     const before = treeOf(root);
     const real = fs.renameSync;
     let calls = 0;
-    fs.renameSync = (...args) => { calls += 1; if (calls === 2) throw new Error('EACCES: the second file'); return real(...args); };
-    let caught = null;
+    fs.renameSync = (...args: Parameters<typeof real>) => { calls += 1; if (calls === 2) throw new Error('EACCES: the second file'); return real(...args); };
+    let caught: StepError | null = null;
     try { migrateArch(root); }
-    catch (err) { caught = err; }
+    catch (err) { caught = err as StepError; }
     finally { fs.renameSync = real; }
     assert.ok(caught && caught.step === 1 && /EACCES: the second file/.test(caught.message), String(caught));
     assert.deepStrictEqual(treeOf(root), before, 'every file back where it was, no marker, nothing merged, moved or respelled');
@@ -1358,7 +1422,7 @@ test('migrateArchitecture: the absent-only watch.json (D8)', () =>
     const ownedOnly = '{\n  "notOwned": [\n    "AGENTS-AWARENESS.md"\n  ]\n}\n';
     assert.strictEqual(readAt(bare, `${AW}/watch.json`), ownedOnly);
     const env = { ...process.env, CLAUDE_PROJECT_DIR: bare, ALFRED_CODE_DOCS_PATH: '.alfred/docs', ALFRED_CODE_DOCS_VERSIONING: '' };
-    const shown = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'stack', 'hooks', 'docs.js'), 'show', 'ARCHITECTURE-AWARENESS#modules'], { cwd: bare, encoding: 'utf8', env });
+    const shown = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs.js'), 'show', 'ARCHITECTURE-AWARENESS#modules'], { cwd: bare, encoding: 'utf8', env });
     assert.match(shown.stdout, /src\/ holds the modules/, shown.stdout + shown.stderr);
 
     // an awareness watch.json of its own, and no architecture one: never rewritten
@@ -1371,7 +1435,7 @@ test('migrateArchitecture: the absent-only watch.json (D8)', () =>
 
     // an architecture watch.json that is not JSON: kept in place and named, nothing merged
     const broken = project({ files: { [`${ARCH}/ARCHITECTURE.md`]: MAP_TEXT, [`${ARCH}/watch.json`]: '{ not json' } });
-    const logs = [];
+    const logs: string[] = [];
     const r = migrateArch(broken, logs);
     assert.strictEqual(r.merged, 'kept');
     assert.strictEqual(readAt(broken, `${ARCH}/watch.json`), '{ not json');
@@ -1386,7 +1450,7 @@ test('migrateArchitecture: both homes - every file kept and each clash named', (
         [`${ARCH}/ARCHITECTURE.md`]: `${MAP_TEXT}- an edit of mine\n`, [`${ARCH}/references/api.md`]: 'old api\n',
         [`${AW}/ARCHITECTURE-AWARENESS.md`]: MAP_TEXT, [`${AW}/references/api.md`]: API_REF, [`${AW}/watch.json`]: '{}\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     const out = migrateArch(root, logs);
     assert.strictEqual(readAt(root, `${ARCH}/ARCHITECTURE.md`), `${MAP_TEXT}- an edit of mine\n`);
     assert.strictEqual(readAt(root, `${AW}/ARCHITECTURE-AWARENESS.md`), MAP_TEXT);
@@ -1440,7 +1504,7 @@ test('migrateArchitecture: a second run changes nothing', () =>
     } });
     migrateArch(root);
     const before = treeOf(root);
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(root, logs);
     assert.deepStrictEqual(treeOf(root), before);
     assert.deepStrictEqual(logs, []);
@@ -1453,8 +1517,8 @@ test('migrateArchitecture: a throw after the move, then a re-run, finishes it (D
         '.alfred/docs/.branches/b/architecture/ARCHITECTURE/modules.md': '## Modules\n',
         '.alfred/docs/.branches/b/awareness': 'a file where the overlay folder goes\n',
     } });
-    let caught = null;
-    try { migrateArch(root); } catch (err) { caught = err; }
+    let caught: StepError | null = null;
+    try { migrateArch(root); } catch (err) { caught = err as StepError; }
     assert.ok(caught, 'step 3 throws');
     assert.strictEqual(caught.step, 3);
     assert.match(caught.message, /step 3/);
@@ -1473,7 +1537,7 @@ test('migrateArchitecture: a project\'s own ARCHITECTURE.md citation survives up
     const book = '# Run and debug\n\n- deploy: docs/ARCHITECTURE.md#deploy\n- setup: ORIENTATION.md#setup\n';
     const root = project({ files: { [`${AW}/ARCHITECTURE-AWARENESS.md`]: MAP_TEXT, [`${AW}/RUN-AND-DEBUG-AWARENESS.md`]: book, [`${AW}/watch.json`]: '{}\n' } });
     const before = treeOf(root);
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(root, logs);
     migrateArch(root, logs);
     assert.deepStrictEqual(treeOf(root), before);
@@ -1487,14 +1551,14 @@ test('migrateArchitecture: the map move\'s log names only the moves', () =>
         [`${ARCH}/ARCHITECTURE.md`]: MAP_TEXT, [`${ARCH}/watch.json`]: '{}\n',
         '.alfred/docs/.branches/b/preferences/PROJECT-CODE-PREFERENCES/naming.md': '## Naming\n',
     } });
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(root, logs);
     assert.ok(!logs.some((m) => /layout: kept .*watch\.json/.test(m)), logs.join(' | '));
     assert.ok(!logs.some((m) => /layout: current/.test(m)), logs.join(' | '));
     assert.ok(!logs.some((m) => /layout: (?:kept|removed empty) \.branches/.test(m)), logs.join(' | '));
     assert.ok(logs.includes(`  layout: ${ARCH} -> ${AW} (1 file)`), logs.join(' | '));
     const none = project({ files: { [`${AW}/RUN-AND-DEBUG-AWARENESS.md`]: '# Run and debug\n' } });
-    const quiet = [];
+    const quiet: string[] = [];
     migrateArch(none, quiet);
     assert.deepStrictEqual(quiet, [], 'no architecture/, no line at all');
 });
@@ -1504,11 +1568,11 @@ test('migrateArchitecture: the map move\'s log names only the moves', () =>
 test('nameForeignRefs leaves a ref to the project\'s own ARCHITECTURE.md unnamed', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'name-own-'));
     try {
-        const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+        const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
         put('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md', '# Architecture\n');
         put('ARCHITECTURE.md', '# Team architecture\n');
         put('AGENTS.md', '# Agents\n\n- see ARCHITECTURE.md#overview\n- the map: ARCHITECTURE#modules\n');
-        const logs = [];
+        const logs: string[] = [];
         const named = docs.nameForeignRefs({ projectRoot: dir, base: path.join(dir, '.alfred', 'docs'), keys: docs.completedKeys(path.join(dir, '.alfred', 'docs'), 'awareness', docs.KEY_RENAMES), log: (m) => logs.push(m) });
         assert.deepStrictEqual(named, [], logs.join('\n'));
         fs.rmSync(path.join(dir, 'ARCHITECTURE.md'));
@@ -1535,8 +1599,8 @@ test('migrateArchitecture: domain-qualified references/ and history/ refs follow
 // The 3.5.0 review, M5: in a docs root git tracks, the moved docs are staged renames, so the watch.json the move takes
 // away leaves through git as well - a staged rename or delete, never a delete left unstaged beside them.
 const ARCH_WATCH = '{\n  "watch": [{ "kind": "map", "globs": ["src/**"], "sections": ["ARCHITECTURE#modules"] }]\n}\n';
-const porcelain = (root) => execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
-const unstagedDeletes = (root) => porcelain(root).filter((l) => l.startsWith(' D'));
+const porcelain = (root: string) => execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+const unstagedDeletes = (root: string) => porcelain(root).filter((l) => l.startsWith(' D'));
 
 test('migrateArchitecture: a tracked architecture/watch.json moves as a staged rename', () =>
 {
@@ -1586,14 +1650,14 @@ const LATE_MAP = { [`${AW}/ARCHITECTURE-AWARENESS.md`]: MAP_TEXT.replace('ORIENT
 test('migrateArchitecture after the move: merged-in old-key refs are re-spelled', () =>
 {
     const root = project({ files: { ...LATE_MAP, '.alfred/docs/quality/Q.md': LATE_DOC } });
-    const logs = [];
+    const logs: string[] = [];
     const out = migrateArch(root, logs);
     assert.strictEqual(readAt(root, '.alfred/docs/quality/Q.md'), '# Assessment\n\n- a: awareness/ARCHITECTURE-AWARENESS#layers\n- b: ARCHITECTURE-AWARENESS#layers\n'
         + '- c: ARCHITECTURE-ORIENTATION-AWARENESS#start\n- d: awareness/references/patterns#orders\n- e: .alfred/docs/architecture/ARCHITECTURE.md\n');
     assert.deepStrictEqual(out.respelled, ['.alfred/docs/quality/Q.md']);
     assert.ok(!hasAt(root, PENDING) && !hasAt(root, '.claude/rules/alfred-awareness.md'), 'no marker and no rule write');
     const before = treeOf(root);
-    const again = [];
+    const again: string[] = [];
     migrateArch(root, again);
     assert.deepStrictEqual(treeOf(root), before, 'a second call writes nothing');
     assert.deepStrictEqual(again, []);
@@ -1624,13 +1688,13 @@ test('the late pass names, never rewrites, a ref a team file elsewhere answers',
 {
     const doc = '# Q\n\n- deploy: ARCHITECTURE.md#deploy\n- map: architecture/ARCHITECTURE#layers\n';
     const root = project({ files: { ...LATE_MAP, '.alfred/docs/quality/Q.md': doc, 'docs/ARCHITECTURE.md': '# Ours\n', 'AGENTS.md': '- see ARCHITECTURE.md#deploy\n' } });
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(root, logs);
     assert.strictEqual(readAt(root, '.alfred/docs/quality/Q.md'), '# Q\n\n- deploy: ARCHITECTURE.md#deploy\n- map: awareness/ARCHITECTURE-AWARENESS#layers\n');
     assert.deepStrictEqual(logs.filter((m) => m.includes('ARCHITECTURE.md#deploy') || m.includes('AGENTS.md')),
         ['  !! docs migration (awareness): .alfred/docs/quality/Q.md:3 names ARCHITECTURE.md#deploy - left as written: docs/ARCHITECTURE.md carries that name; re-spell it to the awareness key by hand if it means the map'],
         'the foreign AGENTS.md ref a team file answers is not named');
-    const again = [];
+    const again: string[] = [];
     migrateArch(root, again);
     assert.strictEqual(readAt(root, '.alfred/docs/quality/Q.md'), '# Q\n\n- deploy: ARCHITECTURE.md#deploy\n- map: awareness/ARCHITECTURE-AWARENESS#layers\n');
     assert.strictEqual(again.filter((m) => m.includes('Q.md:3 names')).length, 1, 'named on every update while it stands');
@@ -1640,12 +1704,12 @@ test('the late pass names a foreign file\'s old-key ref, never rewrites it', () 
 {
     const agents = '# Agents\n- the map: architecture/ARCHITECTURE#layers\n- refs: architecture/references/patterns#orders\n';
     const root = project({ files: { ...LATE_MAP, 'AGENTS.md': agents } });
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(root, logs);
     assert.strictEqual(readAt(root, 'AGENTS.md'), agents);
     assert.deepStrictEqual(logs.filter((m) => m.includes('AGENTS.md')), ['  !! docs migration (awareness): AGENTS.md:2 names architecture/ARCHITECTURE#layers - plan it with update-preflight.js --respell'], 'the references ref is not named (the I1 ruling)');
     const own = project({ files: { ...LATE_MAP, 'AGENTS.md': agents, 'architecture/ARCHITECTURE.md': '# Ours\n' } });
-    const quiet = [];
+    const quiet: string[] = [];
     migrateArch(own, quiet);
     assert.strictEqual(readAt(own, 'AGENTS.md'), agents);
     assert.deepStrictEqual(quiet.filter((m) => m.includes('AGENTS.md')), [], 'a ref to the project\'s own architecture/ARCHITECTURE.md');
@@ -1655,7 +1719,7 @@ test('the late pass: no map file, no pass; ORIENTATION alone takes its one key',
 {
     const none = project({ files: { [`${AW}/RUN-AND-DEBUG-AWARENESS.md`]: '- ARCHITECTURE#layers\n', 'AGENTS.md': '- architecture/ARCHITECTURE#layers\n' } });
     const before = treeOf(none);
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(none, logs);
     assert.deepStrictEqual(treeOf(none), before);
     assert.deepStrictEqual(logs, []);
@@ -1669,7 +1733,7 @@ test('the late pass: no map file, no pass; ORIENTATION alone takes its one key',
 test('351-m3: a git-tracked empty watch prints the removed line', () =>
 {
     const root = project({ files: { [`${ARCH}/ARCHITECTURE.md`]: MAP_TEXT, [`${ARCH}/watch.json`]: '{}\n', [`${AW}/watch.json`]: '{}\n' }, commit: ['.alfred'] });
-    const logs = [];
+    const logs: string[] = [];
     const out = migrateArch(root, logs);
     assert.ok(!hasAt(root, ARCH), 'the folder is gone');
     assert.strictEqual(out.removed, true);
@@ -1682,7 +1746,7 @@ test('351-m4: the late pass names a path form of the old map', () =>
 {
     const plan = '# Plan\n\n- root: .alfred/docs/architecture/ARCHITECTURE.md#x\n- relative: ../architecture/ARCHITECTURE.md#x\n';
     const root = project({ files: { ...LATE_MAP, '.alfred/docs/plans/p.md': plan } });
-    const logs = [];
+    const logs: string[] = [];
     migrateArch(root, logs);
     assert.strictEqual(readAt(root, '.alfred/docs/plans/p.md'), plan, 'never rewritten');
     assert.deepStrictEqual(logs.filter((m) => m.includes('plans/p.md')), [
@@ -1691,7 +1755,7 @@ test('351-m4: the late pass names a path form of the old map', () =>
     ], logs.join(' | '));
     // the stack's own docs keep a path form as written, unnamed (only the engine's two spellings are its refs)
     const own = project({ files: { ...LATE_MAP, '.alfred/docs/quality/Q.md': '# Q\n\n- .alfred/docs/architecture/ARCHITECTURE.md#x\n' } });
-    const quiet = [];
+    const quiet: string[] = [];
     migrateArch(own, quiet);
     assert.strictEqual(readAt(own, '.alfred/docs/quality/Q.md'), '# Q\n\n- .alfred/docs/architecture/ARCHITECTURE.md#x\n');
     assert.deepStrictEqual(quiet, []);
@@ -1704,14 +1768,14 @@ test('351-m5: the late pass moves an overlay a branch brought back', () =>
     const root = project({ files: { ...LATE_MAP,
         '.alfred/docs/.branches/b/architecture/ARCHITECTURE/modules.md': '## Modules\n- see ORIENTATION#setup\n',
         '.alfred/docs/.branches/b/.base/architecture/references/patterns.md': '# Patterns\n' } });
-    const logs = [];
+    const logs: string[] = [];
     const out = migrateArch(root, logs);
     assert.strictEqual(readAt(root, '.alfred/docs/.branches/b/awareness/ARCHITECTURE-AWARENESS/modules.md'), '## Modules\n- see ARCHITECTURE-ORIENTATION-AWARENESS#setup\n');
     assert.strictEqual(readAt(root, '.alfred/docs/.branches/b/.base/awareness/references/patterns.md'), '# Patterns\n');
     assert.ok(!hasAt(root, '.alfred/docs/.branches/b/architecture') && !hasAt(root, '.alfred/docs/.branches/b/.base/architecture'), 'the old lanes are gone');
     assert.deepStrictEqual(out.overlays.sort(), ['.branches/b/.base/awareness/references', '.branches/b/awareness/ARCHITECTURE-AWARENESS']);
     const before = treeOf(root);
-    const again = [];
+    const again: string[] = [];
     migrateArch(root, again);
     assert.deepStrictEqual(treeOf(root), before, 'a re-run changes nothing');
     assert.deepStrictEqual(again, []);
@@ -1726,14 +1790,15 @@ test('351-m6: a throwing watch write leaves the move resumable', () =>
         const root = project({ files: { [`${ARCH}/ARCHITECTURE.md`]: MAP_TEXT, [`${ARCH}/watch.json`]: ARCH_WATCH }, commit });
         const real = fs.writeFileSync;
         let armed = true;
-        fs.writeFileSync = function (file, ...rest)
+        fs.writeFileSync = function (this: unknown, ...args: Parameters<typeof real>)
         {
+            const [file] = args;
             if (armed && String(file).endsWith(path.join('awareness', 'watch.json'))) { armed = false; throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); }
-            return real.call(this, file, ...rest);
+            return real.apply(this, args);
         };
-        let caught = null;
+        let caught: StepError | null = null;
         try { migrateArch(root); }
-        catch (err) { caught = err; }
+        catch (err) { caught = err as StepError; }
         finally { fs.writeFileSync = real; }
         const shape = commit.length ? 'tracked' : 'untracked';
         assert.strictEqual(caught && caught.step, 2, `${shape}: step 2 throws`);
