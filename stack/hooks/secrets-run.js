@@ -7,7 +7,7 @@
 // MCP protocol - and stderr is masked line by line, each value of MASK_MIN or more characters shown as <KEY>. The exit
 // code is the command's, 1 when it cannot start. The secret guard denies a shell command naming this file and points
 // to its --with-sensitive, which masks both streams.
-// An engine (HOOK_ENGINES): Node's own modules, and ./layout.js and ./secret-chain.js beside it.
+// An engine (HOOK_ENGINES): Node's own modules, and ./layout.js and ./secret-chain.mts beside it.
 {
     const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
     if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))
@@ -116,7 +116,7 @@ function main()
     try
     {
         const layout = require(path.join(__dirname, 'layout.js'));
-        const secretChain = require(path.join(__dirname, 'secret-chain.js'));
+        const secretChain = require(path.join(__dirname, 'secret-chain.mts'));
         if (chainAllowed(cwd, project, env, layout))
         {
             ({ values, from } = secretChain.chainOf(cwd, { env }));

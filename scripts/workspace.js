@@ -236,7 +236,7 @@ function status(out)
     // variables.js show's notes (D7): a guard key, a key never read, a key named like a credential - never a value.
     for (const note of require('../stack/hooks/layout.js').variablesOf(root, { env, dataRoot: require('./install/variables.js').rootOf(root) }).notes) out(note);
     // The secrets chain by key and source - the nearest store's key wins - never a value.
-    const secrets = require('../stack/hooks/secret-chain.js').chainOf(root, { env });
+    const secrets = require('../stack/hooks/secret-chain.mts').chainOf(root, { env });
     for (const [key, rel] of Object.entries(secrets.from)) out(`secrets: ${key} ${rel === '.' ? 'own' : `from ${rel}`}`);
 }
 

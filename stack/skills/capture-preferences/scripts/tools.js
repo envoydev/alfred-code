@@ -1033,7 +1033,7 @@ const LEAK_ROWS = 10;
 function memoryLeakRows(projectRoot, state, env = process.env)
 {
     let chain = null;
-    try { chain = hookEngine('secret-chain.js', projectRoot); }
+    try { chain = hookEngine('secret-chain.mts', projectRoot); }
     catch { /* no store reader beside the loader: paths alone */ }
     let values = [];
     try { values = chain ? Object.entries(chain.chainOf(projectRoot, { env }).values).filter(([, v]) => typeof v === 'string' && v.length >= SECRET_MIN) : []; }

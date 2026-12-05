@@ -869,7 +869,7 @@ function shellFiles(token) {
   return [...new Set([expanded, statFile(nativePath(String(token)))].filter(Boolean))];
 }
 
-// The native realpath first, as secret-chain.js and layout.js take it (a Windows 8.3 short name in one spelling and the
+// The native realpath first, as secret-chain.mts and layout.js take it (a Windows 8.3 short name in one spelling and the
 // long name in the other matched no store); `realStrict` throws where the path does not exist.
 const realStrict = (p) => { try { return fs.realpathSync.native(p); } catch { return fs.realpathSync(p); } };
 const realOf = (p) => { try { return realStrict(p); } catch { return pathMod.resolve(p); } };
@@ -1061,11 +1061,11 @@ function sensitiveFile(start = process.cwd()) {
   const at = places.flatMap((p) => SECRET_FILES.map((name) => pathMod.join(p, ...root.split('/'), name)));
   return at.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || at[0];
 }
-// The workspace chain (release 2): secret-chain.js beside the hook reads the project's own store and each linked
+// The workspace chain (release 2): secret-chain.mts beside the hook reads the project's own store and each linked
 // ancestor's at its own data root; without it (an older copy route) the project's own store alone.
 function secretChain() {
   if (secretChain.mod === undefined) {
-    try { secretChain.mod = require(pathMod.join(__dirname, 'secret-chain.js')); } catch { secretChain.mod = null; }
+    try { secretChain.mod = require(pathMod.join(__dirname, 'secret-chain.mts')); } catch { secretChain.mod = null; }
   }
   return secretChain.mod;
 }

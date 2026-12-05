@@ -3144,7 +3144,7 @@ const REALPATH_PINS = {
     'scripts/guard-hooks.test.js': 6,
     'scripts/guard-read-write.test.mts': 7,
     'scripts/guard-secret-value.test.mts': 3,
-    'scripts/guard-sensitive-data.test.js': 2,
+    'scripts/guard-sensitive-data.test.mts': 2,
     'scripts/habits-scoring-card.test.mts': 2,
     'scripts/handoff-engine.test.mts': 1,
     'scripts/history-session.test.mts': 3,
@@ -3445,7 +3445,7 @@ function lintHooksEntry(liveIn)
         out.push(`the \`${wanted.name}\` plugin manifest's hooks are STALE against the manifest's hooks table - run \`npm run plugin-manifest\` (\`node scripts/build-marketplace.js --hooks-entry\` prints the wanted block).`);
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
-    const ENGINES = new Set(['docs.js', 'history.js', 'layout.js', 'handoff.js', 'secret-chain.js', 'secrets-run.js', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.js', 'forge.js', 'agent-cap.js', 'agent-models.js', 'session-status.js', 'workspace-file.js', 'plan-status.js',
+    const ENGINES = new Set(['docs.js', 'history.js', 'layout.js', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.js', 'forge.js', 'agent-cap.js', 'agent-models.js', 'session-status.js', 'workspace-file.js', 'plan-status.js',
         'mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.js', 'discard-consent.js', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts']);
     const wired = new Set();
     for (const [event, blocks] of Object.entries(stack))

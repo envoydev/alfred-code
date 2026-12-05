@@ -103,7 +103,7 @@ function engineProject(label, { copy = false } = {})
         'exports.projectRootOf = (p) => ({ checkout: p });',
         "exports.ancestorPrefsDirs = () => [{ dir: 'ABOVE-MARK', skip: new Set() }];",
     ].join('\n'));
-    put(path.join(proj, '.claude', 'hooks', 'secret-chain.js'), "exports.chainOf = () => ({ values: { MARK: 'chain-mark' } });\n");
+    put(path.join(proj, '.claude', 'hooks', 'secret-chain.mts'), "export const chainOf = () => ({ values: { MARK: 'chain-mark' } });\n");
     return proj;
 }
 // Loads a skill script through the project's .claude path in a fresh process and prints what the lookups found.
@@ -120,7 +120,7 @@ const LOOKUPS = (proj) => {
         'const a = process.env.LINK_PROBE_APPLIED; delete process.env.LINK_PROBE_APPLIED;',
         `require(${at('mode-output-scoring', 'scorecard.js')});`,
         `const prefs = require(${at('capture-preferences', 'preferences.js')});`,
-        `const chain = tools.hookEngine('secret-chain.js', ${JSON.stringify(proj)});`,
+        `const chain = tools.hookEngine('secret-chain.mts', ${JSON.stringify(proj)});`,
         `console.log([a, process.env.LINK_PROBE_APPLIED, prefs.readDirs(${JSON.stringify(proj)}).some((d) => d.dir === 'ABOVE-MARK'), chain && chain.chainOf().values.MARK].join(' '));`,
     ].join('\n');
 };

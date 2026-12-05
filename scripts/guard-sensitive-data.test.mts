@@ -5,22 +5,39 @@
 // where no masker runs any command naming it is refused (the core; swap 1, 2026-11-11) - and a command that needs them runs through
 // `--with-sensitive`, which puts them in its environment and masks each one's exact text in its output (an encoded
 // print is not caught - the twin-parser case below reads values back as hex through it). The session starts with its KEYS.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { legacyBlock } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
-const { putWorkspace } = require('./workspace-fixture.mts');
-const dataRoot = require('../stack/mcp/data-root.js');
-const secretChain = require('../stack/hooks/secret-chain.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import dataRoot from '../stack/mcp/data-root.js';
+import * as secretChain from '../stack/hooks/secret-chain.mts';
+import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const HOOK = path.join(__dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
+interface Run { status: number | null; stdout: string; stderr: string }
+type Payload = Record<string, unknown>;
+interface WsEntry
+{
+    record?: Parameters<typeof putWorkspace>[1];
+    store?: string | undefined;
+    data?: string;
+    local?: string | undefined;
+}
+interface WsExtra
+{
+    ws?: WsEntry;
+    api?: WsEntry;
+    tool?: WsEntry;
+}
+
+isolateHookSuite();
+
+const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-sensitive-')));
-process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
+const PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
+process.env.CLAUDE_PROJECT_DIR = PROJECT_DIR;
 process.env.ALFRED_CODE_DOCS_PATH = path.join(TMP, 'ledger');
 
 // Fake by construction: long enough to be masked, and not a run of one character (a placeholder by content).
@@ -29,7 +46,7 @@ const STORE = `# the project's own\nexport API_TOKEN="${TOKEN}"\nDB_HOST=db.inte
 
 // A project with a store under its data root; `root` is the data root's folder, `file` the store's name - `.secrets`
 // from item 3 (2026-10-25), `.sensitive-data` until every install has moved - so each case runs once per name.
-function project(name, { text = STORE, root = '.alfred', file = '.sensitive-data' } = {})
+function project(name: string, { text = STORE, root = '.alfred', file = '.sensitive-data' }: { text?: string | null; root?: string; file?: string } = {})
 {
     const dir = path.join(TMP, `${name}${file}`);
     fs.mkdirSync(path.join(dir, ...root.split('/')), { recursive: true });
@@ -38,18 +55,18 @@ function project(name, { text = STORE, root = '.alfred', file = '.sensitive-data
     return { dir, file: at };
 }
 const NAMES = ['.secrets', '.sensitive-data'];
-const RE = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const RE = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A block reads as the suite always read it - exit 2, the reason on stderr (legacyBlock); the ask and the deny are pinned in guard-secret-value.test.mts.
-const run = (payload, env = {}) => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } }));
-const updated = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command; } catch { return null; } };
-const verdict = (r) => (r.status === 2 ? 2 : updated(r) != null ? 'rewrite' : r.status);
-const bash = (cwd, command) => verdict(run({ tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'suite' }));
-const shellVerdict = (tool, cwd, command) => verdict(run({ tool_name: tool, tool_input: { command }, cwd, session_id: 'suite' }));
+const run = (payload: Payload, env: NodeJS.ProcessEnv = {}): Run => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } })) as Run;
+const updated = (r: Run): string | null => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command; } catch { return null; } };
+const verdict = (r: Run): number | string | null => (r.status === 2 ? 2 : updated(r) != null ? 'rewrite' : r.status);
+const bash = (cwd: string, command: string) => verdict(run({ tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'suite' }));
+const shellVerdict = (tool: string, cwd: string, command: string) => verdict(run({ tool_name: tool, tool_input: { command }, cwd, session_id: 'suite' }));
 // `bash` above names no transcript: the guard's core mode, where no masker runs. `above` is a foreground Bash call on a
 // client at the masker's floor - judged by the store check and the three denies alone, never rewritten.
 const FLOOR = path.join(TMP, 'floor.jsonl');
 fs.writeFileSync(FLOOR, JSON.stringify({ type: 'user', entrypoint: 'cli', version: '2.1.322' }) + '\n');
-const above = (cwd, command) =>
+const above = (cwd: string, command: string) =>
 {
     const r = run({ tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'suite', transcript_path: FLOOR });
     assert.ok(!/updatedInput/.test(r.stdout), `no rewrite: ${command}`);
@@ -57,20 +74,26 @@ const above = (cwd, command) =>
 };
 // What the model gets of `stdout` after the run: the masker's answer, or the text as printed when it masked nothing.
 const SANDBOX_HOME = fs.mkdtempSync(path.join(TMP, 'home-'));
-const masked = (cwd, command, stdout, env = {}) =>
+const masked = (cwd: string, command: string, stdout: string, env: NodeJS.ProcessEnv = {}): string =>
 {
     const r = run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'suite',
         tool_response: { stdout, stderr: '', interrupted: false, isImage: false, noOutputExpected: false } },
     { CLAUDE_PROJECT_DIR: cwd, HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME, CLAUDE_CONFIG_DIR: path.join(SANDBOX_HOME, '.claude'), ...env });
     return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput.stdout : stdout;
 };
-const started = (cwd, env) => run({ hook_event_name: 'SessionStart', source: 'startup', cwd, session_id: 'suite' }, env);
-const context = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return null; } };
+const started = (cwd: string, env?: NodeJS.ProcessEnv) => run({ hook_event_name: 'SessionStart', source: 'startup', cwd, session_id: 'suite' }, env);
+const context = (r: Run): string =>
+{
+    let said: unknown = null;
+    try { said = JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { /* no context */ }
+    assert.ok(typeof said === 'string', 'the session start gave no context');
+    return said;
+};
 // A print script, so the wrapped command line is the same under sh and cmd.exe.
 const PRINT = path.join(TMP, 'print.js');
 fs.writeFileSync(PRINT, "const [how, ...keys] = process.argv.slice(2);\nfor (const k of keys) { const v = process.env[k]; const out = how === 'hex' ? Buffer.from(v ?? '').toString('hex') : String(v); (how === 'err' ? console.error : console.log)(`${k}=${out}`); }\nif (how === 'exit') process.exit(Number(keys[0]));\n");
-const wrapped = (cwd, line, env = {}) => spawnSync(process.execPath, [HOOK, '--with-sensitive', '--', line], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
-const node = (...args) => [`"${process.execPath}"`, `"${PRINT}"`, ...args].join(' ');
+const wrapped = (cwd: string, line: string, env: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [HOOK, '--with-sensitive', '--', line], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
+const node = (...args: string[]) => [`"${process.execPath}"`, `"${PRINT}"`, ...args].join(' ');
 
 for (const FILE of NAMES)
 {
@@ -148,7 +171,7 @@ test(`sensitive data: the store check resolves a glob, a quoted split, a brace l
     fs.writeFileSync(path.join(dir, '.alfred', 'docs', 'x.md'), '# x\n');
     // The session's project dir keeps its own data root with no store (its statistics/ ledger, 2.8.0): an operand is judged
     // at every anchor it names, so `.alfred` there never hides the one in the cwd that holds the store.
-    fs.mkdirSync(path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics'), { recursive: true });
+    fs.mkdirSync(path.join(PROJECT_DIR, '.alfred', 'statistics'), { recursive: true });
     fs.symlinkSync(path.join(dir, '.alfred', FILE), path.join(dir, 'env.link'));
     for (const command of [`git add -f .alfred/${G}`, 'tar cf - .alfred | tar xOf -', 'tar cf - .alfred | tar tvf -', 'zip -r /tmp/a.zip .alfred && unzip -p /tmp/a.zip',
         'cp -r .alfred /tmp/bk', 'rsync -a .alfred/ /tmp/bk/', 'cd .alfred && git add -f .', `ln -s .alfred/${G} env.local`, `mv .alfred/${BRACE} /tmp/`,
@@ -208,7 +231,7 @@ test(`session start: the store's KEYS and the run that uses them, never a value;
     // audit 2026-10-30 HK-20: no server gets the store since 2.10.1, so the line no longer tells the model a browser fills a KEY
     assert.doesNotMatch(said, /browser_type|browser_fill_form|browser server fills/, 'the stale browser sentence');
     for (const value of [TOKEN, 'db.internal']) assert.ok(!said.includes(value), said);
-    for (const [name, text] of [['start-none', null], ['start-empty', ''], ['start-garbage', '\u0000\u0001 not a dotenv {"a":1}\n']])
+    for (const [name, text] of [['start-none', null], ['start-empty', ''], ['start-garbage', '\u0000\u0001 not a dotenv {"a":1}\n']] satisfies [string, string | null][])
     {
         const r = started(project(name, { text, file: FILE }).dir);
         assert.strictEqual(r.status, 0, name);
@@ -218,11 +241,11 @@ test(`session start: the store's KEYS and the run that uses them, never a value;
 
 test(`session start: a store git would commit is said - not ignored, or tracked; the data root's own .gitignore quiets it [${FILE}]`, () =>
 {
-    const git = (dir, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, stdio: 'pipe' });
+    const git = (dir: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, stdio: 'pipe' });
     const { dir } = project('start-git', { file: FILE });
     git(dir, 'init', '-q');
     assert.match(context(started(dir)), new RegExp(`WARNING: git does not ignore \\.alfred/${RE(FILE)}`));
-    fs.writeFileSync(path.join(dir, '.alfred', '.gitignore'), dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs' }));
+    fs.writeFileSync(path.join(dir, '.alfred', '.gitignore'), dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs' } as Parameters<typeof dataRoot.dataIgnoreText>[0]));
     assert.doesNotMatch(context(started(dir)), /WARNING: git/, 'the root\'s own .gitignore covers it');
     git(dir, 'add', '-f', `.alfred/${FILE}`);
     assert.match(context(started(dir)), /WARNING: git does not ignore .*untrack it with git rm --cached/, 'a tracked store is said even under an ignore rule');
@@ -235,7 +258,7 @@ test(`session start and --with-sensitive: a relative key names no store, and a l
     assert.strictEqual(started(custom.dir, { ALFRED_CODE_DATA_PATH: 'var/data' }).stdout, '', 'a store in the folder a key names is not this project\'s store');
     assert.strictEqual(started(custom.dir).stdout, '', 'the default root holds none');
     assert.strictEqual(started(custom.dir, { ALFRED_CODE_DATA_PATH: '../outside' }).stdout, '', 'a root outside the project is never read');
-    const git = (dir, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, stdio: 'pipe' });
+    const git = (dir: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, stdio: 'pipe' });
     const { dir: main } = project('wt-main', { file: FILE });
     git(main, 'init', '-q');
     fs.writeFileSync(path.join(main, 'README.md'), 'x\n');
@@ -250,17 +273,21 @@ test(`session start and --with-sensitive: a relative key names no store, and a l
 });
 
 // The installer reads the store through data-root.js (the old credentials' clash check), the guard through its own parser
-// and the workspace chain through secret-chain.js (the hooks ship apart from stack/mcp on the copy route): one fixture,
+// and the workspace chain through secret-chain.mts (the hooks ship apart from stack/mcp on the copy route): one fixture,
 // one answer.
-test(`sensitive data: the guard, secret-chain.js and data-root.js read one store the same way - BOM, CRLF, export, quotes, comments, = in a value [${FILE}]`, () =>
+test(`sensitive data: the guard, secret-chain.mts and data-root.js read one store the same way - BOM, CRLF, export, quotes, comments, = in a value [${FILE}]`, () =>
 {
     const text = '\uFEFF# comment\r\nexport A_ONE="quoted value"\r\nB_TWO=\'single\'\r\n  C_THREE = spaced  \r\nD_URL=postgres://u:p@h/db?x=1\r\nE_EMPTY=\r\n;not a key\r\n';
     const { dir, file } = project('twin', { text, file: FILE });
     const read = dataRoot.storeValues(fs.readFileSync(file));
     assert.deepStrictEqual(read, { A_ONE: 'quoted value', B_TWO: 'single', C_THREE: 'spaced', D_URL: 'postgres://u:p@h/db?x=1', E_EMPTY: '' });
-    assert.deepStrictEqual(secretChain.readStore(file), read, 'secret-chain.js reads the store as data-root.js does');
+    assert.deepStrictEqual(secretChain.readStore(file), read, 'secret-chain.mts reads the store as data-root.js does');
     const r = wrapped(dir, node('hex', ...Object.keys(read)));
-    const guard = Object.fromEntries(r.stdout.trim().split(/\r?\n/).map((l) => l.split('=')).map(([k, hex]) => [k, Buffer.from(hex, 'hex').toString()]));
+    const guard = Object.fromEntries(r.stdout.trim().split(/\r?\n/).map((l) => l.split('=')).map(([k, hex]) =>
+    {
+        assert.ok(k !== undefined && hex !== undefined, `no KEY=hex pair for ${k}`);
+        return [k, Buffer.from(hex, 'hex').toString()];
+    }));
     assert.deepStrictEqual(guard, read, r.stderr);
     const utf16 = project('twin-utf16', { text: null, file: FILE });
     fs.writeFileSync(utf16.file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('K_ONE=wide value\r\n', 'utf16le')]));
@@ -278,7 +305,7 @@ test(`final review C2: a case variant of the store's name or its data root is th
 {
     // no credential-shaped key, so only the name rule can catch it
     const { dir } = project('c2', { text: 'DB_HOST=db.internal\n', file: FILE });
-    for (const rel of [`.alfred/${FILE.toUpperCase()}`, `.ALFRED/${FILE}`, `.Alfred/${FILE[0]}${FILE[1].toUpperCase()}${FILE.slice(2)}`])
+    for (const rel of [`.alfred/${FILE.toUpperCase()}`, `.ALFRED/${FILE}`, `.Alfred/${FILE[0]}${FILE.charAt(1).toUpperCase()}${FILE.slice(2)}`])
     {
         const file = path.join(dir, rel);
         assert.strictEqual(run({ tool_name: 'Read', tool_input: { file_path: file }, cwd: dir, session_id: 'suite' }).status, 2, `Read ${rel}`);
@@ -311,7 +338,7 @@ test(`H3: a walk through the store and a git stream of it come back with every v
 {
     const { dir } = project('h3-walk', { file: FILE });
     fs.writeFileSync(path.join(dir, 'app.js'), 'const host = process.env.DB_HOST;\n');
-    const printed = (command) => spawnSync('sh', ['-c', command], { cwd: dir, encoding: 'utf8' }).stdout;
+    const printed = (command: string) => spawnSync('sh', ['-c', command], { cwd: dir, encoding: 'utf8' }).stdout;
     for (const command of ['grep -rn API_TOKEN .', 'grep -rn DB_HOST .'])
     {
         assert.strictEqual(above(dir, command), 0, `${command}: runs as written`);
@@ -324,7 +351,7 @@ test(`H3: a walk through the store and a git stream of it come back with every v
     const clean = printed('grep -rn process.env .');
     assert.strictEqual(masked(dir, 'grep -rn process.env .', clean), clean, 'a walk that prints nothing of the store comes back as printed');
     // a store tracked by hand: the diff header names it, and every changed value is masked
-    const g = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    const g = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
     g('init', '-q'); g('config', 'user.email', 't@example.com'); g('config', 'user.name', 't');
     g('add', '-f', '.'); g('commit', '-qm', 'init');
     fs.writeFileSync(path.join(dir, '.alfred', FILE), STORE.replace('db.internal', 'db2.internal') + 'DB_PASS=zz-new-pass-1\nPLAIN line no pair\n');
@@ -341,8 +368,8 @@ test(`H3: a walk through the store and a git stream of it come back with every v
 
 // Workspace layering, release 2 (AC19, AC20): a joined child reads each linked ancestor's store after its own - the nearest
 // value of a key wins - and every store in the chain is denied by real path whether or not its values flow (the kill switch
-// stops the values, never the deny). `spec` maps a folder to { file, store, data, local } as secret-chain.test.js's tree.
-const wsTree = (spec) =>
+// stops the values, never the deny). `spec` maps a folder to { file, store, data, local } as secret-chain.test.mts's tree.
+const wsTree = (spec: Record<string, WsEntry>) =>
 {
     const top = fs.realpathSync(fs.mkdtempSync(path.join(TMP, 'ws-')));
     for (const [rel, o] of Object.entries(spec))
@@ -356,16 +383,16 @@ const wsTree = (spec) =>
         if (o.store !== undefined) fs.writeFileSync(path.join(data, '.secrets'), o.store);
         if (o.local !== undefined) fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), o.local);
     }
-    return (rel = '.') => path.join(top, ...rel.split('/'));
+    return (rel = '.'): string => path.join(top, ...rel.split('/'));
 };
 // The workspace is on by default since 3.0.0 (D9); the chain cases still pin it, so a launch 0 in the caller's env cannot freeze them.
-const WS_ON = { ALFRED_CODE_WORKSPACE: '1' };
-const wsThree = (extra = {}) => wsTree({
+const WS_ON: NodeJS.ProcessEnv = { ALFRED_CODE_WORKSPACE: '1' };
+const wsThree = (extra: WsExtra = {}) => wsTree({
     'ws': { record: { children: ['api'] }, store: 'A=root-a-value\nB=root-b-value\n', ...extra.ws },
     'ws/api': { record: { parent: '..', children: ['tool'] }, store: 'A=child-a-value\n', ...extra.api },
     'ws/api/tool': { record: { parent: '..' }, ...extra.tool },
 });
-const hex = (s) => Buffer.from(s).toString('hex');
+const hex = (s: string) => Buffer.from(s).toString('hex');
 
 test('workspace chain: --with-sensitive gives the chain\'s values, nearest first, and masks a parent\'s value (AC20)', () =>
 {
@@ -421,7 +448,7 @@ test('workspace chain: a tree verb reaching a parent store is refused', () =>
 
 test('workspace chain: under the kill switch the parent\'s values do not flow, and a Read or cat of the parent\'s store is still denied', () =>
 {
-    for (const [how, env, local] of [['settings', {}, JSON.stringify({ env: { ALFRED_CODE_WORKSPACE: '0' } })], ['env', { ALFRED_CODE_WORKSPACE: '0' }, undefined]])
+    for (const [how, env, local] of [['settings', {}, JSON.stringify({ env: { ALFRED_CODE_WORKSPACE: '0' } })], ['env', { ALFRED_CODE_WORKSPACE: '0' }, undefined]] satisfies [string, NodeJS.ProcessEnv, string | undefined][])
     {
         const at = wsThree({ api: { local } });
         const out = wrapped(at('ws/api'), node('hex', 'A', 'B'), env);
@@ -436,15 +463,15 @@ test('workspace chain: under the kill switch the parent\'s values do not flow, a
 // GitHub's Windows runner, 2026-10-27: its temp dir is the 8.3 `RUNNER~1`, which the JS realpath keeps while the workspace
 // chain's native one expands it, so a parent's store read through the short spelling matched no store and passed. The
 // tree's top (`ws-XXXXXX`, past eight characters) has a short name wherever the volume makes them.
-const shortName = (p) =>
+const shortName = (p: string): string =>
 {
     if (process.platform !== 'win32') return p;
     // verbatim: Node's own quoting of the inner quotes is not cmd's
     const r = spawnSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${p}") do @echo %~sI"`], { encoding: 'utf8', windowsVerbatimArguments: true });
     return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : p;
 };
-const shortAlias = (at, rel = '.') => path.join(shortName(at()), ...rel.split('/'));
-const hasShort = (at) => shortAlias(at) !== at() && fs.existsSync(shortAlias(at));
+const shortAlias = (at: (rel?: string) => string, rel = '.') => path.join(shortName(at()), ...rel.split('/'));
+const hasShort = (at: (rel?: string) => string) => shortAlias(at) !== at() && fs.existsSync(shortAlias(at));
 test('workspace chain: a parent\'s store reached through its 8.3 short name is still the store', { skip: !hasShort(wsTree({ x: {} })) && 'no 8.3 short names here' }, () =>
 {
     const custom = wsThree();
@@ -473,7 +500,7 @@ test('SG1 D2: the key file is guarded by name - a Read, a Grep, a copy of it and
     fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, KEY), `DB_HOST=db.internal\nCONTEXT7_API_KEY=\nAPI_TOKEN=${KEY_TOKEN}\n`);
   }
   const env = { HOME: home, USERPROFILE: home };
-  const call = (tool_name, tool_input, extra = {}) => run({ tool_name, tool_input, cwd: dir, session_id: 'suite', ...extra }, env);
+  const call = (tool_name: string, tool_input: Record<string, unknown>, extra: Payload = {}) => run({ tool_name, tool_input, cwd: dir, session_id: 'suite', ...extra }, env);
   const floor = { transcript_path: FLOOR };
   assert.equal(call('Read', { file_path: path.join(dir, '.alfred', KEY) }).status, 2, 'Read: DB_HOST alone is guarded in the key file');
   assert.equal(call('Grep', { pattern: 'DB', path: path.join(dir, '.alfred', KEY), output_mode: 'content' }).status, 2);
@@ -482,7 +509,7 @@ test('SG1 D2: the key file is guarded by name - a Read, a Grep, a copy of it and
     for (const extra of [floor, {}]) assert.equal(call('Bash', { command: c }, extra).status, 2, c);
   const msg = call('Bash', { command: `cp .alfred/${KEY} copy.txt` }, floor).stderr;
   assert.match(msg, /key file/); assert.match(msg, /--presence/); assert.doesNotMatch(msg, /--with-sensitive/);
-  const leadOf = (text) => text.split('\n').find((line) => line.startsWith('Not asked - take this route instead:')) || '';
+  const leadOf = (text: string) => text.split('\n').find((line: string) => line.startsWith('Not asked - take this route instead:')) || '';
   assert.match(leadOf(msg), /--presence/, 'the key file\'s route lead names the presence read');
   assert.doesNotMatch(leadOf(msg), /--with-sensitive/);
   // a read of it - a find handing it to a reader included - runs above the floor, and the masker reads what it printed:

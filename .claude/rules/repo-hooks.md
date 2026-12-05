@@ -832,7 +832,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     empty or an unparseable one) says the KEYS and that command line, plus a warning when `git check-ignore` exits 1 (not
     ignored, or tracked). No server gets a value: the stack ships none since 2.10.1 (the browser and mobile launchers that read the store
     left with them, and the line's 'type a KEY name in the browser' sentence after them - audit 2026-10-30 HK-20); the installer reads the store through `data-root.js` (the old credentials' clash check) and the guard
-    through its own parser, `guard-sensitive-data.test.js` holding both to one fixture.
+    through its own parser, `guard-sensitive-data.test.mts` holding both to one fixture.
     THE KEY FILE (SG1 D2): a companion plugin's `.mcps-secrets` (`KEY_FILE`) is `sensitive` by name - every value a
     credential - so a Read and a Grep of it are judged like the store's, the masker shows its credential verdicts (card item 4: its slugs, hosts and org names stay readable), the store
     check refuses a copy of it and the core a command naming it (`isStoreName`); `--presence` alone reads it

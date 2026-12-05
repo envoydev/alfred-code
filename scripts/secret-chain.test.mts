@@ -1,12 +1,27 @@
-'use strict';
-// secret-chain.js - the engine that reads, merges and masks the workspace chain's secret stores (release 2, T3, AC19).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const chain = require('../stack/hooks/secret-chain.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
+// secret-chain.mts - the engine that reads, merges and masks the workspace chain's secret stores (release 2, T3, AC19).
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as chain from '../stack/hooks/secret-chain.mts';
+import { putWorkspace } from './workspace-fixture.mts';
+
+interface TreeEntry
+{
+    record?: Parameters<typeof putWorkspace>[1];
+    store?: string | Buffer;
+    storeName?: string;
+    data?: string;
+    local?: string;
+}
+type TreeSpec = Record<string, TreeEntry>;
+interface ThreeExtra
+{
+    ws?: TreeEntry;
+    api?: TreeEntry;
+    tool?: TreeEntry;
+}
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-chain-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -14,7 +29,7 @@ const env0 = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account'), ALFRED_CODE_WORK
 // `spec` maps a folder to { file, store, storeName, data, local } - `file` the workspace file's text, `store` the store's
 // text (or a Buffer), written as `storeName` (default .secrets) under `data` (default .alfred); `local` its
 // settings.local.json. Every folder is stamped.
-const tree = (spec) =>
+const tree = (spec: TreeSpec) =>
 {
     const top = fs.mkdtempSync(path.join(TMP, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -28,9 +43,9 @@ const tree = (spec) =>
         if (o.store !== undefined) fs.writeFileSync(path.join(data, o.storeName || '.secrets'), o.store);
         if (o.local !== undefined) fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), o.local);
     }
-    return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
+    return (rel = '.'): string => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 };
-const three = (extra = {}) => tree({
+const three = (extra: ThreeExtra = {}) => tree({
     'ws': { record: { children: ['api'] }, store: 'A=root-a\nB=root-b\n', ...extra.ws },
     'ws/api': { record: { parent: '..', children: ['tool'] }, store: 'A=child-a\n', ...extra.api },
     'ws/api/tool': { record: { parent: '..' }, ...extra.tool },
@@ -141,5 +156,5 @@ test('a broken chain reads the project alone and carries the chain\'s note', () 
     const got = chain.chainOf(at('ws/api'), { env: env0 });
     assert.deepStrictEqual(got.values, { A: 'child-a' });
     assert.strictEqual(got.notes.length, 1);
-    assert.match(got.notes[0], /does not list this folder as a child/);
+    assert.match(got.notes[0] ?? '', /does not list this folder as a child/);
 });

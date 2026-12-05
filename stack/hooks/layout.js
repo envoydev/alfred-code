@@ -468,7 +468,7 @@ const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
 // The switch's value as read: off only at `0`, unset included as on (D9).
 const switchValueOn = (value) => String(value) !== '0';
 
-// The dotenv reader of the `.secrets` grammar (secret-chain.js reads its stores through it; guard-sensitive-data.test.js
+// The dotenv reader of the `.secrets` grammar (secret-chain.mts reads its stores through it; guard-sensitive-data.test.mts
 // holds the guard, data-root.js and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
 const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 const unquote = (v) => v.trim().replace(/^(["'])(.*)\1$/, '$2');
@@ -563,7 +563,7 @@ function fileNotes(read, label, secrets)
     return notes;
 }
 
-// The main worktree's counterpart of a folder in a linked worktree, or null - the store's fallback (secret-chain.js).
+// The main worktree's counterpart of a folder in a linked worktree, or null - the store's fallback (secret-chain.mts).
 function mainCounterpart(checkout)
 {
     try

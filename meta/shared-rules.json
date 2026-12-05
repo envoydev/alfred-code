@@ -8550,7 +8550,7 @@
           "marker": "const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);"
         },
         {
-          "file": "stack/hooks/secret-chain.js",
+          "file": "stack/hooks/secret-chain.mts",
           "marker": "const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);"
         }
       ]

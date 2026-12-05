@@ -1692,7 +1692,7 @@ test('swap 1 core: the 64-word cap', () => {
 });
 
 test('swap 1 core: the store, the key file and an engine are names the core refuses', () => {
-  const rows = ['cat .alfred/.secrets', 'cat .mcps-secrets', `node "${path.join(HOOKS_DIR, 'secrets-run')}" --shell 'echo hi'`, `node "${path.join(HOOKS_DIR, 'secret-chain.js')}"`];
+  const rows = ['cat .alfred/.secrets', 'cat .mcps-secrets', `node "${path.join(HOOKS_DIR, 'secrets-run')}" --shell 'echo hi'`, `node "${path.join(HOOKS_DIR, 'secret-chain.mts')}"`];
   statuses(rows, CORE, 2);
   statuses(rows, {}, 0);
   // the guard's own value-free reads stay open in core mode: the routes every refusal names

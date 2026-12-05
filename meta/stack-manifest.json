@@ -1296,7 +1296,8 @@
       "guard-desktop-exec.js",
       "cross-read.js",
       "reply-budget.js",
-      "rules-summary.js"
+      "rules-summary.js",
+      "secret-chain.js"
     ],
     "mcps": [
       "angular-cli",

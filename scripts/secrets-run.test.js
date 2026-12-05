@@ -20,7 +20,7 @@ const ENV = (() =>
     env.ALFRED_CODE_WORKSPACE = '1';   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
     return env;
 })();
-// `spec` maps a folder to { file, store, data, local } (secret-chain.test.js's tree); every folder is stamped and gets
+// `spec` maps a folder to { file, store, data, local } (secret-chain.test.mts's tree); every folder is stamped and gets
 // the runner with the two engines it requires beside it, as an install copies them.
 const tree = (spec) =>
 {
@@ -31,7 +31,7 @@ const tree = (spec) =>
         const data = path.join(dir, ...(o.data || '.alfred').split('/'));
         fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
         fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
-        for (const f of ['secrets-run.js', 'secret-chain.js', 'layout.js', 'workspace-file.js']) ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
+        for (const f of ['secrets-run.js', 'secret-chain.mts', 'layout.js', 'workspace-file.js']) ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
         fs.mkdirSync(data, { recursive: true });
         if (o.record !== undefined) putWorkspace(dir, o.record, { dataRoot: o.data || '.alfred' });
         if (o.store !== undefined) fs.writeFileSync(path.join(data, '.secrets'), o.store);
