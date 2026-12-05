@@ -242,7 +242,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `JSON.parse`), and once `keepMcpOrder` kept the BOM every update dropped a pick and its `enabledMcpjsonServers` entry
   (matrix F-BOM, 2.1.6); a new reader of such a file uses the helper, never a bare parse. At project scope, after the retire step's `claude mcp remove` writes `.mcp.json`, the file gets its own bytes back when
   its content did not change, and otherwise keeps its BOM, line ending, indent and key order and every top-level key
-  besides `mcpServers` (`mcp.keepMcpOrder`, re-verify 4 T4). `scripts/install-mcp-retire.test.js` pins it.
+  besides `mcpServers` (`mcp.keepMcpOrder`, re-verify 4 T4). `scripts/install-mcp-retire.test.mts` pins it.
 
 - **Workspace layering (2026-10-26, on by default from 3.0.0).** A project installed inside an installed folder can join it as a CHILD: it takes the parent's set and
   the variables it reads through the chain, adds its own picks and can ignore any inherited item. Every project has a

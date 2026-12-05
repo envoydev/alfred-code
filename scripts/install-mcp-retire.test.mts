@@ -1,28 +1,76 @@
-'use strict';
 // THE RETIRE PATH - the stack ships no MCP server since 2.10.1 (the user's ruling of 2026-10-24), so what is left of the MCP
 // layer is reading what an older release registered and taking out only the stack's own: the argv and shape rules a
 // registration is matched with (identityOf, exactStack), the account file and its backups, the .mcp.json ledger and key
 // order, and the update runs that prune a 2.10.0 row while keeping the user's own beside it.
-const test = require('node:test');
-
-const assert = require('node:assert');
-
-const fs = require('node:fs');
-
-const os = require('node:os');
-
-const path = require('node:path');
-
-const mcp = require('./install/mcp.js');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import mcpLib from './install/mcp.js';
+import stampLib from './install/stamp.js';
+import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 // How 2.10.0 shipped each server - the shapes the retire path reads an older install's registrations against.
-const SHIPPED = require('../stack/mcp/shipped-mcps.json');
+import SHIPPED from '../stack/mcp/shipped-mcps.json' with { type: 'json' };
+
+const require = createRequire(import.meta.url);
+
+// A registration as the CLI, the account file and `.mcp.json` hold it.
+interface McpEntry { type?: string; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }
+// A settings or `.mcp.json` file: the keys this file reads.
+interface JsonFile { mcpServers?: Record<string, McpEntry>; enabledMcpjsonServers?: string[]; [key: string]: unknown }
+type Servers = Record<string, unknown>;
+interface ExactOptions { catalog?: string[]; remotes?: unknown; projectRoot?: string; boots?: string[] }
+interface AccountLossInput
+{
+    unreadable?: boolean; stamped?: { ms: number; precise: boolean }; recorded?: Record<string, string>; held?: Record<string, unknown>;
+    backups?: { file: string; ms: number }[]; entry?: boolean; started?: string;
+}
+// install/mcp.js has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
+interface McpApi
+{
+    mcpArgv(words: string, tokens?: Record<string, string>): string[];
+    dueRetired(input: { names: string[]; rows: { name: string; retiredIn: string; addBack: string }[]; lastVersion: string; compare: (a: string, b: string) => number }): string[];
+    pwArgsFor(args: string, engine: string): string;
+    expectShape(input: { name: string; args: string; remotes: unknown; tokens: Record<string, string> }): unknown;
+    wantFor(shape: unknown): unknown;
+    identityOf(entry: McpEntry | null): string;
+    stackIdentities(input: { retiredRows: unknown; renamed?: Record<string, string> }): Record<string, Set<string>>;
+    registrationsAt(input: { scope: string; accountFile?: string; mcpFile?: string; projectRoot: string }): { state: string; [key: string]: unknown };
+    accountLoss(input: AccountLossInput): { lost: boolean; why: string; backup?: string };
+    accountBackups(dirs: string[], kind?: string): { file: string; ms: number }[];
+    exactStack(name: string, entry: McpEntry | null, options: ExactOptions): boolean;
+    managedMcp(input: { servers: Record<string, McpEntry>; prior: Record<string, string> | null; written: string[]; adopt: (name: string) => boolean }): Record<string, string>;
+    removeManagedMcp(input: { mcpFile: string; managed: Record<string, string>; log?: (message: string) => void; note?: (message: string) => void }): { removed: string[] };
+    PW_ENGINES: string[];
+    currentMcp(name: string, renamed: Record<string, string>): string;
+    renamedFrom(renamed: Record<string, string>): string[];
+    retiredMcps(input: { authored: string[]; legacy?: string[] }): string[];
+    snapshotMcp(file: string): unknown;
+    keepMcpOrder(input: { mcpFile: string; before: unknown }): string;
+}
+const mcp = mcpLib as unknown as McpApi;
+// One step's answer of a seeded run, and one engine's identities: a failure where there is none.
+const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
+{
+    const step = steps[index];
+    assert.ok(step !== undefined, `step ${index} answered`);
+    return step;
+};
+const identitiesOf = (ids: Record<string, Set<string>>, name: string): Set<string> =>
+{
+    const found = ids[name];
+    assert.ok(found !== undefined, `${name}: no registration row`);
+    return found;
+};
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-mcp-retire-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
 
-const mcpFile = (servers) =>
+const mcpFile = (servers?: string | Servers): string =>
 {
     const file = path.join(TMP, `mcp-${seq++}.json`);
     if (servers !== undefined) fs.writeFileSync(file, typeof servers === 'string' ? servers : `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`);
@@ -53,8 +101,8 @@ const RETIRED_ROWS = [{ name: 'angular-cli', retiredIn: '2.0.0', addBack: 'claud
 
 test('retired servers: pruned while the last install predates the retirement, never after', () =>
 {
-    const { compareVersions } = require('./install/source.mts');
-    const due = (lastVersion) => mcp.dueRetired({ names: ['angular-cli', 'old-server'], rows: RETIRED_ROWS, lastVersion, compare: compareVersions });
+    const { compareVersions } = require('./install/source.mts') as typeof import('./install/source.mts');
+    const due = (lastVersion: string) => mcp.dueRetired({ names: ['angular-cli', 'old-server'], rows: RETIRED_ROWS, lastVersion, compare: compareVersions });
     assert.deepStrictEqual(due('1.3.0'), ['angular-cli', 'old-server'], 'a 1.x install still carries the stack\'s registration');
     assert.deepStrictEqual(due('1.10.0'), ['angular-cli', 'old-server'], 'compared as versions, not strings');
     assert.deepStrictEqual(due(''), ['old-server'], 'no stamp: the stack never registered it - a server added by hand stays');
@@ -62,13 +110,11 @@ test('retired servers: pruned while the last install predates the retirement, ne
     assert.deepStrictEqual(due('2.1.0'), ['old-server'], 'and after it');
 });
 
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
-
 const COPY_ENV = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' };
 
 // The account's own MCP registrations: `<CLAUDE_CONFIG_DIR>/.claude.json` - top-level `mcpServers` at
 // user scope, `projects[<root>].mcpServers` at local scope. The sandbox's account dir is `<work>/acct`.
-const accountMcp = (work, servers, projects = {}) =>
+const accountMcp = (work: string, servers: Servers, projects: Servers = {}): void =>
 {
     fs.mkdirSync(path.join(work, 'acct'), { recursive: true });
     fs.writeFileSync(path.join(work, 'acct', '.claude.json'), JSON.stringify({ mcpServers: servers, projects }, null, 2));
@@ -76,28 +122,28 @@ const accountMcp = (work, servers, projects = {}) =>
 
 const STACK_SERENA = { type: 'stdio', command: 'uvx', args: ['--python', '3.13', '--from', 'serena-agent@1.6.0', 'serena', 'start-mcp-server', '--project-from-cwd'], env: {} };
 
-const STACK_PW = (e) => ({ type: 'stdio', command: 'npx', args: ['-y', '@playwright/mcp@0.0.80', '--browser', e], env: {} });
+const STACK_PW = (e: string): McpEntry => ({ type: 'stdio', command: 'npx', args: ['-y', '@playwright/mcp@0.0.80', '--browser', e], env: {} });
 
 // The plugin listing a 2.2.0-2.10.0 install left: the core and the three servers it shipped as plugins.
-const STACK_ROWS = (key, over = {}) => ['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory']
+const STACK_ROWS = (key: string, over: Record<string, Record<string, unknown>> = {}) => ['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory']
     .map((n) => ({ id: `${n}@${key}`, version: '2.0.0', scope: 'project', enabled: true, ...(over[n] || {}) }));
 const STOOD = ['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory'];
 const USER_ROWS = () => STACK_ROWS('envoydev', Object.fromEntries(STOOD.map((n) => [n, { scope: 'user' }])));
-const pwProject = (repo) =>
+const pwProject = (repo: string): void =>
 {
     fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(repo, '.claude', 'rules', 'markdown-docs.md'), '# rule\n');
     fs.writeFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'sha: abc\nversion: 2.0.0\ncontrol-engines: chrome,firefox,webkit\ncontrol-enabled: chrome,firefox\n');
 };
 
-const jsonAt = (repo, rel) => { try { return JSON.parse(fs.readFileSync(path.join(repo, rel), 'utf8')); } catch { return {}; } };
+const jsonAt = (repo: string, rel: string): JsonFile => { try { return JSON.parse(fs.readFileSync(path.join(repo, rel), 'utf8')); } catch { return {}; } };
 
 // R124 (Task 8a concern m): enabledMcpjsonServers pre-approves the .mcp.json servers THIS run registered,
 // and nothing else - never the locked three on a route where they ride the plugins, never an engine it
 // names in disabledMcpjsonServers, and nothing at local or user scope, where no server lands in .mcp.json.
 // A name the user put there is theirs.
-const trusted = (repo, file = 'settings.json') => jsonAt(repo, `.claude/${file}`).enabledMcpjsonServers;
-const stepCalls = (repo) =>
+const trusted = (repo: string, file = 'settings.json'): string[] | undefined => jsonAt(repo, `.claude/${file}`).enabledMcpjsonServers;
+const stepCalls = (repo: string): string[] =>
 {
     const log = path.join(path.dirname(repo), 'claude-calls.log');
     const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
@@ -126,16 +172,23 @@ const LEFT_BY_C10 = ['alfred-documentation', 'alfred-memory', 'alfred-navigation
 const SHIPPED_TOKENS = { SERENA_HOME: '.alfred/serena/home', ROOT_BOOT: SHIPPED.rootBoot, UV_PYTHON: '3.13', UV_EXCLUDE_FLAG: '--exclude-newer',
     UV_EXCLUDE_NEWER: '2026-10-20T23:59:59Z', SERENA_PIN: '@2.1.0', SERENA_CONTEXT: '.claude/navigation-context.yml', SERENA_PROJECT_FLAG: '--project-from-cwd',
     SERENA_PROJECT_DIR: '', MEMORY_BACKEND: 'sqlite_vec', MEMORY_DB_PATH: '~/.alfred-memory/memory.db', MEMORY_PIN: '==12.1.1', PW_PIN: '@0.0.83' };
-const shippedRow = (name) =>
+// The copy-route arguments the record holds for a server: a failure where it holds none under that name.
+const copyArgsOf = (name: string): string =>
+{
+    const row = (SHIPPED.copy as Record<string, { args: string }>)[name];
+    assert.ok(row !== undefined, `the record holds a copy row for ${name}`);
+    return row.args;
+};
+const shippedRow = (name: string) =>
 {
     const engine = (/^(chrome|msedge|firefox|webkit)-control$/.exec(name) || [])[1];
-    const args = engine ? mcp.pwArgsFor(SHIPPED.copy.browser.args, engine) : SHIPPED.copy[name].args;
+    const args = engine ? mcp.pwArgsFor(SHIPPED.copy.browser.args, engine) : copyArgsOf(name);
     const tokens = engine ? { ...SHIPPED_TOKENS, [`BROWSER_DIR_${engine.toUpperCase()}`]: `.alfred/${engine}-control` } : SHIPPED_TOKENS;
     return mcp.wantFor(mcp.expectShape({ name, args, remotes: SHIPPED.remotes, tokens }));
 };
 
 // After the full copy route's run, the user adds a server of their own to .mcp.json and approves it.
-const handAdded = (repo) =>
+const handAdded = (repo: string): void =>
 {
     const file = path.join(repo, '.mcp.json');
     const data = jsonAt(repo, '.mcp.json');
@@ -147,9 +200,9 @@ const handAdded = (repo) =>
     fs.writeFileSync(settingsFile, `${JSON.stringify(settingsData, null, 2)}\n`);
 };
 
-const userCallsOf = (calls) => calls.filter((c) => /^mcp (add|remove) .*(--scope user|-s user)/.test(c));
+const userCallsOf = (calls: string[]): string[] => calls.filter((c) => /^mcp (add|remove) .*(--scope user|-s user)/.test(c));
 
-const projectRemovesOf = (calls) => calls.filter((c) => /^mcp remove .* -s project$/.test(c));
+const projectRemovesOf = (calls: string[]): string[] => calls.filter((c) => /^mcp remove .* -s project$/.test(c));
 
 // A user-scope full copy route (C10) put the stack's servers in THIS project's .mcp.json. The release that ships none prunes
 // every one of them there - with no ledger, by the shipped shape (exactStack) - keeps the user's own beside them with its
@@ -169,13 +222,14 @@ test('seed update --scope user: the stack servers C10 left in this project\'s .m
         },
         each: (repo) => ({ calls: stepCalls(repo), mcp: Object.keys(jsonAt(repo, '.mcp.json').mcpServers || {}).sort(), trusted: trusted(repo) }),
     });
-    const [first, again] = steps;
-    assert.deepStrictEqual(first.mcp, ['mine'], `stack servers left in this project's .mcp.json:\n${first.calls.join('\n')}\n${outs[0]}`);
+    const first = stepAt(steps, 0);
+    const again = stepAt(steps, 1);
+    assert.deepStrictEqual(first.mcp, ['mine'], `stack servers left in this project's .mcp.json:\n${first.calls.join('\n')}\n${stepAt(outs, 0)}`);
     assert.deepStrictEqual(projectRemovesOf(first.calls).sort(), LEFT_BY_C10.map((n) => `mcp remove ${n} -s project`), 'a name .mcp.json does not hold cost a call, or one it holds was not removed');
-    for (const name of LEFT_BY_C10) assert.match(outs[0], new RegExp(`mcp pruned: ${name}\\n`), outs[0]);
+    for (const name of LEFT_BY_C10) assert.match(stepAt(outs, 0), new RegExp(`mcp pruned: ${name}\\n`), stepAt(outs, 0));
     assert.deepStrictEqual(first.trusted, ['mine'], 'the hand-added server lost its approval, or a stack name kept one');
-    for (const [i, step] of steps.entries()) assert.deepStrictEqual(userCallsOf(step.calls), [], `step ${i} called at user scope:\n${outs[i]}`);
-    assert.deepStrictEqual(projectRemovesOf(again.calls), [], `the re-run removed again:\n${outs[1]}`);
+    for (const [i, step] of steps.entries()) assert.deepStrictEqual(userCallsOf(step.calls), [], `step ${i} called at user scope:\n${stepAt(outs, i)}`);
+    assert.deepStrictEqual(projectRemovesOf(again.calls), [], `the re-run removed again:\n${stepAt(outs, 1)}`);
     assert.deepStrictEqual(again.mcp, ['mine']);
 });
 
@@ -292,18 +346,18 @@ test('identityOf / stackIdentities: a registration is the stack\'s by the packag
     assert.strictEqual(id({ type: 'http', url: 'https://mcp.context7.com/mcp/' }), 'http:https://mcp.context7.com/mcp');
     assert.strictEqual(id({ command: 'node', args: ['./my-server.js'] }), 'stdio:./my-server.js');
     assert.strictEqual(id(null), '');
-    const rows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'retired-plugins.json'), 'utf8')).plugins;
+    const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'retired-plugins.json'), 'utf8')).plugins;
     const ids = mcp.stackIdentities({ retiredRows: rows });
-    assert.ok(ids['alfred-navigation'].has('stdio:serena-agent'), [...ids['alfred-navigation']].join(','));
-    assert.ok(ids['webkit-control'].has('stdio:@playwright/mcp') && ids.playwright.has('stdio:@playwright/mcp'));
-    assert.deepStrictEqual([...ids['alfred-documentation']].sort(), ['http:https://mcp.context7.com/mcp']);
-    assert.deepStrictEqual([...ids.context7].sort(), ['stdio:@upstash/context7-mcp'], 'the 1.x local transport under the old name');
-    assert.deepStrictEqual([...ids.sentry], ['http:https://mcp.sentry.dev/mcp/${SENTRY_SLUG}'], 'the add-back url is the user\'s, never the stack\'s');
+    assert.ok(identitiesOf(ids, 'alfred-navigation').has('stdio:serena-agent'), [...identitiesOf(ids, 'alfred-navigation')].join(','));
+    assert.ok(identitiesOf(ids, 'webkit-control').has('stdio:@playwright/mcp') && identitiesOf(ids, 'playwright').has('stdio:@playwright/mcp'));
+    assert.deepStrictEqual([...identitiesOf(ids, 'alfred-documentation')].sort(), ['http:https://mcp.context7.com/mcp']);
+    assert.deepStrictEqual([...identitiesOf(ids, 'context7')].sort(), ['stdio:@upstash/context7-mcp'], 'the 1.x local transport under the old name');
+    assert.deepStrictEqual([...identitiesOf(ids, 'sentry')], ['http:https://mcp.sentry.dev/mcp/${SENTRY_SLUG}'], 'the add-back url is the user\'s, never the stack\'s');
     // Every retired server names what the stack registered, or its prune could never tell its own from the user's -
     // `browser` excepted: a selection token, never a registration name (T5 ruling).
-    const { loadManifest } = require('./install/manifest.mts');
-    for (const name of loadManifest(path.join(__dirname, '..')).retired.mcps.filter((n) => n !== 'browser'))
-        assert.ok(ids[name] && ids[name].size, `${name}: no registration row in meta/retired-plugins.json`);
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    for (const name of loadManifest(path.join(import.meta.dirname, '..')).retired.mcps.filter((n) => n !== 'browser'))
+        assert.ok(ids[name]?.size, `${name}: no registration row in meta/retired-plugins.json`);
     assert.strictEqual(ids.browser, undefined, 'browser is no registration name');
 });
 
@@ -336,7 +390,7 @@ test('accountLoss: unreadable now, a corrupted backup after the stamp, or none o
     const at = Date.parse('2026-09-29T10:00:05.700Z');
     const precise = { ms: at, precise: true };
     const second = { ms: Date.parse('2026-09-29T10:00:05Z'), precise: false };
-    const backup = (ms) => ({ file: `/c/backups/.claude.json.corrupted.${ms}`, ms });
+    const backup = (ms: number) => ({ file: `/c/backups/.claude.json.corrupted.${ms}`, ms });
     const recorded = { 'alfred-navigation': 'h1', 'macos-control': 'h2' };
     const held = { 'alfred-navigation': {} };
     assert.deepStrictEqual(mcp.accountLoss({ unreadable: true, stamped: precise, recorded, held }), { lost: true, why: 'unreadable', backup: '' });
@@ -377,8 +431,8 @@ test('exactStack: the release template\'s words and env keys, free only where a 
         'macos-control|-e ANONYMIZED_TELEMETRY=false -- uvx --python @UV_PYTHON@ @UV_EXCLUDE_FLAG@ @UV_EXCLUDE_NEWER@ --from macos-mcp@MACOS_CONTROL_PIN@ macos-mcp serve',
         'alfred-documentation|@HTTP@'];
     const remotes = SHIPPED.remotes;
-    const exact = (name, entry) => mcp.exactStack(name, entry, { catalog, remotes });
-    const mac = (args, env = { ANONYMIZED_TELEMETRY: 'false' }) => ({ type: 'stdio', command: 'uvx', args, env });
+    const exact = (name: string, entry: McpEntry | null) => mcp.exactStack(name, entry, { catalog, remotes });
+    const mac = (args: string[], env: Record<string, string> = { ANONYMIZED_TELEMETRY: 'false' }): McpEntry => ({ type: 'stdio', command: 'uvx', args, env });
     const macArgs = ['--python', '3.13', '--exclude-newer', '2026-09-29T23:59:59Z', '--from', 'macos-mcp==0.4.6', 'macos-mcp', 'serve'];
     assert.strictEqual(exact('macos-control', mac(macArgs)), true);
     assert.strictEqual(exact('macos-control', mac(['--python', '3.14', '--exclude-newer', '2026-10-30T00:00:00Z', '--from', 'macos-mcp==0.5.0', 'macos-mcp', 'serve'])), true, 'a pin, a date and the python are free');
@@ -391,17 +445,17 @@ test('exactStack: the release template\'s words and env keys, free only where a 
     assert.strictEqual(exact('macos-control', mac(['--python', '3.13', '--exclude-newer', '7 days', '--from', 'macos-mcp==0.4.6', 'macos-mcp', 'serve'])), false, 'a cut-off that is no date');
     assert.strictEqual(exact('macos-control', { command: 'cmd', args: ['/c', 'uvx', ...macArgs], env: { ANONYMIZED_TELEMETRY: 'false' } }), true, 'the Windows cmd /c wrapper');
     const boot = SHIPPED.rootBoot;
-    const pw = (engine, dir, extra = []) => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'npx', '-y', '@playwright/mcp@0.0.83', '--browser', engine, '--user-data-dir', dir, '--output-dir', `${dir}/output`, '--no-webmcp', ...extra], env: {} });
+    const pw = (engine: string, dir: string, extra: string[] = []): McpEntry => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'npx', '-y', '@playwright/mcp@0.0.83', '--browser', engine, '--user-data-dir', dir, '--output-dir', `${dir}/output`, '--no-webmcp', ...extra], env: {} });
     assert.strictEqual(exact('firefox-control', pw('firefox', '.alfred/firefox-control')), true, 'this release\'s anchored row');
     const old = pw('firefox', '${CLAUDE_PROJECT_DIR:-.}/.alfred/firefox-control');
-    old.command = 'npx'; old.args = old.args.slice(5);
+    old.command = 'npx'; old.args = (old.args ?? []).slice(5);
     assert.strictEqual(exact('firefox-control', old), true, 'v2.1.5\'s unanchored row with its path prefix');
     assert.strictEqual(exact('firefox-control', pw('firefox', '.playwright/firefox')), true, 'a 2.0.0 profile not moved yet');
     assert.strictEqual(exact('firefox-control', pw('firefox', '/home/me/profiles/ff')), false, 'oNewPlain: a profile of the user\'s own');
     assert.strictEqual(exact('firefox-control', pw('firefox', '.alfred/firefox-control', ['--isolated'])), false, 'oNewMarks: the stack\'s marks plus a flag');
     assert.strictEqual(exact('firefox-control', pw('chrome', '.alfred/chrome-control')), false, 'another engine under the name');
     assert.strictEqual(exact('firefox-control', { type: 'stdio', command: 'npx', args: ['@playwright/mcp@latest', '--browser', 'firefox', '--isolated'] }), false);
-    const nav = (tail) => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-09-29T23:59:59Z', '--from', 'serena-agent==1.7.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', ...tail], env: { SERENA_HOME: '.alfred/serena/home' } });
+    const nav = (tail: string[]): McpEntry => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-09-29T23:59:59Z', '--from', 'serena-agent==1.7.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', ...tail], env: { SERENA_HOME: '.alfred/serena/home' } });
     assert.strictEqual(exact('alfred-navigation', nav(['--project-from-cwd'])), true);
     assert.strictEqual(exact('alfred-navigation', nav(['--project', '.'])), true);
     assert.strictEqual(exact('alfred-navigation', nav([])), false, 'the project flag is no optional word');
@@ -410,7 +464,7 @@ test('exactStack: the release template\'s words and env keys, free only where a 
     assert.strictEqual(exact('alfred-documentation', { type: 'http', url: 'https://example.com/mcp' }), false);
     assert.strictEqual(exact('unknown', mac(macArgs)), false, 'a name no catalog row serves');
     const win = ['windows-control|-e WINDOWS_MCP_EXCLUDE_TOOLS=@WINDOWS_CONTROL_EXCLUDE@ -e WINDOWS_MCP_TOOLS= -e ANONYMIZED_TELEMETRY=false -- uvx --python @UV_PYTHON@ --from windows-mcp@WINDOWS_CONTROL_PIN@ windows-mcp serve'];
-    const winEntry = (env) => ({ command: 'uvx', args: ['--python', '3.13', '--from', 'windows-mcp==0.8.5', 'windows-mcp', 'serve'], env: { WINDOWS_MCP_TOOLS: '', ANONYMIZED_TELEMETRY: 'false', ...env } });
+    const winEntry = (env: Record<string, string>): McpEntry => ({ command: 'uvx', args: ['--python', '3.13', '--from', 'windows-mcp==0.8.5', 'windows-mcp', 'serve'], env: { WINDOWS_MCP_TOOLS: '', ANONYMIZED_TELEMETRY: 'false', ...env } });
     assert.strictEqual(mcp.exactStack('windows-control', winEntry({ WINDOWS_MCP_EXCLUDE_TOOLS: '' }), { catalog: win }), true, 'a token env value resolved to nothing (none)');
     assert.strictEqual(mcp.exactStack('windows-control', winEntry({ WINDOWS_MCP_EXCLUDE_TOOLS: 'PowerShell,Registry,Process' }), { catalog: win }), true);
     assert.strictEqual(mcp.exactStack('windows-control', { ...winEntry({ WINDOWS_MCP_EXCLUDE_TOOLS: '' }), env: { WINDOWS_MCP_TOOLS: 'Click', ANONYMIZED_TELEMETRY: 'false', WINDOWS_MCP_EXCLUDE_TOOLS: '' } }, { catalog: win }), false, 'a literal empty env value set');
@@ -430,8 +484,8 @@ test('exactStack: an engine profile must be this project\'s own, and an anchored
         'alfred-navigation|-e SERENA_HOME=@SERENA_HOME@ -- node -e @ROOT_BOOT@ -- checkout uvx --python @UV_PYTHON@ @UV_EXCLUDE_FLAG@ @UV_EXCLUDE_NEWER@ --from serena-agent@SERENA_PIN@ serena start-mcp-server --context @SERENA_CONTEXT@ --enable-web-dashboard false @SERENA_PROJECT_FLAG@ @SERENA_PROJECT_DIR@'];
     const projectRoot = path.resolve('/work/proj');
     const boot = SHIPPED.rootBoot;
-    const pw = (dir, code = boot) => ({ type: 'stdio', command: 'node', args: ['-e', code, '--', 'checkout', 'npx', '-y', '@playwright/mcp@0.0.83', '--browser', 'firefox', '--user-data-dir', dir, '--output-dir', `${dir}/output`, '--no-webmcp'], env: {} });
-    const exact = (name, entry) => mcp.exactStack(name, entry, { catalog, projectRoot });
+    const pw = (dir: string, code = boot): McpEntry => ({ type: 'stdio', command: 'node', args: ['-e', code, '--', 'checkout', 'npx', '-y', '@playwright/mcp@0.0.83', '--browser', 'firefox', '--user-data-dir', dir, '--output-dir', `${dir}/output`, '--no-webmcp'], env: {} });
+    const exact = (name: string, entry: McpEntry | null) => mcp.exactStack(name, entry, { catalog, projectRoot });
     assert.strictEqual(exact('firefox-control', pw('.alfred/firefox-control')), true, 'relative: the project\'s own');
     assert.strictEqual(exact('firefox-control', pw(path.join(projectRoot, '.alfred', 'firefox-control'))), true, 'absolute under the project');
     assert.strictEqual(exact('firefox-control', pw('${CLAUDE_PROJECT_DIR:-.}/.alfred/firefox-control')), true, 'v2.1.5\'s project-dir prefix');
@@ -442,7 +496,7 @@ test('exactStack: an engine profile must be this project\'s own, and an anchored
     const own = "require('/home/me/mine.js').runAtRoot(process.argv.slice(1))";
     assert.strictEqual(exact('firefox-control', pw('.alfred/firefox-control', own)), false, 'anchor code of the user\'s own naming runAtRoot');
     assert.strictEqual(mcp.identityOf(pw('.alfred/firefox-control', own)), 'stdio:@playwright/mcp', 'identity still reads the server after any anchor');
-    const nav = (code) => ({ type: 'stdio', command: 'node', args: ['-e', code, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-09-29T23:59:59Z', '--from', 'serena-agent==1.7.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', '--project-from-cwd'], env: { SERENA_HOME: '.alfred/serena/home' } });
+    const nav = (code: string): McpEntry => ({ type: 'stdio', command: 'node', args: ['-e', code, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-09-29T23:59:59Z', '--from', 'serena-agent==1.7.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', '--project-from-cwd'], env: { SERENA_HOME: '.alfred/serena/home' } });
     assert.strictEqual(exact('alfred-navigation', nav(boot)), true);
     assert.strictEqual(exact('alfred-navigation', nav(own)), false, 'navigation under code of the user\'s own');
     assert.strictEqual(mcp.exactStack('alfred-navigation', nav(own), { catalog, boots: [own] }), true, 'a listed earlier release\'s code');
@@ -455,8 +509,8 @@ test('PL1: a navigation row with SERENA_USAGE_REPORTING=false, and the pre-fix s
 {
     const catalog = [`alfred-navigation|${SHIPPED.copy['alfred-navigation'].args}`];
     const boot = SHIPPED.rootBoot;
-    const nav = (env) => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-09-29T23:59:59Z', '--from', 'serena-agent@1.7.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', '--project-from-cwd'], env });
-    const exact = (env) => mcp.exactStack('alfred-navigation', nav(env), { catalog });
+    const nav = (env: Record<string, string>): McpEntry => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-09-29T23:59:59Z', '--from', 'serena-agent@1.7.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', '--project-from-cwd'], env });
+    const exact = (env: Record<string, string>) => mcp.exactStack('alfred-navigation', nav(env), { catalog });
     assert.strictEqual(exact({ SERENA_HOME: '.alfred/serena/home', SERENA_USAGE_REPORTING: 'false' }), true, 'this release\'s shape');
     assert.strictEqual(exact({ SERENA_HOME: '.alfred/serena/home' }), true, 'the pre-fix shape an earlier release registered');
     assert.strictEqual(exact({ SERENA_HOME: '.alfred/serena/home', SERENA_USAGE_REPORTING: 'true' }), false, 'the ping switched back on is the user\'s');
@@ -464,7 +518,7 @@ test('PL1: a navigation row with SERENA_USAGE_REPORTING=false, and the pre-fix s
     assert.strictEqual(exact({ SERENA_HOME: '.alfred/serena/home', SERENA_USAGE_REPORTING: 'false', SERENA_LOG_LEVEL: 'debug' }), false, 'an env key of the user\'s own');
     // PL4: mobile-control's npm cut-off, added the same way - a 2.4.0 registration without it is still the stack's.
     const mob = SHIPPED.copy['mobile-control'];
-    const mobile = (env) => mcp.exactStack('mobile-control', { type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'npx', '-y', 'appium-mcp@1.97.1'],
+    const mobile = (env: Record<string, string>) => mcp.exactStack('mobile-control', { type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'npx', '-y', 'appium-mcp@1.97.1'],
         env: { NO_UI: 'true', ALLOW_REMOTE_APP_URLS: 'false', REMOTE_SERVER_URL_ALLOW_REGEX: 'x', SCREENSHOTS_DIR: '.alfred/mobile-control/screenshots', PAGE_SOURCES_DIR: '.alfred/mobile-control/page-sources', ...env } },
     { catalog: [`mobile-control|${mob.args}`] });
     assert.strictEqual(mobile({ npm_config_before: '2026-10-13T23:59:59Z' }), true, 'this release\'s shape');
@@ -481,9 +535,9 @@ test('PL10: a navigation row with --agent-interface tools, and the pre-2.0.0 sha
     assert.match(row.args, / --agent-interface tools"?$/, 'the copy-route template carried the pair');
     const catalog = [`alfred-navigation|${row.args}`];
     const boot = SHIPPED.rootBoot;
-    const nav = (tail) => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-10-14T23:59:59Z', '--from', 'serena-agent@2.0.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', '--project-from-cwd', ...tail],
+    const nav = (tail: string[]): McpEntry => ({ type: 'stdio', command: 'node', args: ['-e', boot, '--', 'checkout', 'uvx', '--python', '3.13', '--exclude-newer', '2026-10-14T23:59:59Z', '--from', 'serena-agent@2.0.0', 'serena', 'start-mcp-server', '--context', '.claude/navigation-context.yml', '--enable-web-dashboard', 'false', '--project-from-cwd', ...tail],
         env: { SERENA_HOME: '.alfred/serena/home', SERENA_USAGE_REPORTING: 'false' } });
-    const exact = (tail) => mcp.exactStack('alfred-navigation', nav(tail), { catalog });
+    const exact = (tail: string[]) => mcp.exactStack('alfred-navigation', nav(tail), { catalog });
     assert.strictEqual(exact(['--agent-interface', 'tools']), true, 'this release\'s shape');
     assert.strictEqual(exact([]), true, 'the shape an earlier release registered');
     assert.strictEqual(exact(['--agent-interface', 'REPL']), false, 'another interface is the user\'s choice');
@@ -534,7 +588,7 @@ test('seed install + re-run (full copy route): copies hold no server and bare pr
         each: (repo) =>
         {
             const skills = path.join(repo, '.claude', 'skills');
-            const stat = (rel) => fs.statSync(path.join(repo, rel)).mtimeMs;
+            const stat = (rel: string) => fs.statSync(path.join(repo, rel)).mtimeMs;
             const skillFiles = fs.readdirSync(skills, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(skills, f)).isFile());
             return {
                 seat: fs.readFileSync(path.join(repo, seat), 'utf8'),
@@ -544,24 +598,25 @@ test('seed install + re-run (full copy route): copies hold no server and bare pr
         },
     });
     for (const [i, out] of outs.entries()) assert.doesNotMatch(out, /MCP tool names re-spelled/, `step ${i} re-spelled copies it had just written:\n${out}`);
-    const front = steps[0].seat.split('\n---')[0];
+    const front = stepAt(steps, 0).seat.split('\n---')[0];
+    assert.ok(front !== undefined, 'the copied seat has front matter');
     assert.match(front, /^ {2}- habits-root-cause$/m, front);
     assert.doesNotMatch(front, /alfred-code:/, 'a preload still names the core plugin');
     // 2026-10-24: the seat holds built-in tools only, so the copy names no server in either spelling
-    const tokens = (key) => ((front.split('\n').find((l) => l.startsWith(`${key}:`)) || '').slice(key.length + 1)).split(',').map((t) => t.trim()).filter(Boolean);
+    const tokens = (key: string) => ((front.split('\n').find((l) => l.startsWith(`${key}:`)) || '').slice(key.length + 1)).split(',').map((t) => t.trim()).filter(Boolean);
     assert.ok(tokens('tools').length && !tokens('tools').some((t) => t.startsWith('mcp__')), `the tools list names no server:\n${front}`);
     assert.deepStrictEqual(tokens('disallowedTools'), [], 'no removals');
-    assert.ok(steps[0].preloaded, 'the preloaded skill is not installed as a copy');
-    const touched = Object.keys(steps[0].mtimes).filter((f) => steps[1].mtimes[f] !== steps[0].mtimes[f]);
-    assert.deepStrictEqual(touched, [], `a re-run rewrote unchanged copies:\n${outs[1]}`);
+    assert.ok(stepAt(steps, 0).preloaded, 'the preloaded skill is not installed as a copy');
+    const touched = Object.keys(stepAt(steps, 0).mtimes).filter((f) => stepAt(steps, 1).mtimes[f] !== stepAt(steps, 0).mtimes[f]);
+    assert.deepStrictEqual(touched, [], `a re-run rewrote unchanged copies:\n${stepAt(outs, 1)}`);
 });
 
 // Every skill and every seat is a copy - a fresh selection copies its skills and its seats, denies none, so an unpicked
 // seat has no copy and no row; the stamp records how the seats came (`seats-route: library`).
 test('seed install (plugin route): the skills and the picked seat are copies, and no seat is denied', POSIX_ONLY, () =>
 {
-    const { computeClosure } = require('./stack-select.js');
-    const graph = require('../meta/stack-graph.json');
+    const { computeClosure } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const graph = JSON.parse(fs.readFileSync(new URL('../meta/stack-graph.json', import.meta.url), 'utf8'));
     const closed = computeClosure(graph, { skills: ['markdown-style'], rules: ['markdown-docs'], agents: ['angular-test-resolver'] });
     const selection = [...closed.skills.map((x) => `skill ${x}`), ...closed.rules.map((x) => `rule ${x}`), ...closed.agents.map((x) => `agent ${x}`)].join('\n') + '\n';
     const { result } = seedRun('install', selection, {
@@ -574,10 +629,10 @@ test('seed install (plugin route): the skills and the picked seat are copies, an
         }),
     });
     // Burn-down Task 5's finding: the install adopts the locked always-on skills, as its first update would.
-    const always = require('../meta/recommendations.json').always.skills;
+    const always = JSON.parse(fs.readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8')).always.skills;
     assert.deepStrictEqual(result.skills, [...new Set([...closed.skills, ...always])].sort(), 'every picked skill, the seat\'s preloads and the always-on set included, is a copy');
     assert.deepStrictEqual(result.agents, ['angular-test-resolver'], 'the picked seat is a copy, and no other seat is');
-    assert.deepStrictEqual(result.deny.filter((d) => d.startsWith('Agent(')), [], 'no seat is denied');
+    assert.deepStrictEqual(result.deny.filter((d: string) => d.startsWith('Agent(')), [], 'no seat is denied');
     assert.match(result.stamp, /^seats-route: library$/m);
     assert.match(result.stamp, /^picked-agents: angular-test-resolver$/m);
     assert.match(result.stamp, /^picked-skills: (?!.*@)/m, 'a skill has no plugin home - plain names');
@@ -587,7 +642,7 @@ test('seed install (plugin route): the skills and the picked seat are copies, an
 // --- R10 THE LEDGER -----------------------------------------------------------------------------
 // The .mcp.json entries a run MANAGES: registered by it now, recorded by the last run and unchanged
 // since, or - no ledger yet - of a stack name and the stack's own shape. Uninstall removes exactly those.
-const { entryHash } = require('./install/stamp.js');
+const { entryHash } = stampLib;
 
 test('mcp ledger: managed is what the run wrote, what the ledger recorded unchanged, or the stack\'s shape with no ledger (R10)', () =>
 {
@@ -595,7 +650,7 @@ test('mcp ledger: managed is what the run wrote, what the ledger recorded unchan
     const mine = { type: 'stdio', command: 'node', args: ['mine.js'] };
     const edited = { type: 'stdio', command: 'uvx', args: ['--from', 'serena-agent@9', 'serena'] };
     const servers = { 'alfred-navigation': serena, mine, 'alfred-memory': edited };
-    const adopt = (name) => name !== 'mine';
+    const adopt = (name: string) => name !== 'mine';
     assert.deepStrictEqual(mcp.managedMcp({ servers, prior: null, written: [], adopt }), { 'alfred-navigation': entryHash(serena), 'alfred-memory': entryHash(edited) }, 'no ledger: the stack-shaped names are adopted');
     assert.deepStrictEqual(mcp.managedMcp({ servers, prior: { 'alfred-navigation': entryHash(serena), 'alfred-memory': entryHash({ other: 1 }) }, written: [], adopt }),
         { 'alfred-navigation': entryHash(serena) }, 'a ledger: recorded and unchanged only - an edited entry is the user\'s');
@@ -607,7 +662,7 @@ test('mcp ledger: removeManaged takes a recorded unchanged entry, keeps an edite
 {
     const serena = { command: 'uvx', args: ['serena'] };
     const file = mcpFile({ 'alfred-navigation': serena, 'alfred-memory': { command: 'uvx', args: ['memory', 'edited'] }, mine: { command: 'node', args: ['mine.js'] } });
-    const logs = [];
+    const logs: string[] = [];
     const out = mcp.removeManagedMcp({ mcpFile: file, managed: { 'alfred-navigation': entryHash(serena), 'alfred-memory': entryHash({ command: 'uvx', args: ['alfred-memory'] }) }, log: (m) => logs.push(m) });
     assert.deepStrictEqual(out.removed, ['alfred-navigation']);
     assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers).sort(), ['alfred-memory', 'mine']);
@@ -617,15 +672,15 @@ test('mcp ledger: removeManaged takes a recorded unchanged entry, keeps an edite
     assert.ok(!fs.existsSync(only), 'a .mcp.json holding nothing but the stack\'s entries goes with them');
     const garbage = path.join(TMP, `garbage-${Date.now()}.json`);
     fs.writeFileSync(garbage, '{nope');
-    const notes = [];
+    const notes: string[] = [];
     assert.deepStrictEqual(mcp.removeManagedMcp({ mcpFile: garbage, managed: { 'alfred-navigation': 'x' }, note: (m) => notes.push(m) }).removed, []);
     assert.strictEqual(fs.readFileSync(garbage, 'utf8'), '{nope', 'an unreadable file is left untouched');
     assert.strictEqual(notes.length, 1);
-    assert.match(notes[0], /not valid JSON/);
+    assert.match(stepAt(notes, 0), /not valid JSON/);
     // Re-verify 3 S9: one that cannot be read at all says so by its code.
     const folder = path.join(TMP, `folder-${Date.now()}.json`);
     fs.mkdirSync(folder);
-    const said = [];
+    const said: string[] = [];
     assert.deepStrictEqual(mcp.removeManagedMcp({ mcpFile: folder, managed: { 'alfred-navigation': 'x' }, note: (m) => said.push(m) }).removed, []);
     assert.match(said.join('\n'), /^\.mcp\.json could not be read \(EISDIR\) - left untouched/);
 });
@@ -633,7 +688,7 @@ test('mcp ledger: removeManaged takes a recorded unchanged entry, keeps an edite
 // --- the 2.0.0 rename (navigation, documentation, browser) ----------------------------------------
 // An older install names the servers serena, context7 and playwright-<engine> (2.3.x: browser-<engine>). The
 // manifest's `renamed.mcps` is the one table, each engine's old names a row of their own.
-const RENAMED = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..')).renamed.mcps;
+const RENAMED = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(import.meta.dirname + '/..').renamed.mcps;
 
 test('rename: an old MCP name reads as its new one, an engine by its own row, anything else as it is', () =>
 {
@@ -642,7 +697,7 @@ test('rename: an old MCP name reads as its new one, an engine by its own row, an
         'windows-desktop': 'windows-control', 'macos-desktop': 'macos-control',
         ...Object.fromEntries(mcp.PW_ENGINES.flatMap((e) => [[`playwright-${e}`, `${e}-control`], [`browser-${e}`, `${e}-control`]])) },
         'each old name maps straight to today\'s');
-    const cur = (n) => mcp.currentMcp(n, RENAMED);
+    const cur = (n: string) => mcp.currentMcp(n, RENAMED);
     assert.strictEqual(cur('serena'), 'alfred-navigation');
     assert.strictEqual(cur('context7'), 'alfred-documentation');
     assert.strictEqual(cur('playwright'), 'browser');
@@ -661,7 +716,9 @@ test('rename: an old MCP name reads as its new one, an engine by its own row, an
 test('rename: every old name is retired beside the authored ones, each once', () =>
 {
     const legacy = mcp.renamedFrom(RENAMED);
-    const retired = mcp.retiredMcps({ authored: ['old-server', legacy[0]], legacy });
+    const firstLegacy = legacy[0];
+    assert.ok(firstLegacy !== undefined, 'the rename table has old names');
+    const retired = mcp.retiredMcps({ authored: ['old-server', firstLegacy], legacy });
     for (const name of legacy) assert.ok(retired.includes(name), `${name} not retired: ${retired.join(',')}`);
     assert.strictEqual(retired.filter((n) => n === legacy[0]).length, 1, 'a name both authored and legacy is listed once');
     assert.deepStrictEqual(mcp.retiredMcps({ authored: ['old-server'] }), ['old-server'], 'no legacy list, no change');
@@ -669,13 +726,13 @@ test('rename: every old name is retired beside the authored ones, each once', ()
 
 test('rename: an old name is the stack\'s by its successor\'s shape - the package it launches or the url it calls', () =>
 {
-    const rows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'retired-plugins.json'), 'utf8')).plugins;
+    const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'retired-plugins.json'), 'utf8')).plugins;
     const ids = mcp.stackIdentities({ retiredRows: rows, renamed: RENAMED });
-    assert.ok(ids.serena.has('stdio:serena-agent'), [...(ids.serena || [])].join(','));
-    assert.deepStrictEqual([...ids.context7].sort(), ['http:https://mcp.context7.com/mcp', 'stdio:@upstash/context7-mcp']);
-    for (const e of mcp.PW_ENGINES) for (const old of [`playwright-${e}`, `browser-${e}`]) assert.ok(ids[old].has('stdio:@playwright/mcp'), old);
+    assert.ok(identitiesOf(ids, 'serena').has('stdio:serena-agent'), [...identitiesOf(ids, 'serena')].join(','));
+    assert.deepStrictEqual([...identitiesOf(ids, 'context7')].sort(), ['http:https://mcp.context7.com/mcp', 'stdio:@upstash/context7-mcp']);
+    for (const e of mcp.PW_ENGINES) for (const old of [`playwright-${e}`, `browser-${e}`]) assert.ok(identitiesOf(ids, old).has('stdio:@playwright/mcp'), old);
     // A registration the user made under an old name, of another server, is not the stack's.
-    assert.ok(!ids.serena.has(mcp.identityOf({ command: 'node', args: ['my-serena.js'] })));
+    assert.ok(!identitiesOf(ids, 'serena').has(mcp.identityOf({ command: 'node', args: ['my-serena.js'] })));
 });
 
 // The copy route over an install made before the 2.0.0 rename: its .mcp.json registers the servers
@@ -724,7 +781,7 @@ test('keepMcpOrder: the file keeps its key order and formatting, a new entry goe
 // loaded first, as in the installer.
 test('keepMcpOrder: a CRLF or BOM file keeps its line ends, BOM and indent, and the top-level keys the CLI dropped come back in place - with stack-select.js loaded first (re-verify 4 T4)', () =>
 {
-    require('./stack-select.js');
+    require('./stack-select.js') as typeof import('./stack-select.js');
     const dir = path.join(TMP, 'order-t4');
     fs.mkdirSync(dir, { recursive: true });
     let n = 0;
@@ -757,8 +814,8 @@ test('keepMcpOrder: a CRLF or BOM file keeps its line ends, BOM and indent, and 
 // keepMcpOrder's own case above: the CLI stub here parses the file bare).
 test('seed update (project scope): pruning the stack\'s row keeps the user\'s entries, their order and the file\'s formatting; a re-run keeps its bytes', POSIX_ONLY, () =>
 {
-    const bytes = (repo) => fs.readFileSync(path.join(repo, '.mcp.json'), 'utf8');
-    const own = (cmd) => ({ type: 'stdio', command: cmd, args: [], env: {} });
+    const bytes = (repo: string) => fs.readFileSync(path.join(repo, '.mcp.json'), 'utf8');
+    const own = (cmd: string): McpEntry => ({ type: 'stdio', command: cmd, args: [], env: {} });
     const { steps, outs } = seedRun(['update', 'update'], 'skill markdown-style\n', {
         plugins: JSON.stringify(STACK_ROWS('envoydev')), tools: { claude: MCPJSON_CLI }, args: ['--installed-only', '--scope', 'project'],
         prepare: (repo) =>
@@ -770,7 +827,7 @@ test('seed update (project scope): pruning the stack\'s row keeps the user\'s en
         each: (repo) => bytes(repo),
     });
     const want = `${JSON.stringify({ note: 'team servers', mcpServers: { zeta: own('zeta-server'), alpha: own('alpha-server') } }, null, '\t').replace(/\n/g, '\r\n')}\r\n`;
-    assert.strictEqual(steps[0], want, `the prune reshaped the file:\n${outs[0]}`);
-    assert.match(outs[0], /mcp pruned: alfred-navigation\n/, outs[0]);
-    assert.strictEqual(steps[1], steps[0], `the re-run rewrote .mcp.json:\n${outs[1]}`);
+    assert.strictEqual(stepAt(steps, 0), want, `the prune reshaped the file:\n${stepAt(outs, 0)}`);
+    assert.match(stepAt(outs, 0), /mcp pruned: alfred-navigation\n/, stepAt(outs, 0));
+    assert.strictEqual(stepAt(steps, 1), stepAt(steps, 0), `the re-run rewrote .mcp.json:\n${stepAt(outs, 1)}`);
 });
