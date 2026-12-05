@@ -6,16 +6,19 @@
 // directions are pinned per hook through its real entry: print mode quiet, an interactive transcript
 // blocked as before, and a missing, empty or garbage transcript read as interactive - a person at a
 // terminal must never lose an ask to a file this hook could not read.
-'use strict';
-const test = require('node:test');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { repo, section } from './docs-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
+
+const require = createRequire(import.meta.url);
+isolateHookSuite();
 // C19: the session's own stack env never decides a case
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
@@ -23,42 +26,48 @@ process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_PLUGIN_ROOT;
 // The runner's own entrypoint (cli in an interactive session, sdk-cli under claude -p) never decides a case.
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const { repo, section } = require('./docs-fixture.mts');
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'unattended-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
-const { unattended } = require('../stack/hooks/hook-prelude.js');
+// hook-prelude.js adds most of its exports through Object.assign, which its inferred type leaves out: the member this file uses.
+interface HookPrelude { unattended(input: unknown, env: NodeJS.ProcessEnv): boolean }
+const { unattended } = require('../stack/hooks/hook-prelude.js') as HookPrelude;
+
+type TranscriptKind = 'print' | 'interactive' | 'missing' | 'empty' | 'garbage';
+// What a hook run decided (verdictResult: `status` the one-word decision, `stderr` the guard's own reason, both text here).
+interface Verdicted { status: 0 | 2 | 'ask' | 'deny'; stdout: string; stderr: string }
+interface LedgerRow { mode?: string; kind?: string; reason?: string; hook?: string; detail?: { route?: string; pays?: boolean; unattended?: boolean } }
 
 let n = 0;
 // A transcript the way the CLI writes one: conversation rows carry `entrypoint`, the bookkeeping rows
 // that close it (last-prompt, atis-latch, cost-state) carry none - measured on all 12 pilot-2 cells.
-const convo = (entrypoint, text = 'ok', usage) => [
+const convo = (entrypoint: string, text = 'ok', usage?: object) => [
     { type: 'queue-operation', operation: 'enqueue' },
     { type: 'user', entrypoint, message: { role: 'user', content: [{ type: 'text', text: 'fix the bug' }] } },
     { type: 'assistant', entrypoint, message: { id: `m${++n}`, role: 'assistant', content: [{ type: 'text', text }], usage: usage || { cache_read_input_tokens: 10 } } },
     { type: 'last-prompt', lastPrompt: 'fix the bug' },
     { type: 'atis-latch', atis: 1 },
 ];
-function file(rows, tail = '')
+function file(rows: unknown[], tail = '')
 {
     const p = path.join(TMP, `t-${++n}.jsonl`);
     fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '') + tail);
     return p;
 }
 // The five transcripts every hook is fed. `garbage` is a print-mode transcript whose LAST row is torn.
-const transcripts = (text, usage) => ({
+const transcripts = (text?: string, usage?: object): Record<TranscriptKind, string> => ({
     print: file(convo('sdk-cli', text, usage)),
     interactive: file(convo('cli', text, usage)),
     missing: path.join(TMP, `absent-${++n}.jsonl`),
     empty: file([]),
     garbage: file(convo('sdk-cli', text, usage), '{"type":"assistant","entrypoint":"sdk-'),
 });
-const UNREADABLE = ['missing', 'empty', 'garbage'];
+const UNREADABLE: TranscriptKind[] = ['missing', 'empty', 'garbage'];
 
-const run = (hook, payload, env) => verdictResult(spawnSync(process.execPath, [path.join(HOOKS, hook)],
-    { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...(env || {}) } }));
+const run = (hook: string, payload: object, env?: Record<string, string>): Verdicted => verdictResult(spawnSync(process.execPath, [path.join(HOOKS, hook)],
+    { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...(env || {}) } })) as Verdicted;
 
 // ---------------------------------------------------------------------------------------------
 // the helper
@@ -143,7 +152,7 @@ test('unattended: a live AUTO waiver of this session is nobody at the terminal (
     const rows = fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', 'auto-s.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(rows.some((r) => r.mode === 'unattended' && r.kind === 'done-close'), 'and one unattended row records it');
     // c6142301: under AUTO a solve-task run asks nothing, so its close is where the three fields are held
-    const closeOn = (text, extra = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: `auto-f${++n}`, cwd: root, transcript_path: cycle, last_assistant_message: text, ...extra }, { CLAUDE_PROJECT_DIR: root }).status;
+    const closeOn = (text: string, extra: object = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: `auto-f${++n}`, cwd: root, transcript_path: cycle, last_assistant_message: text, ...extra }, { CLAUDE_PROJECT_DIR: root }).status;
     assert.strictEqual(closeOn('All seven cards are built and verified.'), 2, 'a waived close with no fields is held once');
     assert.strictEqual(closeOn('All seven cards are built.\nResult: 7 cards - docs/plans/x.md\nProgress: 6 of 6 steps\nLeftovers: card 7 item 3'), 0, 'the fields clear it');
     assert.strictEqual(closeOn('All seven cards are built and verified.', { stop_hook_active: true }), 0, 'a continuation is not judged again');
@@ -166,7 +175,7 @@ test('guard-stop-contract: print mode holds no prose question and no pending clo
     for (const text of ['Both work. Which one should we ship?', 'The refactor is done. Pushing it is the next step, whenever you are ready.'])
     {
         const t = transcripts(text);
-        const stop = (tp) => run('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: text }).status;
+        const stop = (tp: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: text }).status;
         assert.strictEqual(stop(t.print), 0, `print mode: ${text}`);
         assert.strictEqual(stop(t.interactive), 2, `terminal: ${text}`);
         for (const k of UNREADABLE) assert.strictEqual(stop(t[k]), 2, `${k} transcript: ${text}`);
@@ -175,11 +184,11 @@ test('guard-stop-contract: print mode holds no prose question and no pending clo
 
 test('guard-stop-contract: print mode makes no fresh-session offer; interactive still does', () =>
 {
-    const floorAnd = (entrypoint) => [
+    const floorAnd = (entrypoint: string) => [
         { type: 'assistant', entrypoint, message: { id: `f${++n}`, content: [{ type: 'text', text: 'the first turn' }], usage: { cache_creation_input_tokens: 20000 } } },
         ...convo(entrypoint, 'I applied the change and the suite is green.', { cache_read_input_tokens: 500000 }),
     ];
-    const stop = (tp) => run('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp });
+    const stop = (tp: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp });
     const terminal = stop(file(floorAnd('cli')));
     assert.strictEqual(terminal.status, 2, 'past the trigger at a terminal');
     assert.match(terminal.stderr, /fresh session/i);
@@ -194,25 +203,25 @@ test('guard-stop-contract: print mode makes no fresh-session offer; interactive 
 const JWT = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJub3RpY2VzIn0', 'c2lnbmF0dXJlLW9ubHktYS1zaGFwZQ'].join('.');
 // A tool result row the way the 2.1.283 CLI writes it: `message` (what the model is sent) before the
 // CLI's own stored copy, `toolUseResult` - an Edit's whole `originalFile` among it.
-const toolRow = (entrypoint, sent, stored) => ({
+const toolRow = (entrypoint: string, sent: string, stored: string) => ({
     type: 'user', entrypoint, uuid: `u${++n}`,
     message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${n}`, content: sent }] },
     toolUseResult: { filePath: 'appsettings.Development.json', originalFile: stored, contentNotInModelContext: true },
 });
-const exposed = (entrypoint, close) => [
+const exposed = (entrypoint: string, close: string) => [
     ...convo(entrypoint, 'working on it'),
     toolRow(entrypoint, `{"Notices":{"Gateway":{"ServiceToken":"${JWT}"}}}`, 'unchanged'),
     { type: 'assistant', entrypoint, message: { id: `m${++n}`, role: 'assistant', content: [{ type: 'text', text: close }], usage: { cache_read_input_tokens: 10 } } },
 ];
 const CLOSE = 'Added DueSoonDays to the worker settings; the suite is green.';
-const credentialStop = (rows, env, session = `s${++n}`, close = CLOSE) =>
+const credentialStop = (rows: unknown[], env?: Record<string, string>, session = `s${++n}`, close = CLOSE) =>
 {
     const root = fs.mkdtempSync(path.join(TMP, 'cred-'));
     const tp = file(rows);
     const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: session, cwd: root, transcript_path: tp, last_assistant_message: close },
         { CLAUDE_PROJECT_DIR: root, ...(env || {}) });
     const ledger = path.join(root, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`);
-    const rows_ = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+    const rows_: LedgerRow[] = fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
     return { ...r, rows: rows_, root, tp, session };
 };
 
@@ -236,8 +245,8 @@ test('guard-stop-contract: a torn row is judged only up to the CLI\'s stored cop
 {
     // Past 64MB the scan window cuts its first row, and a row still being written is torn at the end: the CLI writes
     // `message` before `toolUseResult`, so the text before the stored copy is what the model was sent.
-    const head = (sent, stored) => `{"type":"user","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","content":"${sent}"}]},"toolUseResult":{"originalFile":"${stored}`;
-    const stop = (torn) => run('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: file(convo('cli', 'ok'), torn), last_assistant_message: CLOSE });
+    const head = (sent: string, stored: string) => `{"type":"user","entrypoint":"cli","message":{"role":"user","content":[{"type":"tool_result","content":"${sent}"}]},"toolUseResult":{"originalFile":"${stored}`;
+    const stop = (torn: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: file(convo('cli', 'ok'), torn), last_assistant_message: CLOSE });
     assert.strictEqual(stop(head('updated', `token ${JWT}`)).status, 0, 'the shape only in the stored copy');
     assert.strictEqual(stop(head(`token ${JWT}`, 'x')).status, 2, 'the shape in what was sent');
 });
@@ -272,8 +281,8 @@ test('guard-stop-contract: print mode logs a real exposure once and leaves the f
     assert.strictEqual(first.stderr, '', 'nothing reaches the model');
     const logged = first.rows.filter((row) => row.kind === 'rotate-ask');
     assert.strictEqual(logged.length, 1, 'one ledger row');
-    assert.strictEqual(logged[0].mode, 'unattended');
-    assert.match(logged[0].reason, /credential/);
+    assert.strictEqual(logged[0]?.mode, 'unattended');
+    assert.match(logged[0]?.reason ?? '', /credential/);
     assert.ok(!JSON.stringify(first.rows).includes(JWT), 'the row carries no value');
     // A second Stop of the same session on the same exposure writes no second row.
     const second = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: session, cwd: first.root, transcript_path: first.tp, last_assistant_message: CLOSE },
@@ -304,11 +313,11 @@ test('guard-stop-contract: an Edit\'s stored copy after an answered rotate ask i
 // ---------------------------------------------------------------------------------------------
 test('guard-fresh-session-start: print mode offers no fresh session before a run; interactive still does', () =>
 {
-    const hot = (entrypoint) => [
+    const hot = (entrypoint: string) => [
         { type: 'assistant', entrypoint, message: { id: `h${++n}`, content: [{ type: 'text', text: 'the first turn' }], usage: { cache_creation_input_tokens: 20000 } } },
         ...convo(entrypoint, 'ok', { cache_read_input_tokens: 450000 }),
     ];
-    const call = (tp) => run('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp }).status;
+    const call = (tp: string) => run('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp }).status;
     assert.strictEqual(call(file(hot('cli'))), 'ask', 'an orchestration run on carried history, at a terminal');
     assert.strictEqual(call(file(hot('sdk-cli'))), 0, 'the same run with nobody there');
     assert.strictEqual(call(file(hot('sdk-cli').concat([]), '{"type":"assist')), 'ask', 'a torn last row reads as interactive');
@@ -316,7 +325,7 @@ test('guard-fresh-session-start: print mode offers no fresh session before a run
 
 test('guard-fresh-session-start: after a compaction print mode gets the pointer only, never the ask', () =>
 {
-    const compact = (tp) => { const r = run('guard-fresh-session-start.js', { hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }); try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
+    const compact = (tp: string) => { const r = run('guard-fresh-session-start.js', { hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }); try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
     const t = transcripts();
     assert.match(compact(t.interactive), /AUTO-COMPACTED/, 'a person is asked');
     assert.doesNotMatch(compact(t.print), /AUTO-COMPACTED|AskUserQuestion/, 'nobody to ask');
@@ -335,15 +344,15 @@ test('guard-fresh-session-start: the user-only skill is still denied in print mo
 
 // Review A, M3: every quieted block or offer leaves ONE 'mode: unattended' row, as stop-contract and docs-session do,
 // so a print-mode run can still count what it skipped (pilot 2: nine em-dash blocks). Nothing skipped, no row.
-const ledger = (sid) => { try { return fs.readFileSync(path.join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+const ledger = (sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(process.env.CLAUDE_PROJECT_DIR ?? '', '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
 test('guard-fresh-session-start: an offer skipped in print mode leaves one unattended row, none under the trigger', () =>
 {
-    const at = (entrypoint, ctx) => file([
+    const at = (entrypoint: string, ctx: number) => file([
         { type: 'assistant', entrypoint, message: { id: `h${++n}`, content: [{ type: 'text', text: 'the first turn' }], usage: { cache_creation_input_tokens: 20000 } } },
         ...convo(entrypoint, 'ok', { cache_read_input_tokens: ctx }),
     ]);
-    const call = (sid, tp) => run('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp }).status;
+    const call = (sid: string, tp: string) => run('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Skill', tool_input: { skill: 'loop-code-quality' }, transcript_path: tp }).status;
     const hot = `fs-${process.pid}-${++n}`;
     assert.strictEqual(call(hot, at('sdk-cli', 450000)), 0);
     // the size route's verdict probe row (mode: probe, which the block rate skips) is written before the unattended check
@@ -351,8 +360,8 @@ test('guard-fresh-session-start: an offer skipped in print mode leaves one unatt
     assert.ok(all.some((r) => r.kind === 'fresh-verdict' && r.detail && r.detail.route === 'size' && r.detail.pays === true && r.detail.unattended === true), JSON.stringify(all));
     const rows = all.filter((r) => r.kind !== 'fresh-verdict');
     assert.strictEqual(rows.length, 1, JSON.stringify(rows));
-    assert.strictEqual(rows[0].mode, 'unattended');
-    assert.strictEqual(rows[0].hook, 'guard-fresh-session-start.js');
+    assert.strictEqual(rows[0]?.mode, 'unattended');
+    assert.strictEqual(rows[0]?.hook, 'guard-fresh-session-start.js');
     const cold = `fs-${process.pid}-${++n}`;
     assert.strictEqual(call(cold, at('sdk-cli', 30000)), 0);
     assert.deepStrictEqual(ledger(cold), [], 'under the trigger nothing was offered, so nothing was skipped');
@@ -365,7 +374,7 @@ test('guard-fresh-session-start: an offer skipped in print mode leaves one unatt
 // docs-session - no source-root hold and no Stop FINISH ask in print mode
 // ---------------------------------------------------------------------------------------------
 const PATTERNS = section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.');
-const denied = (out) => /"permissionDecision":"ask"/.test(out.stdout); // the hold asks where a person can answer (guards ask, D1)
+const denied = (out: { stdout: string }) => /"permissionDecision":"ask"/.test(out.stdout); // the hold asks where a person can answer (guards ask, D1)
 
 test('docs-session: print mode is never held before its first source change; interactive still is', () =>
 {
@@ -373,12 +382,12 @@ test('docs-session: print mode is never held before its first source change; int
     try
     {
         const t = transcripts();
-        const edit = (tp) => r.hook({ hook_event_name: 'PreToolUse', session_id: `u-${process.pid}-${++n}`, tool_name: 'Edit', tool_input: { file_path: 'src/Api/Orders/Refund.cs' }, transcript_path: tp });
+        const edit = (tp: string) => r.hook({ hook_event_name: 'PreToolUse', session_id: `u-${process.pid}-${++n}`, tool_name: 'Edit', tool_input: { file_path: 'src/Api/Orders/Refund.cs' }, transcript_path: tp });
         assert.ok(!denied(edit(t.print)), 'print mode');
         assert.ok(denied(edit(t.interactive)), 'at a terminal');
         for (const k of UNREADABLE) assert.ok(denied(edit(t[k])), `${k} transcript`);
         // The shell route runs the same hook in-process through the dispatcher.
-        const shell = (tp) => spawnSync(process.execPath, [path.join(HOOKS, 'shell-guards.js')], { cwd: r.root, encoding: 'utf8',
+        const shell = (tp: string) => spawnSync(process.execPath, [path.join(HOOKS, 'shell-guards.js')], { cwd: r.root, encoding: 'utf8',
             input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `u-${process.pid}-${++n}`, tool_name: 'Bash', tool_input: { command: 'echo x > src/Api/Orders/Refund.cs' }, transcript_path: tp, cwd: r.root }),
             env: { ...process.env, CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: '' } });
         assert.ok(!/docs not read yet/i.test(shell(t.print).stdout), 'print mode, shell route');
@@ -390,7 +399,8 @@ test('docs-session: print mode is never held before its first source change; int
 test('docs-session: print mode ends without the FINISH ask; interactive still gets it', () =>
 {
     const WATCH = JSON.stringify({ watch: [{ kind: 'composition root', globs: ['src/*/Program.cs'], sections: ['patterns#orders'] }] });
-    for (const [kind, blocks] of [['print', false], ['interactive', true], ['missing', true], ['empty', true], ['garbage', true]])
+    const kinds: [TranscriptKind, boolean][] = [['print', false], ['interactive', true], ['missing', true], ['empty', true], ['garbage', true]];
+    for (const [kind, blocks] of kinds)
     {
         const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH } });
         try
@@ -413,8 +423,8 @@ test('docs-session: print mode ends without the FINISH ask; interactive still ge
 // whitespace, so a phrase a literal wraps is still found; the hooks, the skills and the shipped rules are all read.
 test("A2a: no hook, skill or shipped rule says 'nobody is at the terminal'", () =>
 {
-    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-    const stack = path.join(__dirname, '..', 'stack');
+    const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+    const stack = path.join(import.meta.dirname, '..', 'stack');
     const files = [...walk(path.join(stack, 'hooks')).filter((f) => (f.endsWith('.js') || f.endsWith('.mts'))),
         ...walk(path.join(stack, 'skills')).filter((f) => f.endsWith('.md')),
         ...fs.readdirSync(path.join(stack, 'rules')).filter((f) => f.endsWith('.md')).map((f) => path.join(stack, 'rules', f))];
