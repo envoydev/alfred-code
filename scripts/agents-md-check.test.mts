@@ -1,21 +1,22 @@
-'use strict';
 // agents-md-check.js: a project's AGENTS.md (and CLAUDE.md) files against the tree they describe - every path they name
 // exists, every command's program resolves, no placeholder or TODO is left, and no line still carries
 // the template's own authoring text. Deterministic: no model call, no network.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { checkText, findFiles, GENERATED_STEM, shadowedRows } from './agents-md-check-command.mts';
 
-const SCRIPT = path.join(__dirname, 'agents-md-check.js');
-const { checkText, findFiles } = require('./agents-md-check.js');
-const roots = [];
+const require = createRequire(import.meta.url);
+const SCRIPT = path.join(import.meta.dirname, 'agents-md-check.js');
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 
 // A project tree: `files` maps a relative path to its content (a trailing '/' makes a directory).
-function tree(files = {}, { git = false } = {})
+function tree(files: Record<string, string> = {}, { git = false } = {})
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsmd-'));
     roots.push(root);
@@ -46,10 +47,10 @@ const TEMPLATE = [
 ].join('\n');
 
 // Every program resolves except the ones a case names as missing.
-const onPath = (missing = []) => (cmd) => (missing.includes(cmd) ? '' : `/usr/bin/${cmd}`);
-const run = (root, text, { file = 'CLAUDE.md', missing = [], template = TEMPLATE, ignored = [] } = {}) =>
-    checkText({ root, file, text, template, locate: onPath(missing), isIgnored: (rel) => ignored.includes(rel) });
-const kinds = (findings) => findings.map((f) => `${f.line} ${f.kind} ${f.what}`);
+const onPath = (missing: string[] = []) => (cmd: string) => (missing.includes(cmd) ? '' : `/usr/bin/${cmd}`);
+const run = (root: string, text: string, { file = 'CLAUDE.md', missing = [] as string[], template = TEMPLATE, ignored = [] as string[] } = {}) =>
+    checkText({ root, file, text, template, locate: onPath(missing), isIgnored: (rel: string) => ignored.includes(rel) });
+const kinds = (findings: { line: number; kind: string; what: string }[]) => findings.map((f) => `${f.line} ${f.kind} ${f.what}`);
 
 test('a CLAUDE.md whose paths exist and whose programs resolve is clean', () =>
 {
@@ -123,9 +124,10 @@ test('C24: a stale docs pointer is a row whatever git ignores, and a moved one n
     const root = tree({ '.claude/rules/': '', '.alfred/docs/architecture/ARCHITECTURE.md': '# a', 'src/Api/': '' });
     const ignoredAll = ['.claude/docs/architecture/ARCHITECTURE.md', '.claude/docs/quality/GONE.md', '.alfred/docs/architecture/NOPE.md',
         '.alfred/docs/code-style/CODE-STYLE.md', '.claude/rules/alfred-project-awareness.md', 'src/Api/appsettings.Development.json', '.env'];
-    const check = (text) => checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored: (rel) => ignoredAll.includes(rel), docsRoot: '.alfred/docs' });
+    const check = (text: string) => checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored: (rel) => ignoredAll.includes(rel), docsRoot: '.alfred/docs' });
     const rows = check('Map `.claude/docs/architecture/ARCHITECTURE.md`, `.alfred/docs/architecture/NOPE.md`.');
     assert.deepStrictEqual(kinds(rows), ['1 path .claude/docs/architecture/ARCHITECTURE.md', '1 path .alfred/docs/architecture/NOPE.md']);
+    assert.ok(rows[0] && rows[1], 'both rows are raised');
     assert.match(rows[0].why, /the docs root is `\.alfred\/docs` now, where `\.alfred\/docs\/architecture\/ARCHITECTURE\.md` does/);
     assert.strictEqual(rows[1].why, 'does not exist');
     assert.deepStrictEqual(check('Local: `src/Api/appsettings.Development.json` and `.env`.'), [], 'a local file the setup creates stays quiet');
@@ -148,8 +150,8 @@ test('C24: a backticked dependency name is a package, and a line marked keep rai
 test('stack-rules: a `## Rules` section naming the stack\'s own rules is one row at its heading - a table, the old prose, a baseline name', () =>
 {
     const root = tree({ '.claude/rules/alfred-git.md': 'x', '.claude/rules/markdown-docs.md': 'x' });
-    const check = (text) => kinds(checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored: () => true }));
-    const table = (rows) => ['# App', '', '## Rules', '', '| Rule | What |', '|---|---|', ...rows.map((r) => `| \`${r}\` | x |`)].join('\n');
+    const check = (text: string) => kinds(checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored: () => true }));
+    const table = (rows: string[]) => ['# App', '', '## Rules', '', '| Rule | What |', '|---|---|', ...rows.map((r) => `| \`${r}\` | x |`)].join('\n');
     assert.deepStrictEqual(check(table(['.claude/rules/alfred-git.md'])), ['3 stack-rules ## Rules']);
     assert.deepStrictEqual(check(['# App', '', '## Rules', '', 'Every `alfred-*` file loads each session.'].join('\n')), ['3 stack-rules ## Rules'], 'the older seeds\' prose');
     assert.deepStrictEqual(check(table(['.claude/rules/baseline-git.md'])), ['3 stack-rules ## Rules'], 'a pre-2.1.6 name');
@@ -172,8 +174,8 @@ test('stack-rules: inside the flagged section no path row is raised - its remova
 test('stack-rules: a list of the project\'s own rules, or a stack rule named outside the section, is no row - a named rule with no file is the path check\'s', () =>
 {
     const root = tree({ '.claude/rules/alfred-git.md': 'x', '.claude/rules/markdown-docs.md': 'x' });
-    const check = (text, isIgnored = () => true) => kinds(checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored }));
-    const table = (rows) => ['# App', '', '## Rules', '', '| Rule | What |', '|---|---|', ...rows.map((r) => `| \`${r}\` | x |`)].join('\n');
+    const check = (text: string, isIgnored: (rel: string) => boolean = () => true) => kinds(checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored }));
+    const table = (rows: string[]) => ['# App', '', '## Rules', '', '| Rule | What |', '|---|---|', ...rows.map((r) => `| \`${r}\` | x |`)].join('\n');
     assert.deepStrictEqual(check(table(['.claude/rules/markdown-docs.md'])), [], 'the project\'s own list');
     assert.deepStrictEqual(check(`${table(['.claude/rules/markdown-docs.md'])}\n\n## Other\n\nThe git rule is \`.claude/rules/alfred-git.md\`.`), [], 'a later section is no list');
     assert.deepStrictEqual(check(table(['.claude/rules/gone.md']), () => false), ['7 path .claude/rules/gone.md']);
@@ -380,6 +382,7 @@ test('a live line still carrying the template\'s own authoring text is a finding
     ].join('\n');
     const got = run(root, text);
     assert.deepStrictEqual(got.map((f) => `${f.line} ${f.kind}`), ['5 template', '10 template'], 'a whole outline sentence, and one cut short');
+    assert.ok(got[0] && got[1], 'both rows are raised');
     assert.match(got[0].what, /^What this project is - one paragraph/);
     assert.match(got[1].what, /^Stack - languages, frameworks and key libraries at their EXACT versions/);
 });
@@ -415,7 +418,7 @@ test('findFiles: the root file, .claude/CLAUDE.md and a part\'s own file - never
 });
 
 // The CLI: what validate and the skill paste.
-const cli = (root, args = [], env = {}) => spawnSync(process.execPath, [SCRIPT, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
+const cli = (root: string, args: string[] = [], env: Record<string, string> = {}) => spawnSync(process.execPath, [SCRIPT, '--root', root, ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
 
 const POSIX = { skip: process.platform === 'win32' && 'the stub npm is a shell script' };
 test('cli: findings print file:line kind and exit 1; a clean project exits 0; no CLAUDE.md is nothing to check', POSIX, () =>
@@ -461,7 +464,7 @@ test('I1g: a raised path row is followed once by the keep-marker line; a clean r
 {
     // AC-8 (2026-11-10): the marker existed, but the check's own output never named it
     const KEEP = 'agents-md-check: a line that names a path on purpose takes <!-- agents-md-check: keep --> and is not checked again';
-    const keeps = (r) => r.stdout.split('\n').filter((l) => l === KEEP).length;
+    const keeps = (r: { stdout: string }) => r.stdout.split('\n').filter((l) => l === KEEP).length;
     const paths = cli(tree({ 'AGENTS.md': '# Orders\n\nSee `src/gone.ts` and `lib/gone.ts`.\n' }, { git: true }));
     assert.strictEqual(paths.status, 1, paths.stdout + paths.stderr);
     assert.strictEqual(keeps(paths), 1, paths.stdout);
@@ -481,7 +484,7 @@ test('I1g: a raised path row is followed once by the keep-marker line; a clean r
 // project with no rules and no docs yet adds no row.
 test('cli: a hand copy of the shipped template is flagged unfilled and by its placeholder alone, on a project with no rules or docs', () =>
 {
-    const template = fs.readFileSync(path.join(__dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
+    const template = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
     const root = tree({ '.claude/AGENTS.md': template }, { git: true });
     const r = cli(root);
     assert.strictEqual(r.status, 1, r.stdout + r.stderr);
@@ -505,9 +508,10 @@ test('cli --list: every CLAUDE.md with its size, the untouched seed marked, and 
 // leaves: the template's fill-in block still there, and no live section but the H1 (and an older seed's `## Rules`).
 test('the seed the installer writes reads as the unfilled template - listed as such, and a finding - until a section of the project\'s own lands', () =>
 {
-    const { agentsMdBody } = require('./install/seeds.js');
+    const { agentsMdBody } = require('./install/seeds.js') as typeof import('./install/seeds.js');
     const root = tree({}, { git: true });
-    const seed = agentsMdBody({ projectRoot: root, sourceDir: path.join(__dirname, '..') });
+    const seed = agentsMdBody({ projectRoot: root, sourceDir: path.join(import.meta.dirname, '..') });
+    assert.ok(seed !== null, 'the installer writes a seed');
     assert.ok(!seed.includes('__PROJECT_NAME__'), 'the installer stamps the H1');
     fs.mkdirSync(path.join(root, '.claude/rules'), { recursive: true });
     fs.writeFileSync(path.join(root, '.claude/AGENTS.md'), seed);
@@ -530,10 +534,11 @@ test('the seed the installer writes reads as the unfilled template - listed as s
 // is the project's own; the template's own live lines, or the installer's AGENTS import, are not.
 test('I3: the seed holding the user\'s own lines under a renamed H1 is the project\'s file; the template\'s own lines or the AGENTS import keep it unfilled', () =>
 {
-    const { agentsMdBody } = require('./install/seeds.js');
+    const { agentsMdBody } = require('./install/seeds.js') as typeof import('./install/seeds.js');
     const root = tree({ '.claude/rules/': '' }, { git: true });
-    const seed = agentsMdBody({ projectRoot: root, sourceDir: path.join(__dirname, '..') });
-    const write = (body) => fs.writeFileSync(path.join(root, '.claude/AGENTS.md'), body);
+    const seed = agentsMdBody({ projectRoot: root, sourceDir: path.join(import.meta.dirname, '..') });
+    assert.ok(seed !== null, 'the installer writes a seed');
+    const write = (body: string) => fs.writeFileSync(path.join(root, '.claude/AGENTS.md'), body);
     const listed = () => cli(root, ['--list']).stdout;
     const own = seed.replace(/^# [^\n]*\n/, '# Orders service\n\nAlways run the migrations before the tests.\nNever commit the generated client.\n');
     write(own);
@@ -544,13 +549,15 @@ test('I3: the seed holding the user\'s own lines under a renamed H1 is the proje
     write(`${seed.replace(/^# [^\n]*\n/, '# Orders service\n')}\n## Rules\n\nThe rules this project runs on, all in \`.claude/rules/\`: every \`alfred-*\` file loads each session.\n`);
     assert.match(listed(), /unfilled/, 'an older seed\'s rules prose is not the project\'s text');
     const withAgents = tree({ 'AGENTS.md': '# agents\n', '.claude/rules/': '' }, { git: true });
-    fs.writeFileSync(path.join(withAgents, '.claude/AGENTS.md'), agentsMdBody({ projectRoot: withAgents, sourceDir: path.join(__dirname, '..') }));
+    const withAgentsSeed = agentsMdBody({ projectRoot: withAgents, sourceDir: path.join(import.meta.dirname, '..') });
+    assert.ok(withAgentsSeed !== null, 'the installer writes a seed');
+    fs.writeFileSync(path.join(withAgents, '.claude/AGENTS.md'), withAgentsSeed);
     assert.match(cli(withAgents, ['--list']).stdout, /unfilled/, 'the import the installer writes under the H1 is the installer\'s');
 });
 
 // Audit 2026-10-11 SD04 (sessions e7c8cbb6, b3f8193f, bca100bd, 6288ad94, 5b9ce9c5, 5f9fec85): 3 to 4 rows per run, every one
 // correct text, and one 825k detour that reworded a correct line to silence the check. Three shapes, each replayed here.
-const SHIPPED_TEMPLATE = fs.readFileSync(path.join(__dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
+const SHIPPED_TEMPLATE = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
 
 test('SD04: a bare name in a list of glob patterns is a pattern, never a claimed path - the rule name the list routes to is still checked', () =>
 {
@@ -566,7 +573,7 @@ test('SD04: a path its own line places in the parent directory is read from ther
 {
     const parent = tree({ 'run_app.bat': '', 'proj/src/': '' });
     const root = path.join(parent, 'proj');
-    const line = (name) => `- **Build/run**: open the solution and build. A convenience script \`${name}\` exists at the parent directory.`;
+    const line = (name: string) => `- **Build/run**: open the solution and build. A convenience script \`${name}\` exists at the parent directory.`;
     assert.deepStrictEqual(kinds(run(root, ['# Orders', '', line('run_app.bat')].join('\n'), { file: '.claude/AGENTS.md' })), []);
     assert.deepStrictEqual(kinds(run(root, ['# Orders', '', line('gone_app.bat')].join('\n'), { file: '.claude/AGENTS.md' })), ['3 path gone_app.bat']);
     assert.deepStrictEqual(kinds(run(root, ['# Orders', '', 'A convenience script `run_app.bat` sits beside the solution.'].join('\n'), { file: '.claude/AGENTS.md' })), ['3 path run_app.bat'],
@@ -588,16 +595,15 @@ test('SD04: a line pointing at a generated rule is that pointer, not the outline
 // rule made the list 'enumerate' (seven baseline rows), and an uncaptured one was a missing rule. 9 rows, 1 true.
 test('generated rules: every rule a capture skill writes is a generated name, and no shipped rule is', () =>
 {
-    const { GENERATED_STEM } = require('./agents-md-check.js');
-    const generated = (stem) => new RegExp(`^${GENERATED_STEM}$`).test(stem);
-    const repo = path.join(__dirname, '..');
+    const generated = (stem: string) => new RegExp(`^${GENERATED_STEM}$`).test(stem);
+    const repo = path.join(import.meta.dirname, '..');
     const shipped = fs.readdirSync(path.join(repo, 'stack', 'rules')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
-    const written = new Set();
+    const written = new Set<string>();
     for (const d of fs.readdirSync(path.join(repo, 'stack', 'skills')).filter((n) => n.startsWith('capture-')))
     {
         let text = '';
         try { text = fs.readFileSync(path.join(repo, 'stack', 'skills', d, 'SKILL.md'), 'utf8'); } catch { continue; }
-        for (const m of text.matchAll(/\.claude\/rules\/([a-z0-9-]+)\.md/g)) if (!shipped.includes(m[1])) written.add(m[1]);
+        for (const m of text.matchAll(/\.claude\/rules\/([a-z0-9-]+)\.md/g)) { const name = m[1] ?? ''; if (!shipped.includes(name)) written.add(name); }
     }
     assert.deepStrictEqual([...written].sort(), ['alfred-awareness']);
     for (const stem of written) assert.ok(generated(stem), `${stem} is written by a capture`);
@@ -609,7 +615,7 @@ test('generated rules: every rule a capture skill writes is a generated name, an
 
 test('generated rules: the awareness and architecture rules - a pointer is no template text, an uncaptured one is a path, a Rules list of them is the stack\'s', () =>
 {
-    const files = { '.claude/rules/alfred-awareness.md': '' };
+    const files: Record<string, string> = { '.claude/rules/alfred-awareness.md': '' };
     for (const r of ['interaction', 'quality-gates', 'security', 'preferences', 'navigation', 'docs-root', 'memory']) files[`.claude/rules/alfred-${r}.md`] = '';
     const root = tree(files);
     const pointer = '- MCP routing is NOT hand-filled here - it lives in the generated <docs-path>/awareness/AGENTS-AWARENESS.md, which .claude/rules/alfred-awareness.md imports.';
@@ -630,11 +636,11 @@ test('SD04 --outline: each numbered outline section with the heading that holds 
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const rows = r.stdout.trim().split('\n');
     assert.strictEqual(rows.length, 13, r.stdout);
-    assert.match(rows[0], /^\.claude\/AGENTS\.md: outline 1\. What this project is - has \(line 3\)$/);
-    assert.match(rows[1], /^\.claude\/AGENTS\.md: outline 2\. Stack - has \(line 5 '## Stack'\)$/);
-    assert.match(rows[2], /^\.claude\/AGENTS\.md: outline 3\. Setup - lacks$/);
-    assert.match(rows[3], /^\.claude\/AGENTS\.md: outline 4\. Commands - has \(line 9 '## Build and run commands'\)$/);
-    assert.match(rows[11], /^\.claude\/AGENTS\.md: outline 12\. Testing approach - has \(line 13 '### Testing'\)$/);
+    assert.match(rows[0] ?? '', /^\.claude\/AGENTS\.md: outline 1\. What this project is - has \(line 3\)$/);
+    assert.match(rows[1] ?? '', /^\.claude\/AGENTS\.md: outline 2\. Stack - has \(line 5 '## Stack'\)$/);
+    assert.match(rows[2] ?? '', /^\.claude\/AGENTS\.md: outline 3\. Setup - lacks$/);
+    assert.match(rows[3] ?? '', /^\.claude\/AGENTS\.md: outline 4\. Commands - has \(line 9 '## Build and run commands'\)$/);
+    assert.match(rows[11] ?? '', /^\.claude\/AGENTS\.md: outline 12\. Testing approach - has \(line 13 '### Testing'\)$/);
     assert.strictEqual(rows.filter((l) => / - lacks$/.test(l)).length, 9);
     const bare = tree({ 'CLAUDE.md': '# Orders\n\n## Stack\n' }, { git: true });
     assert.match(cli(bare, ['--outline']).stdout, /^CLAUDE\.md: outline 1\. What this project is - lacks$/m, 'an H1 with no paragraph under it says nothing about the project');
@@ -642,10 +648,9 @@ test('SD04 --outline: each numbered outline section with the heading that holds 
 
 test('shadowed: a CLAUDE.md on the seed\'s path keeps .claude/AGENTS.md from loading - unless it imports it or carries the keep marker', () =>
 {
-    const { shadowedRows } = require('./agents-md-check.js');
     const seed = { '.claude/AGENTS.md': '# Orders\n' };
     // Rows inside the tree only: a CLAUDE.md the machine keeps above its temp dir counts too, and is not this case's.
-    const rows = (files, targets = ['.claude/AGENTS.md']) => shadowedRows(tree({ ...seed, ...files }), targets).filter((f) => !f.file.startsWith('../')).map((f) => `${f.file}:${f.line} ${f.kind} ${f.what}`);
+    const rows = (files: Record<string, string>, targets = ['.claude/AGENTS.md']) => shadowedRows(tree({ ...seed, ...files }), targets).filter((f) => !f.file.startsWith('../')).map((f) => `${f.file}:${f.line} ${f.kind} ${f.what}`);
     assert.deepStrictEqual(rows({}), [], 'no CLAUDE.md, nothing hides the seed');
     assert.deepStrictEqual(rows({ 'CLAUDE.md': '# Notes\n' }), ['CLAUDE.md:1 shadowed .claude/AGENTS.md']);
     assert.deepStrictEqual(rows({ 'CLAUDE.local.md': 'mine\n', '.claude/CLAUDE.md': 'team\n' }), ['.claude/CLAUDE.md:1 shadowed .claude/AGENTS.md', 'CLAUDE.local.md:1 shadowed .claude/AGENTS.md'], 'every one of the three counts');
@@ -670,7 +675,7 @@ test('shadowed: the CLI prints the row with its fix and exits 1; a re-run says t
 test('4c agents-md-check: a reference to .alfred/stack/rules/alfred-* is a stack rule reference', () =>
 {
     const root = tree({ '.alfred/stack/rules/alfred-git.md': 'x' });
-    const check = (text) => kinds(checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored: () => true }));
+    const check = (text: string) => kinds(checkText({ root, file: 'AGENTS.md', text, template: TEMPLATE, locate: onPath([]), isIgnored: () => true }));
     assert.deepStrictEqual(check(['# App', '', '## Rules', '', '| `.alfred/stack/rules/alfred-git.md` | x |'].join('\n')), ['3 stack-rules ## Rules']);
     assert.deepStrictEqual(check(['# App', '', '## Rules', '', '| `.alfred/stack/rules/team-style.md` | x |'].join('\n')), [], 'a project\'s own store rule is no stack rule');
 });

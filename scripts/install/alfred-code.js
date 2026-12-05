@@ -1455,7 +1455,7 @@ function rehashKind(map, dir)
 // walk outside git; dependency folders and nested repositories are skipped. The root and .claude/ ones are not parts.
 function instructionParts(ctx)
 {
-    try { return require('../agents-md-check.js').findFiles(ctx.projectRoot).filter((rel) => rel.includes('/') && !rel.startsWith('.claude/')); }
+    try { return require('../agents-md-check-command.mts').findFiles(ctx.projectRoot).filter((rel) => rel.includes('/') && !rel.startsWith('.claude/')); }
     catch { return []; }
 }
 
