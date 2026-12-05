@@ -1,4 +1,3 @@
-'use strict';
 // THE ONE-TIME MOVE INTO `.alfred` (the fixed root, 2026-11-11). The data root is always `.alfred`; an earlier release
 // let a project name another folder. Every installer run but `--print-plan` and `uninstall` plans from what the reader
 // found (stack/mcp/data-root.js dataRootOf) and moves the stack's own entries of such a folder into `.alfred`, before the
@@ -14,25 +13,38 @@
 //   after every other entry and only where git ignores its target, the old folder's .gitignore last - COPIED where the
 //   old folder keeps entries of its own, so what it kept out of git (an older server's browser profile) stays out;
 // - the user's data is never deleted: a rename each, one duplicate hook state file dropped for the copy the hooks read.
-const fs = require('node:fs');
-const path = require('node:path');
-const dataRoot = require('../../stack/mcp/data-root.js');
-const runtime = require('./runtime.js');
+import fs from 'node:fs';
+import path from 'node:path';
+import dataRoot from '../../stack/mcp/data-root.js';
+import runtime from './runtime.js';
+
+type Runtime = typeof runtime;
+type How = 'move' | 'merge' | 'ignore' | 'copy';
+interface Candidate { from?: string; root: string }
+// What the reader found (stack/mcp/data-root.js dataRootOf) and the stamp's data lines: the members the move reads.
+interface RootInfo { sources?: string[]; candidates?: Candidate[]; recorded?: { pending?: { from: string }[] } }
+interface Step { entry: string; how: How; tracked: boolean }
+interface SourcePlan { root: string; steps: Step[]; kept: string[] }
+interface PendingMove { from: string; to: string; free: boolean }
+export interface FixedRootPlan { stop: string | null; sources: SourcePlan[]; pending: PendingMove[]; empty: string[] }
+interface MoveOneOptions { rt: Runtime; projectRoot: string; from: string; to: string; tracked: boolean; replace: boolean }
 
 const TARGET = dataRoot.DATA_ROOT_DEFAULT;
 const MERGED = ['state', 'statistics'];
 const IGNORE = '.gitignore';
 const STORES = dataRoot.SECRET_FILES;
 
-const at = (projectRoot, rel) => path.join(projectRoot, ...String(rel).split('/'));
-const there = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
-const isDir = (p) => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } };
-const isFile = (p) => { try { return fs.lstatSync(p).isFile(); } catch { return false; } };
-const names = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
-const textOf = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const ownsIgnore = (text) => text !== null && !text.includes(dataRoot.DATA_IGNORE_HEAD);
+const at = (projectRoot: string, rel: string): string => path.join(projectRoot, ...String(rel).split('/'));
+const there = (p: string): boolean => { try { fs.lstatSync(p); return true; } catch { return false; } };
+const isDir = (p: string): boolean => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } };
+const isFile = (p: string): boolean => { try { return fs.lstatSync(p).isFile(); } catch { return false; } };
+const names = (dir: string): string[] => { try { return fs.readdirSync(dir); } catch { return []; } };
+const textOf = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const ownsIgnore = (text: string | null): boolean => text !== null && !text.includes(dataRoot.DATA_IGNORE_HEAD);
+// The reason an operation failed: its error code, else its message.
+const whyOf = (err: unknown): string => (err as NodeJS.ErrnoException).code || (err as Error).message;
 // Whether git tracks a file at or under a project-relative path; false with no git or no repository.
-function tracks(rt, projectRoot, rel)
+function tracks(rt: Runtime, projectRoot: string, rel: string): boolean
 {
     const r = rt.spawnCommand('git', ['ls-files', '--', rel], { cwd: projectRoot, encoding: 'utf8' });
     return r.status === 0 && Boolean(String(r.stdout || '').trim());
@@ -42,11 +54,11 @@ function tracks(rt, projectRoot, rel)
 // { stop, sources: [{ root, steps: [{ entry, how: 'move' | 'merge' | 'ignore' | 'copy', tracked }], kept }], pending, empty }.
 // `stop` is the run's stop line - a team's folder under a local-scope run, then a clash, then a `.alfred/.gitignore` of
 // the project's own that would let git take the store.
-function planFixedRoot({ projectRoot, info, scope, rt = runtime })
+export function planFixedRoot({ projectRoot, info, scope, rt = runtime }: { projectRoot: string; info: RootInfo; scope: string; rt?: Runtime | undefined }): FixedRootPlan
 {
-    const plan = { stop: null, sources: [], pending: [], empty: [] };
-    const stops = { team: [], clash: [], exposed: [] };
-    const planned = new Set();                                          // the entries an earlier source puts under .alfred
+    const plan: FixedRootPlan = { stop: null, sources: [], pending: [], empty: [] };
+    const stops: Record<'team' | 'clash' | 'exposed', string[]> = { team: [], clash: [], exposed: [] };
+    const planned = new Set<string>();                                          // the entries an earlier source puts under .alfred
     let ignoreText = textOf(at(projectRoot, `${TARGET}/${IGNORE}`));    // as found, then as each source's plan leaves it
     for (const root of info.sources || [])
     {
@@ -56,12 +68,12 @@ function planFixedRoot({ projectRoot, info, scope, rt = runtime })
         const kept = names(dir).filter((e) => !owned.includes(e)).sort();
         // One source's two store names are its own pair; a store `.alfred` holds, or an earlier source brings, is a clash.
         const storeTaken = STORES.some((s) => planned.has(s) || there(at(projectRoot, `${TARGET}/${s}`)));
-        const steps = [];
-        const clash = [];
+        const steps: Step[] = [];
+        const clash: string[] = [];
         for (const entry of order)
         {
             const target = at(projectRoot, `${TARGET}/${entry}`);
-            let how = 'clash';
+            let how: How | 'clash' = 'clash';
             if (entry === IGNORE)
             {
                 const mine = textOf(path.join(dir, IGNORE));
@@ -107,7 +119,7 @@ function planFixedRoot({ projectRoot, info, scope, rt = runtime })
 // One entry to its place under `.alfred`: '' when it moved, else the reason. A tracked one goes through `git mv` (the
 // history kept, staged as a rename), with the plain rename behind it when git refuses; `replace` is the .gitignore,
 // which lands over the file already there.
-function moveOne({ rt, projectRoot, from, to, tracked, replace })
+function moveOne({ rt, projectRoot, from, to, tracked, replace }: MoveOneOptions): string
 {
     try
     {
@@ -115,7 +127,7 @@ function moveOne({ rt, projectRoot, from, to, tracked, replace })
         fs.mkdirSync(path.dirname(to), { recursive: true });
         if (tracked)
         {
-            const rel = (p) => path.relative(projectRoot, p).split(path.sep).join('/');
+            const rel = (p: string): string => path.relative(projectRoot, p).split(path.sep).join('/');
             try { rt.execCommand('git', ['mv', ...(replace ? ['-f'] : []), '--', rel(from), rel(to)], { cwd: projectRoot, stdio: 'ignore' }); return ''; }
             catch { /* git refused - a conflicted index, a target it will not write: the rename below */ }
         }
@@ -123,13 +135,13 @@ function moveOne({ rt, projectRoot, from, to, tracked, replace })
         const moved = dataRoot.moveEntry(from, to, { file: isFile(from) });
         return moved.state === 'moved' ? '' : moved.why || moved.state;
     }
-    catch (err) { return err.code || err.message; }
+    catch (err) { return whyOf(err); }
 }
 
 // `state/` or `statistics/` into the folder `.alfred` already holds, file by file: a free path moves; a ledger at both
 // is appended to `.alfred`'s file; any other file at both keeps `.alfred`'s copy, the one the hooks read
 // (docs.migrateLayout's rule). '' when the folder is merged and gone, else the reason.
-function mergeDir(from, to)
+function mergeDir(from: string, to: string): string
 {
     try
     {
@@ -155,19 +167,19 @@ function mergeDir(from, to)
         fs.rmdirSync(from);
         return '';
     }
-    catch (err) { return err.code || err.message; }
+    catch (err) { return whyOf(err); }
 }
 
 // Plan, then move. { ok: false } with the stop line printed and nothing written, or at the first entry that fails -
 // what moved stays moved, and the next update plans again and finishes. One line per source.
-function moveToFixedRoot({ projectRoot, info, scope, rt = runtime, log = () => {} })
+export function moveToFixedRoot({ projectRoot, info, scope, rt = runtime, log = () => {} }: { projectRoot: string; info: RootInfo; scope: string; rt?: Runtime | undefined; log?: (line: string) => void }): { ok: boolean }
 {
     const plan = planFixedRoot({ projectRoot, info, scope, rt });
     if (plan.stop) { log(plan.stop); return { ok: false }; }
     const ensureIgnore = () =>
     {
         try { dataRoot.ensureRootIgnore({ projectDir: projectRoot, root: TARGET }); return ''; }
-        catch (err) { return err.code || err.message; }
+        catch (err) { return whyOf(err); }
     };
     for (const { root, steps, kept } of plan.sources)
     {
@@ -178,10 +190,10 @@ function moveToFixedRoot({ projectRoot, info, scope, rt = runtime, log = () => {
         {
             const from = at(projectRoot, `${root}/${step.entry}`);
             const to = at(projectRoot, `${TARGET}/${step.entry}`);
-            let why;
+            let why: string;
             if (step.how === 'merge') { why = mergeDir(from, to); if (!why) merged.push(`${step.entry}/`); }
             else if (STORES.includes(step.entry) && dataRoot.gitIgnores(projectRoot, `${TARGET}/${step.entry}`) === false) why = `git would not ignore ${TARGET}/${step.entry}`;
-            else if (step.how === 'copy') { try { fs.copyFileSync(from, to); why = ''; } catch (err) { why = err.code || err.message; } }
+            else if (step.how === 'copy') { try { fs.copyFileSync(from, to); why = ''; } catch (err) { why = whyOf(err); } }
             else why = moveOne({ rt, projectRoot, from, to, tracked: step.tracked, replace: step.how === 'ignore' });
             if (why)
             {
@@ -211,5 +223,3 @@ function moveToFixedRoot({ projectRoot, info, scope, rt = runtime, log = () => {
     }
     return { ok: true };
 }
-
-module.exports = { planFixedRoot, moveToFixedRoot };

@@ -53,7 +53,7 @@
 //
 // The data root is always `.alfred`, so no run writes a data line. An older stamp's `data-root:` (a custom root that
 // release left in effect) and `data-pending:` (`sensitive <from> -> <to>`, a secrets file it could not move) are still
-// read - they name what the next update carries into `.alfred` (scripts/install/fixed-root.js).
+// read - they name what the next update carries into `.alfred` (scripts/install/fixed-root.mts).
 //
 // `initialised` is the one line only /alfred-code:init writes (its bootstrap phase): a date. A fresh install writes `pending`, every
 // later run carries the value forward, and nothing but init turns `pending` into a date - so an update

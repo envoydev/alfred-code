@@ -5,7 +5,7 @@
 //
 //   An install from before 3.11.0 could name another folder (a settings key, a stamp line). `dataRootOf` below is the
 //   one reader of those names, for the installer side alone, so an update finds the folder the data still sits in and
-//   moves it (scripts/install/fixed-root.js). The hooks read `.alfred` and nothing else.
+//   moves it (scripts/install/fixed-root.mts). The hooks read `.alfred` and nothing else.
 //
 // What moves, and who moves it: the docs move inline with the installer (docs.docsMovePlan), and the sensitive-data file
 // with the one-time move, into a root whose .gitignore is written first. The stack ships no MCP server since 2.10.1, so
@@ -84,7 +84,7 @@ function checkDataPath(raw)
 }
 
 // THE FIXED ROOT (2026-11-11): the data root is always `.alfred`. What follows finds a folder an EARLIER release left
-// elsewhere, so the installer can move it (scripts/install/fixed-root.js) - until the support floor takes both out.
+// elsewhere, so the installer can move it (scripts/install/fixed-root.mts) - until the support floor takes both out.
 // The top-level entries the stack owns in a data root, by name; anything else in such a folder is the project's own.
 const ROOT_ENTRIES = Object.freeze(['docs', '.variables', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);
 // The names in `dir` the stack owns: ROOT_ENTRIES, plus a `.gitignore` carrying the stack's header. [] for no folder.

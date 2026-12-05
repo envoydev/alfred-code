@@ -61,7 +61,7 @@ const childKeep = require('./child-keep.js');
 const childHide = require('./child-hide.js');
 const { takeLock, sleepMs } = require('./file-lock.mts');
 const links = require('./links.js');
-const fixedRoot = require('./fixed-root.js');
+const fixedRoot = require('./fixed-root.mts');
 const variables = require('./variables.js');
 const modes = require('./modes.js');
 const memoryDir = require('./memory-dir.js');
@@ -229,7 +229,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
     // THE DATA ROOT (stack/mcp/data-root.js): the one folder this run lays the project's data under - the docs, the hooks'
     // state and statistics, the project's sensitive data.
     // It is always `.alfred` (2026-11-11): the reader only finds a folder an earlier release left elsewhere, which the run
-    // moves once (fixed-root.js). `recorded` is the stamp's own data lines.
+    // moves once (fixed-root.mts). `recorded` is the stamp's own data lines.
     const dataStamp = stampLayer.stampFiles({ projectRoot }).read;
     const dataInfo = {
         ...dataRoot.dataRootOf({ projectDir: projectRoot, stampFile: dataStamp }),
@@ -351,7 +351,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
             args.scope = stamped && ENUMS.scope.values.includes(stamped) ? stamped : args.action === 'install' && !stampFile && !legacyUnstamped ? 'local' : 'project';
         }
         const cliScope = args.scope;
-        // THE ONE-TIME MOVE (fixed-root.js), before the run's first write into the project and AFTER the scope is
+        // THE ONE-TIME MOVE (fixed-root.mts), before the run's first write into the project and AFTER the scope is
         // known (the update routes pass none, and a local-scope run leaves a team's folder): every stack entry of a folder an
         // earlier release left elsewhere goes under `.alfred`. A plan writes nothing and reads the folder where it is.
         if (args.printPlan) { for (const r of dataInfo.sources) log(`data root: ${r} moves to .alfred at the next update`); }

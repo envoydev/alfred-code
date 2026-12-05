@@ -1,19 +1,37 @@
-'use strict';
-// THE ONE-TIME MOVE INTO `.alfred` (scripts/install/fixed-root.js) - the data root is always `.alfred`, so an update
+// THE ONE-TIME MOVE INTO `.alfred` (scripts/install/fixed-root.mts) - the data root is always `.alfred`, so an update
 // moves what an earlier release left in another folder: entry by entry, only the entries the stack owns by name, the
 // secrets store never in a folder whose .gitignore does not cover it, a clash stopping before the first write.
 // One test per row of the move's two tables - what happens to one entry, and what stops a whole run - then the
 // boundaries, the order and the review's three cases. Every case builds its own temp repository.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import dataRootModule from '../stack/mcp/data-root.js';
+import * as fixed from './install/fixed-root.mts';
+import stampModule from './install/stamp.js';
 
-const dr = require('../stack/mcp/data-root.js');
-const stampLayer = require('./install/stamp.js');
-const fixed = require('./install/fixed-root.js');
+// The JavaScript modules whose inferred types do not hold here (a name taken from a list reads as possibly absent, an `out` filled later as
+// `never[]`): the members this file uses.
+interface DataRootApi
+{
+    SECRETS_FILE: string; LEGACY_SECRETS_FILE: string; DATA_IGNORE_HEAD: string;
+    dataRootOf(options: { projectDir: string }): { sources: string[]; candidates: { from?: string; root: string }[] };
+}
+interface StampApi { readDataLines(file: string): { pending: { from: string }[] } }
+const dr = dataRootModule as unknown as DataRootApi;
+const stampLayer = stampModule as unknown as StampApi;
+type RunResult = { ok: boolean; out: string };
+// The text of a file the case reads: a failure where the file is not there.
+const textHeld = (p: string, rel: string): string =>
+{
+    const text = read(p, rel);
+    assert.ok(text !== null, `${rel} is there`);
+    return text;
+};
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fixed-root-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -21,17 +39,17 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const STORE = dr.SECRETS_FILE;
 const STACK_IGNORE = `${dr.DATA_IGNORE_HEAD}\n/*\n!/.gitignore\n!/docs/\n`;
 let n = 0;
-const git = (p, ...a) => execFileSync('git', ['-c', 'user.email=m@example.com', '-c', 'user.name=m', '-c', 'commit.gpgsign=false', ...a],
+const git = (p: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.email=m@example.com', '-c', 'user.name=m', '-c', 'commit.gpgsign=false', ...a],
     { cwd: p, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const at = (p, rel) => path.join(p, ...rel.split('/'));
-const put = (p, rel, text = 'x\n') => { fs.mkdirSync(path.dirname(at(p, rel)), { recursive: true }); fs.writeFileSync(at(p, rel), text); };
-const read = (p, rel) => { try { return fs.readFileSync(at(p, rel), 'utf8'); } catch { return null; } };
-const has = (p, rel) => fs.existsSync(at(p, rel));
-const status = (p) => git(p, 'status', '--porcelain', '--untracked-files=all');
+const at = (p: string, rel: string): string => path.join(p, ...rel.split('/'));
+const put = (p: string, rel: string, text = 'x\n'): void => { fs.mkdirSync(path.dirname(at(p, rel)), { recursive: true }); fs.writeFileSync(at(p, rel), text); };
+const read = (p: string, rel: string): string | null => { try { return fs.readFileSync(at(p, rel), 'utf8'); } catch { return null; } };
+const has = (p: string, rel: string): boolean => fs.existsSync(at(p, rel));
+const status = (p: string): string => git(p, 'status', '--porcelain', '--untracked-files=all');
 
 // A temp project: a repository (unless `repo: false`), the old key in one settings file, a stamp, files, and the
 // paths git tracks.
-function project({ key = 'var/data', keyFile = 'settings.json', stamp = '', files = {}, tracked = [], repo = true } = {})
+function project({ key = 'var/data', keyFile = 'settings.json', stamp = '', files = {}, tracked = [], repo = true }: { key?: string; keyFile?: string; stamp?: string; files?: Record<string, string>; tracked?: string[]; repo?: boolean } = {}): string
 {
     const p = path.join(TMP, `p${n += 1}`);
     fs.mkdirSync(p, { recursive: true });
@@ -44,22 +62,22 @@ function project({ key = 'var/data', keyFile = 'settings.json', stamp = '', file
 }
 // What an earlier release left in R: the docs, the variables, the workspace record, hook state, the store and the
 // stack's own .gitignore.
-const OLD = (root = 'var/data', extra = {}) => ({
+const OLD = (root = 'var/data', extra: Record<string, string> = {}): Record<string, string> => ({
     [`${root}/docs/a.md`]: 'doc\n', [`${root}/.variables`]: 'K=v\n', [`${root}/workspace.json`]: '{"role":"standalone"}\n',
     [`${root}/state/s.json`]: '{"old":1}\n', [`${root}/${STORE}`]: 'NAME=value\n', [`${root}/.gitignore`]: STACK_IGNORE, ...extra,
 });
-const infoOf = (p) => ({ ...dr.dataRootOf({ projectDir: p }), recorded: stampLayer.readDataLines(at(p, '.claude/alfred-code.stamp')) });
-function run(p, scope = 'project', rt)
+const infoOf = (p: string) => ({ ...dr.dataRootOf({ projectDir: p }), recorded: stampLayer.readDataLines(at(p, '.claude/alfred-code.stamp')) });
+function run(p: string, scope = 'project', rt?: Parameters<typeof fixed.moveToFixedRoot>[0]['rt']): RunResult
 {
-    const lines = [];
+    const lines: string[] = [];
     const r = fixed.moveToFixedRoot({ projectRoot: p, info: infoOf(p), scope, rt, log: (l) => lines.push(l) });
     return { ok: r.ok, out: lines.join('\n') };
 }
 // Every file under the project but git's own folder, as { rel: text }.
-function snapshot(p)
+function snapshot(p: string): Record<string, string>
 {
-    const out = {};
-    const walk = (dir, rel) =>
+    const out: Record<string, string> = {};
+    const walk = (dir: string, rel: string): void =>
     {
         for (const e of fs.readdirSync(dir, { withFileTypes: true }))
         {
@@ -73,8 +91,8 @@ function snapshot(p)
     walk(p, '');
     return out;
 }
-const ignored = (p, rel) => spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: p }).status === 0;
-function unchanged(p, before, r, line)
+const ignored = (p: string, rel: string): boolean => spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: p }).status === 0;
+function unchanged(p: string, before: Record<string, string>, r: RunResult, line: RegExp): void
 {
     assert.strictEqual(r.ok, false);
     assert.match(r.out, line);
@@ -285,7 +303,7 @@ test('fixed root move: a move that fails part way stops at once and a re-run fin
 {
     const p = project({ files: OLD() });
     fs.chmodSync(at(p, 'var/data/state'), 0o555);
-    let r;
+    let r: RunResult;
     try { r = run(p); }
     finally { fs.chmodSync(at(p, 'var/data/state'), 0o755); }
     assert.strictEqual(r.ok, false);
@@ -361,10 +379,10 @@ test('fixed root move: failed at each entry in turn, the store always sits under
     {
         const p = project({ files: OLD() });
         const real = fs.renameSync;
-        let r;
-        fs.renameSync = (from, to) =>
+        let r: RunResult;
+        fs.renameSync = (from: fs.PathLike, to: fs.PathLike) =>
         {
-            if (path.basename(from) === failing && from.startsWith(at(p, 'var/data'))) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+            if (path.basename(String(from)) === failing && String(from).startsWith(at(p, 'var/data'))) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
             return real(from, to);
         };
         try { r = run(p); }
@@ -388,11 +406,11 @@ test('fixed root move: failed at each entry in turn, the store always sits under
 
 // ------------------------------------------------------------------ the review's cases
 
-test('fixed root move: .alfred is a link and the key names its target: nothing moves', (t) =>
+test('fixed root move: .alfred is a link and the key names its target: nothing moves', (t: TestContext) =>
 {
     const p = project({ key: 'store/real', files: OLD('store/real') });
     try { fs.symlinkSync(at(p, 'store/real'), at(p, '.alfred'), 'junction'); }
-    catch (err) { t.diagnostic(`no link on this disk (${err.code})`); return; }
+    catch (err) { t.diagnostic(`no link on this disk (${(err as NodeJS.ErrnoException).code})`); return; }
     const before = snapshot(p);
     const r = run(p);
     assert.deepStrictEqual([r.ok, r.out], [true, '']);
@@ -408,7 +426,7 @@ test('fixed root move: a merge interrupted after the append loses no row', () =>
     put(p, 'var/data/statistics/l.jsonl', 'r1\nr2\n');
     const again = run(p);
     assert.strictEqual(again.ok, true, again.out);
-    const rows = read(p, '.alfred/statistics/l.jsonl').split('\n').filter(Boolean);
+    const rows = textHeld(p, '.alfred/statistics/l.jsonl').split('\n').filter(Boolean);
     for (const row of ['a1', 'r1', 'r2']) assert.ok(rows.includes(row), `${row} is in the merged ledger`);
     assert.ok(!has(p, 'var/data'));
 });
@@ -433,7 +451,9 @@ test('fixed root plan: it reads and writes nothing, and names each step', () =>
     assert.deepStrictEqual(snapshot(p), before);
     assert.strictEqual(plan.stop, null);
     assert.deepStrictEqual(plan.sources.map((s) => [s.root, s.kept]), [['var/data', ['notes.md']]]);
-    assert.deepStrictEqual(plan.sources[0].steps, [
+    const [first] = plan.sources;
+    assert.ok(first !== undefined, 'the plan holds a source');
+    assert.deepStrictEqual(first.steps, [
         { entry: 'docs', how: 'move', tracked: true }, { entry: '.variables', how: 'move', tracked: false },
         { entry: 'workspace.json', how: 'move', tracked: false }, { entry: 'state', how: 'merge', tracked: false },
         { entry: STORE, how: 'move', tracked: false }, { entry: '.gitignore', how: 'copy', tracked: false },

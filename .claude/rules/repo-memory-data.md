@@ -134,7 +134,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   the next run. `.alfred` is as before: at `project` / `user` scope `/.gitignore` and `/.variables` stay committed (D6),
   and a linked child's `git` text also ignores `/<docs>/.branches/` (D5, `linkedChild`). A root's update names each
   lagging child (D7). The installer keeps it current (`docs.ensureDataIgnore`). THE MOVE
-  (`scripts/install/fixed-root.js`, deleted whole at the support floor): every installer run but `--print-plan` and
+  (`scripts/install/fixed-root.mts`, deleted whole at the support floor): every installer run but `--print-plan` and
   `uninstall` plans from what the reader found and moves the stack's own entries of such a folder - `ROOT_ENTRIES`,
   plus a `.gitignore` carrying the stack's header - into `.alfred` before the run's first write. Entry by entry,
   never one rename of a folder onto `.alfred`; `state/` and `statistics/` merge file by file; `.alfred/.gitignore`
@@ -177,7 +177,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   converts it (`install/workspace.js writeWorkspace`, through `workspace.lock` beside it), naming each older-release
   member that still reads the old file. A garbage `workspace.json` is never written over: the installer refuses, and
   the session start says it once (`docs-session.js`). Both files move into `.alfred` with the
-  rest of an older folder (`fixed-root.js`). The hooks read a member's record under `<member>/.alfred` alone; the
+  rest of an older folder (`fixed-root.mts`). The hooks read a member's record under `<member>/.alfred` alone; the
   installer's `chain()` reads a member through the reader, so a child's lone update still finds a parent whose data
   sits in its older folder, and an ancestor is read with an env that keeps only the account. `workspace.js check-loads` writes its last result, whatever the state, to `<data root>/state/
   workspace-check.json`, which `status` reads. Both stay out of git through the root's `/*`. `<data root>/agents.json`

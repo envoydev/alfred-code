@@ -1918,7 +1918,7 @@ function docsMoveViews({ claudeDir })
 function docsMovePlan({ projectRoot, shared = {}, personal = {}, broken = null, scope = 'project', stamped = false, to, moved = [], ledgered = [], leave = [] })
 {
     const target = normRoot(to);
-    // `moved`: the folders this run's one-time move carried under the data root (fixed-root.js) - a key naming a place
+    // `moved`: the folders this run's one-time move carried under the data root (fixed-root.mts) - a key naming a place
     // under one is read where the move put it.
     const dataBase = target.slice(0, target.lastIndexOf('/'));
     const placed = (v) => { for (const r of moved.map(normRoot)) if (v === r || v.startsWith(`${r}/`)) return `${dataBase}${v.slice(r.length)}`; return v; };

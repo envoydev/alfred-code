@@ -483,7 +483,7 @@ function runLogMode(logFile)
     const stamp = arg('--stamp', stampIn(path.join(root, '.claude')).read || stampIn(root).read);
     const hooksLive = Boolean(running) && running === snapshot && require('./install/stamp.js').readHooksRoute(stamp) === 'plugin';
     // A moved docs root: the session's loaded alfred-docs-root rule still names the old one. A folder carried into
-    // .alfred (fixed-root.js): the session's hooks still write under it.
+    // .alfred (fixed-root.mts): the session's hooks still write under it.
     const docsMoved = /docs root: moved /.test(text) || /^==> +data root: moved /m.test(text);
     console.log(`restart: ${(changed || otherRelease || (hooks > 0 && !hooksLive) || docsMoved) ? 'yes' : 'no'}`);
 }
