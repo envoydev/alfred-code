@@ -1,4 +1,3 @@
-'use strict';
 // A stack RULE's identity across releases - the rule twin of skill-headings.js. A rule has no frontmatter heading, so
 // its identity is its OPENING: the first non-blank line after any frontmatter (what `ruleOpening` in alfred-code.js
 // reads). `meta/rule-openings.json` holds, per rule the stack ships, a hash of every opening it has shipped under that
@@ -10,39 +9,49 @@
 // devops-conventions.md six, so an older copy read as the project's own, was never refreshed, and the report told the
 // user to rename or remove it (audit 2026-10-20 C23, a72fdfbc, b1c22192, e43969a7, 24841a36).
 //
-//   node scripts/install/rule-openings.js [--root <repo>]      writes meta/rule-openings.json
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
+//   node scripts/install/rule-openings.mts [--root <repo>]      writes meta/rule-openings.json
+import crypto from 'node:crypto';
+import fs, { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const FILE = path.join('meta', 'rule-openings.json');
+const require = createRequire(import.meta.url);
+type Openings = Map<string, Set<string>>;
+// The one call of the process edge this file makes: its text when asked for `utf8`, else the bytes (the inferred type reads both as text).
+interface Runtime
+{
+    execCommand(bin: string, argv: string[], options: { encoding: 'utf8'; maxBuffer: number; stdio: string[] }): string;
+    execCommand(bin: string, argv: string[], options: { input: string; maxBuffer: number; stdio: string[] }): Buffer;
+}
+
+export const FILE = path.join('meta', 'rule-openings.json');
 const RULE_PATH = /^(?:stack\/|claude\/)?rules\/([^/]+)\.md$/;
 const ZERO = /^0+$/;
 
 // The first non-blank line after any frontmatter, trailing blanks dropped; null when there is none.
-function openingOf(text)
+export function openingOf(text: unknown): string | null
 {
     const body = String(text).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
     const line = body.split(/\r?\n/).find((l) => l.trim());
     return line ? line.trimEnd() : null;
 }
 
-const openingHash = (opening) => crypto.createHash('sha256').update(opening).digest('hex').slice(0, 16);
+export const openingHash = (opening: string): string => crypto.createHash('sha256').update(opening).digest('hex').slice(0, 16);
 
 // name -> Set of past opening hashes from the source's shipped file; an empty map when it is absent or unreadable (an
 // older source: the current-opening test still runs).
-function pastOpenings(sourceDir)
+export function pastOpenings(sourceDir: string): Openings
 {
     try
     {
         const data = JSON.parse(fs.readFileSync(path.join(sourceDir, FILE), 'utf8'));
-        return new Map(Object.entries(data.rules || {}).map(([name, list]) => [name, new Set(list)]));
+        return new Map(Object.entries<string[]>(data.rules || {}).map(([name, list]): [string, Set<string>] => [name, new Set(list)]));
     }
     catch { return new Map(); }
 }
 
 // True when `text` opens the way the stack's rule `name` opens now (`current`) or once did (the shipped file).
-function stackOpening(name, text, current, past)
+export function stackOpening(name: string, text: unknown, current: unknown, past: Openings): boolean
 {
     const theirs = text == null ? null : openingOf(text);
     if (!theirs) return false;
@@ -51,18 +60,19 @@ function stackOpening(name, text, current, past)
     return Boolean(list && list.has(openingHash(theirs)));
 }
 
-function collect(root)
+export function collect(root: string): Openings
 {
-    const rt = require('./runtime.js');   // every external command through the one Windows-safe spawn (M6)
-    const out = new Map();
-    const add = (name, text) =>
+    const rt = require('./runtime.js') as Runtime;   // every external command through the one Windows-safe spawn (M6)
+    const out: Openings = new Map();
+    const add = (name: string, text: string): void =>
     {
         const opening = openingOf(text);
         if (!opening) return;
-        if (!out.has(name)) out.set(name, new Set());
-        out.get(name).add(openingHash(opening));
+        let hashes = out.get(name);
+        if (!hashes) { hashes = new Set(); out.set(name, hashes); }
+        hashes.add(openingHash(opening));
     };
-    const blobs = new Map();
+    const blobs = new Map<string, string>();
     let raw = '';
     try
     {
@@ -73,9 +83,12 @@ function collect(root)
     for (const line of raw.split('\n'))
     {
         const m = /^:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*\t(.+)$/.exec(line);
-        const p = m && RULE_PATH.exec(m[3]);
+        if (!m) continue;
+        const [, before = '', after = '', changed = ''] = m;
+        const p = RULE_PATH.exec(changed);
         if (!p) continue;
-        for (const blob of [m[1], m[2]]) if (!ZERO.test(blob)) blobs.set(blob, p[1]);
+        const [, ruleName = ''] = p;
+        for (const blob of [before, after]) if (!ZERO.test(blob)) blobs.set(blob, ruleName);
     }
     if (blobs.size)
     {
@@ -89,7 +102,7 @@ function collect(root)
             const head = buf.subarray(at, nl).toString('utf8').split(' ');
             const size = Number(head[2]);
             if (head[1] !== 'blob' || !Number.isFinite(size)) { at = nl + 1; continue; }
-            add(blobs.get(id), buf.subarray(nl + 1, nl + 1 + size).toString('utf8'));
+            add(blobs.get(id) ?? '', buf.subarray(nl + 1, nl + 1 + size).toString('utf8'));
             at = nl + 1 + size + 1;
         }
     }
@@ -107,20 +120,21 @@ function collect(root)
     return out;
 }
 
-function write(root)
+export function write(root: string): { file: string; changed: boolean; names: number; hashes: number }
 {
     const file = path.join(root, FILE);
-    let prior = {};
+    let prior: Record<string, string[]> = {};
     try { prior = JSON.parse(fs.readFileSync(file, 'utf8')).rules || {}; } catch { prior = {}; }
     const found = collect(root);
     for (const [name, list] of Object.entries(prior))
     {
-        if (!found.has(name)) continue;   // no longer shipped
-        for (const h of list) found.get(name).add(h);
+        const held = found.get(name);
+        if (!held) continue;   // no longer shipped
+        for (const h of list) held.add(h);
     }
-    const rules = Object.fromEntries([...found.keys()].sort().map((name) => [name, [...found.get(name)].sort()]));
+    const rules = Object.fromEntries([...found.keys()].sort().map((name) => [name, [...(found.get(name) ?? [])].sort()]));
     const data = {
-        about: 'GENERATED by scripts/install/rule-openings.js - never edit by hand. Per rule the stack ships, the first 16 hex of sha256 over the opening line (the first non-blank line after any frontmatter, trailing blanks dropped) of every text the stack has shipped under that file name. The installer claims a same-named rule copy the stamp does not record when its opening hashes to one of these (M3); scripts/rule-openings.test.js fails when a current opening is missing.',
+        about: 'GENERATED by scripts/install/rule-openings.mts - never edit by hand. Per rule the stack ships, the first 16 hex of sha256 over the opening line (the first non-blank line after any frontmatter, trailing blanks dropped) of every text the stack has shipped under that file name. The installer claims a same-named rule copy the stamp does not record when its opening hashes to one of these (M3); scripts/rule-openings.test.mts fails when a current opening is missing.',
         rules,
     };
     const text = `${JSON.stringify(data, null, 2)}\n`;
@@ -129,12 +143,10 @@ function write(root)
     return { file, changed, names: Object.keys(rules).length, hashes: Object.values(rules).reduce((n, l) => n + l.length, 0) };
 }
 
-if (require.main === module)
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
     const i = process.argv.indexOf('--root');
-    const root = path.resolve(i === -1 ? path.join(__dirname, '..', '..') : process.argv[i + 1]);
+    const root = path.resolve(i === -1 ? path.join(import.meta.dirname, '..', '..') : process.argv[i + 1] as string);   // a `--root` with no value throws here, as it did before
     const r = write(root);
     console.log(`${r.changed ? 'wrote' : 'unchanged'} ${path.relative(root, r.file)} - ${r.names} rule names, ${r.hashes} openings`);
 }
-
-module.exports = { FILE, openingOf, openingHash, pastOpenings, stackOpening, collect, write };

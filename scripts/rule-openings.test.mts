@@ -1,31 +1,30 @@
-'use strict';
-// meta/rule-openings.json and its generator (scripts/install/rule-openings.js): every opening line a stack rule has
+// meta/rule-openings.json and its generator (scripts/install/rule-openings.mts): every opening line a stack rule has
 // shipped, from git history and the working tree, append-only - the rule twin of meta/skill-headings.json, read by the
 // installer's M3 rule claim (audit 2026-10-20 C23). The last case holds the shipped file to the working tree.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { openingOf, openingHash, pastOpenings, stackOpening, write } = require('./install/rule-openings.js');
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { openingHash, openingOf, pastOpenings, stackOpening, write } from './install/rule-openings.mts';
 
-const ROOT = path.join(__dirname, '..');
-const roots = [];
+const ROOT = path.join(import.meta.dirname, '..');
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
-const rule = (opening) => `---\npaths: ["**/*.md"]\n---\n\n${opening}\nmore text\n`;
+const rule = (opening: string): string => `---\npaths: ["**/*.md"]\n---\n\n${opening}\nmore text\n`;
 
 function repo()
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-openings-'));
     roots.push(root);
-    const git = (...a) => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' });
+    const git = (...a: string[]): Buffer => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' });
     git('init', '-q');
     git('config', 'user.email', 't@example.invalid');
     git('config', 'user.name', 't');
     git('config', 'commit.gpgsign', 'false');
-    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
-    const commit = (msg) => { git('add', '-A'); git('commit', '-q', '-m', msg); };
+    const put = (rel: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+    const commit = (msg: string): void => { git('add', '-A'); git('commit', '-q', '-m', msg); };
     return { root, put, commit, git };
 }
 
@@ -54,8 +53,8 @@ test('the generator records every opening a shipped rule had - the rules/ and cl
 
     assert.equal(write(r.root).changed, true);
     const past = pastOpenings(r.root);
-    for (const o of ['first layout', 'second layout', 'v1', 'v2 uncommitted']) assert.ok(past.get('demo').has(openingHash(o)), o);
-    assert.ok(past.get('demo').has('00000000deadbeef'), 'append-only: a hash the file held stays');
+    for (const o of ['first layout', 'second layout', 'v1', 'v2 uncommitted']) assert.ok(past.get('demo')?.has(openingHash(o)), o);
+    assert.ok(past.get('demo')?.has('00000000deadbeef'), 'append-only: a hash the file held stays');
     assert.equal(past.has('gone'), false, 'a name no longer shipped is dropped');
     assert.equal(past.has('notes'), false, 'only .md files are rules');
     assert.equal(write(r.root).changed, false, 'a second run writes nothing');
@@ -82,7 +81,7 @@ test('stackOpening: the current opening or a past one claims; other words, an em
     assert.equal(stackOpening('other', rule('an older opening'), null, past), false, 'a past opening claims only under its own name');
 });
 
-test('meta/rule-openings.json holds every shipped rule\'s CURRENT opening - run `node scripts/install/rule-openings.js` after an opening changes', () =>
+test('meta/rule-openings.json holds every shipped rule\'s CURRENT opening - run `node scripts/install/rule-openings.mts` after an opening changes', () =>
 {
     const past = pastOpenings(ROOT);
     assert.ok(past.size, 'meta/rule-openings.json is missing or unreadable');
@@ -91,6 +90,7 @@ test('meta/rule-openings.json holds every shipped rule\'s CURRENT opening - run 
     {
         const name = file.slice(0, -3);
         const opening = openingOf(fs.readFileSync(path.join(dir, file), 'utf8'));
-        assert.ok(past.get(name) && past.get(name).has(openingHash(opening)), `stack/rules/${file}: its opening is not in meta/rule-openings.json`);
+        assert.ok(opening !== null, `stack/rules/${file}: it has an opening`);
+        assert.ok(past.get(name)?.has(openingHash(opening)), `stack/rules/${file}: its opening is not in meta/rule-openings.json`);
     }
 });

@@ -101,6 +101,6 @@ test('every indented JSON write in the installer and the init settings writers g
         });
     }
     // The helper itself, the plan-out file (alfred-code.js) and the generated meta/rule-openings.json are machine files.
-    const allowed = { 'alfred-code.js': 1, 'json-file.js': 1, 'rule-openings.js': 1 };
+    const allowed = { 'alfred-code.js': 1, 'json-file.js': 1, 'rule-openings.mts': 1 };
     assert.deepStrictEqual(counts, allowed, `indented JSON writes found: ${lines.join(', ')}`);
 });

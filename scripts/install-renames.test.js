@@ -810,7 +810,7 @@ test('seed update: an unrecorded skill copy under an OLDER stack heading is take
 const OLD_MARKDOWN_DOCS = '---\ndescription: Trigger patch - a content edit to any .md misses the doc skills\' keyword triggers, so this glob routes it.\npaths: ["**/*.md"]\n---\n\nAuthoring or restructuring any .md (README, ADR, runbook) - the FIRST action after this rule attaches is the `markdown-style` Skill call, before the write lands (measured: one session regenerated a generated doc with this rule attached and never loaded it) - skip only when it is already in context this session; its\nan older body\n';
 test('seed update: an unrecorded rule copy under an OLDER stack opening is taken over and recorded; the project\'s own rule is kept (C23)', POSIX_ONLY, () =>
 {
-    const { openingOf, openingHash, pastOpenings } = require('./install/rule-openings.js');
+    const { openingOf, openingHash, pastOpenings } = require('./install/rule-openings.mts');
     assert.ok(pastOpenings(ROOT).get('markdown-docs').has(openingHash(openingOf(OLD_MARKDOWN_DOCS))), 'the old opening is in meta/rule-openings.json');
     const own = '---\npaths: ["**/Dockerfile"]\n---\n\nOur own container notes: pin every base image by digest.\n';
     // The state this case protects: a stamp from before library rules, which has no `library-rules:` line at all.
