@@ -1,42 +1,95 @@
-'use strict';
 // The move (workspace roles and variables, T12b - D5, D6, D3's Claude settings; AC7-AC10, AC14's env half, AC23): an
 // install writes the stack's variables into `<data root>/.variables`, an update over 2.12.0 moves them there out of the
 // settings, and git tracks the file at project and user scope. Every case reads the files the run left; an update over
 // an older release runs that release's own installer from a `git archive` of its tag (skipped where the tag is absent).
-const test = require('node:test');
-const assert = require('node:assert');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const rt = require('./install/runtime.mts');
-const { readWorkspaceRecord } = require('./workspace-fixture.mts');
-const layout = require('../stack/hooks/layout.js');
-const variables = require('./install/variables.js');
-const stampLib = require('./install/stamp.js');
-const { DATA_IGNORE_HEAD } = require('../stack/mcp/data-root.js');
-const { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } = require('./seed-sandbox.mts');
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import layoutLib from '../stack/hooks/layout.js';
+import dataRootLib from '../stack/mcp/data-root.js';
+import environmentJson from '../meta/environment.json' with { type: 'json' };
+import migrationsJson from '../meta/migrations.json' with { type: 'json' };
+import * as rt from './install/runtime.mts';
+import stampLib from './install/stamp.js';
+import variablesLib from './install/variables.js';
+import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } from './seed-sandbox.mts';
+import { readWorkspaceRecord } from './workspace-fixture.mts';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+
+// A settings file: the keys this file reads.
+interface SettingsFile
+{
+    env?: Record<string, string>; hooks?: Record<string, { hooks?: { command: string }[] }[]>; permissions?: { deny?: string[] };
+    attribution?: unknown; worktree?: unknown; modelSettings?: Record<string, unknown>; autoMemoryEnabled?: boolean; [key: string]: unknown;
+}
+interface Ledger { env: Record<string, Record<string, string> | undefined> | null; settings: Record<string, Record<string, string> | undefined> | null }
+interface IgnoreVerdict { ignored: boolean; source?: string; line?: number; own?: boolean }
+// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
+interface LayoutApi { MODE_KEYS: string[]; readDotenv(file: string): { values?: Record<string, string> } | null }
+interface VariablesApi
+{
+    show(repo: string, options: { env: Record<string, string> }): { key: string; value: string }[];
+    write(file: string, values: Record<string, string | null>): void;
+    set(dir: string, assignments: string[], options: { scope?: string; env?: Record<string, string>; log: (line: string) => void }): { toSettings: string[]; toLocal: string[]; written: string[] };
+    ignoreVerdict(dir: string, root: string): IgnoreVerdict;
+    ignoredLine(root: string, verdict: IgnoreVerdict): string;
+}
+interface StampApi { readLedger(file: string): Ledger | null; valueHash(value: unknown): string }
+interface DataRootApi { DATA_IGNORE_HEAD: string; ensureRootIgnore(input: { projectDir: string; root: string; env: Record<string, string> }): string }
+// meta/environment.json: the rows this file reads.
+interface EnvironmentFile { env: { key: string; default?: unknown; seed?: boolean }[] }
+const layout = layoutLib as unknown as LayoutApi;
+const variables = variablesLib as unknown as VariablesApi;
+const stamp = stampLib as unknown as StampApi;
+const { DATA_IGNORE_HEAD } = dataRootLib as unknown as DataRootApi;
+const environment: EnvironmentFile = environmentJson;
+
+// One step's answer of a seeded run, and one step's output: a failure where there is none.
+const itemAt = <Item,>(items: readonly Item[], index: number): Item =>
+{
+    const item = items[index];
+    assert.ok(item !== undefined, `entry ${index} exists`);
+    return item;
+};
+// A value a step read that may be absent: a failure where it is.
+const present = <Value,>(value: Value | null | undefined, what: string): Value =>
+{
+    assert.ok(value !== null && value !== undefined, `${what} exists`);
+    return value;
+};
+
+// A settings file the run must have written, and its env block: a failure where there is none.
+const jsonOf = (file: string): SettingsFile => present(json(file), file);
+const envBlock = (data: SettingsFile): Record<string, string> => present(data.env, 'the env block');
+const ROOT = path.join(import.meta.dirname, '..');
 const SEL = 'skill markdown-style\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'local', enabled: true }]);
-const CATALOG = require('../meta/environment.json').env.map((r) => r.key);
+const CATALOG = environment.env.map((r) => r.key);
 // [key, the stack's old seed, the value it resets to] - the env pass's reseed list
-const { reseed: RESEEDS, retired: RETIRED, renames: RENAMES } = require('./install/env-migrations.mts').envMigrations(require('../meta/migrations.json'));
+const { reseed: RESEEDS, retired: RETIRED, renames: RENAMES } = (require('./install/env-migrations.mts') as typeof import('./install/env-migrations.mts')).envMigrations(migrationsJson);
 const SETTINGS_KEYS = ['ALFRED_CODE_HOOKS_OFF'];
 // A `seed: false` row (WORKSPACE, FRESH_SESSION_PAYBACK) is never written into a project, so it never moves either.
-const UNSEEDED = require('../meta/environment.json').env.filter((r) => r.seed === false).map((r) => r.key);
-const DEFAULTS = Object.fromEntries(require('../meta/environment.json').env.map((r) => [r.key, r.default]));
+const UNSEEDED = environment.env.filter((r) => r.seed === false).map((r) => r.key);
+const DEFAULTS: Record<string, unknown> = Object.fromEntries(environment.env.map((r) => [r.key, r.default]));
 const SEEDED = CATALOG.filter((k) => !SETTINGS_KEYS.includes(k) && !UNSEEDED.includes(k));
 const MOVED_LINE = /variables: (\d+) keys moved to \.alfred\/\.variables - a teammate on 2\.12\.0 or older reads none of them until they update; a downgrade needs them put back in \.claude\/settings\.json by hand/;
 
 // B1 of the 2026-11-03 usage audit: an update moves the stack's own old scoring seeds (meta/migrations.json reseeds);
 // every other value an older install holds is carried across unchanged.
 // An older release's keys under the names this release renamed them to (3.11.0: scorer -> scoring), then the reseeds.
-const renamedKey = (k) => (RENAMES.find(([from]) => from === k) || [k, k])[1];
-const reseeded = (env, keepModes = false) =>
+const renamedKey = (k: string): string =>
 {
-    const out = {};
+    const pair: [string, string] = RENAMES.find(([from]) => from === k) || [k, k];
+    return pair[1];
+};
+const reseeded = (env: Record<string, string>, keepModes = false): Record<string, string> =>
+{
+    const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(env)) if (!(renamedKey(k) !== k && Object.hasOwn(env, renamedKey(k)))) out[renamedKey(k)] = v;
     for (const [k, bad, to] of RESEEDS) if (out[k] === bad) out[k] = to;
     // a key retired at the stack's own seed (3.11.0: ALFRED_CODE_AUTO_COMPACT=0) reads as its default once it is gone
@@ -48,32 +101,32 @@ const MODES = layout.MODE_KEYS;
 
 const exportOf = releaseExport;
 // The steps of an update over `tag`: that release installs, this tree updates.
-const over = (tag, n) => ({
+const over = (tag: string, n: number): { seed: string[]; source: string[] } => ({
     seed: [path.join(exportOf(tag) || ROOT, 'scripts', 'install', 'alfred-code.js'), ...Array(n).fill(path.join(ROOT, 'scripts', 'install', 'alfred-code.js'))],
     source: [exportOf(tag) || ROOT, ...Array(n).fill(ROOT)],
 });
 
-const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const readOr = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const envIn = (repo, name) => ((json(path.join(repo, '.claude', name)) || {}).env || {});
-const varsFile = (repo) => path.join(repo, '.alfred', '.variables');
-const varsOf = (repo) => ((layout.readDotenv(varsFile(repo)) || {}).values || {});
-const ignoredExit = (repo, rel) => rt.spawnCommand('git', ['check-ignore', '-q', '--', rel], { cwd: repo, stdio: 'ignore' }).status;
-const acctEnv = (repo) => ({ CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') });
-const effective = (repo) => Object.fromEntries(variables.show(repo, { env: acctEnv(repo) }).map((r) => [r.key, r.value]));
-const ledgerOf = (repo) => stampLib.readLedger(path.join(repo, '.claude', 'alfred-code.stamp')) || {};
-const settingsName = (scope) => (scope === 'local' ? 'settings.local.json' : 'settings.json');
-const catalogIn = (env) => Object.keys(env).filter((k) => CATALOG.includes(k)).sort();
+const json = (file: string): SettingsFile | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile; } catch { return null; } };
+const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const envIn = (repo: string, name: string): Record<string, string> => ((json(path.join(repo, '.claude', name)) || {}).env || {});
+const varsFile = (repo: string): string => path.join(repo, '.alfred', '.variables');
+const varsOf = (repo: string): Record<string, string> => ((layout.readDotenv(varsFile(repo)) || {}).values || {});
+const ignoredExit = (repo: string, rel: string): number | null => rt.spawnCommand('git', ['check-ignore', '-q', '--', rel], { cwd: repo, stdio: 'ignore' }).status;
+const acctEnv = (repo: string): Record<string, string> => ({ CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') });
+const effective = (repo: string): Record<string, string> => Object.fromEntries(variables.show(repo, { env: acctEnv(repo) }).map((r) => [r.key, r.value]));
+const ledgerOf = (repo: string): Partial<Ledger> => stamp.readLedger(path.join(repo, '.claude', 'alfred-code.stamp')) || {};
+const settingsName = (scope: string): string => (scope === 'local' ? 'settings.local.json' : 'settings.json');
+const catalogIn = (env: Record<string, string>): string[] => Object.keys(env).filter((k) => CATALOG.includes(k)).sort();
 // The instrumentation hook's wired command lines, read from both settings files' hooks - an older release wired them in
 // settings.json, this one in settings.local.json at every scope (mode v2 stage 2), so an entry left in either counts.
-const instrumentCommands = (repo) => ['settings.local.json', 'settings.json'].flatMap((name) => Object.values((json(path.join(repo, '.claude', name)) || {}).hooks || {}))
+const instrumentCommands = (repo: string): string[] => ['settings.local.json', 'settings.json'].flatMap((name) => Object.values((json(path.join(repo, '.claude', name)) || {}).hooks || {}))
     .flat().flatMap((entry) => entry.hooks || []).map((h) => h.command).filter((c) => /instrument-tool-usage/.test(c));
 
 // Every file under the repo but .git, with its sha256 - the stamp read without its two run times.
-function treeHash(dir)
+function treeHash(dir: string): string
 {
-    const rows = [];
-    const walk = (d) =>
+    const rows: string[] = [];
+    const walk = (d: string): void =>
     {
         for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)))
         {
@@ -144,18 +197,18 @@ test('an update\'s --docs-versioning and --memory lines name .variables, where t
         plugins: PLUGINS, args: [[], ['--installed-only', '--docs-versioning', 'local', '--memory', 'custom']],
         each: (repo) => ({ vars: varsOf(repo), env: envIn(repo, 'settings.json') }),
     });
-    assert.match(outs[1], /^==> {3}\.variables env: ALFRED_CODE_DOCS_VERSIONING 'git' -> 'local' \(--docs-versioning\)$/m, outs[1]);
-    assert.match(outs[1], /^==> {3}\.variables env: ALFRED_CODE_MEMORY '[a-z]+' -> 'custom'/m, outs[1]);
-    assert.doesNotMatch(outs[1], /settings\.json env: ALFRED_CODE_(DOCS_VERSIONING|MEMORY)\b/);
-    assert.strictEqual(steps[1].vars.ALFRED_CODE_DOCS_VERSIONING, 'local');
-    assert.strictEqual(steps[1].vars.ALFRED_CODE_MEMORY, 'custom');
-    assert.ok(!Object.hasOwn(steps[1].env, 'ALFRED_CODE_DOCS_VERSIONING') && !Object.hasOwn(steps[1].env, 'ALFRED_CODE_MEMORY'));
+    assert.match(itemAt(outs, 1), /^==> {3}\.variables env: ALFRED_CODE_DOCS_VERSIONING 'git' -> 'local' \(--docs-versioning\)$/m, itemAt(outs, 1));
+    assert.match(itemAt(outs, 1), /^==> {3}\.variables env: ALFRED_CODE_MEMORY '[a-z]+' -> 'custom'/m, itemAt(outs, 1));
+    assert.doesNotMatch(itemAt(outs, 1), /settings\.json env: ALFRED_CODE_(DOCS_VERSIONING|MEMORY)\b/);
+    assert.strictEqual(itemAt(steps, 1).vars.ALFRED_CODE_DOCS_VERSIONING, 'local');
+    assert.strictEqual(itemAt(steps, 1).vars.ALFRED_CODE_MEMORY, 'custom');
+    assert.ok(!Object.hasOwn(itemAt(steps, 1).env, 'ALFRED_CODE_DOCS_VERSIONING') && !Object.hasOwn(itemAt(steps, 1).env, 'ALFRED_CODE_MEMORY'));
 });
 
 // AC17: the guard key never moves (D7) - a fresh install over a settings file that holds it, and an update over v2.12.0.
 // Mode v2 stage 2: the off-list's home is settings.local.json at every scope; an older release's sat in settings.json.
 const OFF = 'ALFRED_CODE_HOOKS_OFF';
-const putOff = (repo, name = 'settings.local.json') =>
+const putOff = (repo: string, name = 'settings.local.json'): void =>
 {
     const f = path.join(repo, '.claude', name);
     const data = json(f) || {};
@@ -166,8 +219,8 @@ const putOff = (repo, name = 'settings.local.json') =>
 test('AC17: HOOKS_OFF is in settings.local.json after a fresh install, never in .variables', POSIX_ONLY, () =>
 {
     const { outs, steps } = seedRun(['install'], SEL, { plugins: PLUGINS, prepare: (repo) => putOff(repo), each: (repo) => ({ env: envIn(repo, 'settings.local.json'), vars: varsOf(repo) }) });
-    assert.strictEqual(steps[0].env[OFF], 'docs-session:gate', outs[0]);
-    assert.ok(Object.keys(steps[0].vars).length > 0 && !Object.hasOwn(steps[0].vars, OFF), JSON.stringify(steps[0].vars));
+    assert.strictEqual(itemAt(steps, 0).env[OFF], 'docs-session:gate', itemAt(outs, 0));
+    assert.ok(Object.keys(itemAt(steps, 0).vars).length > 0 && !Object.hasOwn(itemAt(steps, 0).vars, OFF), JSON.stringify(itemAt(steps, 0).vars));
 });
 
 // The user's off-list an older release left in settings.json is changed since its ledger hash, so it stays there; the
@@ -178,10 +231,10 @@ test('AC17: HOOKS_OFF the user set in settings.json under v2.12.0 stays in effec
         plugins: PLUGINS, ...over('v2.12.0', 1), args: [[], ['--installed-only']],
         each: (repo, i) => { if (i === 0) putOff(repo, 'settings.json'); return { env: envIn(repo, 'settings.json'), local: envIn(repo, 'settings.local.json'), vars: varsOf(repo) }; },
     });
-    assert.strictEqual(steps[1].env[OFF], 'docs-session:gate', outs[1]);
-    const effectiveOff = Object.hasOwn(steps[1].local, OFF) ? steps[1].local[OFF] : steps[1].env[OFF];
-    assert.strictEqual(effectiveOff, 'docs-session:gate', `the local file shadows the user's off-list: ${JSON.stringify(steps[1].local)}\n${outs[1]}`);
-    assert.ok(Object.keys(steps[1].vars).length > 0 && !Object.hasOwn(steps[1].vars, OFF), JSON.stringify(steps[1].vars));
+    assert.strictEqual(itemAt(steps, 1).env[OFF], 'docs-session:gate', itemAt(outs, 1));
+    const effectiveOff = Object.hasOwn(itemAt(steps, 1).local, OFF) ? itemAt(steps, 1).local[OFF] : itemAt(steps, 1).env[OFF];
+    assert.strictEqual(effectiveOff, 'docs-session:gate', `the local file shadows the user's off-list: ${JSON.stringify(itemAt(steps, 1).local)}\n${itemAt(outs, 1)}`);
+    assert.ok(Object.keys(itemAt(steps, 1).vars).length > 0 && !Object.hasOwn(itemAt(steps, 1).vars, OFF), JSON.stringify(itemAt(steps, 1).vars));
 });
 
 for (const scope of ['project', 'user', 'local'])
@@ -198,22 +251,26 @@ for (const scope of ['project', 'user', 'local'])
                 shared: json(path.join(repo, '.claude', 'settings.json')), local: json(path.join(repo, '.claude', 'settings.local.json')),
             }),
         });
-        const [before, after, again] = steps;
+        const before = itemAt(steps, 0);
+        const after = itemAt(steps, 1);
+        const again = itemAt(steps, 2);
         if (scope !== 'local')
         {
             // Mode v2 stage 2: v2.12.0 wrote the stack's rows into settings.json; the update moves them to settings.local.json,
             // and settings.json keeps only the user's (the export wrote none). the update drops the seat deny rows (a seat is a copy now).
-            const isSeatRow = (r) => /^Agent\(alfred-code:/.test(r);    // a seat is a copy now: the update takes the rows out, it does not move them
+            const isSeatRow = (r: string): boolean => /^Agent\(alfred-code:/.test(r);    // a seat is a copy now: the update takes the rows out, it does not move them
+            const afterLocal = present(after.local, 'settings.local.json after the update');
+            const beforeShared = present(before.shared, 'settings.json before the update');
             assert.deepStrictEqual(after.shared || {}, {}, `a stack row stayed in settings.json: ${JSON.stringify(after.shared)}`);
-            assert.strictEqual(after.local.env[OFF], before.shared.env[OFF], 'the off-list moved to settings.local.json');
-            assert.deepStrictEqual(after.local.permissions.deny, before.shared.permissions.deny.filter((r) => !isSeatRow(r)));
-            assert.deepStrictEqual([after.local.attribution, after.local.worktree], [before.shared.attribution, before.shared.worktree]);
+            assert.strictEqual(envBlock(afterLocal)[OFF], envBlock(beforeShared)[OFF], 'the off-list moved to settings.local.json');
+            assert.deepStrictEqual(present(afterLocal.permissions, 'permissions').deny, present(present(beforeShared.permissions, 'permissions').deny, 'deny rows').filter((r) => !isSeatRow(r)));
+            assert.deepStrictEqual([afterLocal.attribution, afterLocal.worktree], [beforeShared.attribution, beforeShared.worktree]);
             assert.ok(Object.hasOwn(after.ledger['settings.local.json'] || {}, OFF), 'the off-list\'s ledger row names settings.local.json');
         }
-        assert.deepStrictEqual(after.effective, reseeded(before.effective, scope === 'local'), outs[1]);   // a mode in the mode file stays as it is
+        assert.deepStrictEqual(after.effective, reseeded(before.effective, scope === 'local'), itemAt(outs, 1));   // a mode in the mode file stays as it is
         assert.deepStrictEqual([after.effective.ALFRED_CODE_SCORING, after.effective.ALFRED_CODE_SCORING_OUTPUTS], ['1', 'designer-plan'], 'the old scoring seeds moved');
         // at local scope the mode file is the stack's file: its mode keys stay there, as v2.12.0 left them (its old SCORER 0 seed reset)
-        const stays = (k) => scope === 'local' && MODES.includes(renamedKey(k));
+        const stays = (k: string): boolean => scope === 'local' && MODES.includes(renamedKey(k));
         assert.deepStrictEqual(catalogIn(after.env).filter((k) => !SETTINGS_KEYS.includes(k) && !stays(k)), [], JSON.stringify(after.env));
         const want = reseeded(before.env);
         for (const key of SEEDED.filter((k) => !stays(k))) assert.strictEqual(after.vars[key], want[key], `${key} did not move unchanged`);
@@ -223,17 +280,18 @@ for (const scope of ['project', 'user', 'local'])
         for (const [key, hash] of moved)
         {
             const now = renamedKey(key);
-            assert.strictEqual((after.ledger['.variables'] || {})[now], want[now] === before.env[key] ? hash : stampLib.valueHash(want[now]), `${key}'s ledger row did not follow it`);
+            assert.strictEqual((after.ledger['.variables'] || {})[now], want[now] === before.env[key] ? hash : stamp.valueHash(want[now]), `${key}'s ledger row did not follow it`);
         }
         for (const [key] of moved) assert.ok(!Object.hasOwn(after.ledger[file] || {}, key), `${key} is still ledgered under ${file}`);
         assert.strictEqual(after.ignored, scope === 'local' ? 0 : 1);
-        if (scope !== 'local') assert.match(after.dataIgnore, /^!\/\.variables$/m, 'the data root\'s own file re-includes .variables');
-        else assert.doesNotMatch(after.dataIgnore, /\.variables/, 'a local-scope run never adds !/.variables');
+        const dataIgnore = present(after.dataIgnore, 'the data root\'s .gitignore');
+        if (scope !== 'local') assert.match(dataIgnore, /^!\/\.variables$/m, 'the data root\'s own file re-includes .variables');
+        else assert.doesNotMatch(dataIgnore, /\.variables/, 'a local-scope run never adds !/.variables');
         assert.strictEqual(again.tree, after.tree, 'the second update changed a file');
         // The close line: once, at project and user scope, on the run that moved.
-        if (scope === 'local') assert.doesNotMatch(outs[1], MOVED_LINE);
-        else assert.strictEqual(Number((MOVED_LINE.exec(outs[1]) || [])[1]), moved.length, outs[1]);
-        assert.doesNotMatch(outs[2], MOVED_LINE, 'nothing moved, so no line');
+        if (scope === 'local') assert.doesNotMatch(itemAt(outs, 1), MOVED_LINE);
+        else assert.strictEqual(Number((MOVED_LINE.exec(itemAt(outs, 1)) || [])[1]), moved.length, itemAt(outs, 1));
+        assert.doesNotMatch(itemAt(outs, 2), MOVED_LINE, 'nothing moved, so no line');
     });
 }
 
@@ -249,24 +307,27 @@ test('AC8: an update over a v2.12.0 export whose own .gitignore line .alfred/ ig
     });
     // unchanged but for the renamed scoring keys, the two old scoring seeds the update moves (B1) and a key retired whatever its value
     // (complexity stage 1 B9: v2.12.0 seeded ALFRED_CODE_FORGE_WATCH)
-    const before = JSON.parse(steps[0].settings);
-    before.env = reseeded(before.env);
-    const raw = JSON.parse(steps[0].settings).env;
+    const beforeText = present(itemAt(steps, 0).settings, 'settings.json before the update');
+    const before = JSON.parse(beforeText) as SettingsFile;
+    before.env = reseeded(envBlock(before));
+    const raw = envBlock(JSON.parse(beforeText) as SettingsFile);
     for (const [key, onlyWhen] of RETIRED) if (onlyWhen == null || raw[key] === onlyWhen) delete before.env[key];
     // and the modes: a stack seed of one is never carried into the mode file (it equals the default the loader reads)
     for (const key of MODES) delete before.env[key];
     // and the seat deny rows: a seat is a copy now, so the update takes them out
-    before.permissions.deny = before.permissions.deny.filter((r) => !/^Agent\(alfred-code:/.test(r));
+    const beforePermissions = present(before.permissions, 'permissions');
+    beforePermissions.deny = present(beforePermissions.deny, 'deny rows').filter((r) => !/^Agent\(alfred-code:/.test(r));
     // the move writes the rows in its own order, so the top-level and env keys are compared in order of name; the layout byte for byte
-    const byName = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
-    const sorted = (o) => byName({ ...o, env: byName(o.env) });
-    const after = JSON.parse(steps[1].local);
-    assert.strictEqual(steps[1].local, `${JSON.stringify(after, null, 2)}\n`, 'the layout');
-    assert.strictEqual(JSON.stringify(sorted(after), null, 2), JSON.stringify(sorted(before), null, 2), outs[1]);
-    assert.deepStrictEqual(JSON.parse(steps[1].settings || '{}'), {}, 'settings.json keeps none of the stack\'s rows');
-    assert.strictEqual(steps[1].vars, false, 'a .variables was written under an ignored data root');
-    assert.match(outs[1], /!! variables: \.alfred\/\.variables is ignored by \.gitignore:1 - the keys are kept in settings\.local\.json/, outs[1]);
-    assert.doesNotMatch(outs[1], MOVED_LINE);
+    const byName = (o: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+    const sorted = (o: SettingsFile): Record<string, unknown> => byName({ ...o, env: byName(envBlock(o)) });
+    const localText = present(itemAt(steps, 1).local, 'settings.local.json after the update');
+    const after = JSON.parse(localText) as SettingsFile;
+    assert.strictEqual(localText, `${JSON.stringify(after, null, 2)}\n`, 'the layout');
+    assert.strictEqual(JSON.stringify(sorted(after), null, 2), JSON.stringify(sorted(before), null, 2), itemAt(outs, 1));
+    assert.deepStrictEqual(JSON.parse(itemAt(steps, 1).settings || '{}'), {}, 'settings.json keeps none of the stack\'s rows');
+    assert.strictEqual(itemAt(steps, 1).vars, false, 'a .variables was written under an ignored data root');
+    assert.match(itemAt(outs, 1), /!! variables: \.alfred\/\.variables is ignored by \.gitignore:1 - the keys are kept in settings\.local\.json/, itemAt(outs, 1));
+    assert.doesNotMatch(itemAt(outs, 1), MOVED_LINE);
 });
 
 // Mode v2 stage 2 (Ruling 12): at project scope a variable in settings.local.json is this machine's override and never
@@ -281,8 +342,8 @@ test('the one-way gate: a value .variables cannot hold keeps its settings.local.
             if (i !== 0) return null;
             variables.write(varsFile(repo), { [KEY]: null });
             const f = path.join(repo, '.claude', 'settings.local.json');
-            const data = json(f);
-            data.env[KEY] = 'plan\ndesign';
+            const data = jsonOf(f);
+            envBlock(data)[KEY] = 'plan\ndesign';
             fs.writeFileSync(f, `${JSON.stringify(data, null, 2)}\n`);
             return null;
         },
@@ -290,9 +351,9 @@ test('the one-way gate: a value .variables cannot hold keeps its settings.local.
     });
     assert.strictEqual(result.env[KEY], 'plan\ndesign');
     assert.ok(!Object.hasOwn(result.vars, KEY));
-    assert.doesNotMatch(result.text, /^design$/m, 'half a value reached the file');
-    assert.strictEqual((outs[1].match(/!! variables:/g) || []).length, 1, outs[1]);
-    assert.match(outs[1], new RegExp(`!! variables: ${KEY} [^\\n]*kept in settings\\.local\\.json`), outs[1]);
+    assert.doesNotMatch(present(result.text, '.variables'), /^design$/m, 'half a value reached the file');
+    assert.strictEqual((itemAt(outs, 1).match(/!! variables:/g) || []).length, 1, itemAt(outs, 1));
+    assert.match(itemAt(outs, 1), new RegExp(`!! variables: ${KEY} [^\\n]*kept in settings\\.local\\.json`), itemAt(outs, 1));
 });
 
 test('AC9: an update over a v2.10.0 export applies the renames, then moves, and writes no workspace file', skipWithout('v2.10.0'), () =>
@@ -302,8 +363,8 @@ test('AC9: an update over a v2.10.0 export applies the renames, then moves, and 
         args: [['--scope', 'project'], ['--scope', 'project', '--installed-only']],
         each: (repo) => ({ env: envIn(repo, 'settings.json'), vars: varsOf(repo), effective: effective(repo), ws: readWorkspaceRecord(repo).state !== 'absent' }),
     });
-    const [, after] = steps;
-    assert.deepStrictEqual(Object.keys(after.env).filter((k) => k.startsWith('ALFRED_CODE_') && !SETTINGS_KEYS.includes(k)), [], outs[1]);
+    const after = itemAt(steps, 1);
+    assert.deepStrictEqual(Object.keys(after.env).filter((k) => k.startsWith('ALFRED_CODE_') && !SETTINGS_KEYS.includes(k)), [], itemAt(outs, 1));
     for (const key of SEEDED) assert.ok(Object.hasOwn(after.vars, key), `${key} is not in .variables`);
     assert.ok(Object.keys(after.vars).every((k) => CATALOG.includes(k)), `an old name reached .variables: ${Object.keys(after.vars).join(',')}`);
     assert.strictEqual(after.ws, false);
@@ -321,17 +382,17 @@ test('AC10: a hand-typed value stays in settings.json and applies, a non-catalog
             if (i === 0)
             {
                 const f = path.join(repo, '.claude', 'settings.json');
-                const data = json(f);
-                Object.assign(data.env, { ALFRED_CODE_SCORING_LEVEL: '95', ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '/elsewhere/repo' });
+                const data = jsonOf(f);
+                Object.assign(envBlock(data), { ALFRED_CODE_SCORING_LEVEL: '95', ALFRED_CODE_ALLOW_WRITE_OUTSIDE: '/elsewhere/repo' });
                 fs.writeFileSync(f, `${JSON.stringify(data, null, 2)}\n`);
-                fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), `${JSON.stringify({ env: { ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_HISTORY: data.env.ALFRED_CODE_HISTORY } }, null, 2)}\n`);
+                fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), `${JSON.stringify({ env: { ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_HISTORY: envBlock(data).ALFRED_CODE_HISTORY } }, null, 2)}\n`);
                 return null;
             }
             return { env: envIn(repo, 'settings.json'), local: envIn(repo, 'settings.local.json'), vars: varsOf(repo), ledger: ledgerOf(repo).env || {}, effective: effective(repo) };
         },
     });
-    const got = steps[1];
-    assert.strictEqual(got.effective.ALFRED_CODE_SCORING_LEVEL, '95', outs[1]);
+    const got = present(itemAt(steps, 1), 'the update\'s read-back');
+    assert.strictEqual(got.effective.ALFRED_CODE_SCORING_LEVEL, '95', itemAt(outs, 1));
     assert.strictEqual(got.env.ALFRED_CODE_SCORING_LEVEL, '95', 'the typed value left settings.json');
     assert.ok(!Object.hasOwn(got.vars, 'ALFRED_CODE_SCORING_LEVEL') && !Object.hasOwn(got.local, 'ALFRED_CODE_SCORING_LEVEL'), 'a copy shadows the typed value');
     assert.ok(!Object.hasOwn(got.ledger['.variables'] || {}, 'ALFRED_CODE_SCORING_LEVEL'), 'a hand-typed value was ledgered as the stack\'s');
@@ -344,7 +405,7 @@ test('AC10: a hand-typed value stays in settings.json and applies, a non-catalog
     assert.strictEqual(got.local.ALFRED_CODE_HISTORY, got.effective.ALFRED_CODE_HISTORY, 'the equal copy changed value');
     assert.strictEqual(got.effective.ALFRED_CODE_TURN_CHECK, '1');
     // Task 4's ruling (keepOwn hands moveVariables no held keys): an override left in place is no move, so no line names it.
-    assert.doesNotMatch(outs[1], /variables: ALFRED_CODE_TURN_CHECK set in/, outs[1]);
+    assert.doesNotMatch(itemAt(outs, 1), /variables: ALFRED_CODE_TURN_CHECK set in/, itemAt(outs, 1));
 });
 
 test('AC10: a local-scope run leaves a tracked settings.json byte-identical and seeds none of its keys', POSIX_ONLY, () =>
@@ -379,9 +440,12 @@ test('AC16 (installer half): a local-scope run over a tracked .variables writes 
             return { text: readOr(varsFile(repo)), local: envIn(repo, 'settings.local.json') };
         },
     });
-    assert.strictEqual(steps[1].text, steps[0], outs[1]);
-    assert.ok(!Object.hasOwn(steps[1].local, 'ALFRED_CODE_MEMORY'), JSON.stringify(steps[1].local));
-    assert.match(outs[1], /!! variables: ALFRED_CODE_MEMORY - \.variables is tracked here; change it with the team \(no \.variables\.local yet\)/, outs[1]);
+    const first = itemAt(steps, 0);
+    const second = itemAt(steps, 1);
+    assert.ok(typeof second === 'object' && second !== null, 'the update read .variables and the local settings');
+    assert.strictEqual(second.text, first, itemAt(outs, 1));
+    assert.ok(!Object.hasOwn(second.local, 'ALFRED_CODE_MEMORY'), JSON.stringify(second.local));
+    assert.match(itemAt(outs, 1), /!! variables: ALFRED_CODE_MEMORY - \.variables is tracked here; change it with the team \(no \.variables\.local yet\)/, itemAt(outs, 1));
 });
 
 for (const scope of ['project', 'local'])
@@ -390,8 +454,8 @@ for (const scope of ['project', 'local'])
     {
         // Mode v2 stage 2: v2.12.0 wrote these rows into settings.json at project scope; from the update on they sit in
         // settings.local.json at every scope, and settings.json keeps none of them.
-        const fileAt = (i) => (scope === 'local' || i > 0 ? 'settings.local.json' : 'settings.json');
-        const claudeOwn = (repo, file) =>
+        const fileAt = (i: number): string => (scope === 'local' || i > 0 ? 'settings.local.json' : 'settings.json');
+        const claudeOwn = (repo: string, file: string): string =>
         {
             const data = json(path.join(repo, '.claude', file)) || {};
             return JSON.stringify({ modelSettings: data.modelSettings, autoMemoryEnabled: data.autoMemoryEnabled });
@@ -406,21 +470,24 @@ for (const scope of ['project', 'local'])
                 return got;
             },
         });
-        const [before, after, again, off] = steps;
+        const before = itemAt(steps, 0);
+        const after = itemAt(steps, 1);
+        const again = itemAt(steps, 2);
+        const off = itemAt(steps, 3);
         assert.ok(/autoCompactWindow/.test(before.own) && /"autoMemoryEnabled":false/.test(before.own), before.own);
         // Mode commands v2: the windows are writeModes's now (the team's 1 copied into the mode file once), never ledgered
-        const windows = (own) => JSON.stringify(JSON.parse(own).modelSettings);
+        const windows = (own: string): string => JSON.stringify(JSON.parse(own).modelSettings);
         // each window v2.12.0 wrote is kept as it was; a model the table gained since (claude-fable-5-2) gets its own row beside them
-        const windowsNamedIn = (own, from) => JSON.stringify(Object.fromEntries(Object.keys(JSON.parse(from).modelSettings)
-            .map((id) => [id, JSON.parse(own).modelSettings[id]])));
-        assert.strictEqual(windowsNamedIn(after.own, before.own), windows(before.own), outs[1]);
+        const windowsNamedIn = (own: string, from: string): string => JSON.stringify(Object.fromEntries(Object.keys((JSON.parse(from) as SettingsFile).modelSettings ?? {})
+            .map((id) => [id, ((JSON.parse(own) as SettingsFile).modelSettings ?? {})[id]])));
+        assert.strictEqual(windowsNamedIn(after.own, before.own), windows(before.own), itemAt(outs, 1));
         assert.match(after.own, /"autoMemoryEnabled":false/);
-        const noWindows = (rows) => Object.fromEntries(Object.entries(rows).filter(([k]) => !k.startsWith('modelSettings.')));
+        const noWindows = (rows: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(rows).filter(([k]) => !k.startsWith('modelSettings.')));
         assert.deepStrictEqual(after.settingsRows, noWindows(before.settingsRows));
         if (scope !== 'local') assert.strictEqual(after.shared, '{}', 'settings.json keeps no window or memory row');
         assert.strictEqual(again.tree, after.tree, 'the second update changed a file');
         // a 0 in .variables no longer moves them: the mode file's own 1 is the switch (/alfred-code:mode:auto-compact off)
-        assert.strictEqual(windows(off.own), windows(after.own), outs[3]);
+        assert.strictEqual(windows(off.own), windows(after.own), itemAt(outs, 3));
         assert.match(off.own, /"autoMemoryEnabled":false/);
     });
 }
@@ -441,9 +508,9 @@ test('AC19: instrumentation on the copy route logs with ALFRED_CODE_INSTRUMENT=1
         plugins: PLUGINS, args: ['--scope', 'project'], env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' },
         inspect: (repo) =>
         {
-            const [command] = instrumentCommands(repo);
+            const command = present(instrumentCommands(repo)[0], 'the instrumentation hook the copy route wired');
             const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ALFRED_CODE_')));
-            const fire = (session) =>
+            const fire = (session: string): boolean =>
             {
                 rt.spawnCommand('sh', ['-c', command], { cwd: repo, input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: session, tool_name: 'Read', tool_input: { file_path: 'a.txt' } }), encoding: 'utf8', env: { ...env, CLAUDE_PROJECT_DIR: repo, ...acctEnv(repo) } });
                 return fs.existsSync(path.join(repo, '.alfred', 'statistics', 'tools-usage', `${session}.jsonl`));
@@ -467,10 +534,10 @@ test('an update over a v2.12.0 copy-route install replaces the gated instrumenta
         args: [['--scope', 'project'], ['--scope', 'project', '--installed-only'], ['--scope', 'project', '--installed-only']],
         each: (repo) => ({ commands: instrumentCommands(repo), tree: treeHash(repo) }),
     });
-    assert.ok(steps[0].commands.some((c) => /\|\|/.test(c)), `v2.12.0 wired no gated entry: ${steps[0].commands.join('\n')}`);
-    assert.strictEqual(steps[1].commands.length, steps[0].commands.length, outs[1]);
-    for (const c of steps[1].commands) assert.doesNotMatch(c, /\[ .*\] \|\|/, c);
-    assert.strictEqual(steps[2].tree, steps[1].tree);
+    assert.ok(itemAt(steps, 0).commands.some((c) => /\|\|/.test(c)), `v2.12.0 wired no gated entry: ${itemAt(steps, 0).commands.join('\n')}`);
+    assert.strictEqual(itemAt(steps, 1).commands.length, itemAt(steps, 0).commands.length, itemAt(outs, 1));
+    for (const c of itemAt(steps, 1).commands) assert.doesNotMatch(c, /\[ .*\] \|\|/, c);
+    assert.strictEqual(itemAt(steps, 2).tree, itemAt(steps, 1).tree);
 });
 
 test('a move off local adds !/.variables and the file is then tracked; an update at local scope never adds it', POSIX_ONLY, () =>
@@ -479,24 +546,25 @@ test('a move off local adds !/.variables and the file is then tracked; an update
         plugins: PLUGINS, args: [['--scope', 'local'], ['--scope', 'local', '--installed-only'], ['--scope', 'project', '--installed-only']],
         each: (repo) => ({ dataIgnore: readOr(path.join(repo, '.alfred', '.gitignore')), ignored: ignoredExit(repo, '.alfred/.variables'), vars: varsOf(repo) }),
     });
-    for (const i of [0, 1]) { assert.doesNotMatch(steps[i].dataIgnore, /\.variables/); assert.strictEqual(steps[i].ignored, 0); }
-    assert.match(steps[2].dataIgnore, /^!\/\.variables$/m);
-    assert.strictEqual(steps[2].ignored, 1);
-    assert.deepStrictEqual(Object.keys(steps[2].vars).sort(), [...SEEDED].sort());
+    for (const i of [0, 1]) { assert.doesNotMatch(present(itemAt(steps, i).dataIgnore, 'the data ignore'), /\.variables/); assert.strictEqual(itemAt(steps, i).ignored, 0); }
+    assert.match(present(itemAt(steps, 2).dataIgnore, 'the data ignore'), /^!\/\.variables$/m);
+    assert.strictEqual(itemAt(steps, 2).ignored, 1);
+    assert.deepStrictEqual(Object.keys(itemAt(steps, 2).vars).sort(), [...SEEDED].sort());
 });
 
 // T12c (AC22): copy.js reads the docs mode through the loader, so the ignore step sees the value this run just wrote into
 // .variables - at local scope too, where a project's docs are kept out of git only when the flag says so.
-for (const [scope, mode, shape] of [['project', 'git', /the docs under it are committed \(ALFRED_CODE_DOCS_VERSIONING=git\)/], ['local', 'local', /the docs under it are too \(ALFRED_CODE_DOCS_VERSIONING=local\)/]])
+const DOCS_SHAPES: [string, string, RegExp][] = [['project', 'git', /the docs under it are committed \(ALFRED_CODE_DOCS_VERSIONING=git\)/], ['local', 'local', /the docs under it are too \(ALFRED_CODE_DOCS_VERSIONING=local\)/]];
+for (const [scope, mode, shape] of DOCS_SHAPES)
 {
     test(`a fresh install with --docs-versioning ${mode} writes the ${mode}-shaped data ignore (${scope} scope)`, POSIX_ONLY, () =>
     {
-        const { result } = seedRun('install', SEL, {
+        const { result } = seedRun<{ ignore: string | null; vars: Record<string, string> }>('install', SEL, {
             plugins: PLUGINS, args: ['--scope', scope, '--docs-versioning', mode],
             inspect: (repo) => ({ ignore: readOr(path.join(repo, '.alfred', '.gitignore')), vars: varsOf(repo) }),
         });
         assert.strictEqual(result.vars.ALFRED_CODE_DOCS_VERSIONING, mode);
-        assert.match(result.ignore || '', shape, result.ignore);
+        assert.match(present(result.ignore, 'the data ignore'), shape);
     });
 }
 
@@ -505,7 +573,7 @@ test('ensureRootIgnore writes no !/.variables', () =>
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'root-ignore-'));
     try
     {
-        const dataRoot = require('../stack/mcp/data-root.js');
+        const dataRoot = require('../stack/mcp/data-root.js') as DataRootApi;
         assert.strictEqual(dataRoot.ensureRootIgnore({ projectDir: dir, root: '.alfred', env: { CLAUDE_CONFIG_DIR: path.join(dir, 'acct') } }), 'written');
         assert.doesNotMatch(fs.readFileSync(path.join(dir, '.alfred', '.gitignore'), 'utf8'), /\.variables/);
     }
@@ -525,7 +593,7 @@ test('a configure set where the user\'s .alfred/ line ignores the data root writ
         const team = '{\n  "env": {\n    "TEAM": "1"\n  }\n}\n';
         fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), team);
         fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_HISTORY: '5' } }));
-        const lines = [];
+        const lines: string[] = [];
         const got = variables.set(dir, ['ALFRED_CODE_SCORING_LEVEL=90', 'ALFRED_CODE_HISTORY=7'], { scope: 'project', env: { CLAUDE_CONFIG_DIR: path.join(dir, 'acct') }, log: (l) => lines.push(l) });
         assert.deepStrictEqual([got.toSettings, got.toLocal, got.written], [['ALFRED_CODE_SCORING_LEVEL'], ['ALFRED_CODE_HISTORY'], []]);
         assert.deepStrictEqual(envIn(dir, 'settings.local.json'), { ALFRED_CODE_HISTORY: '7', ALFRED_CODE_SCORING_LEVEL: '90' }, 'one write lost the other');
@@ -583,7 +651,7 @@ test('variables.ignoreVerdict reads -q for the verdict and -v only for the rule\
 test('the one-time move of an older data root carries .variables to .alfred with its values; a re-run changes nothing', POSIX_ONLY, () =>
 {
     const update = ['--scope', 'project', '--installed-only'];
-    const level = (repo, rel) => ((layout.readDotenv(path.join(repo, ...rel.split('/'), '.variables')) || {}).values || {}).ALFRED_CODE_SCORING_LEVEL;
+    const level = (repo: string, rel: string): string | undefined => ((layout.readDotenv(path.join(repo, ...rel.split('/'), '.variables')) || {}).values || {}).ALFRED_CODE_SCORING_LEVEL;
     const { outs, steps } = seedRun(['install', 'update', 'update'], SEL, {
         plugins: PLUGINS, args: [['--scope', 'project'], update, update],
         each: (repo, i) =>
@@ -592,10 +660,10 @@ test('the one-time move of an older data root carries .variables to .alfred with
             return { old: level(repo, '.data'), now: level(repo, '.alfred'), effective: effective(repo).ALFRED_CODE_SCORING_LEVEL, tree: treeHash(repo) };
         },
     });
-    assert.deepStrictEqual([steps[0].old, steps[0].now, steps[0].effective], ['95', undefined, '95'], 'before the move the older root is read');
-    assert.deepStrictEqual([steps[1].old, steps[1].now, steps[1].effective], [undefined, '95', '95'], outs[1]);
-    assert.match(outs[1], /data root: moved \.data to \.alfred/);
-    assert.strictEqual(steps[2].tree, steps[1].tree, 'a re-run changed a file');
+    assert.deepStrictEqual([itemAt(steps, 0).old, itemAt(steps, 0).now, itemAt(steps, 0).effective], ['95', undefined, '95'], 'before the move the older root is read');
+    assert.deepStrictEqual([itemAt(steps, 1).old, itemAt(steps, 1).now, itemAt(steps, 1).effective], [undefined, '95', '95'], itemAt(outs, 1));
+    assert.match(itemAt(outs, 1), /data root: moved \.data to \.alfred/);
+    assert.strictEqual(itemAt(steps, 2).tree, itemAt(steps, 1).tree, 'a re-run changed a file');
 });
 
 test('at local scope a key typed into settings.local.json after the move goes into .variables with its value - the value the loader read', POSIX_ONLY, () =>
@@ -607,15 +675,15 @@ test('at local scope a key typed into settings.local.json after the move goes in
             if (i === 0)
             {
                 const file = path.join(repo, '.claude', 'settings.local.json');
-                const data = json(file);
-                data.env.ALFRED_CODE_HISTORY = '7';
+                const data = jsonOf(file);
+                envBlock(data).ALFRED_CODE_HISTORY = '7';
                 fs.writeFileSync(file, JSON.stringify(data, null, 2));
             }
             return { effective: effective(repo).ALFRED_CODE_HISTORY, file: varsOf(repo).ALFRED_CODE_HISTORY, local: envIn(repo, 'settings.local.json').ALFRED_CODE_HISTORY };
         },
     });
-    assert.strictEqual(steps[0].effective, '7', 'settings.local.json reads over .variables (D4 step 2)');
-    assert.deepStrictEqual(steps[1], { effective: '7', file: '7', local: undefined }, outs[1]);
+    assert.strictEqual(itemAt(steps, 0).effective, '7', 'settings.local.json reads over .variables (D4 step 2)');
+    assert.deepStrictEqual(itemAt(steps, 1), { effective: '7', file: '7', local: undefined }, itemAt(outs, 1));
 });
 
 test('a move off local keeps the user\'s own .variables values local: they go to settings.local.json, the seeds stay for the team (R78)', POSIX_ONLY, () =>
@@ -628,14 +696,14 @@ test('a move off local keeps the user\'s own .variables values local: they go to
             return { effective: effective(repo).ALFRED_CODE_HISTORY, file: varsOf(repo).ALFRED_CODE_HISTORY, local: envIn(repo, 'settings.local.json').ALFRED_CODE_HISTORY, seed: varsOf(repo).ALFRED_CODE_SCORING_LEVEL, tree: treeHash(repo) };
         },
     });
-    assert.deepStrictEqual([steps[0].effective, steps[0].file], ['7', '7']);
-    assert.strictEqual(steps[1].effective, '7', outs[1]);
-    assert.strictEqual(steps[1].local, '7', 'the user\'s value stays this machine\'s own');
-    assert.notStrictEqual(steps[1].file, '7', 'a personal value reached the file the team tracks');
-    assert.strictEqual(steps[1].seed, '80', 'the seeds stay in the file');
-    assert.match(outs[1], /ALFRED_CODE_HISTORY/);
-    assert.doesNotMatch(outs[1], /HISTORY[^\n]*\b7\b/, 'a kept value reached the log');
-    assert.strictEqual(steps[2].tree, steps[1].tree, 'a re-run changed a file');
+    assert.deepStrictEqual([itemAt(steps, 0).effective, itemAt(steps, 0).file], ['7', '7']);
+    assert.strictEqual(itemAt(steps, 1).effective, '7', itemAt(outs, 1));
+    assert.strictEqual(itemAt(steps, 1).local, '7', 'the user\'s value stays this machine\'s own');
+    assert.notStrictEqual(itemAt(steps, 1).file, '7', 'a personal value reached the file the team tracks');
+    assert.strictEqual(itemAt(steps, 1).seed, '80', 'the seeds stay in the file');
+    assert.match(itemAt(outs, 1), /ALFRED_CODE_HISTORY/);
+    assert.doesNotMatch(itemAt(outs, 1), /HISTORY[^\n]*\b7\b/, 'a kept value reached the log');
+    assert.strictEqual(itemAt(steps, 2).tree, itemAt(steps, 1).tree, 'a re-run changed a file');
 });
 
 test('uninstall removes the stack\'s .variables rows at their recorded hash and keeps a value the user changed', POSIX_ONLY, () =>
@@ -648,9 +716,9 @@ test('uninstall removes the stack\'s .variables rows at their recorded hash and 
             return fs.existsSync(varsFile(repo)) ? varsOf(repo) : null;
         },
     });
-    assert.strictEqual(steps[0].ALFRED_CODE_SCORING_LEVEL, '80');
-    assert.deepStrictEqual(steps[1], { ALFRED_CODE_HISTORY: '7' }, outs[1]);
-    assert.match(outs[1], /\.variables env: ALFRED_CODE_HISTORY kept - changed since the stack wrote it, so it is yours \(1 chars\)/);
+    assert.strictEqual(present(itemAt(steps, 0), '.variables after the install').ALFRED_CODE_SCORING_LEVEL, '80');
+    assert.deepStrictEqual(itemAt(steps, 1), { ALFRED_CODE_HISTORY: '7' }, itemAt(outs, 1));
+    assert.match(itemAt(outs, 1), /\.variables env: ALFRED_CODE_HISTORY kept - changed since the stack wrote it, so it is yours \(1 chars\)/);
 });
 
 // ---------- the burn-down of 2026-11-04 (R097, R098, R169) ----------
@@ -663,13 +731,13 @@ test('the one-time move of an older data root leaves the whole tree identical on
         plugins: PLUGINS, args: [['--scope', 'project'], update, update],
         each: (repo, i) => { if (i === 0) plantOlderRoot(repo, '.data'); return treeHash(repo); },
     });
-    assert.strictEqual(steps[2], steps[1], outs[2]);
+    assert.strictEqual(itemAt(steps, 2), itemAt(steps, 1), itemAt(outs, 2));
 });
 
 // R098: a .variables another run holds locked kept every key in the settings file - a fresh install seeded all of them
 // into settings.json. Now only the keys the settings file already held stay; the rest wait for the next run.
 // Mode v2 stage 2: the stack's settings file is settings.local.json at project scope too, so the lock tests read that one.
-const holdLock = (repo) => { fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true }); fs.writeFileSync(`${varsFile(repo)}.lock`, String(process.pid)); };
+const holdLock = (repo: string): void => { fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true }); fs.writeFileSync(`${varsFile(repo)}.lock`, String(process.pid)); };
 test('a locked .variables during the move writes no seed into settings.local.json, and the next run seeds .variables', POSIX_ONLY, () =>
 {
     const { outs, steps } = seedRun(['install', 'update'], SEL, {
@@ -682,10 +750,10 @@ test('a locked .variables during the move writes no seed into settings.local.jso
             return got;
         },
     });
-    assert.deepStrictEqual(steps[0].env, [...SETTINGS_KEYS].sort(), outs[0]);
-    assert.match(outs[0], /!! variables: \.alfred\/\.variables is locked by another run/);
-    assert.deepStrictEqual(steps[1].vars, [...SEEDED].sort(), outs[1]);
-    assert.deepStrictEqual(steps[1].env, [...SETTINGS_KEYS].sort());
+    assert.deepStrictEqual(itemAt(steps, 0).env, [...SETTINGS_KEYS].sort(), itemAt(outs, 0));
+    assert.match(itemAt(outs, 0), /!! variables: \.alfred\/\.variables is locked by another run/);
+    assert.deepStrictEqual(itemAt(steps, 1).vars, [...SEEDED].sort(), itemAt(outs, 1));
+    assert.deepStrictEqual(itemAt(steps, 1).env, [...SETTINGS_KEYS].sort());
 });
 
 test('an update under the same lock keeps the keys settings.local.json already held', POSIX_ONLY, () =>
@@ -697,8 +765,8 @@ test('an update under the same lock keeps the keys settings.local.json already h
             if (i === 0)
             {
                 const file = path.join(repo, '.claude', 'settings.local.json');
-                const s = json(file);
-                s.env.ALFRED_CODE_HISTORY = '7';
+                const s = jsonOf(file);
+                envBlock(s).ALFRED_CODE_HISTORY = '7';
                 fs.writeFileSync(file, JSON.stringify(s, null, 2));
                 // held in settings.local.json alone, as the key's one home in this test
                 fs.writeFileSync(varsFile(repo), fs.readFileSync(varsFile(repo), 'utf8').replace(/^ALFRED_CODE_HISTORY=.*\n/m, ''));
@@ -707,9 +775,9 @@ test('an update under the same lock keeps the keys settings.local.json already h
             return { env: envIn(repo, 'settings.local.json'), vars: varsOf(repo) };
         },
     });
-    assert.strictEqual(steps[1].env.ALFRED_CODE_HISTORY, '7', outs[1]);
-    assert.deepStrictEqual(catalogIn(steps[1].env), [...SETTINGS_KEYS, 'ALFRED_CODE_HISTORY'].sort(), 'no seed from .variables lands in settings.local.json');
-    assert.deepStrictEqual(steps[1].vars, steps[0].vars, '.variables untouched');
+    assert.strictEqual(itemAt(steps, 1).env.ALFRED_CODE_HISTORY, '7', itemAt(outs, 1));
+    assert.deepStrictEqual(catalogIn(itemAt(steps, 1).env), [...SETTINGS_KEYS, 'ALFRED_CODE_HISTORY'].sort(), 'no seed from .variables lands in settings.local.json');
+    assert.deepStrictEqual(itemAt(steps, 1).vars, itemAt(steps, 0).vars, '.variables untouched');
 });
 
 // R169: the uninstall's kept line named the data root but not a .variables still holding the user's own values.
@@ -719,7 +787,7 @@ test('uninstall names a .variables still holding the user\'s keys', POSIX_ONLY, 
         plugins: PLUGINS, args: [['--scope', 'project'], ['--scope', 'project']],
         each: (repo, i) => { if (i === 0) variables.set(repo, ['ALFRED_CODE_HISTORY=7'], { env: acctEnv(repo), log: () => {} }); return null; },
     });
-    assert.match(outs[1], /\.alfred\/\.variables \(1 of your keys - nothing reads them once the stack is gone\)/, outs[1]);
+    assert.match(itemAt(outs, 1), /\.alfred\/\.variables \(1 of your keys - nothing reads them once the stack is gone\)/, itemAt(outs, 1));
 });
 
 // O11 (two side-agent notes, 2026-11-04): a value typed into settings.json that .variables outranks (D4) was deleted by
@@ -747,12 +815,12 @@ test('a settings.json value .variables outranks is left as typed, never counted 
     });
     for (const i of [1, 2])
     {
-        assert.strictEqual(steps[i].vars.ALFRED_CODE_HISTORY, steps[0].vars.ALFRED_CODE_HISTORY, `update ${i}: .variables keeps the value every reader used`);
-        assert.strictEqual(steps[i].env.ALFRED_CODE_HISTORY, '17', `update ${i}: the typed value stays in settings.json`);
-        assert.ok(!Object.hasOwn(steps[i].ledger['settings.json'] || {}, 'ALFRED_CODE_HISTORY'), `update ${i}: no ledger row claims the typed value`);
-        assert.ok(!Object.hasOwn(steps[i].ledger['settings.local.json'] || {}, 'ALFRED_CODE_HISTORY'), `update ${i}: no ledger row claims the typed value`);
-        assert.doesNotMatch(outs[i], /kept as typed/, `update ${i}: the removed O11 line`);
-        assert.doesNotMatch(outs[i], MOVED_LINE, `update ${i}: a kept value is no move`);
+        assert.strictEqual(itemAt(steps, i).vars.ALFRED_CODE_HISTORY, itemAt(steps, 0).vars.ALFRED_CODE_HISTORY, `update ${i}: .variables keeps the value every reader used`);
+        assert.strictEqual(itemAt(steps, i).env.ALFRED_CODE_HISTORY, '17', `update ${i}: the typed value stays in settings.json`);
+        assert.ok(!Object.hasOwn(itemAt(steps, i).ledger['settings.json'] || {}, 'ALFRED_CODE_HISTORY'), `update ${i}: no ledger row claims the typed value`);
+        assert.ok(!Object.hasOwn(itemAt(steps, i).ledger['settings.local.json'] || {}, 'ALFRED_CODE_HISTORY'), `update ${i}: no ledger row claims the typed value`);
+        assert.doesNotMatch(itemAt(outs, i), /kept as typed/, `update ${i}: the removed O11 line`);
+        assert.doesNotMatch(itemAt(outs, i), MOVED_LINE, `update ${i}: a kept value is no move`);
     }
 });
 
@@ -779,6 +847,6 @@ test('a value .variables outranks keeps its place between the user\'s own keys: 
         },
     });
     assert.ok(/"ALFRED_CODE_HISTORY": "17"/.test(typed) && typed.indexOf('USER_FIRST') < typed.indexOf('ALFRED_CODE_HISTORY'));
-    assert.strictEqual(steps[1], typed, 'the first update leaves settings.json byte-identical');
-    assert.strictEqual(steps[2], typed, 'and so does the second');
+    assert.strictEqual(itemAt(steps, 1), typed, 'the first update leaves settings.json byte-identical');
+    assert.strictEqual(itemAt(steps, 2), typed, 'and so does the second');
 });
