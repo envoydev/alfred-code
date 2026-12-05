@@ -1,22 +1,57 @@
-'use strict';
 // Update over a 3.17.0-shaped workspace (the root keeps its items in the store, the child - a git repo - in `.claude`): the
 // stack-owned leftovers of the old delivery go, the user's own skill, agent and rule stay and are named once as `kept, yours`,
 // and each level gets one `report:` line. The old shapes are planted over a current install, as the 3.17.0 delivery left them.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const os = require('node:os');
-const rt = require('./install/runtime.mts');
-const wsLib = require('./install/workspace.js');
-const stampLib = require('./install/stamp.js');
-const { hashItem } = require('./install/library.js');
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
+import assert from 'node:assert';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import libraryLib from './install/library.js';
+import * as rt from './install/runtime.mts';
+import stampLib from './install/stamp.js';
+import wsLib from './install/workspace.js';
+import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
-const SEED = path.join(__dirname, 'install', 'alfred-code.js');
-const CLI = path.join(__dirname, 'workspace.js');
-const SOURCE = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+const { hashItem } = libraryLib;
+
+// A settings file and the stamp helpers this file reads; the workspace library's `writeWorkspace` takes no `env` option, which the
+// planted records pass and the library ignores. install/stamp.js and install/workspace.js have inferred types that do not hold here.
+interface LocalSettings { permissions?: { deny?: string[] }; claudeMdExcludes?: string[]; left_out?: string[]; [key: string]: unknown }
+// What a step of the shared world reads back: each level's tree, deny rows and excludes.
+interface Snap { root: string; child: string; rootDeny: string[]; childDeny: string[]; childExcludes: string[] }
+interface WorldStep { at?: string; act?: string; args?: string[]; seed?: string; before?: (work: string) => void; after?: (work: string) => unknown }
+interface Report { added: number; addedNames: string; updated: number; removed: number; removedNames: string; kept: number; keptNames: string }
+interface StampApi { markLine(file: string, key: string, value: string): boolean; valueHash(text: string): string }
+interface WorkspaceApi
+{
+    writeWorkspace(projectRoot: string, change: (record: unknown) => unknown, options?: { env: Record<string, string> }): { ok: boolean };
+    setParent(record: unknown, parent: string): unknown;
+    addChild(record: unknown, child: string): unknown;
+}
+const stamp = stampLib as unknown as StampApi;
+
+// One step's output of a seeded run, and one step's snapshot of the shared world: a failure where there is none.
+const itemAt = <Item,>(items: readonly Item[], index: number): Item =>
+{
+    const item = items[index];
+    assert.ok(item !== undefined, `entry ${index} exists`);
+    return item;
+};
+const isSnap = (value: unknown): value is Snap => typeof value === 'object' && value !== null && 'root' in value && 'child' in value && 'rootDeny' in value && 'childDeny' in value && 'childExcludes' in value;
+const snapAt = (steps: readonly unknown[], index: number): Snap =>
+{
+    const step = steps[index];
+    assert.ok(isSnap(step), `step ${index} read the trees`);
+    return step;
+};
+const workspace = wsLib as unknown as WorkspaceApi;
+
+const SEED = path.join(import.meta.dirname, 'install', 'alfred-code.js');
+const CLI = path.join(import.meta.dirname, 'workspace.js');
+const SOURCE = path.join(import.meta.dirname, '..');
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 const SEL = 'skill markdown-style\nrule alfred-security\nagent evidence-gatherer\n';
 const RETIRED_SKILL = 'data-security';
@@ -36,47 +71,47 @@ const HAND_EXCLUDE = '/my/own/exclude/**';
 const REPORT_START = /^==> report: /;
 const SESSION = '==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up';
 
-const at = (work, rel = '.') => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
-const acct = (work) => ({ CLAUDE_CONFIG_DIR: path.join(work, 'acct'), ALFRED_CODE_WORKSPACE: '1' });
-const lstat = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
-const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
-const json = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
-const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
-const stampOf = (work, rel) => path.join(at(work, rel), '.claude', 'alfred-code.stamp');
-const homeOf = (work, rel, kind) => (rel === '.' ? path.join(at(work, rel), '.alfred', 'stack', kind) : path.join(at(work, rel), '.claude', kind));
-const claudeOf = (work, rel, ...rest) => path.join(at(work, rel), '.claude', ...rest);
-const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-const lineOf = (text, key) => new RegExp(`^${key}: ?(.*)$`, 'm').exec(text)?.[1] ?? '';
-const setLine = (file, key, fn) => stampLib.markLine(file, key, fn(lineOf(fs.readFileSync(file, 'utf8'), key)));
-const append = (line, row) => (line ? `${line},${row}` : row);
+const at = (work: string, rel = '.'): string => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
+const acct = (work: string): Record<string, string> => ({ CLAUDE_CONFIG_DIR: path.join(work, 'acct'), ALFRED_CODE_WORKSPACE: '1' });
+const lstat = (p: string): fs.Stats | null => { try { return fs.lstatSync(p); } catch { return null; } };
+const read = (p: string): string | null => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
+const json = (p: string): LocalSettings | null => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) as LocalSettings; } catch { return null; } };
+const sha = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');
+const stampOf = (work: string, rel: string): string => path.join(at(work, rel), '.claude', 'alfred-code.stamp');
+const homeOf = (work: string, rel: string, kind: string): string => (rel === '.' ? path.join(at(work, rel), '.alfred', 'stack', kind) : path.join(at(work, rel), '.claude', kind));
+const claudeOf = (work: string, rel: string, ...rest: string[]): string => path.join(at(work, rel), '.claude', ...rest);
+const write = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const lineOf = (text: string, key: string): string => new RegExp(`^${key}: ?(.*)$`, 'm').exec(text)?.[1] ?? '';
+const setLine = (file: string, key: string, fn: (line: string) => string): boolean => stamp.markLine(file, key, fn(lineOf(fs.readFileSync(file, 'utf8'), key)));
+const append = (line: string, row: string): string => (line ? `${line},${row}` : row);
 
-function layout(work)
+function layout(work: string): void
 {
     fs.mkdirSync(at(work), { recursive: true });
     fs.mkdirSync(at(work, CHILD), { recursive: true });
     rt.execCommand('git', ['init', '-q', at(work, CHILD)]);
 }
-const join = (work) =>
+const join = (work: string): void =>
 {
-    assert.ok(wsLib.writeWorkspace(at(work, CHILD), (m) => wsLib.setParent(m, '..'), { env: acct(work) }).ok);
-    assert.ok(wsLib.writeWorkspace(at(work), (m) => wsLib.addChild(m, CHILD), { env: acct(work) }).ok);
+    assert.ok(workspace.writeWorkspace(at(work, CHILD), (m: unknown) => workspace.setParent(m, '..'), { env: acct(work) }).ok);
+    assert.ok(workspace.writeWorkspace(at(work), (m: unknown) => workspace.addChild(m, CHILD), { env: acct(work) }).ok);
 };
-const denyRows = (work, rel) => (json(claudeOf(work, rel, 'settings.local.json')) || {}).permissions?.deny || [];
+const denyRows = (work: string, rel: string): string[] => (json(claudeOf(work, rel, 'settings.local.json')) || {}).permissions?.deny || [];
 
 // What the 3.17.0 delivery left at one level, and the user's own files beside it.
-function plant(work, rel)
+function plant(work: string, rel: string): void
 {
     const [skills, agents] = [homeOf(work, rel, 'skills'), homeOf(work, rel, 'agents')];
     const file = stampOf(work, rel);
     // a retired stack skill, recorded at its hash, with its link where the home is the store
     write(path.join(skills, RETIRED_SKILL, 'SKILL.md'), '---\nname: old\ndescription: old\n---\nOLD\n');
-    setLine(file, 'library-skills', (l) => append(l, `${RETIRED_SKILL}=${hashItem(path.join(skills, RETIRED_SKILL))}`));
+    setLine(file, 'library-skills', (l: string) => append(l, `${RETIRED_SKILL}=${hashItem(path.join(skills, RETIRED_SKILL))}`));
     // the picked seat as a flat copy at its recorded hash, the 3.17.0 store layout (no folder, no link)
     const seatText = fs.readFileSync(path.join(SOURCE, 'stack', 'agents', `${PICKED_SEAT}.md`), 'utf8');
     fs.rmSync(path.join(agents, PICKED_SEAT), { recursive: true, force: true });
     fs.rmSync(claudeOf(work, rel, 'agents', PICKED_SEAT), { recursive: true, force: true });
     write(path.join(agents, `${PICKED_SEAT}.md`), seatText);
-    setLine(file, 'library-agents', (l) => append(l, `${PICKED_SEAT}=${hashItem(path.join(agents, `${PICKED_SEAT}.md`))}`));
+    setLine(file, 'library-agents', (l: string) => append(l, `${PICKED_SEAT}=${hashItem(path.join(agents, `${PICKED_SEAT}.md`))}`));
     if (rel === '.') fs.symlinkSync(`../../.alfred/stack/skills/${RETIRED_SKILL}`, claudeOf(work, rel, 'skills', RETIRED_SKILL));
     // seat deny rows: one for a shipped seat, one naming no seat of ours, one the user wrote
     const local = claudeOf(work, rel, 'settings.local.json');
@@ -85,7 +120,7 @@ function plant(work, rel)
     // a stale exclude the ledger records, and one the user wrote by hand
     data.claudeMdExcludes = [...(data.claudeMdExcludes || []), STALE_EXCLUDE, HAND_EXCLUDE];
     write(local, `${JSON.stringify(data, null, 2)}\n`);
-    setLine(file, 'managed-settings', (l) => append(l, `settings.local.json:claudeMdExcludes[${stampLib.valueHash(STALE_EXCLUDE)}]=${stampLib.valueHash(STALE_EXCLUDE)}`));
+    setLine(file, 'managed-settings', (l: string) => append(l, `settings.local.json:claudeMdExcludes[${stamp.valueHash(STALE_EXCLUDE)}]=${stamp.valueHash(STALE_EXCLUDE)}`));
     // links into the store whose target is gone (a stack link), and one into somewhere else (the user's)
     fs.mkdirSync(claudeOf(work, rel, 'skills'), { recursive: true });
     fs.mkdirSync(claudeOf(work, rel, 'agents'), { recursive: true });
@@ -110,16 +145,16 @@ function plant(work, rel)
         write(claudeOf(work, rel, 'rules', `${TWICE_RULE}.md`), fs.readFileSync(store, 'utf8'));
         // the navigation context an older release copied, recorded in the ledger at its hash: no release names it now
         write(claudeOf(work, rel, NAV_FILE), 'context: planted\n');
-        setLine(file, 'managed-files', (l) => append(l, `${NAV_FILE}=${hashItem(claudeOf(work, rel, NAV_FILE))}`));
+        setLine(file, 'managed-files', (l: string) => append(l, `${NAV_FILE}=${hashItem(claudeOf(work, rel, NAV_FILE))}`));
     }
     // a picked native rule the old delivery never wrote: this update adds it
     fs.rmSync(claudeOf(work, rel, 'rules', `${ADDED_RULE}.md`), { force: true });
 }
 
-const treeOf = (work, rel) =>
+const treeOf = (work: string, rel: string): string =>
 {
-    const rows = [];
-    const walk = (dir, pre) =>
+    const rows: string[] = [];
+    const walk = (dir: string, pre: string): void =>
     {
         for (const e of (() => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; } })().sort((a, b) => a.name.localeCompare(b.name)))
         {
@@ -135,10 +170,10 @@ const treeOf = (work, rel) =>
     return rows.join('\n');
 };
 
-const update = (rel, extra = {}) => ({ at: rel, act: 'update', args: ['--installed-only'], ...extra });
-function step(s, i)
+const update = (rel: string, extra: Partial<WorldStep> = {}): WorldStep => ({ at: rel, act: 'update', args: ['--installed-only'], ...extra });
+function step(s: WorldStep, i: number)
 {
-    return (repo, work) =>
+    return (repo: string, work: string): string[] =>
     {
         if (s.before) s.before(work);
         const sel = path.join(work, `sel-${i}.txt`);
@@ -146,7 +181,7 @@ function step(s, i)
         return ['--selection', sel, ...(s.args || [])];
     };
 }
-function scenario(steps, { prepare = () => {} } = {})
+function scenario(steps: WorldStep[], { prepare = () => {} }: { prepare?: (work: string) => void } = {})
 {
     return seedRun(steps.map((s) => s.act || 'install'), '', {
         plugins: PLUGINS,
@@ -155,16 +190,16 @@ function scenario(steps, { prepare = () => {} } = {})
         env: steps.map(() => ({ ALFRED_CODE_WORKSPACE: '1' })),
         args: steps.map((s, i) => step(s, i)),
         prepare: (repo, work) => { layout(work); prepare(work); },
-        each: (repo, i) => (steps[i].after ? steps[i].after(path.dirname(repo)) : null),
+        each: (repo, i) => { const after = steps[i]?.after; return after ? after(path.dirname(repo)) : null; },
     });
 }
 
-let world = null;
+let world: ReturnType<typeof scenario> | null = null;
 // The shared case: both levels installed, the old shapes planted, then updates at each level and one cascade.
 function theWorld()
 {
     if (world) return world;
-    const snap = (work) => ({ root: treeOf(work, '.'), child: treeOf(work, CHILD), rootDeny: denyRows(work, '.'), childDeny: denyRows(work, CHILD), childExcludes: excludesOf(work, CHILD) });
+    const snap = (work: string): Snap => ({ root: treeOf(work, '.'), child: treeOf(work, CHILD), rootDeny: denyRows(work, '.'), childDeny: denyRows(work, CHILD), childExcludes: excludesOf(work, CHILD) });
     world = scenario([
         { at: '.', after: join },
         { at: CHILD },
@@ -176,16 +211,17 @@ function theWorld()
     ]);
     return world;
 }
-const excludesOf = (work, rel) => (json(claudeOf(work, rel, 'settings.local.json')) || {}).claudeMdExcludes || [];
-const reportsOf = (out, rel) => [...out.matchAll(/^(?:==> )?report: (\S+): added (\d+)(?: \((.*?)\))?, updated (\d+), removed (\d+)(?: \((.*?)\))?, kept, yours (\d+)(?: \((.*)\))?$/gm)]
-    .filter((m) => m[1] === rel).map((m) => ({ added: +m[2], addedNames: m[3] || '', updated: +m[4], removed: +m[5], removedNames: m[6] || '', kept: +m[7], keptNames: m[8] || '' }));
-const names = (text) => text.split(', ').filter((n) => n && n !== '...');
+const excludesOf = (work: string, rel: string): string[] => (json(claudeOf(work, rel, 'settings.local.json')) || {}).claudeMdExcludes || [];
+const reportsOf = (out: string, rel: string): Report[] => [...out.matchAll(/^(?:==> )?report: (\S+): added (\d+)(?: \((.*?)\))?, updated (\d+), removed (\d+)(?: \((.*?)\))?, kept, yours (\d+)(?: \((.*)\))?$/gm)]
+    .filter((m) => m[1] === rel).map((m) => ({ added: Number(m[2]), addedNames: m[3] || '', updated: Number(m[4]), removed: Number(m[5]), removedNames: m[6] || '', kept: Number(m[7]), keptNames: m[8] || '' }));
+const names = (text: string): string[] => text.split(', ').filter((n) => n && n !== '...');
 
 test('update removes every stack-owned item the new set does not pick, at the root and in the child', POSIX_ONLY, () =>
 {
     const r = theWorld();
-    const [root, child] = [r.steps[2].root, r.steps[3].child];
-    for (const [level, tree] of [['root', root], ['child', child]])
+    const [root, child] = [snapAt(r.steps, 2).root, snapAt(r.steps, 3).child];
+    const trees: [string, string][] = [['root', root], ['child', child]];
+    for (const [level, tree] of trees)
     {
         assert.ok(!tree.includes(RETIRED_SKILL), `${level}: the retired skill and its link are gone:\n${tree}`);
         assert.ok(!tree.includes(`agents/${PICKED_SEAT}.md`), `${level}: the flat seat copy moved into a folder:\n${tree}`);
@@ -194,19 +230,20 @@ test('update removes every stack-owned item the new set does not pick, at the ro
         assert.ok(tree.includes('theirs -> ../../vendor/theirs'), `${level}: a dangling link to anywhere else is the user's and stays`);
     }
     assert.ok(!child.includes(CHILD_RULE), `the child's copy of the root rule at the stack's text is gone:\n${child}`);
-    for (const deny of [r.steps[2].rootDeny, r.steps[3].childDeny])
+    for (const deny of [snapAt(r.steps, 2).rootDeny, snapAt(r.steps, 3).childDeny])
     {
         assert.ok(!deny.includes(`Agent(alfred-code:${OLD_SEAT})`), `the shipped seat's deny row is removed: ${deny}`);
         assert.ok(deny.includes(`Agent(alfred-code:${STRANGER})`) && deny.includes('Read(secret.txt)'), `a row naming no seat of ours and the user's own row stay: ${deny}`);
     }
-    assert.ok(!r.steps[3].childExcludes.includes(STALE_EXCLUDE), 'a ledgered exclude whose file is gone is dropped');
-    assert.ok(r.steps[3].childExcludes.includes(HAND_EXCLUDE), 'a hand-written exclude stays');
+    assert.ok(!snapAt(r.steps, 3).childExcludes.includes(STALE_EXCLUDE), 'a ledgered exclude whose file is gone is dropped');
+    assert.ok(snapAt(r.steps, 3).childExcludes.includes(HAND_EXCLUDE), 'a hand-written exclude stays');
 });
 
 test('update keeps every user-made skill, agent and rule and names it kept, yours', POSIX_ONLY, () =>
 {
     const r = theWorld();
-    for (const [rel, out, tree] of [['.', r.outs[2], r.steps[2].root], [CHILD, r.outs[3], r.steps[3].child]])
+    const levels: [string, string, string][] = [['.', itemAt(r.outs, 2), snapAt(r.steps, 2).root], [CHILD, itemAt(r.outs, 3), snapAt(r.steps, 3).child]];
+    for (const [rel, out, tree] of levels)
     {
         // each row of the tree ends in the file's sha: a kept file keeps its bytes
         assert.ok(tree.includes(`.claude/skills/my-skill/SKILL.md ${sha(MINE_SKILL)}`), `${rel}: skill kept with its bytes`);
@@ -223,7 +260,8 @@ test('update keeps every user-made skill, agent and rule and names it kept, your
 test('the report line counts added, updated, removed and kept per level, and the new-session line is printed', POSIX_ONLY, () =>
 {
     const r = theWorld();
-    for (const [level, out] of [['root', r.outs[2]], ['child', r.outs[3]]])
+    const outputs: [string, string][] = [['root', itemAt(r.outs, 2)], ['child', itemAt(r.outs, 3)]];
+    for (const [level, out] of outputs)
     {
         const rel = '.';
         const [line] = reportsOf(out, rel);
@@ -235,7 +273,8 @@ test('the report line counts added, updated, removed and kept per level, and the
         // the seat deny rows are ONE item, so the files behind them are named
         assert.ok(line.removed <= 8, `the fixture stays under the name cap: ${line.removedNames}`);
         assert.strictEqual(names(line.removedNames).filter((n) => n.startsWith('deny ')).length, 1, line.removedNames);
-        assert.ok(/^deny rows \(\d+\)$/.test(names(line.removedNames).at(-1)), `deny rows come last: ${line.removedNames}`);
+        const lastRemoved = names(line.removedNames).at(-1);
+        assert.ok(lastRemoved !== undefined && /^deny rows \(\d+\)$/.test(lastRemoved), `deny rows come last: ${line.removedNames}`);
         if (level === 'root')
         {
             assert.ok(names(line.removedNames).includes(`file ${NAV_FILE}`), `file ${NAV_FILE} in removed: ${line.removedNames}`);
@@ -250,7 +289,7 @@ test('the report line counts added, updated, removed and kept per level, and the
         assert.ok(lines.findIndex((l) => REPORT_START.test(l)) < lines.indexOf(SESSION), 'the report comes before the new-session line');
     }
     // the cascade names each child by its path below the top
-    const cascade = r.outs[6];
+    const cascade = itemAt(r.outs, 6);
     assert.strictEqual(reportsOf(cascade, CHILD).length, 1, cascade);
     assert.strictEqual(reportsOf(cascade, '.').length, 0, 'the child\'s own "." is relabelled');
 });
@@ -258,9 +297,9 @@ test('the report line counts added, updated, removed and kept per level, and the
 test('a second update changes nothing', POSIX_ONLY, () =>
 {
     const r = theWorld();
-    assert.strictEqual(r.steps[4].root, r.steps[2].root, 'the root tree is the same after the second update');
-    assert.strictEqual(r.steps[5].child, r.steps[3].child, 'the child tree is the same after the second update');
-    for (const out of [r.outs[4], r.outs[5]])
+    assert.strictEqual(snapAt(r.steps, 4).root, snapAt(r.steps, 2).root, 'the root tree is the same after the second update');
+    assert.strictEqual(snapAt(r.steps, 5).child, snapAt(r.steps, 3).child, 'the child tree is the same after the second update');
+    for (const out of [itemAt(r.outs, 4), itemAt(r.outs, 5)])
     {
         const [line] = reportsOf(out, '.');
         assert.ok(line, out);
@@ -271,11 +310,11 @@ test('a second update changes nothing', POSIX_ONLY, () =>
 // ---- carried in from the earlier reviews: the user's own file is kept, named once, and read the same on every run ----
 const SEAT = 'security-auditor';
 const SEAT_TEXT = `---\nname: ${SEAT}\ndescription: mine\n---\nMY OWN SEAT\n`;
-const repoClaude = (repo, ...rest) => path.join(repo, '.claude', ...rest);
-const dropLines = (repo, pattern) => fs.writeFileSync(repoClaude(repo, 'alfred-code.stamp'), fs.readFileSync(repoClaude(repo, 'alfred-code.stamp'), 'utf8').split('\n').filter((l) => !pattern.test(l)).join('\n'));
+const repoClaude = (repo: string, ...rest: string[]): string => path.join(repo, '.claude', ...rest);
+const dropLines = (repo: string, pattern: RegExp): void => fs.writeFileSync(repoClaude(repo, 'alfred-code.stamp'), fs.readFileSync(repoClaude(repo, 'alfred-code.stamp'), 'utf8').split('\n').filter((l) => !pattern.test(l)).join('\n'));
 const LEDGER_LINES = /^(managed-|workspace-(mcp|wrap))/;
-const stampLine = (repo, key) => lineOf(fs.readFileSync(repoClaude(repo, 'alfred-code.stamp'), 'utf8'), key);
-const keptLines = (out, pattern) => out.split('\n').filter((l) => /agent kept:/.test(l) && pattern.test(l));
+const stampLine = (repo: string, key: string): string => lineOf(fs.readFileSync(repoClaude(repo, 'alfred-code.stamp'), 'utf8'), key);
+const keptLines = (out: string, pattern: RegExp): string[] => out.split('\n').filter((l) => /agent kept:/.test(l) && pattern.test(l));
 
 test('a user\'s flat seat file whose name: is the seat is kept in a visible home on a plugin stamp, never taken over', POSIX_ONLY, () =>
 {
@@ -285,7 +324,7 @@ test('a user\'s flat seat file whose name: is the seat is kept in a visible home
         {
             if (i !== 0) return null;
             dropLines(repo, /^(managed-|workspace-(mcp|wrap)|library-agents:|links:)/);
-            stampLib.markLine(repoClaude(repo, 'alfred-code.stamp'), 'seats-route', 'plugin');
+            stamp.markLine(repoClaude(repo, 'alfred-code.stamp'), 'seats-route', 'plugin');
             fs.rmSync(repoClaude(repo, 'agents', SEAT), { recursive: true, force: true });
             write(repoClaude(repo, 'agents', `${SEAT}.md`), SEAT_TEXT);
             return null;
@@ -317,8 +356,10 @@ test('a user\'s never-recorded flat seat file leaves picked-agents on the first 
             return stampLine(repo, 'picked-agents');
         },
     });
-    assert.ok(steps[1] === steps[2], `update 1 gives what update 2 gives:\n${steps[1]}\n${steps[2]}`);
-    assert.ok(!steps[1].includes(SEAT), `the seat is not a pick: ${steps[1]}`);
+    const [, first, second] = steps;
+    assert.ok(first !== undefined && second !== undefined, 'both updates answered');
+    assert.ok(first === second, `update 1 gives what update 2 gives:\n${first}\n${second}`);
+    assert.ok(!first.includes(SEAT), `the seat is not a pick: ${first}`);
 });
 
 test('a store folder beside a user\'s flat seat file says the kept line once', POSIX_ONLY, () =>
@@ -333,7 +374,7 @@ test('a store folder beside a user\'s flat seat file says the kept line once', P
             return null;
         },
     });
-    const lines = keptLines(outs[1], /security-auditor/);
+    const lines = keptLines(itemAt(outs, 1), /security-auditor/);
     assert.strictEqual(lines.length, 1, lines.join('\n'));
 });
 
@@ -355,7 +396,7 @@ test('left_out names no seat for an Agent(alfred-code:<name>) row that is no shi
             },
         });
         const plan = json(planFile);
-        assert.ok(plan, 'the plan was written');
+        assert.ok(plan?.left_out, 'the plan was written');
         assert.ok(!plan.left_out.includes(`agent ${STRANGER}`), `left_out: ${plan.left_out}`);
     }
     finally { fs.rmSync(path.dirname(planFile), { recursive: true, force: true }); }
@@ -363,7 +404,7 @@ test('left_out names no seat for an Agent(alfred-code:<name>) row that is no shi
 
 test('the report line cuts a name list at 8 with ", ..." and leaves out the brackets of an empty one', () =>
 {
-    const { createReport } = require('./install/report.mts');
+    const { createReport } = require('./install/report.mts') as typeof import('./install/report.mts');
     const report = createReport();
     assert.strictEqual(report.line('.'), 'report: .: added 0, updated 0, removed 0, kept, yours 0');
     for (let i = 1; i <= 9; i++) report.remove('skill', `s${i}`);
@@ -376,7 +417,7 @@ test('the report line cuts a name list at 8 with ", ..." and leaves out the brac
 
 test('the seat deny rows are one report item, listed after the others', () =>
 {
-    const { createReport } = require('./install/report.mts');
+    const { createReport } = require('./install/report.mts') as typeof import('./install/report.mts');
     const report = createReport();
     for (const seat of ['a', 'b', 'c']) report.remove('deny', seat);
     report.remove('skill', 'old');
@@ -385,7 +426,7 @@ test('the seat deny rows are one report item, listed after the others', () =>
 
 test('a name removed and then added in one run is one updated item', () =>
 {
-    const { createReport } = require('./install/report.mts');
+    const { createReport } = require('./install/report.mts') as typeof import('./install/report.mts');
     const report = createReport();
     report.remove('rule', 'x');
     report.add('rule', 'x');

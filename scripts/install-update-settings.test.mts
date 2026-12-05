@@ -1,13 +1,30 @@
-'use strict';
 // What `/alfred-code:update` (update --installed-only, NO --selection) does to a project's settings files, end to end:
 // a hook the user switched off by hand while its copy stayed on disk (F1), and the `{}` an update from an older
 // release left in .claude/settings.json (F2). Every case reads the files the run left.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const rt = require('./install/runtime.mts');
-const { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } = require('./seed-sandbox.mts');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import * as rt from './install/runtime.mts';
+import { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } from './seed-sandbox.mts';
+
+const require = createRequire(import.meta.url);
+
+// A settings file: the keys this file reads.
+interface SettingsFile { env?: Record<string, string>; hooks?: unknown; permissions?: { allow?: string[] }; [key: string]: unknown }
+interface HookState { off: string[]; local: string; hooks: string[] }
+interface HookRun extends HookState { wholeCopy: boolean; partCopy: boolean; wholeWired: boolean; partWired: boolean }
+// install/settings.js has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
+interface SettingsApi
+{
+    dropEmptySharedSettings(input: { file: string; tracked: () => boolean; log?: () => void; note?: (message: string) => void }): boolean;
+    applyMcpDeny(input: { file: string; lift: string[] }): void;
+    beginRun(): void;
+}
+type EnvMap = Record<string, string>;
+interface SharedRun { out: string; shared: SettingsFile | null; exists: boolean; local: SettingsFile | null }
 
 const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
@@ -16,14 +33,14 @@ const OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
 const WHOLE_HOOK = 'guard-read-whole-file';
 const PART_ENTRY = 'guard-ungated-commit:push';
 
-const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const localFile = (repo) => path.join(repo, '.claude', 'settings.local.json');
-const sharedFile = (repo) => path.join(repo, '.claude', 'settings.json');
-const hookFile = (repo, name) => path.join(repo, '.claude', 'hooks', `${name}.js`);
-const offList = (repo) => String((((readJson(localFile(repo)) || {}).env) || {})[OFF_KEY] || '').split(',').filter(Boolean);
+const readJson = (file: string): SettingsFile | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile; } catch { return null; } };
+const localFile = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
+const sharedFile = (repo: string): string => path.join(repo, '.claude', 'settings.json');
+const hookFile = (repo: string, name: string): string => path.join(repo, '.claude', 'hooks', `${name}.js`);
+const offList = (repo: string): string[] => String((((readJson(localFile(repo)) || {}).env) || {})[OFF_KEY] || '').split(',').filter(Boolean);
 
 // What the user does by hand: names a hook in the off-list of settings.local.json.
-function switchOff(repo, ...entries)
+function switchOff(repo: string, ...entries: string[]): void
 {
     const data = readJson(localFile(repo)) || {};
     const held = String((data.env || {})[OFF_KEY] || '').split(',').filter(Boolean);
@@ -36,20 +53,21 @@ function switchOff(repo, ...entries)
 // full copy route). A part entry leaves its hook picked. Leaving the copy route
 // prunes every copy, so only the off-list is asserted there.
 const FULL_COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-const wiresHook = (repo, name) => JSON.stringify((readJson(localFile(repo)) || {}).hooks || {}).includes(`/.claude/hooks/${name}.js`);
-const hooksFolder = (repo) => fs.readdirSync(path.join(repo, '.claude', 'hooks')).sort();
-const stateOf = (repo) => ({ off: offList(repo).sort(), local: fs.readFileSync(localFile(repo), 'utf8'), hooks: hooksFolder(repo) });
+const wiresHook = (repo: string, name: string): boolean => JSON.stringify((readJson(localFile(repo)) || {}).hooks || {}).includes(`/.claude/hooks/${name}.js`);
+const hooksFolder = (repo: string): string[] => fs.readdirSync(path.join(repo, '.claude', 'hooks')).sort();
+const stateOf = (repo: string): HookState => ({ off: offList(repo).sort(), local: fs.readFileSync(localFile(repo), 'utf8'), hooks: hooksFolder(repo) });
 
 // The full copy route writes no whole-hook name: its off-state is the missing copy (derive-state `writable`), so only the part entry stays.
-for (const [label, installEnv, updateEnv, copyRoute, listsWhole] of [
+const ROUTE_CASES: [string, EnvMap, EnvMap, boolean, boolean][] = [
     ['hooks-only copy route (the core stays)', COPY_ROUTE, COPY_ROUTE, true, true],
     ['full copy route', FULL_COPY_ROUTE, FULL_COPY_ROUTE, true, false],
     ['leaving the copy route', COPY_ROUTE, {}, false, true],
-])
+];
+for (const [label, installEnv, updateEnv, copyRoute, listsWhole] of ROUTE_CASES)
 {
     test(`update with no selection, ${label}: a copied hook the off-list names whole is dropped (copy and wiring go), the off-list as the route writes it - a part entry kept`, POSIX_ONLY, () =>
     {
-        const { result } = seedRun(['install'], SELECTION, { plugins: PLUGINS, env: installEnv, inspect: (repo) =>
+        const { result } = seedRun<{ first: HookRun; again: HookState }>(['install'], SELECTION, { plugins: PLUGINS, env: installEnv, inspect: (repo) =>
         {
             assert.ok(fs.existsSync(hookFile(repo, WHOLE_HOOK)) && fs.existsSync(hookFile(repo, 'guard-ungated-commit')), 'the copy route copies every hook');
             switchOff(repo, WHOLE_HOOK, PART_ENTRY);
@@ -74,7 +92,7 @@ for (const [label, installEnv, updateEnv, copyRoute, listsWhole] of [
 }
 
 // F2: an update from an older release moves the stack's rows out of settings.json and leaves it holding `{}`.
-function updateOverSharedInstall({ prepareAfterInstall = () => {}, track = false } = {})
+function updateOverSharedInstall({ prepareAfterInstall = () => {}, track = false }: { prepareAfterInstall?: (repo: string) => void; track?: boolean } = {}): SharedRun
 {
     return seedRun(['install'], SELECTION, { plugins: PLUGINS, inspect: (repo) =>
     {
@@ -146,17 +164,17 @@ test('update over an unparseable settings.json: it stays untouched', POSIX_ONLY,
 test('dropEmptySharedSettings: a file that cannot be removed is named in a note and the run goes on', POSIX_ONLY, (t) =>
 {
     if (process.getuid && process.getuid() === 0) { t.skip('root removes a file from a read-only folder'); return; }
-    const settings = require('./install/settings.js');
-    const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'empty-shared-'));
+    const settings = require('./install/settings.js') as SettingsApi;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-shared-'));
     const file = path.join(folder, 'settings.json');
     fs.writeFileSync(file, '{}\n');
     fs.chmodSync(folder, 0o555);
     try
     {
-        const notes = [];
-        assert.strictEqual(settings.dropEmptySharedSettings({ file, tracked: () => false, log: () => {}, note: (m) => notes.push(m) }), false);
+        const notes: string[] = [];
+        assert.strictEqual(settings.dropEmptySharedSettings({ file, tracked: () => false, log: () => {}, note: (m: string) => { notes.push(m); } }), false);
         assert.ok(fs.existsSync(file), 'the file stays');
-        assert.ok(notes.length === 1 && notes[0].includes('settings.json'), notes.join('\n'));
+        assert.ok(notes.length === 1 && notes[0]?.includes('settings.json'), notes.join('\n'));
     }
     finally { fs.chmodSync(folder, 0o755); fs.rmSync(folder, { recursive: true, force: true }); }
 });
@@ -164,8 +182,8 @@ test('dropEmptySharedSettings: a file that cannot be removed is named in a note 
 // WRITTEN is the run's own record: a second run in the same process (a test calling main twice) starts with none.
 test('dropEmptySharedSettings: a write of an earlier run in the same process is not this run\'s change', () =>
 {
-    const settings = require('./install/settings.js');
-    const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'empty-shared-'));
+    const settings = require('./install/settings.js') as SettingsApi;
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-shared-'));
     const file = path.join(folder, 'settings.json');
     try
     {
