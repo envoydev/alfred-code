@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // alfred-security.md's rule that a credential is read for its PRESENCE, never its value - mechanized. Measured: the
 // rule held only as prose, and a session checking whether SENTRY_ACCESS_TOKEN was set printed the whole env block on
@@ -27,12 +28,62 @@ const fs = require('fs');
 const os = require('os');
 const pathMod = require('path');
 
+/** @typedef {Record<string, string | undefined>} Env */
+/** @typedef {[string, string | null, (string | undefined)?]} Pair - a name, its value, and how the value is judged ('pos', 'always' or by its key) */
+/** @typedef {(lines: string[], meaningful: string[], text: string, file: string) => Pair[]} PairReader */
+/** @typedef {{ kind: string, pairs: Pair[] }} OtherPairs */
+/** @typedef {{ offset?: unknown, limit?: unknown }} ReadWindow */
+/** @typedef {{ found: boolean, v?: unknown }} Lookup */
+/** @typedef {{ file: string, root: string | null, real: string }} DenyStore */
+/** @typedef {{ chainOf: (start: string | undefined, options: { env: Env }) => { values: Record<string, string>, from: Record<string, string>, stores: Array<{ rel: string, file: string }> }, storesOf: (start: string | undefined, options: { env: Env, forDeny?: boolean }) => DenyStore[], masker: (values: Record<string, string>, min: number) => (text: unknown) => string }} SecretChain */
+/** @typedef {(value: string) => string} Masker */
+/** @typedef {{ stdout: string, stderr: string, isImage?: unknown }} ToolResponse - the shape `shaped` below verifies before any read of it */
+/** @typedef {{ token: string, host: string, seconds: number, kind: string, key: string }} ShortLink */
+/** @typedef {{ branch?: unknown, kind?: unknown, [field: string]: unknown }} LedgerDetail */
+/** @typedef {ReturnType<typeof import('./shell-writes.js').parseShell> & { cds: Array<{ index: number }> }} ParsedShell */
+/**
+ * @typedef {object} PreludeAsk - what hook-prelude.js adds to its exports with Object.assign, which a type check does not read
+ * @property {(payload: Payload, env: Env) => boolean} canAsk
+ * @property {(payload: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => { hookSpecificOutput?: unknown }} blockVerdict
+ * @property {(input: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => unknown} askOrBlock
+ * @property {(input: Payload, verdict: unknown) => number} blockExitCode
+ * @property {() => object} verdictFields
+ */
+/** @typedef {typeof import('./hook-prelude.js') & PreludeAsk} Prelude */
+/** @typedef {{ mod: SecretChain | null }} SecretChainCache */
+/** @typedef {{ list: DenyStore[] | undefined }} DenyStoresCache */
+/** @typedef {Record<string, unknown>} JsonObject */
+/** @typedef {{ values: Record<string, string>, from: Record<string, string>, files: Record<string, string> }} SensitiveChain */
+/** @typedef {{ key: string, value: string, any: boolean }} PrintedValue */
+/** @typedef {{ key: string, source: string, file: string | null }} ValueSource */
+/** @typedef {{ line: (raw: string) => string, masked: () => number }} LineRedactor */
+/** @typedef {{ sh: ShellText, name: string, argv: string[], at: number, cmd: { redirs: Array<{ op: string, target?: { s: number, e: number } | null }>, words: Array<{ raw?: string }>, elem?: unknown, stage: number, index: number } }} ShellEntry */
+/** @typedef {{ text: string, P: ParsedShell, cwd: string, expand: (word: string, at: number) => string }} ShellText */
+/** @typedef {{ command?: unknown, run_in_background?: unknown, file_path?: unknown, offset?: unknown, limit?: unknown, paths?: unknown, path?: unknown, head?: unknown, pattern?: unknown, output_mode?: unknown, glob?: unknown, type?: unknown, multiline?: unknown, '-i'?: unknown }} ToolInput */
+/**
+ * @typedef {object} Payload
+ * @property {string} [tool_name]
+ * @property {ToolInput | null} [tool_input]
+ * @property {unknown} [tool_response]
+ * @property {unknown} [tool_output]
+ * @property {unknown} [error]
+ * @property {string} [cwd]
+ * @property {string} [session_id]
+ * @property {string} [hook_event_name]
+ * @property {string} [agent_id]
+ * @property {string} [tool_use_id]
+ * @property {string} [permission_mode]
+ * @property {string} [transcript_path]
+ */
+
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
+/** @type {(env: Env, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 // R86: a repo never set up keeps this guard live but gets no block row (R54) - false fails open to logging.
 let unsetRepo = false;
+/** @type {((session: string | undefined) => unknown) | null} */
 let twinYield = null;
 if (require.main === module) {
   let off = false;
@@ -108,10 +159,22 @@ const WALK_LAST = /^(?:\.venv|venv|\.tox|\.nox|__pycache__|vendor|target|dist|bu
 // A `${VAR:-default}` (also `-`, `:=`, `=`) is read as its default (L1-10): the default is what prints when VAR is unset, so a live
 // default makes the whole value live and a blank or reference default leaves it a placeholder.
 const DEFAULT_EXPANSION = /^\$\{[A-Za-z_]\w*:?[-=]([^}]*)\}$/;
+/**
+ * @param {unknown} v
+ * @returns {string | null | undefined}
+ */
 const defaultOf = (v) => { const m = typeof v === 'string' ? DEFAULT_EXPANSION.exec(v.trim()) : null; return m ? m[1] : null; };
+/**
+ * @param {unknown} v
+ * @returns {boolean}
+ */
 const isPlaceholder = (v) => typeof v === 'string'
   && /^(?:\$\{[^}]*\}|\$\{\{[^}]*\}\}|\{\{[^}]*\}\}|#\{[^}]*\}|\$\([\w.-]+\)|@[\w.-]+@|\$[A-Z_][A-Z0-9_]*|%[A-Za-z_]\w*%)$/.test(v.trim())
   && !isLive(defaultOf(v));
+/**
+ * @param {unknown} v
+ * @returns {boolean}
+ */
 const isLive = (v) => typeof v === 'string' && v.trim() !== '' && !isPlaceholder(v);
 
 // CONTENT tells that a credential-shaped KEY is not holding a credential - the false positives the
@@ -156,8 +219,14 @@ const FILE_PATH = /^(?:~|\.\.?|\$\{?[A-Za-z_]\w*\}?|\/(?:etc|home|Users|var|opt|
 const BARE_KEY = /(?:^|[.:])key$/i;
 // A lowercase name in short separated words (`customfield_10010`, `team-alpha-board`) is an identifier, not a token.
 const IDENTIFIER = /^[a-z][a-z0-9]{0,15}(?:[_.-][a-z0-9]{1,12})+$/;
+/** @param {string} s */
 const credentialLike = (s) => SECRET_SHAPE.test(s)
   || (s.length >= 16 && !/\s/.test(s) && !IDENTIFIER.test(s) && [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(s)).length >= 2);
+/**
+ * @param {unknown} key
+ * @param {unknown} v
+ * @returns {boolean}
+ */
 const isSampleValue = (key, v) => {
   const s = String(v).trim();
   if (PEM_PRIVATE.test(s)) return false;
@@ -169,10 +238,19 @@ const isSampleValue = (key, v) => {
     || (NON_ASCII.test(s) && !SECRET_SHAPE.test(s))
     || (s.length <= 64 && NAME_VALUE.test(s) && !SECRET_SHAPE.test(s));
 };
+/**
+ * @param {unknown} key
+ * @param {unknown} v
+ * @returns {boolean}
+ */
 const holdsCredential = (key, v) => isLive(v) && !isSampleValue(key, v);
 // A3: does the key name a credential (OUTPUT_CREDENTIAL_WORDS)? Pure: the key alone decides.
 // Each word of OUTPUT_CREDENTIAL_WORDS the key names: as a part (a trailing S is allowed: TOKENS), a 5-letter word or more at
 // a part's start or end (SECRETKEY, GITHUBTOKEN), or KEY / PASS / PWD at the end of a joined part (DBPASS).
+/**
+ * @param {unknown} key
+ * @returns {string[]}
+ */
 const credentialWords = (key) => {
   const parts = String(key).split(KEY_WORD_SPLIT).filter(Boolean).map((part) => part.toUpperCase());
   return OUTPUT_CREDENTIAL_WORDS.filter((word) => parts.some((part) => {
@@ -181,9 +259,12 @@ const credentialWords = (key) => {
     return JOINED_END_WORDS.includes(word) && !NOT_CREDENTIAL_WORDS.includes(part) && (part.endsWith(word) || part.endsWith(`${word}S`));
   }));
 };
+/** @param {unknown} key */
 const credentialKey = (key) => credentialWords(key).length > 0;
+/** @param {unknown} key */
 const strongCredentialKey = (key) => credentialWords(key).some((word) => STRONG_CREDENTIAL_WORDS.includes(word));
 // A3: a type word or a capitalised type name, as `string,` or `ApiKey;` - never a credential value.
+/** @param {unknown} value */
 const typeWord = (value) => {
   const text = String(value).trim();
   // a capitalised name counts with no digit and under TYPE_NAME_MAX characters, or with TYPE_NAME_HUMPS capitals and no
@@ -193,7 +274,15 @@ const typeWord = (value) => {
   return TYPE_WORDS.includes(text.replace(/[,;)>]+$/, '')) || named;
 };
 // A3: is this live store value hidden in output - its key names a credential (and the value is 2 characters or more), or the value has a credential shape.
+/**
+ * @param {unknown} key
+ * @param {string} value
+ */
 const keyHidesValue = (key, value) => (value.length >= WEAK_VALUE_MIN && credentialKey(key)) || (value.length >= STORE_VALUE_MIN && strongCredentialKey(key));
+/**
+ * @param {unknown} key
+ * @param {string} value
+ */
 const storeValueMasked = (key, value) => isLive(value) && (keyHidesValue(key, value) || credentialLike(value) || PEM_PRIVATE.test(value));
 // A credential INSIDE a larger value: a connection string's `Password=` / `Pwd=` (`;` pairs, or Redis's `,`
 // pairs) and a URL's userinfo (`postgres://user:<pw>@host`). The key names the CONNECTION (`Postgres`,
@@ -207,11 +296,23 @@ const EMBEDDED_URL = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)([^@\s/]+)(?=@)/gi;
 // A `Bearer <token>` under any key (SG1 Change 1; RFC 6750 section 2.1's b64token): the space excused the whole value
 // as a sample, so the token alone is judged - a known shape, or a credential-like token with no sample tell.
 const EMBEDDED_BEARER = /(\bBearer +)([A-Za-z0-9\-._~+/]+=*)(?![A-Za-z0-9\-._~+/=$%{#])/gi;
+/** @param {string} t */
 const bearerToken = (t) => isLive(t) && (SECRET_SHAPE.test(t) || (credentialLike(t) && holdsCredential('password', t)));
+/** @param {unknown} v */
 const embeddedCredential = (v) => typeof v === 'string'
   && ([...v.matchAll(EMBEDDED_PAIR), ...v.matchAll(EMBEDDED_SPACE_PAIR), ...v.matchAll(EMBEDDED_URL)].some((m) => holdsCredential('password', m[2]))
-    || [...v.matchAll(EMBEDDED_BEARER)].some((m) => bearerToken(m[2])));
+    || [...v.matchAll(EMBEDDED_BEARER)].some((m) => bearerToken(/** @type {string} */ (m[2]))));
+/**
+ * @param {string} v
+ * @param {(value: string) => string} mask
+ * @returns {string}
+ */
 const maskBearer = (v, mask) => v.replace(EMBEDDED_BEARER, (all, head, tok) => (bearerToken(tok) ? head + mask(tok) : all));
+/**
+ * @param {string} v
+ * @param {(value: string) => string} mask
+ * @returns {string}
+ */
 const maskEmbedded = (v, mask) => maskBearer(v
   .replace(EMBEDDED_PAIR, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all))
   .replace(EMBEDDED_SPACE_PAIR, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all))
@@ -226,10 +327,17 @@ const TEMPLATE_FILE = /\.(?:example|sample|template|dist)$/i;
 // (`PWD=/home` is the shell's working directory, never a password, and needs a lowercase letter before it here).
 const FILE_KEY_EXTRA = /(?:^|[._-])pass(?:phrase)?$|(?:^|[._-])(?:client|private)[-_]?key[-_]?data$|^requirepass$/i;
 const CAMEL_PASS = /[a-z0-9](?:Pass(?:phrase)?|PWD|Pwd)$/;
+/** @param {string} k */
 const credKey = (k) => SECRET_KEY_RE.test(k) || FILE_KEY_EXTRA.test(k) || CAMEL_PASS.test(k);
 // A credential keyed by the HOST it opens, under a map whose own name says what it holds - composer's auth.json
 // (`github-oauth: { github.com: <token> }`, `gitlab-token`, `bearer`).
 const HOST_KEY = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?$/i;
+/**
+ * @param {string} parent
+ * @param {string} k
+ * @param {unknown} v
+ * @returns {boolean}
+ */
 const hostCredential = (parent, k, v) => HOST_KEY.test(k) && (credKey(parent) || /^bearer$/i.test(parent)) && holdsCredential(k, v);
 
 // The dotted path of the first credential-shaped key holding a live string, or null. Depth-capped:
@@ -238,6 +346,14 @@ const hostCredential = (parent, k, v) => HOST_KEY.test(k) && (credKey(parent) ||
 // under their own English names. The key test cannot hold there - every label it matches is a
 // label - so only a value that IS a credential counts: a known shape, a PEM key, a connection
 // string's embedded password.
+/**
+ * @param {unknown} node
+ * @param {string} prefix
+ * @param {number} depth
+ * @param {boolean} labels
+ * @param {string} [parent]
+ * @returns {string | null}
+ */
 function secretKeyIn(node, prefix, depth, labels, parent = '') {
   if (!node || typeof node !== 'object' || depth > 6) return null;
   for (const [k, v] of Object.entries(node)) {
@@ -257,15 +373,20 @@ function secretKeyIn(node, prefix, depth, labels, parent = '') {
   return null;
 }
 const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
+/** @param {string} v */
 const unquote = (v) => v.trim().replace(/^(["'])(.*)\1$/, '$2');
 // Lines split on CRLF as well as LF: DOTENV_LINE ends in `(.*)$` and `.` never crosses a line
 // terminator, so a Windows-authored .env split on `\n` alone matched NO line - a live key passed
 // and --presence reported every key absent (reproduced with a CRLF fixture).
 const LINES = /\r?\n/;
+/**
+ * @param {string} text
+ * @returns {string | null}
+ */
 function secretLineIn(text) {
   for (const line of text.split(LINES)) {
     const m = line.match(DOTENV_LINE);
-    if (m && ((credKey(m[1]) && holdsCredential(m[1], unquote(m[2]))) || embeddedCredential(unquote(m[2])))) return m[1];
+    if (m && ((credKey(/** @type {string} */ (m[1])) && holdsCredential(m[1], unquote(/** @type {string} */ (m[2])))) || embeddedCredential(unquote(/** @type {string} */ (m[2]))))) return /** @type {string} */ (m[1]);
   }
   return null;
 }
@@ -307,8 +428,20 @@ const GPG_PRIVATE = /^\s*(?:Key:\s*)?\((?:\d+:)?(?:protected-)?private-key\b/m;
 const PPK_HEAD = /^PuTTY-User-Key-File-\d+:/;
 const HCL_BLOCK = /^\s*([\w-]+)((?:\s+"[^"]*")*)\s*\{\s*$/;
 const YAML_KEY_LINE = /^\s*(?:"[^"]*"|'[^']*'|[^\s#'"{}[\]|>!&*%@,=][^#=]*?)\s*:(?:\s|$)/;
+/**
+ * @param {unknown} file
+ * @returns {string}
+ */
 const baseOf = (file) => pathMod.basename(String(file));
+/**
+ * @param {unknown} file
+ * @returns {string}
+ */
 const extOf = (file) => { const b = baseOf(file); const i = b.lastIndexOf('.'); return i > 0 ? b.slice(i + 1).toLowerCase() : ''; };
+/**
+ * @param {string} file
+ * @returns {string | null}
+ */
 function kindByName(file) {
   const b = baseOf(file).toLowerCase();
   const e = extOf(file);
@@ -328,9 +461,16 @@ function kindByName(file) {
   return null;
 }
 // A3: the data root's store (`.secrets`, or the older `.sensitive-data`) - not a dotenv and not the companion key file.
+/** @param {string} file */
 const isSecretsStore = (file) => kindByName(file) === 'sensitive' && baseOf(file) !== KEY_FILE && !DOTENV_FILE.test(baseOf(file));
+/**
+ * @param {string} text
+ * @param {string[]} meaningful
+ * @param {string} file
+ * @returns {string | null}
+ */
 function kindByContent(text, meaningful, file) {
-  const first = meaningful[0];
+  const first = /** @type {string} */ (meaningful[0]);
   const e = extOf(file);
   if (PEM_BEGIN_LINE.test(first) || (/^(?:pem|key)$/.test(e) && (PEM_PRIVATE.test(text) || GPG_PRIVATE.test(text)))) return 'pem';
   if (PPK_HEAD.test(first)) return 'ppk';
@@ -347,7 +487,9 @@ function kindByContent(text, meaningful, file) {
   return null;
 }
 const CONF_SPACED = /^\s*([A-Za-z_][\w.-]*)\s+("[^"]*"|[^\s;]+);?\s*$/;
+/** @type {PairReader} */
 const iniPairs = (lines, meaningful, text, file) => {
+  /** @type {Pair[]} */
   const out = [];
   const spaced = extOf(file) === 'conf';
   let section = '';
@@ -357,57 +499,71 @@ const iniPairs = (lines, meaningful, text, file) => {
     if (sec) {
       // a gitconfig `[url "https://user:<token>@host/"]` carries its credential in the section's own name, so the
       // section is named by its masked spelling, in its own pair and every key under it
-      const raw = sec[1].trim();
+      const raw = /** @type {string} */ (sec[1]).trim();
       section = embeddedCredential(raw) ? maskEmbedded(raw, () => '<set>') : raw;
       if (section !== raw) out.push([section, raw]);
       continue;
     }
     const m = l.match(INI_LINE) || (spaced && l.match(CONF_SPACED));
     if (!m) continue;
-    const v = unquote(m[2]);
+    const v = unquote(/** @type {string} */ (m[2]));
     if (section) out.push([`${section}.${m[1]}`, v]);
-    out.push([m[1], v]);
+    out.push([/** @type {string} */ (m[1]), v]);
   }
   return out;
 };
+/** @type {PairReader} */
 const netrcPairs = (lines, meaningful) => {
   const toks = meaningful.join(' ').split(/\s+/).filter(Boolean);
+  /** @type {Pair[]} */
   const out = [];
   let machine = 'default';
   for (let i = 0; i < toks.length; i++) {
-    const t = toks[i];
+    const t = /** @type {string} */ (toks[i]);
     if (t === 'machine') { machine = toks[++i] || machine; continue; }
     if (t === 'default') { machine = 'default'; continue; }
-    if (/^(?:login|password|account)$/.test(t) && i + 1 < toks.length) { const v = toks[++i]; out.push([`${machine}.${t}`, v]); out.push([t, v]); }
+    if (/^(?:login|password|account)$/.test(t) && i + 1 < toks.length) { const v = /** @type {string} */ (toks[++i]); out.push([`${machine}.${t}`, v]); out.push([t, v]); }
   }
   return out;
 };
 // `.pgpass`: `host:port:database:user:password`, a `\:` or `\\` escaped inside a field.
+/**
+ * @param {string} line
+ * @returns {string[]}
+ */
 const pgpassSplit = (line) => {
   const fields = [''];
   for (let i = 0; i < line.length; i++) {
-    if (line[i] === '\\' && i + 1 < line.length) { fields[fields.length - 1] += line[++i]; continue; }
+    if (line[i] === '\\' && i + 1 < line.length) { /** @type {string} */ (fields[fields.length - 1]) += /** @type {string} */ (line[++i]); continue; }
     if (line[i] === ':' && fields.length < 5) { fields.push(''); continue; }
-    fields[fields.length - 1] += line[i];
+    /** @type {string} */ (fields[fields.length - 1]) += /** @type {string} */ (line[i]);
   }
   return fields;
 };
-const pgpassPairs = (lines, meaningful) => meaningful.map(pgpassSplit).filter((f) => f.length === 5).map((f) => [f.slice(0, 4).join(':'), f[4], 'pos']);
+/** @type {PairReader} */
+const pgpassPairs = (lines, meaningful) => meaningful.map(pgpassSplit).filter((f) => f.length === 5).map((f) => [f.slice(0, 4).join(':'), /** @type {string} */ (f[4]), 'pos']);
 const HTPASSWD_LINE = /^\s*([^:\s#]+):(\S+)\s*$/;
-const htpasswdPairs = (lines, meaningful) => meaningful.map((l) => l.match(HTPASSWD_LINE)).filter(Boolean).map((m) => [m[1], m[2], 'pos']);
+/** @type {PairReader} */
+const htpasswdPairs = (lines, meaningful) => /** @type {RegExpMatchArray[]} */ (meaningful.map((l) => l.match(HTPASSWD_LINE)).filter(Boolean)).map((m) => [/** @type {string} */ (m[1]), /** @type {string} */ (m[2]), 'pos']);
 // yarn v1's `.yarnrc`: `key value`, either side quoted.
 const SPACED_LINE = /^(\s*)("[^"]*"|[^\s"]+)(\s+)("[^"]*"|\S+)(\s*)$/;
-const spacedPairs = (lines, meaningful) => meaningful.map((l) => l.match(SPACED_LINE)).filter(Boolean).map((m) => [unquote(m[2]), unquote(m[4])]);
+/** @type {PairReader} */
+const spacedPairs = (lines, meaningful) => /** @type {RegExpMatchArray[]} */ (meaningful.map((l) => l.match(SPACED_LINE)).filter(Boolean)).map((m) => [unquote(/** @type {string} */ (m[2])), unquote(/** @type {string} */ (m[4]))]);
 const PPK_PRIVATE = /^Private-Lines:\s*(\d+)\s*$/;
+/** @type {PairReader} */
 const ppkPairs = (lines) => {
   const i = lines.findIndex((l) => PPK_PRIVATE.test(l));
-  return i < 0 ? [] : [['private key', lines.slice(i + 1, i + 1 + Number(lines[i].match(PPK_PRIVATE)[1])).join(''), 'always']];
+  return i < 0 ? [] : [['private key', lines.slice(i + 1, i + 1 + Number(/** @type {RegExpMatchArray} */ (/** @type {string} */ (lines[i]).match(PPK_PRIVATE))[1])).join(''), 'always']];
 };
+/** @type {PairReader} */
 const pemPairs = (lines, meaningful, text) => [['private key', text.trim(), 'always']];
-const tokenPairs = (lines, meaningful) => [['token', meaningful[0].trim(), 'pos']];
+/** @type {PairReader} */
+const tokenPairs = (lines, meaningful) => [['token', /** @type {string} */ (meaningful[0]).trim(), 'pos']];
+/** @type {PairReader} */
 const urlPairs = (lines, meaningful) => {
+  /** @type {Pair[]} */
   const out = [];
-  for (const l of meaningful) { const m = l.match(URL_CRED); out.push([m[2], m[1]]); out.push(['password', m[1]]); }
+  for (const l of meaningful) { const m = /** @type {RegExpMatchArray} */ (l.match(URL_CRED)); out.push([/** @type {string} */ (m[2]), /** @type {string} */ (m[1])]); out.push(['password', /** @type {string} */ (m[1])]); }
   return out;
 };
 // YAML, read by indentation: a mapping key adds a segment to the path, a list item adds none (`users.user.token` in a
@@ -417,60 +573,74 @@ const urlPairs = (lines, meaningful) => {
 const YAML_KEY = /^("((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|((?:[^\s#'"{}[\]|>!&*%@,]|-(?=\S))[^#]*?))\s*:(?:\s+(.*?))?\s*$/;
 const YAML_ITEM = /^-(?:\s+|$)/;
 const YAML_BLOCK = /^[|>][+-]?\d*(?:\s+#.*)?$/;
+/**
+ * @param {unknown} raw
+ * @returns {string | null}
+ */
 const yamlScalar = (raw) => {
   let v = String(raw || '').trim().replace(/^(?:!!?\S*\s+|&\S+\s+)+/, '');
   if (/^\*/.test(v)) return null; // an alias carries no value of its own
-  if (/^"/.test(v)) { const m = v.match(/^"((?:[^"\\]|\\.)*)"/); return m ? m[1] : v.slice(1); }
-  if (/^'/.test(v)) { const m = v.match(/^'((?:[^']|'')*)'/); return m ? m[1].replace(/''/g, "'") : v.slice(1); }
+  if (/^"/.test(v)) { const m = v.match(/^"((?:[^"\\]|\\.)*)"/); return m ? /** @type {string} */ (m[1]) : v.slice(1); }
+  if (/^'/.test(v)) { const m = v.match(/^'((?:[^']|'')*)'/); return m ? /** @type {string} */ (m[1]).replace(/''/g, "'") : v.slice(1); }
   return v.replace(/\s+#.*$/, '').trim();
 };
 const BUNDLER_HOST = /^BUNDLE_(?!BUILD__|MIRROR__)\S*__\S+$/;
 // a list's items are credentials when the list is named for them, singular or plural (`tokens:`, `api_keys:`)
+/** @param {string} name */
 const listOfCredentials = (name) => [name, name.replace(/s$/i, '')].some((n) => credKey(n) && !NAMES_A_KEY.test(n));
+/** @type {PairReader} */
 function yamlPairs(lines, meaningful, text, file) {
+  /** @type {Array<[string, string | null, string | undefined, number]>} */
   const out = [];
+  /** @type {Array<[number, string]>} */
   const stack = [];
   let doc = 0;
   const secretDocs = new Set();
   const bundler = /(?:^|[\\/])\.bundle[\\/]config$/i.test(String(file));
+  /**
+   * @param {string} path
+   * @param {string} leaf
+   * @param {string | null} v
+   */
   const push = (path, leaf, v) => {
     const mode = bundler && BUNDLER_HOST.test(leaf) ? 'pos' : undefined;
     out.push([path, v, mode, doc]);
     if (path !== leaf) out.push([leaf, v, mode, doc]);
   };
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const line = /** @type {string} */ (lines[i]);
     if (/^---(?:\s|$)/.test(line)) { doc++; stack.length = 0; continue; }
     if (COMMENT_LINE.test(line) || /^\.\.\.\s*$/.test(line)) continue;
-    let indent = line.match(/^\s*/)[0].length;
+    let indent = /** @type {RegExpMatchArray} */ (line.match(/^\s*/))[0].length;
     let c = line.slice(indent);
     let item = false;
-    while (YAML_ITEM.test(c)) { const w = c.match(YAML_ITEM)[0].length; indent += w; c = c.slice(w); item = true; }
-    while (stack.length && stack[stack.length - 1][0] >= indent) stack.pop();
+    while (YAML_ITEM.test(c)) { const w = /** @type {RegExpMatchArray} */ (c.match(YAML_ITEM))[0].length; indent += w; c = c.slice(w); item = true; }
+    while (stack.length && /** @type {[number, string]} */ (stack[stack.length - 1])[0] >= indent) stack.pop();
     const parent = stack.map((s) => s[1]);
     const m = c.match(YAML_KEY);
     if (!m) {
       if (!item || !c) continue;
       const kv = c.match(/^([A-Za-z_][\w.-]*)=(.*)$/);
-      if (kv) push([...parent, kv[1]].join('.'), kv[1], unquote(kv[2]));
-      else if (parent.length && listOfCredentials(parent[parent.length - 1])) { const v = yamlScalar(c); if (v) out.push([parent.join('.'), v, 'pos', doc]); }
+      if (kv) push([...parent, kv[1]].join('.'), /** @type {string} */ (kv[1]), unquote(/** @type {string} */ (kv[2])));
+      else if (parent.length && listOfCredentials(/** @type {string} */ (parent[parent.length - 1]))) { const v = yamlScalar(c); if (v) out.push([parent.join('.'), v, 'pos', doc]); }
       continue;
     }
-    const key = (m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3].replace(/''/g, "'") : m[4]).replace(/^:(?=\S)/, '');
+    const key = (m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3].replace(/''/g, "'") : /** @type {string} */ (m[4])).replace(/^:(?=\S)/, '');
     const path = [...parent, key].join('.');
     const rest = m[5] || '';
     if (!rest || /^#/.test(rest)) { stack.push([indent, key]); continue; }
     if (YAML_BLOCK.test(rest)) {
+      /** @type {string[]} */
       const body = [];
-      while (i + 1 < lines.length && (!lines[i + 1].trim() || lines[i + 1].match(/^\s*/)[0].length > indent)) body.push(lines[++i]);
+      while (i + 1 < lines.length && (!/** @type {string} */ (lines[i + 1]).trim() || /** @type {RegExpMatchArray} */ (/** @type {string} */ (lines[i + 1]).match(/^\s*/))[0].length > indent)) body.push(/** @type {string} */ (lines[++i]));
       // a reduce, never a spread: a block of 130,000 lines overflowed the call stack (audit 2026-11-19 B6-S1)
-      const cut = body.reduce((least, l) => (l.trim() ? Math.min(least, l.match(/^\s*/)[0].length) : least), Infinity);
+      const cut = body.reduce((least, l) => (l.trim() ? Math.min(least, /** @type {RegExpMatchArray} */ (l.match(/^\s*/))[0].length) : least), Infinity);
       push(path, key, body.map((l) => l.slice(Number.isFinite(cut) ? cut : 0)).join('\n').trim());
       continue;
     }
     const flow = rest.match(/^\{(.*)\}\s*(?:#.*)?$/);
     if (flow) {
-      for (const part of flow[1].split(',')) { const f = part.match(/^\s*([^:]+?)\s*:\s*(.*?)\s*$/); if (f) push(`${path}.${unquote(f[1])}`, unquote(f[1]), yamlScalar(f[2])); }
+      for (const part of /** @type {string} */ (flow[1]).split(',')) { const f = part.match(/^\s*([^:]+?)\s*:\s*(.*?)\s*$/); if (f) push(`${path}.${unquote(/** @type {string} */ (f[1]))}`, unquote(/** @type {string} */ (f[1])), yamlScalar(f[2])); }
       continue;
     }
     const v = yamlScalar(rest);
@@ -486,14 +656,22 @@ function yamlPairs(lines, meaningful, text, file) {
 // profile's `userPWD`). maven's settings-security.xml keeps its master password under `master`.
 const XML_TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<[?!][\s\S]*?>|<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
 const XML_ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-const xmlText = (s) => s.replace(/&(lt|gt|amp|quot|apos);/g, (all, e) => ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[e]);
+/** @param {string} s */
+const xmlText = (s) => s.replace(/&(lt|gt|amp|quot|apos);/g, (all, e) => /** @type {string} */ (/** @type {Record<string, string>} */ ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[e]));
+/** @param {string} n */
 const localName = (n) => n.replace(/^[\w.-]+:/, '');
 const PAIR_NAME_ATTR = /^(?:key|name)$/i;
 const PLAIN_ATTR = /^(?:key|name|value|id|type)$/i;
 // The pairs one element's attributes carry: [name, value, attribute-to-mask].
+/**
+ * @param {string | undefined} attrText
+ * @returns {Array<[string, string, string]>}
+ */
 function xmlAttrPairs(attrText) {
-  const attrs = [...String(attrText || '').matchAll(XML_ATTR)].map((a) => [localName(a[1]), xmlText(a[2] !== undefined ? a[2] : a[3])]);
+  const attrs = /** @type {Array<[string, string]>} */ ([...String(attrText || '').matchAll(XML_ATTR)].map((a) => [localName(/** @type {string} */ (a[1])), xmlText(a[2] !== undefined ? a[2] : /** @type {string} */ (a[3]))]));
+  /** @param {RegExp} re */
   const get = (re) => { const a = attrs.find(([n]) => re.test(n)); return a ? a[1] : undefined; };
+  /** @type {Array<[string, string, string]>} */
   const out = [];
   const pairName = get(PAIR_NAME_ATTR);
   const value = get(/^value$/i);
@@ -503,9 +681,16 @@ function xmlAttrPairs(attrText) {
   for (const [n, v] of attrs) if (!PLAIN_ATTR.test(n) && !/^connectionString$/i.test(n)) out.push([n, v, n]);
   return out;
 }
+/**
+ * @param {unknown} file
+ * @param {string} name
+ */
 const xmlMaster = (file, name) => /^settings-security\.xml$/i.test(baseOf(file)) && name === 'master';
+/** @type {PairReader} */
 function xmlPairs(lines, meaningful, text, file) {
+  /** @type {Pair[]} */
   const out = [];
+  /** @type {Array<{ name: string, child: boolean }>} */
   const stack = [];
   let buf = '';
   for (const m of text.matchAll(XML_TOKEN)) {
@@ -525,7 +710,7 @@ function xmlPairs(lines, meaningful, text, file) {
       buf = '';
       continue;
     }
-    if (stack.length) stack[stack.length - 1].child = true;
+    if (stack.length) /** @type {{ name: string, child: boolean }} */ (stack[stack.length - 1]).child = true;
     const parent = stack.map((s) => s.name);
     for (const [k, v, attr] of xmlAttrPairs(m[4])) {
       const own = attr === 'value' || attr === 'connectionString' ? k : `${name}.${k}`;
@@ -542,41 +727,58 @@ function xmlPairs(lines, meaningful, text, file) {
 // expression naming a variable, never a credential.
 const HCL_OBJ = /^\s*([\w.-]+|"[^"]+")\s*=\s*\{\s*$/;
 const HCL_ATTR = /^(\s*)([\w.-]+|"[^"]+")(\s*=\s*)"((?:[^"\\]|\\.)*)"(\s*(?:(?:#|\/\/).*)?)$/;
+/** @type {PairReader} */
 function hclPairs(lines) {
+  /** @type {Pair[]} */
   const out = [];
+  /** @type {string[]} */
   const stack = [];
   for (const l of lines) {
     if (/^\s*(?:#|\/\/|$)/.test(l)) continue;
     let m = l.match(HCL_BLOCK);
-    if (m) { const labels = [...m[2].matchAll(/"([^"]*)"/g)].map((x) => x[1]); stack.push(labels.length ? labels.join('.') : m[1]); continue; }
-    if ((m = l.match(HCL_OBJ))) { stack.push(unquote(m[1])); continue; }
+    if (m) { const labels = [.../** @type {string} */ (m[2]).matchAll(/"([^"]*)"/g)].map((x) => x[1]); stack.push(labels.length ? labels.join('.') : /** @type {string} */ (m[1])); continue; }
+    if ((m = l.match(HCL_OBJ))) { stack.push(unquote(/** @type {string} */ (m[1]))); continue; }
     if (/^\s*\}[\s,]*$/.test(l)) { stack.pop(); continue; }
     if ((m = l.match(HCL_ATTR))) {
-      const k = unquote(m[2]);
-      out.push([[...stack, k].join('.'), m[4]]);
-      if (stack.length) out.push([k, m[4]]);
+      const k = unquote(/** @type {string} */ (m[2]));
+      out.push([[...stack, k].join('.'), /** @type {string} */ (m[4])]);
+      if (stack.length) out.push([k, /** @type {string} */ (m[4])]);
     }
   }
   return out;
 }
 // The project's own secret store (`<data root>/.secrets`, `.sensitive-data` before; the user's ruling of 2026-10-13): a dotenv whose EVERY
 // value is a credential, whatever its key is called - DB_HOST and API_URL included, since the user put them there.
-const sensitivePairs = (lines) => lines.map((l) => l.match(DOTENV_LINE)).filter(Boolean).map((m) => [m[1], unquote(m[2]), 'always']);
+/** @type {PairReader} */
+const sensitivePairs = (lines) => /** @type {RegExpMatchArray[]} */ (lines.map((l) => l.match(DOTENV_LINE)).filter(Boolean)).map((m) => [/** @type {string} */ (m[1]), unquote(/** @type {string} */ (m[2])), 'always']);
+/** @type {Record<string, PairReader>} */
 const READERS = {
   sensitive: sensitivePairs, ini: iniPairs, netrc: netrcPairs, urls: urlPairs, pgpass: pgpassPairs, htpasswd: htpasswdPairs, spaced: spacedPairs,
   ppk: ppkPairs, pem: pemPairs, token: tokenPairs, yaml: yamlPairs, xml: xmlPairs, hcl: hclPairs,
 };
+/**
+ * @param {string} text
+ * @param {string} file
+ * @returns {OtherPairs | null}
+ */
 function otherPairs(text, file) {
   const lines = text.split(LINES);
   const meaningful = lines.filter((l) => !COMMENT_LINE.test(l));
   if (!meaningful.length) return null;
   const kind = kindByName(file) || kindByContent(text, meaningful, file);
-  return kind ? { kind, pairs: READERS[kind](lines, meaningful, text, file) } : null;
+  return kind ? { kind, pairs: /** @type {PairReader} */ (READERS[kind])(lines, meaningful, text, file) } : null;
 }
+/**
+ * @param {string} k
+ * @param {unknown} v
+ * @returns {boolean}
+ */
 const pairHoldsCredential = (k, v) => (credKey(k) && !NAMES_A_KEY.test(k) && holdsCredential(k, v)) || embeddedCredential(v) || PEM_PRIVATE.test(String(v));
+/** @param {Pair} pair */
 const pairCounts = ([k, v, mode]) => (mode === 'always' ? isLive(v) : mode === 'pos' ? holdsCredential('password', v) : pairHoldsCredential(k, v));
 // A key store is judged by its KIND, never its bytes: a PKCS#12, JKS or KeePass file is binary, and printing it hands
 // the chat what an offline attack needs.
+/** @param {unknown} file */
 const isKeyStore = (file) => KEYSTORE_FILE.test(baseOf(file));
 // Judge one file by CONTENT: the key that makes it a credential file, or null. JSON first (a
 // settings.json, .mcp.json, appsettings.json), then the formats above, then dotenv (a `.conf` holding `export
@@ -586,18 +788,35 @@ const isKeyStore = (file) => KEYSTORE_FILE.test(baseOf(file));
 // is the only tell a one-word label has, and a stack that keeps credentials in a locales directory
 // is a shape nobody ships - the accepted gap is stated rather than guessed at.
 const TRANSLATION_PATH = /(?:^|[\\/])(?:i18n|locales?|translations?|lang|langs)[\\/]/i;
+/**
+ * @param {string} text
+ * @param {unknown} file
+ */
 const dotenvShaped = (text, file) => DOTENV_LINE.test(text.split(LINES).find((l) => l.trim() && !l.trim().startsWith('#')) || '') && !NPMRC_FILE.test(String(file));
 // A credential file is text in the encoding its writer chose: Windows PowerShell 5 writes UTF-16LE with a BOM, and those
 // bytes read as UTF-8 never form a KEY=value line (review item 5 of 2.1.6). A BOM decides it; without one, NUL bytes on
 // every other position of the first 64 bytes and none on the rest decide it. Every route reads through here - the
 // content judgment, the presence read and the redacted view.
+/**
+ * @param {Buffer} buf
+ * @returns {Buffer}
+ */
 function swap16(buf) { const b = Buffer.from(buf.subarray(0, buf.length - (buf.length % 2))); return b.swap16(); }
 // The first `bytes` of a file (HK-07: past MAX_BYTES only the head is read).
+/**
+ * @param {string} file
+ * @param {number} bytes
+ * @returns {Buffer}
+ */
 function headBytes(file, bytes) {
   const fd = fs.openSync(file, 'r');
   try { const buf = Buffer.alloc(bytes); return buf.subarray(0, fs.readSync(fd, buf, 0, bytes, 0)); } finally { fs.closeSync(fd); }
 }
 // UTF-16's byte order ('le-bom', 'be-bom', 'le', 'be'), or null for UTF-8.
+/**
+ * @param {Buffer} buf
+ * @returns {string | null}
+ */
 function wideOf(buf) {
   if (buf[0] === 0xff && buf[1] === 0xfe) return 'le-bom';
   if (buf[0] === 0xfe && buf[1] === 0xff) return 'be-bom';
@@ -611,6 +830,10 @@ function wideOf(buf) {
   }
   return null;
 }
+/**
+ * @param {Buffer} buf
+ * @returns {string}
+ */
 function decodeText(buf) {
   const wide = wideOf(buf);
   if (wide === 'le-bom') return buf.subarray(2).toString('utf16le');
@@ -619,11 +842,21 @@ function decodeText(buf) {
   if (wide === 'be') return swap16(buf).toString('utf16le');
   return buf.toString('utf8').replace(/^\uFEFF/, '');
 }
+/**
+ * @param {string} file
+ * @param {number} [bytes]
+ * @returns {string}
+ */
 function readText(file, bytes = Infinity) { return decodeText(bytes === Infinity ? fs.readFileSync(file) : headBytes(file, bytes)); }
 // The lines a Read window asks for (1-based `offset`, `limit` lines; Claude Code's Read takes 2000 by default), read in
 // chunks up to MAX_BYTES of them; a window past WINDOW_SCAN bytes into the file is not reached (null). UTF-8 only: a
 // UTF-16 file is judged by its head.
 const WINDOW_SCAN = 64 * 1024 * 1024;
+/**
+ * @param {string} file
+ * @param {ReadWindow} window
+ * @returns {string | null}
+ */
 function windowText(file, window) {
   const from = Math.max(1, Math.floor(Number(window.offset) || 1));
   const count = Math.max(1, Math.floor(Number(window.limit) || 2000));
@@ -660,9 +893,19 @@ function windowText(file, window) {
 // one, the way the whole document's would be (HK-07: a 910KB terraform state's `"password"`).
 const JSON_PAIR_RE = /("((?:[^"\\\n]|\\.){1,200})"\s*:\s*")((?:[^"\\\n]|\\.){0,4000})"/g;
 // A JSON string's escapes read as the parser reads them; a malformed escape keeps the raw text.
+/** @param {string} raw */
 const jsonUnescape = (raw) => { try { return JSON.parse(`"${raw}"`); } catch { return raw; } };
 // Every `"key": "value"` pair on one line, [key, value] - the reading of a JSON no parser takes (SG1-F2).
-const jsonPairs = (text) => [...String(text).matchAll(JSON_PAIR_RE)].map((m) => [jsonUnescape(m[2]), jsonUnescape(m[3])]);
+/**
+ * @param {unknown} text
+ * @returns {Array<[string, string]>}
+ */
+const jsonPairs = (text) => [...String(text).matchAll(JSON_PAIR_RE)].map((m) => [jsonUnescape(/** @type {string} */ (m[2])), jsonUnescape(/** @type {string} */ (m[3]))]);
+/**
+ * @param {string} text
+ * @param {boolean} labels
+ * @returns {string | null}
+ */
 function jsonPairIn(text, labels) {
   for (const [k, v] of jsonPairs(text)) if (labels ? SECRET_SHAPE.test(v) : pairHoldsCredential(k, v)) return k;
   return null;
@@ -677,7 +920,16 @@ const JSONISH_FILE = /\.(?:jsonc?|json5|code-workspace)$/i;
 // string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
 // the line's end (JSON allows no raw newline in one), so a torn string swallows no later line. The result may still not
 // parse (a truncated file); the caller then reads the pairs.
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function stripJsonc(text) {
+  /**
+   * @param {string} s
+   * @param {number} i
+   * @returns {number}
+   */
   const stringEnd = (s, i) => { let j = i + 1; while (j < s.length && s[j] !== '"' && s[j] !== '\n') j += s[j] === '\\' ? 2 : 1; return Math.min(j + 1, s.length); };
   let bare = '';
   for (let i = 0; i < text.length;) {
@@ -692,7 +944,7 @@ function stripJsonc(text) {
     // a comma whose next non-blank character closes an object or array is a trailing comma
     if (bare[i] === ',') {
       let j = i + 1;
-      while (j < bare.length && /\s/.test(bare[j])) j++;
+      while (j < bare.length && /\s/.test(/** @type {string} */ (bare[j]))) j++;
       if (bare[j] === '}' || bare[j] === ']') { i++; continue; }
     }
     out += bare[i++];
@@ -701,12 +953,22 @@ function stripJsonc(text) {
 }
 // The document a JSON text holds - strict first, then, for a `.json` / `.jsonc` file only, the lenient read - or
 // undefined when neither parses (`null` is a document: the text `null`).
+/**
+ * @param {string} text
+ * @param {unknown} file
+ * @returns {unknown}
+ */
 function jsonDoc(text, file) {
   try { return JSON.parse(text); } catch { /* not strict JSON */ }
   if (!JSONISH_FILE.test(String(file))) return undefined;
   try { return JSON.parse(stripJsonc(text)); } catch { return undefined; }
 }
 // `window`: a Read's { offset, limit } - judged on its own lines when the file is past MAX_BYTES.
+/**
+ * @param {string} file
+ * @param {ReadWindow | null} [window]
+ * @returns {string | null}
+ */
 function secretIn(file, window = null) {
   let text;
   let cut = false;
@@ -733,11 +995,13 @@ function secretIn(file, window = null) {
 // resolves against the CURRENT drive instead. Translate before resolving; off Windows the spelling
 // is a real POSIX path and is never touched.
 // The translation is shell-writes.js's one home (2.1.5 M8); without the module a path is taken as written.
+/** @type {(p: string) => string} */
 let nativePath = (p) => String(p);
 // homeDir: os.homedir() throws on Windows under an empty USERPROFILE, which crashed this guard at load (exit 1, open).
 const homeDir = () => { try { return os.homedir() || process.env.HOME || ''; } catch { return nativePath(process.env.HOME || ''); } };
 // The module itself too: its one variable reader (`shellVars`, audit 2026-10-30 a0) expands what KNOWN_VARS does not bind.
-let shellWrites = null;
+// null while the module is absent: the shell route below reads `!shellWrites` before it uses any of it
+let shellWrites = /** @type {typeof import('./shell-writes.js')} */ (/** @type {unknown} */ (null));
 try { shellWrites = require(pathMod.join(__dirname, 'shell-writes.js')); ({ nativePath } = shellWrites); } catch { /* an install without it */ }
 const HOME = homeDir();
 const accountDir = () => process.env.CLAUDE_CONFIG_DIR || pathMod.join(HOME, '.claude');
@@ -746,10 +1010,15 @@ const accountDir = () => process.env.CLAUDE_CONFIG_DIR || pathMod.join(HOME, '.c
 // $CLAUDE_CONFIG_DIR, also in the `${VAR:-default}` form, and `$PWD`: where the shell stands, the payload's cwd
 // moved by a `cd` this guard followed (HK-04). Any other `$` is an unexpanded variable this guard cannot judge - the
 // word is skipped rather than guessed at. A function: the lets it reads are set by the time the shell branch runs.
+/** @returns {{ HOME: string, USERPROFILE: string, CLAUDE_PROJECT_DIR: string, CLAUDE_CONFIG_DIR: string, PWD: string, [name: string]: string | undefined }} */
 const KNOWN_VARS = () => ({ HOME, USERPROFILE: process.env.USERPROFILE || HOME, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR || '',
   CLAUDE_CONFIG_DIR: accountDir(), PWD: cwdAnchor || (payload && typeof payload.cwd === 'string' && payload.cwd) || process.cwd() });
 // The shell's quote removal over one word: `"$PWD"/.env` is the word `$PWD/.env` (HK-04). A quote left open keeps the
 // word as written. Backslashes stay - a Windows path is spelled with them.
+/**
+ * @param {unknown} word
+ * @returns {string}
+ */
 function unquoteWord(word) {
   let out = '';
   let q = null;
@@ -765,6 +1034,10 @@ function unquoteWord(word) {
 // `$` and the token is skipped, as before. The work tree is found by walking up to a `.git` - no git spawned per call.
 const PWD_SUBST = /\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`/g;
 const GIT_TOP_SUBST = /\$\(\s*git\s+rev-parse\s+--show-toplevel(?:\s+2>\s*\/dev\/null)?\s*\)/g;
+/**
+ * @param {unknown} dir
+ * @returns {string | null}
+ */
 function gitTop(dir) {
   for (let d = pathMod.resolve(String(dir)); ; d = pathMod.dirname(d)) {
     try { fs.statSync(pathMod.join(d, '.git')); return d; } catch { /* up one */ }
@@ -773,12 +1046,16 @@ function gitTop(dir) {
 }
 // shellVars' input for one word: no command around it, so no assignment of its own and no cd - cwdAnchor carries that.
 const NO_COMMAND = { command: '', assignEvents: [], cds: [] };
+/**
+ * @param {unknown} token
+ * @returns {string | null}
+ */
 function expandPath(token) {
   const known = KNOWN_VARS(); // PWD included: where the shell stands
   // the substitutions first: a backtick `pwd` opening the word is no stray quote to strip
   let p = unquoteWord(token).replace(PWD_SUBST, () => known.PWD).replace(GIT_TOP_SUBST, (m) => gitTop(known.PWD) || m);
   p = p.replace(/^["'`]|["'`]$/g, '').replace(/^~(?=\/|$)/, HOME);
-  p = p.replace(/\$\{(\w+)(?::-[^}]*)?\}|\$(\w+)/g, (m, a, b) => (known[a || b] != null ? known[a || b] : m));
+  p = p.replace(/\$\{(\w+)(?::-[^}]*)?\}|\$(\w+)/g, (m, a, b) => (known[a || b] != null ? /** @type {string} */ (known[a || b]) : m));
   // what is left goes through the one shared reader (`${PWD:?}`, `${HOME:=x}`, `$env:USERPROFILE`)
   if (/\$/.test(p) && shellWrites && shellWrites.shellVars) {
     try { p = shellWrites.shellVars(NO_COMMAND, { cwd: known.PWD, home: HOME, project: process.env.CLAUDE_PROJECT_DIR || null }).expand(p, 0); } catch { /* left as written */ }
@@ -786,15 +1063,17 @@ function expandPath(token) {
   // `my\ dir/settings.json` is one token the shell hands over with the space intact.
   return /\$/.test(p) ? null : nativePath(p.replace(/\\ /g, ' '));
 }
+/** @type {Payload} */
 let payload; // set below; resolveFile reads its cwd
 // A `cd` earlier in the command moves the anchor for the words after it (namedBy, storeCarry: shell-writes.js anchorAt).
 // The default anchors stay in the list - a cd this guard cannot follow leaves the judgement exactly where it was.
+/** @type {string | null} */
 let cwdAnchor = null;
 // The anchors a relative path is tried against. A payload field is attacker-shaped input, not a
 // promise: a non-string `cwd` reached pathMod.join and threw ERR_INVALID_ARG_TYPE, and a hook that
 // exits 1 fails OPEN - the dump it was judging ran (review finding, reproduced with `"cwd": 5`).
-const anchorDirs = () => [...new Set([cwdAnchor, process.env.CLAUDE_PROJECT_DIR, payload && payload.cwd, process.cwd()]
-  .filter((d) => typeof d === 'string' && d))]; // deduped - the project dir and the cwd are usually one directory, listed once
+const anchorDirs = () => [...new Set(/** @type {string[]} */ ([cwdAnchor, process.env.CLAUDE_PROJECT_DIR, payload && payload.cwd, process.cwd()]
+  .filter((d) => typeof d === 'string' && d)))]; // deduped - the project dir and the cwd are usually one directory, listed once
 
 // Brace alternatives (`{settings,x}.json`) - one group per pass, no whitespace or quotes inside,
 // which keeps a JSON literal out of the expansion. The cap binds the WORKLIST, not just the result:
@@ -802,6 +1081,10 @@ const anchorDirs = () => [...new Set([cwdAnchor, process.env.CLAUDE_PROJECT_DIR,
 // the hook's 10s timeout, which fails open (re-review). A pass costs at most 20 strings, and the
 // alternatives past the cap are dropped - a 20-way brace is noise, not a path a model types.
 const BRACE_GROUP = /\{([^{}\s"']*,[^{}\s"']*)\}/;
+/**
+ * @param {string} p
+ * @returns {string[]}
+ */
 function expandBraces(p) {
   let out = [p];
   for (;;) {
@@ -811,8 +1094,8 @@ function expandBraces(p) {
       const m = s.match(BRACE_GROUP);
       if (!m) { next.push(s); continue; }
       expanded = true;
-      for (const alt of m[1].split(',')) {
-        if (next.length < 20) next.push(s.slice(0, m.index) + alt + s.slice(m.index + m[0].length));
+      for (const alt of /** @type {string} */ (m[1]).split(',')) {
+        if (next.length < 20) next.push(s.slice(0, m.index) + alt + s.slice(/** @type {number} */ (m.index) + m[0].length));
       }
     }
     out = next;
@@ -820,10 +1103,15 @@ function expandBraces(p) {
   }
 }
 const GLOB_CHARS = /[*?[]/;
+/** @param {string} pat */
 const globToRe = (pat) => new RegExp('^' + pat.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]') + '$');
 // `cat .env*` and `cat .claude/*.json` name the file as surely as spelling it out. ONE directory
 // listing per glob token - the first anchor that has a match wins, and only the LAST path component
 // may glob (a glob in a directory component would need a walk, and this hook runs on every Bash call).
+/**
+ * @param {string} p
+ * @returns {string[]}
+ */
 function globPaths(p) {
   const idx = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
   // `/**` globs the filesystem root, never the project (audit 2026-10-10: it matched a project's credential file)
@@ -843,10 +1131,18 @@ function globPaths(p) {
   return [];
 }
 // One token -> every path it can name: its brace alternatives and glob matches.
+/**
+ * @param {unknown} token
+ * @returns {string[]}
+ */
 function candidatePaths(token) {
   const p = expandPath(token);
   return p ? expandBraces(p).flatMap((b) => (GLOB_CHARS.test(b) ? globPaths(b) : b ? [b] : [])) : [];
 }
+/**
+ * @param {string} p
+ * @returns {string | null}
+ */
 function statFile(p) {
   const cands = pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p));
   for (const c of cands) { try { if (fs.statSync(c).isFile()) return c; } catch { /* next anchor */ } }
@@ -855,6 +1151,10 @@ function statFile(p) {
 // The token as written first: a file tool's path (Read's absolute `file_path`, a Grep's or a filesystem server's `path`)
 // is read by no shell, so a `[`, `{a,b}`, `$` or quote in a folder name is part of it - under `Work [acme]/` every Read
 // of a credential file passed (hooks audit 2026-11-29 B8-RG1). The shell reading stays the fallback (`~`, `$HOME`, a glob).
+/**
+ * @param {unknown} token
+ * @returns {string | null}
+ */
 function resolveFile(token) {
   const literal = statFile(nativePath(String(token)));
   if (literal) return literal;
@@ -863,22 +1163,34 @@ function resolveFile(token) {
 }
 // A shell word names what the shell expands it to, and - a path under a folder named with `[` or `$` - the word as
 // written: both are judged, so a file named `x{1,2}.json` beside x1.json stands in for neither (hooks audit 2026-11-29 B8-RG2).
+/**
+ * @param {unknown} token
+ * @returns {string[]}
+ */
 function shellFiles(token) {
   let expanded = null;
   for (const p of candidatePaths(token)) { expanded = statFile(p); if (expanded) break; }
-  return [...new Set([expanded, statFile(nativePath(String(token)))].filter(Boolean))];
+  return [...new Set(/** @type {string[]} */ ([expanded, statFile(nativePath(String(token)))].filter(Boolean)))];
 }
 
 // The native realpath first, as secret-chain.mts and layout.js take it (a Windows 8.3 short name in one spelling and the
 // long name in the other matched no store); `realStrict` throws where the path does not exist.
+/** @param {string} p */
 const realStrict = (p) => { try { return fs.realpathSync.native(p); } catch { return fs.realpathSync(p); } };
+/** @param {string} p */
 const realOf = (p) => { try { return realStrict(p); } catch { return pathMod.resolve(p); } };
 // The first line of a redacted view: what it is. No receipt opens the value any more (swap 1) - the user opens the file.
+/** @param {string} what */
 const noteLine = (what) => `# credential guard: ${what} A value never enters the chat.`;
 const SECRET_SHAPE_G = new RegExp(SECRET_SHAPE.source, 'g');
 // A value is masked when its KEY is credential-shaped and it holds a credential, or when the value
 // itself has a known credential SHAPE (or is a PEM private key) whatever the key - the cases the key test
 // cannot see. A password inside a larger value is masked in place by maskEmbedded instead.
+/**
+ * @param {string} k
+ * @param {unknown} v
+ * @returns {boolean}
+ */
 const maskable = (k, v) => typeof v === 'string' && ((credKey(k) && !NAMES_A_KEY.test(k) && holdsCredential(k, v)) || SECRET_SHAPE.test(v) || PEM_PRIVATE.test(v));
 // The redacted view of a text credential file that is not JSON: every line as written, a credential value masked
 // where it stands - the value of a pair the reader judged a credential (so a Secret's data, a `.pgpass` password and a
@@ -887,14 +1199,23 @@ const maskable = (k, v) => typeof v === 'string' && ((credKey(k) && !NAMES_A_KEY
 const PEM_END = /-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
 const XML_ATTR_AT = /([^\s=<>/"']+)(\s*=\s*)(["'])([^"']*)\3/g;
 const XML_LEAF = /(<([A-Za-z_][\w:.-]*)(?:\s[^<>]*)?>)([^<]+)(<\/\2\s*>)/g;
-const indentOf = (line) => line.match(/^\s*/)[0];
+/** @param {string} line */
+const indentOf = (line) => /** @type {RegExpMatchArray} */ (line.match(/^\s*/))[0];
 // the index just past the 4th unescaped `:` of a `.pgpass` line - where its password starts
+/** @param {string} line */
 const pgpassCut = (line) => { let n = 0; for (let i = 0; i < line.length; i++) { if (line[i] === '\\') { i++; continue; } if (line[i] === ':' && ++n === 4) return i + 1; } return -1; };
 // One XML line with its credential values masked: an element's text under a credential-shaped name (or maven's
 // settings-security `master`), the `value` of a `key` / `name` pair naming a credential, a credential-shaped
 // attribute, a connection string's password, and - in the redacted view, where `creds` holds what the reader judged -
 // any attribute value or bare text line the reader counted (a tag spread over several lines).
 const XML_TAG = /<[A-Za-z_][\w:.-]*((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))+)\s*\/?>/g;
+/**
+ * @param {string} line
+ * @param {Masker} mask
+ * @param {Set<string>} creds
+ * @param {string | null} file
+ * @returns {string}
+ */
 function maskXmlLine(line, mask, creds, file) {
   line = line.replace(XML_LEAF, (all, open, tag, txt, close) => {
     const v = xmlText(txt.trim());
@@ -914,12 +1235,27 @@ function maskXmlLine(line, mask, creds, file) {
   return line;
 }
 // HCL's embedded pass reads quoted strings only: `password = var.db_password` is an expression, not a `password=` pair
+/**
+ * @param {string} line
+ * @param {Masker} mask
+ */
 const maskQuotedEmbedded = (line, mask) => line.replace(/"((?:[^"\\]|\\.)*)"/g, (all, v) => `"${maskEmbedded(v, mask)}"`);
+/**
+ * @param {string} text
+ * @param {string} file
+ * @param {Masker} mask
+ * @param {(value: string) => unknown} count
+ * @returns {string}
+ */
 function maskFormatText(text, file, mask, count) {
   const other = otherPairs(text, file);
   const kind = other ? other.kind : null;
   // the values judged whole - by key, position or kind; a password INSIDE a value is masked in place by the passes below
   const creds = new Set(other ? other.pairs.filter((p) => (p[2] ? pairCounts(p) : (credKey(p[0]) && !NAMES_A_KEY.test(p[0]) && holdsCredential(p[0], p[1])) || PEM_PRIVATE.test(String(p[1])))).map((p) => String(p[1])) : []);
+  /**
+   * @param {string} k
+   * @param {string | null} v
+   */
   const credValue = (k, v) => v !== '' && v !== null && (creds.has(v) || maskable(k, v));
   const dotenvToo = !kind || kind === 'ini' || kind === 'netrc' || kind === 'urls' || dotenvShaped(text, file);
   const lines = text.split(LINES);
@@ -927,6 +1263,7 @@ function maskFormatText(text, file, mask, count) {
   let gpg = false;
   let ppk = 0;
   let block = -1; // the indent of a YAML key whose block scalar holds a credential
+  /** @param {string} line */
   const keyLine = (line) => { count(line.trim()); return `${indentOf(line)}<private key line>`; };
   const out = lines.map((raw, idx) => {
     let line = raw;
@@ -948,41 +1285,42 @@ function maskFormatText(text, file, mask, count) {
       const p = line.match(PPK_PRIVATE);
       if (p) { ppk = Number(p[1]); return line; }
       const mac = line.match(/^(Private-MAC:\s*)(\S+)/);
-      if (mac) return mac[1] + mask(mac[2]);
+      if (mac) return mac[1] + mask(/** @type {string} */ (mac[2]));
     }
     if (k === 'token') return line.replace(/\S+/, (v) => (holdsCredential('password', v) ? mask(v) : v));
     if (k === 'pgpass') {
       const f = pgpassSplit(line);
       const cut = pgpassCut(line);
-      if (f.length === 5 && cut > 0 && holdsCredential('password', f[4])) return line.slice(0, cut) + mask(f[4]);
+      if (f.length === 5 && cut > 0 && holdsCredential('password', f[4])) return line.slice(0, cut) + mask(/** @type {string} */ (f[4]));
     }
     if (k === 'htpasswd') {
       const h = line.match(HTPASSWD_LINE);
-      if (h && holdsCredential('password', h[2])) return line.slice(0, line.indexOf(':') + 1) + mask(h[2]);
+      if (h && holdsCredential('password', h[2])) return line.slice(0, line.indexOf(':') + 1) + mask(/** @type {string} */ (h[2]));
     }
     if (k === 'spaced') {
       const s = line.match(SPACED_LINE);
-      if (s && credValue(unquote(s[2]), unquote(s[4]))) return `${s[1]}${s[2]}${s[3]}${/^"/.test(s[4]) ? `"${mask(unquote(s[4]))}"` : mask(s[4])}${s[5]}`;
+      if (s && credValue(unquote(/** @type {string} */ (s[2])), unquote(/** @type {string} */ (s[4])))) return `${s[1]}${s[2]}${s[3]}${/^"/.test(/** @type {string} */ (s[4])) ? `"${mask(unquote(/** @type {string} */ (s[4])))}"` : mask(/** @type {string} */ (s[4]))}${s[5]}`;
     }
     if (k === 'hcl') {
       const h = line.match(HCL_ATTR);
-      if (h && credValue(unquote(h[2]), h[4])) return `${h[1]}${h[2]}${h[3]}"${mask(h[4])}"${h[5]}`;
+      if (h && credValue(unquote(/** @type {string} */ (h[2])), /** @type {string} */ (h[4]))) return `${h[1]}${h[2]}${h[3]}"${mask(/** @type {string} */ (h[4]))}"${h[5]}`;
       return maskQuotedEmbedded(line, mask).replace(SECRET_SHAPE_G, (x) => mask(x));
     }
     if (k === 'xml') return maskEmbedded(maskXmlLine(line, mask, creds, file), mask).replace(SECRET_SHAPE_G, (x) => mask(x));
     if (k === 'yaml') {
-      const lead = line.match(/^\s*(?:-(?:\s+|$))*/)[0];
+      const lead = /** @type {RegExpMatchArray} */ (line.match(/^\s*(?:-(?:\s+|$))*/))[0];
       const c = line.slice(lead.length);
       const item = /-/.test(lead);
       const kv = item && c.match(/^([A-Za-z_][\w.-]*)=(.*)$/);
-      if (kv) return credValue(kv[1], unquote(kv[2])) ? `${lead}${kv[1]}=${mask(unquote(kv[2]))}` : line;
+      if (kv) return credValue(/** @type {string} */ (kv[1]), unquote(/** @type {string} */ (kv[2]))) ? `${lead}${kv[1]}=${mask(unquote(/** @type {string} */ (kv[2])))}` : line;
       const m = c.match(YAML_KEY);
       if (m) {
-        const key = (m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4]).replace(/^:(?=\S)/, '');
+        const key = (m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : /** @type {string} */ (m[4])).replace(/^:(?=\S)/, '');
         const rest = m[5] || '';
         if (YAML_BLOCK.test(rest)) {
+          /** @type {string[]} */
           const body = [];
-          for (let j = idx + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]).length > lead.length); j++) body.push(lines[j]);
+          for (let j = idx + 1; j < lines.length && (!/** @type {string} */ (lines[j]).trim() || indentOf(/** @type {string} */ (lines[j])).length > lead.length); j++) body.push(/** @type {string} */ (lines[j]));
           const cut = body.reduce((least, l) => (l.trim() ? Math.min(least, indentOf(l).length) : least), Infinity);
           const v = body.map((l) => l.slice(Number.isFinite(cut) ? cut : 0)).join('\n').trim();
           if (credValue(key, v)) block = lead.length;
@@ -992,22 +1330,22 @@ function maskFormatText(text, file, mask, count) {
         if (flow) {
           const at = line.lastIndexOf(rest);
           return line.slice(0, at) + rest.replace(/([{,]\s*)([^:,{}]+?)(\s*:\s*)([^,{}]+?)(\s*)(?=[,}])/g,
-            (all, a, k, s, v, t) => (credValue(unquote(k), yamlScalar(v)) ? `${a}${k}${s}${mask(yamlScalar(v))}${t}` : all));
+            (all, a, k, s, v, t) => (credValue(unquote(k), yamlScalar(v)) ? `${a}${k}${s}${mask(/** @type {string} */ (yamlScalar(v)))}${t}` : all));
         }
         const v = yamlScalar(rest);
         if (v && credValue(key, v)) { const at = line.lastIndexOf(rest); return line.slice(0, at) + rest.replace(v, () => mask(v)) + line.slice(at + rest.length); }
         return maskEmbedded(line, mask).replace(SECRET_SHAPE_G, (x) => mask(x));
       }
-      if (item && c && creds.has(yamlScalar(c))) return `${lead}${mask(yamlScalar(c))}`;
+      if (item && c && creds.has(/** @type {string} */ (yamlScalar(c)))) return `${lead}${mask(/** @type {string} */ (yamlScalar(c)))}`;
     }
     if (k === 'ini') {
       // as written, spacing and all: `aws_secret_access_key = <set (40 chars)>`
       const i = line.match(/^(\s*)([A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*[=:]\s*)(.*)$/);
-      if (i && maskable(i[2], unquote(i[4]))) return `${i[1]}${i[2]}${i[3]}${mask(unquote(i[4]))}`;
+      if (i && maskable(/** @type {string} */ (i[2]), unquote(/** @type {string} */ (i[4])))) return `${i[1]}${i[2]}${i[3]}${mask(unquote(/** @type {string} */ (i[4])))}`;
       const sp = !i && extOf(file) === 'conf' && line.match(CONF_SPACED);
-      if (sp && maskable(sp[1], unquote(sp[2]))) {
-        const at = line.indexOf(sp[2], line.indexOf(sp[1]) + sp[1].length);
-        return line.slice(0, at) + mask(unquote(sp[2])) + line.slice(at + sp[2].length);
+      if (sp && maskable(/** @type {string} */ (sp[1]), unquote(/** @type {string} */ (sp[2])))) {
+        const at = line.indexOf(/** @type {string} */ (sp[2]), line.indexOf(/** @type {string} */ (sp[1])) + /** @type {string} */ (sp[1]).length);
+        return line.slice(0, at) + mask(unquote(/** @type {string} */ (sp[2]))) + line.slice(at + /** @type {string} */ (sp[2]).length);
       }
     }
     if (k === 'netrc') {
@@ -1015,8 +1353,8 @@ function maskFormatText(text, file, mask, count) {
     }
     const m = dotenvToo ? line.match(DOTENV_LINE) : null;
     // In the project's .sensitive-data every live value is masked, whatever its key is called.
-    if (m && (kind === 'sensitive' ? isLive(unquote(m[2])) : maskable(m[1], unquote(m[2])))) return `${m[1]}=${mask(unquote(m[2]))}`;
-    if (m) { const v = unquote(m[2]); const inPlace = maskEmbedded(v, mask); if (inPlace !== v) return `${m[1]}=${inPlace}`; }
+    if (m && (kind === 'sensitive' ? isLive(unquote(/** @type {string} */ (m[2]))) : maskable(/** @type {string} */ (m[1]), unquote(/** @type {string} */ (m[2]))))) return `${m[1]}=${mask(unquote(/** @type {string} */ (m[2])))}`;
+    if (m) { const v = unquote(/** @type {string} */ (m[2])); const inPlace = maskEmbedded(v, mask); if (inPlace !== v) return `${m[1]}=${inPlace}`; }
     // a URL on a line of its own (a git-credentials store); a dotenv pair was judged by its value above - `PWD=/home` is no password
     return (m ? line : maskEmbedded(line, mask)).replace(SECRET_SHAPE_G, (x) => mask(x));
   });
@@ -1038,8 +1376,13 @@ function dataRootRel() { return dataRoot(); }
 // case-insensitive disk - macOS, Windows - opens the store as `.alfred/.SECRETS` or `.ALFRED/.secrets` too.
 // A workspace ancestor's `.secrets` at its own data root is the store too (release 2), by real path - only a file of that
 // name reads the chain.
+/**
+ * @param {string} file
+ * @returns {boolean}
+ */
 function isDataRootSecrets(file) {
   const tail = `${dataRootRel()}/${SECRETS_FILE}`.toLowerCase();
+  /** @param {unknown} p */
   const ends = (p) => { const s = String(p).replace(/\\/g, '/').toLowerCase(); return s === tail || s.endsWith(`/${tail}`); };
   if (ends(file)) return true;
   let real;
@@ -1049,6 +1392,10 @@ function isDataRootSecrets(file) {
   const at = real.toLowerCase();
   return sensitiveStores().some((s) => s.toLowerCase() === at);
 }
+/**
+ * @param {string} [start]
+ * @returns {string}
+ */
 function sensitiveFile(start = process.cwd()) {
   const root = dataRootRel();
   let places = [start];
@@ -1059,19 +1406,25 @@ function sensitiveFile(start = process.cwd()) {
   } catch { /* no layout.js beside the hook: the start directory alone */ }
   // the checkout's own store before its main worktree's, `.secrets` before `.sensitive-data` in each
   const at = places.flatMap((p) => SECRET_FILES.map((name) => pathMod.join(p, ...root.split('/'), name)));
-  return at.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || at[0];
+  return at.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || /** @type {string} */ (at[0]);
 }
 // The workspace chain (release 2): secret-chain.mts beside the hook reads the project's own store and each linked
 // ancestor's at its own data root; without it (an older copy route) the project's own store alone.
+/** @returns {SecretChain | null} */
 function secretChain() {
-  if (secretChain.mod === undefined) {
-    try { secretChain.mod = require(pathMod.join(__dirname, 'secret-chain.mts')); } catch { secretChain.mod = null; }
+  if (/** @type {typeof secretChain & SecretChainCache} */ (secretChain).mod === undefined) {
+    try { /** @type {typeof secretChain & SecretChainCache} */ (secretChain).mod = require(pathMod.join(__dirname, 'secret-chain.mts')); } catch { /** @type {typeof secretChain & SecretChainCache} */ (secretChain).mod = null; }
   }
-  return secretChain.mod;
+  return /** @type {typeof secretChain & SecretChainCache} */ (secretChain).mod;
 }
+/** @param {string} f */
 const isStoreFile = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 // The values a run in `start` gets: { values, from: { KEY: rel }, files: { rel: file } } - '.' is the project's own store,
 // '..' and up an ancestor's; the nearest value of a key wins.
+/**
+ * @param {string} [start]
+ * @returns {SensitiveChain}
+ */
 function sensitiveChain(start = process.cwd()) {
   const mod = secretChain();
   if (mod) {
@@ -1082,16 +1435,19 @@ function sensitiveChain(start = process.cwd()) {
   }
   const file = sensitiveFile(start);
   if (!isStoreFile(file)) return { values: {}, from: {}, files: {} };
+  /** @type {Record<string, string>} */
   let values = {};
   try { values = sensitiveValues(file); } catch { /* unreadable: no values */ }
   return { values, from: Object.fromEntries(Object.keys(values).map((k) => [k, '.'])), files: { '.': file } };
 }
 // Every store a deny covers, from where the call runs: the project's own and each linked ancestor's, whatever the kill
 // switch says - it stops the values, never the deny. [{ file, root, real }], read once per run.
+/** @returns {DenyStore[]} */
 function denyStores() {
-  if (denyStores.list) return denyStores.list;
+  if (/** @type {typeof denyStores & DenyStoresCache} */ (denyStores).list) return /** @type {typeof denyStores & DenyStoresCache} */ (denyStores).list;
   let start = process.cwd();
   try { if (payload && typeof payload.cwd === 'string' && payload.cwd) start = payload.cwd; } catch { /* a CLI mode */ }
+  /** @type {DenyStore[] | null} */
   let list = null;
   const mod = secretChain();
   if (mod) { try { list = mod.storesOf(start, { env: process.env, forDeny: true }); } catch { list = null; } }
@@ -1099,14 +1455,16 @@ function denyStores() {
     const f = sensitiveFile(start);
     list = isStoreFile(f) ? [{ file: f, root: null, real: realOf(f) }] : [];
   }
-  return (denyStores.list = list);
+  return (/** @type {typeof denyStores & DenyStoresCache} */ (denyStores).list = list);
 }
 // Those stores as real paths - what a tree-taking verb on a folder above one, or a find reaching one, carries.
 function sensitiveStores() {
   return [...new Set(denyStores().map((s) => s.real))];
 }
 // The data roots those stores sit under, relative to their own project ('.alfred', 'var/data') - the mention pass's words.
+/** @returns {string[]} */
 function sensitiveRoots() {
+  /** @type {Set<string>} */
   const out = new Set();
   for (const s of denyStores()) {
     if (!s.root) continue;
@@ -1115,11 +1473,16 @@ function sensitiveRoots() {
   }
   return [...out];
 }
+/**
+ * @param {string} file
+ * @returns {Record<string, string>}
+ */
 function sensitiveValues(file) {
+  /** @type {Record<string, string>} */
   const out = {};
   for (const line of readText(file).split(LINES)) {
     const m = line.match(DOTENV_LINE);
-    if (m && !COMMENT_LINE.test(line)) out[m[1]] = unquote(m[2]);
+    if (m && !COMMENT_LINE.test(line)) out[/** @type {string} */ (m[1])] = unquote(/** @type {string} */ (m[2]));
   }
   return out;
 }
@@ -1143,23 +1506,30 @@ if (process.argv[2] === '--with-sensitive') {
     process.stderr.write('usage: node guard-secret-value.js --with-sensitive -- "<command line>"\n');
     process.exit(2); // guard-ask: CLI usage
   }
+  /** @param {string} w */
   const quote = (w) => (process.platform === 'win32' ? (/[\s"&|<>^]/.test(w) ? `"${w.replace(/"/g, '\\"')}"` : w) : (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`));
-  const line = words.length === 1 ? words[0] : words.map(quote).join(' ');
+  const line = words.length === 1 ? /** @type {string} */ (words[0]) : words.map(quote).join(' ');
   // the workspace chain's values, nearest first (release 2, AC20) - a parent's value is masked like the project's own
   const chain = sensitiveChain(process.cwd());
   const values = chain.values;
   if (!Object.keys(chain.files).length) process.stderr.write(`# with-sensitive: ${sensitiveFile()} not found - the command runs without it\n`);
   const keys = Object.keys(values);
   const masks = Object.entries(values).filter(([, v]) => v.length >= MASK_MIN).sort((a, b) => b[1].length - a[1].length);
-  const maskLine = secretChain() ? secretChain().masker(values, MASK_MIN) : (s) => masks.reduce((acc, [k, v]) => acc.split(v).join(`<${k}>`), s);
-  const sources = Object.keys(chain.files).map((rel) => [rel, keys.filter((k) => chain.from[k] === rel)]).filter(([, ks]) => ks.length);
-  if (sources.length === 1 && sources[0][0] === '.') process.stderr.write(`# with-sensitive: ${keys.length} value(s) from ${chain.files['.']} in the environment (${keys.join(', ')}), each shown as <KEY> in this output\n`);
+  const maskLine = secretChain() ? /** @type {SecretChain} */ (secretChain()).masker(values, MASK_MIN) : (/** @type {string} */ s) => masks.reduce((acc, [k, v]) => acc.split(v).join(`<${k}>`), s);
+  const sources = Object.keys(chain.files).map((rel) => /** @type {[string, string[]]} */ ([rel, keys.filter((k) => chain.from[k] === rel)])).filter(([, ks]) => ks.length);
+  if (sources.length === 1 && /** @type {[string, string[]]} */ (sources[0])[0] === '.') process.stderr.write(`# with-sensitive: ${keys.length} value(s) from ${chain.files['.']} in the environment (${keys.join(', ')}), each shown as <KEY> in this output\n`);
   else if (sources.length) {
+    /** @param {string} f */
     const shown = (f) => pathMod.relative(realOf(process.cwd()), realOf(f)).split(pathMod.sep).join('/');
-    process.stderr.write(`# with-sensitive: ${keys.length} value(s) in the environment (${sources.map(([rel, ks]) => `${shown(chain.files[rel])}: ${ks.join(', ')}`).join('; ')}), each shown as <KEY> in this output\n`);
+    process.stderr.write(`# with-sensitive: ${keys.length} value(s) in the environment (${sources.map(([rel, ks]) => `${shown(/** @type {string} */ (chain.files[rel]))}: ${ks.join(', ')}`).join('; ')}), each shown as <KEY> in this output\n`);
   }
   const { spawn } = require('child_process');
   const child = spawn(line, { shell: true, env: { ...process.env, ...values }, stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true });
+  /**
+   * @param {import('stream').Readable} from
+   * @param {NodeJS.WritableStream} to
+   * @returns {() => void}
+   */
   const pipe = (from, to) => {
     const { StringDecoder } = require('string_decoder');
     const decoder = new StringDecoder('utf8');
@@ -1176,7 +1546,8 @@ if (process.argv[2] === '--with-sensitive') {
   const flushErr = pipe(child.stderr, process.stderr);
   child.on('error', (err) => { process.stderr.write(`# with-sensitive: could not start the command - ${err.message}\n`); process.exit(1); });
   child.on('close', (code, signal) => { flushOut(); flushErr(); process.exitCode = signal ? 1 : (code ?? 0); });
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => { try { child.kill(signal); } catch { /* gone */ } });
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => { try { child.kill(/** @type {NodeJS.Signals} */ (signal)); } catch { /* gone */ } });
+  // @ts-expect-error - a top-level return is legal in a CommonJS module and TypeScript rejects it; wrapping this block in a function would remove the error
   return;
 }
 
@@ -1188,7 +1559,9 @@ if (process.argv[2] === '--presence') {
   const keys = process.argv.slice(4);
   const file = nativePath(fileArg.replace(/^~(?=\/|$)/, HOME));
   const out = [];
+  /** @type {string | null} */
   let text = null;
+  /** @type {number | null} */
   let store = null; // a binary key store's size: it has one name, `key store`, and never a text reading
   try {
     if (isKeyStore(file)) store = fs.statSync(file).size;
@@ -1199,14 +1572,17 @@ if (process.argv[2] === '--presence') {
     process.stdout.write(out.join('\n') + '\n');
     process.exit(0);
   }
+  /** @type {JsonObject} */
   let entries = {};
+  /** @type {JsonObject | null} */
   let doc = null;
+  /** @type {string[] | null} */
   let listed = null; // the names a keyless listing shows, for a format whose pairs carry two spellings
   // strict, else - a `.json` / `.jsonc` - the lenient read (SG1-F2)
-  const j = text != null ? jsonDoc(text, file) : undefined;
+  const j = /** @type {JsonObject | null | undefined} */ (text != null ? jsonDoc(text, file) : undefined);
   if (j !== undefined) {
     doc = j && typeof j === 'object' ? j : null;
-    entries = (j && typeof j.env === 'object' && j.env) ? j.env : (j && typeof j === 'object' && !Array.isArray(j) ? j : {});
+    entries = (j && typeof j.env === 'object' && j.env) ? /** @type {JsonObject} */ (j.env) : (j && typeof j === 'object' && !Array.isArray(j) ? j : {});
   } else if (text != null) {
     // SG1-F2: a `.json` / `.jsonc` no lenient read parses (a truncated file) answers by its `"key": "value"` pairs
     if (JSONISH_FILE.test(String(file))) for (const [k, v] of jsonPairs(text)) if (!Object.prototype.hasOwnProperty.call(entries, k)) entries[k] = v;
@@ -1221,7 +1597,7 @@ if (process.argv[2] === '--presence') {
     if (!other || dotenvShaped(text, file)) {
       for (const line of text.split(LINES)) {
         const m = line.match(DOTENV_LINE);
-        if (m && !Object.prototype.hasOwnProperty.call(entries, m[1])) { entries[m[1]] = unquote(m[2]); if (listed && !listed.includes(m[1])) listed.push(m[1]); }
+        if (m && !Object.prototype.hasOwnProperty.call(entries, /** @type {string} */ (m[1]))) { entries[/** @type {string} */ (m[1])] = unquote(/** @type {string} */ (m[2])); if (listed && !listed.includes(/** @type {string} */ (m[1]))) listed.push(/** @type {string} */ (m[1])); }
       }
     }
   }
@@ -1229,17 +1605,38 @@ if (process.argv[2] === '--presence') {
   // path from the root of a JSON file: `.`, `:` (.NET configuration) or `__` (its environment spelling) between the
   // parts, and a part may hold a dot itself (`Logging.LogLevel.Microsoft.Hosting.Lifetime`). Pilot 3 asked for
   // `ConnectionStrings.Lending` and `Notices.Gateway.ServiceToken` and was told both were absent.
+  /**
+   * @param {unknown} o
+   * @param {string} k
+   */
   const own = (o, k) => o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+  /**
+   * @param {unknown} node
+   * @param {string[]} parts
+   * @returns {Lookup}
+   */
   const walk = (node, parts) => {
     if (!parts.length) return { found: true, v: node };
     for (let i = parts.length; i >= 1; i--) {
       const key = parts.slice(0, i).join('.');
-      if (own(node, key)) { const r = walk(node[key], parts.slice(i)); if (r.found) return r; }
+      if (own(node, key)) { const r = walk(/** @type {JsonObject} */ (node)[key], parts.slice(i)); if (r.found) return r; }
     }
     return { found: false };
   };
+  /**
+   * @param {string} k
+   * @returns {Lookup}
+   */
   const lookup = (k) => (own(entries, k) ? { found: true, v: entries[k] } : doc ? walk(doc, k.split(/\.|:|__/)) : { found: false });
+  /**
+   * @param {number} n
+   * @param {string} one
+   */
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  /**
+   * @param {string} k
+   * @param {Lookup} r
+   */
   const describe = (k, r) => {
     const v = r.found ? r.v : undefined;
     if (v === undefined) return `${k}=absent`;
@@ -1252,11 +1649,17 @@ if (process.argv[2] === '--presence') {
     return `${k}=set (${String(v).length} chars)`;
   };
   // No KEY: a settings.json's env block, or a dotenv, as before; any other JSON lists every string leaf as a path.
+  /**
+   * @param {JsonObject} node
+   * @param {string} prefix
+   * @param {string[]} acc
+   * @returns {string[]}
+   */
   const leaves = (node, prefix, acc) => {
     for (const [k, v] of Object.entries(node)) {
       const p = prefix ? `${prefix}.${k}` : k;
       if (typeof v === 'string') acc.push(p);
-      else if (v !== null && typeof v === 'object') leaves(v, p, acc);
+      else if (v !== null && typeof v === 'object') leaves(/** @type {JsonObject} */ (v), p, acc);
     }
     return acc;
   };
@@ -1266,6 +1669,7 @@ if (process.argv[2] === '--presence') {
   // A key NAME can hold a credential shape (`users.ghp_...`), and a lockfile has thousands of leaves (review M5):
   // a printed name is masked, and the keyless listing stops at LEAF_CAP with a count.
   const LEAF_CAP = 200;
+  /** @param {string} k */
   const masked = (k) => k.replace(SECRET_SHAPE_G, (m) => `<credential-shaped, ${m.length} chars>`);
   const shown = keys.length ? names : names.slice(0, LEAF_CAP);
   for (const k of shown) { const line = describe(k, lookup(k)); out.push(masked(k) + line.slice(k.length)); }
@@ -1300,15 +1704,23 @@ if (process.argv[2] === '--redacted') {
   } catch { out = `# ${fileArg}: not found\n`; }
   if (text != null) {
     let masked = 0;
+    /** @param {string} v */
     const mask = (v) => { masked++; return `<set (${v.length} chars)>`; };
+    /** @type {string} */
     let body;
     try {
+      /**
+       * @param {unknown} node
+       * @param {string} [parent]
+       * @returns {unknown}
+       */
       const walk = (node, parent = '') => {
         if (typeof node === 'string') return SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node) ? mask(node) : maskEmbedded(node, mask);
         if (Array.isArray(node)) return node.map((x) => walk(x, parent));
         if (node && typeof node === 'object') {
+          /** @type {Record<string, unknown>} */
           const o = {};
-          for (const [k, v] of Object.entries(node)) o[k] = maskable(k, v) || (typeof v === 'string' && hostCredential(parent, k, v)) ? mask(v) : walk(v, k);
+          for (const [k, v] of Object.entries(node)) o[k] = maskable(k, v) || (typeof v === 'string' && hostCredential(parent, k, v)) ? mask(/** @type {string} */ (v)) : walk(v, k);
           return o;
         }
         return node;
@@ -1365,10 +1777,16 @@ if (process.argv[2] === '--redacted-env') {
 // everywhere, a connection string's `Password=` in config files, a known credential SHAPE anywhere, and every
 // line between a PEM private key's BEGIN and END. A diff's own prefix (`+`, `-`, ` `, `< `, `> `) stays. A
 // declaration, so the shell branch below can call it; everything it reads is initialised above this line.
+/** @returns {LineRedactor} */
 function lineRedactor() {
   let masked = 0;
+  /** @param {string} v */
   const mask = (v) => { masked++; return `<set (${v.length} chars)>`; };
   // A3: a type word (`originKey: string,`) and a value of 1-3 characters are no credential in a line
+  /**
+   * @param {string} k
+   * @param {unknown} v
+   */
   const lineMaskable = (k, v) => maskable(k, v) && !typeWord(v) && String(v).length > SHORT_VALUE_MAX;
   // a config file by its extension, a dotfile or a file with no extension (`.pgpass`, `.kube/config`, `credentials`)
   const CONFIG_FILE = /(?:^|\/)(?:\.env[^/]*|[^/.]+|\.[^/.]+|[^/]*\.(?:json|jsonc|json5|ya?ml|ini|toml|properties|conf|config|cfg|cnf|env|tfvars|tf|hcl|xml|pubxml|publishsettings|ppk))$/i;
@@ -1377,12 +1795,19 @@ function lineRedactor() {
   const YAML_ENV_ITEM = /^(\s*-\s+)([A-Za-z_][\w.-]*)=(.*)$/;
   const INI_STREAM_PAIR = /^(\s*)([A-Za-z_][\w.-]*|\/\/[^=\s]+)(\s*=\s*)(.*?)\s*$/;
   const NONE = new Set();
+  /** @type {string | null} */
   let file = null;
+  /** @type {string | null} */
   let kind = null;
   let pem = false;
   let gpg = false;
   let ppk = 0;
+  /** @param {string | null} f */
   const reset = (f) => { file = f; kind = f ? kindByName(f) : null; pem = false; gpg = false; ppk = 0; };
+  /**
+   * @param {string} pre
+   * @param {string} cr
+   */
   const keyLine = (pre, cr) => { masked++; return `${pre}<private key line>${cr}`; };
   // A line of the project's `.sensitive-data` (audit 2026-10-20 H3: a diff of it or a walk through it printed every value
   // raw, though the start line says a printed value is masked): every live value whatever its key, and a line that is no
@@ -1390,25 +1815,30 @@ function lineRedactor() {
   const SENSITIVE_PAIR = /^(\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*)(.*?)\s*$/;
   const SENSITIVE_PREFIX = /^(?:[A-Za-z]:)?(?:[^\s:]*:)?(?:[^\s:]*[\\/])?(\.sensitive-data|\.secrets|\.env(?:\.[^\s:\\/]+)?)(?::\d+){0,2}[:-]/;
   // A3: a pair of the data root's store (not a dotenv, not the key file) is masked only where its key names a credential or its value looks like one
+  /**
+   * @param {string} body
+   * @param {boolean} [store]
+   */
   const sensitiveBody = (body, store = false) => {
     if (!body.trim() || COMMENT_LINE.test(body)) return body;
     const p = body.match(SENSITIVE_PAIR);
-    if (p) return isLive(unquote(p[3])) && !/^<set \(\d+ chars\)>$/.test(unquote(p[3])) && (!store || storeValueMasked(p[2], unquote(p[3]))) ? p[1] + mask(unquote(p[3])) : body; // the masker's own form stays
+    if (p) return isLive(unquote(/** @type {string} */ (p[3]))) && !/^<set \(\d+ chars\)>$/.test(unquote(/** @type {string} */ (p[3]))) && (!store || storeValueMasked(p[2], unquote(/** @type {string} */ (p[3])))) ? p[1] + mask(unquote(/** @type {string} */ (p[3]))) : body; // the masker's own form stays
     masked++;
     return '<sensitive-data line>';
   };
+  /** @param {string} raw */
   const line = (raw) => {
     const cr = raw.endsWith('\r') ? '\r' : '';
     const text = cr ? raw.slice(0, -1) : raw;
     if (/^commit [0-9a-f]{7,}\b/.test(text)) { reset(null); return raw; }
     const header = text.match(/^(?:\+\+\+ b\/|diff --git a\/.* b\/)(.+)$/);
-    if (header) { reset(header[1]); return raw; }
+    if (header) { reset(/** @type {string} */ (header[1])); return raw; }
     // a search's line out of the store (`<path>/.sensitive-data:12:...`, `git grep`'s `HEAD:<path>:...`) is masked by its
     // path, whatever it holds (H3)
     const sp = SENSITIVE_PREFIX.exec(text);
-    if (sp && !TEMPLATE_FILE.test(sp[1])) return `${sp[0]}${sensitiveBody(text.slice(sp[0].length), sp[1] !== KEY_FILE && !DOTENV_FILE.test(sp[1]))}${cr}`;
-    const [, pre, body] = text.match(/^((?:[+\- ]|[<>] )?)([\s\S]*)$/);
-    if (kind === 'sensitive') return `${pre}${sensitiveBody(body, isSecretsStore(file))}${cr}`;
+    if (sp && !TEMPLATE_FILE.test(/** @type {string} */ (sp[1]))) return `${sp[0]}${sensitiveBody(text.slice(sp[0].length), sp[1] !== KEY_FILE && !DOTENV_FILE.test(/** @type {string} */ (sp[1])))}${cr}`;
+    const [, pre, body] = /** @type {[string, string, string]} */ (text.match(/^((?:[+\- ]|[<>] )?)([\s\S]*)$/));
+    if (kind === 'sensitive') return `${pre}${sensitiveBody(body, isSecretsStore(/** @type {string} */ (file)))}${cr}`;
     if (pem) {
       if (PEM_END.test(body)) pem = false;
       else if (body.trim()) return keyLine(pre, cr);
@@ -1426,36 +1856,36 @@ function lineRedactor() {
     if (kind === 'pgpass' && !COMMENT_LINE.test(out)) {
       const f = pgpassSplit(out);
       const cut = pgpassCut(out);
-      if (f.length === 5 && cut > 0 && holdsCredential('password', f[4])) out = out.slice(0, cut) + mask(f[4]);
+      if (f.length === 5 && cut > 0 && holdsCredential('password', f[4])) out = out.slice(0, cut) + mask(/** @type {string} */ (f[4]));
     }
     if (kind === 'htpasswd') {
       const h = out.match(HTPASSWD_LINE);
-      if (h && holdsCredential('password', h[2])) out = out.slice(0, out.indexOf(':') + 1) + mask(h[2]);
+      if (h && holdsCredential('password', h[2])) out = out.slice(0, out.indexOf(':') + 1) + mask(/** @type {string} */ (h[2]));
     }
     if (kind === 'token' && !COMMENT_LINE.test(out)) out = out.replace(/\S+/, (v) => (holdsCredential('password', v) ? mask(v) : v));
     if (kind === 'spaced') {
       const s = out.match(SPACED_LINE);
-      if (s && lineMaskable(unquote(s[2]), unquote(s[4]))) out = `${s[1]}${s[2]}${s[3]}${/^"/.test(s[4]) ? `"${mask(unquote(s[4]))}"` : mask(s[4])}${s[5]}`;
+      if (s && lineMaskable(unquote(/** @type {string} */ (s[2])), unquote(/** @type {string} */ (s[4])))) out = `${s[1]}${s[2]}${s[3]}${/^"/.test(/** @type {string} */ (s[4])) ? `"${mask(unquote(/** @type {string} */ (s[4])))}"` : mask(/** @type {string} */ (s[4]))}${s[5]}`;
     }
     if (kind === 'xml') out = maskXmlLine(out, mask, NONE, file);
     if (file === null || CONFIG_FILE.test(file)) {
       out = out.replace(JSON_PAIR, (all, head, k, v) => (lineMaskable(k, v) ? `${head}${mask(v)}"` : all));
       // an HCL attribute only in an HCL file: a headerless `git show <rev>:install.sh` holds `    AUTH="oauth"   # ...`
       const h = kind === 'hcl' && out.match(HCL_ATTR);
-      if (h && lineMaskable(unquote(h[2]), h[4])) out = `${h[1]}${h[2]}${h[3]}"${mask(h[4])}"${h[5]}`;
+      if (h && lineMaskable(unquote(/** @type {string} */ (h[2])), h[4])) out = `${h[1]}${h[2]}${h[3]}"${mask(/** @type {string} */ (h[4]))}"${h[5]}`;
       // an HCL value is a value only when quoted: `password = var.db_password` names a variable
       const d = kind !== 'hcl' && out.match(DOTENV_LINE);
-      if (d && lineMaskable(d[1], unquote(d[2]))) out = `${out.slice(0, out.indexOf('=') + 1)}${mask(unquote(d[2]))}`;
+      if (d && lineMaskable(/** @type {string} */ (d[1]), unquote(/** @type {string} */ (d[2])))) out = `${out.slice(0, out.indexOf('=') + 1)}${mask(unquote(/** @type {string} */ (d[2])))}`;
       const y = out.match(YAML_PAIR);
-      if (y && lineMaskable(unquote(y[2]).replace(/^:/, ''), y[5])) out = `${y[1]}${y[2]}${y[3]}${y[4]}${mask(y[5])}${y[4]}${y[6]}`;
+      if (y && lineMaskable(unquote(/** @type {string} */ (y[2])).replace(/^:/, ''), y[5])) out = `${y[1]}${y[2]}${y[3]}${y[4]}${mask(/** @type {string} */ (y[5]))}${y[4]}${y[6]}`;
       const e = out.match(YAML_ENV_ITEM);
-      if (e && lineMaskable(e[2], unquote(e[3]))) out = `${e[1]}${e[2]}=${mask(unquote(e[3]))}`;
+      if (e && lineMaskable(/** @type {string} */ (e[2]), unquote(/** @type {string} */ (e[3])))) out = `${e[1]}${e[2]}=${mask(unquote(/** @type {string} */ (e[3])))}`;
       // an INI / properties / .npmrc pair the passes above never read - a dotted, dashed or registry-path key
       // (`spring.datasource.password=`, `client-secret = `, `//registry.npmjs.org/:_authToken=`): `git diff` and
       // `git show HEAD:.npmrc` printed them raw, the probe judging them clean (audit 2026-10-08, replayed). `=` only,
       // so a search's `path:12:` prefix is never read as a key.
       const i = !d && !y && !e && kind !== 'hcl' && kind !== 'xml' && out.match(INI_STREAM_PAIR);
-      if (i && lineMaskable(i[2], unquote(i[4]))) out = `${i[1]}${i[2]}${i[3]}${mask(unquote(i[4]))}`;
+      if (i && lineMaskable(/** @type {string} */ (i[2]), unquote(/** @type {string} */ (i[4])))) out = `${i[1]}${i[2]}${i[3]}${mask(unquote(/** @type {string} */ (i[4])))}`;
       out = kind === 'hcl' ? maskQuotedEmbedded(out, mask) : maskEmbedded(out, mask);
     } else {
       out = maskBearer(out.replace(EMBEDDED_URL, (all, head, val) => (holdsCredential('password', val) ? head + mask(val) : all)), mask);
@@ -1469,6 +1899,7 @@ function lineRedactor() {
   // (a header, a PEM or key-block opening): the second try would read the opening line as the block's first line.
   const GREP_PREFIX = /^(?:[A-Za-z]:)?[^\s:]+(?::\d+){0,2}[:-]/;
   const state = () => `${file}\n${pem}${gpg}${ppk}`;
+  /** @param {string} raw */
   const grepLine = (raw) => {
     const was = state();
     const first = line(raw);
@@ -1506,19 +1937,20 @@ if (payload.hook_event_name === 'SessionStart') {
   if (keys.length) {
     const file = chain.files['.'];
     const rel = file ? pathMod.relative(cwd, file).split(pathMod.sep).join('/') : null;
-    const holds = Object.keys(chain.files).map((at) => [at, keys.filter((k) => chain.from[k] === at)]).filter(([, ks]) => ks.length)
+    const holds = Object.keys(chain.files).map((at) => /** @type {[string, string[]]} */ ([at, keys.filter((k) => chain.from[k] === at)])).filter(([, ks]) => ks.length)
       .map(([at, ks]) => (at === '.' ? `${rel} holds ${ks.join(', ')}` : `from ${at}: ${ks.join(', ')}`)).join('; ');
     // The data root's own .gitignore covers the file; one a user wrote elsewhere, or tracked by hand, is said here -
     // a commit would publish every value. git's status 1 is 'not ignored' (a tracked file too); 128 is no repository.
     let exposed = '';
     try {
       if (file) {
+        // @ts-expect-error - gitSafe returns an array where spawnSync's spread needs a tuple, and the hook-prelude test reads this call as written; typing gitSafe's return as a tuple removes it
         const r = require('child_process').spawnSync(...require('./hook-prelude.js').gitSafe(['check-ignore', '-q', '--', pathMod.basename(file)], { cwd: pathMod.dirname(file), timeout: 5000, stdio: 'ignore' }));
         if (r.status === 1) exposed = ` WARNING: git does not ignore ${rel} (or it is tracked) - a commit publishes every value; tell the user to add it to .gitignore, and to untrack it with git rm --cached if it is tracked.`;
       }
     } catch { /* no git: nothing to commit it with */ }
     // A3: the keys whose values print as they are - the key names no credential and the value has no credential shape
-    const plain = keys.filter((k) => isLive(chain.values[k]) && !storeValueMasked(k, chain.values[k]) && !embeddedCredential(chain.values[k]));
+    const plain = keys.filter((k) => isLive(chain.values[k]) && !storeValueMasked(k, /** @type {string} */ (chain.values[k])) && !embeddedCredential(chain.values[k]));
     if (plain.length) exposed += ` Shown in output, not masked (no credential key and no credential shape, or a value of 1 character): ${plain.join(', ')} - rename a key to name its credential (as DB_PASS or API_TOKEN) to have its value masked.`;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext:
       `Sensitive data: ${holds} - kept out of the chat: a Read is blocked and a printed value is masked, but only its exact text, so never print one in another form (encoded, split, reversed) and never ask the user to paste one. A command that needs them: node "${__filename}" --with-sensitive -- "<command line>" - they are in its environment, and each prints as <KEY> in its output.${exposed}` } }));
@@ -1539,8 +1971,10 @@ if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) de
 (() => {
   let last = '';
   const w = process.stderr.write.bind(process.stderr);
+  // @ts-expect-error - the write overloads take different rest lists, and a wrapper cannot forward its own; a typed rest tuple would remove it
   process.stderr.write = (chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); };
   const exit = process.exit.bind(process);
+  // @ts-expect-error - process.exit is typed to return never, and this wrapper returns once the real exit(code) is called
   process.exit = (code) => {
     if ((code === 2 || global.BLOCK_VERDICT) && !unsetRepo) {
       try {
@@ -1561,13 +1995,13 @@ if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) de
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
-          reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0].slice(0, 200),
+          reason: /** @type {string} */ ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0]).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (require('./hook-prelude.js')).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -1581,6 +2015,10 @@ if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) de
 // `permission_mode` rides along (audit 2026-10-10 C09), with the actor, the call id and, on a Cursor payload, `host: 'cursor'`.
 let onCursor = false;
 try { onCursor = Boolean(require('./hook-prelude.js').cursorHost(payload)); } catch { /* no prelude: Claude Code */ }
+/**
+ * @param {string} mode
+ * @param {LedgerDetail} detail
+ */
 function ledgerRow(mode, detail) {
   if (unsetRepo) return;
   if (typeof payload.permission_mode === 'string' && payload.permission_mode) detail = { ...detail, permissionMode: payload.permission_mode };
@@ -1605,13 +2043,18 @@ function ledgerRow(mode, detail) {
 // MASK_BUDGET_MS the output is withheld. A failed call and a Cursor payload are only observed (an `exposure` row of
 // credential verdicts): PostToolUseFailure takes no replacement output - a stated ceiling - and Cursor replaces
 // output for MCP tools alone.
+/**
+ * @param {number} v
+ * @param {number} d
+ */
 const msOr = (v, d) => (Number.isFinite(v) ? v : d);
-const MASK_BUDGET_MS = msOr(global.MASK_BUDGET_MS, 5000);
-const MASK_SLOW_MS = msOr(global.MASK_SLOW_MS, 1000);
+const MASK_BUDGET_MS = msOr(/** @type {typeof globalThis & { MASK_BUDGET_MS: number }} */ (global).MASK_BUDGET_MS, 5000);
+const MASK_SLOW_MS = msOr(/** @type {typeof globalThis & { MASK_SLOW_MS: number }} */ (global).MASK_SLOW_MS, 1000);
 const WITHHELD = 'output withheld: the masker ran out of time';
 const WITHHELD_FAILED = 'output withheld: the masker failed';
 const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;
+/** @type {ReadonlyArray<{ at: string, rel: string, kind?: string }>} */
 const WELL_KNOWN = Object.freeze([
   ...['.aws/credentials', '.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', '.docker/config.json', '.kube/config', '.config/gh/hosts.yml'].map((rel) => ({ at: 'home', rel })),
   ...['settings.json', '.credentials.json'].map((rel) => ({ at: 'config', rel })),
@@ -1619,12 +2062,28 @@ const WELL_KNOWN = Object.freeze([
   { at: 'project', rel: `${dataRootRel()}/${LEGACY_SECRETS_FILE}`, kind: 'sensitive' },
 ]);
 // Cursor spells the event `postToolUse` (ruling 15)
+/**
+ * @param {Payload} p
+ * @param {string} name
+ */
 const eventIs = (p, name) => { const e = String(p.hook_event_name || ''); return e.charAt(0).toUpperCase() + e.slice(1) === name; };
 // Observation of names, never a parse: script strings are included, and the 201st fragment is not read.
+/** @param {unknown} command */
 const pathFragments = (command) => String(command).split(/[\s"'`=:;|&<>(),]+/).filter((f) => /[/.~]/.test(f)).slice(0, 200);
 // What a print of one file would carry: [{ key, value }]. `every`: the command named the file.
+/**
+ * @param {string} file
+ * @param {{ every?: boolean }} [options]
+ * @returns {PrintedValue[]}
+ */
 function valuesOf(file, { every = false } = {}) {
+  /** @type {PrintedValue[]} */
   const out = [];
+  /**
+   * @param {unknown} key
+   * @param {unknown} value
+   * @param {boolean} [any]
+   */
   const put = (key, value, any = false) => { out.push({ key: String(key), value: String(value), any }); return ''; };
   if (TEMPLATE_FILE.test(baseOf(file)) || isKeyStore(file)) return out;
   let text;
@@ -1637,12 +2096,12 @@ function valuesOf(file, { every = false } = {}) {
     for (const line of text.split(LINES)) {
       const m = COMMENT_LINE.test(line) ? null : line.match(DOTENV_LINE);
       if (!m) continue;
-      const raw = unquote(m[2]);
+      const raw = unquote(/** @type {string} */ (m[2]));
       const v = defaultOf(raw) ?? raw;   // L1-10: what a `${VAR:-x}` prints is its default
       // A3: the store gives a value only when its key names a credential (2 characters or more) or the value looks like one
       // L1-11: a password inside a value is named whether or not the whole value is hidden (a DSN's key hides it whole, the print shows the part)
       if (store) { if (storeValueMasked(m[1], v)) put(m[1], v, keyHidesValue(m[1], v)); maskEmbedded(v, (x) => put(m[1], x, true)); continue; }
-      if (all ? isLive(v) : maskable(m[1], v)) put(m[1], v); else maskEmbedded(v, (x) => put(m[1], x));
+      if (all ? isLive(v) : maskable(/** @type {string} */ (m[1]), v)) put(m[1], v); else maskEmbedded(v, (x) => put(m[1], x));
     }
     return out;
   }
@@ -1650,6 +2109,13 @@ function valuesOf(file, { every = false } = {}) {
   const json = jsonDoc(text, file);
   const open = every && (JSON_CONFIG.test(String(file)) || realOf(file) === realOf(pathMod.join(accountDir(), 'settings.json')));
   const labels = TRANSLATION_PATH.test(String(file));
+  /**
+   * @param {unknown} node
+   * @param {string} key
+   * @param {string} parent
+   * @param {boolean} all
+   * @returns {void}
+   */
   const walk = (node, key, parent, all) => {
     if (typeof node === 'string') {
       if (all ? isLive(node) : (!labels && (maskable(key, node) || hostCredential(parent, key, node))) || SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node)) put(key, node);
@@ -1664,7 +2130,7 @@ function valuesOf(file, { every = false } = {}) {
     const hit = secretIn(file); // source code, a doc, a translation bundle: nothing
     if (!hit) return out;
     const names = new Map(((otherPairs(text, file) || {}).pairs || []).map(([k, v]) => [String(v), k]));
-    for (const l of text.split(LINES)) { const m = l.match(DOTENV_LINE); if (m) names.set(unquote(m[2]), m[1]); }
+    for (const l of text.split(LINES)) { const m = l.match(DOTENV_LINE); if (m) names.set(unquote(/** @type {string} */ (m[2])), /** @type {string} */ (m[1])); }
     maskFormatText(text, file, (v) => put(names.get(v) || hit, v), (v) => v && put(hit, v));
     return out;
   }
@@ -1673,18 +2139,38 @@ function valuesOf(file, { every = false } = {}) {
 }
 // { values: Map<value, { key, source, file }>, files: the files read }. `every` is false for the observe-only
 // branches, where a named dotenv's PORT is no exposure.
+/**
+ * @param {Payload} p
+ * @param {boolean} [every]
+ * @returns {{ values: Map<string, ValueSource>, files: string[] }}
+ */
 function collectValues(p, every = true) {
+  /** @type {Map<string, ValueSource>} */
   const values = new Map();
+  /** @type {Set<string>} */
   const files = new Set();
   const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : process.cwd();
   const project = process.env.CLAUDE_PROJECT_DIR || cwd;
   const command = String((p.tool_input || {}).command || '');
+  /**
+   * @param {string} key
+   * @param {string} value
+   * @param {string} source
+   * @param {string | null} file
+   * @param {boolean} [all]
+   * @param {boolean} [any]
+   */
   const add = (key, value, source, file, all, any = false) => {
     // an every-value read (a named dotenv or config) keeps a value whatever it looks like; a store value under a
     // credential-named key (A3) keeps 2 characters or more
     if ((value.length < (any ? STORE_VALUE_MIN : OUTPUT_MASK_MIN)) || isPlaceholder(value) || (!all && isSampleValue(key, value))) return;
     for (const v of new Set([value, JSON.stringify(value).slice(1, -1)])) if (!values.has(v)) values.set(v, { key, source, file: file ? baseOf(file) : null });
   };
+  /**
+   * @param {string} file
+   * @param {boolean} all
+   * @param {string} source
+   */
   const take = (file, all, source) => {
     let id;
     try { if (spentMs() > MASK_BUDGET_MS || !fs.statSync(file).isFile()) return; id = `${realOf(file)}\n${all}`; } catch { return; }
@@ -1694,44 +2180,57 @@ function collectValues(p, every = true) {
   };
   // 1. the files the command names, at the cwd, the project, each directory it names and each directory a cd leaves
   let dirs = [cwd, project];
-  try { const P = shellWrites.parseShell(command); dirs.push(...P.cds.map((c) => shellWrites.anchorAt(P.cds, c.index + 1, cwd))); } catch { /* no parse: the cwd and the project */ }
+  try { const P = /** @type {ParsedShell} */ (shellWrites.parseShell(command)); dirs.push(...P.cds.map((c) => shellWrites.anchorAt(P.cds, c.index + 1, cwd))); } catch { /* no parse: the cwd and the project */ }
   const named = pathFragments(command).flatMap((f) => { try { return candidatePaths(f); } catch { return []; } });
+  /** @param {string} d */
   const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
   for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < 16 && isDir(at)) dirs.push(at); }
   dirs = [...new Set(dirs.filter(Boolean))];
   for (const n of named) for (const d of pathMod.isAbsolute(n) ? [''] : dirs) take(pathMod.resolve(d, n), every, 'named');
   // 2. the well-known files, 3. the stores and the key file, 4. credential-named variables
+  /** @type {Record<string, string>} */
   const base = { home: HOME, config: accountDir(), project };
   for (const row of WELL_KNOWN) {
     let rels = [row.rel];
     if (row.rel === '.env*') { try { rels = fs.readdirSync(project).filter((n) => /^\.env/i.test(n)); } catch { rels = []; } }
-    if (base[row.at]) for (const rel of rels) take(pathMod.resolve(base[row.at], rel), Boolean(row.kind), row.kind ? 'store' : 'well-known');
+    if (base[row.at]) for (const rel of rels) take(pathMod.resolve(/** @type {string} */ (base[row.at]), rel), Boolean(row.kind), row.kind ? 'store' : 'well-known');
   }
+  /** @type {string[]} */
   let stores = [];
   try { stores = denyStores().map((s) => s.file); } catch { /* no chain reader */ }
   for (const f of stores.concat([project, cwd].flatMap((d) => [d, pathMod.resolve(d, dataRootRel())]).concat(HOME, accountDir()).filter(Boolean).map((d) => pathMod.join(d, KEY_FILE)))) take(f, true, 'store');
-  for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(k) && holdsCredential(k, v)) add(k, v, 'env', null);
+  for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(k) && holdsCredential(k, v)) add(k, /** @type {string} */ (v), 'env', null);
   return { values, files: [...files] };
 }
 // Longest value first, then the stream masker's shape pass line by line (its search form reads past a `path:N:` prefix).
+/**
+ * @param {unknown} text
+ * @param {Map<string, ValueSource>} values
+ * @returns {{ text: string, count: number, hits: ValueSource[] }}
+ */
 function maskText(text, values) {
+  /** @type {ValueSource[]} */
   const hits = [];
   let out = String(text);
   const list = [...values.keys()].sort((a, b) => b.length - a.length);
   // a whole token only (card item 4): a mask inside a word left the letters around it, which gave the value away
-  const token = (v) => `${WORD_CHAR.test(v[0]) ? '(?<![A-Za-z0-9_])' : ''}${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${WORD_CHAR.test(v[v.length - 1]) ? '(?![A-Za-z0-9_])' : ''}`;
-  if (list.length) out = out.replace(new RegExp(list.map(token).join('|'), 'g'), (v) => { hits.push(values.get(v)); return `<set (${v.length} chars)>`; });
+  /** @param {string} v */
+  const token = (v) => `${WORD_CHAR.test(/** @type {string} */ (v[0])) ? '(?<![A-Za-z0-9_])' : ''}${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${WORD_CHAR.test(/** @type {string} */ (v[v.length - 1])) ? '(?![A-Za-z0-9_])' : ''}`;
+  if (list.length) out = out.replace(new RegExp(list.map(token).join('|'), 'g'), (v) => { hits.push(/** @type {ValueSource} */ (values.get(v))); return `<set (${v.length} chars)>`; });
   const shapes = lineRedactor();
   out = out.split('\n').map((l) => shapes.line(l)).join('\n');
   return { text: out, count: hits.length + shapes.masked(), hits };
 }
 const posted = eventIs(payload, 'PostToolUse');
 if (posted || eventIs(payload, 'PostToolUseFailure')) {
-  const res = payload.tool_response;
+  const res = /** @type {ToolResponse} */ (payload.tool_response);
   const shaped = Boolean(res) && typeof res === 'object' && typeof res.stdout === 'string' && typeof res.stderr === 'string';
+  /** @param {unknown[]} list */
   const uniq = (list) => [...new Set(list.filter(Boolean))];
   let files = 0;
+  /** @type {() => never} */
   const done = () => { const ms = spentMs(); if (ms > MASK_SLOW_MS) ledgerRow('probe', { kind: 'mask-slow', ms, files }); process.exit(0); };
+  /** @param {string} text */
   const observe = (text) => {
     const got = collectValues(payload, false);
     files = got.files.length;
@@ -1741,7 +2240,7 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
   };
   if (onCursor) {
     // the second tool name is taken here alone: the shell route's names are decision 17's
-    if (posted && /^(?:Bash|Shell)$/.test(payload.tool_name)) observe(shaped ? `${res.stdout}\n${res.stderr}` : String(typeof res === 'string' ? res : payload.tool_output || ''));
+    if (posted && /^(?:Bash|Shell)$/.test(/** @type {string} */ (payload.tool_name))) observe(shaped ? `${res.stdout}\n${res.stderr}` : String(typeof res === 'string' ? res : payload.tool_output || ''));
     done();
   }
   if (payload.tool_name !== 'Bash') done();
@@ -1753,11 +2252,18 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
     done();
   }
   if (!res.stdout && !res.stderr) done();
+  /**
+   * @param {string} stdout
+   * @param {string} stderr
+   */
   const answer = (stdout, stderr) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: { ...res, stdout, stderr } } }));
   // A throw here would exit 1, and a failed PostToolUse hook leaves the result as it was - unmasked. It withholds the
   // output instead, as the time budget does (audit 2026-11-19 B6-S1); the row names the error's class, never its text.
+  /** @type {ReturnType<typeof collectValues>} */
   let got;
+  /** @type {ReturnType<typeof maskText>} */
   let out;
+  /** @type {ReturnType<typeof maskText>} */
   let err;
   try {
     got = collectValues(payload);
@@ -1766,7 +2272,7 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
     out = maskText(res.stdout, got.values);
     err = maskText(res.stderr, got.values);
   } catch (e) {
-    ledgerRow('probe', { kind: 'mask-error', error: String((e && e.name) || 'Error').slice(0, 40) });
+    ledgerRow('probe', { kind: 'mask-error', error: String((e && /** @type {{ name?: unknown }} */ (e).name) || 'Error').slice(0, 40) });
     answer(WITHHELD_FAILED, '');
     done();
   }
@@ -1782,18 +2288,31 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
 const input = payload.tool_input || {};
 // A refusal asks where a person can answer and denies where nobody can (blockCall); no receipt opens one (swap 1).
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
+/**
+ * @param {Payload} input
+ * @param {string} cls
+ * @param {string} text
+ * @param {string} [route]
+ */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-secret-value', cls, route })); }
+  try { const p = /** @type {Prelude} */ (require('./hook-prelude.js')); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-secret-value', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
+/**
+ * @param {string} cls
+ * @param {string} msg
+ * @param {string} [route]
+ */
 const refuse = (cls, msg, route) => blockCall(payload, cls, msg, route);
 // The store's values reach a command through --with-sensitive, which alfred-security.md says the denial names; a key
 // file's never do (--with-sensitive reads the data-root store alone).
+/** @param {string} file */
 const runHint = (file) => (isStoreName(realOf(file)) && baseOf(realOf(file)) !== KEY_FILE
   ? `A command that needs its values gets them in its own environment, each printed as <KEY>:\n  node "${__filename}" --with-sensitive -- "<command line>"\n`
   : '');
+/** @param {string} file */
 const presenceHint = (file) =>
   `Read it for PRESENCE: node "${__filename}" --presence "${file}" [KEY ...]  ->  KEY=set (N chars) | empty | absent.\n` +
   `Every value masked: node "${__filename}" --redacted "${file}". The user sets values by hand; a value a .mcp.json\n` +
@@ -1801,6 +2320,7 @@ const presenceHint = (file) =>
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.js's one list,
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
 // string `command` - so a protective gate never goes quiet for want of a module.
+/** @type {(name?: unknown) => boolean} */
 let isShellTool = () => typeof input.command === 'string';
 try { ({ isShellTool } = require(pathMod.join(__dirname, 'shell-writes.js'))); } catch { /* see above */ }
 // SHORT-LIVED LINKS (hook-prelude.js shortLivedLinks, the user's ruling 2026-10-14): a token in a link's query whose
@@ -1809,14 +2329,21 @@ try { ({ isShellTool } = require(pathMod.join(__dirname, 'shell-writes.js'))); }
 // that link - the step's first URL carries it, so `curl https://other -d 'u=<link>'` is no such fetch - passes the
 // literal check below, and only when no other credential shape is left once those tokens are blanked out (a bearer
 // header keeps the block). Without the prelude nothing is short-lived: the check blocks as it always did.
+/** @type {(raw: string) => ShortLink[]} */
 let shortLivedLinks = () => [];
+/** @type {(text: string) => string} */
 let withoutShortLived = (text) => text;
 try { ({ shortLivedLinks, withoutShortLived } = require(pathMod.join(__dirname, 'hook-prelude.js'))); } catch { /* blocks as before */ }
 const FETCH_STEP_RE = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:sudo|nohup|time|command|exec|timeout\s+\S+)\s+)*(?:curl|wget|xh|https?|Invoke-WebRequest|iwr|Invoke-RestMethod|irm)(?:\.exe)?(?=\s)/i;
+/**
+ * @param {string} raw
+ * @returns {ShortLink[] | null}
+ */
 function shortLivedFetch(raw) {
   const links = shortLivedLinks(raw);
   if (!links.length || SECRET_SHAPE.test(withoutShortLived(raw))) return null;
   const steps = raw.split(/\r?\n|;|&&|\|\||\|/);
+  /** @param {string} step */
   const target = (step) => (/https?:\/\/[^\s'"`<>\\]+/i.exec(step) || [''])[0];
   return steps.every((step) => {
     const named = links.filter((l) => step.includes(l.token));
@@ -1824,6 +2351,7 @@ function shortLivedFetch(raw) {
   }) ? links : null;
 }
 // One MEASUREMENT row per passed fetch: the host, the seconds left and the kind - never the token.
+/** @param {ShortLink[]} links */
 function shortLivedRow(links) {
   if (unsetRepo) return;
   try {
@@ -1844,34 +2372,55 @@ function shortLivedRow(links) {
 // THE FLOOR (ruling 4): the client's version is the transcript's newest `version` row, compared numerically per part;
 // no transcript, no version row, a torn last row or anything unparsable is no version.
 const MASKER_FLOOR = '2.1.322';
+/**
+ * @param {Payload} p
+ * @returns {unknown}
+ */
 function clientVersion(p) {
   try { return typeof p.transcript_path === 'string' && p.transcript_path ? require('./hook-prelude.js').transcriptField(p.transcript_path, 'version') : null; } catch { return null; }
 }
+/**
+ * @param {unknown} version
+ * @returns {boolean}
+ */
 function atFloor(version) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(version));
   const floor = MASKER_FLOOR.split('.').map(Number);
-  for (let i = 0; m && i < 3; i++) if (Number(m[i + 1]) !== floor[i]) return Number(m[i + 1]) > floor[i];
+  for (let i = 0; m && i < 3; i++) if (Number(m[i + 1]) !== floor[i]) return Number(m[i + 1]) > /** @type {number} */ (floor[i]);
   return Boolean(m);
 }
 // CORE MODE (ruling 3) - no masker covers this call: a Cursor payload (first, so no transcript is read: Cursor cannot
 // replace shell output), PowerShell (its output shape is unmeasured), Monitor (its output streams as notices), a
 // background Bash (its output is read later), a client under the floor or naming no version.
+/** @param {Payload} p */
 const coreMode = (p) => onCursor || p.tool_name !== 'Bash' || (p.tool_input || {}).run_in_background === true || !atFloor(clientVersion(p));
 // The names the core refuses beside a file holding a credential: the store under either name, the key file, an engine.
 const ENGINE_NAMES = ['secrets-run', 'secret-chain'];
+/** @param {string} f */
 const isEngine = (f) => ENGINE_NAMES.includes(baseOf(f).replace(/(-command)?\.(js|mts)$/i, ''));
+/** @param {string} f */
 const isStoreName = (f) => { const b = baseOf(f); return b === LEGACY_SECRETS_FILE || b === KEY_FILE || (b === SECRETS_FILE && isDataRootSecrets(f)); };
 // One command's words, read once by shell-writes.js's own readers: its command words in order, each with the text and
 // parse it stands in (`sh`, where its redirects and cd anchors come from). A SHELL's inline script - `bash -c '...'`, a
 // heredoc or here-string into a shell, `eval`, behind any wrapper - is commands too (`carriedScripts`, one level; a
 // runtime's is not read). No script file is read. Without the module, or when the reader fails, nothing is named (the seam).
+/**
+ * @param {string} command
+ * @param {string} cwd
+ * @returns {ShellEntry[]}
+ */
 function shellEntries(command, cwd) {
+  /** @type {ShellEntry[]} */
   const out = [];
+  /**
+   * @param {string} raw
+   * @param {string} dir
+   */
   const read = (raw, dir) => {
     const scan = shellWrites.scanShell(raw, { cwd: dir, files: false });
     // `expand`: a word as the shared reader expands it where it stands - a name the command assigned a literal, `$PWD` after a cd
     const sh = { text: scan.command, P: shellWrites.parseShell(scan.command), cwd: dir, expand: scan.expandVars };
-    for (const e of shellWrites.commandWords(sh.text, sh.P)) out.push(Object.assign(e, { sh, argv: e.argv.map(String) }));
+    for (const e of shellWrites.commandWords(sh.text, sh.P)) out.push(/** @type {ShellEntry} */ (/** @type {unknown} */ (Object.assign(e, { sh, argv: e.argv.map(String) }))));
   };
   try {
     read(command, cwd);
@@ -1881,6 +2430,11 @@ function shellEntries(command, cwd) {
 }
 // The directory an earlier `cd` / `pushd` of the same text leaves at this command word; a cd it cannot follow
 // (`cd -`, an unexpanded variable) is no anchor, so the judgement stays where it was.
+/**
+ * @param {ShellEntry} entry
+ * @param {string} cwd
+ * @returns {string | null}
+ */
 function anchorFor(entry, cwd) {
   try { const a = shellWrites.anchorAt(entry.sh.P.cds, entry.at, entry.sh.cwd) || entry.sh.cwd; return a && a !== cwd ? a : null; } catch { return null; }
 }
@@ -1888,14 +2442,21 @@ function anchorFor(entry, cwd) {
 // input redirect's target, resolved through candidatePaths at the default anchors and the cd's. `left` is the
 // command's budget of 64 words. The guard's own value-free modes are the routes every refusal names: never refused.
 const OWN_MODES = ['--presence', '--redacted', '--redacted-env', '--with-sensitive'];
+/**
+ * @param {ShellEntry} entry
+ * @param {string} cwd
+ * @param {{ n: number }} left
+ * @returns {string[]}
+ */
 function namedBy(entry, cwd, left) {
   const argv = entry.argv;
-  if (baseOf(argv[0] || '') === pathMod.basename(__filename) && OWN_MODES.includes(argv[1])) return [];
+  if (baseOf(argv[0] || '') === pathMod.basename(__filename) && OWN_MODES.includes(/** @type {string} */ (argv[1]))) return [];
   const words = argv.slice();
   for (const r of entry.cmd.redirs) if (r.op === '<' && r.target) words.push(shellWrites.dequote(entry.sh.text.slice(r.target.s, r.target.e)));
   // On Windows a relative path's backslash is the separator the model meant (`.claude\settings.json`): Git Bash drops
   // it, and the shared reader keeps it only for a drive or UNC path - so each such word is tried as written too.
   if (process.platform === 'win32') {
+    /** @param {unknown} raw */
     const asWritten = (raw) => { const w = String(raw || '').replace(/^["']|["']$/g, ''); if (w.includes('\\') && !words.includes(w)) words.push(w); };
     for (const t of entry.cmd.words) asWritten(t.raw);
     for (const r of entry.cmd.redirs) if (r.op === '<' && r.target) asWritten(entry.sh.text.slice(r.target.s, r.target.e));
@@ -1923,18 +2484,27 @@ function namedBy(entry, cwd, left) {
 // `x` - its `-x` opens a list of exclusions (zip). An exclusion lifts the tree rule alone, and only by naming a folder
 // or file on the way to the store (`--exclude .alfred`, `-x '.alfred/*'`): a glob that merely covers it is not read.
 const TREE = /^(?:-[A-Za-z]*[rRa][A-Za-z]*|--recursive|--archive)$/;
+/** @type {Readonly<Record<string, { sub?: RegExp, tree?: RegExp, dest?: boolean, x?: boolean }>>} */
 const STORE_CARRIERS = Object.freeze({
   cp: { tree: TREE, dest: true }, ditto: { tree: /^/, dest: true }, mv: { dest: true }, ln: { dest: true }, install: { dest: true }, rsync: { tree: TREE, dest: true }, scp: { tree: TREE, dest: true },
   tar: { sub: /^(?:-?[A-Za-z]*c[A-Za-z]*|--create)$/, tree: /^/ }, zip: { tree: TREE, x: true }, '7z': { sub: /^a$/, tree: /^/ },
   git: { sub: /^add$/, tree: /^(?:-[A-Za-z]*f[A-Za-z]*|--force)$/ },
 });
+/**
+ * @param {string} command
+ * @param {string} cwd
+ * @param {ShellEntry[]} [sh]
+ * @returns {string | null}
+ */
 function storeCarry(command, cwd, sh = shellEntries(command, cwd)) {
   for (const e of sh) {
     const spec = Object.prototype.hasOwnProperty.call(STORE_CARRIERS, e.name) ? STORE_CARRIERS[e.name] : null;
     const argv = e.argv;
     if (!spec || (spec.sub && !spec.sub.test(argv[0] || ''))) continue;
     const t = argv.findIndex((w) => w === '-t' || w === '--target-directory');
+    /** @type {string[]} */
     const excluded = [];
+    /** @type {string[]} */
     let ops = [];
     let list = 0; // 1: the next word is an exclusion's value; 2: every word up to the next option is (zip's -x)
     argv.forEach((w, i) => {
@@ -1945,11 +2515,13 @@ function storeCarry(command, cwd, sh = shellEntries(command, cwd)) {
       else if (i >= (spec.sub ? 1 : 0) && (t < 0 || i !== t + 1)) ops.push(w);
     });
     if (spec.dest && t < 0 && ops.length > 1) ops = ops.slice(0, -1);
-    const tree = Boolean(spec.tree) && argv.some((w) => spec.tree.test(w));
+    const tree = Boolean(spec.tree) && argv.some((w) => /** @type {RegExp} */ (spec.tree).test(w));
     const left = excluded.map((x) => x.replace(/^\.\//, '').replace(/\/?\**$/, '')).filter(Boolean);
     cwdAnchor = anchorFor(e, cwd);
     // the operand as written first, as resolveFile takes it (B8-RG1)
+    /** @param {string} op */
     const paths = (op) => { try { return [nativePath(op), ...candidatePaths(op)].flatMap((p) => (pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p)))); } catch { return []; } };
+    /** @type {string | null | undefined} */
     let hit = null;
     for (const op of ops.flatMap((w) => { const x = e.sh.expand(w, e.at); return x !== w ? [w, x] : [w]; })) {
       hit = storeNameTests(op).MENTION.test(op) ? op : paths(op).find((p) => {
@@ -1972,6 +2544,7 @@ function storeCarry(command, cwd, sh = shellEntries(command, cwd)) {
 // the read's exit status its own. PRINT_VERBS holds no filter verb: `grep K .env && false` is the stated ceiling.
 const COMPARE_VERBS = new Set(['diff', 'sdiff', 'cmp']);
 const ENCODE_VERBS = new Set(['base64', 'xxd', 'od', 'hexdump', 'rev', 'fold']);
+/** @param {ShellEntry} e */
 const isCompare = (e) => COMPARE_VERBS.has(e.name) || (e.name === 'git' && e.argv.includes('diff') && e.argv.includes('--no-index'));
 if (isShellTool(payload.tool_name)) {
   const raw = String(input.command || '');
@@ -1992,10 +2565,12 @@ if (isShellTool(payload.tool_name)) {
   // a copy, a move, a presence check or a template (`.env.example`) runs unasked (the user's ruling, 2026-11-19, on the
   // hooks audit's Q6: never a block, never a prompt for a safe command, an honest recommendation).
   if (!shellWrites) {
+    /** @param {string} a */
     const secretWord = (a) => { const x = a.replace(/^['"@<]+|['"]+$/g, ''); return !TEMPLATE_FILE.test(x)
       && (storeNameTests(x).MENTION.test(x) || x.includes(KEY_FILE) || /(?:^|[\\/])\.(?:env|secrets)(?:\.[\w-]+)?$/i.test(x)); };
     // a print of a secret FILE: for grep, rg, awk and sed the first word past the options is the pattern or the script,
     // never a file, so `grep -n '.env' README.md` prints no secret
+    /** @param {string[]} w */
     const printsSecret = (w) => {
       const verb = String(w[0] || '').toLowerCase();
       if (!['cat', 'less', 'more', 'head', 'tail', 'grep', 'rg', 'awk', 'sed', 'type', 'get-content', 'gc', 'strings'].includes(verb)) return false;
@@ -2036,8 +2611,15 @@ if (isShellTool(payload.tool_name)) {
     refuse('route', carried, route);
   }
   const left = { n: 64 };
+  /** @type {Map<ShellEntry, string[]>} */
   const named = new Map();
-  const namedOf = (e) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return named.get(e); };
+  /** @param {ShellEntry} e */
+  const namedOf = (e) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return /** @type {string[]} */ (named.get(e)); };
+  /**
+   * @param {string} branch
+   * @param {string} file
+   * @param {string} why
+   */
   const deny = (branch, file, why) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, `node "${__filename}" --redacted "${file}"`); };
   if (coreMode(payload)) {
     for (const e of sh) {
@@ -2055,7 +2637,7 @@ if (isShellTool(payload.tool_name)) {
     if (!f) continue;
     if (isCompare(e)) deny('compare', f, 'a comparison exits non-zero when its files differ, and a failed call\'s output cannot be masked.\nCompare with `--presence`, or print each file alone - its output comes back masked.');
     if (encodes) deny('encode', f, 'an encoded print cannot be masked - print the file plain (its output comes back masked), use `--presence`,\nor have the user run the encoder.');
-    if (print.files.length > 1 || sh.some((o) => o.sh === e.sh && o.cmd.index > e.cmd.index && o.cmd.elem !== e.cmd.elem)) {
+    if (/** @type {NonNullable<typeof print>} */ (print).files.length > 1 || sh.some((o) => o.sh === e.sh && o.cmd.index > e.cmd.index && o.cmd.elem !== e.cmd.elem)) {
       deny('alone', f, 'a credential print beside another file, or before another step, can fail - and a failed call\'s output cannot be masked.\nRun the read alone - its output comes back masked.');
     }
   }
@@ -2071,6 +2653,10 @@ function storeRefusal() {
 }
 // The store's names as text, one build for both readers: MENTION anywhere, BARE `.secrets` only beside a ROOT_WORD naming
 // the data root. Each workspace ancestor's data root counts as well, read only when the text names a store at all.
+/**
+ * @param {string} text
+ * @returns {{ MENTION: RegExp, BARE: RegExp, ROOT_WORD: RegExp }}
+ */
 function storeNameTests(text) {
   const roots = [...new Set([dataRootRel(), ...(/\.(?:secrets|sensitive-data)/i.test(text) ? sensitiveRoots() : [])])];
   const ROOT = `(?:${roots.map((r) => r.split('/').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]')).join('|')})`;
@@ -2084,17 +2670,21 @@ function storeNameTests(text) {
 // dontAsk, an unattended run, a Cursor payload (its preToolUse takes 'ask' and does not enforce it) - the Read is refused with the
 // same reason. The block row with `decision: 'ask'` is what the stop contract reads as the consent to that call's value being in
 // the transcript (askedExposure), so only an asked Read carries one.
+/**
+ * @param {string} file
+ * @param {string} key
+ */
 function askOrDeny(file, key) {
   const what = `holds a credential under \`${key}\``;
   const presence = `node "${__filename}" --presence "${file}" [KEY ...]`;
   let nobody = true; // no prelude reads as nobody: deny
-  try { nobody = !require('./hook-prelude.js').canAsk(payload, process.env); } catch { /* no prelude: deny */ }
+  try { nobody = !/** @type {Prelude} */ (require('./hook-prelude.js')).canAsk(payload, process.env); } catch { /* no prelude: deny */ }
   if (nobody) refuse('route', `Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`, presence);
   // The exit wrapper writes this block's ONE row - the decision, the class and the call id - with this branch as its detail;
   // the stop contract reads an ask there as the consent to the Read (askedExposure).
   global.BLOCK_DETAIL = { branch: 'read', file: pathMod.basename(file) };
   // The helper's own prompt (its label, its recommendation, the presence route for the model on a decline) around this sentence.
-  const verdict = require('./hook-prelude.js').blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${__filename}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
+  const verdict = /** @type {Prelude} */ (require('./hook-prelude.js')).blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${__filename}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
   process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   process.exit(0);
 }
@@ -2139,33 +2729,46 @@ if (FS_READ_TOOL.test(String(payload.tool_name || ''))) {
 // through, WALK_BYTES bytes or WALK_ENTRIES entries seen is left unjudged - the count was taken before the filters, so 4,000
 // files of a `.venv` ended the walk before a credential file past it (audit 2026-10-08). Hidden and git-ignored files are
 // walked too (the search may reach them), and `.git` / `node_modules` are not.
+/** @type {Record<string, string>} */
 const GREP_TYPES = { js: 'js|mjs|cjs|jsx', ts: 'ts|tsx|mts|cts', py: 'py|pyi', yaml: 'ya?ml', md: 'md|markdown|mdx', cs: 'cs|csx', json: 'jsonc?|json5', sh: 'sh|bash|zsh', rust: 'rs', java: 'java', go: 'go' };
 // The Grep tool's pattern is ripgrep's syntax. What JavaScript reads differently is translated - a leading inline flag
 // group (`(?i)`, `(?s)`, `(?m)`) and the anchors `\A` / `\z` (a line's ends, the input's in multiline mode; JavaScript
 // read `\z` as a literal `z`) - and a pattern that still does not compile matches every line: the file is then judged by
 // its content alone, never passed unjudged (`(?i)api_token` passed, audit 2026-10-08).
+/**
+ * @param {unknown} pattern
+ * @param {ToolInput} tool
+ * @returns {{ test: (text: string) => boolean }}
+ */
 function grepRegex(pattern, tool) {
   let src = String(pattern || '');
   let flags = `m${tool['-i'] ? 'i' : ''}${tool.multiline ? 's' : ''}`;
   const lead = src.match(/^\(\?([imsx]+)\)/);
-  if (lead && !lead[1].includes('x')) { src = src.slice(lead[0].length); for (const f of lead[1]) if (!flags.includes(f)) flags += f; }
+  if (lead && !/** @type {string} */ (lead[1]).includes('x')) { src = src.slice(lead[0].length); for (const f of /** @type {string} */ (lead[1])) if (!flags.includes(f)) flags += f; }
   const [start, end] = tool.multiline ? ['(?<![\\s\\S])', '(?![\\s\\S])'] : ['^', '$'];
   src = src.replace(/(^|[^\\])((?:\\\\)*)\\A/g, (all, a, b) => a + b + start).replace(/(^|[^\\])((?:\\\\)*)\\z/g, (all, a, b) => a + b + end);
   try { return new RegExp(src, flags); } catch { return { test: () => true }; }
 }
+/**
+ * @param {string} root
+ * @param {ToolInput} tool
+ * @returns {string | null}
+ */
 function walkCredentialFile(root, tool) {
   const re = grepRegex(tool.pattern, tool);
   const glob = typeof tool.glob === 'string' && tool.glob && !tool.glob.startsWith('!') ? tool.glob : '';
   const globRes = glob ? expandBraces(glob).map((g) => new RegExp('^' + g.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*\*\//g, '(?:.*/)?').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]') + '$')) : [];
   const typeRe = typeof tool.type === 'string' && tool.type ? new RegExp(`\\.(?:${GREP_TYPES[tool.type] || tool.type.replace(/\W/g, '')})$`, 'i') : null;
+  /** @type {string[]} */
   const queue = [root];
+  /** @type {string[]} */
   const later = [];
   let files = 0;
   let bytes = 0;
   let seen = 0;
   for (let q = 0; q < queue.length || later.length; q++) {
     if (q >= queue.length) { queue.push(...later.splice(0)); }
-    const dir = queue[q];
+    const dir = /** @type {string} */ (queue[q]);
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
     entries.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
