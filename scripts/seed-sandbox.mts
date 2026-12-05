@@ -34,7 +34,7 @@ interface SeedRunOptions<Result, Step>
 }
 interface SeedRunResult<Result, Step>
 {
-    calls: string[]; out: string | undefined; outs: string[]; steps: Step[]; codes: number[]; errs: string[]; result: Result; code: number; err: string;
+    calls: string[]; out: string; outs: string[]; steps: Step[]; codes: number[]; errs: string[]; result: Result; code: number; err: string;
 }
 // What a failed `execFileSync` carries.
 interface ExecFailure { stdout?: unknown; stderr?: unknown; status?: number | null }
@@ -231,7 +231,7 @@ export function seedRun<Result = null, Step = null>(action: string | string[], s
             steps.push(each(repo, steps.length));
         }
         const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
-        return { calls, out: outs[outs.length - 1], outs, steps, codes, errs, result: inspect(repo), code, err };
+        return { calls, out: outs[outs.length - 1] as string, outs, steps, codes, errs, result: inspect(repo), code, err };
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 }
