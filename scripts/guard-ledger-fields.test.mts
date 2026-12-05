@@ -5,16 +5,15 @@ import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { repo } from './docs-fixture.mts';
+import { isolateHookSuite } from './hook-test-env.mts';
 import { markerName } from './run-dir-gate/marker.mts';
 import { realLong } from './test-paths.mts';
 
-const require = createRequire(import.meta.url);
-const SUITE = (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).isolateHookSuite({ ownTmp: true });
+const SUITE = isolateHookSuite({ ownTmp: true });
 if (SUITE.tmp === null) throw new Error('isolateHookSuite({ ownTmp: true }) returned no temp dir');
 const SUITE_TMP = SUITE.tmp;
 
