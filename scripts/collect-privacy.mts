@@ -1,21 +1,32 @@
 // THE PRIVACY RULES of scripts/collect-session.js (the usage-collector design of 2026-11-04, its privacy section): the
 // names never copied, the content a doc or temp file is denied for, and the real-path
 // test. Each rule returns the reason a receipt row names - never the value it found.
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { SECRET_SHAPE, PEM_PRIVATE } from './credential-shapes.mts';
+import environment from '../meta/environment.json' with { type: 'json' };
 
-const { SECRET_SHAPE, PEM_PRIVATE } = require('./credential-shapes.mts');
-const environment = require('../meta/environment.json');
+const require = createRequire(import.meta.url);
+
+interface FsLike
+{
+    realpathSync: { (path: string): string; native?: (path: string) => string };
+    existsSync: (path: string) => boolean;
+}
+type Runner = (file: string, args: string[], options: object) => unknown;
+interface GateOptions { fs?: FsLike; execFileSync?: Runner; env?: NodeJS.ProcessEnv; allowTracked?: boolean }
+interface GateResult { ok: boolean; why: string; firstKept?: string | undefined }
+interface RunFailure { code?: string; status?: number | null; signal?: string | null; stdout?: unknown; stderr?: unknown; message?: unknown }
 
 // meta/environment.json's pattern for credential-named variables, the one copy the secret guard and layout.js pin to.
-const SECRET_KEY_RE = new RegExp(environment.secret_key_pattern, 'i');
+export const SECRET_KEY_RE = new RegExp(environment.secret_key_pattern, 'i');
 
 // Never copied by name, any letter case, whatever the class or flag (spec 4.4): [rule, test].
 const EXACT = ['.secrets', '.sensitive-data', 'settings.json', 'settings.local.json', '.credentials.json', 'credentials.json',
     'installed_plugins.json', '.env', '.npmrc', '.netrc', '.git-credentials', '.pypirc', 'id_rsa', 'id_ecdsa', 'id_ed25519', 'id_dsa'];
 const SUFFIXES = ['.env', '.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.kdbx'];
-function neverCopied(name)
+export function neverCopied(name: unknown): string | null
 {
     const n = String(name).toLowerCase();
     if (EXACT.includes(n)) return n;
@@ -32,11 +43,11 @@ const BINDING = /(?:^|[^A-Za-z0-9_])([A-Z][A-Z0-9_]*)(?:[ \t]*[=:]|"[ \t]*:)[ \t
 // same way: measured 2026-11-04 over this repo's 2,596 docs, it denied 5 more - 3 holding live credentials no shape
 // matches, 2 prose - where 'key' and 'token' in any case are everyday prose.
 const STRONG_BINDING = /(?:^|[^A-Za-z0-9_])((?:[A-Za-z][A-Za-z0-9_.-]*?)?(?:password|passwd|secret))(?:[ \t]*[=:]|["'][ \t]*:)[ \t]*["']?([^\s"'`]{4,})/gim;
-function contentDenial(text, keyPattern = SECRET_KEY_RE)
+export function contentDenial(text: string, keyPattern: RegExp = SECRET_KEY_RE): string | null
 {
     if (SECRET_SHAPE.test(text)) return 'credential shape';
     if (PEM_PRIVATE.test(text)) return 'private key';
-    for (const m of text.matchAll(BINDING)) if (keyPattern.test(m[1])) return `secret key ${m[1]}`;
+    for (const m of text.matchAll(BINDING)) if (keyPattern.test(m[1] ?? '')) return `secret key ${m[1]}`;
     const strong = STRONG_BINDING.exec(text);
     STRONG_BINDING.lastIndex = 0;
     return strong ? `secret key ${strong[1]}` : null;
@@ -44,9 +55,9 @@ function contentDenial(text, keyPattern = SECRET_KEY_RE)
 
 // True when `file`'s real path lies in `root`'s real path (or is it): a parent folder that is a link out of the root
 // resolves outside it.
-function realInside(fsx, file, root)
+export function realInside(fsx: FsLike, file: string, root: string): boolean
 {
-    const real = (p) =>
+    const real = (p: string): string | null =>
     {
         try { return (fsx.realpathSync.native || fsx.realpathSync)(p); }
         catch { return null; }
@@ -58,12 +69,12 @@ function realInside(fsx, file, root)
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-const realpath = (fsx, p) => (fsx.realpathSync.native || fsx.realpathSync)(p);
+const realpath = (fsx: FsLike, p: string): string => (fsx.realpathSync.native || fsx.realpathSync)(p);
 // A path's real spelling when part of it does not exist yet: the nearest existing ancestor's real path plus the rest.
-function realOf(fsx, p)
+export function realOf(fsx: FsLike, p: string): string
 {
     let head = path.resolve(p);
-    const rest = [];
+    const rest: string[] = [];
     for (;;)
     {
         try { return path.join(realpath(fsx, head), ...rest.reverse()); }
@@ -81,27 +92,28 @@ function realOf(fsx, p)
 // write (`paths`, bundle-relative and '/'-separated), or `allowTracked`. Judged on real paths (a /var temp root is
 // /private/var to git), with the hooks' safe git flags; `why` is the receipt's gate value, or the refusal.
 const GIT_MAX = 67108864;
-function gate(out, paths, opts = {})
+export function gate(out: string, paths: string[], opts: GateOptions = {}): GateResult
 {
     const fsx = opts.fs || fs;
     // git starts through runtime.js (its Windows resolution, the repo's one route to an external command); the seam
     // keeps execFileSync's contract - a failed start throws with no status and no signal
-    const run = opts.execFileSync || require('./install/runtime.js').execCommand;
+    const run = opts.execFileSync || (require('./install/runtime.js') as typeof import('./install/runtime.js')).execCommand;
     const base = realOf(fsx, out);
     let cwd = base;
     while (!fsx.existsSync(cwd) && path.dirname(cwd) !== cwd) cwd = path.dirname(cwd);
-    const git = (args, at, input) => run('git', ['-c', 'core.fsmonitor=false', ...args],
+    const git = (args: string[], at: string, input?: string): unknown => run('git', ['-c', 'core.fsmonitor=false', ...args],
         { cwd: at, input, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' }, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: GIT_MAX });
-    let top;
+    let top: string;
     try { top = String(git(['rev-parse', '--show-toplevel'], cwd)).trim(); }
-    catch (e) { return { ok: true, why: e.code === 'ENOENT' || (e.status == null && !e.signal) ? 'git not found' : 'no work tree' }; }
+    catch (error) { const e = error as RunFailure; return { ok: true, why: e.code === 'ENOENT' || (e.status == null && !e.signal) ? 'git not found' : 'no work tree' }; }
     if (!top) return { ok: true, why: 'no work tree' };
     const realTop = realOf(fsx, top);
     const rels = paths.map((p) => path.relative(realTop, path.join(base, ...p.split('/'))).split(path.sep).join('/'));
-    let stdout;
+    let stdout: unknown;
     try { stdout = git(['check-ignore', '--stdin', '-z', '-v', '-n'], realTop, rels.join('\0') + '\0'); }
-    catch (e)
+    catch (error)
     {
+        const e = error as RunFailure;
         if (e.status === 1 && e.stdout) stdout = e.stdout;
         else if (opts.allowTracked) return { ok: true, why: 'allow-tracked' };
         else return { ok: false, why: `--out ${out} lies in the git work tree ${realTop}, and git check-ignore failed (${String(e.stderr || e.message).trim().split('\n')[0]}) - pass --allow-tracked only with the user's consent`, firstKept: rels[0] };
@@ -109,7 +121,12 @@ function gate(out, paths, opts = {})
     // -z -v -n: <source> NUL <line> NUL <pattern> NUL <path> NUL per path; an empty or '!' pattern keeps the path.
     const fields = String(stdout).split('\0');
     const ignored = new Set();
-    for (let i = 0; i + 3 < fields.length; i += 4) if (fields[i + 2] && !fields[i + 2].startsWith('!')) ignored.add(fields[i + 3]);
+    for (let i = 0; i + 3 < fields.length; i += 4)
+    {
+        const pattern = fields[i + 2];
+        const ignoredPath = fields[i + 3];
+        if (pattern && !pattern.startsWith('!') && ignoredPath !== undefined) ignored.add(ignoredPath);
+    }
     const firstKept = rels.find((r) => !ignored.has(r));
     if (firstKept === undefined) return { ok: true, why: 'ignored' };
     if (opts.allowTracked) return { ok: true, why: 'allow-tracked' };
@@ -119,4 +136,3 @@ function gate(out, paths, opts = {})
     };
 }
 
-module.exports = { neverCopied, contentDenial, realInside, realOf, gate, SECRET_KEY_RE };

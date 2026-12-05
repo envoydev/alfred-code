@@ -494,7 +494,7 @@ test('root: a renamed kept skill is held under its new name and written back; a 
     const source = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'keep-source-'));
     try
     {
-        require('./clean-export.js').cleanExport(path.join(__dirname, '..'), source);
+        require('./clean-export.mts').cleanExport(path.join(__dirname, '..'), source);
         const file = path.join(source, 'meta', 'stack-manifest.json');
         const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
         manifest.renamed.skills = { ...manifest.renamed.skills, 'csharp-old': 'csharp' };

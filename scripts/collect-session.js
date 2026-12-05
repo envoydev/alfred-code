@@ -19,7 +19,7 @@ const path = require('node:path');
 
 const layout = require('../stack/hooks/layout.js');
 const { STORES, eachLine, toPosix, isDir, listDir, sidDir } = require('./collect-stores.mts');
-const privacy = require('./collect-privacy.js');
+const privacy = require('./collect-privacy.mts');
 const { realOf } = privacy;
 
 const USAGE = 'usage: node scripts/collect-session.js <transcript.jsonl> --out <session folder> [--project <root>] '

@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { makeSession, line } = require('./collect-fixture.js');
+const { makeSession, line } = require('./collect-fixture.mts');
 const { putWorkspace } = require('./workspace-fixture.mts');
 const { parseArgs, collect, scanTranscript, UsageError } = require('./collect-session.js');
 const { STORES } = require('./collect-stores.mts');
@@ -742,7 +742,7 @@ test('the gate: not ignored refuses, allow-tracked writes, ignored writes, outsi
 
 test('the gate: a failed check-ignore refuses, and --allow-tracked still writes', () =>
 {
-    const { gate } = require('./collect-privacy.js');
+    const { gate } = require('./collect-privacy.mts');
     const failing = (_cmd, args) =>
     {
         if (args.includes('rev-parse')) return Buffer.from(process.cwd() + '\n');
@@ -1035,10 +1035,10 @@ test('a file gone between the listing and the copy reads absent, the rest of its
     assert.deepStrictEqual([row(rc2, 'session-folder').status, row(rc2, 'session-folder').why], ['absent', 'vanished during the collect']);
 });
 
-test('collect-privacy.js and collect-fixture.js start git through runtime.js, never child_process', () =>
+test('collect-privacy.mts and collect-fixture.mts start git through runtime.js, never child_process', () =>
 {
-    for (const f of ['collect-privacy.js', 'collect-fixture.js'])
-        assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /require\(['"](?:node:)?child_process['"]\)/, f);
+    for (const f of ['collect-privacy.mts', 'collect-fixture.mts'])
+        assert.doesNotMatch(fs.readFileSync(path.join(__dirname, f), 'utf8'), /require\(['"](?:node:)?child_process['"]\)|from ['"](?:node:)?child_process['"]/, f);
 });
 
 // ---------- the burn-down of 2026-11-04 (O2, O3, R165, R166, R168) ----------
@@ -1160,7 +1160,7 @@ test('the default project is the project the transcript\'s cwd belongs to', (t) 
 {
     const fx = makeSession({ git: true }); t.after(fx.cleanup);
     fs.mkdirSync(path.join(fx.project, 'src'), { recursive: true });
-    const { transcriptRows } = require('./collect-fixture.js');
+    const { transcriptRows } = require('./collect-fixture.mts');
     fs.writeFileSync(fx.transcript, transcriptRows({ sid: fx.sid, project: path.join(fx.project, 'src'),
         plan: path.join(fx.docsRoot, 'work', 'plans', 'p.md'), firstMs: fx.firstMs, lastMs: fx.lastMs }).map(line).join(''));
     assert.ok(samePath(run(fx).project, fx.project));

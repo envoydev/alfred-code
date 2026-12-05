@@ -2679,7 +2679,7 @@ test('rollup walk skips a collected bundle\'s data, tmp, docs, context and tool-
 // One fixture session with every store, collected into <root>/bundles/<sid> as the capture skill's consent shape does;
 // `before(fx)` runs between the fixture and the collect.
 function collectedBundle(t, { before } = {}) {
-  const { makeSession } = require('./collect-fixture.js');
+  const { makeSession } = require('./collect-fixture.mts');
   const { parseArgs, collect } = require('./collect-session.js');
   const fx = makeSession({ stores: true }); t.after(fx.cleanup);
   if (before) before(fx);

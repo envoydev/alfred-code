@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const { cleanExport } = require('./clean-export.js');
+const { cleanExport } = require('./clean-export.mts');
 const { POSIX_ONLY, scrubStackEnv } = require('./seed-sandbox.js');
 const { realLong } = require('./test-paths.mts');
 

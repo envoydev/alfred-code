@@ -1,18 +1,17 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { cleanExport } = require('./clean-export.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { cleanExport } from './clean-export.mts';
 
 function fixture()
 {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'export-'));
     const repo = path.join(tmp, 'repo');
     fs.mkdirSync(repo);
-    const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
     git('init', '-q');
     fs.writeFileSync(path.join(repo, '.gitignore'), '.mcp.json\nnode_modules/\n');
     fs.mkdirSync(path.join(repo, 'stack'));

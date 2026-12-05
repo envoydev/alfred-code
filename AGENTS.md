@@ -83,7 +83,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   `output-styles/`, `workflows/`, `themes/` and a root `SKILL.md` (a single-skill plugin) (lint
   check 46), and hooks and MCP servers are declared INLINE in each entry instead. `.mcp.json` is the
   one exception, because this repo is also a consuming project: it stays machine-local and
-  gitignored, and the temp-project matrix installs from `scripts/clean-export.js` so it cannot leak
+  gitignored, and the temp-project matrix installs from `scripts/clean-export.mts` so it cannot leak
   into a case.
 - **Parity / source-of-truth.** Behaviour lands only in `scripts/install/`, the one route.
   `meta/stack-manifest.json` is hand-edited and carries the six lists the seed reads (`npm run lint`

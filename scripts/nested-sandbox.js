@@ -11,7 +11,7 @@ const { spawnSync } = require('node:child_process');
 const rt = require('./install/runtime.js');
 
 const { seedRun, scrubStackEnv } = require('./seed-sandbox.js');
-const { cleanExport } = require('./clean-export.js');
+const { cleanExport } = require('./clean-export.mts');
 
 const REPO = path.join(__dirname, '..');
 const WORKSPACE = path.join(REPO, 'scripts', 'workspace.js');

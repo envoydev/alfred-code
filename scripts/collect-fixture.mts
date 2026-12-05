@@ -2,22 +2,43 @@
 // HOME and CLAUDE_CONFIG_DIR, a project, a transcript in the shape Claude Code writes (head and tail lines carrying no
 // timestamp, read 2026-11-04 on local transcripts), its <sid>/ folder, a second session beside it and, with
 // `stores`, every store the collector reads, for both sessions. A test helper, not a test: nothing here asserts.
-'use strict';
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execCommand } = require('./install/runtime.js');
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import rt from './install/runtime.js';
 
-const line = (o) => JSON.stringify(o) + '\n';
-const FIRST_MS = Date.parse('2026-11-01T10:00:00.000Z');
-const LAST_MS = Date.parse('2026-11-01T11:00:00.000Z');
+const { execCommand } = rt;
+
+interface TranscriptOptions { sid: string; project: string; plan: string; firstMs: number; lastMs: number; marker?: string }
+interface FixtureOptions
+{
+    now?: number;
+    lastRowAgeMs?: number;
+    dataPath?: string;
+    git?: boolean;
+    gitignore?: string;
+    instrument?: string | number | boolean;
+    stores?: boolean;
+}
+export interface Fixture
+{
+    root: string; home: string; config: string; project: string; transcript: string; sid: string; otherSid: string;
+    dataRoot: string; docsRoot: string; tmp: string; now: number; folder: string; firstMs: number; lastMs: number; out: string;
+    env: Record<string, string | undefined>;
+    write: (rel: string, text: string) => string;
+    cleanup: () => void;
+}
+
+export const line = (o: unknown): string => JSON.stringify(o) + '\n';
+export const FIRST_MS = Date.parse('2026-11-01T10:00:00.000Z');
+export const LAST_MS = Date.parse('2026-11-01T11:00:00.000Z');
 
 // The transcript rows of one session: the head lines, four timestamped rows from `firstMs` to `lastMs` (one Write of a
 // plan under the docs root), the closing bridge line.
-function transcriptRows({ sid, project, plan, firstMs, lastMs, marker = '' })
+export function transcriptRows({ sid, project, plan, firstMs, lastMs, marker = '' }: TranscriptOptions): object[]
 {
-    const at = (ms) => new Date(ms).toISOString();
+    const at = (ms: number): string => new Date(ms).toISOString();
     const mid = Math.round((firstMs + lastMs) / 2);
     return [
         { type: 'last-prompt', lastPrompt: `go${marker}`, sessionId: sid },
@@ -37,9 +58,9 @@ function transcriptRows({ sid, project, plan, firstMs, lastMs, marker = '' })
 }
 
 // Claude Code names a project's transcript folder after its path, every non-alphanumeric as '-'.
-const encodeProject = (dir) => dir.replace(/[^A-Za-z0-9]/g, '-');
+export const encodeProject = (dir: string): string => dir.replace(/[^A-Za-z0-9]/g, '-');
 
-function makeSession(opts = {})
+export function makeSession(opts: FixtureOptions = {}): Fixture
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'collect-fx-'));
     const home = path.join(root, 'home');
@@ -57,7 +78,7 @@ function makeSession(opts = {})
     const dataRoot = path.resolve(project, dataPath);
     const docsRoot = path.join(dataRoot, 'docs');
 
-    const write = (rel, text) =>
+    const write = (rel: string, text: string): string =>
     {
         const file = path.isAbsolute(rel) ? rel : path.join(root, rel);
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -86,7 +107,7 @@ function makeSession(opts = {})
     write(path.join(folder, sid, 'tool-results', 'r1.txt'), 'a tool result');
     write(path.join(folder, sid, 'custom-title.json'), JSON.stringify({ title: 'fixture' }));
 
-    const fx = {
+    const fx: Fixture = {
         root, home, config, project, transcript, sid, otherSid, dataRoot, docsRoot, tmp, now, folder,
         firstMs, lastMs, out: path.join(root, 'out'),
         env: { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: config, PATH: process.env.PATH },
@@ -99,17 +120,17 @@ function makeSession(opts = {})
 
 // The name-matched stores of the data root, for both sessions (the other session's content marked OTHER), and the
 // session-inspector status file under the project.
-const SESSION_NAMES = (s) => [
+export const SESSION_NAMES = (s: string): string[] => [
     `AUTO-RUN-${s}`, `AUTO-TAKEN-${s}`, `AUTO-SAID-${s}`, `AUTO-COMPACT-${s}`, `COMPACT-STATE-${s}`, `twins-${s}.json`, `review-snapshot-${s}@c1.json`,
     `trivial-${s}`, `turn-check-${s}`, `AGENT-CAP-${s}-R-a1`, `SCORING-${s}`, `SCORING-HELD-${s}`, `preferences-${s}-main.json`,
 ];
-function plantStores(fx)
+export function plantStores(fx: Fixture): void
 {
     const at = new Date(fx.firstMs + 10000).toISOString();
-    for (const [s, mark] of [[fx.sid, ''], [fx.otherSid, ' OTHER']])
+    for (const [s, mark] of [[fx.sid, ''], [fx.otherSid, ' OTHER']] as const)
     {
-        const state = (kind, name) => path.join(fx.dataRoot, 'state', kind, name);
-        const stats = (...parts) => path.join(fx.dataRoot, 'statistics', ...parts);
+        const state = (kind: string, name: string): string => path.join(fx.dataRoot, 'state', kind, name);
+        const stats = (...parts: string[]): string => path.join(fx.dataRoot, 'statistics', ...parts);
         fx.write(stats('hook-blocks', `${s}.jsonl`), line({ ts: at, session: s, hook: `guard-read-whole-file.js${mark}` }));
         fx.write(stats('tools-usage', `${s}.jsonl`), line({ ts: at, session: s, tool: 'Read', detail: `x${mark}` }) + line({ ts: at, session: s, tool: 'Bash', detail: `y${mark}` }));
         fx.write(state('history', `${s}.json`), JSON.stringify({ session: s, start: `abc${mark}` }));
@@ -122,4 +143,3 @@ function plantStores(fx)
     }
 }
 
-module.exports = { makeSession, plantStores, transcriptRows, encodeProject, line, SESSION_NAMES, FIRST_MS, LAST_MS };

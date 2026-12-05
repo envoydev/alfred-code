@@ -766,7 +766,7 @@ function replayPlan({ skills, levels, source, out, model, budget = 2, claude = '
     const src = source ? path.resolve(source) : path.join(out, 'src');
     const home = path.join(out, 'home');
     const config = path.join(out, 'config');
-    if (!source) add(`node ${q(path.join(ROOT, 'scripts', 'clean-export.js'))} ${q(ROOT)} ${q(src)}`, 'prep', 'one source snapshot for every run');
+    if (!source) add(`node ${q(path.join(ROOT, 'scripts', 'clean-export.mts'))} ${q(ROOT)} ${q(src)}`, 'prep', 'one source snapshot for every run');
     add(`mkdir -p ${q(home)} ${q(config)}`);
     const clean = `env -i PATH="$PATH" TMPDIR="\${TMPDIR:-/tmp}" HOME=${q(home)} CLAUDE_CONFIG_DIR=${q(config)}`;
     const unset = [...SECRETS, ...stackEnvKeys(), ...(tokenKeychain !== undefined ? ['ANTHROPIC_API_KEY'] : [])].map((k) => `-u ${k}`).join(' ');

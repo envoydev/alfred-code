@@ -12,7 +12,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const { seedRun, POSIX_ONLY, scrubStackEnv } = require('./seed-sandbox.js');
-const { cleanExport } = require('./clean-export.js');
+const { cleanExport } = require('./clean-export.mts');
 const { putWorkspace } = require('./workspace-fixture.mts');
 
 const REPO = path.join(__dirname, '..');

@@ -758,7 +758,7 @@ test('replay --dry-run prints one runnable plan and creates nothing', POSIX_ONLY
         const runs = sc.listSkills().length * 3;
         assert.strictEqual(billed.length, runs);
         assert.ok(r.out.includes(`${sc.listSkills().length} skill(s) x 3 level(s) = ${runs} billed nested session(s), each capped at --max-budget-usd 1.5`));
-        assert.match(lines.slice(3).find((l) => !l.startsWith('#') && l !== 'set -e'), /clean-export\.js/, 'the source is exported first when none is handed in');
+        assert.match(lines.slice(3).find((l) => !l.startsWith('#') && l !== 'set -e'), /clean-export\.mts/, 'the source is exported first when none is handed in');
         for (const b of billed)
         {
             assert.match(b, / -p --output-format stream-json --verbose --max-turns \d+ --permission-mode dontAsk --setting-sources user,project,local /);

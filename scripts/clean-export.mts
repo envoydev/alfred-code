@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-'use strict';
 // Copies a repository's TRACKED files, at their WORKING-TREE content, into a clean directory.
 //
 // Why it exists: the temp-project matrix installs from this working tree, and a marketplace added
@@ -9,23 +8,27 @@
 // this repo's own MCP servers into the throwaway project and let a matrix case pass or fail for a
 // reason that has nothing to do with the change under test. Exporting first removes the whole class.
 //
-//   node scripts/clean-export.js [<repo>] <dest>
-const fs = require('node:fs');
-const path = require('node:path');
-const rt = require('./install/runtime.js');  // R105: every external command through the one Windows-safe spawn
+//   node scripts/clean-export.mts [<repo>] <dest>
+import fs, { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import rt from './install/runtime.js';  // R105: every external command through the one Windows-safe spawn
 
-function cleanExport(repo, dest)
+const require = createRequire(import.meta.url);
+
+export function cleanExport(repo: string, dest: string): { files: number; dest: string; sha: string; ref: string; version: string }
 {
     const src = path.resolve(repo);
     const out = path.resolve(dest);
-    let listing;
+    let listing: string;
     try
     {
         listing = rt.execCommand('git', ['-C', src, 'ls-files', '-z'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     }
     catch (err)
     {
-        throw new Error(`clean-export: ${src} is not a git repository (${String(err.stderr || err.message).trim()})`);
+        const failure = err as { stderr?: unknown; message?: unknown };
+        throw new Error(`clean-export: ${src} is not a git repository (${String(failure.stderr || failure.message).trim()})`);
     }
     const files = listing.split('\0').filter(Boolean);
     fs.rmSync(out, { recursive: true, force: true });
@@ -57,24 +60,22 @@ function cleanExport(repo, dest)
     return { files: written, dest: out, sha, ref, version };
 }
 
-function git(cwd, args)
+function git(cwd: string, args: string[]): string
 {
     try { return rt.execCommand('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
     catch { return ''; }
 }
 
-if (require.main === module)
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
     const args = process.argv.slice(2);
-    const [repo, dest] = args.length >= 2 ? args : [process.cwd(), args[0]];
-    if (!dest) { console.error('usage: clean-export.js [<repo>] <dest>'); process.exit(1); }
+    const [repo = process.cwd(), dest] = args.length >= 2 ? args : [process.cwd(), args[0]];
+    if (!dest) { console.error('usage: clean-export.mts [<repo>] <dest>'); process.exit(1); }
     try
     {
         const result = cleanExport(repo, dest);
         console.log(`clean-export: ${result.files} tracked file(s) @ ${result.ref} ${result.sha.slice(0, 12)} -> ${result.dest}`);
     }
-    catch (err) { console.error(String(err.message || err)); process.exit(1); }
+    catch (err) { console.error(String((err instanceof Error ? err.message : undefined) || err)); process.exit(1); }
 }
-
-module.exports = { cleanExport };

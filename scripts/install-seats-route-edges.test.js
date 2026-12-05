@@ -9,7 +9,7 @@ const P = require('./install/plugins.js');
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
 const os = require('node:os');
 const { readLedger } = require('./install/stamp.js');
-const { cleanExport } = require('./clean-export.js');
+const { cleanExport } = require('./clean-export.mts');
 
 const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const SCOPE = ['--scope', 'project'];

@@ -9,7 +9,7 @@
 // <profile> is a `stacks` key of meta/recommendations.json, or `bare`. Writes <workdir>/<profile>/project (the
 // stack's marker files, a git repo), <workdir>/<profile>/account (an isolated CLAUDE_CONFIG_DIR - nothing reaches the
 // real plugin registry) and shares <workdir>/home (HOME, so the memory server's model downloads once). The export is
-// `scripts/clean-export.js` of this tree, made once under <workdir>/export unless --export names one. --dry-run writes
+// `scripts/clean-export.mts` of this tree, made once under <workdir>/export unless --export names one. --dry-run writes
 // the project and its selection and prints the two external commands instead of running them. --scope is the
 // installer's own (default project): `user` enables the plugins in the isolated account's settings, `local` in
 // the project's settings.local.json. --clean deletes the test data a run left in <workdir> - each profile's fixture,
@@ -93,7 +93,7 @@ function standInCatalog(exportDir)
 {
     const file = path.join(exportDir, '.claude-plugin', 'marketplace.json');
     if (fs.existsSync(file)) return file;
-    if (fs.existsSync(path.join(exportDir, '.git'))) throw new Error(`profile-fixture: ${exportDir} is a git checkout - hand a clean export (scripts/clean-export.js), the stand-in catalog is written into it`);
+    if (fs.existsSync(path.join(exportDir, '.git'))) throw new Error(`profile-fixture: ${exportDir} is a git checkout - hand a clean export (scripts/clean-export.mts), the stand-in catalog is written into it`);
     const { BRAND } = require('./install/brand.mts');
     const catalog = { name: BRAND.marketplace, owner: { name: 'profile-fixture' }, plugins: [{ name: BRAND.core, source: './', description: 'this working tree' }] };
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -123,7 +123,7 @@ function fixture(profile, workdir, { exportDir = '', scope = '', dryRun = false,
     if (!fs.existsSync(path.join(source, 'scripts', 'install', 'alfred-code.js')))
     {
         if (exportDir) throw new Error(`profile-fixture: --export ${exportDir} holds no scripts/install/alfred-code.js`);
-        step('clean-export', process.execPath, [path.join(ROOT, 'scripts', 'clean-export.js'), ROOT, source], { cwd: ROOT, env: process.env, log });
+        step('clean-export', process.execPath, [path.join(ROOT, 'scripts', 'clean-export.mts'), ROOT, source], { cwd: ROOT, env: process.env, log });
     }
 
     writeFiles(project, MARKERS[profile]);
