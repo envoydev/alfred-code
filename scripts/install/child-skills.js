@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const stamp = require('./stamp.js');
-const hide = require('../workspace-include/hide.js');
+const hide = require('../workspace-include/hide.mts');
 
 const exists = (target) => { try { fs.lstatSync(target); return true; } catch { return false; } };
 

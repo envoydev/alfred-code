@@ -37,7 +37,7 @@ const stamp = require('./install/stamp.js');
 // and changes `process.env`, which `role --answer leave` then reads (AC15, AC24 of install-workspace.test.js).
 const nestedMod = () => require('./install/nested.js');
 const includeFx = () => require('./workspace-include/effects.js');
-const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-include/constants.js');
+const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-include/constants.mts');
 const rt = require('./install/runtime.js');
 const { parseArgs } = require('./install/args.mts');
 const { REPORT_LINE_AT_TOP } = require('./install/report-constants.mts');
@@ -747,7 +747,7 @@ function removeNestedVerb(out)
 // The feature's own folder holds the rules and the reads and writes (project-structure); this only hands it the command line.
 function includeVerb(out)
 {
-    const { FLAG } = require('./workspace-include/constants.js');
+    const { FLAG } = require('./workspace-include/constants.mts');
     const given = Object.values(FLAG).filter(has);
     const result = require('./workspace-include/effects.js').runInclude({ root: rootArg(), values: Object.fromEntries(given.map((flag) => [flag, arg(flag)])) }, { env, out });
     if (result.code) throw new Exit(result.code, result.line);

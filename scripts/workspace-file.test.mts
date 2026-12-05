@@ -1,24 +1,91 @@
-'use strict';
 // stack/hooks/workspace-file.js - the one reader of a project's workspace record, `<data root>/workspace.json`, with the
 // old line file `<data root>/workspace` read until the support floor (spec: the workspace.json design, 2026-11-10).
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const wf = require('../stack/hooks/workspace-file.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import workspaceFile from '../stack/hooks/workspace-file.js';
+
+const require = createRequire(import.meta.url);
+
+interface WfRecord
+{
+    parent: string | null;
+    role: string | null;
+    above: string | null;
+    children: string[];
+    ignoredChildren: string[];
+    includedChildren: string[];
+    includeAsked: string[];
+    keptFor: Record<string, string[]>;
+    ignore: Record<string, string[]>;
+    parentNone: boolean;
+}
+interface WfView
+{
+    parent: string | null;
+    parentNone: boolean;
+    role: string | null;
+    above: string | null;
+    children: string[];
+    ignoredChildren: string[];
+    includedChildren: string[];
+    includeAsked: string[];
+    keptFor: Record<string, string[]>;
+    ignores: { category: string; name: string }[];
+}
+interface WfInvalid
+{
+    key: string;
+    value: unknown;
+    entry?: boolean;
+}
+interface WfRead
+{
+    state: string;
+    source: string | null;
+    file: string;
+    singular: boolean;
+    record: WfRecord;
+    unknown: Record<string, unknown>;
+    invalid: WfInvalid[];
+    problems: string[];
+    text: string | null;
+}
+// The members of the hook's record reader this file uses (the module is plain JavaScript, so its types are written here).
+type RenderedKeptFor = Record<string, unknown> & { keptFor: Record<string, string[]> };
+interface WorkspaceFileApi
+{
+    CATEGORIES: readonly string[];
+    JSON_NAME: string;
+    LEGACY_NAME: string;
+    LOCK_NAME: string;
+    PLURAL: Readonly<Record<string, string>>;
+    covered(entries: string[] | undefined, holderKey: string, folderKey: string, fold?: boolean): boolean;
+    emptyRecord(): WfRecord;
+    isChildPath(value: unknown): boolean;
+    isIgnoreEntry(category: string, name: string): boolean;
+    keptLinesFor(view: WfView, rel: string): string[];
+    parseLegacy(text: string): { record: WfRecord; problems: string[] };
+    readRecord(dir: string): WfRead;
+    renderRecord(record: WfRecord, unknown?: Record<string, unknown>, invalid?: WfInvalid[], singular?: boolean): Record<string, unknown>;
+    viewOf(record: WfRecord): WfView;
+}
+const wf = workspaceFile as unknown as WorkspaceFileApi;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-file-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 // A data-root folder holding `json` as workspace.json and `legacy` as the old file, each only when given.
-const dirWith = ({ json, legacy } = {}) =>
+const dirWith = ({ json, legacy }: { json?: unknown; legacy?: string } = {}): string =>
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'd-'));
     if (json !== undefined) fs.writeFileSync(path.join(dir, 'workspace.json'), typeof json === 'string' ? json : JSON.stringify(json, null, 2));
     if (legacy !== undefined) fs.writeFileSync(path.join(dir, 'workspace'), legacy);
     return dir;
 };
-const keysOf = (r) => r.invalid.map((i) => i.key);
+const keysOf = (r: WfRead): string[] => r.invalid.map((i) => i.key);
 
 test('readRecord: absent - neither file', () =>
 {
@@ -51,7 +118,7 @@ test('readRecord: a JSON record reads each key; an absent key is empty', () =>
 
 test('readRecord: the old file reads by the line-to-key table, row by row', () =>
 {
-    const read = (line) => wf.readRecord(dirWith({ legacy: `${line}\n` }));
+    const read = (line: string): WfRead => wf.readRecord(dirWith({ legacy: `${line}\n` }));
     assert.strictEqual(read('parent ../..').record.parent, '../..');
     const none = read('parent none');
     assert.strictEqual(none.record.role, 'standalone');
@@ -141,7 +208,7 @@ test('readRecord: an invalid value is dropped, named and kept in invalid', () =>
 
 test('readRecord: a wrong-typed key is invalid as a whole', () =>
 {
-    const cases = [
+    const cases: [unknown, string, unknown][] = [
         [{ children: 'api' }, 'children', 'api'],
         [{ ignore: [] }, 'ignore', []],
         [{ ignore: { skill: 'x' } }, 'ignore.skill', 'x'],
@@ -176,7 +243,7 @@ test('parseLegacy: a repeated entry keeps its first spelling; a second different
     assert.strictEqual(second.record.parentNone, true);
     assert.strictEqual(second.record.parent, null);
     assert.strictEqual(second.problems.length, 1);
-    assert.ok(/'parent \.\.'/.test(second.problems[0]), second.problems[0]);
+    assert.ok(/'parent \.\.'/.test(second.problems[0] ?? ''), second.problems[0]);
 });
 
 test('parseLegacy: R062 - a child holding a double space or a tab; the separator run after the keyword is not part of the name', () =>
@@ -296,15 +363,15 @@ test('validators: isChildPath and isIgnoreEntry', () =>
 
 test("workspace-file.js requires only Node's own modules", () =>
 {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'workspace-file.js'), 'utf8');
-    const reqs = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'workspace-file.js'), 'utf8');
+    const reqs = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1] ?? '');
     assert.ok(reqs.length > 0);
     for (const r of reqs) assert.ok(/^(?:node:)?(?:fs|path|os)$/.test(r), r);
 });
 
 test('workspace-fixture: putWorkspace then readWorkspaceRecord round-trips a record in each format', () =>
 {
-    const fx = require('./workspace-fixture.mts');
+    const fx = require('./workspace-fixture.mts') as typeof import('./workspace-fixture.mts');
     const record = { parent: '../..', above: 'none', children: ['api', 'web/admin'], ignore: { skill: ['x'], docs: ['root'] } };
     for (const legacy of [true, false])
     {
@@ -453,7 +520,7 @@ test('keptFor: a __proto__ key is kept and named, never read as a child or writt
     assert.deepStrictEqual(r.record.keptFor, { web: ['skill b'] });
     assert.strictEqual(Object.getPrototypeOf(r.record.keptFor), Object.prototype);
     assert.ok(r.problems.some((p) => /invalid kept child '__proto__' kept, not applied/.test(p)));
-    const back = wf.renderRecord(r.record, r.unknown, r.invalid);
+    const back = wf.renderRecord(r.record, r.unknown, r.invalid) as RenderedKeptFor;
     assert.deepStrictEqual(Object.keys(back.keptFor), ['web', '__proto__']);
 });
 test('keptFor: a key that names a prototype member reads, renders and looks up like any child', () =>
@@ -462,7 +529,7 @@ test('keptFor: a key that names a prototype member reads, renders and looks up l
     {
         const r = wf.readRecord(dirWith({ json: { keptFor: { [rel]: ['skill a', 'nope x'] } } }));
         assert.deepStrictEqual(r.record.keptFor[rel], ['skill a'], rel);
-        assert.deepStrictEqual(wf.renderRecord(r.record, r.unknown, r.invalid).keptFor[rel], ['skill a', 'nope x'], rel);
+        assert.deepStrictEqual((wf.renderRecord(r.record, r.unknown, r.invalid) as RenderedKeptFor).keptFor[rel], ['skill a', 'nope x'], rel);
         assert.deepStrictEqual(wf.keptLinesFor(wf.viewOf(r.record), rel), ['skill a'], rel);
         const bad = wf.readRecord(dirWith({ json: { keptFor: { [rel]: 'x' } } }));
         assert.deepStrictEqual(wf.renderRecord(bad.record, bad.unknown, bad.invalid).keptFor, { [rel]: 'x' }, rel);

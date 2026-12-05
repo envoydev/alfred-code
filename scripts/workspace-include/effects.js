@@ -1,14 +1,14 @@
 'use strict';
 // workspace-include: the one file of the feature that touches the outside world - the workspace record, the stamp and the
-// output. It gathers what the pure rules in select.js and keep.js need, and writes what they decide.
+// output. It gathers what the pure rules in select.mts and keep.mts need, and writes what they decide.
 
 const path = require('node:path');
 const ws = require('../install/workspace.js');
 const stamp = require('../install/stamp.js');
 const recordFile = require('../../stack/hooks/workspace-file.js');
-const select = require('./select.js');
-const keep = require('./keep.js');
-const { FLAG, EXIT, READ, WRITE_WHY, ERROR_PREFIX, LINE, TOP_RELS, MIN_BELOW_DEPTH } = require('./constants.js');
+const select = require('./select.mts');
+const keep = require('./keep.mts');
+const { FLAG, EXIT, READ, WRITE_WHY, ERROR_PREFIX, LINE, TOP_RELS, MIN_BELOW_DEPTH } = require('./constants.mts');
 
 const quiet = () => {};
 // A kept key is compared with a child the way the hook's `keptLinesFor` does: case folded where the disk folds it.

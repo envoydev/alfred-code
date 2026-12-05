@@ -1,15 +1,15 @@
 'use strict';
 // The root's installer side of the keep (workspace-child-stacks): it reads the workspace records at and below a root for what
 // the root keeps for each set-aside child, and writes back the lines a run changed. The rules are pure, in
-// scripts/workspace-include/keep.js and select.js. This file requires workspace.js, so workspace.js requires it only inside
+// scripts/workspace-include/keep.mts and select.mts. This file requires workspace.js, so workspace.js requires it only inside
 // a function.
 
 const path = require('node:path');
 const ws = require('./workspace.js');
 const stamp = require('./stamp.js');
 const recordFile = require('../../stack/hooks/workspace-file.js');
-const keep = require('../workspace-include/keep.js');
-const select = require('../workspace-include/select.js');
+const keep = require('../workspace-include/keep.mts');
+const select = require('../workspace-include/select.mts');
 
 const quiet = () => {};
 // A kept key is compared with a child the way the hook's `keptLinesFor` does: case folded where the disk folds it.

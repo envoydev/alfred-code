@@ -1,10 +1,9 @@
-'use strict';
-// What a root hides of its children's (workspace-include/hide.js): pure, plain values and no fake.
-const test = require('node:test');
-const assert = require('node:assert');
-const hide = require('./workspace-include/hide.js');
+// What a root hides of its children's (workspace-include/hide.mts): pure, plain values and no fake.
+import test from 'node:test';
+import assert from 'node:assert';
+import * as hide from './workspace-include/hide.mts';
 
-const keys = (children, listed) => hide.hiddenSkillKeys({ children, listed });
+const keys = (children: { rel: string; skills: string[] }[], listed: string[]): string[] => hide.hiddenSkillKeys({ children, listed });
 
 test('a child\'s linked stack skill the root lists gets a key', () =>
 {

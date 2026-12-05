@@ -2,7 +2,7 @@
 // A workspace root hides from its own sessions what a child below it also loads: the child's copy of a skill the root links
 // (a `skillOverrides` key `<child path>:<name>`) and the native rule file the root keeps for a set-aside child (a
 // `claudeMdExcludes` glob). It reads the child stamps and the workspace records; the rules of what to hide are pure, in
-// scripts/workspace-include/hide.js. The rule globs are returned to `workspaceStep`, which syncs them with the other
+// scripts/workspace-include/hide.mts. The rule globs are returned to `workspaceStep`, which syncs them with the other
 // excludes. The skill keys are synced by `syncSkillKeys`, the last step of the root's run: after the stamp and after
 // `refreshBelow` re-links the children, so they are read as the run leaves them. This file requires workspace.js, so
 // workspace.js requires it only inside a function.
@@ -19,7 +19,7 @@ const nativeRules = require('./native-rules.js');
 const { stackSkillsOf, relOnDisk } = require('./child-skills.js');
 const { trimWant } = require('./children-only-read.js');
 const childrenOnly = require('./children-only-constants.mts');
-const hide = require('../workspace-include/hide.js');
+const hide = require('../workspace-include/hide.mts');
 const brand = require('./brand.mts');
 const settingsKeys = require('./settings-keys.js');
 const { OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } = require('./settings-keys-constants.mts');

@@ -3,8 +3,8 @@
 // what it keeps for the set-aside ones. Plain values, no fakes.
 const test = require('node:test');
 const assert = require('node:assert');
-const { childStates, liveStates, answerError, applyAnswer, setAsideRels, asideRows, skippedRows, asideHeads, withoutSkipped, lines, flagError, csvOf } = require('./workspace-include/select.js');
-const { keepTargets, addKept, pruneKept, storeLines, backstopLines, mapKept, keepLines, keptNotes, settleKept, inheritKept, splitMemberLines, keepOnlyLines, keptRuleNames, memberOnlyRules, goneRuleNames } = require('./workspace-include/keep.js');
+const { childStates, liveStates, answerError, applyAnswer, setAsideRels, asideRows, skippedRows, asideHeads, withoutSkipped, lines, flagError, csvOf } = require('./workspace-include/select.mts');
+const { keepTargets, addKept, pruneKept, storeLines, backstopLines, mapKept, keepLines, keptNotes, settleKept, inheritKept, splitMemberLines, keepOnlyLines, keptRuleNames, memberOnlyRules, goneRuleNames } = require('./workspace-include/keep.mts');
 
 test('childStates: asked and included is included, asked only is set aside, not asked is unasked', () =>
     assert.deepStrictEqual(childStates({ children: ['api', 'web', 'docs'], includedChildren: ['api'], includeAsked: ['api', 'web'] }),

@@ -1,16 +1,22 @@
-'use strict';
 // `workspace.inWorkspace`: the question the agents route switch asks before it refuses `--seats-route`.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const workspace = require('./install/workspace.js');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import workspace from './install/workspace.js';
 
 const DATA_ROOT = '.alfred';
 const SKILL = 'csharp';
 
-function withProject(run)
+interface Where
+{
+    dir: string;
+    projectRoot: string;
+    stampFile: string;
+}
+
+function withProject(run: (where: Where) => void): void
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'in-workspace-'));
     const projectRoot = path.join(dir, 'project');
@@ -18,7 +24,7 @@ function withProject(run)
     try { return run({ dir, projectRoot, stampFile: path.join(projectRoot, '.claude', 'alfred-code.stamp') }); }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-const ask = ({ projectRoot, stampFile }) => workspace.inWorkspace({ projectRoot, stampFile, dataRoot: DATA_ROOT });
+const ask = ({ projectRoot, stampFile }: Where): boolean => workspace.inWorkspace({ projectRoot, stampFile, dataRoot: DATA_ROOT });
 
 test('inWorkspace: a stamp whose links reach into another project\'s store, with no workspace record, is a workspace member', () =>
 {
