@@ -1,28 +1,64 @@
-'use strict';
 // The keyed rows of a settings file (install/settings-keys.js): the stack's keys of `skillOverrides`, ledgered one row a key.
 // Real files in a temp folder; no installer run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const keys = require('./install/settings-keys.js');
-const settings = require('./install/settings.js');
-const stamp = require('./install/stamp.js');
-const { createReport } = require('./install/report.mts');
-const { realLong } = require('./test-paths.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import keysModule from './install/settings-keys.js';
+import settingsModule from './install/settings.js';
+import stamp from './install/stamp.js';
+import { createReport } from './install/report.mts';
+import { realLong } from './test-paths.mts';
+
+const require = createRequire(import.meta.url);
+
+type Rows = Record<string, string>;
+interface SyncResult
+{
+    rows: Rows;
+    changed: boolean;
+    created?: boolean;
+    refused?: boolean;
+}
+interface SyncArgs
+{
+    file: string;
+    objectPath: string;
+    want: Rows;
+    prior: Rows;
+    note?: (message: string) => void;
+    report?: ReturnType<typeof createReport>;
+}
+interface SettingsKeysApi
+{
+    keyRow: (objectPath: string, key: string) => string;
+    syncKeys: (args: SyncArgs) => SyncResult;
+}
+interface SettingsApi
+{
+    carryMemberRows: (args: { claudeDir: string; priorSettings: Record<string, Rows> }) => Record<string, Rows>;
+    removeManagedSettings: (args: { claudeDir: string; ledger: { settings: Record<string, Rows> }; log?: (message: string) => void }) => number;
+}
+interface WorkspaceRefreshApi
+{
+    refreshBelow: (args: { projectRoot: string; env: Record<string, string> }) => { refreshed: string[] };
+}
+const keys = keysModule as unknown as SettingsKeysApi;
+const settings = settingsModule as unknown as SettingsApi;
 
 const OBJECT = 'skillOverrides';
 const OFF = 'off';
 const ON = 'on';
 const sandbox = () => realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'settings-keys-')));
-const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-const sync = (file, want, prior = {}, extra = {}) => keys.syncKeys({ file, objectPath: OBJECT, want, prior, ...extra });
-const rowOf = (key) => keys.keyRow(OBJECT, key);
+const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+const sync = (file: string, want: Rows, prior: Rows = {}, extra: Pick<SyncArgs, 'note' | 'report'> = {}): SyncResult => keys.syncKeys({ file, objectPath: OBJECT, want, prior, ...extra });
+const rowOf = (key: string) => keys.keyRow(OBJECT, key);
 const offHash = stamp.valueHash(JSON.stringify(OFF));
 const onHash = stamp.valueHash(JSON.stringify(ON));
 
-function inSandbox(body)
+function inSandbox<T>(body: (dir: string, file: string) => T): T
 {
     const dir = sandbox();
     try { return body(dir, path.join(dir, 'settings.local.json')); }
@@ -129,19 +165,19 @@ test('syncKeys is idempotent: a second run with the same want changes nothing an
 
 test('syncKeys refuses a skillOverrides that is no object, a file that is not JSON, and keeps the rows as recorded', () => inSandbox((dir, file) =>
 {
-    const notes = [];
+    const notes: string[] = [];
     const prior = { [rowOf('api:npm')]: offHash };
     fs.writeFileSync(file, '{"skillOverrides": ["x"]}');
-    const listed = sync(file, { 'api:npm': OFF }, prior, { note: (m) => notes.push(m) });
+    const listed = sync(file, { 'api:npm': OFF }, prior, { note: (m: string) => notes.push(m) });
     assert.ok(listed.refused);
     assert.deepStrictEqual(listed.rows, prior);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), '{"skillOverrides": ["x"]}');
     fs.writeFileSync(file, '{ not json');
-    const garbage = sync(file, { 'api:npm': OFF }, prior, { note: (m) => notes.push(m) });
+    const garbage = sync(file, { 'api:npm': OFF }, prior, { note: (m: string) => notes.push(m) });
     assert.ok(garbage.refused);
     assert.deepStrictEqual(garbage.rows, prior);
     assert.strictEqual(notes.length, 2, notes.join('\n'));
-    assert.match(notes[0], /skillOverrides is not an object/);
+    assert.match(notes[0] ?? '', /skillOverrides is not an object/);
 }));
 
 test('syncKeys keeps the file\'s BOM, line ends and indent', () => inSandbox((dir, file) =>
@@ -157,6 +193,7 @@ test('a key row survives the stamp ledger: readLedger reads it and settingsLine 
     const stampFile = path.join(dir, 'alfred-code.stamp');
     fs.writeFileSync(stampFile, `managed-env: \nmanaged-settings: settings.local.json:${row}=${offHash}\n`);
     const ledger = stamp.readLedger(stampFile);
+    assert.ok(ledger, 'the ledger is read');
     assert.deepStrictEqual(ledger.settings, { 'settings.local.json': { [row]: offHash } });
     assert.strictEqual(stamp.settingsLine(ledger.settings), `settings.local.json:${row}=${offHash}`);
 }));
@@ -181,11 +218,11 @@ test('uninstall takes its own key out, keeps one the user changed, and removes t
     data.skillOverrides['web:npm'] = 'on';
     data.other = 1;
     fs.writeFileSync(file, JSON.stringify(data));
-    const lines = [];
-    const removed = settings.removeManagedSettings({ claudeDir, ledger: { settings: { 'settings.local.json': rows } }, log: (m) => lines.push(m) });
+    const lines: string[] = [];
+    const removed = settings.removeManagedSettings({ claudeDir, ledger: { settings: { 'settings.local.json': rows } }, log: (m: string) => lines.push(m) });
     assert.strictEqual(removed, 1);
     assert.deepStrictEqual(read(file), { skillOverrides: { 'web:npm': 'on' }, other: 1 });
-    assert.ok(lines.some((m) => /skillOverrides\{[0-9a-f]{64}\} kept - changed since the stack wrote it/.test(m)), lines.join('\n'));
+    assert.ok(lines.some((m: string) => /skillOverrides\{[0-9a-f]{64}\} kept - changed since the stack wrote it/.test(m)), lines.join('\n'));
     fs.writeFileSync(file, JSON.stringify({ skillOverrides: { 'api:npm': OFF }, other: 1 }));
     settings.removeManagedSettings({ claudeDir, ledger: { settings: { 'settings.local.json': { [rowOf('api:npm')]: offHash } } } });
     assert.deepStrictEqual(read(file), { other: 1 }, 'the emptied object left with its key');
@@ -193,8 +230,8 @@ test('uninstall takes its own key out, keeps one the user changed, and removes t
 
 test('the root\'s refresh of a project below re-renders that project\'s ledger line with its key row as it was', () => inSandbox((root) =>
 {
-    const wsLib = require('./install/workspace.js');
-    const { putWorkspace } = require('./workspace-fixture.mts');
+    const wsLib = require('./install/workspace.js') as WorkspaceRefreshApi;
+    const { putWorkspace } = require('./workspace-fixture.mts') as typeof import('./workspace-fixture.mts');
     const mid = path.join(root, 'mid');
     const row = rowOf('grand:npm');
     for (const dir of [root, mid]) fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
@@ -207,7 +244,8 @@ test('the root\'s refresh of a project below re-renders that project\'s ledger l
     putWorkspace(mid, { parent: '..' });
     const got = wsLib.refreshBelow({ projectRoot: root, env: { CLAUDE_CONFIG_DIR: path.join(root, 'acct'), ALFRED_CODE_WORKSPACE: '1' } });
     assert.deepStrictEqual(got.refreshed, ['mid'], JSON.stringify(got));
-    const ledger = stamp.readLedger(path.join(mid, '.claude', 'alfred-code.stamp')).settings['settings.local.json'];
+    const ledger = stamp.readLedger(path.join(mid, '.claude', 'alfred-code.stamp'))?.settings?.['settings.local.json'];
+    assert.ok(ledger, 'the ledger is read');
     assert.strictEqual(ledger[row], offHash, 'the key row is carried');
     assert.ok(Object.keys(ledger).some((name) => name.startsWith('claudeMdExcludes[')), 'beside the exclude rows the refresh wrote');
     assert.deepStrictEqual(read(path.join(mid, '.claude', 'settings.local.json')).skillOverrides, { 'grand:npm': OFF });

@@ -1,18 +1,27 @@
-'use strict';
 // The installer's exclusive-create lock, shared by the workspace file and `.variables`: a lock file created with `wx`,
 // retried every 50 ms for `retryMs`, taken over when its mtime is older than `staleMs` (a run that died holding it).
-const fs = require('node:fs');
+import fs from 'node:fs';
 
-const STEP_MS = 50;
+interface LockOptions
+{
+    now: () => number;
+    sleep: (ms: number) => unknown;
+    retryMs: number;
+    staleMs: number;
+}
+
+export const STEP_MS = 50;
 
 // Atomics.wait blocks without spinning; the installer and the CLI are synchronous throughout.
-const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+export const sleepMs = (ms: number): unknown => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-const isLink = (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+const errorCode = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined);
+
+const isLink = (p: string): boolean => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
 
 // true once this run holds the lock, false when another run held it past `retryMs`. A lock older than `staleMs`
 // (by its mtime) is a run that died holding it, and is taken over.
-function takeLock(lock, { now, sleep, retryMs, staleMs })
+export function takeLock(lock: string, { now, sleep, retryMs, staleMs }: LockOptions): boolean
 {
     const start = now();
     for (;;)
@@ -29,7 +38,7 @@ function takeLock(lock, { now, sleep, retryMs, staleMs })
             }
             catch (e)
             {
-                if (!e || e.code !== 'EEXIST') throw e;
+                if (errorCode(e) !== 'EEXIST') throw e;
             }
         }
         // A lock this run cannot read or remove - a dangling link, a directory named like it, a read-only file on
@@ -38,15 +47,13 @@ function takeLock(lock, { now, sleep, retryMs, staleMs })
         let age = 0;
         let stuck = false;
         try { age = now() - fs.statSync(lock).mtimeMs; }
-        catch (e) { if (e && e.code === 'ENOENT' && !isLink(lock)) continue; stuck = true; }
+        catch (e) { if (errorCode(e) === 'ENOENT' && !isLink(lock)) continue; stuck = true; }
         if (!stuck && age > staleMs)
         {
             try { fs.unlinkSync(lock); continue; }
-            catch (e) { if (e && e.code === 'ENOENT') continue; }
+            catch (e) { if (errorCode(e) === 'ENOENT') continue; }
         }
         if (now() - start >= retryMs) return false;
         sleep(STEP_MS);
     }
 }
-
-module.exports = { STEP_MS, sleepMs, takeLock };

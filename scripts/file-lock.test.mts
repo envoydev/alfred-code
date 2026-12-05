@@ -1,24 +1,23 @@
-// The installer's exclusive-create lock (scripts/install/file-lock.js): a stale lock it cannot remove - a directory
+// The installer's exclusive-create lock (scripts/install/file-lock.mts): a stale lock it cannot remove - a directory
 // named like the lock, a dangling link - must end the wait after `retryMs`, never spin (R065).
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { STEP_MS, takeLock } = require('./install/file-lock.js');
-const ws = require('./install/workspace.js');
-const { readWorkspaceRecord } = require('./workspace-fixture.mts');
-const variables = require('./install/variables.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { STEP_MS, takeLock } from './install/file-lock.mts';
+import ws from './install/workspace.js';
+import { readWorkspaceRecord } from './workspace-fixture.mts';
+import variables from './install/variables.js';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'file-lock-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-const fresh = () => fs.mkdtempSync(path.join(TMP, 'p-'));
+const fresh = (): string => fs.mkdtempSync(path.join(TMP, 'p-'));
 
 // A fake clock whose sleep advances it. A loop that reads it 10000 times without sleeping is a spin: the clock then
 // removes the lock, so the spin ends in a taken lock the test reports, never a hang (takeLock's own catch would swallow a
 // throw from it). A link goes by unlink: rmSync's force reads a dangling one as absent.
-const clock = (lock) =>
+const clock = (lock?: string) =>
 {
     const state = { t: Date.now(), reads: 0, spun: false };
     return {
@@ -29,19 +28,19 @@ const clock = (lock) =>
             if (lock && state.reads > 10000 && !state.spun) { state.spun = true; try { fs.unlinkSync(lock); } catch { fs.rmSync(lock, { recursive: true, force: true }); } }
             return state.t;
         },
-        sleep: (ms) => { state.reads = 0; state.t += ms; },
+        sleep: (ms: number) => { state.reads = 0; state.t += ms; },
     };
 };
 const RETRY = 2000;
 const STALE = 30000;
-const oldDirLock = (lock) =>
+const oldDirLock = (lock: string): string =>
 {
     fs.mkdirSync(lock);
     const old = new Date(Date.now() - 10 * STALE);
     fs.utimesSync(lock, old, old);
     return lock;
 };
-const danglingLock = (lock) =>
+const danglingLock = (lock: string): boolean =>
 {
     try { fs.symlinkSync(path.join(path.dirname(lock), 'gone-target'), lock); return true; }
     catch { return false; }
@@ -86,9 +85,9 @@ test('R065: the workspace file\'s writer handed a lock it cannot take reports it
     fs.mkdirSync(path.join(root, '.alfred'));
     oldDirLock(path.join(root, '.alfred', 'workspace.lock'));
     const c = clock(path.join(root, '.alfred', 'workspace.lock'));
-    const r = ws.writeWorkspace(root, (m) => ws.addChild(m, 'api'), { now: c.now, sleep: c.sleep });
+    const r = ws.writeWorkspace(root, (m: Parameters<typeof ws.addChild>[0]) => ws.addChild(m, 'api'), { now: c.now, sleep: c.sleep });
     assert.strictEqual(r.ok, false);
-    assert.strictEqual(r.why, 'locked');
+    assert.strictEqual('why' in r ? r.why : undefined, 'locked');
     assert.strictEqual(readWorkspaceRecord(root).state, 'absent', 'nothing written');
 });
 

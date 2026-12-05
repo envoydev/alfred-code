@@ -1,7 +1,7 @@
 'use strict';
 // THE STACK'S VARIABLES - the writer (workspace roles and variables, D3 / D5 / D6 / D7). `<data root>/.variables` holds
 // the stack's ALFRED_CODE_* values, one KEY=value per line, read by layout.js's loader. Every write goes through here:
-// under `.variables.lock` (file-lock.js, the workspace file's timings), read with the loader's own grammar, changed
+// under `.variables.lock` (file-lock.mts, the workspace file's timings), read with the loader's own grammar, changed
 // line by line - comments, unknown lines and untouched values keep their bytes, a new key is appended in catalog order -
 // then a temp file renamed into place, so no reader sees half a file. `set` routes each pair: a key the project's
 // settings.local.json holds is written there (D4 step 2 would beat the file), a local-scope run never edits a
@@ -13,7 +13,7 @@ const rt = require('./runtime.js'); // every external command through the one Wi
 const layout = require('../../stack/hooks/layout.js');
 const { SECRET_SHAPE, PEM_PRIVATE } = require('../credential-shapes.mts');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
-const { STEP_MS, sleepMs, takeLock } = require('./file-lock.js');
+const { STEP_MS, sleepMs, takeLock } = require('./file-lock.mts');
 const stamp = require('./stamp.js');
 const { DATA_IGNORE_HEAD, dataRootOf } = require('../../stack/mcp/data-root.js');
 const { isStackText } = require('./agent-folders/plan.mts');

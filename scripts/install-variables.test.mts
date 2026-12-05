@@ -1,21 +1,64 @@
-'use strict';
 // The writer of `<data root>/.variables` and its CLI (workspace roles and variables, D5 writer, D6 tracked-file rule, D7
 // writer half): routing, the lock, the rename, the refusals and `show`'s sources. Each case reads the files it left.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync, spawnSync, spawn } = require('node:child_process');
-const variables = require('./install/variables.js');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync, spawn } from 'node:child_process';
+import variablesModule from './install/variables.js';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const CLI = path.join(__dirname, 'variables.js');
-const MOD = path.join(__dirname, 'install', 'variables.js');
+type Env = Record<string, string | undefined>;
+interface SetOptions
+{
+    scope?: string;
+    env?: Env;
+    log?: (line: string) => void;
+    team?: boolean;
+}
+interface SetResult
+{
+    written: string[];
+    toLocal: string[];
+    toSettings: string[];
+    refused: string[];
+}
+interface WriteOptions
+{
+    now?: () => number;
+    sleep?: (ms: number) => unknown;
+    retryMs?: number;
+    staleMs?: number;
+    rename?: (from: string, to: string) => void;
+}
+interface WriteResult
+{
+    changed: boolean;
+    why?: string;
+}
+interface VariableRow
+{
+    key: string;
+    value: string;
+    source: string;
+}
+interface VariablesApi
+{
+    set: (projectRoot: string, pairs: (string | string[])[], options: SetOptions) => SetResult;
+    write: (file: string, updates: Record<string, string>, options?: WriteOptions) => WriteResult;
+    fileOf: (projectRoot: string, options: { env: Env }) => string;
+    read: (file: string) => { values: Record<string, string> };
+    show: (projectRoot: string, options: { env: Env }) => VariableRow[];
+}
+const variables = variablesModule as unknown as VariablesApi;
+
+const CLI = path.join(import.meta.dirname, 'variables.js');
+const MOD = path.join(import.meta.dirname, 'install', 'variables.js');
 // Built at run time: a literal of this shape in a tracked file is the staged scan's credential.
 const TOKEN = `ghp_${'Q7'.repeat(14)}`;
 
-function sandbox(t)
+function sandbox(t: TestContext)
 {
     // .native: Windows CI's temp is an 8.3 name (RUNNER~1); a worktree's main checkout is read back long.
     const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ac-vars-')));
@@ -24,20 +67,20 @@ function sandbox(t)
     fs.mkdirSync(env.CLAUDE_CONFIG_DIR);
     return { dir, env };
 }
-function project(dir, rel = 'p', { stamp = true } = {})
+function project(dir: string, rel = 'p', { stamp = true }: { stamp?: boolean } = {}): string
 {
     const root = path.join(dir, ...rel.split('/'));
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
     if (stamp) fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'sha: x\nscope: project\n');
     return root;
 }
-const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const varsOf = (root, data = '.alfred') => path.join(root, ...data.split('/'), '.variables');
-const localOf = (root) => path.join(root, '.claude', 'settings.local.json');
-const cli = (args, env) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
-const logger = () => { const lines = []; const log = (l) => lines.push(String(l)); log.lines = lines; return log; };
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' });
+const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const read = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const varsOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'), '.variables');
+const localOf = (root: string): string => path.join(root, '.claude', 'settings.local.json');
+const cli = (args: string[], env?: Env) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
+const logger = () => { const lines: string[] = []; const log = (l: unknown) => lines.push(String(l)); log.lines = lines; return log; };
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' });
 
 test('set writes a catalog key into .variables and reports it', (t) =>
 {
@@ -60,7 +103,7 @@ test('set routes a key settings.local.json holds to that file and prints the var
     const log = logger();
     const got = variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, log });
     assert.deepStrictEqual(got, { written: [], toLocal: ['ALFRED_CODE_HISTORY'], toSettings: [], refused: [] });
-    const local = JSON.parse(read(localOf(root)));
+    const local = JSON.parse(read(localOf(root)) ?? '');
     assert.strictEqual(local.env.ALFRED_CODE_HISTORY, '9');
     assert.deepStrictEqual(local.permissions, { allow: ['Bash(ls)'] }, 'the rest of the file is kept');
     assert.strictEqual(read(varsOf(root)), before, '.variables is left as it was (AC10)');
@@ -165,8 +208,8 @@ test('a credential-shaped value is refused, the key named, the value in no outpu
 // Complexity stage 1 B9: the ref watch left, so its key leaves the catalog and a migration takes the seeded line out.
 test('stage 1 B9: ALFRED_CODE_FORGE_WATCH is out of the catalog and retired by a migration', () =>
 {
-    assert.ok(!require('../meta/environment.json').env.some((r) => r.key === 'ALFRED_CODE_FORGE_WATCH'));
-    const m = require('../meta/migrations.json').migrations.find((x) => x.id === 'forge-watch-retired');
+    assert.ok(!JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env.some((r: { key: string }) => r.key === 'ALFRED_CODE_FORGE_WATCH'));
+    const m = JSON.parse(fs.readFileSync(new URL('../meta/migrations.json', import.meta.url), 'utf8')).migrations.find((x: { id: string }) => x.id === 'forge-watch-retired');
     assert.ok(m, 'the forge-watch-retired migration');
     assert.strictEqual(m.detect.settings_env_key, 'ALFRED_CODE_FORGE_WATCH');
     assert.strictEqual(m.remove_settings_env.key, 'ALFRED_CODE_FORGE_WATCH');
@@ -184,8 +227,8 @@ test('comments and unknown lines survive every write (AC10)', (t) =>
         + 'ALFRED_CODE_TURN_CHECK=1\nALFRED_CODE_SCORING_LEVEL=70\n', 'kept in place, a new key appended in catalog order');
     // An empty value removes the key's line; the rest stays.
     variables.set(root, ['ALFRED_CODE_TURN_CHECK='], { env, log: () => {} });
-    assert.ok(!/ALFRED_CODE_TURN_CHECK/.test(read(varsOf(root))));
-    assert.ok(read(varsOf(root)).startsWith('# team values\n; old style\n'));
+    assert.ok(!/ALFRED_CODE_TURN_CHECK/.test(read(varsOf(root)) ?? ''));
+    assert.ok(read(varsOf(root))?.startsWith('# team values\n; old style\n'));
     // A set that changes nothing writes nothing: the bytes and the inode stay.
     const ino = fs.statSync(varsOf(root)).ino;
     assert.deepStrictEqual(variables.write(varsOf(root), { ALFRED_CODE_HISTORY: '6' }), { changed: false });
@@ -214,7 +257,7 @@ test('two writers at once both land through the lock (AC11)', async (t) =>
     const { dir, env } = sandbox(t);
     const root = project(dir);
     put(varsOf(root), '# shared\n');
-    const writer = (key) => new Promise((resolve) =>
+    const writer = (key: string) => new Promise<{ status: number | null; err: string }>((resolve) =>
     {
         // A set that waited out the lock's budget is refused as 'locked by another run' and changes nothing: the writer
         // tries it again, at most 3 times - 18s of waits, under the lock's 30s stale mark, so a lock left behind still fails. Any other refusal, or a value missing at the end, still fails. On a busy
@@ -226,7 +269,7 @@ test('two writers at once both land through the lock (AC11)', async (t) =>
         child.on('close', (status) => resolve({ status, err }));
     });
     // A reader beside them: every read is a whole file (the rename, Review Focus 4).
-    const reader = new Promise((resolve) =>
+    const reader = new Promise<number>((resolve) =>
     {
         const code = `const fs = require('fs'); let bad = 0; const end = Date.now() + 1500; while (Date.now() < end) { let t = ''; try { t = fs.readFileSync(${JSON.stringify(varsOf(root))}, 'utf8'); } catch { continue; } if (!t.startsWith('# shared\\n') || !t.endsWith('\\n')) bad++; } console.log(bad);`;
         const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -241,7 +284,7 @@ test('two writers at once both land through the lock (AC11)', async (t) =>
     const values = variables.read(varsOf(root)).values;
     assert.strictEqual(values.ALFRED_CODE_HISTORY, '50');
     assert.strictEqual(values.ALFRED_CODE_SCORING_LEVEL, '50');
-    assert.ok(read(varsOf(root)).startsWith('# shared\n'));
+    assert.ok(read(varsOf(root))?.startsWith('# shared\n'));
     assert.ok(!fs.existsSync(`${varsOf(root)}.lock`), 'the lock is released');
 });
 
@@ -253,8 +296,8 @@ test('a rename a reader blocks for a moment (EPERM, EACCES, EBUSY) is retried; o
     const root = project(dir);
     put(varsOf(root), 'ALFRED_CODE_HISTORY=5\n');
     let clock = 0;
-    const seams = { now: () => clock, sleep: (ms) => { clock += ms; } };
-    const blocked = (codes) => (from, to) =>
+    const seams = { now: () => clock, sleep: (ms: number) => { clock += ms; } };
+    const blocked = (codes: string[]) => (from: string, to: string): void =>
     {
         const code = codes.shift();
         if (code) throw Object.assign(new Error(code), { code });
@@ -302,13 +345,13 @@ test('a waiter outlasts a live holder that spends its whole rename budget (W1)',
     put(varsOf(root), 'ALFRED_CODE_HISTORY=5\n');
     put(`${varsOf(root)}.lock`, '');
     let clock = 0;
-    const sleep = (ms) => { clock += ms; if (clock >= 2500) fs.rmSync(`${varsOf(root)}.lock`, { force: true }); };
+    const sleep = (ms: number) => { clock += ms; if (clock >= 2500) fs.rmSync(`${varsOf(root)}.lock`, { force: true }); };
     assert.deepStrictEqual(variables.write(varsOf(root), { ALFRED_CODE_HISTORY: '6' }, { now: () => clock, sleep }), { changed: true });
     assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_HISTORY=6\n');
     // A holder that never lets go is still reported, once the wait is spent.
     put(`${varsOf(root)}.lock`, '');
     clock = 0;
-    assert.deepStrictEqual(variables.write(varsOf(root), { ALFRED_CODE_HISTORY: '7' }, { now: () => clock, sleep: (ms) => { clock += ms; } }), { changed: false, why: 'locked' });
+    assert.deepStrictEqual(variables.write(varsOf(root), { ALFRED_CODE_HISTORY: '7' }, { now: () => clock, sleep: (ms: number) => { clock += ms; } }), { changed: false, why: 'locked' });
     assert.ok(clock >= 6000 && clock < 6100, `the wait is three rename budgets: ${clock}`);
 });
 
@@ -354,8 +397,8 @@ test('show names own, from <rel>, settings.local.json and default', (t) =>
     assert.deepStrictEqual(rows.ALFRED_CODE_SCORING_LEVEL, { key: 'ALFRED_CODE_SCORING_LEVEL', value: '80', source: 'own' });
     assert.deepStrictEqual(rows.ALFRED_CODE_HISTORY, { key: 'ALFRED_CODE_HISTORY', value: '7', source: 'from ..' });
     assert.deepStrictEqual(rows.ALFRED_CODE_TURN_CHECK, { key: 'ALFRED_CODE_TURN_CHECK', value: '1', source: 'settings.local.json' });
-    const catalog = require('../meta/environment.json').env;
-    const memory = catalog.find((r) => r.key === 'ALFRED_CODE_MEMORY');
+    const catalog = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env;
+    const memory = catalog.find((r: { key: string }) => r.key === 'ALFRED_CODE_MEMORY');
     assert.deepStrictEqual(rows.ALFRED_CODE_MEMORY, { key: 'ALFRED_CODE_MEMORY', value: String(memory.default ?? ''), source: 'default' });
     assert.ok(!rows.ALFRED_CODE_HOOKS_OFF && !rows.ALFRED_CODE_DATA_PATH, 'the two settings keys are no variables');
     // The CLI prints the same rows, one per key, and the loader's notes.
