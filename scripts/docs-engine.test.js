@@ -1,3 +1,4 @@
+// @ts-check
 // scripts/docs-engine.test.js - the architecture docs engine, driven through its CLI in throwaway git repos.
 'use strict';
 const test = require('node:test');
@@ -9,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { repo, section, HOOKS } = require('./docs-fixture.mts');
+/** @typedef {import('./docs-fixture.mts').Repo} Repo */
 
 const PATTERNS = section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') + '\n'
   + section('users', 'src/Api/Users/**', 'Users are soft-deleted, never removed.');
@@ -40,7 +42,7 @@ test('where names the narrowest covering section and never offers history', () =
   });
   try {
     const out = r.cli(['where', 'src/Api/Orders/Refund.cs']).stdout;
-    assert.match(out.split('\n')[0], /^patterns#orders /, 'the narrow glob comes first');
+    assert.match(out.split('\n')[0] ?? '', /^patterns#orders /, 'the narrow glob comes first');
     assert.doesNotMatch(out, /assessment-rounds/, 'history is never a pointer');
     assert.match(r.cli(['show', 'assessment-rounds#round-1']).stdout, /Refund review notes/, 'history stays readable');
   } finally { r.rm(); }
@@ -49,6 +51,7 @@ test('where names the narrowest covering section and never offers history', () =
 // A narrow section says what this file is; an area-wide one says what every change in that area must satisfy. Three
 // narrow neighbours used to fill the answer on their own, so the area-wide section was unreachable at the gate.
 test('where keeps the last slot for the area-wide section when narrow ones would fill it', () => {
+  /** @type {Record<string, string>} */
   const files = { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' };
   for (let i = 0; i < 60; i++) files[`src/Api/Misc/M${i}.cs`] = 'class M {}\n';
   const r = repo({
@@ -61,9 +64,9 @@ test('where keeps the last slot for the area-wide section when narrow ones would
   try {
     const out = r.cli(['where', 'src/Api/Orders/Refund.cs']).stdout.trim().split('\n');
     assert.strictEqual(out.length, 3, out.join(' | '));
-    assert.match(out[0], /^patterns#a /, 'the narrowest still answers first');
-    assert.match(out[1], /^patterns#b /);
-    assert.match(out[2], /^ARCHITECTURE#everything /, 'the area-wide section keeps the last slot');
+    assert.match(out[0] ?? '', /^patterns#a /, 'the narrowest still answers first');
+    assert.match(out[1] ?? '', /^patterns#b /);
+    assert.match(out[2] ?? '', /^ARCHITECTURE#everything /, 'the area-wide section keeps the last slot');
   } finally { r.rm(); }
 });
 
@@ -94,6 +97,12 @@ test('an unknown file or section answers with what exists, exit 0', () => {
   } finally { r.rm(); }
 });
 
+/**
+ * @param {string} heading
+ * @param {string} id
+ * @param {string} body
+ * @returns {string}
+ */
 const setText = (heading, id, body) => `## ${heading}\n<!-- id: ${id} -->\n<!-- covers: src/Api/Orders/** -->\n${body}\n`;
 
 test('overlay mode: a feature branch writes its own version and mainline keeps its text', () => {
@@ -332,6 +341,7 @@ test('the docs-versioning key declares the mode, and an empty one leaves it infe
   const enginePath = require.resolve('../stack/hooks/docs.js');
   const saved = { ...process.env };
   const KEY = 'ALFRED_CODE_DOCS_VERSIONING';
+  /** @param {Record<string, string>} env */
   const under = (env) => {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved, { CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', [KEY]: '' }, env);
@@ -367,6 +377,7 @@ test('a section new on a branch is written with an empty base and read as added'
 
 test('mainline edits to other lines reach the branch through a clean three-way merge', () => {
   // Changes three unchanged lines apart: git merge-file treats touching hunks as a conflict, so the test keeps a gap.
+  /** @param {string} first @param {string} last */
   const body = (first, last) => `${first}\nLine two.\nLine three.\nLine four.\n${last}`;
   const r = repo({ docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', body('Line one.', 'Line five.')) } });
   try {
@@ -452,6 +463,11 @@ test('set refuses: detached HEAD, empty text, no section id, unknown file', () =
   } finally { r.rm(); }
 });
 
+/**
+ * @param {Repo} r
+ * @param {string} name
+ * @param {string} text
+ */
 function branchWithDecision(r, name, text) {
   r.git('switch', '-qc', name);
   r.write('src/Api/Orders/Refund.cs', `class Refund { /* ${name} */ }\n`);
@@ -459,6 +475,7 @@ function branchWithDecision(r, name, text) {
   assert.strictEqual(r.cli(['set', 'patterns#orders'], text).status, 0);
   r.git('switch', '-q', 'develop');
 }
+/** @param {string} body */
 const ORDERS = (body) => `## orders\n<!-- id: orders -->\n<!-- covers: src/Api/Orders/** -->\n${body}\n`;
 
 test('a merge commit is detected and promoted; the overlay goes; promoted.jsonl records it', () => {
@@ -491,22 +508,22 @@ test('where names a freshly promoted section first, and stops when the fold is o
     r.git('switch', '-q', 'develop');
     r.git('merge', '-q', '--no-ff', '-m', 'merge', 'feat/drawer');
     const cold = r.cli(['where', 'src/Api/Orders/Refund.cs']).stdout;
-    assert.match(cold.split('\n')[0], /^patterns#a /, 'nothing promoted yet: the narrowest answers');
+    assert.match(cold.split('\n')[0] ?? '', /^patterns#a /, 'nothing promoted yet: the narrowest answers');
     assert.strictEqual(r.cli(['promote', '--merged']).status, 0);
     const fresh = r.cli(['where', 'src/Api/Orders/Refund.cs']).stdout;
-    assert.match(fresh.split('\n')[0], /^boundaries#paging /, 'what just landed answers first');
+    assert.match(fresh.split('\n')[0] ?? '', /^boundaries#paging /, 'what just landed answers first');
     assert.match(fresh, /patterns#a /, 'and the ranking still fills the rest');
     const log = '.claude/docs/.branches/promoted.jsonl';
     const rows = r.read(log).trim().split('\n').map((l) => JSON.parse(l));
     r.write(log, `${rows.map((x) => JSON.stringify({ ...x, at: new Date(Date.now() - 9 * 3600 * 1000).toISOString() })).join('\n')}\n`);
     const stale = r.cli(['where', 'src/Api/Orders/Refund.cs']).stdout;
-    assert.match(stale.split('\n')[0], /^patterns#a /, 'a fold nobody read for a working day is no longer news');
+    assert.match(stale.split('\n')[0] ?? '', /^patterns#a /, 'a fold nobody read for a working day is no longer news');
     assert.doesNotMatch(stale, /boundaries#paging/);
     // A half-written or hand-edited ledger costs the boost, never the answer.
     r.write(log, `not json at all\n{"at":"nope","results":[{"id":"boundaries#paging"}]}\n{"at":"${new Date().toISOString()}","results":"x"}\n`);
     const junk = r.cli(['where', 'src/Api/Orders/Refund.cs']);
     assert.strictEqual(junk.status, 0);
-    assert.match(junk.stdout.split('\n')[0], /^patterns#a /);
+    assert.match(junk.stdout.split('\n')[0] ?? '', /^patterns#a /);
   } finally { r.rm(); }
 });
 
@@ -923,6 +940,7 @@ test('prune without a branch drops only overlays of deleted branches idle for 30
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     const old = new Date(Date.now() - 40 * 86400000).toISOString();
+    /** @param {string} rel */
     const backdate = (rel) => {
       const meta = JSON.parse(r.read(rel));
       meta.updated = old;
@@ -977,6 +995,7 @@ test('status: mode, branch, overrides and conflicts; a shallow clone skips promo
 });
 
 test('lint: duplicate id, missing id, conflict markers, size at 6000 passes and 6001 fails', () => {
+  /** @param {number} n */
   const body = (n) => 'x'.repeat(n);
   const head = '## big\n<!-- id: big -->\n';
   const r = repo({ docs: {
@@ -1081,6 +1100,7 @@ test('watch: globs and new module folders map to their sections; missing or malf
 // stack/hooks/docs.js directly with CLAUDE_PROJECT_DIR pointed at the throwaway repo. The module is cached by
 // resolved path, so the cache entry is cleared before and after - each test that does this gets a fresh ROOT.
 const ENGINE_PATH = require.resolve(path.join(require('./docs-fixture.mts').HOOKS, 'docs.js'));
+/** @param {string} root */
 function requireEngine(root) {
   delete require.cache[ENGINE_PATH];
   process.env.CLAUDE_PROJECT_DIR = root;
@@ -1101,10 +1121,11 @@ test('integrity names the conflict markers and duplicate ids lint names, reading
   try {
     const docs = requireEngine(r.root);
     const reads = new Map();
+    // @ts-expect-error - fs.readFileSync is overloaded, so a one-signature stub is not assignable; a spy that wraps it through a helper would remove it
     fs.readFileSync = function (p, ...rest) { if (/\.md$/.test(String(p))) reads.set(String(p), (reads.get(String(p)) || 0) + 1); return real.call(this, p, ...rest); };
     let got;
     try { got = docs.integrity(); } finally { fs.readFileSync = real; }
-    const fromLint = docs.lint().problems.filter((p) => /^(merge conflict markers|duplicate id)/.test(p));
+    const fromLint = docs.lint().problems.filter((/** @type {string} */ p) => /^(merge conflict markers|duplicate id)/.test(p));
     assert.strictEqual(got.length, 2, got.join('\n'));
     assert.deepStrictEqual([...got].sort(), [...fromLint].sort());
     assert.ok(reads.size >= 3 && [...reads.values()].every((n) => n === 1), JSON.stringify([...reads]));
@@ -1193,7 +1214,7 @@ test('a mistyped or unknown leading segment throws instead of composing a path i
       /no domain or subfolder resolves architcture\/ARCHITECTURE#orders/);
     // Audit 2026-10-20 C27: the hint named the refused spelling again ('as <domain>/architcture/...'); it names the forms.
     assert.throws(() => docs.parseRef('architcture/ARCHITECTURE#orders'),
-      (e) => /`docs\.js files` lists, as <file>#<id> or <domain>\/<file>#<id> \(domains: architecture, code-style\)/.test(e.message) && !/<domain>\/architcture/.test(e.message));
+      (/** @type {Error} */ e) => /`docs\.js files` lists, as <file>#<id> or <domain>\/<file>#<id> \(domains: architecture, code-style\)/.test(e.message) && !/<domain>\/architcture/.test(e.message));
   } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
 });
 
@@ -1218,6 +1239,7 @@ test('a docs-root-prefixed path resolves like its section ref, relative, ./ and 
 // Audit 2026-10-20 C27 (add5a91e, ce3fd60a): Known ceilings is a row register the capture must carry row for row, so
 // its cap row could never be closed; any other section over the cap still fails.
 test('lint: the map\'s Known ceilings over the cap is a note; another oversized section is still a problem', () => {
+  /** @param {string} id */
   const big = (id) => `## ${id.replace(/-/g, ' ')}\n<!-- id: ${id} -->\n<!-- covers: src/** -->\n${'| a | b | c |\n'.repeat(500)}`;
   const r = repo({ docs: { 'ARCHITECTURE.md': `${section('orders', 'src/**', 'Orders rule.')}\n${big('known-ceilings')}`, 'references/patterns.md': big('known-ceilings') } });
   try {
@@ -1295,7 +1317,7 @@ test('ceilings: marked Known-ceilings rows are listed and --prune moves them to 
 // Found by the C27 temp-project matrix (2026-10-20): in a repo with no commit yet the branch read null, and a `set`
 // wrote `.branches/null`, an overlay no reader serves. HEAD names the unborn branch; a mainline one writes in place.
 test('set: a repo with no commit yet writes for its named branch, never .branches/null', () => {
-  for (const [name, inPlace] of [['main', true], ['feature', false]]) {
+  for (const [name, inPlace] of /** @type {[string, boolean][]} */ ([['main', true], ['feature', false]])) {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'docs-unborn-')));
     try {
       spawnSync('git', ['init', '-q', '-b', name], { cwd: root });
@@ -1315,6 +1337,7 @@ test('set: a repo with no commit yet writes for its named branch, never .branche
 // Audit 2026-10-20 C27 (29e4002f): a capture rewrote reference files without covers lines and closed on a note.
 test('lint: a capture-stamped file of this write pass with no covers is a problem; an untouched or unstamped one a note', () => {
   const STAMP = '`Captured: develop@ad485db0, 2026-10-13`\n\n';
+  /** @param {string} id */
   const bare = (id) => `## ${id}\n<!-- id: ${id} -->\nText.\n`;
   const r = repo({ docs: {
     'ARCHITECTURE.md': `${STAMP}${section('orders', 'src/**', 'Orders rule.')}`,
@@ -1524,6 +1547,13 @@ test('promote folds two domains independently and removes the whole branch overl
 // A hand-written overlay skips set(), so it must also hand-write the BASE.json set() would have written -
 // mergedBranches() reads it to know the branch exists and what its tip was, regardless of the overlay's
 // own shape underneath.
+/**
+ * @param {Repo} r
+ * @param {string} dir
+ * @param {string} branch
+ * @param {string} base
+ * @param {string} head
+ */
 function writeBaseMeta(r, dir, branch, base, head) {
   r.write(`${dir}/BASE.json`, `${JSON.stringify({ branch, base, head, files: {}, updated: new Date().toISOString() }, null, 2)}\n`);
 }
@@ -1703,6 +1733,7 @@ test('changedSince reports both sides of a staged rename', () => {
 test('a tree whose ls-files output passes 1MB still snapshots its folders', () => {
   // Over 1MB of ls-files output (7,000 lines of ~166 bytes) with every path inside Windows' 260-character limit: a
   // 200-character name under the runner's temp dir passed it, and git refused to index the file there.
+  /** @type {Record<string, string>} */
   const files = {};
   const pad = 'x'.repeat(150);
   for (let i = 0; i < 7000; i++) files[`src/Api/${pad}${i}.cs`] = 'c\n';
@@ -1806,8 +1837,8 @@ test('two domains each watch their own globs; a changed file hits only its own d
     assert.match(text, /linter: style\/Linter\.cs -> CODE-STYLE#csharp/);
     const docs = requireEngine(r.root);
     const hits = docs.watchHits(['src/Api/Program.cs', 'style/Linter.cs']);
-    assert.strictEqual(hits.find((h) => h.kind === 'composition root').domain, 'architecture');
-    assert.strictEqual(hits.find((h) => h.kind === 'linter').domain, 'code-style');
+    assert.strictEqual(hits.find((/** @type {{ kind: string }} */ h) => h.kind === 'composition root').domain, 'architecture');
+    assert.strictEqual(hits.find((/** @type {{ kind: string }} */ h) => h.kind === 'linter').domain, 'code-style');
   } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
 });
 
@@ -1820,15 +1851,15 @@ test('an empty watch.json is a domain that watches nothing; a malformed watch.js
     r.write('.claude/docs/related-projects/watch.json', '{}');
     const docs = requireEngine(r.root);
     const hits = docs.watchHits(['src/Api/Program.cs']);
-    assert.deepEqual(hits.filter((h) => h.domain === 'related-projects'), [], 'an empty watch.json watches nothing');
-    assert.strictEqual(hits.find((h) => h.domain === 'architecture').sections[0], 'patterns#orders', 'its neighbour still hits normally');
+    assert.deepEqual(hits.filter((/** @type {{ domain: string }} */ h) => h.domain === 'related-projects'), [], 'an empty watch.json watches nothing');
+    assert.strictEqual(hits.find((/** @type {{ domain: string }} */ h) => h.domain === 'architecture').sections[0], 'patterns#orders', 'its neighbour still hits normally');
 
     r.write('.claude/docs/related-projects/watch.json', '{ not json');
     // watchOf is cached per domain (finding 4 of the fix round) - resetDomains is the same escape hatch
     // that already clears DOMAINS_CACHE for a fixture that changes the docs root after require().
     docs.resetDomains();
     const stillHits = docs.watchHits(['src/Api/Program.cs']);
-    assert.strictEqual(stillHits.find((h) => h.domain === 'architecture').sections[0], 'patterns#orders', 'a malformed watch.json beside it does not break architecture');
+    assert.strictEqual(stillHits.find((/** @type {{ domain: string }} */ h) => h.domain === 'architecture').sections[0], 'patterns#orders', 'a malformed watch.json beside it does not break architecture');
     const problems = docs.lint().problems;
     assert.match(problems.join('\n'), /related-projects\/watch\.json is not valid JSON/);
   } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
@@ -1843,6 +1874,7 @@ test('watchOf is cached per domain: once warm, a repeated parseRef call reads no
     docs.parseRef('patterns#orders'); // warm the cache: domainFiles -> notOwnedOf -> watchOf, per domain
     const before = fs.readFileSync;
     let calls = 0;
+    // @ts-expect-error - fs.readFileSync is overloaded, so a one-signature stub is not assignable; a spy that wraps it through a helper would remove it
     fs.readFileSync = (...a) => { if (String(a[0]).endsWith('watch.json')) calls++; return before(...a); };
     try {
       for (let i = 0; i < 5; i++) docs.parseRef('patterns#orders');
@@ -1850,6 +1882,7 @@ test('watchOf is cached per domain: once warm, a repeated parseRef call reads no
     assert.strictEqual(calls, 0, `expected no watch.json reads once warm (measured pre-cache: 5 reads per parseRef call), got ${calls}`);
     docs.resetDomains();
     let after = 0;
+    // @ts-expect-error - fs.readFileSync is overloaded, so a one-signature stub is not assignable; a spy that wraps it through a helper would remove it
     fs.readFileSync = (...a) => { if (String(a[0]).endsWith('watch.json')) after++; return before(...a); };
     try { docs.parseRef('patterns#orders'); } finally { fs.readFileSync = before; }
     assert.ok(after > 0, 'resetDomains clears the watch cache too, or a fixture that rewrites watch.json after require() would go stale');
@@ -1885,7 +1918,7 @@ test('set refuses a file the domain declares notOwned, naming the file and not t
     assert.doesNotMatch(r.read('.claude/docs/architecture/NOTES.md'), /rewritten by the engine/, 'nothing was written');
     // notOwned also keeps the file out of the corpus entirely - never sectioned, never a lint target.
     const docs = requireEngine(r.root);
-    assert.ok(!docs.docFiles().some((f) => f.endsWith('NOTES.md')), 'a notOwned file is not in the domain\'s own files');
+    assert.ok(!docs.docFiles().some((/** @type {string} */ f) => f.endsWith('NOTES.md')), 'a notOwned file is not in the domain\'s own files');
   } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
 });
 
@@ -2094,7 +2127,7 @@ test('protectedRef quotes a section of a file its own domain declares notOwned, 
     assert.strictEqual(ref.file, '.claude/docs/architecture/NOTES.md');
     // Still excluded from domainFiles - the read route is separate from the mechanism the write refusal
     // depends on, not a widening of it.
-    assert.ok(!docs.docFiles().some((f) => f.endsWith('NOTES.md')), 'a notOwned file stays out of domainFiles');
+    assert.ok(!docs.docFiles().some((/** @type {string} */ f) => f.endsWith('NOTES.md')), 'a notOwned file stays out of domainFiles');
     const out = r.cli(['set', 'architecture/NOTES#note'], 'rewritten by the engine\n');
     assert.strictEqual(out.status, 1, out.stdout);
     assert.match(out.stdout, /NOTES\.md is maintained by another skill - this engine does not write it/);
@@ -2122,6 +2155,7 @@ test('protectedRef never resolves a different domain\'s file, protected or not, 
 // One `git hash-object` per dirty file is one PROCESS per file. Stop runs changedSince at the end of every turn
 // until a watch entry hits, so this is the per-turn floor of a session whose tree is dirty.
 test('a dirty tree costs one batched hash, never one git process per file', () => {
+  /** @type {Record<string, string>} */
   const files = {};
   for (let i = 0; i < 200; i++) files[`src/Api/T${i}.cs`] = `class T${i} {}\n`;
   const r = repo({ files, docs: { 'references/patterns.md': PATTERNS } });
@@ -2321,11 +2355,12 @@ test('a section deleted under a waiting agent refuses too, and an empty hash is 
 // ADR numbering and the decision-log index (plan 4.13): `adr new '<title>'` allocates the next number under the docs
 // root's decisions/, writes the record's skeleton and rewrites DECISIONS.md's index table from the record files.
 const DEC = '.claude/docs/decisions';
+/** @param {string} num @param {string} title @param {string} status */
 const adrRecord = (num, title, status) => `# ADR-${num}: ${title}\n\n## Status\n${status}\n\n## Context\nForces.\n`;
 const INDEX_HEAD = '| ADR | Title | Status |\n|---|---|---|\n';
 
 test('adr new: an absent or empty decisions folder starts at 0001, writes the index and protects the records', () => {
-  for (const setup of [() => {}, (r) => fs.mkdirSync(path.join(r.root, DEC), { recursive: true })]) {
+  for (const setup of [() => {}, (/** @type {{ root: string }} */ r) => fs.mkdirSync(path.join(r.root, DEC), { recursive: true })]) {
     const r = repo({ docs: {} });
     try {
       setup(r);
@@ -2408,6 +2443,7 @@ test('adr new: a title that needs a slug keeps its words in the record and the i
 });
 
 test('adr new: a malformed index is left intact and reported, and the number is still taken', () => {
+  /** @type {[string, string, RegExp][]} */
   const cases = [
     ['no rule row under the header', '| ADR | Title | Status |\n| [0001](0001-a.md) | A | Accepted |\n', /is not a \|---\|---\|---\| rule/],
     ['a row with the wrong cell count', `${INDEX_HEAD}| [0001](0001-a.md) | A |\n`, /2 cells, the index has 3/],
@@ -2505,8 +2541,16 @@ test('a preferences/ folder with watch.json {} is a domain; docs.js show CODE-PR
 
 // The docs-watch-every-domain spec (2026-10-27): quality/ becomes a RECOMPUTED domain - watched, so a close asks for
 // its sections, but written in place, never voting on versioning, and never taking a durable section's slot.
+/**
+ * @param {boolean | string} recomputed
+ * @param {Record<string, unknown>} [extra]
+ */
 const QUALITY = (recomputed, extra = {}) => JSON.stringify({ recomputed, notOwned: ['CODE-ASSESSMENT.md', 'references/**'], watch: [{ kind: 'weakness: x', globs: ['src/Api/Orders/**'], sections: ['ARCHITECTURE-ASSESSMENT#x'] }], ...extra }, null, 2);
 const ASSESSMENT = '# Architecture assessment\n\n' + section('x', 'src/Api/Orders/**', 'Refunds bypass the ledger.');
+/**
+ * @param {boolean | string} recomputed
+ * @param {{ files?: Record<string, string>, docs?: Record<string, string>, assessment?: string }} [opts]
+ */
 function qualityRepo(recomputed, opts = {}) {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n', ...(opts.files || {}) }, docs: opts.docs || { 'references/patterns.md': PATTERNS } });
   r.write('.claude/docs/quality/watch.json', typeof recomputed === 'string' && recomputed.startsWith('{') ? recomputed : QUALITY(recomputed));
@@ -2581,6 +2625,7 @@ test('a recomputed domain casts no versioning vote: a committed quality/ beside 
 });
 
 test('where puts the durable section first (AC12)', () => {
+  /** @type {Record<string, string>} */
   const files = {};
   for (let i = 0; i < 60; i++) files[`src/Api/Misc/M${i}.cs`] = 'class M {}\n';
   const r = qualityRepo(true, {
@@ -2590,7 +2635,7 @@ test('where puts the durable section first (AC12)', () => {
   });
   try {
     const out = r.cli(['where', 'src/Api/Orders/Refund.cs']).stdout.trim().split('\n');
-    assert.match(out[0], /^ARCHITECTURE#everything /, out.join(' | '));
+    assert.match(out[0] ?? '', /^ARCHITECTURE#everything /, out.join(' | '));
     assert.ok(out.some((l) => l.startsWith('ARCHITECTURE-ASSESSMENT#x ')), 'the recomputed section fills a slot left');
   } finally { r.rm(); }
 });
@@ -2602,7 +2647,7 @@ test('namingSections keeps before it caps', () => {
   });
   try {
     const docs = requireEngine(r.root);
-    assert.deepStrictEqual(docs.namingSections(['src/a.cs'], 3, (s) => s.domain !== 'quality').map((s) => s.id), ['ARCHITECTURE#map']);
+    assert.deepStrictEqual(docs.namingSections(['src/a.cs'], 3, (/** @type {{ domain: string }} */ s) => s.domain !== 'quality').map((/** @type {{ id: string }} */ s) => s.id), ['ARCHITECTURE#map']);
     assert.strictEqual(docs.namingSections(['src/a.cs'], 3).length, 3, 'no keep: today\'s answer');
   } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
 });
@@ -2610,7 +2655,9 @@ test('namingSections keeps before it caps', () => {
 // U36 (usage audit 2026-11-03): a capture written before the code it describes existed carries no covers line, so nothing
 // ever outgrew it. Once a commit since its stamp adds a file outside the data root, stale lists it.
 test('U36: a section that covered no code is outgrown once files are added', () => {
+  /** @template T @param {string} iso @param {() => T} fn @returns {T} */
   const at = (iso, fn) => { process.env.GIT_COMMITTER_DATE = iso; process.env.GIT_AUTHOR_DATE = iso; try { return fn(); } finally { delete process.env.GIT_COMMITTER_DATE; delete process.env.GIT_AUTHOR_DATE; } };
+  /** @param {string} id @param {string} sha */
   const bare = (id, sha) => `## ${id}\n<!-- id: ${id} -->\n<!-- captured: ${sha} -->\nNo code yet.\n`;
   const r = repo({ files: { 'README.md': 'x\n' } });
   try {
@@ -2644,6 +2691,7 @@ test('U36: a section that covered no code is outgrown once files are added', () 
 // E-batch M8: in an active repo every added file listed every coverless section - a near-permanent SessionStart line. U36's
 // claim is folders arriving, so only an added file whose TOP-LEVEL folder the stamp's tree lacked counts.
 test('M8: a coverless section is outgrown by a new top-level folder, never by files added to folders it already had', () => {
+  /** @param {string} id @param {string} sha */
   const bare = (id, sha) => `## ${id}\n<!-- id: ${id} -->\n<!-- captured: ${sha} -->\nNo covers.\n`;
   const r = repo({ files: { 'README.md': 'x\n', 'src/a.ts': 'export {};\n' } });
   try {
@@ -2659,6 +2707,7 @@ test('outgrown skips a recomputed domain', () => {
   const r = repo({ files: { 'src/a.cs': 'class A {}\n' } });
   try {
     const head = r.git('rev-parse', '--short', 'HEAD');
+    /** @param {string} id */
     const stamped = (id) => `## ${id}\n<!-- id: ${id} -->\n<!-- covers: src/a.cs -->\n<!-- captured: ${head} -->\nText.\n`;
     r.write('.claude/docs/architecture/ARCHITECTURE.md', `# Map\n\n${stamped('map')}`);
     r.write('.claude/docs/quality/watch.json', QUALITY(true));
@@ -2670,7 +2719,9 @@ test('outgrown skips a recomputed domain', () => {
 });
 
 const AW = '.claude/docs/awareness/watch.json';
+/** @param {string} kind @param {string[]} sections @param {string[]} [globs] */
 const entry = (kind, sections, globs = ['src/**']) => ({ kind, globs, sections });
+/** @param {Repo} r @param {string} domain @param {string[]} flags @param {string | unknown[]} entries */
 const merge = (r, domain, flags, entries) => r.cli(['watch-merge', domain, ...flags], typeof entries === 'string' ? entries : JSON.stringify(entries));
 
 test('watch-merge replaces only its scope, keeps a hand-added entry and unknown keys, prints its counts (AC15)', () => {
@@ -2685,7 +2736,7 @@ test('watch-merge replaces only its scope, keeps a hand-added entry and unknown 
     assert.strictEqual(out.status, 0, out.stdout + out.stderr);
     assert.strictEqual(out.stdout.trim(), 'watch-merge awareness: kept 2, replaced 1 with 1');
     const j = JSON.parse(r.read(AW));
-    assert.deepStrictEqual(j.watch.map((e) => e.kind), ['seam with a', 'run book: test', 'hand-added'], 'spliced where the replaced one stood');
+    assert.deepStrictEqual(j.watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['seam with a', 'run book: test', 'hand-added'], 'spliced where the replaced one stood');
     assert.deepStrictEqual([j.sourceRoots, j.extra], [['src'], { keep: true }]);
     assert.ok(r.read(AW).startsWith('{\n  "'), 'two-space indentation');
   } finally { r.rm(); }
@@ -2696,12 +2747,12 @@ test('watch-merge refuses an out-of-scope entry, unparseable stdin, an unparseab
   try {
     const text = JSON.stringify({ watch: [entry('run book: build', ['PROJECT-AWARENESS#build'])] });
     r.write(AW, text);
-    for (const [flags, input] of [
+    for (const [flags, input] of /** @type {[string[], string | unknown[]][]} */ ([
       [['--kinds', 'run book: '], [entry('other', ['PROJECT-AWARENESS#x'])]],
       [['--kinds', 'run book: '], 'not json'],
       [['--kinds', 'run book: '], '{"kind":"run book: x"}'],
       [[], [entry('run book: x', ['PROJECT-AWARENESS#x'])]],
-    ]) {
+    ])) {
       const out = merge(r, 'awareness', flags, input);
       assert.strictEqual(out.status, 1, `${flags} ${input}: ${out.stdout}`);
       assert.strictEqual(r.read(AW), text);
@@ -2717,9 +2768,9 @@ test('watch-merge per sibling: --kind keeps the other sibling, an empty array dr
   try {
     r.write(AW, JSON.stringify({ watch: [entry('seam with a', ['RELATED-PROJECTS-AWARENESS#a']), entry('seam with b', ['RELATED-PROJECTS-AWARENESS#b'])] }));
     assert.strictEqual(merge(r, 'awareness', ['--kind', 'seam with a'], [entry('seam with a', ['RELATED-PROJECTS-AWARENESS#a'], ['api/**'])]).status, 0);
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e) => [e.kind, e.globs[0]]), [['seam with a', 'api/**'], ['seam with b', 'src/**']]);
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string, globs: string[] }} */ e) => [e.kind, e.globs[0]]), [['seam with a', 'api/**'], ['seam with b', 'src/**']]);
     assert.strictEqual(merge(r, 'awareness', ['--kind', 'seam with b'], []).stdout.trim(), 'watch-merge awareness: kept 1, replaced 1 with 0');
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e) => e.kind), ['seam with a']);
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['seam with a']);
   } finally { r.rm(); }
 });
 
@@ -2732,7 +2783,7 @@ test('watch-merge --doc takes in an older free-text entry and keeps one naming a
     ] }));
     const out = merge(r, 'awareness', ['--kinds', 'run book: ', '--doc', 'PROJECT-AWARENESS'], [entry('run book: build and test commands', ['PROJECT-AWARENESS#build'])]);
     assert.strictEqual(out.stdout.trim(), 'watch-merge awareness: kept 1, replaced 1 with 1');
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e) => e.kind), ['run book: build and test commands', 'mixed']);
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['run book: build and test commands', 'mixed']);
   } finally { r.rm(); }
 });
 
@@ -2743,12 +2794,12 @@ test('R082: a hand-added entry naming only the run book doc survives a second --
     const flags = ['--kinds', 'run book: ', '--doc', 'RUN-AND-DEBUG-AWARENESS'];
     const book = [entry('run book: build', ['RUN-AND-DEBUG-AWARENESS#build'])];
     assert.strictEqual(merge(r, 'awareness', flags, book).status, 0);
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e) => e.kind), ['run book: build'], 'the first merge adopts the old capture\'s entry');
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['run book: build'], 'the first merge adopts the old capture\'s entry');
     const j = JSON.parse(r.read(AW));
     j.watch.push(entry('my check', ['RUN-AND-DEBUG-AWARENESS#debug']));
     r.write(AW, JSON.stringify(j, null, 2) + '\n');
     assert.strictEqual(merge(r, 'awareness', flags, book).status, 0);
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e) => e.kind), ['run book: build', 'my check'], 'the hand-added entry survives the second');
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['run book: build', 'my check'], 'the hand-added entry survives the second');
   } finally { r.rm(); }
 });
 
@@ -2826,6 +2877,7 @@ test('mapDomain in its six states', () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'map-domain-'));
   try {
     const docs = requireEngine(r.root);
+    /** @type {[string[], string][]} */
     const states = [
       [['architecture/ARCHITECTURE.md'], 'architecture'],
       [['architecture/ORIENTATION.md'], 'architecture'],
@@ -2900,6 +2952,7 @@ test('isMapFile and the part filter', () => {
   try {
     r.write('.claude/docs/architecture/references/old.md', section('x', 'src/**', 'x'));
     const docs = requireEngine(r.root);
+    /** @param {string} d @param {string} rel */
     const at = (d, rel) => path.join(r.root, '.claude/docs', d, rel);
     for (const d of ['awareness', 'architecture']) {
       for (const rel of ['ARCHITECTURE.md', 'ARCHITECTURE-AWARENESS.md', 'ORIENTATION.md', 'ARCHITECTURE-ORIENTATION-AWARENESS.md', 'BRANCH-DELTA.md', 'references/x.md', 'history/x.md']) {
