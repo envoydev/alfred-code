@@ -1,24 +1,51 @@
-'use strict';
 // R10 UNINSTALL - `alfred-code.js uninstall` removes exactly what the ledger says the stack manages in
 // this project, and nothing else: the library copies and every other copy whose hash still matches, the
 // env keys whose value still matches, the deny entries and hook wirings it wrote, its .mcp.json entries,
 // the stamp. The user's own key, hook and server stay, and so does anything edited since the stack wrote
 // it. Plugin rows go at project and local scope; a user-scope row serves every project on the account,
 // so its commands are printed, never run.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { seedRun, POSIX_ONLY, plantOlderRoot } = require('./seed-sandbox.mts');
-const uninstall = require('./install/uninstall.js');
-const { hashItem } = require('./install/library.js');
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import * as inventory from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
+import libraryModule from './install/library.js';
+import stampModule from './install/stamp.js';
+import * as uninstall from './install/uninstall-command.mts';
+import { seedRun, POSIX_ONLY, plantOlderRoot } from './seed-sandbox.mts';
+
+const require = createRequire(import.meta.url);
+// The result `each` read after a step, which the check asserts is there.
+function stepAt<T>(steps: readonly (T | null | undefined)[], index: number): T
+{
+    const step = steps[index];
+    assert.ok(step !== null && step !== undefined, `the result of step ${index} is there`);
+    return step;
+}
+// The item at an index, which the check asserts is there.
+function nth<T>(list: readonly T[], index: number): T
+{
+    const item = list[index];
+    assert.ok(item !== undefined, `item ${index} of the list exists`);
+    return item;
+}
+const { hashItem } = libraryModule;
+const { entryHash } = stampModule;
+// The hash of a file the test has just written, which the check asserts is there.
+function hashOf(file: string): string
+{
+    const hash = hashItem(file);
+    assert.ok(hash !== null, `${file} has a hash`);
+    return hash;
+}
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-uninstall-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let seq = 0;
-const put = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+const put = (file: string, body: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
 
 test('removeManagedFiles: a copy whose hash still matches goes, an edited one and the user\'s own stay; emptied folders go (R10)', () =>
 {
@@ -29,11 +56,11 @@ test('removeManagedFiles: a copy whose hash still matches goes, an edited one an
     put(path.join(claudeDir, 'rules', 'edited.md'), 'stack rule');
     put(path.join(claudeDir, 'hooks', 'docs.js'), 'engine');
     put(path.join(claudeDir, 'agents', 'seat.md'), 'seat');
-    const library = { skills: { csharp: hashItem(path.join(claudeDir, 'skills', 'csharp')) }, agents: {},
-        rules: { 'alfred-git': hashItem(path.join(claudeDir, 'rules', 'alfred-git.md')), edited: hashItem(path.join(claudeDir, 'rules', 'edited.md')) } };
-    const files = { 'hooks/docs.js': hashItem(path.join(claudeDir, 'hooks', 'docs.js')), 'agents/seat.md': hashItem(path.join(claudeDir, 'agents', 'seat.md')) };
+    const library = { skills: { csharp: hashOf(path.join(claudeDir, 'skills', 'csharp')) }, agents: {},
+        rules: { 'alfred-git': hashOf(path.join(claudeDir, 'rules', 'alfred-git.md')), edited: hashOf(path.join(claudeDir, 'rules', 'edited.md')) } };
+    const files = { 'hooks/docs.js': hashOf(path.join(claudeDir, 'hooks', 'docs.js')), 'agents/seat.md': hashOf(path.join(claudeDir, 'agents', 'seat.md')) };
     fs.writeFileSync(path.join(claudeDir, 'rules', 'edited.md'), 'edited by hand');
-    const logs = [];
+    const logs: string[] = [];
     uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), library, files, log: (m) => logs.push(m) });
     assert.ok(!fs.existsSync(path.join(claudeDir, 'skills', 'csharp')));
     assert.ok(fs.existsSync(path.join(claudeDir, 'skills', 'mine', 'SKILL.md')), 'the user\'s own skill stays');
@@ -52,7 +79,7 @@ test('removeManagedFiles: the skill marker goes with its folder', () =>
     put(path.join(skill, 'SKILL.md'), 'stack');
     put(path.join(skill, 'scripts', 'awareness-state.js'), 'module.exports = 1;\n');
     put(path.join(skill, 'scripts', 'package.json'), '{ "type": "commonjs" }\n');
-    const library = { skills: { 'capture-awareness': hashItem(skill) }, agents: {}, rules: {} };
+    const library = { skills: { 'capture-awareness': hashOf(skill) }, agents: {}, rules: {} };
     uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), library, files: {}, log: () => {} });
     assert.ok(!fs.existsSync(path.join(skill, 'scripts', 'package.json')));
     assert.ok(!fs.existsSync(skill));
@@ -66,8 +93,8 @@ test('removeManagedFiles: an unedited root seed goes on remove, an edited one st
     const claudeDir = path.join(project, '.claude');
     put(path.join(project, 'AGENTS.md'), '# seed\n');
     put(path.join(project, 'README.md'), '# seed\n');
-    const files = { 'AGENTS.md': hashItem(path.join(project, 'AGENTS.md')), 'README.md': hashItem(path.join(project, 'README.md')) };
-    const logs = [];
+    const files = { 'AGENTS.md': hashOf(path.join(project, 'AGENTS.md')), 'README.md': hashOf(path.join(project, 'README.md')) };
+    const logs: string[] = [];
     uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), files, seed: 'remove', log: (m) => logs.push(m) });
     assert.ok(!fs.existsSync(path.join(project, 'AGENTS.md')), `the unedited root seed goes: ${logs.join(' | ')}`);
     assert.ok(fs.existsSync(path.join(project, 'README.md')), 'no other root file is ever removed');
@@ -90,13 +117,13 @@ test('removeManagedFiles: an unedited seed stays without a remove answer, said w
     const claudeDir = path.join(project, '.claude');
     const seed = path.join(claudeDir, 'AGENTS.md');
     put(seed, '# seed\n');
-    const files = { 'AGENTS.md': hashItem(seed) };
+    const files = { 'AGENTS.md': hashOf(seed) };
     assert.deepStrictEqual(uninstall.seedPlan({ projectRoot: project, files }), [{ rel: '.claude/AGENTS.md', state: 'unedited' }]);
-    const logs = [];
+    const logs: string[] = [];
     uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), files, log: (m) => logs.push(m) });
     assert.ok(fs.existsSync(seed), 'no answer: the seed stays');
     assert.match(logs.join('\n'), /\.claude\/AGENTS\.md: kept - .*--instructions-seed remove/);
-    const kept = [];
+    const kept: string[] = [];
     uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), files, seed: 'keep', log: (m) => kept.push(m) });
     assert.ok(fs.existsSync(seed));
     assert.match(kept.join('\n'), /\.claude\/AGENTS\.md: kept on your answer/);
@@ -107,7 +134,7 @@ test('removeManagedFiles: an unedited seed stays without a remove answer, said w
     assert.deepStrictEqual(uninstall.seedPlan({ projectRoot: project, files }), [], 'no file at the row');
     assert.deepStrictEqual(uninstall.seedPlan({ projectRoot: project, files: {} }), [], 'no row');
     put(path.join(project, 'CLAUDE.md'), '# seed\n');
-    assert.deepStrictEqual(uninstall.seedPlan({ projectRoot: project, files: { 'AGENTS.md': hashItem(path.join(project, 'CLAUDE.md')) }, instructionsKind: 'claude' }),
+    assert.deepStrictEqual(uninstall.seedPlan({ projectRoot: project, files: { 'AGENTS.md': hashOf(path.join(project, 'CLAUDE.md')) }, instructionsKind: 'claude' }),
         [{ rel: 'CLAUDE.md', state: 'unedited' }], 'a root seed under the CLAUDE.md answer');
 });
 
@@ -119,9 +146,9 @@ test('removeManagedFiles: a 2.1.6 seed under its CLAUDE.md row is previewed and 
     const claudeDir = path.join(project, '.claude');
     const seed = path.join(claudeDir, 'CLAUDE.md');
     put(seed, '# seed\n');
-    const files = { 'CLAUDE.md': hashItem(seed) };
+    const files = { 'CLAUDE.md': hashOf(seed) };
     assert.deepStrictEqual(uninstall.seedPlan({ projectRoot: project, files }), [{ rel: '.claude/CLAUDE.md', state: 'unedited' }]);
-    const logs = [];
+    const logs: string[] = [];
     uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), files, log: (m) => logs.push(m) });
     assert.ok(fs.existsSync(seed), `no answer: the 2.1.6 seed stays: ${logs.join(' | ')}`);
     assert.match(logs.join('\n'), /\.claude\/CLAUDE\.md: kept - .*--instructions-seed remove/);
@@ -137,8 +164,8 @@ test('removeManagedFiles: the hooks CommonJS marker stays while a hook of the us
     put(path.join(claudeDir, 'hooks', 'docs.js'), 'engine');
     put(path.join(claudeDir, 'hooks', 'my-hook.js'), 'module.exports = 1;');
     put(path.join(claudeDir, 'hooks', 'package.json'), '{ "type": "commonjs" }\n');
-    const logs = [];
-    uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), files: { 'hooks/docs.js': hashItem(path.join(claudeDir, 'hooks', 'docs.js')) }, log: (m) => logs.push(m) });
+    const logs: string[] = [];
+    uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), files: { 'hooks/docs.js': hashOf(path.join(claudeDir, 'hooks', 'docs.js')) }, log: (m) => logs.push(m) });
     assert.deepStrictEqual(fs.readdirSync(path.join(claudeDir, 'hooks')).sort(), ['my-hook.js', 'package.json'], logs.join('\n'));
     assert.match(logs.join('\n'), /hooks marker kept: package\.json/);
     fs.rmSync(path.join(claudeDir, 'hooks', 'my-hook.js'));
@@ -155,7 +182,7 @@ test('removeManagedFiles: a library name that leaves its .claude folder is never
     const outside = path.join(base, 'repo', 'src');
     put(path.join(outside, 'index.js'), 'the project\'s own code');
     put(path.join(claudeDir, 'rules', 'x.md'), 'rule');
-    const library = { skills: { '../../src': hashItem(outside) }, agents: { '../../src/index': hashItem(path.join(outside, 'index.js')) }, rules: { x: hashItem(path.join(claudeDir, 'rules', 'x.md')) } };
+    const library = { skills: { '../../src': hashOf(outside) }, agents: { '../../src/index': hashOf(path.join(outside, 'index.js')) }, rules: { x: hashOf(path.join(claudeDir, 'rules', 'x.md')) } };
     uninstall.removeManagedFiles({ claudeDir, skillsDir: path.join(claudeDir, 'skills'), library, log: () => {} });
     assert.ok(fs.existsSync(path.join(outside, 'index.js')), 'the directory outside .claude survives');
     assert.ok(!fs.existsSync(path.join(claudeDir, 'rules', 'x.md')), 'a valid name still goes');
@@ -169,10 +196,10 @@ test('removePlugins: the stack\'s rows at project or local scope are uninstalled
         { name: 'chrome-control', marketplace: 'envoydev', scope: 'user', version: '2.0.0', enabled: true },
         { name: 'csharp-lsp', marketplace: 'claude-plugins-official', scope: 'project', version: '1.0.0', enabled: true },
     ];
-    const calls = [];
+    const calls: string[] = [];
     // The CLI refuses a dependency first while its dependent is installed.
-    const cli = (argv) => { calls.push(argv.join(' ')); return !(argv[2] === 'alfred-navigation@envoydev' && !calls.some((c) => c.startsWith('plugin uninstall alfred-code@'))); };
-    const logs = [];
+    const cli = (argv: string[]) => { calls.push(argv.join(' ')); return !(argv[2] === 'alfred-navigation@envoydev' && !calls.some((c) => c.startsWith('plugin uninstall alfred-code@'))); };
+    const logs: string[] = [];
     uninstall.removePlugins({ rows, market: 'envoydev', scope: 'project', thirdParty: ['csharp-lsp@claude-plugins-official'], cli, log: (m) => logs.push(m), note: (m) => logs.push(`NOTE ${m}`) });
     assert.ok(calls.includes('plugin uninstall alfred-code@envoydev --scope project -y'));
     assert.ok(calls.includes('plugin uninstall alfred-navigation@envoydev --scope project -y'));
@@ -182,7 +209,7 @@ test('removePlugins: the stack\'s rows at project or local scope are uninstalled
     assert.match(text, /chrome-control@envoydev is installed at user scope - every project on this account loads it, so it is not removed here: claude plugin uninstall chrome-control@envoydev --scope user/);
     assert.match(text, /csharp-lsp@claude-plugins-official .*not removed.*claude plugin uninstall csharp-lsp@claude-plugins-official --scope project/);
 
-    const userCalls = [];
+    const userCalls: string[][] = [];
     uninstall.removePlugins({ rows: rows.map((r) => ({ ...r, scope: 'user' })), market: 'envoydev', scope: 'user', cli: (a) => { userCalls.push(a); return true; }, log: () => {} });
     assert.deepStrictEqual(userCalls, [], 'a user-scope install is never uninstalled from here');
 });
@@ -193,7 +220,7 @@ test('removePlugins: the stack\'s rows at project or local scope are uninstalled
 // core, the folded hooks entry and every retired plugin; anything else under the key is foreign.
 test('removePlugins: a foreign entry under the stack key stays installed; foreignEntries names the stack\'s own from the snapshot', () =>
 {
-    const plugins = require('./install/plugins.js');
+    const plugins = require('./install/plugins.js') as typeof import('./install/plugins.js');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-'));
     try
     {
@@ -207,13 +234,13 @@ test('removePlugins: a foreign entry under the stack key stays installed; foreig
         const foreign = plugins.foreignEntries(tmp);
         for (const own of ['alfred-code', 'alfred-code-hooks', 'alfred-navigation', 'ponytail']) assert.ok(!foreign.has(own), `${own} is the stack's`);
         for (const other of ['alfred-tools', 'alfred-mods', 'a-plugin-listed-later']) assert.ok(foreign.has(other), `${other} is the marketplace's`);
-        assert.ok(plugins.foreignEntries(path.join(__dirname, '..')).has('alfred-mods') && !plugins.foreignEntries(path.join(__dirname, '..')).has('alfred-navigation'), 'the real tree: the mod is foreign, a retired stack plugin is not');
+        assert.ok(plugins.foreignEntries(path.join(import.meta.dirname, '..')).has('alfred-mods') && !plugins.foreignEntries(path.join(import.meta.dirname, '..')).has('alfred-navigation'), 'the real tree: the mod is foreign, a retired stack plugin is not');
 
         const rows = [
             { name: 'alfred-code', marketplace: 'envoydev', scope: 'project', version: '2.12.0', enabled: true },
             { name: 'alfred-tools', marketplace: 'envoydev', scope: 'project', version: '0.1.0', enabled: true },
         ];
-        const calls = [];
+        const calls: string[] = [];
         uninstall.removePlugins({ rows, market: 'envoydev', scope: 'project', foreign, cli: (a) => { calls.push(a.join(' ')); return true; }, log: () => {} });
         assert.deepStrictEqual(calls, ['plugin uninstall alfred-code@envoydev --scope project -y']);
     }
@@ -248,7 +275,7 @@ test('uninstall: every stack file and managed entry goes, the user\'s own hook, 
         },
         inspect: (repo) =>
         {
-            const list = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).sort() : []);
+            const list = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).sort() : []);
             return {
                 claude: list(path.join(repo, '.claude')),
                 settings: JSON.parse(fs.readFileSync(path.join(repo, '.claude', 'settings.local.json'), 'utf8')),
@@ -263,7 +290,7 @@ test('uninstall: every stack file and managed entry goes, the user\'s own hook, 
     assert.deepStrictEqual(result.mcp, { mcpServers: { mine: { command: 'node', args: ['srv.js'] } } });
     assert.deepStrictEqual(Object.keys(result.settings).filter((k) => k !== 'enabledPlugins').sort(), ['env', 'hooks'], 'no attribution key, no empty list the stack wrote');
     assert.deepStrictEqual(result.claude, ['settings.local.json'], `stack files left: ${result.claude}`);
-    assert.match(outs[1], /stamp removed/);
+    assert.match(nth(outs, 1), /stamp removed/);
 });
 
 // Audit 2026-11-03 SYS-03: the session status file and its exclude line are written in every install (session-status.mts),
@@ -271,7 +298,7 @@ test('uninstall: every stack file and managed entry goes, the user\'s own hook, 
 // the user's own exclude lines and a file of session-inspector's own beside status/ stay.
 test('uninstall: the session status files and the exclude line the stack added go, the user\'s own lines and session-inspector\'s files stay', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts');
+    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
     const { result, outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING,
         each: (repo, i) =>
@@ -296,24 +323,24 @@ test('uninstall: the session status files and the exclude line the stack added g
             exclude: fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8'),
         }),
     });
-    assert.strictEqual(result.status, false, outs[1]);
+    assert.strictEqual(result.status, false, nth(outs, 1));
     assert.strictEqual(result.stray, false, 'a listed folder is swept at any age');
     assert.strictEqual(result.list, false, 'the list of folders goes');
     assert.strictEqual(result.handoff, true, 'session-inspector\'s own file stays');
     assert.ok(result.exclude.endsWith('*.mine\n'), `the user's own line stays: ${result.exclude}`);
     assert.doesNotMatch(result.exclude, /session-inspector/, 'the pair the stack added goes');
-    assert.match(outs[1], /session status: 2 files removed/);
-    assert.match(outs[1], /info\/exclude: 1 line the stack added removed/);
+    assert.match(nth(outs, 1), /session status: 2 files removed/);
+    assert.match(nth(outs, 1), /info\/exclude: 1 line the stack added removed/);
 });
 
 // The status files live under the data root now (`<data root>/state/sessions/status`), and no exclude line covers them: an
 // uninstall takes the files and the emptied folder, under the kept data root and under the one the hook writes to.
 test('uninstall removes the data-root status files', POSIX_ONLY, () =>
 {
-    const folderOf = (repo, dataRoot) => path.join(repo, dataRoot, 'state', 'sessions', 'status');
-    const run = (repo, dataRoot) =>
+    const folderOf = (repo: string, dataRoot: string): string => path.join(repo, dataRoot, 'state', 'sessions', 'status');
+    const run = (repo: string, dataRoot: string): string =>
     {
-        const logs = [];
+        const logs: string[] = [];
         uninstall.removeSessionStatus({ projectRoot: repo, dataRoot, log: (m) => logs.push(m), note: () => {}, deps: { uptime: () => 0 } });
         return logs.join('\n');
     };
@@ -360,7 +387,7 @@ test('uninstall leaves status files behind a data-root link that leaves the proj
 // their bases, and says so: the stamp stays and uninstall can be run again.
 test('uninstall: past the exclude time limit the pairs and the list stay, and one line says to run it again', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts');
+    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
     const repo = path.join(TMP, `late-${seq++}`);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'pipe' });
@@ -370,13 +397,13 @@ test('uninstall: past the exclude time limit the pairs and the list stay, and on
     fs.appendFileSync(exclude, `${status.EXCLUDE_COMMENT}\n/sub/.claude/session-inspector/status/\n`);
     const list = path.join(repo, '.alfred', 'state', 'sessions', 'status-folders.json');
     put(list, JSON.stringify([sub.split(path.sep).join('/')]));
-    const logs = [];
-    const notes = [];
+    const logs: string[] = [];
+    const notes: string[] = [];
     uninstall.removeSessionStatus({ projectRoot: repo, log: (m) => logs.push(m), note: (m) => notes.push(m), deps: { uptime: () => 9000 } });
     assert.ok(fs.readFileSync(exclude, 'utf8').includes('/sub/.claude/session-inspector/status/'), 'the pair stays');
     assert.ok(fs.existsSync(list), 'the list stays');
     assert.strictEqual(notes.length, 1, notes.join('\n'));
-    assert.match(notes[0], /session status: the exclude clean-up was cut short at the time limit .*run uninstall again/);
+    assert.match(nth(notes, 0), /session status: the exclude clean-up was cut short at the time limit .*run uninstall again/);
     uninstall.removeSessionStatus({ projectRoot: repo, log: (m) => logs.push(m), note: (m) => notes.push(m), deps: { uptime: () => 0 } });
     assert.ok(!fs.readFileSync(exclude, 'utf8').includes('/sub/'), 'a run in time takes the pair');
     assert.ok(!fs.existsSync(list));
@@ -387,7 +414,7 @@ test('uninstall: past the exclude time limit the pairs and the list stay, and on
 // repository with no status folder and no pair has nothing to be late for.
 test('uninstall: the installer\'s own uptime is no deadline - a run past 8 s of process age still takes the pair and the list', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts');
+    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
     const repo = path.join(TMP, `age-${seq++}`);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'pipe' });
@@ -397,7 +424,7 @@ test('uninstall: the installer\'s own uptime is no deadline - a run past 8 s of 
     fs.appendFileSync(exclude, `${status.EXCLUDE_COMMENT}\n/sub/.claude/session-inspector/status/\n`);
     const list = path.join(repo, '.alfred', 'state', 'sessions', 'status-folders.json');
     put(list, JSON.stringify([sub.split(path.sep).join('/')]));
-    const notes = [];
+    const notes: string[] = [];
     const realUptime = process.uptime;
     process.uptime = () => 9;
     try { uninstall.removeSessionStatus({ projectRoot: repo, note: (m) => notes.push(m) }); }
@@ -412,7 +439,7 @@ test('uninstall: a fresh repository with no status folder and no pair is never l
     const repo = path.join(TMP, `fresh-${seq++}`);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'pipe' });
-    const notes = [];
+    const notes: string[] = [];
     uninstall.removeSessionStatus({ projectRoot: repo, note: (m) => notes.push(m), deps: { uptime: () => 9000 } });
     assert.deepStrictEqual(notes, [], 'no note');
     assert.ok(!fs.existsSync(path.join(repo, '.alfred', 'state', 'sessions', 'status-folders.json')), 'no list written');
@@ -422,8 +449,8 @@ test('uninstall: a fresh repository with no status folder and no pair is never l
 // folder is still there (another project's, in use) stays whole.
 test('uninstall: a dropped base\'s exclude pair is swept, a pair in use stays', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts');
-    const pair = (rel) => `${status.EXCLUDE_COMMENT}\n/${rel}/.claude/session-inspector/status/\n`;
+    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
+    const pair = (rel: string): string => `${status.EXCLUDE_COMMENT}\n/${rel}/.claude/session-inspector/status/\n`;
     const { result, outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING,
         each: (repo, i) =>
@@ -437,14 +464,14 @@ test('uninstall: a dropped base\'s exclude pair is swept, a pair in use stays', 
     });
     assert.ok(result.includes('*.mine\n' + pair('live')), `the user's line and the pair in use stay: ${result}`);
     assert.doesNotMatch(result, /\/dropped\//, 'the dropped base\'s pair goes');
-    assert.match(outs[1], /info\/exclude: 1 line the stack added removed/);
+    assert.match(nth(outs, 1), /info\/exclude: 1 line the stack added removed/);
 });
 
 // The preview and the answer through the real installer: `uninstall.js seed` names the unedited seed, and an uninstall
 // given no answer keeps it while everything else goes (the user's ask of 2026-10-23).
 test('uninstall: the seed preview names the unedited seed, and with no answer the seed alone stays', POSIX_ONLY, () =>
 {
-    const script = path.join(__dirname, 'install', 'uninstall.js');
+    const script = path.join(import.meta.dirname, 'install', 'uninstall.js');
     const { result, outs, steps } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING,
         each: (repo, i) => (i === 0 ? execFileSync(process.execPath, [script, 'seed', repo], { encoding: 'utf8' }) : null),
@@ -453,10 +480,10 @@ test('uninstall: the seed preview names the unedited seed, and with no answer th
             after: execFileSync(process.execPath, [script, 'seed', repo], { encoding: 'utf8' }),
         }),
     });
-    assert.strictEqual(steps[0], 'instructions-seed: .claude/AGENTS.md unedited\n');
+    assert.strictEqual(stepAt(steps, 0), 'instructions-seed: .claude/AGENTS.md unedited\n');
     assert.ok(result.claude.includes('AGENTS.md'), `the seed stays: ${result.claude}`);
     assert.ok(!result.claude.includes('alfred-code.stamp'), 'the rest of the uninstall ran');
-    assert.match(outs[1], /\.claude\/AGENTS\.md: kept - .*--instructions-seed remove/);
+    assert.match(nth(outs, 1), /\.claude\/AGENTS\.md: kept - .*--instructions-seed remove/);
     assert.strictEqual(result.after, 'instructions-seed: none\n', 'no stamp left: nothing to preview');
 });
 
@@ -490,7 +517,7 @@ test('uninstall: a stamp from before the ledger is refused with the route to tak
             const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
             fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').split('\n').filter((l) => !l.startsWith('managed-')).join('\n'));
         },
-        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync(require('./install/copy.js').ruleAt(repo, 'markdown-docs')) }),
+        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync((require('./install/copy.js') as { ruleAt(projectRoot: string, name: string): string }).ruleAt(repo, 'markdown-docs')) }),
     });
     assert.strictEqual(code, 1);
     assert.match(err, /predates the install ledger.*run \/alfred-code:update once .*then uninstall/);
@@ -516,7 +543,7 @@ test('uninstall after a move off local scope keeps the deny entries settings.jso
         prepare: (repo) => put(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['Read(.env)', 'Read(*.pem)', 'Bash(rm -rf:*)'] } })),
         inspect: (repo) => JSON.parse(fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8')),
     });
-    assert.deepStrictEqual(result.permissions, { deny: ['Read(.env)', 'Read(*.pem)', 'Bash(rm -rf:*)'] }, outs[2]);
+    assert.deepStrictEqual(result.permissions, { deny: ['Read(.env)', 'Read(*.pem)', 'Bash(rm -rf:*)'] }, nth(outs, 2));
 });
 
 // Review finding 6: the first update of a pre-ledger install has no ledger to read, so a secret-file
@@ -543,7 +570,7 @@ test('uninstall with an unreadable plugin listing refuses before any change', PO
     const { code, err, calls, result } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING, failOk: true,
         each: (repo, i) => { if (i === 0) fs.writeFileSync(path.join(path.dirname(repo), 'plugins.json'), 'Error: not logged in'); },
-        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync(require('./install/copy.js').ruleAt(repo, 'markdown-docs')) }),
+        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync((require('./install/copy.js') as { ruleAt(projectRoot: string, name: string): string }).ruleAt(repo, 'markdown-docs')) }),
     });
     assert.strictEqual(code, 1);
     assert.match(err, /claude plugin list --json.*run uninstall again/);
@@ -572,8 +599,8 @@ test('uninstall after an update over a malformed settings.json still removes eve
             return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
         },
     });
-    assert.match(outs[1], /!! settings: \.claude\/settings\.local\.json is not valid JSON - no settings row was written or moved this run/, outs[1]);
-    assert.deepStrictEqual(Object.keys(result.env || {}).filter((k) => k.startsWith('ALFRED_CODE_')), [], outs[3]);
+    assert.match(nth(outs, 1), /!! settings: \.claude\/settings\.local\.json is not valid JSON - no settings row was written or moved this run/, nth(outs, 1));
+    assert.deepStrictEqual(Object.keys(result.env || {}).filter((k) => k.startsWith('ALFRED_CODE_')), [], nth(outs, 3));
     assert.ok(!result.attribution && !result.worktree, JSON.stringify(result));
 });
 
@@ -606,19 +633,21 @@ fs.writeFileSync(file, JSON.stringify(data, null, 2));
 const RECORDING_CLAUDE = ['printf \'%s\\n\' "$*" >> "$CLAUDE_STUB_LOG"',
     'if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then cat "$CLAUDE_STUB_PLUGINS"; fi',
     `if [ "$1" = "mcp" ]; then exec "${process.execPath}" "${MCP_STUB}" "$@"; fi`, 'exit 0'].join('\n');
-const accountFileOf = (repo) => path.join(path.dirname(repo), 'acct', '.claude.json');
-const accountOf = (repo) => { try { return JSON.parse(fs.readFileSync(accountFileOf(repo), 'utf8')); } catch { return {}; } };
-const localServers = (account) => Object.values(account.projects || {}).map((p) => Object.keys(p.mcpServers || {})).flat().sort();
-const { entryHash } = require('./install/stamp.js');
-const SERVER = (name) => ({ type: 'stdio', command: 'node', args: ['-e', `/* ${name} */`] });
+// The parts of the account file these tests read: the user-scope servers and, per project, the local-scope ones.
+interface ServerHolder { mcpServers?: Record<string, unknown> }
+interface Account extends ServerHolder { projects?: Record<string, ServerHolder> }
+const accountFileOf = (repo: string): string => path.join(path.dirname(repo), 'acct', '.claude.json');
+const accountOf = (repo: string): Account => { try { return JSON.parse(fs.readFileSync(accountFileOf(repo), 'utf8')); } catch { return {}; } };
+const localServers = (account: Account): string[] => Object.values(account.projects || {}).map((p) => Object.keys(p.mcpServers || {})).flat().sort();
+const SERVER = (name: string) => ({ type: 'stdio', command: 'node', args: ['-e', `/* ${name} */`] });
 // Lays an earlier release's registrations over the install the seed just made: `ledgered` the stack wrote (in the account
 // file and the ledger, `changed` edited since), `own` the user's (the account file alone).
-function olderRegistrations(repo, { scope = 'local', ledgered = [], changed = [], own = [] })
+function olderRegistrations(repo: string, { scope = 'local', ledgered = [], changed = [], own = [] }: { scope?: string; ledgered?: string[]; changed?: string[]; own?: string[] })
 {
     const account = accountOf(repo);
     const holder = scope === 'user' ? account : ((account.projects ||= {})[fs.realpathSync(repo)] ||= {});
     const servers = (holder.mcpServers ||= {});
-    const rows = [];
+    const rows: string[] = [];
     for (const name of [...ledgered, ...changed])
     {
         servers[name] = SERVER(name);
@@ -644,12 +673,12 @@ test('uninstall removes an earlier release\'s local-scope registrations the ledg
         },
         inspect: (repo) => ({ servers: localServers(accountOf(repo)), stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')) }),
     });
-    const removes = calls.slice(steps[0]).filter((c) => /^mcp remove /.test(c)).sort();
-    assert.deepStrictEqual(removes, ['mcp remove alfred-memory -s local', 'mcp remove alfred-navigation -s local'], outs[1]);
-    assert.deepStrictEqual(result.servers, ['alfred-documentation', 'mine'], outs[1]);
-    assert.match(outs[1], /mcp removed: alfred-navigation \(local scope\)/);
-    assert.match(outs[1], /mcp alfred-documentation: kept - the local-scope registration changed since the stack registered it/, outs[1]);
-    assert.strictEqual(result.stamp, false, outs[1]);
+    const removes = calls.slice(stepAt(steps, 0)).filter((c) => /^mcp remove /.test(c)).sort();
+    assert.deepStrictEqual(removes, ['mcp remove alfred-memory -s local', 'mcp remove alfred-navigation -s local'], nth(outs, 1));
+    assert.deepStrictEqual(result.servers, ['alfred-documentation', 'mine'], nth(outs, 1));
+    assert.match(nth(outs, 1), /mcp removed: alfred-navigation \(local scope\)/);
+    assert.match(nth(outs, 1), /mcp alfred-documentation: kept - the local-scope registration changed since the stack registered it/, nth(outs, 1));
+    assert.strictEqual(result.stamp, false, nth(outs, 1));
 });
 
 test('uninstall prints an earlier release\'s user-scope registrations\' remove commands and never runs them', POSIX_ONLY, () =>
@@ -664,9 +693,9 @@ test('uninstall prints an earlier release\'s user-scope registrations\' remove c
         },
         inspect: (repo) => Object.keys(accountOf(repo).mcpServers || {}).sort(),
     });
-    assert.deepStrictEqual(calls.slice(steps[0]).filter((c) => c.startsWith('mcp remove')), [], calls.join('\n'));
-    assert.deepStrictEqual(result, ['chrome-control'], outs[1]);
-    assert.match(outs[1], /chrome-control is registered at user scope.*claude mcp remove chrome-control -s user/);
+    assert.deepStrictEqual(calls.slice(stepAt(steps, 0)).filter((c) => c.startsWith('mcp remove')), [], calls.join('\n'));
+    assert.deepStrictEqual(result, ['chrome-control'], nth(outs, 1));
+    assert.match(nth(outs, 1), /chrome-control is registered at user scope.*claude mcp remove chrome-control -s user/);
 });
 
 // The CLI replaces an account file it cannot parse at its first call, keeping the old one as
@@ -698,13 +727,13 @@ const REPLACING_CLAUDE = [`printf '%s\\n' "$*" >> "$CLAUDE_STUB_LOG"`, `"${proce
     ...RECORDING_CLAUDE.split('\n').slice(1)].join('\n');
 // What every command runs before the installer (source-protocol.md's `claude plugin marketplace update`): a claude call
 // that meets the corrupt file first - by the time the installer reads it, it is a fresh, valid one (review 2.1.6 B1).
-const snippetCall = (repo) =>
+const snippetCall = (repo: string): void =>
 {
     try { execFileSync(process.execPath, [REPLACING_STUB, 'plugin'], { env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') }, stdio: 'ignore' }); }
     catch { /* the CLI's own exit 1 on a replaced file */ }
 };
 // The install a minute before: the stamp's `installed:` second is what a later backup is newer than.
-const backdate = (repo) =>
+const backdate = (repo: string): void =>
 {
     const file = path.join(repo, '.claude', 'alfred-code.stamp');
     const then = new Date(Date.now() - 60000);
@@ -735,7 +764,7 @@ test('uninstall over a replaced account file refuses before any change and names
             },
             inspect: (repo) => fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')),
         });
-        const after = calls.slice(steps[0]);
+        const after = calls.slice(stepAt(steps, 0));
         if (restored)
         {
             assert.strictEqual(code, 0, `${label}: ${err}`);
@@ -759,8 +788,8 @@ test('uninstall over a replaced account file refuses before any change and names
 test('uninstall: the kept data root is the one in effect - an older custom root named, never the default', POSIX_ONLY, () =>
 {
     const { outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', { args: [['--scope', 'project'], []], each: (repo, i) => (i === 0 ? void plantOlderRoot(repo, '.data') : null) });
-    assert.match(outs[1], /kept, yours or your data: .*the data root \.data\/ - /, outs[1]);
-    assert.doesNotMatch(outs[1], /navigation index|browser profiles|memory database/, 'the kept line names no server data');
+    assert.match(nth(outs, 1), /kept, yours or your data: .*the data root \.data\/ - /, nth(outs, 1));
+    assert.doesNotMatch(nth(outs, 1), /navigation index|browser profiles|memory database/, 'the kept line names no server data');
 });
 
 // The stack switched Claude's own memory off for its memory server until 2.10.1 (init's import). An uninstall over an
@@ -786,10 +815,10 @@ test('uninstall lifts the memory switch-off a pre-2.10.1 stack wrote, and keeps 
                 return fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, 'utf8')) : null;
             },
         });
-        assert.strictEqual(steps[1].autoMemoryEnabled, after, `${version}\n${outs[1]}`);
-        assert.strictEqual(steps[1].mine, 1, `${version}: the user's own key went`);
-        if (after === undefined) assert.match(outs[1], /settings\.json: autoMemoryEnabled: false removed - /, outs[1]);
-        else assert.match(outs[1], /autoMemoryEnabled: false stays in settings\.json - yours/, outs[1]);
+        assert.strictEqual(stepAt(steps, 1).autoMemoryEnabled, after, `${version}\n${nth(outs, 1)}`);
+        assert.strictEqual(stepAt(steps, 1).mine, 1, `${version}: the user's own key went`);
+        if (after === undefined) assert.match(nth(outs, 1), /settings\.json: autoMemoryEnabled: false removed - /, nth(outs, 1));
+        else assert.match(nth(outs, 1), /autoMemoryEnabled: false stays in settings\.json - yours/, nth(outs, 1));
     }
 });
 
@@ -807,12 +836,12 @@ test('uninstall takes a ledgered switch-off back and names none as yours', POSIX
             return data;
         },
     });
-    assert.strictEqual(steps[0].autoMemoryEnabled, false, outs[0]);
-    assert.match(outs[0], /settings\.local\.json: autoMemoryEnabled: false written - /, outs[0]);
-    assert.strictEqual(steps[1].mine, 1, 'the user\'s own key went');
-    assert.strictEqual(steps[1].autoMemoryEnabled, undefined, outs[1]);
-    assert.doesNotMatch(outs[1], /autoMemoryEnabled: false stays/, outs[1]);
-    assert.match(outs[1], /attribution \/ worktree \/ auto-compact \/ memory keys removed/, outs[1]);
+    assert.strictEqual(stepAt(steps, 0).autoMemoryEnabled, false, nth(outs, 0));
+    assert.match(nth(outs, 0), /settings\.local\.json: autoMemoryEnabled: false written - /, nth(outs, 0));
+    assert.strictEqual(stepAt(steps, 1).mine, 1, 'the user\'s own key went');
+    assert.strictEqual(stepAt(steps, 1).autoMemoryEnabled, undefined, nth(outs, 1));
+    assert.doesNotMatch(nth(outs, 1), /autoMemoryEnabled: false stays/, nth(outs, 1));
+    assert.match(nth(outs, 1), /attribution \/ worktree \/ auto-compact \/ memory keys removed/, nth(outs, 1));
 });
 
 // Review Focus 5: a settings file the run cannot read was not written, so its ledger row stands as recorded.
@@ -831,7 +860,7 @@ test('an update over an unreadable settings file keeps the switch-off\'s ledger 
         },
     });
     assert.deepStrictEqual(steps.map((s) => s.row), [true, true, true], outs.join('\n---\n'));
-    assert.strictEqual(steps[2].off, false, 'the restored file still holds the stack\'s switch-off');
+    assert.strictEqual(stepAt(steps, 2).off, false, 'the restored file still holds the stack\'s switch-off');
 });
 
 // Final review I1, end to end: a local-scope custom install moved to project scope keeps the choice and its switch-off
@@ -842,36 +871,43 @@ test('a local custom install moved to project scope keeps memory off in settings
         args: [['--scope', 'local', '--memory', 'custom'], ['--installed-only', '--scope', 'project'], ['--installed-only', '--scope', 'project']],
         each: (repo) =>
         {
-            const read = (n) => { try { return JSON.parse(fs.readFileSync(path.join(repo, '.claude', n), 'utf8')); } catch { return null; } };
+            const read = (n: string) => { try { return JSON.parse(fs.readFileSync(path.join(repo, '.claude', n), 'utf8')); } catch { return null; } };
             return { shared: read('settings.json'), local: read('settings.local.json'), stamp: fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8') };
         },
     });
     for (const i of [1, 2])
     {
-        assert.ok(!steps[i].shared || !Object.hasOwn(steps[i].shared, 'autoMemoryEnabled'), `step ${i}: ${JSON.stringify(steps[i].shared)}\n${outs[i]}`);
-        assert.strictEqual(steps[i].local && steps[i].local.autoMemoryEnabled, false, `step ${i}: ${JSON.stringify(steps[i].local)}\n${outs[i]}`);
-        assert.strictEqual(steps[i].local.env.ALFRED_CODE_MEMORY, 'custom');
-        assert.match(steps[i].stamp, /settings\.local\.json:autoMemoryEnabled=/, steps[i].stamp);
+        const step = stepAt(steps, i);
+        assert.ok(!step.shared || !Object.hasOwn(step.shared, 'autoMemoryEnabled'), `step ${i}: ${JSON.stringify(step.shared)}\n${outs[i]}`);
+        assert.strictEqual(step.local && step.local.autoMemoryEnabled, false, `step ${i}: ${JSON.stringify(step.local)}\n${outs[i]}`);
+        assert.strictEqual(step.local.env.ALFRED_CODE_MEMORY, 'custom');
+        assert.match(step.stamp, /settings\.local\.json:autoMemoryEnabled=/, step.stamp);
     }
-    assert.ok(!/autoMemoryEnabled/.test(outs[2]), `the second update said: ${outs[2]}`);
+    assert.ok(!/autoMemoryEnabled/.test(nth(outs, 2)), `the second update said: ${nth(outs, 2)}`);
 });
 
 // F26 (the 2026-10-28 workspace run): a rule a capture generated is the user's file, so uninstall kept it - and with
 // the docs it names left behind it still loaded in every session. One its generator would write as is now goes.
-const REPO_ROOT = path.join(__dirname, '..');
-const inventory = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
+const REPO_ROOT = path.join(import.meta.dirname, '..');
 // The 3.3.0 marker byte for byte: the doc-shapes section that held it left with the capture-awareness merge (2026-10-29).
 const ARCH_TEXT = '---\ndescription: Project architecture capture marker - generated by /capture-architecture; edit via a re-run.\n---\n\n' // legacy
     + 'The architecture docs are captured for this project - read them before a structural change.\n';
+// The awareness rule the generator writes for a project, which the check asserts it writes.
+function composedRule(projectRoot: string, docs: string): string
+{
+    const { text } = inventory.composeAwarenessRule({ projectRoot, docs });
+    assert.ok(text !== null, `the generator writes a rule for ${docs}`);
+    return text;
+}
 let genSeq = 0;
-function genProject(rules, { awareness = false } = {})
+function genProject(rules: Record<string, string | ((root: string) => string)>, { awareness = false }: { awareness?: boolean } = {})
 {
     const root = path.join(TMP, `gen-${genSeq++}`);
     if (awareness) put(path.join(root, '.alfred', 'docs', 'awareness', 'PROJECT-AWARENESS.md'), '# Project awareness\n\nRun `npm test`.\n');
     for (const [name, body] of Object.entries(rules)) put(path.join(root, '.claude', 'rules', `${name}.md`), typeof body === 'function' ? body(root) : body);
-    const lines = [];
+    const lines: string[] = [];
     uninstall.removeGeneratedRules({ claudeDir: path.join(root, '.claude'), projectRoot: root, sourceDir: REPO_ROOT, docsPath: '.alfred/docs', log: (l) => lines.push(l) });
-    return { root, lines, has: (name) => fs.existsSync(path.join(root, '.claude', 'rules', `${name}.md`)) };
+    return { root, lines, has: (name: string) => fs.existsSync(path.join(root, '.claude', 'rules', `${name}.md`)) };
 }
 
 test('F26: a fresh architecture rule goes, CRLF and all', () =>
@@ -903,7 +939,7 @@ test('removeGeneratedRules removes a marker 3.5.0 respelled', () =>
 
 test('F26: an awareness rule equal to its generator goes; one with no docs left is kept', () =>
 {
-    const text = (root) => inventory.composeAwarenessRule({ projectRoot: root, docs: '.alfred/docs' }).text;
+    const text = (root: string): string => composedRule(root, '.alfred/docs');
     const g = genProject({ 'alfred-awareness': text }, { awareness: true });
     assert.ok(!g.has('alfred-awareness'), g.lines.join('\n'));
     assert.deepStrictEqual(g.lines, ['  rule removed: alfred-awareness (generated)']);
@@ -930,26 +966,26 @@ test('F26: uninstall under an older custom data root removes the awareness rule 
             if (i !== 0) return null;
             plantOlderRoot(repo, '.data');
             put(path.join(repo, '.data', 'docs', 'awareness', 'PROJECT-AWARENESS.md'), '# Project awareness\n\nRun `npm test`.\n');
-            put(path.join(repo, '.claude', 'rules', 'alfred-awareness.md'), inventory.composeAwarenessRule({ projectRoot: repo, docs: '.data/docs' }).text);
+            put(path.join(repo, '.claude', 'rules', 'alfred-awareness.md'), composedRule(repo, '.data/docs'));
             return null;
         },
         inspect: (repo) => ({ rule: fs.existsSync(path.join(repo, '.claude', 'rules', 'alfred-awareness.md')) }),
     });
-    assert.strictEqual(result.rule, false, outs[1]);
-    assert.match(outs[1], /rule removed: alfred-awareness \(generated\)/);
-    assert.doesNotMatch(outs[1], /edited since it was generated/);
+    assert.strictEqual(result.rule, false, nth(outs, 1));
+    assert.match(nth(outs, 1), /rule removed: alfred-awareness \(generated\)/);
+    assert.doesNotMatch(nth(outs, 1), /edited since it was generated/);
 });
 
 // Workspace stage 4c: the canary is a files row of the ledger, living in .claude/rules.
 test('uninstall: the canary goes at its hash and stays when edited; .claude/rules stays when the user\'s rule is in it', POSIX_ONLY, () =>
 {
-    const at = (repo, f) => path.join(repo, '.claude', 'rules', f);
+    const at = (repo: string, f: string): string => path.join(repo, '.claude', 'rules', f);
     for (const edit of [false, true])
     {
         const { result, outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
             each: (repo, i) => { if (i !== 0) return; put(at(repo, 'mine.md'), '# my own rule\n'); if (edit) fs.appendFileSync(at(repo, 'alfred-rules.md'), '\nmy note\n'); },
             inspect: (repo) => ({ canary: fs.existsSync(at(repo, 'alfred-rules.md')), mine: fs.existsSync(at(repo, 'mine.md')) }),
         });
-        assert.deepStrictEqual(result, { canary: edit, mine: true }, outs[1]);
+        assert.deepStrictEqual(result, { canary: edit, mine: true }, nth(outs, 1));
     }
 });

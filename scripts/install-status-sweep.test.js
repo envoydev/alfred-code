@@ -12,7 +12,7 @@ const { execFileSync } = require('node:child_process');
 
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts');
 const status = require('../stack/hooks/session-status.mts');
-const { sweepSessionStatus } = require('./install/uninstall.js');
+const { sweepSessionStatus } = require('./install/uninstall-command.mts');
 
 const COPY_ENV = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
 const SELECTION = 'rule alfred-docs-root\n';

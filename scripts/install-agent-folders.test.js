@@ -414,7 +414,7 @@ test('uninstall: a .claude/.gitignore the user wrote stays', POSIX_ONLY, () =>
 
 test('uninstall: a folder that cannot be written keeps the stack text, with one !! line and no throw', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
 {
-    const { removeAgentFolders } = require('./install/uninstall.js');
+    const { removeAgentFolders } = require('./install/uninstall-command.mts');
     const root = project();
     put(root, '.cursor/.gitignore', CURSOR_VERSIONING_IGNORE);
     put(root, '.claude/.gitignore', CLAUDE_VERSIONING_IGNORE);
