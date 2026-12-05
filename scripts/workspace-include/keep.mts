@@ -141,7 +141,7 @@ export function inheritKept(parentLines: string[], kept: string[], renamed: Rena
 // last stamp held for a keep alone. A run that holds the store lock reads the members afresh (`lines` already is that read),
 // a run the lock refused (`locked` false) drops the keep-only lines it carried so the keep is read again, and a run that read
 // no record (`locked` neither true nor false) carries the stamp's lines as they were.
-export function splitMemberLines({ lines, priorOnly, locked }: { lines: string[]; priorOnly: string[]; locked?: boolean }): { lines: string[]; memberOwn: Set<string> }
+export function splitMemberLines({ lines, priorOnly, locked }: { lines: string[]; priorOnly: string[]; locked?: boolean | null | undefined }): { lines: string[]; memberOwn: Set<string> }
 {
     const kept = (line: string): boolean => priorOnly.includes(line);
     if (locked === true) return { lines, memberOwn: new Set(lines) };

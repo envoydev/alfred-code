@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // THE INSTALL STAMP - the revision every artifact of this install was copied from.
 //
@@ -77,6 +78,90 @@
 //
 // `installed-always-rules` records what the locked baseline actually CARRIES as the run ends, never what
 // shipped.
+/** @typedef {Record<string, Record<string, string>>} HashByFile */
+/** @typedef {{ file: string, entry: string }} DenyRow */
+/** @typedef {{ file: string, hook: string, id: string }} HookRow */
+/** @typedef {{ env: HashByFile, deny: DenyRow[], hooks: HookRow[], mcp: Record<string, string>, mcpAt: HashByFile, files: Record<string, string>, settings: HashByFile, account?: HashByFile, workspaceMcp?: HashByFile, workspaceWrap?: HashByFile }} Ledger */
+/** @typedef {{ env: HashByFile | null, deny: DenyRow[] | null, hooks: HookRow[] | null, mcp: Record<string, string> | null, mcpAt: HashByFile | null, files: Record<string, string> | null, settings: HashByFile | null, account?: HashByFile, workspaceMcp?: HashByFile, workspaceWrap?: HashByFile }} LedgerRead */
+/** @typedef {{ scope: string, spec: string }} StoodDown */
+/** @typedef {{ scope: string, name: string }} McpDenied */
+/** @typedef {{ path: string, kind: string, hash?: string | undefined }} LinkRow */
+/** @typedef {{ skills?: Record<string, string | null> | undefined, agents?: Record<string, string | null> | undefined, rules?: Record<string, string | null> | undefined }} LibraryHashes */
+/** @typedef {{ sha: string, repoUrl: string, ref: string, dir: string }} StampSource */
+/** @typedef {{ hooks: Set<string>, skills: Set<string>, agents: Set<string>, rules: Set<string>, renamedSkills: Record<string, string>, renamedAgents: Record<string, string> }} StackNamesShape */
+/**
+ * The fields of the stamp text, as renderStamp lays them out.
+ * @typedef {object} StampFields
+ * @property {string} repoUrl
+ * @property {string} ref
+ * @property {string} sha
+ * @property {string} version
+ * @property {string} installed
+ * @property {number | undefined} [installedMs]
+ * @property {string} action
+ * @property {string} scope
+ * @property {string | undefined} [initialised]
+ * @property {string[]} hooks
+ * @property {string | null | undefined} [hooksRoute]
+ * @property {string | null | undefined} [seatsRoute]
+ * @property {string[]} alwaysRules
+ * @property {{ skills?: string[] | undefined, agents?: string[] | undefined } | undefined} [picked]
+ * @property {StoodDown[] | undefined} [stoodDown]
+ * @property {McpDenied[] | undefined} [mcpDenied]
+ * @property {Record<string, string> | undefined} [toolIgnores]
+ * @property {LibraryHashes | undefined} [library]
+ * @property {Partial<Ledger> | null | undefined} [ledger]
+ * @property {{ secrets?: { by: string | null } | null } | null | undefined} [data]
+ * @property {string | undefined} [instructionsFile]
+ * @property {string[] | null | undefined} [ownPicks]
+ * @property {string[] | null | undefined} [ownEnv]
+ * @property {string | undefined} [instructionsBoth]
+ * @property {string | undefined} [memoryLift]
+ * @property {string[] | undefined} [untrackTold]
+ * @property {string[] | undefined} [answeredEnv]
+ * @property {string[] | undefined} [toldTracked]
+ * @property {string[] | undefined} [createdDirs]
+ * @property {LinkRow[] | undefined} [links]
+ * @property {string[] | undefined} [memberPicks]
+ * @property {string[] | undefined} [keptOnly]
+ */
+/**
+ * What writeStamp takes: the fields renderStamp lays out, in the shape the installer holds them.
+ * @typedef {object} WriteStampOptions
+ * @property {StampSource | null | undefined} source
+ * @property {string} action
+ * @property {string} scope
+ * @property {string | undefined} [configDir]
+ * @property {string} projectRoot
+ * @property {Array<string | { file?: unknown }> | null | undefined} [hooksCatalog]
+ * @property {string | null | undefined} [hooksRoute]
+ * @property {string | null | undefined} [seatsRoute]
+ * @property {StampFields['picked']} [picked]
+ * @property {StampFields['stoodDown']} [stoodDown]
+ * @property {StampFields['mcpDenied']} [mcpDenied]
+ * @property {StampFields['toolIgnores']} [toolIgnores]
+ * @property {StampFields['library']} [library]
+ * @property {StampFields['ledger']} [ledger]
+ * @property {StampFields['data']} [data]
+ * @property {string | undefined} [initialised]
+ * @property {string | undefined} [instructionsFile]
+ * @property {string[] | null | undefined} [ownPicks]
+ * @property {string[] | null | undefined} [ownEnv]
+ * @property {string | undefined} [instructionsBoth]
+ * @property {string | undefined} [memoryLift]
+ * @property {string[] | undefined} [untrackTold]
+ * @property {string[] | undefined} [answeredEnv]
+ * @property {string[] | undefined} [toldTracked]
+ * @property {string[] | undefined} [createdDirs]
+ * @property {LinkRow[] | undefined} [links]
+ * @property {string[] | undefined} [memberPicks]
+ * @property {string[] | undefined} [keptOnly]
+ * @property {string | undefined} [version]
+ * @property {Date | undefined} [now]
+ * @property {((line: string) => void) | undefined} [log]
+ * @property {((line: string) => void) | undefined} [note]
+ */
+
 const { exitUnderFloor } = require('./node-floor.js');
 if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
@@ -89,6 +174,7 @@ const { stampFile } = require('./brand.mts');
 // stamp.js's SessionStart hook included) would have had to ship the whole chain just to get this.
 // Kept identical to derive-state.js's own copy (scripts/derive-state.js:200) - a drift there is a
 // drift here.
+/** @param {unknown} entry */
 const splitPick = (entry) => { const [name, home = ''] = String(entry).split('@'); return { name, home: home || null }; };
 
 const { readJson, parseJson } = require('./json-file.js');
@@ -104,6 +190,10 @@ const { readJson, parseJson } = require('./json-file.js');
 // but directly inside the dir it was joined into is rejected too. With no dir (a name that becomes
 // a selection line, not a path) the shape check is the whole test.
 const ITEM_NAME = /^[a-z0-9][a-z0-9._-]*$/;
+/**
+ * @param {unknown} name
+ * @param {string} [dir]
+ */
 function validItemName(name, dir)
 {
     if (typeof name !== 'string' || name === '.' || name === '..' || !ITEM_NAME.test(name)) return false;
@@ -114,31 +204,38 @@ function validItemName(name, dir)
 
 // One entry per hook FILE, in first-seen order, `.js` dropped - the spelling the stamp has always
 // used and the one `--installed-only` matches against.
+/**
+ * @param {Array<string | { file?: unknown }> | null | undefined} hooksCatalog
+ * @returns {string[]}
+ */
 function shippedHooks(hooksCatalog)
 {
+    /** @type {string[]} */
     const seen = [];
     for (const row of hooksCatalog || [])
     {
-        const name = String(row.file ?? row).split('::')[0].replace(/\.js$/, '');
+        const name = /** @type {string} */ (String(/** @type {{ file?: unknown }} */ (row).file ?? row).split('::')[0]).replace(/\.js$/, '');
         if (name && !seen.includes(name)) seen.push(name);
     }
     return seen;
 }
 
+/** @param {{ recommendations: string, rulesDir?: string | string[] | undefined }} options */
 function installedAlways({ recommendations, rulesDir })
 {
     const always = (readJson(recommendations).always) || {};
-    const list = (x) => (Array.isArray(x) ? x : []);
-    return { rules: list(always.rules).filter((r) => [].concat(rulesDir || []).some((d) => fs.existsSync(path.join(d, `${r}.md`)))) };
+    const list = (/** @type {unknown} */ x) => (Array.isArray(x) ? x : []);
+    return { rules: list(always.rules).filter((r) => /** @type {string[]} */ ([]).concat(rulesDir || []).some((d) => fs.existsSync(path.join(d, `${r}.md`)))) };
 }
 
 // --- the ledger (R10) ----------------------------------------------------------------------------
-const valueHash = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+const valueHash = (/** @type {unknown} */ value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 // An object with its keys sorted at every level, so one entry hashes the same whatever order a writer
 // (the CLI, the verify pass) put its keys in.
+/** @param {unknown} v @returns {unknown} */
 const stable = (v) => (Array.isArray(v) ? v.map(stable)
-    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
-const entryHash = (entry) => valueHash(JSON.stringify(stable(entry)));
+    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(/** @type {Record<string, unknown>} */ (v)[k])])) : v);
+const entryHash = (/** @type {unknown} */ entry) => valueHash(JSON.stringify(stable(entry)));
 // `.variables` (workspace roles and variables, D5): the stack's variables moved there in 3.0.0, their env rows with them.
 const LEDGER_FILES = ['settings.json', 'settings.local.json', '.variables'];
 const HEX = /^[0-9a-f]{64}$/;
@@ -162,23 +259,26 @@ const WRAP_SCOPES = ['local', 'project', 'user'];
 // A server name in those two kinds follows Claude Code's own rule (plan R5) - an item name's lowercase rule would drop a
 // copy of `GitHub` or `my_server` from the ledger.
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
-const validServerName = (name) => typeof name === 'string' && SERVER_NAME.test(name);
+const validServerName = (/** @type {unknown} */ name) => typeof name === 'string' && SERVER_NAME.test(name);
+/** @returns {Ledger} */
 const emptyLedger = () => ({ env: {}, deny: [], hooks: [], mcp: {}, mcpAt: {}, files: {}, settings: {} });
 
 // The `managed-settings` line's value: every settings row of both settings files, `<file>:<row>=<hash>`. renderLedger writes
 // it, and workspace.js refreshBelow re-renders a child's line through it, so the two never spell a row apart.
+/** @param {HashByFile | null | undefined} settings */
 function settingsLine(settings)
 {
     return Object.entries(settings || {}).flatMap(([file, keys]) => Object.entries(keys || {}).map(([n, h]) => `${file}:${n}=${h}`)).join(',');
 }
 
+/** @param {Partial<Ledger>} ledger */
 function renderLedger(ledger)
 {
     const { env = {}, deny = [], hooks = [], mcp = {}, mcpAt = {}, files = {}, settings = {}, account = {}, workspaceMcp = {}, workspaceWrap = {} } = ledger;
-    const pairs = (map) => Object.entries(map || {}).map(([n, h]) => `${n}=${h}`);
-    const scoped = (map) => Object.entries(map || {}).flatMap(([at, keys]) => pairs(keys).map((kv) => `${at}:${kv}`));
+    const pairs = (/** @type {Record<string, string> | null | undefined} */ map) => Object.entries(map || {}).map(([n, h]) => `${n}=${h}`);
+    const scoped = (/** @type {HashByFile | null | undefined} */ map) => Object.entries(map || {}).flatMap(([at, keys]) => pairs(keys).map((kv) => `${at}:${kv}`));
     // The workspace kinds write a line only when they hold a row, so a standalone stamp stays byte for byte as before.
-    const optional = [['managed-account', scoped(account)], ['workspace-mcp', scoped(workspaceMcp)], ['workspace-wrap', scoped(workspaceWrap)]]
+    const optional = /** @type {Array<[string, string[]]>} */ ([['managed-account', scoped(account)], ['workspace-mcp', scoped(workspaceMcp)], ['workspace-wrap', scoped(workspaceWrap)]])
         .filter(([, rows]) => rows.length).map(([key, rows]) => `${key}: ${rows.join(',')}`);
     return [
         `managed-env: ${Object.entries(env).flatMap(([file, keys]) => pairs(keys).map((kv) => `${file}:${kv}`)).join(',')}`,
@@ -195,22 +295,29 @@ function renderLedger(ledger)
 // has no ledger line at all (no stamp, or one from before R10). Every entry is checked against the
 // shape the installer writes and dropped otherwise (the N1 rule: a clone can fill a stamp with any
 // text, and these names reach path joins and settings writes).
+/**
+ * @param {string | null} file
+ * @returns {LedgerRead | null}
+ */
 function readLedger(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return null; }
     if (!/^(?:managed-(?:env|deny|hooks|mcp|files|settings|account)|workspace-(?:mcp|wrap)):/m.test(text)) return null;
-    const items = (key) =>
+    const items = (/** @type {string} */ key) =>
     {
         const m = new RegExp(`^${key.includes('-') ? key : `managed-${key}`}: ?(.*)$`, 'm').exec(text);
-        return m ? m[1].split(',').map((s) => s.trim()).filter(Boolean) : null;
+        return m ? /** @type {string} */ (m[1]).split(',').map((s) => s.trim()).filter(Boolean) : null;
     };
+/** @param {string} s @param {string} sep @returns {[string, string]} */
     const cut = (s, sep) => { const i = s.indexOf(sep); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; };
+    /** @type {LedgerRead} */
     const out = { env: null, deny: null, hooks: null, mcp: null, mcpAt: null, files: null, settings: null };
-    const perFile = (kind, valid) =>
+    const perFile = (/** @type {string} */ kind, /** @type {RegExp} */ valid) =>
     {
         const list = items(kind);
         if (!list) return null;
+        /** @type {HashByFile} */
         const map = {};
         for (const item of list)
         {
@@ -244,13 +351,14 @@ function readLedger(file)
     if (files) out.files = Object.fromEntries(files.map((item) => cut(item, '=')).filter(([rel, h]) =>
     {
         const parts = rel.split('/');
-        return HEX.test(h) && (ROOT_FILES.includes(rel) || (parts.length === 2 && FILE_KINDS.includes(parts[0]) && validItemName(parts[1])));
+        return HEX.test(h) && (ROOT_FILES.includes(rel) || (parts.length === 2 && FILE_KINDS.includes(/** @type {string} */ (parts[0])) && validItemName(parts[1])));
     }));
     // The workspace kinds join the read only where their line is present.
-    const scopedRows = (key, scopes, valid) =>
+    const scopedRows = (/** @type {string} */ key, /** @type {string[]} */ scopes, /** @type {(name: string) => boolean} */ valid) =>
     {
         const list = items(key);
         if (!list) return undefined;
+        /** @type {HashByFile} */
         const map = {};
         for (const item of list)
         {
@@ -271,17 +379,18 @@ function readLedger(file)
 
 // Item 3's phased rename, `secrets: dual <by>`: the run that first wrote it, kept as recorded by every later run - `by`
 // null is this run, named by its session id where the caller had one, else by its install time.
-const secretsLine = (by, ms) => { const who = by === null ? `run-${ms}` : by; return who ? `secrets: dual ${who}` : 'secrets: dual'; };
+const secretsLine = (/** @type {string | null} */ by, /** @type {number | undefined} */ ms) => { const who = by === null ? `run-${ms}` : by; return who ? `secrets: dual ${who}` : 'secrets: dual'; };
 // A record line that survives a run (`untrack-told:`, `answered-env:`, `told-tracked:`, `created-dirs:`): sorted, deduped, none when empty.
-const recordLine = (key, values) =>
+const recordLine = (/** @type {string} */ key, /** @type {unknown} */ values) =>
 {
     const kept = Array.isArray(values) ? [...new Set(values)].filter((v) => v && !/[,\r\n]/.test(v)).sort() : [];
     return kept.length ? [`${key}: ${kept.join(',')}`] : [];
 };
+/** @param {StampFields} fields */
 function renderStamp(fields)
 {
     const { repoUrl, ref, sha, version, installed, installedMs, action, scope, initialised, hooks, hooksRoute, seatsRoute, alwaysRules, picked = {}, stoodDown = [], mcpDenied = [], toolIgnores = {}, library = {}, ledger = null, data = null, instructionsFile = '', ownPicks = null, ownEnv = null, instructionsBoth = '', memoryLift = '', untrackTold = [], answeredEnv = [], toldTracked = [], createdDirs = [], links = [], memberPicks = [], keptOnly = [] } = fields;
-    const hashes = (map) => Object.entries(map || {}).map(([n, h]) => `${n}=${h}`).join(',');
+    const hashes = (/** @type {Record<string, string | null> | null | undefined} */ map) => Object.entries(map || {}).map(([n, h]) => `${n}=${h}`).join(',');
     return [
         '# alfred-code install stamp - machine-local, written by the alfred-code installer.',
         '# The revision every artifact of this install was copied from. To see what changed since:',
@@ -328,18 +437,22 @@ function renderStamp(fields)
 }
 
 // T16 (R29): every scope's stamp lives in the PROJECT.
+/** @param {{ projectRoot: string, scope?: string | undefined, configDir?: string | undefined }} at */
 const stampDir = ({ projectRoot }) => path.join(projectRoot, '.claude');
 
+/** @param {{ projectRoot: string, scope?: string | undefined, configDir?: string | undefined }} at */
 function stampPath(at) { return stampFile(stampDir(at)).write; }
 
 // What a run READS: the stamp, or null when there is none. Every reader of the last install goes
 // through this; only writeStamp writes.
+/** @param {{ projectRoot: string, scope?: string | undefined, configDir?: string | undefined }} at */
 function stampFiles(at)
 {
     const { read, write } = stampFile(stampDir(at));
     return { read, write };
 }
 
+/** @param {WriteStampOptions} opts */
 function writeStamp(opts)
 {
     const {
@@ -374,7 +487,7 @@ function writeStamp(opts)
             instructionsFile, ownPicks, ownEnv, instructionsBoth, memoryLift, untrackTold, answeredEnv, toldTracked, createdDirs, links, memberPicks, keptOnly,
         }));
     }
-    catch (err) { note(`stamp could not be written to ${dest} (${err.message})`); return null; }
+    catch (err) { note(`stamp could not be written to ${dest} (${/** @type {Error} */ (err).message})`); return null; }
 
     log(`  stamp: ${dest} @ ${source.sha.slice(0, 12)}`);
     return dest;
@@ -382,12 +495,13 @@ function writeStamp(opts)
 
 // The two picked lines of a stamp. A stamp that carries neither (an older stamp, the shell twin's, no
 // stamp) reads as null - it never recorded picks, which is not the same answer as recording none.
+/** @param {string | null} file */
 function readPicked(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { text = ''; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { text = ''; }
     if (!/^picked-(skills|agents):/m.test(text)) return null;
-    const list = (key) => ((new RegExp(`^${key}: (.*)$`, 'm').exec(text) || [])[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const list = (/** @type {string} */ key) => ((new RegExp(`^${key}: (.*)$`, 'm').exec(text) || [])[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
     return { skills: list('picked-skills'), agents: list('picked-agents') };
 }
 
@@ -395,36 +509,39 @@ function readPicked(file)
 // keys it set itself (`own-env:`), each null when the line is absent - no line is the first child run, an empty line
 // is an answer. An entry of any other shape is dropped (the N1 rule: a stamp is project text).
 const OWN_CATEGORIES = ['skill', 'agent', 'rule', 'hook', 'mcp', 'plugin'];
+/** @param {string | null} file @param {string} key */
 function lineOf(file, key)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return null; }
     const m = new RegExp(`^${key}:[ \\t]?(.*)$`, 'm').exec(text);
-    return m ? m[1].split(',').map((s) => s.trim()).filter(Boolean) : null;
+    return m ? /** @type {string} */ (m[1]).split(',').map((s) => s.trim()).filter(Boolean) : null;
 }
 
+/** @param {string | null} file */
 function readOwnPicks(file)
 {
     const items = lineOf(file, 'own-picks');
     if (!items) return items;
-    return items.map((s) => s.split('/')).filter((p) => p.length === 2 && OWN_CATEGORIES.includes(p[0]) && validItemName(p[1])).map(([c, n]) => `${c} ${n}`);
+    return items.map((s) => s.split('/')).filter((p) => p.length === 2 && OWN_CATEGORIES.includes(/** @type {string} */ (p[0])) && validItemName(p[1])).map(([c, n]) => `${c} ${n}`);
 }
 
 // Workspace stage 3: the links a run made (`links: <kind>/<file>=<symlink|junction|copy>[@<sha256>],...`) and the picks a
 // workspace root holds for its members (`member-picks: skill/<name>,...`). An entry of any other shape is dropped (N1).
-const linksValue = (record) => record.map((e) => `${e.path}=${e.kind}${e.hash ? `@${e.hash}` : ''}`).join(',');
-const readLinks = (file) => (lineOf(file, 'links') || []).map((s) => /^(skills\/([^/=]+)|agents\/([^/=]+?)(?:\.md)?)=(symlink|junction|copy)(?:@([0-9a-f]{64}))?$/.exec(s))
-    .filter((m) => m && validItemName(m[2] || m[3]) && (m[4] === 'copy') === Boolean(m[5])).map((m) => ({ path: m[1], kind: m[4], hash: m[5] || '' }));
-const readPickLine = (file, key) =>
+const linksValue = (/** @type {LinkRow[]} */ record) => record.map((e) => `${e.path}=${e.kind}${e.hash ? `@${e.hash}` : ''}`).join(',');
+const readLinks = (/** @type {string | null} */ file) => /** @type {RegExpExecArray[]} */ ((lineOf(file, 'links') || []).map((s) => /^(skills\/([^/=]+)|agents\/([^/=]+?)(?:\.md)?)=(symlink|junction|copy)(?:@([0-9a-f]{64}))?$/.exec(s))
+    .filter((m) => m && validItemName(m[2] || m[3]) && (m[4] === 'copy') === Boolean(m[5]))).map((m) => ({ path: m[1], kind: m[4], hash: m[5] || '' }));
+const readPickLine = (/** @type {string | null} */ file, /** @type {string} */ key) =>
 {
     const items = lineOf(file, key);
-    return items && items.map((s) => s.split('/')).filter((p) => p.length === 2 && ['skill', 'agent', 'rule'].includes(p[0]) && validItemName(p[1]))
+    return items && items.map((s) => s.split('/')).filter((p) => p.length === 2 && ['skill', 'agent', 'rule'].includes(/** @type {string} */ (p[0])) && validItemName(p[1]))
         .map(([c, n]) => `${c} ${n}`);
 };
-const readMemberPicks = (file) => readPickLine(file, 'member-picks');
+const readMemberPicks = (/** @type {string | null} */ file) => readPickLine(file, 'member-picks');
 // The items a root's store holds only for a set-aside child's keep (`kept-only: skill/<name>,...`), a subset of member-picks.
-const readKeptOnly = (file) => readPickLine(file, 'kept-only');
+const readKeptOnly = (/** @type {string | null} */ file) => readPickLine(file, 'kept-only');
 
+/** @param {string | null} file */
 function readOwnEnv(file)
 {
     const items = lineOf(file, 'own-env');
@@ -432,14 +549,15 @@ function readOwnEnv(file)
 }
 
 // 'declined' when the D5 ask was answered 'Leave it' for this project, else ''.
-const readInstructionsBoth = (file) => ((lineOf(file, 'instructions-both') || [])[0] === 'declined' ? 'declined' : '');
+const readInstructionsBoth = (/** @type {string | null} */ file) => ((lineOf(file, 'instructions-both') || [])[0] === 'declined' ? 'declined' : '');
 // True when a join answered between runs left this project's 2.12 values in settings for the next run to prune
 // (workspace.js pruneChained under `seeds`); the stamp that run writes carries no such line.
-const readJoinPrune = (file) => (lineOf(file, 'join-prune') || [])[0] === 'settings';
+const readJoinPrune = (/** @type {string | null} */ file) => (lineOf(file, 'join-prune') || [])[0] === 'settings';
 
 // One `key: value` line set, replaced or (value null) removed in place, the rest of the stamp left byte for byte - for
 // the workspace CLI, which answers an ask between installer runs. A new line goes before `library-skills:`. True when
 // the file changed.
+/** @param {string} file @param {string} key @param {string | null} value */
 function markLine(file, key, value)
 {
     let text;
@@ -462,10 +580,11 @@ function markLine(file, key, value)
 // I3 (R47): the `scope:` line alone - what `update` with no `--scope` resolves against, since the
 // stamp is the only record of what the LAST install actually used (args.js leaves the flag '' rather
 // than default it, exactly like docsVersioning/memoryLevel already do).
+/** @param {string | null} file */
 function readStampScope(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return ''; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return ''; }
     return ((/^scope: (.*)$/m.exec(text) || [])[1] || '').trim();
 }
 
@@ -474,16 +593,17 @@ function readStampScope(file)
 // compare. A stamp with skills/agents but no `library-rules:` line (a pre-R29 release) still reads
 // as a stamp - rules just come back empty, so the first update after this release records fresh
 // hashes instead of every rule reading as missing or drift.
+/** @param {string | null} file */
 function readLibrary(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return null; }
     if (!/^library-(skills|agents|rules):/m.test(text)) return null;
     // Review finding 4: the N1 rule - a stamp is project text, and these names reach path joins and the
     // uninstall's removal, so a name of any other shape than the installer's own is dropped here, and
     // counted (`invalid`: library-check reports a corrupted stamp as a finding).
     let invalid = 0;
-    const map = (key) => Object.fromEntries(((new RegExp(`^${key}: (.*)$`, 'm').exec(text) || [])[1] || '')
+    const map = (/** @type {string} */ key) => Object.fromEntries(((new RegExp(`^${key}: (.*)$`, 'm').exec(text) || [])[1] || '')
         .split(',').map((s) => s.trim()).filter((s) => s.includes('=')).map((s) => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)])
         .filter(([name]) => { if (validItemName(name)) return true; invalid += 1; return false; }));
     return {
@@ -495,10 +615,11 @@ function readLibrary(file)
 // When the last run wrote the stamp, in ms: its `installed-ms:` line (precise), else - a stamp from before 2.1.6 -
 // its whole-second `installed:` line, not precise; NaN when there is neither. The account-file loss check compares a
 // CLI backup's own millisecond stamp with it (mcp.accountLoss).
+/** @param {string | null} file */
 function readInstalledAt(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return { ms: NaN, precise: false }; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return { ms: NaN, precise: false }; }
     const exact = Number(((/^installed-ms: (\d+)$/m.exec(text) || [])[1]) || NaN);
     if (Number.isFinite(exact)) return { ms: exact, precise: true };
     return { ms: Date.parse(((/^installed: (.*)$/m.exec(text) || [])[1] || '').trim()), precise: false };
@@ -506,29 +627,32 @@ function readInstalledAt(file)
 
 // The release the last install recorded (`version:`), or '' - no stamp, or none on it. Read from any
 // stamp: the retirements key on it.
+/** @param {string | null} file */
 function readVersion(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return ''; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return ''; }
     return ((/^version: (.*)$/m.exec(text) || [])[1] || '').trim();
 }
 
 // The route the last run delivered the hooks by - `copy` or `plugin`, else null (no stamp, no line, or
 // a value this release does not write).
+/** @param {string | null} file */
 function readHooksRoute(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return null; }
     const route = ((/^hooks-route: (.*)$/m.exec(text) || [])[1] || '').trim();
     return route === 'copy' || route === 'plugin' ? route : null;
 }
 
 // The route the last run delivered the SEATS by - `library`, `copy` or `plugin` - else null: no stamp, or one from
 // before 2.1.0 (its core carried the always closure).
+/** @param {string | null} file */
 function readSeatsRoute(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return null; }
     const route = ((/^seats-route: (.*)$/m.exec(text) || [])[1] || '').trim();
     return route === 'copy' || route === 'plugin' || route === 'library' ? route : null;
 }
@@ -536,41 +660,45 @@ function readSeatsRoute(file)
 // The `stood-down` record - [] with no stamp or no line. An entry of any other shape is not ours and is
 // dropped, so a hand-edited line can never make a run enable something at a scope it did not name.
 const STOOD_DOWN = /^(project|local):([\w.-]+@[\w.-]+)$/;
+/** @param {string | null} file */
 function readStoodDown(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return []; }
     const m = /^stood-down:(.*)$/m.exec(text);
     if (!m) return [];
-    return m[1].split(',').map((s) => STOOD_DOWN.exec(s.trim())).filter(Boolean).map(([, scope, spec]) => ({ scope, spec }));
+    return /** @type {RegExpExecArray[]} */ (/** @type {string} */ (m[1]).split(',').map((s) => STOOD_DOWN.exec(s.trim())).filter(Boolean)).map(([, scope, spec]) => ({ scope, spec }));
 }
 // The `tool-ignores` record - {} with no stamp or no line; only the files tool-ignores.mts knows, so a hand-edited line
 // never names a path the run would write or delete.
+/** @param {string | null} file */
 function readToolIgnores(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return {}; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return {}; }
     const m = /^tool-ignores:(.*)$/m.exec(text);
     if (!m) return {};
     const known = require('./tool-ignores.mts').TOOLS.map((t) => t.file);
-    return Object.fromEntries(m[1].split(',').map((s) => /^([^=]+)=(created|appended)$/.exec(s.trim())).filter((e) => e && known.includes(e[1])).map(([, f, how]) => [f, how]));
+    return Object.fromEntries(/** @type {RegExpExecArray[]} */ (/** @type {string} */ (m[1]).split(',').map((s) => /^([^=]+)=(created|appended)$/.exec(s.trim())).filter((e) => e && known.includes(/** @type {string} */ (e[1])))).map(([, f, how]) => [f, how]));
 }
 // The `mcp-denied` record - [] with no stamp or no line; an entry of any other shape is dropped, so a hand-edited
 // line never makes a run lift an entry from a file it did not name.
+/** @param {string | null} file */
 function readMcpDenied(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return []; }
     const m = /^mcp-denied:(.*)$/m.exec(text);
     if (!m) return [];
-    return m[1].split(',').map((s) => /^(project|local):(.+)$/.exec(s.trim())).filter((e) => e && validItemName(e[2])).map(([, scope, name]) => ({ scope, name }));
+    return /** @type {RegExpExecArray[]} */ (/** @type {string} */ (m[1]).split(',').map((s) => /^(project|local):(.+)$/.exec(s.trim())).filter((e) => e && validItemName(e[2]))).map(([, scope, name]) => ({ scope, name }));
 }
 // The data lines - { root: '' when none, pending: [], secrets } with no stamp or none of them. `secrets` is item 3's
 // `secrets: dual <by>` as { by } (`by` '' for a bare line), null with none or any other value.
+/** @param {string | null} file */
 function readDataLines(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return { root: '', pending: [], secrets: null }; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return { root: '', pending: [], secrets: null }; }
     const dr = require('../../stack/mcp/data-root.js');
     const dual = /^secrets: *dual(?: +(\S+))? *$/m.exec(text);
     return { root: dr.readRootLine(text), pending: dr.readPending(text), secrets: dual ? { by: dual[1] || '' } : null };
@@ -580,10 +708,11 @@ function readDataLines(file)
 // settings file, so a later run retries it there whatever the stamp's release (alfred-code.js liftMemorySwitchOff). '' with no
 // stamp, no line or a file name that is neither settings file.
 const MEMORY_LIFT_FILES = ['settings.json', 'settings.local.json'];
+/** @param {string | null} file */
 function readMemoryLift(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return ''; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return ''; }
     const named = (/^memory-lift: *pending +(\S+) *$/m.exec(text) || [])[1] || '';
     return MEMORY_LIFT_FILES.includes(named) ? named : '';
 }
@@ -591,12 +720,12 @@ function readMemoryLift(file)
 // The record lines a run keeps for the next one: [] with no stamp or no line. E-batch ab-C5: `untrack-told: <path>,<path>` -
 // the tracked state files under the ignored data root an earlier run named with their `git rm --cached` command
 // (docs.migrateLayout), so it names each once.
-const recordReader = (key) => (file) =>
+const recordReader = (/** @type {string} */ key) => (/** @type {string | null} */ file) =>
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return []; }
     const m = new RegExp(`^${key}: *(.*?) *$`, 'm').exec(text);
-    return m ? m[1].split(',').map((p) => p.trim()).filter(Boolean) : [];
+    return m ? /** @type {string} */ (m[1]).split(',').map((p) => p.trim()).filter(Boolean) : [];
 };
 const readUntrackTold = recordReader('untrack-told');
 const readAnsweredEnv = recordReader('answered-env');
@@ -605,14 +734,16 @@ const readCreatedDirs = recordReader('created-dirs');
 
 // The instruction file's name the user answered (`instructions-file: agents|claude`) - '' with no stamp, no line or a
 // garbage one: an install from 2.9.0 or earlier was never asked, so its first update asks (seeds.instructionsFileLine).
+/** @param {string | null} file */
 function readInstructionsAnswer(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return ''; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return ''; }
     return (/^instructions-file: *(agents|claude) *$/m.exec(text) || [])[1] || '';
 }
 
 // The name the install works with: the answer, else AGENTS.md.
+/** @param {string | null} file */
 function readInstructionsFile(file)
 {
     return readInstructionsAnswer(file) || 'agents';
@@ -629,6 +760,7 @@ function readInstructionsFile(file)
 // prune that is about to happen (or has already happened): a later full writeStamp overwrites it the
 // normal way when the run completes cleanly. A run with no stamp yet (a fresh install) has nothing to
 // patch - and nothing a prune could make stale either, since there is no PREVIOUS route recorded.
+/** @param {string} file @param {string} route */
 function markHooksRoute(file, route)
 {
     if (!file) return false;
@@ -644,20 +776,22 @@ function markHooksRoute(file, route)
 
 // --- initialised (Task 18a I1) -------------------------------------------------------------------
 const INIT_LINE = /^initialised: *(.*)$/m;
-const isoSeconds = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+const isoSeconds = (/** @type {Date} */ d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 // The raw value of the stamp's `initialised:` line, or null (no stamp, or one from before the line).
+/** @param {string | null} file */
 function readInitialised(file)
 {
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+    try { text = fs.readFileSync(/** @type {string} */ (file), 'utf8'); } catch { return null; }
     const m = INIT_LINE.exec(text);
-    return m ? m[1].trim() || null : null;
+    return m ? /** @type {string} */ (m[1]).trim() || null : null;
 }
 
-const isInitialised = (value) => Boolean(value) && value !== 'pending';
+const isInitialised = (/** @type {unknown} */ value) => Boolean(value) && value !== 'pending';
 
 // What this run's stamp records: the line carried, else `pending`.
+/** @param {{ claudeDir: string }} options */
 function initialisedValue({ claudeDir })
 {
     const { read } = stampFile(claudeDir);
@@ -671,10 +805,11 @@ const accountDir = (env = process.env) => env.CLAUDE_CONFIG_DIR
 // The checkout that holds this directory's install record - the prelude's own record list over the
 // prelude's own checkouts (the dir, its git top level, a worktree's main checkout), so the router and
 // the hooks' GATE 4 can never disagree about WHETHER a tree is set up (R90 N2) - or null.
+/** @param {string} projectRoot */
 function recordCheckout(projectRoot)
 {
     const { INSTALL_RECORDS, checkoutsOf } = require(path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.js'));
-    const holds = (at) => INSTALL_RECORDS.some((record) => fs.existsSync(path.join(at, '.claude', ...record)));
+    const holds = (/** @type {string} */ at) => INSTALL_RECORDS.some((/** @type {string[]} */ record) => fs.existsSync(path.join(at, '.claude', ...record)));
     const roots = checkoutsOf(path.resolve(projectRoot));
     return { roots, at: roots.find(holds) || null };
 }
@@ -683,6 +818,7 @@ function recordCheckout(projectRoot)
 // `checkoutsOf` gives the hooks, seam delta 2) and the top, last - the trees a run started here reads and writes. A
 // worktree's main checkout is not among them: every installer layer, the preflight and library-check read the tree
 // the run is in.
+/** @param {string} projectRoot */
 function ownCheckouts(projectRoot)
 {
     const dir = path.resolve(projectRoot);
@@ -702,6 +838,7 @@ function ownCheckouts(projectRoot)
 // checkout's record), but no command can act on it from here: every reader after a command's gate
 // reads the worktree's own `.claude`, which is empty, so update named setup and setup named update
 // (measured). The commands stop on it instead, naming the checkout to run them from.
+/** @param {string} projectRoot */
 function worktreeMain(projectRoot)
 {
     const { at } = recordCheckout(projectRoot);
@@ -720,19 +857,22 @@ function worktreeMain(projectRoot)
 // project's as often as the stack's, and a tree an uninstall left (a changed env key kept) beside them is no
 // install to take over.
 const STACK_ENV_KEY = /^ALFRED_CODE_/;
+/** @param {string} root @param {{ manifest?: object | undefined }} [options] */
 function legacySignature(root, { manifest } = {})
 {
+    /** @type {StackNamesShape} */
     let names;
+    /** @type {(kind: 'skills' | 'agents' | 'rules' | 'hooks') => (n: string) => boolean} */
     let own;
     try
     {
         const layer = require('./manifest.mts');
-        names = layer.stackNames(manifest || layer.loadManifest(path.join(__dirname, '..', '..')));
+        names = layer.stackNames(/** @type {Parameters<typeof layer.stackNames>[0] | undefined} */ (manifest) || layer.loadManifest(path.join(__dirname, '..', '..')));
         own = (kind) => (n) => layer.stackOwnName(names, kind, n);
     }
     catch { return false; }
     const claudeDir = path.join(root, '.claude');
-    const list = (dir, test) => { try { return fs.readdirSync(path.join(claudeDir, dir), { withFileTypes: true }).filter(test).map((d) => d.name); } catch { return []; } };
+    const list = (/** @type {string} */ dir, /** @type {(d: import('node:fs').Dirent) => boolean} */ test) => { try { return fs.readdirSync(path.join(claudeDir, dir), { withFileTypes: true }).filter(test).map((d) => d.name); } catch { return []; } };
     const hooks = list('hooks', (d) => d.isFile() && d.name.endsWith('.js')).some((f) => names.hooks.has(f.replace(/\.js$/, '')));
     const envKeys = ['settings.json', 'settings.local.json'].some((file) =>
     {
@@ -751,6 +891,7 @@ function legacySignature(root, { manifest } = {})
 
 // No install record in this directory's checkouts, and the legacy signature in the dir or its git top level
 // - the trees a run started here installs into. The router, the preflight and the installer all ask this.
+/** @param {string} projectRoot @param {{ manifest?: object | undefined }} [options] */
 function legacyUnstamped(projectRoot, { manifest } = {})
 {
     if (recordCheckout(projectRoot).at) return false;
@@ -761,6 +902,7 @@ function legacyUnstamped(projectRoot, { manifest } = {})
 // initialised) | initialised. The stamp is read in the checkout that holds the record.
 // worktree-of-installed is R95 above - the CLI prints the main checkout's path after it.
 // legacy-unstamped is the record-less copy-route install above, update's to take.
+/** @param {string} projectRoot */
 function installState(projectRoot)
 {
     const { at } = recordCheckout(projectRoot);
@@ -775,16 +917,18 @@ function installState(projectRoot)
 // no stamp, no line, a hand-edited value - as `project`, the floor every scope always had. Read in the
 // tree the command runs in, never a worktree's main checkout (R95 stops those before this read).
 const SCOPES = ['project', 'user', 'local'];
+/** @param {string} projectRoot */
 function installScope(projectRoot)
 {
     const own = ownCheckouts(projectRoot);
-    const read = stampFile(path.join(own[own.length - 1], '.claude')).read;
+    const read = stampFile(path.join(/** @type {string} */ (own[own.length - 1]), '.claude')).read;
     const raw = read ? readStampScope(read).toLowerCase() : '';
     const scope = raw === 'global' ? 'user' : raw;
     return SCOPES.includes(scope) ? scope : 'project';
 }
 
 // init's mark, in place: the line replaced, or added. No stamp, nothing written (false).
+/** @param {string} claudeDir @param {Date} [now] */
 function markInitialised(claudeDir, now = new Date())
 {
     const { read } = stampFile(claudeDir);
@@ -817,7 +961,7 @@ if (require.main === module)
     {
         const claudeDir = path.join(recordCheckout(at).at || at, '.claude');
         if (!markInitialised(claudeDir)) { console.log('initialised: not written - no stamp here; run /alfred-code:init where the project is installed'); process.exit(1); }
-        console.log(`initialised: ${readInitialised(stampFile(claudeDir).read)}`);
+        console.log(`initialised: ${readInitialised(/** @type {string} */ (stampFile(claudeDir).read))}`);
         process.exit(0);
     }
     if (cmd !== 'state') { console.error('usage: stamp.js state|scope|mark [projectRoot]'); process.exit(2); }

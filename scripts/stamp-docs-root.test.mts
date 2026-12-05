@@ -20,7 +20,7 @@ function writeStamp(claudeDir: string, rulesHash: Record<string, string | null>)
 {
     fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({
         repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'a'.repeat(40), version: '1.0.0', installed: '2026-09-24T00:00:00Z',
-        action: 'install', scope: 'project', hooks: [], alwaysRules: [], alwaysMcps: [], picked: {},
+        action: 'install', scope: 'project', hooks: [], alwaysRules: [], picked: {},
         library: { skills: {}, agents: {}, rules: rulesHash },
     }));
 }
@@ -428,7 +428,7 @@ test('a local-scope install: the root comes from settings.local.json and the ver
     const localFile = path.join(claudeDir, 'settings.local.json');
     const stampScope = (scope: string): void => fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({
         repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'a'.repeat(40), version: '2.0.0', installed: '2026-09-25T00:00:00Z',
-        action: 'install', scope, hooks: [], alwaysRules: [], alwaysMcps: [], picked: {}, library: { skills: {}, agents: {}, rules: {} },
+        action: 'install', scope, hooks: [], alwaysRules: [], picked: {}, library: { skills: {}, agents: {}, rules: {} },
     }));
     try
     {
