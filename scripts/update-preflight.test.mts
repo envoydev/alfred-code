@@ -1,19 +1,27 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { putWorkspace, readWorkspaceRecord } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { putWorkspace, readWorkspaceRecord } from './workspace-fixture.mts';
 
-const SCRIPT = path.join(__dirname, 'update-preflight.js');
+const require = createRequire(import.meta.url);
+
+const SCRIPT = path.join(import.meta.dirname, 'update-preflight.js');
 
 // A credential-shaped value, so the 'names only' assertion below is a real test: this is what
 // leaked into a transcript twice when the command read the env block with a plain dump.
 const FAKE_TOKEN = 'sntrys_' + 'A'.repeat(48);
 
-const FIXTURE = { files: [
+interface Fixture { files: { status: string; filename: string; previous_filename?: string }[] }
+interface ScaffoldOptions { migrations?: unknown[]; settings?: Record<string, unknown> | null; stamp?: string | null; fixture?: Fixture }
+interface RunResult { out: string; code: number }
+interface RespellRenamedModule { respellRenamed(input: { projectRoot: string; renamed: unknown; log: (message: string) => void; note: () => void }): void }
+type WorkspaceInput = Parameters<typeof putWorkspace>[1];
+
+const FIXTURE: Fixture = { files: [
     { status: 'modified', filename: 'stack/skills/csharp/SKILL.md' },
     { status: 'modified', filename: 'stack/skills/dotnet/SKILL.md' },
     // a second file of the SAME skill is still one skill changed (measured: skills=108 against 78 shipped)
@@ -25,18 +33,18 @@ const FIXTURE = { files: [
     { status: 'modified', filename: 'README.md' },
 ] };
 
-function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa111\nversion: 0.2.60\n', fixture = FIXTURE } = {})
+function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa111\nversion: 0.2.60\n', fixture = FIXTURE }: ScaffoldOptions = {})
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-'));
     const snap = path.join(root, 'repo');
     fs.mkdirSync(path.join(snap, 'scripts', 'install'), { recursive: true });
     fs.mkdirSync(path.join(snap, 'meta'), { recursive: true });
-    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(__dirname, 'stamp-compare.js'), path.join(snap, 'scripts', 'stamp-compare.js'));
-    fs.copyFileSync(path.join(__dirname, 'install', 'source.mts'), path.join(snap, 'scripts', 'install', 'source.mts'));
-    fs.copyFileSync(path.join(__dirname, 'install', 'brand.mts'), path.join(snap, 'scripts', 'install', 'brand.mts')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(snap, 'scripts', 'install', f));
+    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(import.meta.dirname, 'stamp-compare.js'), path.join(snap, 'scripts', 'stamp-compare.js'));
+    fs.copyFileSync(path.join(import.meta.dirname, 'install', 'source.mts'), path.join(snap, 'scripts', 'install', 'source.mts'));
+    fs.copyFileSync(path.join(import.meta.dirname, 'install', 'brand.mts'), path.join(snap, 'scripts', 'install', 'brand.mts')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(import.meta.dirname, 'install', f), path.join(snap, 'scripts', 'install', f));
     // The compare makes its stdio blocking through the prelude a release snapshot carries beside it.
     fs.mkdirSync(path.join(snap, 'stack', 'hooks'), { recursive: true });
-    fs.copyFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js'), path.join(snap, 'stack', 'hooks', 'hook-prelude.js'));
+    fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.js'), path.join(snap, 'stack', 'hooks', 'hook-prelude.js'));
     fs.writeFileSync(path.join(snap, 'RELEASE-SOURCE'), 'sha: bbb222\nversion: 0.2.70\n');
     fs.writeFileSync(path.join(snap, 'meta', 'migrations.json'), JSON.stringify({ _comment: 'x'.repeat(2000), migrations }));
 
@@ -49,10 +57,10 @@ function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa111\nvers
     return { snap, install, fixtureFile };
 }
 
-function run(args, env = process.env)
+function run(args: string[], env: NodeJS.ProcessEnv = process.env): RunResult
 {
     try { return { out: execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8', env }), code: 0 }; }
-    catch (e) { return { out: e.stdout, code: e.status }; }
+    catch (e) { const failure = e as { stdout: string; status: number }; return { out: failure.stdout, code: failure.status }; }
 }
 
 test('ONE call carries the compare contract, the changed classes, the fired migrations and the env key names', () => {
@@ -120,7 +128,7 @@ test('a preflight settings_env_value row matches a key only .variables holds', (
     const s = scaffold({ migrations, settings: { env: {} } });
     fs.mkdirSync(path.join(s.install, '.alfred'), { recursive: true });
     fs.writeFileSync(path.join(s.install, '.alfred', '.variables'), 'ALFRED_CODE_SCORING_LEVEL=70\nALFRED_CODE_HISTORY=4\n');
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(s.install, 'no-account') };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(s.install, 'no-account') };
     for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
     const out = run(['--snapshot', s.snap, '--root', s.install, '--fixture', s.fixtureFile], env).out;
     assert.match(out, /^migration: level-reseed\tsettings_env_value$/m, out);
@@ -167,8 +175,8 @@ test('settings_hook_wired reads the wiring, not a file; the matcher scopes it', 
 // may still sit in settings.json - the detect fires on either file, each holding hooks of its own.
 test('a settings_hook_wired migration fires on a wiring settings.local.json holds at project scope', () => {
     const migrations = [{ id: 'unwire-one-matcher', detect: { settings_hook_wired: 'guard-stop-contract.js::AskUserQuestion' } }];
-    const wire = (event) => ({ hooks: { [event]: [{ hooks: [{ command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-stop-contract.js"' }] }] } });
-    for (const [shared, local] of [[wire('Stop'), wire('AskUserQuestion')], [wire('AskUserQuestion'), wire('Stop')]])
+    const wire = (event: string) => ({ hooks: { [event]: [{ hooks: [{ command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-stop-contract.js"' }] }] } });
+    for (const [shared, local] of [[wire('Stop'), wire('AskUserQuestion')], [wire('AskUserQuestion'), wire('Stop')]] satisfies [Record<string, unknown>, Record<string, unknown>][])
     {
         const a = scaffold({ migrations, settings: shared, stamp: 'sha: aaa111\nversion: 0.2.60\nscope: project\n' });
         fs.writeFileSync(path.join(a.install, '.claude', 'settings.local.json'), JSON.stringify(local));
@@ -202,13 +210,13 @@ test('the compare exit codes pass through unchanged, and the preflight still rep
 });
 
 test('the shipped catalog parses under the shipped detect vocabulary - every entry has a known kind', () => {
-    const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'migrations.json'), 'utf8'));
+    const catalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'migrations.json'), 'utf8'));
     const known = new Set(['file_exists', 'settings_env_key', 'settings_env_value', 'settings_env_all', 'settings_hook_wired']);
     for (const e of catalog.migrations)
     {
         const kinds = Object.keys(e.detect || {});
         assert.strictEqual(kinds.length, 1, `${e.id} declares exactly one detect kind`);
-        assert.ok(known.has(kinds[0]), `${e.id} uses a detect kind the preflight implements (${kinds[0]})`);
+        assert.ok(known.has(kinds[0] ?? ''), `${e.id} uses a detect kind the preflight implements (${kinds[0]})`);
     }
 });
 
@@ -241,7 +249,7 @@ test('policy-rev: none when the generated rule is not installed', () => {
 });
 
 // The shipped policy is the awareness capture's agents reference; the installed one its doc, or a rule it replaced.
-const policyAt = (snap) =>
+const policyAt = (snap: string): string =>
 {
     const f = path.join(snap, 'stack', 'skills', 'capture-awareness', 'references', 'agents.md');
     fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -311,8 +319,8 @@ test('--log mode: restart no and no warn lines on a clean, MCP-less, hook-less r
 // `mcps=<n>` is the selection's size, printed on every run (measured 3 on the plugin route and on the MCP copy route
 // alike), and the delta's `--hooks 3` counted although the stamp read `hooks-route: plugin` and the session already ran
 // that release's hooks from the plugin cache.
-const SNAP_VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
-function logCase(lines, { route = 'plugin', running = SNAP_VERSION } = {})
+const SNAP_VERSION: string = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+function logCase(lines: string[], { route = 'plugin', running = SNAP_VERSION }: { route?: string | null; running?: string | null } = {}): (extra?: string[]) => string | undefined
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-log-'));
     const log = path.join(dir, 'install.log');
@@ -354,8 +362,8 @@ test('--log mode: a hook delta owes a restart only where the session does not al
 // 2026-11-10: update's walk passed `--running "${CLAUDE_PLUGIN_ROOT}"`, which the Bash tool expands to '' - the release
 // check was silently dropped. The walk passes the RESOLVED line's `running=` version now; `?` or empty is no check.
 test('--log mode: --running takes the version the session loaded', () => {
-    const at = (running, extra = []) => logCase([], { running: null })(['--running', running, ...extra]);
-    const [maj, min, pat] = SNAP_VERSION.split('.').map(Number);
+    const at = (running: string, extra: string[] = []) => logCase([], { running: null })(['--running', running, ...extra]);
+    const [maj, min, pat = 0] = SNAP_VERSION.split('.').map(Number);
     const older = `${maj}.${min}.${Math.max(0, pat - 1) === pat ? pat + 1 : pat - 1}`;
     assert.strictEqual(at(older), 'yes', 'another release than the snapshot: a restart');
     assert.strictEqual(at(`v${older}`), 'yes', 'a v-prefixed version reads the same');
@@ -446,7 +454,7 @@ test('new items: a core item arrives, a library item is offered, the user\'s off
     ]);
     // a renamed line with no old copy on disk is a plain offer; its closure copies a library skill
     // the project lacks, so the recommendation is leave and the copy is named
-    assert.match(rows.find((r) => r.startsWith('new: rule sql-conventions')), /^new: rule sql-conventions\toffer\t-\tleave\tcopies=[a-z-]+(,[a-z-]+)*$/);
+    assert.match(rows.find((r) => r.startsWith('new: rule sql-conventions')) ?? '', /^new: rule sql-conventions\toffer\t-\tleave\tcopies=[a-z-]+(,[a-z-]+)*$/);
 });
 
 // N6 (re-review): Claude Code puts settings.local.json's env into every process it starts, so a route
@@ -458,7 +466,7 @@ test('new items: a seat is offered the same on every route, whatever settings.lo
     // A seat is a copy on every route since it left the core, so the route (which derive-state's own N6 test reads) no longer shows in its row.
     const fixture = { files: [{ status: 'added', filename: 'stack/agents/evidence-gatherer.md' }] };
     const env = { ...process.env, ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-    const verdict = ({ local, stamp }) =>
+    const verdict = ({ local, stamp }: { local: boolean; stamp?: string }) =>
     {
         const { snap, install, fixtureFile } = scaffold({ fixture, settings: { env: {} }, ...(stamp ? { stamp } : {}) });
         if (local) fs.writeFileSync(path.join(install, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' } }));
@@ -476,7 +484,7 @@ test('new items: a seat is offered the same on every route, whatever settings.lo
 test('new items: a relative --root and --settings still read the stamp\'s ledgered local route (the copy route)', () => {
     const fixture = { files: [{ status: 'added', filename: 'stack/agents/evidence-gatherer.md' }] };
     const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
-    const { valueHash } = require('./install/stamp.js');
+    const { valueHash } = require('./install/stamp.js') as typeof import('./install/stamp.js');
     const { snap, install, fixtureFile } = scaffold({ fixture, settings: { env: {} }, stamp: `sha: aaa111\nversion: 0.2.60\nmanaged-env: settings.local.json:${KEY}=${valueHash('false')}\n` });
     fs.writeFileSync(path.join(install, '.claude', 'settings.local.json'), JSON.stringify({ env: { [KEY]: 'false' } }));
     const listing = path.join(install, 'listing.json');
@@ -485,7 +493,7 @@ test('new items: a relative --root and --settings still read the stamp\'s ledger
     delete env[KEY];
     const cwd = path.dirname(install);
     const out = execFileSync('node', [SCRIPT, '--snapshot', snap, '--root', 'project', '--settings', path.join('project', '.claude', 'settings.json'), '--fixture', fixtureFile, '--listing', listing], { encoding: 'utf8', env, cwd });
-    assert.match(/^new: agent evidence-gatherer\t.*$/m.exec(out)[0], /^new: agent evidence-gatherer\toffer\t-/, 'the ledgered copy route is read, not the plugin route');
+    assert.match((/^new: agent evidence-gatherer\t.*$/m.exec(out) ?? [''])[0], /^new: agent evidence-gatherer\toffer\t-/, 'the ledgered copy route is read, not the plugin route');
 });
 
 test('new items: a library skill the project already copied makes the rule that pulls it the free take', () => {
@@ -495,7 +503,7 @@ test('new items: a library skill the project already copied makes the rule that 
     const before = run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile, '--listing', listing]).out;
     const copies = /^new: rule sql-conventions\toffer\t-\tleave\tcopies=(\S+)$/m.exec(before);
     assert.ok(copies, before);
-    for (const name of copies[1].split(','))
+    for (const name of (copies[1] ?? '').split(','))
     {
         fs.mkdirSync(path.join(install, '.claude', 'skills', name), { recursive: true });
         fs.writeFileSync(path.join(install, '.claude', 'skills', name, 'SKILL.md'), '---\nname: x\n---\n');
@@ -531,7 +539,7 @@ test('new items: a compare naming no shipped item never calls `claude plugin lis
         assert.match(out, /^new: none$/m);
         assert.ok(!fs.existsSync(calls), 'the CLI was called for nothing');
     }
-    catch (e) { if (e.stdout === undefined) throw e; assert.fail(e.stdout); }
+    catch (e) { const failure = e as { stdout?: string }; if (failure.stdout === undefined) throw e; assert.fail(failure.stdout); }
     finally { fs.rmSync(bin, { recursive: true, force: true }); }
 });
 
@@ -553,15 +561,16 @@ test('new items: a real rename line carries its old name, and an old copy on dis
 // names its old spelling: a library copy on disk is carried (renamed), never offered, and a core one
 // arrives. The old names come from the map, never spelled here.
 test('new items: the snapshot\'s renamed map names the old spelling when the compare saw only an add', () => {
-    const { loadManifest } = require('./install/manifest.mts');
-    const renamed = loadManifest(path.join(__dirname, '..')).renamed;
-    const oldOf = (to) => Object.keys(renamed.skills).find((k) => renamed.skills[k] === to);
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
+    const oldOf = (to: string) => Object.keys(renamed.skills).find((k) => renamed.skills[k] === to);
     const { snap, install, fixtureFile } = scaffold({ fixture: { files: [
         { status: 'added', filename: 'stack/skills/capture-usage-report/SKILL.md' },
         { status: 'added', filename: 'stack/skills/task-solve/SKILL.md' },
     ] } });
     fs.writeFileSync(path.join(snap, 'meta', 'stack-manifest.json'), JSON.stringify({ renamed }));
     const old = oldOf('capture-usage-report');
+    assert.ok(old !== undefined);
     fs.mkdirSync(path.join(install, '.claude', 'skills', old), { recursive: true });
     fs.writeFileSync(path.join(install, '.claude', 'skills', old, 'SKILL.md'), `---\nname: ${old}\n---\n`);
     const listing = path.join(install, 'listing.json');
@@ -576,11 +585,12 @@ test('new items: the snapshot\'s renamed map names the old spelling when the com
 // disk never held was declined under that name - offering it under the new one presents a declined item
 // as new. A picked old name with no copy is still offered, and a stamp with no picks line judges nothing.
 test('new items: a renamed library item the stamp never picked, with no old copy, is not offered as new', () => {
-    const { loadManifest } = require('./install/manifest.mts');
-    const renamed = loadManifest(path.join(__dirname, '..')).renamed;
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
     const old = Object.keys(renamed.skills).find((k) => renamed.skills[k] === 'capture-usage-report');
+    assert.ok(old !== undefined);
     const fixture = { files: [{ status: 'added', filename: 'stack/skills/capture-usage-report/SKILL.md' }] };
-    const newLines = (stamp) =>
+    const newLines = (stamp: string) =>
     {
         const { snap, install, fixtureFile } = scaffold({ fixture, stamp });
         fs.writeFileSync(path.join(snap, 'meta', 'stack-manifest.json'), JSON.stringify({ renamed }));
@@ -788,7 +798,7 @@ test('changed-here: the release delta narrowed to what this install carries, on 
         { status: 'modified', filename: 'stack/hooks/guard-catastrophic-rm.js' },
         { status: 'modified', filename: 'stack/hooks/model-windows.json' },
     ] };
-    const lay = (install) => {
+    const lay = (install: string) => {
         fs.mkdirSync(path.join(install, '.claude', 'skills', 'csharp'), { recursive: true });
         fs.writeFileSync(path.join(install, '.claude', 'skills', 'csharp', 'SKILL.md'), '---\nname: csharp\n---\n');
         fs.mkdirSync(path.join(install, '.claude', 'rules'), { recursive: true });
@@ -827,10 +837,12 @@ test('changed-here: a truncated compare says it was not counted and never report
 // never reached the ask - it named 26 renamed skill copies, and the installer pruned 34. Every old name of the
 // snapshot's `renamed` map whose copy is on disk is a rename row, listed by the compare or not.
 test('new items: a rename the truncated compare never listed is still a renamed row when its old copy is on disk', () => {
-    const { loadManifest } = require('./install/manifest.mts');
-    const renamed = loadManifest(path.join(__dirname, '..')).renamed;
-    const [[oldA, toA], [oldB, toB]] = Object.entries(renamed.skills).filter(([, to]) => to.startsWith('task-')).slice(0, 2);
-    const files = [{ status: 'renamed', filename: `stack/skills/${toA}/SKILL.md`, previous_filename: `stack/skills/${oldA}/SKILL.md` }];
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
+    const pairs = Object.entries(renamed.skills).filter(([, to]) => to.startsWith('task-')).slice(0, 2);
+    assert.strictEqual(pairs.length, 2);
+    const [[oldA = '', toA = ''] = [], [oldB = '', toB = ''] = []] = pairs;
+    const files: Fixture['files'] = [{ status: 'renamed', filename: `stack/skills/${toA}/SKILL.md`, previous_filename: `stack/skills/${oldA}/SKILL.md` }];
     for (let i = 0; i < 300; i++) files.push({ status: 'modified', filename: `stack/skills/csharp/references/f${i}.md` });
     const { snap, install, fixtureFile } = scaffold({ fixture: { files } });
     fs.writeFileSync(path.join(snap, 'meta', 'stack-manifest.json'), JSON.stringify({ renamed }));
@@ -878,8 +890,10 @@ test('--log mode: the installer\'s renamed and pruned lines are counted, the pru
 test('--respell: the project\'s own instruction file gets a per-line plan, and --apply writes only those lines', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-'));
     try {
-        const renamed = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed;
-        const [from, to] = Object.entries(renamed.skills).find(([, n]) => n === 'capture-usage-report');   // a one-to-one rename: a merged one takes a topic form
+        const renamed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed;
+        const renamedSkill = Object.entries(renamed.skills).find(([, n]) => n === 'capture-usage-report');
+        assert.ok(renamedSkill !== undefined);
+        const [from, to] = renamedSkill;   // a one-to-one rename: a merged one takes a topic form
         const own = [`# Notes`, `Run /${from} after a big change.`, `Keep scripts/${from}.sh as it is.`, `Untouched line.`, ''].join('\r\n');
         fs.mkdirSync(path.join(dir, '.claude'));
         fs.writeFileSync(path.join(dir, '.claude', 'AGENTS.md'), own);
@@ -890,8 +904,8 @@ test('--respell: the project\'s own instruction file gets a per-line plan, and -
         assert.match(dry, /^respell: 1 line\(s\) in 1 file\(s\)$/m, 'a name inside a path is no hit');
         assert.strictEqual(fs.readFileSync(path.join(dir, '.claude', 'AGENTS.md'), 'utf8'), own, 'a dry run writes nothing');
         // the installer's `!!` line counts the same hits the plan lists
-        const logs = [];
-        require('./install/selection.js').respellRenamed({ projectRoot: dir, renamed, log: (m) => logs.push(m), note: () => {} });
+        const logs: string[] = [];
+        (require('./install/selection.js') as RespellRenamedModule).respellRenamed({ projectRoot: dir, renamed, log: (m) => logs.push(m), note: () => {} });
         assert.ok(logs.some((l) => l.includes('.claude/AGENTS.md is yours and names 1 old stack name(s)') && l.includes('update-preflight.js --respell')), logs.join('\n'));
         const applied = run(['--respell', '--apply', '--root', dir]).out;
         assert.match(applied, /^respelled: \.claude\/AGENTS\.md - 1 line\(s\)$/m, applied);
@@ -926,7 +940,7 @@ test('--respell shows the topic form of a merged name', () => {
 test('--respell plans a section-key row', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-keys-'));
     try {
-        const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+        const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
         put('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md', '# Architecture\n\n## Modules\n<!-- id: modules -->\n');
         put('.alfred/docs/awareness/watch.json', '{}\n');
         const plan = '# Plan\n\nSee ARCHITECTURE#modules and docs/ARCHITECTURE.md#deploy.\n';
@@ -952,7 +966,7 @@ test('--respell plans a section-key row', () => {
 test('--respell leaves a ref to a project\'s own ARCHITECTURE.md or ORIENTATION.md', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-own-'));
     try {
-        const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+        const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
         put('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md', '# Architecture\n\n## Modules\n<!-- id: modules -->\n');
         put('.alfred/docs/awareness/ARCHITECTURE-ORIENTATION-AWARENESS.md', '# Orientation\n\n## Start\n<!-- id: start -->\n');
         put('.alfred/docs/awareness/watch.json', '{}\n');
@@ -1028,9 +1042,9 @@ test('update-preflight prints instructions-both: ask in a child', () =>
     const parent = path.dirname(install);
     fs.mkdirSync(path.join(parent, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(parent, '.claude', 'alfred-code.stamp'), 'sha: aaa111\nversion: 0.2.60\n');
-    for (const [dir, record] of [[parent, { children: ['project'] }], [install, { parent: '..' }]]) putWorkspace(dir, record);
+    for (const [dir, record] of [[parent, { children: ['project'] }], [install, { parent: '..' }]] satisfies [string, WorkspaceInput][]) putWorkspace(dir, record);
     fs.writeFileSync(path.join(parent, 'CLAUDE.md'), '# team\n');
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct'), ALFRED_CODE_WORKSPACE: '1' };   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct'), ALFRED_CODE_WORKSPACE: '1' };   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
     delete env.ALFRED_CODE_UNATTENDED;
     const { out } = run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile], env);
     assert.match(out, /^instructions-both: ask$/m, out);
@@ -1041,18 +1055,18 @@ test('update-preflight prints instructions-both: ask in a child', () =>
 
 // The role ask (roles spec D2, AC3, AC4): a nested checkout never asked gets `role-ask never`, a 2.12 `parent none` and
 // any answer end it, and a child whose back-reference was deleted by hand gets `role-ask rejoin`.
-function nestedPreflight({ parentRecord = null, childRecord = null } = {})
+function nestedPreflight({ parentRecord = null, childRecord = null }: { parentRecord?: WorkspaceInput | null; childRecord?: WorkspaceInput | null } = {})
 {
     const { snap, install, fixtureFile } = scaffold();
     const parent = path.dirname(install);
     fs.mkdirSync(path.join(parent, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(parent, '.claude', 'alfred-code.stamp'), 'sha: aaa111\nversion: 0.2.60\n');
     execFileSync('git', ['init', '-q', install]);
-    for (const [dir, record] of [[parent, parentRecord], [install, childRecord]]) if (record !== null) putWorkspace(dir, record);
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct'), ALFRED_CODE_WORKSPACE: '1' };   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
+    for (const [dir, record] of [[parent, parentRecord], [install, childRecord]] satisfies [string, WorkspaceInput | null][]) if (record !== null) putWorkspace(dir, record);
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct'), ALFRED_CODE_WORKSPACE: '1' };   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
     delete env.ALFRED_CODE_UNATTENDED;
-    const full = (extra = {}) => run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile], { ...env, ...extra }).out;
-    const asks = (extra = {}) => run(['--asks', '--root', install], { ...env, ...extra }).out;
+    const full = (extra: NodeJS.ProcessEnv = {}) => run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile], { ...env, ...extra }).out;
+    const asks = (extra: NodeJS.ProcessEnv = {}) => run(['--asks', '--root', install], { ...env, ...extra }).out;
     return { install, parent, env, full, asks };
 }
 
@@ -1078,8 +1092,8 @@ test('AC3: after either answer to role-ask never, two updates print no role-ask 
     for (const answer of ['join:..', 'standalone'])
     {
         const p = nestedPreflight();
-        execFileSync('node', [path.join(__dirname, 'workspace.js'), 'role', '--root', p.install, '--answer', answer], { encoding: 'utf8', env: p.env });
-        const stampText = (d) => { try { return fs.readFileSync(path.join(d, '.claude', 'alfred-code.stamp'), 'utf8'); } catch { return null; } };
+        execFileSync('node', [path.join(import.meta.dirname, 'workspace.js'), 'role', '--root', p.install, '--answer', answer], { encoding: 'utf8', env: p.env });
+        const stampText = (d: string) => { try { return fs.readFileSync(path.join(d, '.claude', 'alfred-code.stamp'), 'utf8'); } catch { return null; } };
         const files = () => [[p.parent, p.install].map((d) => readWorkspaceRecord(d).text), [p.parent, p.install].map(stampText)];
         const before = files();
         for (let i = 0; i < 2; i++) assert.doesNotMatch(p.full() + p.asks(), /^workspace: role-ask/m, `${answer}: update ${i + 1}`);
@@ -1091,7 +1105,7 @@ test('update-preflight prints no workspace line in a project with nothing instal
 {
     const { snap, install, fixtureFile } = scaffold();
     execFileSync('git', ['init', '-q', install]);
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(path.dirname(install), 'acct') };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(path.dirname(install), 'acct') };
     env.ALFRED_CODE_WORKSPACE = '1';   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
     assert.doesNotMatch(run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile], env).out, /^workspace:/m);
     assert.doesNotMatch(run(['--asks', '--root', install], env).out, /^workspace:/m);
@@ -1101,7 +1115,7 @@ test('a child whose child line was deleted by hand gets workspace: role-ask rejo
 {
     const p = nestedPreflight({ parentRecord: {}, childRecord: { parent: '..' } });
     assert.match(p.full(), /^workspace: role-ask rejoin \.\.$/m);
-    const joined = execFileSync('node', [path.join(__dirname, 'workspace.js'), 'role', '--root', p.install, '--answer', 'rejoin'], { encoding: 'utf8', env: p.env });
+    const joined = execFileSync('node', [path.join(import.meta.dirname, 'workspace.js'), 'role', '--root', p.install, '--answer', 'rejoin'], { encoding: 'utf8', env: p.env });
     assert.ok(joined.split('\n').includes(`role: child of .. (${path.basename(p.parent)})`), joined);
     assert.deepStrictEqual(readWorkspaceRecord(p.parent).record.children, ['project']);
     assert.doesNotMatch(p.full(), /^workspace:/m);
@@ -1120,12 +1134,12 @@ test('R063: a declined release-added item the parent holds stays declined in a c
     execFileSync('git', ['init', '-q', install]);
     putWorkspace(parent, { role: 'root', children: ['project'] });
     putWorkspace(install, { parent: '..' });
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct'), ALFRED_CODE_WORKSPACE: '1' };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct'), ALFRED_CODE_WORKSPACE: '1' };
     delete env.ALFRED_CODE_UNATTENDED;
     const listing = path.join(install, 'listing.json');
     fs.writeFileSync(listing, JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true }]));
     const plan = path.join(parent, 'parent.json');
-    fs.writeFileSync(plan, JSON.stringify({ root: require('./install/workspace.js').realKey(parent), failures: 0, skills: ['dotnet-web-backend'], agents: [], rules: [], hooks: [], mcps: [], plugins: [] }));
+    fs.writeFileSync(plan, JSON.stringify({ root: (require('./install/workspace.js') as typeof import('./install/workspace.js')).realKey(parent), failures: 0, skills: ['dotnet-web-backend'], agents: [], rules: [], hooks: [], mcps: [], plugins: [] }));
     const rows = (extra = []) => run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile, '--listing', listing, '--parent-plan', plan, ...extra], env).out.split('\n').filter((l) => l.startsWith('new: '));
     const got = rows();
     assert.match(got.find((r) => r.startsWith('new: skill dotnet-web-backend')) || '', /^new: skill dotnet-web-backend\toffer\t-\ttake\tparent-held$/, got.join('\n'));
@@ -1155,13 +1169,13 @@ test('fixed root: the preflight prints no data-move line and reads a custom root
     fs.writeFileSync(path.join(install, ...R.split('/'), '.variables'), 'ALFRED_CODE_SCORING_LEVEL=70\n');
     fs.mkdirSync(path.join(install, 'legacy', 'docs', 'architecture'), { recursive: true });
     fs.writeFileSync(path.join(install, 'legacy', 'docs', 'architecture', 'ARCHITECTURE.md'), '# arch\n');
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct') };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(parent, 'acct') };
     for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
     env.ALFRED_CODE_WORKSPACE = '1';
     const full = run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile], env).out;
     const asks = run(['--asks', '--root', install], env).out;
     const offers = run(['--offers', '--root', install], env).out;
-    for (const [name, out] of [['the full read', full], ['--asks', asks], ['--offers', offers]]) assert.doesNotMatch(out, /^data-move:/m, `${name}\n${out}`);
+    for (const [name, out] of [['the full read', full], ['--asks', asks], ['--offers', offers]] satisfies [string, string][]) assert.doesNotMatch(out, /^data-move:/m, `${name}\n${out}`);
     for (const out of [full, asks]) assert.match(out, /^docs-move: offer legacy\/docs -> \.alfred\/docs\t/m, out);     // where the run lands them, once it has moved var/data
     assert.match(full, /^workspace: role-ask rejoin \.\.$/m, full);
     assert.match(asks, /^workspace: role-ask rejoin \.\.$/m, asks);
