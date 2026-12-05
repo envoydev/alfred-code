@@ -1,16 +1,18 @@
-'use strict';
 // R106: the five method skills the superpowers pack used to carry are each loaded by a FIXED
 // trigger - a one-line baseline pointer, a seat's `skills:` preload, a flow's Skill call, or a hook
 // (guard-stop-method.test.mts pins the two hook branches) - never by a description alone. This pins
 // every trigger that lives in shipped text, and that the method left the baselines for the skills.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s) => s.replace(/\s+/g, ' ');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const squash = (s: string): string => s.replace(/\s+/g, ' ');
 const graph = JSON.parse(read('meta/stack-graph.json'));
 const agents = fs.readdirSync(path.join(ROOT, 'stack', 'agents')).map((f) => f.replace(/\.md$/, ''));
 
@@ -36,7 +38,7 @@ test('each baseline keeps one pointer per method, in the pinned imperative form,
 });
 
 test('every verifier, implementer and resolver preloads the done gate, every implementer but devops test-first, the resolvers root-cause', () => {
-    const preloads = (seat) => graph.agents[seat].skills;
+    const preloads = (seat: string) => graph.agents[seat].skills;
     const verifiers = agents.filter((a) => a.endsWith('-verifier'));
     const implementers = agents.filter((a) => a.endsWith('-implementer'));
     assert.strictEqual(verifiers.length, 10);
@@ -105,8 +107,8 @@ test('the five method skills are the habits group, and no shipped surface names 
         assert.ok(!fs.existsSync(path.join(ROOT, 'stack', 'skills', 'proj' + `ect-${m}`)), `the old ${m} folder is gone`);
     }
     const old = new RegExp(`\\bproj${'ect'}-(${methods.join('|')})\\b`);
-    const hits = [];
-    const scan = (p) =>
+    const hits: string[] = [];
+    const scan = (p: string) =>
     {
         const st = fs.statSync(p);
         if (st.isDirectory())
@@ -120,7 +122,7 @@ test('the five method skills are the habits group, and no shipped surface names 
             if (old.test(line)) hits.push(`${path.relative(ROOT, p)}:${i + 1}`);
         });
     };
-    for (const rel of ['stack', 'setup-plugin', 'meta', 'scripts', '.claude-plugin', 'README.md', ...require('./claude-docs.mts').claudeDocFiles(), 'docs/alfred-code.html', 'docs/install-footprint.md'])
+    for (const rel of ['stack', 'setup-plugin', 'meta', 'scripts', '.claude-plugin', 'README.md', ...(require('./claude-docs.mts') as typeof import('./claude-docs.mts')).claudeDocFiles(), 'docs/alfred-code.html', 'docs/install-footprint.md'])
         if (fs.existsSync(path.join(ROOT, rel))) scan(path.join(ROOT, rel));
     assert.deepStrictEqual(hits, [], 'a shipped surface still names a habit by its old spelling');
 });
@@ -133,7 +135,7 @@ test('skill writing is this repo\'s own skill, ships in no install, and says wha
     assert.match(body, /^name: skill-authoring$/m, 'it names itself');
     assert.ok(!fs.existsSync(path.join(ROOT, 'stack', 'skills', 'habits-skill-writing')), 'no stack copy left');
     const shipped = JSON.parse(read('meta/stack-manifest.json'));
-    assert.ok(!shipped.skills.some((e) => e.name === 'habits-skill-writing'), 'the catalog lists it no more');
+    assert.ok(!shipped.skills.some((e: { name: string }) => e.name === 'habits-skill-writing'), 'the catalog lists it no more');
     assert.ok(shipped.retired.skills.includes('habits-skill-writing'), 'retired, so an update prunes the copy');
     assert.ok(!Object.values(shipped.renamed.skills).includes('habits-skill-writing'), 'no rename points at it');
     const desc = (body.match(/^description:\s*"?(.*?)"?$/m) || [])[1] || '';
@@ -180,19 +182,19 @@ test('the skill-authoring rule is this repo\'s own: it attaches on skill files a
     assert.ok(!fs.existsSync(path.join(ROOT, 'stack', 'rules', 'skill-authoring.md')), 'no stack copy left');
     const pins = JSON.parse(read('meta/shared-rules.json')).rules;
     for (const key of ['convention-rule-first-action', 'convention-rule-load-receipt'])
-        assert.ok(!pins[key].sites.some((s) => /skill-authoring\.md$/.test(s.file)), `${key} pins no copy outside the stack`);
+        assert.ok(!pins[key].sites.some((s: { file: string }) => /skill-authoring\.md$/.test(s.file)), `${key} pins no copy outside the stack`);
 
     const recs = JSON.parse(read('meta/recommendations.json'));
     assert.ok(!recs.always.rules.includes('skill-authoring'), 'installed nowhere');
     const manifest = JSON.parse(read('meta/stack-manifest.json'));
-    assert.ok(!manifest.rules.some((r) => r.file === 'skill-authoring.md'), 'the manifest ships it no more');
+    assert.ok(!manifest.rules.some((r: { file: string }) => r.file === 'skill-authoring.md'), 'the manifest ships it no more');
     assert.ok(manifest.retired.rules.includes('skill-authoring.md'), 'retired, so an update prunes the copy');
     assert.ok(!graph.rules['skill-authoring'], 'the graph carries no such rule');
-    const globs = JSON.parse(rule.match(/^paths: (\[.*\])$/m)[1]);
+    const globs = JSON.parse((rule.match(/^paths: (\[.*\])$/m) ?? [])[1] ?? '');
 
     // The attach, through the analyzer's own model of a `paths:` glob (the subset the harness honours).
-    const { globToRe } = require('./analyze-usage.js');
-    const attaches = (p) => globs.some((g) => globToRe(g).test(p));
+    const { globToRe } = require('./analyze-usage.js') as typeof import('./analyze-usage.js');
+    const attaches = (p: string) => globs.some((g: string) => globToRe(g).test(p));
     for (const p of ['stack/skills/csharp/SKILL.md', '.claude/skills/my-skill/SKILL.md', 'SKILL.md', '/work/app/skills/api/references/endpoints.md',
         'stack/skills/devops/references/compose.md', 'shared/skills/solve-task/SKILL.md.tmpl'])
         assert.ok(attaches(p), `attaches on ${p}`);
@@ -204,7 +206,7 @@ test('the skill-authoring rule is this repo\'s own: it attaches on skill files a
 test('plugin-packaging is self-contained (it names no stack skill), and the repo notes name the habit instead of the plugin method', () => {
     const raw = read('.claude/skills/plugin-packaging/SKILL.md');
     const pa = squash(raw);
-    const bullet = raw.split('\n').filter((l, i, all) => l.startsWith('- **Skills**') || (i && all[i - 1].startsWith('- **Skills**') && /^  \S/.test(l)));
+    const bullet = raw.split('\n').filter((l, i, all) => l.startsWith('- **Skills**') || (i && all[i - 1]?.startsWith('- **Skills**') && /^  \S/.test(l)));
     // claude-kit owns the file's wrapping (15c04ca wraps the bullet onto a second line); what holds here is that the bullet
     // routes to the skills docs instead of restating the habit.
     assert.ok(bullet.length >= 1, 'the Skills bullet is there');
@@ -226,7 +228,7 @@ test('plugin-packaging is self-contained (it names no stack skill), and the repo
 // place of the body - holds for every habit. Each description says when, and what it is NOT for with
 // where that case goes, and never walks its loop.
 test('the habit descriptions are triggers only - when, and what they are not for with its destination', () => {
-    const retold = {
+    const retold: Record<string, string[]> = {
         'habits-root-cause': ['reproduce', 'hypothesis', 'localize', 'compare with'],
         'habits-clarify': ['one question at a time', '2-3', 'until one reading', 'find its readings'],
         'habits-test-first': ['watch it fail', 'minimal code', 'refactor', 'see it green'],
@@ -248,9 +250,9 @@ test('the habit descriptions are triggers only - when, and what they are not for
 });
 
 test('the solve and diagnose flows load the execution strategy before they decide how the work runs', () => {
-    const body = (n) => squash(read(`stack/skills/${n}/SKILL.md`));
+    const body = (n: string): string => squash(read(`stack/skills/${n}/SKILL.md`));
     const solve = body('task-solve');
-    const at = (text, needle) => text.indexOf(needle);
+    const at = (text: string, needle: string): number => text.indexOf(needle);
     const load = 'load `habits-execution-strategy` (the Skill tool)';
     assert.ok(at(solve, load) > at(solve, '3. **APPROVE**') && at(solve, load) < at(solve, 'The plan is gated.'), 'task-solve loads it before the step-3 mode ask');
     assert.ok(at(solve, '`habits-execution-strategy` load come first') < at(solve, 'Full spec - designed and audited'), 'the merged approval loads it first too');
@@ -332,7 +334,7 @@ test('audit 2026-10-08: the checkpoint carries the test-only carve-out, a templa
     assert.ok(rule.includes('a test-only skip follow `habits-commit-checkpoint`') && !rule.includes(carve), 'the security rule points at the carve-out');
     assert.ok(cp.includes('or when every path in the diff is a test file: verify that from the diff\'s file list') && cp.includes(`\`${carve}\``),
         'the checkpoint, its named home, carries it');
-    const { lintAskTemplates } = require('./lint-skills.js');
+    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     assert.deepStrictEqual(lintAskTemplates([{ file: 'habits-commit-checkpoint', text: raw }]), []);
     const commitAsk = raw.match(/^[ \t]*```ask[ \t]*\n[ \t]*Commit <[\s\S]*?^[ \t]*```/m);
     assert.ok(commitAsk, 'the commit consent is an ask template');
@@ -374,6 +376,7 @@ test('audit 2026-10-14: the checkpoint receipt reads in order, names the house r
 test('audit 2026-10-08: the habits record their evidence and carry no copy of an internal cause', () => {
     // the worked bug example is what the model copies: no internal symbol in Problem or the repro steps
     const bug = read('stack/skills/habits-create-ticket/references/bug.md').split('## Example')[1];
+    assert.ok(bug !== undefined, 'the bug reference carries an Example section');
     const problem = bug.slice(bug.indexOf('## Problem'), bug.indexOf('## Impact'));
     assert.doesNotMatch(problem, /OrderSummaryService|formatAddress|address\.country/, 'Problem, Steps and Actual stay observable');
     assert.match(bug.slice(bug.indexOf('## Impact')), /OrderSummaryService\.formatAddress/, 'the call chain stays in Impact');
@@ -386,11 +389,11 @@ test('audit 2026-10-08: the habits record their evidence and carry no copy of an
     const plan = squash(read('stack/skills/habits-plan-writing/SKILL.md'));
     const rules = JSON.parse(read('meta/shared-rules.json')).rules;
     for (const key of ['plan-approved-mode-shape', 'plan-approved-verbatim-shape'])
-        assert.ok(rules[key] && rules[key].sites.some((s) => s.file === 'stack/skills/habits-plan-writing/SKILL.md') && plan.includes(rules[key].sites[0].marker), `${key} pins the habit's copy`);
+        assert.ok(rules[key] && rules[key].sites.some((s: { file: string }) => s.file === 'stack/skills/habits-plan-writing/SKILL.md') && plan.includes(rules[key].sites[0].marker), `${key} pins the habit's copy`);
 });
 
 test('the inline task skills load their method skill through the Skill tool at the right point', () => {
-    const body = (n) => squash(read(`stack/skills/${n}/SKILL.md`));
+    const body = (n: string): string => squash(read(`stack/skills/${n}/SKILL.md`));
     const design = body('task-design');
     assert.match(design, /Before you orient or design anything, load `habits-clarify` \(the Skill tool\) and run it/, 'design loads clarify first');
     assert.match(design, /Load `habits-plan-writing` first \(the Skill tool\)/, 'design loads plan-writing');
@@ -402,7 +405,7 @@ test('the inline task skills load their method skill through the Skill tool at t
 
 test('skills S5: the judging captures and their loops run on the session model and ask for no switch to Opus (A/B 2026-10-09)', () => {
     // capture-quality's parts and capture-awareness's architecture part are references beside their routers (2026-10-29)
-    const body = (n) => squash(read(`stack/skills/${n.includes('/') ? n : `${n}/SKILL.md`}`));
+    const body = (n: string): string => squash(read(`stack/skills/${n.includes('/') ? n : `${n}/SKILL.md`}`));
     const PARTS = ['capture-quality/references/architecture-quality.md', 'capture-quality/references/code-quality.md'];
     for (const n of ['capture-awareness/references/architecture.md', ...PARTS, 'loop-architecture-quality', 'loop-code-quality', 'task-version-upgrade', 'task-build-from-scratch']) {
         const text = body(n);
@@ -448,7 +451,7 @@ test('the proposal review lives in habits-evaluate-proposal', () =>
 {
     const skill = squash(read('stack/skills/habits-evaluate-proposal/SKILL.md'));
     const desc = /^description: "?(.+?)"?$/m.exec(read('stack/skills/habits-evaluate-proposal/SKILL.md'));
-    assert.ok(desc && desc[1].length <= 160, 'the description is at most 160 chars');
+    assert.ok(desc && desc[1] !== undefined && desc[1].length <= 160, 'the description is at most 160 chars');
     assert.ok(skill.includes('## When to use'), 'a When to use heading');
     for (const held of [
         'A design, plan or decision the user proposes gets an adversarial review - validate or kill it; lookups, syntax, facts and casual talk are exempt.',
@@ -464,7 +467,8 @@ test('the proposal review lives in habits-evaluate-proposal', () =>
     assert.ok(interaction.includes('the FIRST action is the `habits-evaluate-proposal` Skill call, before the first agreement, edit or plan - lead with the strongest objection, ranked BLOCKER, MATERIAL or MINOR'), 'the pointer carries the cue');
     // fix round 1: 'I want to' fired on plain requests; the trigger is a proposal, with the plain add or fix ask excluded
     const head = read('stack/skills/habits-evaluate-proposal/SKILL.md');
-    const trigger = /^description: "?(.+?)"?$/m.exec(head)[1];
+    const trigger = /^description: "?(.+?)"?$/m.exec(head)?.[1];
+    assert.ok(trigger !== undefined, 'the description exists');
     assert.ok(!trigger.includes('I want to'), 'no plain-request trigger');
     for (const cue of ["'what if we'", "'how about'", "'I think we should'", 'Not for plain add or fix asks']) assert.ok(trigger.includes(cue), `the description carries ${cue}`);
     const body = head.slice(head.indexOf('## When to use'), head.indexOf('## The review'));
