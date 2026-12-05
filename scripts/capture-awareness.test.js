@@ -6,7 +6,7 @@
 // each a part the router picks by its topic word. Pinned here: the router's shape, the run book's sections and its
 // no-secret rule (the doc names WHERE a credential lives, never a value), the rule's copy target, the seats that read
 // the run book before running the app, and the docs engine taking the one domain. The script's own cases are
-// scripts/awareness-state.test.js and scripts/capabilities-inventory.test.mts.
+// scripts/awareness-state.test.mts and scripts/capabilities-inventory.test.mts.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

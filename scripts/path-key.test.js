@@ -15,7 +15,7 @@ const path = require('node:path');
 const layout = require('../stack/hooks/layout.js');
 const workspace = require('./install/workspace.js');
 const plugins = require('./install/plugins.js');
-const awareness = require('../stack/skills/capture-awareness/scripts/awareness-state.js');
+const awareness = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
 const { realLong } = require('./test-paths.mts');
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'path-key-')));

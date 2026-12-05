@@ -392,7 +392,7 @@ test('RU-01: the imported usage policy recommends a fresh session only where a h
 test('RU-17: the map clause is written only with the map, and the always-on measure counts the line, not its slot', () =>
 {
     const os = require('node:os');
-    const aw = require('../stack/skills/capture-awareness/scripts/awareness-state.js');
+    const aw = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ru17-'));
     try
     {

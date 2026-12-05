@@ -1181,7 +1181,7 @@ function checkSkillScriptMarkers(root = ROOT)
         const dir = path.join(skillsDir, name, 'scripts');
         let files = [];
         try { files = fs.readdirSync(dir); } catch { continue; }
-        if (!files.some((f) => f.endsWith('.js'))) continue;
+        if (!files.some((f) => /\.(js|mts)$/.test(f))) continue;
         let have = null;
         try { have = fs.readFileSync(path.join(dir, 'package.json'), 'utf8'); } catch { have = null; }
         if (have !== COMMONJS_MARKER)

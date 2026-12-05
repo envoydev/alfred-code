@@ -72,7 +72,7 @@ function run(args: string[], { cwd, home, env = {} }: { cwd: string; home?: stri
 // The script runs its report when executed; a require must not (it would probe the real `claude` CLI).
 function loadScript()
 {
-    assert.match(fs.readFileSync(SCRIPT, 'utf8'), /if \(require\.main === module\)/, 'the script runs main() on require - no unit entry points');
+    assert.match([SCRIPT, SCRIPT.replace(/\.js$/, '-command.mts')].filter((p) => fs.existsSync(p)).map((p) => fs.readFileSync(p, 'utf8')).join('\n'), /if \((?:require\.main === module|IS_MAIN)\)/, 'the script runs main() on require - no unit entry points');
     return require(SCRIPT);
 }
 const rowsOf = (out: string) => out.split('\n').filter((l) => /^\s+- `/.test(l)).map((l) => l.trim());

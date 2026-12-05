@@ -148,7 +148,7 @@ test('audit 2026-10-08: the usage audit quotes the fresh-session seeds the env c
 });
 
 test('audit 2026-10-08: the inventory marks every capture a loop invokes as model-invocable by design', () => {
-    const inv = read('stack/skills/capture-awareness/scripts/awareness-state.js');
+    const inv = read('stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const set = /const MODEL_INVOCABLE_BY_DESIGN = new Set\(\[([^\]]*)\]\)/.exec(inv);
     const names = [...set[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
     for (const loop of ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'])

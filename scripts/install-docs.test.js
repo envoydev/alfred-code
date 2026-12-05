@@ -702,7 +702,7 @@ test('preferences: the shipped rule is the copy step\'s to render, so a docs-roo
 test('awareness: a docs-root move re-stamps the rule\'s import lines and the inventory doc, relative or absolute', () =>
 {
     const { respellDocsRoot } = require('./install/selection.js');
-    const { composeAwarenessRule } = require('../stack/skills/capture-awareness/scripts/awareness-state.js');
+    const { composeAwarenessRule } = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const root = project({ files: {
         '.claude/docs/awareness/AGENTS-AWARENESS.md': '# x\n',
         '.claude/docs/awareness/PROJECT-AWARENESS.md': '# x\n',

@@ -1,16 +1,18 @@
-'use strict';
 // capture-awareness' state mode (spec 2026-10-29 1.3 step 1): `awareness-state.js --state` prints one line per part in
 // the router table's order - project, related-projects, project-code-style, architecture, agents - for the chain ask.
 // A part's docs are its Writes column; a doc is absent, unstamped, current or stale, and stale is the docs engine's
 // own drift signal (`docs.js stale`), never a commit alone. The worst of a part's docs is its state.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+
+const ROOT = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(ROOT, 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'awareness-state-'));
@@ -24,9 +26,9 @@ const AW = '.alfred/docs/awareness';
 const PARTS = ['project', 'related-projects', 'project-code-style', 'architecture', 'agents'];
 
 let seq = 0;
-const git = (root, ...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: root, env: ENV, encoding: 'utf8' }).trim();
-const put = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
-function repo({ engine = true } = {})
+const git = (root: string, ...args: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: root, env: ENV, encoding: 'utf8' }).trim();
+const put = (root: string, rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+function repo({ engine = true }: { engine?: boolean } = {})
 {
     const root = path.join(TMP, `r-${seq++}`);
     fs.mkdirSync(root, { recursive: true });
@@ -42,12 +44,12 @@ function repo({ engine = true } = {})
     put(root, `${AW}/watch.json`, '{}');
     return root;
 }
-const head = (root) => git(root, 'rev-parse', '--short', 'HEAD');
+const head = (root: string) => git(root, 'rev-parse', '--short', 'HEAD');
 // A doc in the capture's shape: the top stamp, then one section covering `covers` with the engine's own section stamp.
-const doc = (root, title, covers = 'src/**') => `Captured: main@${head(root)}, 2026-10-30\n\n# ${title}\n\n## part\n<!-- id: part -->\n<!-- covers: ${covers} -->\n<!-- captured: ${head(root)} -->\nText.\n`;
-const state = (root) => execFileSync(process.execPath, [SCRIPT, '--state'], { cwd: root, env: ENV, encoding: 'utf8' });
-const lines = (root) => Object.fromEntries(state(root).trimEnd().split('\n').map((l) => { const i = l.indexOf(': '); return [l.slice(0, i), l.slice(i + 2)]; }));
-const allProject = (root) =>
+const doc = (root: string, title: string, covers = 'src/**') => `Captured: main@${head(root)}, 2026-10-30\n\n# ${title}\n\n## part\n<!-- id: part -->\n<!-- covers: ${covers} -->\n<!-- captured: ${head(root)} -->\nText.\n`;
+const state = (root: string) => execFileSync(process.execPath, [SCRIPT, '--state'], { cwd: root, env: ENV, encoding: 'utf8' });
+const lines = (root: string): Record<string, string> => Object.fromEntries(state(root).trimEnd().split('\n').map((l) => { const i = l.indexOf(': '); return [l.slice(0, i), l.slice(i + 2)]; }));
+const allProject = (root: string) =>
 {
     for (const name of ['PROJECT-INFO-AWARENESS', 'RUN-AND-DEBUG-AWARENESS', 'RESOURCES-AWARENESS']) put(root, `${AW}/${name}.md`, doc(root, name));
 };
@@ -170,8 +172,8 @@ test('no docs engine: presence alone, each part line ending (no docs engine)', (
     put(root, 'src/a.js', 'b\n');
     git(root, 'commit', '-qam', 'covered change');
     const s = lines(root);
-    for (const part of PARTS.slice(0, 4)) assert.match(s[part], /\(no docs engine\)$/, part);
-    assert.match(s['related-projects'], /^current main@[0-9a-f]+ \(no docs engine\)$/);
+    for (const part of PARTS.slice(0, 4)) assert.match(s[part] as string, /\(no docs engine\)$/, part);
+    assert.match(s['related-projects'] as string, /^current main@[0-9a-f]+ \(no docs engine\)$/);
     assert.strictEqual(s.architecture, 'current (no docs engine)');
     assert.strictEqual(s.project, 'absent (no docs engine)');
     assert.strictEqual(s.agents, 'run');
@@ -179,7 +181,7 @@ test('no docs engine: presence alone, each part line ending (no docs engine)', (
 
 test('RUN_BOOK_NAMES and runBookOf: the first that exists, else the first', () =>
 {
-    const { RUN_BOOK_NAMES, runBookOf } = require(SCRIPT);
+    const { RUN_BOOK_NAMES, runBookOf } = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
     assert.deepStrictEqual(RUN_BOOK_NAMES, ['RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md']);
     const root = repo();
     const docs = path.join(root, '.alfred/docs');
@@ -194,8 +196,8 @@ test('RUN_BOOK_NAMES and runBookOf: the first that exists, else the first', () =
 // held here to layout.runBookKey over runBookKey's own five states.
 test('the two-name list is runBookKey\'s', () =>
 {
-    const { runBookOf } = require(SCRIPT);
-    const layout = require(path.join(HOOKS, 'layout.js'));
+    const { runBookOf } = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
+    const layout = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
     const states = [['RUN-AND-DEBUG-AWARENESS'], ['PROJECT-AWARENESS'], ['RUN-AND-DEBUG-AWARENESS', 'PROJECT-AWARENESS'], [], ['PROJECT-INFO-AWARENESS']];
     for (const files of states)
     {

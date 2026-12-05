@@ -7099,7 +7099,7 @@
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
-          "file": "stack/skills/capture-awareness/scripts/awareness-state.js",
+          "file": "stack/skills/capture-awareness/scripts/awareness-state-command.mts",
           "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
@@ -8911,7 +8911,7 @@
       },
       "sites": [
         {
-          "file": "stack/skills/capture-awareness/scripts/awareness-state.js",
+          "file": "stack/skills/capture-awareness/scripts/awareness-state-command.mts",
           "marker": "// listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe)."
         }
       ]
