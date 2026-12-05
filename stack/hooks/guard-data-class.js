@@ -650,7 +650,9 @@ function deadlineMs(env) {
 function runGit(argv, cwd, timeout) {
   let result;
   try {
-    result = spawnSync(.../** @type {[string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding]} */ (require('./hook-prelude.js').gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' })));
+    // gitSafe sets windowsHide: true on every call.
+    const args = /** @type {[string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding]} */ (require('./hook-prelude.js').gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' }));
+    result = spawnSync(...args);
   } catch {
     return { kind: 'fail', stdout: '' };
   }
