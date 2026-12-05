@@ -1,27 +1,111 @@
-'use strict';
 // THE PLUGIN LAYER OF THE NODE SEED - Phase 7, T3.
 //
 // The plugins ARE the delivery from Phase 3 onward, so these decisions are the install: which
 // entries, at which scope, and what comes back out. The twin sandbox tests in mcp-verify.test.js
 // keep proving the shell route, which still ships for one release (R1).
-const test = require('node:test');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import type { TestOptions } from 'node:test';
+
 // 2.1.5 M5: two seed cases spawn the copied engines and the rm guard - no inherited stack env, entrypoint or project
 // dir reaches them, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+isolateHookSuite();
+const require = createRequire(import.meta.url);
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 
-const P = require('./install/plugins.js');
+// The JavaScript modules whose inferred types do not hold here (a default of `[]` reads as `never[]`, a `() => {}` log as the
+// only shape of one): the members this file uses.
+interface PluginRow { name: string; marketplace?: string; version?: string; scope: string; enabled?: boolean }
+interface RetiredRow { name: string; marketplace?: string; retiredIn?: string; addBack?: string }
+interface MarketplaceRow { name: string; source: string; repo?: string; path?: string; installLocation?: string }
+interface Routes { hooks: boolean; skills: boolean }
+interface CommittedRoutes extends Routes { skillsFrom?: string }
+type Log = (message: string) => unknown;
+type IsOn = (spec: string, scope: string) => boolean | undefined;
+type CliFn = (argv: string[], options?: { expect?: string }) => boolean;
+type Recorder = CliFn & { calls: string[]; expectOf(pattern: RegExp): (string | undefined)[]; matching(pattern: RegExp): string[] };
+interface PassOptions
+{
+    plugins: string[]; scope: string; scopes?: Record<string, string>; marketplaces?: string[]; before?: PluginRow[]; rows?: PluginRow[];
+    after?: PluginRow[] | (() => PluginRow[]); fresh?: string[]; refreshed?: Set<string>; release?: { market: string; version: string } | null;
+    isOn?: IsOn | undefined; cli: CliFn; log?: Log; note?: Log; engines?: object;
+}
+interface RoutesInput
+{
+    env?: Record<string, string>; shared?: Record<string, string>; personal?: Record<string, string>; scope?: string;
+    ledgerEnv?: Record<string, string> | null; flag?: string; log?: Log; claudeDir?: string;
+}
+interface PluginsApi
+{
+    OFFICIAL_MARKETPLACE: string;
+    pluginRoutes(env: Record<string, string>): Routes;
+    committedRoutes(input: RoutesInput): CommittedRoutes;
+    committedRoutesAt(input: RoutesInput): CommittedRoutes;
+    corePluginOn(routes: Routes): boolean;
+    parsePluginList(json: string, projectRoot: string, options?: { marketplace?: string; byMarketplace?: boolean; everyScope?: boolean }): PluginRow[];
+    fieldOf(rows: PluginRow[], spec: string, field: string): string;
+    selectionLines(input: { routes: Routes; skills?: string[]; agents?: string[] }): string[];
+    resolveStackPlugins(input: { routes: Routes; selection?: string; runSelection: () => { entries: string[]; copy: string[] }; log?: Log }):
+        { entries: string[]; extraSkills: string[]; extraAgents: string[]; routes: Routes };
+    pluginSet(input: { routes: Routes; thirdParty?: string[]; stackEntries?: string[]; coreDeps?: string[]; market?: string }): string[];
+    scopeFor(spec: string, installScope: string, listing: PluginRow[], scopes?: Record<string, string>): string;
+    extraMarketplaces(rows: { id: string; marketplace?: string }[] | undefined, set: string[]): string[];
+    installPlugins(options: PassOptions): unknown;
+    updatePlugins(options: PassOptions): string[];
+    moveScoped(options: { plugins: string[]; rows: PluginRow[]; scope: string; scopes?: Record<string, string>; cli: CliFn; log?: Log; note?: Log }): { spec: string; scope: string }[];
+    prunedRetired(options: { rows: PluginRow[]; retired: string[]; retiredRows?: RetiredRow[]; market: string; scope: string; cli: CliFn; log?: Log; note?: Log }): string[];
+    refreshStackSource(options: { listing?: PluginRow[]; marketplaces?: MarketplaceRow[]; readMarketplaces?: () => MarketplaceRow[]; cli: CliFn; refreshed?: Set<string> }): string;
+    atRelease(rows: PluginRow[], spec: string, scope: string, release: { market: string; version: string }): boolean;
+    retirementDue(options: { name: string; rows: RetiredRow[]; lastVersion: string; compare: (a: string, b: string) => number }): boolean;
+    pluginFloors(sourceDir: string): Record<string, { version: string } | undefined>;
+    floorLines(input: { rows?: PluginRow[]; floors?: Record<string, { version: string } | undefined> }): string[];
+    unreachedPlugins(input: { listing: string; projectRoot: string; configDir: string; marketplaces?: string | unknown[] }): { spec: string; file: string; elsewhere: number }[];
+}
+interface SeedRunOptions<Result, Step>
+{
+    args?: string[] | string[][]; env?: Record<string, string> | Record<string, string>[]; plugins?: string; source?: string | null; tools?: Record<string, string | null>;
+    prepare?: ((repo: string, work: string) => void) | undefined; inspect?: (repo: string) => Result; each?: (repo: string, step: number) => Step;
+}
+interface SeedSandbox
+{
+    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>):
+        { calls: string[]; out: string; outs: string[]; steps: Step[]; result: Result };
+    POSIX_ONLY: TestOptions;
+}
+// One step's output or answer of a seeded run: a failure where the run has no such step.
+const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outAt(outs, index);
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
+const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
+{
+    const step = stepAt(steps, index);
+    assert.ok(step !== undefined, `step ${index} answered`);
+    return step;
+};
+
+const P = require('./install/plugins.js') as PluginsApi;
+
+// The hook name a manifest catalog row spells (`name.js::...`), without its extension.
+const hookNameOf = (row: string): string => (row.split('::')[0] ?? '').replace(/\.js$/, '');
+// The copied engines a case runs, each with the argument it takes.
+const PROBES: [string, string][] = [['docs.js', 'status'], ['history.js', 'rulings']];
 
 // A recording CLI: every call is kept, and `fails` names the argv words that make one fail.
-function cli(fails = [])
+function cli(fails: string[] = []): Recorder
 {
-    const calls = [];
-    const expects = [];
-    const run = (argv, opts = {}) =>
+    const calls: string[] = [];
+    const expects: (string | undefined)[] = [];
+    const run = (argv: string[], opts: { expect?: string } = {}): boolean =>
     {
         calls.push(argv.join(' '));
         expects.push(opts.expect);
@@ -29,12 +113,12 @@ function cli(fails = [])
     };
     run.calls = calls;
     // What each call told the runner to expect of a failure (R105): undefined means the runner prints it.
-    run.expectOf = (re) => calls.map((c, i) => [c, expects[i]]).filter(([c]) => re.test(c)).map(([, e]) => e);
-    run.matching = (re) => calls.filter((c) => re.test(c));
+    run.expectOf = (re: RegExp) => calls.map((c, i): [string, string | undefined] => [c, expects[i]]).filter(([c]) => re.test(c)).map(([, e]) => e);
+    run.matching = (re: RegExp) => calls.filter((c) => re.test(c));
     return run;
 }
 
-const ROUTES = (over = {}) => ({ hooks: true, skills: true, ...over });
+const ROUTES = (over: Partial<Routes> = {}): Routes => ({ hooks: true, skills: true, ...over });
 const COPY = ROUTES({ hooks: false, skills: false });
 // A companion from another marketplace - a fixture: which plugin that is changes with the release (R72).
 const CORE_DEPS = ['companion@elsewhere'];
@@ -105,8 +189,8 @@ test('plugin-list: a marketplace filter runs BEFORE the per-name pick - a same-n
 
 test('plugin-list: a missing `enabled` is enabled, and garbage is an EMPTY listing, never a crash', () =>
 {
-    assert.strictEqual(P.parsePluginList('[{"id":"a@m","version":"1"}]', '/repo')[0].enabled, true);
-    assert.strictEqual(P.parsePluginList('{"installed":[{"id":"a@m","enabled":false}]}', '/repo')[0].enabled, false);
+    assert.strictEqual(P.parsePluginList('[{"id":"a@m","version":"1"}]', '/repo')[0]?.enabled, true);
+    assert.strictEqual(P.parsePluginList('{"installed":[{"id":"a@m","enabled":false}]}', '/repo')[0]?.enabled, false);
     assert.deepStrictEqual(P.parsePluginList('not json', '/repo'), []);
     assert.deepStrictEqual(P.parsePluginList('', '/repo'), []);
     assert.deepStrictEqual(P.parsePluginList('{"installed":[null,7,{"id":""}]}', '/repo'), []);
@@ -125,7 +209,7 @@ test('closure: the selection carries skill and agent lines only for the skills r
 test('closure: a failure to compute it drops the skills route to copy, loudly', () =>
 {
     // Half a closure would leave the project with neither the plugin's copy of an item nor its own.
-    const logs = [];
+    const logs: string[] = [];
     const out = P.resolveStackPlugins({
         routes: ROUTES(),
         runSelection: () => { throw new Error('selection-plugins.js is not in this source'); },
@@ -223,7 +307,7 @@ test('install: the official marketplace is registered and refreshed BEFORE the f
 test('install: every install carries -y and its own scope, and a failure is noted without aborting', () =>
 {
     const run = cli(['plugin install bad@m']);
-    const notes = [];
+    const notes: string[] = [];
     P.installPlugins({ plugins: ['bad@m', 'claude-hud@m', 'good@m'], scope: 'project', cli: run, note: (m) => notes.push(m) });
     assert.deepStrictEqual(run.matching(/^plugin install/), [
         'plugin install bad@m --scope project -y',
@@ -282,7 +366,7 @@ test('install: a LOCAL run does not double a required plugin a broader scope alr
     for (const at of ['user', 'project'])
     {
         const run = cli();
-        const logs = [];
+        const logs: string[] = [];
         const row = { name: 'alfred-code', marketplace: 'envoydev', version: '3.10.0', scope: at, enabled: true };
         P.installPlugins({ plugins: ['alfred-code@envoydev'], scope: 'local', before: [row], rows: [row], cli: run, log: (m) => logs.push(m) });
         assert.deepStrictEqual(run.matching(/^plugin install /), [], `${at}: ${run.calls.join(' | ')}`);
@@ -316,10 +400,10 @@ test('install: a LOCAL run reads what is on here - a narrower off outranks a bro
     const core = { name: 'alfred-code', marketplace: 'envoydev', version: '3.10.0', enabled: true };
     const SPEC = 'alfred-code@envoydev';
     const local = [`plugin install ${SPEC} --scope local -y`];
-    const run = (rows, isOn) =>
+    const run = (rows: PluginRow[], isOn?: IsOn) =>
     {
         const c = cli();
-        const logs = [];
+        const logs: string[] = [];
         P.installPlugins({ plugins: [SPEC], scope: 'local', before: rows.slice(0, 1), rows, isOn, cli: c, log: (m) => logs.push(m) });
         return { installs: c.matching(/^plugin install /), logs: logs.join(' | ') };
     };
@@ -328,10 +412,10 @@ test('install: a LOCAL run reads what is on here - a narrower off outranks a bro
     // a project row that is off is never skipped to reach the user row: the project file's false keeps the core off here
     assert.deepStrictEqual(run([projectOff, user]).installs, local, 'a project row off above a user row on');
     // settings.local.json says off (the user's own disable, a stand-down) with no local row: the user row does not serve
-    assert.deepStrictEqual(run([user], (spec, scope) => (scope === 'local' ? false : undefined)).installs, local, 'a local false with no local row');
-    assert.deepStrictEqual(run([user], (spec, scope) => (scope === 'project' ? false : scope === 'user' ? true : undefined)).installs, local, 'a project false over a user true');
+    assert.deepStrictEqual(run([user], (spec: string, scope: string) => (scope === 'local' ? false : undefined)).installs, local, 'a local false with no local row');
+    assert.deepStrictEqual(run([user], (spec: string, scope: string) => (scope === 'project' ? false : scope === 'user' ? true : undefined)).installs, local, 'a project false over a user true');
     // the settings file's word over a stale listing flag (S22): a running project-scope core listed off still serves
-    const stale = run([projectOff], (spec, scope) => (scope === 'project' ? true : undefined));
+    const stale = run([projectOff], (spec: string, scope: string) => (scope === 'project' ? true : undefined));
     assert.deepStrictEqual(stale.installs, [], stale.logs);
     assert.match(stale.logs, /already installed at project scope/);
     // both on: the narrowest broader row is the one named
@@ -341,7 +425,7 @@ test('install: a LOCAL run reads what is on here - a narrower off outranks a bro
     // an optional item with a scope of its own is placed by scopeFor, never by this rule
     const hud = cli();
     const hudRow = { name: 'claude-hud', marketplace: 'claude-hud', version: '0.15.0', scope: 'user', enabled: true };
-    const hudLogs = [];
+    const hudLogs: string[] = [];
     P.installPlugins({ plugins: ['claude-hud@claude-hud'], scope: 'local', before: [hudRow], rows: [hudRow], cli: hud, log: (m) => hudLogs.push(m) });
     assert.ok(!hudLogs.some((l) => /not installed again at local scope/.test(l)), hudLogs.join(' | '));
 });
@@ -364,27 +448,27 @@ test('install and update: a local row beside a broader one is named with the com
     const local = { ...user, scope: 'local' };
     const line = /alfred-code@envoydev is installed at local scope and at user scope .*claude plugin uninstall alfred-code@envoydev --scope local/;
     const inst = cli();
-    const instLogs = [];
+    const instLogs: string[] = [];
     P.installPlugins({ plugins: ['alfred-code@envoydev'], scope: 'local', before: [local], rows: [local, user], cli: inst, log: (m) => instLogs.push(m) });
     assert.ok(instLogs.some((l) => line.test(l)), instLogs.join(' | '));
     assert.deepStrictEqual(inst.matching(/^plugin uninstall /), [], 'said, never done');
     const upd = cli();
-    const updLogs = [];
+    const updLogs: string[] = [];
     P.updatePlugins({ plugins: ['alfred-code@envoydev'], scope: 'local', before: [local], rows: [local, user], after: [local], cli: upd, log: (m) => updLogs.push(m) });
     assert.ok(updLogs.some((l) => line.test(l)), updLogs.join(' | '));
     assert.deepStrictEqual(upd.matching(/^plugin uninstall /), []);
     // said only where dropping the local row changes nothing here: one row alone, a local row that is off (it is what
     // keeps the core off, and the uninstall would switch it on), a settings file that says off, and a run at another
     // scope (the local row may be a pin of the user's own) say nothing
-    const said = (rows, scope = 'local', isOn) =>
+    const said = (rows: PluginRow[], scope = 'local', isOn?: IsOn) =>
     {
-        const out = [];
+        const out: string[] = [];
         P.updatePlugins({ plugins: ['alfred-code@envoydev'], scope, before: rows.slice(0, 1), rows, after: rows.slice(0, 1), isOn, cli: cli(), log: (m) => out.push(m) });
         return out.some((l) => /is installed at local scope and at/.test(l));
     };
     assert.strictEqual(said([user]), false, 'one row alone');
     assert.strictEqual(said([{ ...local, enabled: false }, user]), false, 'a local row that is off');
-    assert.strictEqual(said([local, user], 'local', (spec, scope) => (scope === 'local' ? false : undefined)), false, 'settings.local.json says off');
+    assert.strictEqual(said([local, user], 'local', (spec: string, scope: string) => (scope === 'local' ? false : undefined)), false, 'settings.local.json says off');
     assert.strictEqual(said([local, user], 'project'), false, 'a project-scope run');
     assert.strictEqual(said([local, { ...user, enabled: false }]), false, 'a broader row that is off');
 });
@@ -440,7 +524,7 @@ test('update and install: a stack row already at the snapshot\'s release is not 
     const release = { market: 'envoydev', version: '2.3.0' };
     const want = ['plugin update alfred-navigation@envoydev --scope project -y', 'plugin update companion@elsewhere --scope project -y'];
     const upd = cli();
-    const lines = [];
+    const lines: string[] = [];
     P.updatePlugins({ plugins, scope: 'project', before: rows, rows, after: rows, release, cli: upd, log: (l) => lines.push(l) });
     assert.deepStrictEqual(upd.matching(/^plugin update /).sort(), want, upd.calls.join(' | '));
     assert.ok(lines.includes('plugin current [project]: alfred-code@envoydev (already 2.3.0, the snapshot\'s release)'), lines.join(' | '));
@@ -461,7 +545,7 @@ test('source: the core is updated at each of its scopes before the snapshot is r
     // the same run, and alfred-tools - listed in the same catalog from its own repo - is the user's, updated on its
     // own (the user's ruling of 2026-10-27).
     const run = cli();
-    const refreshed = new Set();
+    const refreshed = new Set<string>();
     P.refreshStackSource({
         listing: [
             { name: 'alfred-code', marketplace: 'envoydev', version: '1.0.0', scope: 'user', enabled: true },
@@ -494,17 +578,17 @@ test('source: with no core installed there is nothing to update - the refresh al
 
 // A retired name is the STACK's own plugin under the key the core is listed under, unless its row in
 // meta/retired-plugins.json names another marketplace (ponytail, a third-party pick the stack dropped).
-const RETIRED_ROWS = [
+const RETIRED_ROWS: RetiredRow[] = [
     { name: 'ponytail', marketplace: 'ponytail' },
     { name: 'sentry', addBack: 'claude plugin install sentry@claude-plugins-official --scope <scope>' },
     { name: 'angular-cli', addBack: 'claude mcp add angular-cli --scope <scope> -- npx -y @angular/cli mcp' },
 ];
-const prow = (name, marketplace, scope, extra = {}) => ({ name, marketplace, version: '1.3.0', scope, enabled: true, ...extra });
+const prow = (name: string, marketplace: string, scope: string, extra: Partial<PluginRow> = {}): PluginRow => ({ name, marketplace, version: '1.3.0', scope, enabled: true, ...extra });
 
 test('retired: a retired plugin at this scope is uninstalled by its FULL spec, and an absent one is nothing to do', () =>
 {
     const run = cli();
-    const logs = [];
+    const logs: string[] = [];
     const rows = [prow('ponytail', 'ponytail', 'project')];
     const gone = P.prunedRetired({ rows, retired: ['ponytail', 'never-installed'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: run, log: (m) => logs.push(m) });
     assert.deepStrictEqual(gone, ['ponytail']);
@@ -515,7 +599,7 @@ test('retired: a retired plugin at this scope is uninstalled by its FULL spec, a
 test('retired: an uninstall still refused after the retry pass is noted with its command, never left silent (R105)', () =>
 {
     const run = cli(['uninstall sentry@envoydev']);
-    const notes = [];
+    const notes: string[] = [];
     const gone = P.prunedRetired({ rows: [prow('sentry', 'envoydev', 'project')], retired: ['sentry'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: run, note: (m) => notes.push(m) });
     assert.deepStrictEqual(gone, []);
     assert.strictEqual(run.matching(/uninstall/).length, 2, 'tried, then retried once');
@@ -526,7 +610,7 @@ test('retired: an uninstall still refused after the retry pass is noted with its
 
 test('R105: a call whose failure the caller notes itself is marked reported; one nobody reports is left to the runner', () =>
 {
-    const notes = [];
+    const notes: string[] = [];
     const run = cli(['plugin install', 'plugin disable']);
     P.installPlugins({ plugins: ['x@mp', 'webkit-control@envoydev'], scope: 'project', engines: { specs: [], present: [], presentScope: {}, off: ['webkit-control@envoydev'], on: null, isOn: () => undefined }, cli: run, note: (m) => notes.push(m) });
     assert.deepStrictEqual(run.expectOf(/^plugin install /), ['reported', 'reported']);
@@ -546,7 +630,7 @@ test('retired: a same-named plugin from ANOTHER marketplace is never the retired
     assert.deepStrictEqual(run.matching(/uninstall/), ['plugin uninstall sentry@envoydev --scope project -y']);
     // Only the official one installed: nothing of the stack's to remove.
     const alone = cli();
-    assert.deepStrictEqual(P.prunedRetired({ rows: [rows[0]], retired: ['sentry'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: alone }), []);
+    assert.deepStrictEqual(P.prunedRetired({ rows: rows.slice(0, 1), retired: ['sentry'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: alone }), []);
     assert.deepStrictEqual(alone.calls, []);
 });
 
@@ -561,7 +645,7 @@ test('retired: an install under another key spells the retired name with ITS key
 test('retired: a row at ANOTHER scope is kept and logged with its uninstall command - even beside one this run removes', () =>
 {
     const run = cli();
-    const logs = [];
+    const logs: string[] = [];
     const rows = [prow('ponytail', 'ponytail', 'user'), prow('sentry', 'envoydev', 'user'), prow('sentry', 'envoydev', 'project')];
     const gone = P.prunedRetired({ rows, retired: ['ponytail', 'sentry'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: run, log: (m) => logs.push(m) });
     assert.deepStrictEqual(gone, ['sentry']);
@@ -573,7 +657,7 @@ test('retired: a row at ANOTHER scope is kept and logged with its uninstall comm
 test('retired: a project or local row of THIS project goes whatever the run scope - only a user row is shared', () =>
 {
     const run = cli();
-    const logs = [];
+    const logs: string[] = [];
     const rows = [prow('sentry', 'envoydev', 'local'), prow('ponytail', 'ponytail', 'project'), prow('angular-cli', 'envoydev', 'user')];
     const gone = P.prunedRetired({ rows, retired: ['sentry', 'ponytail', 'angular-cli'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'local', cli: run, log: (m) => logs.push(m) });
     assert.deepStrictEqual(gone.sort(), ['ponytail', 'sentry']);
@@ -584,16 +668,16 @@ test('retired: a project or local row of THIS project goes whatever the run scop
 
 test('retired: each uninstall prints the add-back line of its row, at the scope it went from', () =>
 {
-    const logs = [];
+    const logs: string[] = [];
     const rows = [prow('sentry', 'envoydev', 'project'), prow('angular-cli', 'envoydev', 'project'), prow('ponytail', 'ponytail', 'project')];
     P.prunedRetired({ rows, retired: ['sentry', 'angular-cli', 'ponytail'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: cli(), log: (m) => logs.push(m) });
-    const at = (re) => logs.findIndex((m) => re.test(m));
+    const at = (re: RegExp) => logs.findIndex((m) => re.test(m));
     assert.ok(at(/add it back: claude plugin install sentry@claude-plugins-official --scope project$/) === at(/pruned .*: sentry@envoydev/) + 1, logs.join(' | '));
     assert.ok(at(/add it back: claude mcp add angular-cli --scope project -- npx -y @angular\/cli mcp$/) === at(/pruned .*: angular-cli@envoydev/) + 1, logs.join(' | '));
     assert.strictEqual(logs.filter((m) => /add it back/.test(m)).length, 2, 'a row with no add-back line prints none');
     // A refused uninstall prints no add-back line - the plugin is still there.
-    const refused = [];
-    P.prunedRetired({ rows: [rows[0]], retired: ['sentry'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: cli(['uninstall']), log: (m) => refused.push(m) });
+    const refused: string[] = [];
+    P.prunedRetired({ rows: rows.slice(0, 1), retired: ['sentry'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: cli(['uninstall']), log: (m) => refused.push(m) });
     assert.ok(!refused.some((m) => /add it back/.test(m)), refused.join(' | '));
 });
 
@@ -631,10 +715,10 @@ test('update: the version is READ BACK, and each outcome gets its own line', () 
         { name: 'parked', version: '1.0.0', scope: 'user', enabled: false },
     ];
     const report = P.updatePlugins({ plugins: ['moved@m', 'still@m', 'parked@m', 'gone@m'], scope: 'user', before, after, cli: cli() });
-    assert.match(report[0], /plugin moved: 1\.0\.0 -> 1\.1\.0/);
-    assert.match(report[1], /plugin still: 2\.0\.0 \(already newest\)/);
-    assert.match(report[2], /plugin parked: 1\.0\.0 but DISABLED/);
-    assert.match(report[3], /plugin gone: NOT installed - the install above did not take/);
+    assert.match(outAt(report, 0), /plugin moved: 1\.0\.0 -> 1\.1\.0/);
+    assert.match(outAt(report, 1), /plugin still: 2\.0\.0 \(already newest\)/);
+    assert.match(outAt(report, 2), /plugin parked: 1\.0\.0 but DISABLED/);
+    assert.match(outAt(report, 3), /plugin gone: NOT installed - the install above did not take/);
 });
 
 // R70 (review I1): claude-hud is required, but its status line is account-wide, so a user who disabled
@@ -653,7 +737,7 @@ test('update: a claude-hud the user disabled stays off - updated, never enabled 
     });
     assert.deepStrictEqual(run.matching(/claude-hud@/), ['plugin update claude-hud@claude-hud --scope user -y'], run.calls.join('\n'));
     assert.ok(run.calls.includes('plugin enable superpowers@claude-plugins-official --scope user'), run.calls.join('\n'));
-    assert.match(report.find((l) => /claude-hud/.test(l)), /plugin claude-hud: 0\.8\.0 but DISABLED - 'claude plugin enable claude-hud@claude-hud'/);
+    assert.match(report.find((l) => /claude-hud/.test(l)) ?? '', /plugin claude-hud: 0\.8\.0 but DISABLED - 'claude plugin enable claude-hud@claude-hud'/);
 });
 
 test('install: a claude-hud the user disabled is updated, never re-installed (install would enable it); an absent one is installed', () =>
@@ -685,7 +769,7 @@ test('update: the listing is read AFTER the loop, never before it', () =>
     assert.strictEqual(asked, 1);
     // Absent before the loop, there after it: this run installed it (claude-hud on a pre-R27 install),
     // which 'already newest' would hide.
-    assert.match(report[0], /plugin absent: 1\.0\.0 \(installed this run\)/);
+    assert.match(outAt(report, 0), /plugin absent: 1\.0\.0 \(installed this run\)/);
 });
 
 test('update: a third-party marketplace is registered before an absent plugin from it is installed', () =>
@@ -701,7 +785,7 @@ test('update: a third-party marketplace is registered before an absent plugin fr
 // The cases above prove what each function does with what it is HANDED; these prove the seed hands
 // it. Measured on the 1.0.0 release check: the seed called installPlugins with no marketplaces, so a
 // fresh account failed claude-hud with 'not found in marketplace' while every unit case stayed green.
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js');
+const { seedRun, POSIX_ONLY } = require('./seed-sandbox.js') as SeedSandbox;
 
 const HUD_SELECTION = 'skill markdown-style\nrule markdown-docs\nplugin claude-hud\n';
 
@@ -720,7 +804,7 @@ test('seed install: with no --source, the core is updated FIRST and the run inst
     // what the real CLI does to the cache; a seed that resolved its snapshot first would use 0.0.1.
     // A cache entry is a real directory (the resolver skips a symlinked one); its children link to
     // this tree, so the run installs from the working copy without copying it.
-    const entry = (work, ver) => path.join(work, 'acct', 'plugins', 'cache', 'envoydev', 'alfred-code', ver);
+    const entry = (work: string, ver: string) => path.join(work, 'acct', 'plugins', 'cache', 'envoydev', 'alfred-code', ver);
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '0.0.1', scope: 'user', enabled: true }]);
     const { calls, out } = seedRun('install', 'skill markdown-style\nrule markdown-docs\n', {
         source: null,
@@ -753,7 +837,7 @@ test('seed install: with no --source, the core is updated FIRST and the run inst
 
 test('seed plan: --print-plan with no --source changes no plugin - it reads the cache as it stands', POSIX_ONLY, () =>
 {
-    const entry = (work) => path.join(work, 'acct', 'plugins', 'cache', 'envoydev', 'alfred-code', '0.0.1');
+    const entry = (work: string) => path.join(work, 'acct', 'plugins', 'cache', 'envoydev', 'alfred-code', '0.0.1');
     const { calls } = seedRun('install', 'skill markdown-style\nrule markdown-docs\n', {
         source: null,
         args: ['--print-plan'],
@@ -784,7 +868,8 @@ test('seed install: a selection naming no plugin installs none - claude-hud incl
 
 test('seed install: a picked claude-hud goes to this project by default, its marketplace first, and to the account on --scope-of claude-hud=user', POSIX_ONLY, () =>
 {
-    for (const [args, scope] of [[[], 'project'], [['--scope-of', 'claude-hud=user'], 'user'], [['--scope-of', 'claude-hud=global'], 'user']])
+    const hudScopes: [string[], string][] = [[[], 'project'], [['--scope-of', 'claude-hud=user'], 'user'], [['--scope-of', 'claude-hud=global'], 'user']];
+    for (const [args, scope] of hudScopes)
     {
         const { calls } = seedRun('install', HUD_SELECTION, { args });
         const add = calls.indexOf('plugin marketplace add jarrodwatts/claude-hud');
@@ -807,7 +892,7 @@ test('seed install: a selection that still names claude-hud installs it once, an
 // while a pick 2.0.0 retired leaves this scope, never updated.
 test('seed update --installed-only: an older install keeps its optional plugins, loses a retired one and gains no claude-hud', POSIX_ONLY, () =>
 {
-    const row = (id, extra = {}) => ({ id, version: '1.0.0', scope: 'project', enabled: true, ...extra });
+    const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, version: '1.0.0', scope: 'project', enabled: true, ...extra });
     const listing = JSON.stringify([
         row('alfred-code@envoydev', { version: '1.3.0' }),
         ...['alfred-navigation', 'alfred-documentation', 'alfred-memory'].map((n) => row(`${n}@envoydev`, { version: '1.3.0' })),
@@ -815,7 +900,7 @@ test('seed update --installed-only: an older install keeps its optional plugins,
         row('security-guidance@claude-plugins-official'),
         row('csharp-lsp@claude-plugins-official'),
     ]);
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-interaction.md'), 'x\n');
@@ -835,13 +920,13 @@ test('seed update --installed-only: an older install keeps its optional plugins,
 // keeps it off, and an install (which re-enables, measured) or an enable never touches it.
 test('seed update --installed-only: a claude-hud the user disabled stays off, with or without configure\'s keep-parked --drop', POSIX_ONLY, () =>
 {
-    const row = (id, extra = {}) => ({ id, version: '2.0.0', scope: 'project', enabled: true, ...extra });
+    const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, version: '2.0.0', scope: 'project', enabled: true, ...extra });
     const listing = JSON.stringify([
         ...['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory'].map((n) => row(`${n}@envoydev`)),
         row('superpowers@claude-plugins-official', { version: '6.4.1', scope: 'user' }),
         row('claude-hud@claude-hud', { version: '0.8.0', scope: 'user', enabled: false }),
     ]);
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-interaction.md'), 'x\n');
@@ -860,9 +945,9 @@ test('seed update --installed-only: a claude-hud the user disabled stays off, wi
 // user's own - and a pick of it (a selection line, an --add, the copy an older install picked) is
 // dropped with ONE line. The listed copy is named on the first update past 2.0.0 only.
 const SP = 'superpowers@claude-plugins-official';
-const spTouched = (calls, verbs) => calls.filter((c) => new RegExp(`^plugin (${verbs}) ${SP}( |$)`).test(c));
+const spTouched = (calls: string[], verbs: string) => calls.filter((c) => new RegExp(`^plugin (${verbs}) ${SP}( |$)`).test(c));
 const SP_ANY = 'install|enable|update|uninstall|disable';
-const spLines = (out) => (String(out).match(/^.*plugin superpowers: no longer a stack pick.*$/gm) || []);
+const spLines = (out: string) => (String(out).match(/^.*plugin superpowers: no longer a stack pick.*$/gm) || []);
 
 test('seed install: a selection that still names superpowers installs nothing, and says so once', POSIX_ONLY, () =>
 {
@@ -874,11 +959,11 @@ test('seed install: a selection that still names superpowers installs nothing, a
     assert.strictEqual(spLines(picked.out).length, 1, picked.out);
 });
 
-const spListing = (scope) => JSON.stringify([
+const spListing = (scope: string) => JSON.stringify([
     ...['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory'].map((n) => ({ id: `${n}@envoydev`, version: '2.0.0', scope: 'project', enabled: true })),
     { id: SP, version: '6.4.1', scope, enabled: true },
 ]);
-const spPrepare = (version) => (repo) =>
+const spPrepare = (version: string) => (repo: string) =>
 {
     fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-interaction.md'), 'x\n');
@@ -916,11 +1001,11 @@ test('seed update: an absent claude-hud gets its marketplace before the install'
 
 test('prunedRetired retries a refused uninstall in a second pass', () =>
 {
-    const calls = [];
+    const calls: (string | undefined)[] = [];
     const key = 'envoydev';
     const rows = [{ name: 'dep-leaf', marketplace: key, version: '1.2.0', scope: 'project' }, { name: 'dep-base', marketplace: key, version: '1.2.0', scope: 'project' }];
     let leafGone = false;
-    const cli = (args) => { calls.push(args[2]); if (args[2] === `dep-leaf@${key}`) { leafGone = true; return true; } return leafGone; };
+    const cli = (args: string[]) => { calls.push(args[2]); if (args[2] === `dep-leaf@${key}`) { leafGone = true; return true; } return leafGone; };
     const gone = P.prunedRetired({ rows, retired: ['dep-base', 'dep-leaf'], market: key, scope: 'project', cli });
     assert.deepStrictEqual(gone.sort(), ['dep-base', 'dep-leaf']);
     assert.deepStrictEqual(calls, [`dep-base@${key}`, `dep-leaf@${key}`, `dep-base@${key}`], 'the refusal is retried once, after the leaf');
@@ -931,7 +1016,7 @@ test('prunedRetired retries a refused uninstall in a second pass', () =>
 // the stack from every project on the machine. So the seed reads the key from the listing (the key whose
 // core is installed) and spells every stack spec with it - here a key other than the default.
 const KEY = 'other-key';
-const NEW_CORE = (scope, extra = {}) => ({ name: 'alfred-code', marketplace: KEY, version: '2.0.0', scope, enabled: true, ...extra });
+const NEW_CORE = (scope: string, extra: Partial<PluginRow> = {}): PluginRow => ({ name: 'alfred-code', marketplace: KEY, version: '2.0.0', scope, enabled: true, ...extra });
 
 test('plugin-list: everyScope keeps one row per name@marketplace@scope, so a core at two scopes is two rows', () =>
 {
@@ -999,8 +1084,8 @@ test('update: a plugin this run installed is not installed, enabled or updated a
     const after = [NEW_CORE('project', { enabled: false })];
     const report = P.updatePlugins({ plugins: [`alfred-code@${KEY}`], scope: 'project', before: [], after, fresh: [`alfred-code@${KEY}`], cli: run });
     assert.deepStrictEqual(run.matching(/^plugin (install|enable|update) /), []);
-    assert.ok(!/DISABLED|NOT installed/.test(report[0]), report[0]);
-    assert.match(report[0], /plugin alfred-code: 2\.0\.0 \(installed this run\)/);
+    assert.ok(!/DISABLED|NOT installed/.test(outAt(report, 0)), outAt(report, 0));
+    assert.match(outAt(report, 0), /plugin alfred-code: 2\.0\.0 \(installed this run\)/);
 });
 
 test('update: the core is locked on - a stale disabled flag runs no enable and reads no DISABLED (S22)', () =>
@@ -1010,8 +1095,8 @@ test('update: the core is locked on - a stale disabled flag runs no enable and r
     const specs = ['alfred-code', 'navigation'].map((n) => `${n}@${KEY}`);
     const report = P.updatePlugins({ plugins: specs, scope: 'project', before: rows, after: rows, cli: run });
     assert.deepStrictEqual(run.matching(/^plugin enable /), [`plugin enable navigation@${KEY} --scope project`], 'a parked ordinary entry is still enabled');
-    assert.match(report[0], /plugin alfred-code: 2\.0\.0 \(already newest\)/);
-    assert.match(report[1], /plugin navigation: 1\.0\.0 but DISABLED/);
+    assert.match(outAt(report, 0), /plugin alfred-code: 2\.0\.0 \(already newest\)/);
+    assert.match(outAt(report, 1), /plugin navigation: 1\.0\.0 but DISABLED/);
 });
 
 test('install: a plugin this run installed is not installed again', () =>
@@ -1025,7 +1110,7 @@ test('seed plan --installed-only: a stale disabled flag on the core leaves out n
 {
     const listing = JSON.stringify(['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory']
         .map((n) => ({ id: `${n}@envoydev`, version: '2.0.0', scope: 'project', enabled: !n.startsWith('alfred-code') })));
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-interaction.md'), 'x\n');
@@ -1036,7 +1121,7 @@ test('seed plan --installed-only: a stale disabled flag on the core leaves out n
         inspect: (repo) => JSON.parse(fs.readFileSync(path.join(repo, 'plan.json'), 'utf8')),
     });
     assert.deepStrictEqual(result.left_out, ['agent code-style-analyzer'], 'only the denied seat - no core item for the flag');
-    assert.ok(!result.plugins_disabled.some((n) => n.startsWith('alfred-code')), result.plugins_disabled.join(','));
+    assert.ok(!result.plugins_disabled.some((n: string) => n.startsWith('alfred-code')), result.plugins_disabled.join(','));
     assert.ok(result.skills.includes('markdown-style'), result.skills.join(','));
 });
 
@@ -1044,7 +1129,7 @@ test('seed plan --installed-only: a stale disabled flag on the core leaves out n
 // key the core is listed under - and prints the line that adds each server back; the official
 // catalog's same-named `sentry` and a row another scope carries are never touched.
 const CUT = ['angular-cli', 'chrome-devtools', 'appium-mcp', 'sentry', 'context7-local'];
-const cutListing = (key, core) => JSON.stringify([
+const cutListing = (key: string, core: string) => JSON.stringify([
     { id: `${core}@${key}`, version: '1.3.0', scope: 'project', enabled: true },
     ...CUT.map((n) => ({ id: `${n}@${key}`, version: '1.3.0', scope: 'project', enabled: true })),
     { id: 'sentry@claude-plugins-official', version: '1.0.0', scope: 'project', enabled: true },
@@ -1069,7 +1154,7 @@ test('seed update: the five cut MCP plugins go by their stack spec, each with it
 // is every other project's install, so it stays and is named.
 test('seed update: claude-md-management and security-guidance leave a project-scope install with their add-back lines - a user-scope row stays, named', POSIX_ONLY, () =>
 {
-    const row = (id, scope = 'project') => ({ id, version: '1.0.0', scope, enabled: true });
+    const row = (id: string, scope = 'project') => ({ id, version: '1.0.0', scope, enabled: true });
     const listing = JSON.stringify([
         { id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true },
         row('claude-md-management@claude-plugins-official'),
@@ -1078,7 +1163,7 @@ test('seed update: claude-md-management and security-guidance leave a project-sc
         row('csharp-lsp@claude-plugins-official'),
     ]);
     // An install stamped before the retirement.
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'version: 1.3.0\nsha: 0000000\n');
@@ -1103,8 +1188,8 @@ test('retirementDue: a retired pick whose add-back reinstalls it is due only whi
         { name: 'sentry', retiredIn: '2.0.0', addBack: 'claude mcp add --transport http --scope <scope> sentry https://mcp.sentry.dev/mcp' },
         { name: 'ponytail', marketplace: 'ponytail', retiredIn: '0.2.85' },
     ];
-    const cmp = (a, b) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
-    const due = (name, lastVersion) => P.retirementDue({ name, rows, lastVersion, compare: cmp });
+    const cmp = (a: string, b: string) => { const x = a.split('.').map(Number); const y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (x[i] ?? 0) - (y[i] ?? 0); return 0; };
+    const due = (name: string, lastVersion: string) => P.retirementDue({ name, rows, lastVersion, compare: cmp });
     assert.strictEqual(due('security-guidance', '1.3.0'), true, 'the first update past the retirement');
     assert.strictEqual(due('security-guidance', '2.0.0'), false, 'a row after it is the user\'s own');
     assert.strictEqual(due('security-guidance', ''), false, 'no stamp version: the stack never installed it');
@@ -1119,7 +1204,7 @@ test('seed update: a retired pick an install stamped at its retirement or later 
         { id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true },
         { id: 'security-guidance@claude-plugins-official', version: '1.0.0', scope: 'project', enabled: true },
     ]);
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\nsha: 0000000\n');
@@ -1143,9 +1228,9 @@ test('seed update: a project under another key loses the cut plugins under ITS k
 // the stack was registered with keeps the stamp's picks and the hooks switched off; a seat deny row is taken out (no seat is denied now).
 test('seed update --installed-only: an install under another key keeps its picks and its hooks-off, and drops the seat row an older release wrote', POSIX_ONLY, () =>
 {
-    const row = (id) => ({ id, version: '2.0.0', scope: 'user', enabled: true });
+    const row = (id: string) => ({ id, version: '2.0.0', scope: 'user', enabled: true });
     const listing = JSON.stringify([row(`alfred-code@${KEY}`)]);
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-interaction.md'), 'x\n');
@@ -1164,7 +1249,7 @@ test('seed update --installed-only: an install under another key keeps its picks
             const settings = JSON.parse(fs.readFileSync(path.join(claude, 'settings.json'), 'utf8'));
             return {
                 picks: [(/^picked-skills: (.*)$/m.exec(stamp) || [])[1], (/^picked-agents: (.*)$/m.exec(stamp) || [])[1]],
-                deny: ((settings.permissions || {}).deny || []).filter((d) => d.includes('code-style-analyzer')),
+                deny: ((settings.permissions || {}).deny || []).filter((d: string) => d.includes('code-style-analyzer')),
                 env: settings.env,
             };
         } });
@@ -1177,9 +1262,9 @@ test('seed update --installed-only: an install under another key keeps its picks
 
 // The off-list a session reads: settings.local.json's over settings.json's. Mode v2 stage 2: the stack writes
 // ALFRED_CODE_HOOKS_OFF to settings.local.json at every scope; an older install's value planted in settings.json still reads.
-function hooksOffOf(repo)
+function hooksOffOf(repo: string): string[]
 {
-    const envOf = (name) => { try { return JSON.parse(fs.readFileSync(path.join(repo, '.claude', name), 'utf8')).env || {}; } catch { return {}; } };
+    const envOf = (name: string) => { try { return JSON.parse(fs.readFileSync(path.join(repo, '.claude', name), 'utf8')).env || {}; } catch { return {}; } };
     return String(envOf('settings.local.json').ALFRED_CODE_HOOKS_OFF ?? envOf('settings.json').ALFRED_CODE_HOOKS_OFF ?? '').split(',').filter(Boolean).sort();
 }
 
@@ -1188,12 +1273,12 @@ function hooksOffOf(repo)
 // first update must name each hook the project does not wire, and a None must not come back.
 test('seed update --installed-only: a pre-11b hooks-copy-route install - its picks stay wired, the rest are named off, a None holds', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts');
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     // `off`: a plugin-route install flipped to the copies - no prelude, no hook on disk, the off-state
     // in ALFRED_CODE_HOOKS_OFF. `route`: the stamp's `hooks-route:` line, which a pre-11b stamp lacks.
-    const layout = (kept, off, route) => (repo) =>
+    const layout = (kept: string[], off: string[] | undefined, route?: string) => (repo: string) =>
     {
         const claude = path.join(repo, '.claude');
         fs.mkdirSync(path.join(claude, 'rules'), { recursive: true });
@@ -1206,13 +1291,13 @@ test('seed update --installed-only: a pre-11b hooks-copy-route install - its pic
             env: { ALFRED_CODE_HOOKS_OFF: (off || []).join(',') },
         }, null, 2));
     };
-    const inspect = (repo) => ({
+    const inspect = (repo: string) => ({
         onDisk: fs.readdirSync(path.join(repo, '.claude', 'hooks')).filter((f) => shipped.includes(f.replace(/\.js$/, ''))).sort(),
         off: hooksOffOf(repo),
     });
-    const run = (kept, off, route) => seedRun('update', 'skill markdown-style\n', { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, plugins: listing, args: ['--installed-only'], prepare: layout(kept, off, route), inspect }).result;
+    const run = (kept: string[], off?: string[], route?: string) => seedRun('update', 'skill markdown-style\n', { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, plugins: listing, args: ['--installed-only'], prepare: layout(kept, off, route), inspect }).result;
     const kept = ['guard-protected-force-push', 'guard-secret-value'];
-    const locked = require('./install/selection.js').LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
+    const locked = (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
     const two = run(kept);
     const held = [...kept, ...locked];
     assert.deepStrictEqual(two.onDisk, held.map((h) => `${h}.js`).sort(), 'the picked hooks and the locked two stay copied');
@@ -1239,8 +1324,8 @@ test('seed update --installed-only: a pre-11b hooks-copy-route install - its pic
 // every hook but the one named off ends on, never the one left in the folder with every other one named off.
 test('seed update --installed-only: an unwired stack hook under a stamp with no hooks route is no pick - every hook but the one named off stays on (R94)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts');
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const { result } = seedRun('update', 'skill markdown-style\n', {
         env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, plugins: listing, args: ['--installed-only'],
@@ -1269,53 +1354,55 @@ test('seed update --installed-only: an unwired stack hook under a stamp with no 
 // removes them with the hooks, so copy -> plugin -> copy comes back with the plugin route's answer.
 test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a None', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts');
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const copies = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
     // The installer's own list, so a module added there is never a stack hook here.
-    const MODULES = require('./install/alfred-code.js').HOOK_MODULES;
+    const MODULES = (require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES;
     for (const f of ['mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts']) assert.ok(MODULES.includes(f) && fs.existsSync(path.join(ROOT, 'stack', 'hooks', f)), f);
-    const read = (repo) => ({
+    const read = (repo: string) => ({
         files: fs.readdirSync(path.join(repo, '.claude', 'hooks')),
         off: hooksOffOf(repo),
     });
-    const trip = (selection, prepare) => seedRun(['install', 'update', 'update'], selection, {
+    const trip = (selection: string, prepare?: (repo: string) => void) => seedRun(['install', 'update', 'update'], selection, {
         plugins: listing, env: [copies, {}, copies], args: [[], ['--installed-only'], ['--installed-only']], each: read, prepare });
     // The user's own hook file beside the stack's is read back as a `hook` line too - no evidence of
     // what the STACK kept, so it must not turn the flip into 'every stack hook was dropped'.
-    const ownHook = (repo) => { fs.mkdirSync(path.join(repo, '.claude', 'hooks'), { recursive: true }); fs.writeFileSync(path.join(repo, '.claude', 'hooks', 'my-hook.js'), '// mine\n'); };
-    const hooksIn = (step) => step.files.filter((f) => shipped.includes(f.replace(/\.js$/, ''))).sort();
+    const ownHook = (repo: string) => { fs.mkdirSync(path.join(repo, '.claude', 'hooks'), { recursive: true }); fs.writeFileSync(path.join(repo, '.claude', 'hooks', 'my-hook.js'), '// mine\n'); };
+    const hooksIn = (step: { files: string[] }) => step.files.filter((f) => shipped.includes(f.replace(/\.js$/, ''))).sort();
 
     const kept = ['guard-protected-force-push', 'guard-secret-value'];
     const two = trip(`skill markdown-style\n${kept.map((h) => `hook ${h}`).join('\n')}\n`);
-    assert.ok(MODULES.every((m) => two.steps[0].files.includes(m)), 'the copy route copies its modules');
-    assert.deepStrictEqual(two.steps[1].files.filter((f) => MODULES.includes(f) || shipped.includes(f.replace(/\.js$/, ''))), [],
+    assert.ok(MODULES.every((m) => stepAt(two.steps, 0).files.includes(m)), 'the copy route copies its modules');
+    assert.deepStrictEqual(stepAt(two.steps, 1).files.filter((f) => MODULES.includes(f) || shipped.includes(f.replace(/\.js$/, ''))), [],
         'the plugin route leaves no copied hook and no copy-route module behind');
-    const held = [...kept, ...require('./install/selection.js').LOCKED_HOOKS];   // stage 4c: the locked hooks ride every selection
-    assert.deepStrictEqual(hooksIn(two.steps[2]), held.map((h) => `${h}.js`).sort(), 'back on the copies: the hooks the plugin route ran');
-    assert.deepStrictEqual(two.steps[2].off, shipped.filter((h) => !held.includes(h)).sort(), 'and the rest stay named off');
+    const held = [...kept, ...(require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS];   // stage 4c: the locked hooks ride every selection
+    assert.deepStrictEqual(hooksIn(stepAt(two.steps, 2)), held.map((h) => `${h}.js`).sort(), 'back on the copies: the hooks the plugin route ran');
+    assert.deepStrictEqual(stepAt(two.steps, 2).off, shipped.filter((h) => !held.includes(h)).sort(), 'and the rest stay named off');
 
     const all = trip('skill markdown-style\n');
-    assert.deepStrictEqual(hooksIn(all.steps[2]), shipped.map((h) => `${h}.js`).sort(), 'every hook the plugin route ran is copied back');
-    assert.deepStrictEqual(all.steps[2].off, [], 'and none is named off');
+    assert.deepStrictEqual(hooksIn(stepAt(all.steps, 2)), shipped.map((h) => `${h}.js`).sort(), 'every hook the plugin route ran is copied back');
+    assert.deepStrictEqual(stepAt(all.steps, 2).off, [], 'and none is named off');
 
     // A real copy-route None holds across an update, and across a plugin-route stint too - there the
     // core carries it as every hook named off.
-    for (const [actions, env] of [[['install', 'update'], [copies, copies]], [['install', 'update', 'update'], [copies, {}, copies]]])
+    const trips: [string[], Record<string, string>[]][] = [[['install', 'update'], [copies, copies]], [['install', 'update', 'update'], [copies, {}, copies]]];
+    for (const [actions, env] of trips)
     {
-        const none = seedRun(actions, 'skill markdown-style\nhook none\n', { plugins: listing, env, args: actions.map((a) => (a === 'install' ? [] : ['--installed-only'])), each: read });
-        const last = none.steps[none.steps.length - 1];
-        const locked = require('./install/selection.js').LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
+        const none = seedRun(actions, 'skill markdown-style\nhook none\n', { plugins: listing, env, args: actions.map((a): string[] => (a === 'install' ? [] : ['--installed-only'])), each: read });
+        const last = stepAt(none.steps, none.steps.length - 1);
+        const locked = (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
         assert.deepStrictEqual(hooksIn(last), locked.map((h) => `${h}.js`).sort(), `${env.length} steps: the None holds`);
         assert.deepStrictEqual(last.off, shipped.filter((h) => !locked.includes(h)).sort(), `${env.length} steps: every other hook named off`);
     }
 
-    for (const [selection, want] of [[`skill markdown-style\n${kept.map((h) => `hook ${h}`).join('\n')}\n`, held], ['skill markdown-style\n', shipped]])
+    const owned: [string, string[]][] = [[`skill markdown-style\n${kept.map((h) => `hook ${h}`).join('\n')}\n`, held], ['skill markdown-style\n', shipped]];
+    for (const [selection, want] of owned)
     {
         const mine = trip(selection, ownHook);
-        assert.deepStrictEqual(hooksIn(mine.steps[2]), want.map((h) => `${h}.js`).sort(), 'the user\'s own hook file changes nothing');
-        assert.deepStrictEqual(mine.steps[2].off, shipped.filter((h) => !want.includes(h)).sort());
+        assert.deepStrictEqual(hooksIn(stepAt(mine.steps, 2)), want.map((h) => `${h}.js`).sort(), 'the user\'s own hook file changes nothing');
+        assert.deepStrictEqual(stepAt(mine.steps, 2).off, shipped.filter((h) => !want.includes(h)).sort());
         assert.ok(mine.steps.every((step) => step.files.includes('my-hook.js')), 'and is never touched');
     }
 });
@@ -1324,14 +1411,13 @@ test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a
 // so nothing they load may be a file that route removes.
 test('seed: on the plugin route the copied engines still run, with no copy-route module beside them', POSIX_ONLY, () =>
 {
-    const { spawnSync } = require('node:child_process');
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const { result } = seedRun('install', 'skill markdown-style\n', { plugins: listing, inspect: (repo) =>
     {
         const work = path.dirname(repo);
-        const env = { ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct') };
+        const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct') };
         for (const k of ['CLAUDE_PROJECT_DIR', 'ALFRED_CODE_DOCS_PATH']) delete env[k];
-        const runs = [['docs.js', 'status'], ['history.js', 'rulings']].map(([file, ...argv]) =>
+        const runs = PROBES.map(([file, ...argv]) =>
         {
             const r = spawnSync(process.execPath, [path.join(repo, '.claude', 'hooks', file), ...argv], { cwd: repo, env, encoding: 'utf8' });
             return { file, status: r.status, stderr: r.stderr };
@@ -1353,22 +1439,21 @@ test('seed: on the plugin route the copied engines still run, with no copy-route
 // copies scopes them back; a user's own package.json there is theirs and is never overwritten.
 test('seed: the copied hooks run as CommonJS in a "type": "module" project, on both routes', POSIX_ONLY, () =>
 {
-    const { spawnSync } = require('node:child_process');
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
-    const esm = (repo) => fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'esm-app', type: 'module' }));
-    const inspect = (repo) =>
+    const esm = (repo: string) => fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'esm-app', type: 'module' }));
+    const inspect = (repo: string) =>
     {
         const work = path.dirname(repo);
-        const env = { ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), CLAUDE_PROJECT_DIR: repo };
+        const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), CLAUDE_PROJECT_DIR: repo };
         delete env.ALFRED_CODE_DOCS_PATH;
         const hooks = path.join(repo, '.claude', 'hooks');
-        const runs = [['docs.js', 'status'], ['history.js', 'rulings']].map(([file, ...argv]) =>
+        const runs = PROBES.map(([file, ...argv]) =>
         {
             const r = spawnSync(process.execPath, [path.join(hooks, file), ...argv], { cwd: repo, env, encoding: 'utf8' });
             return { file, status: r.status, stderr: r.stderr };
         });
         const rm = fs.existsSync(path.join(hooks, 'guard-catastrophic-rm.js'))
-            ? require('./hook-test-env.mts').verdictOf(spawnSync(process.execPath, [path.join(hooks, 'guard-catastrophic-rm.js')], { cwd: repo, env, encoding: 'utf8',
+            ? (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).verdictOf(spawnSync(process.execPath, [path.join(hooks, 'guard-catastrophic-rm.js')], { cwd: repo, env, encoding: 'utf8',
                 input: JSON.stringify({ session_id: 'esm', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf ~' } }) }))
             : null;
         const marker = path.join(hooks, 'package.json');
@@ -1377,7 +1462,8 @@ test('seed: the copied hooks run as CommonJS in a "type": "module" project, on b
     const plugin = seedRun('install', 'skill markdown-style\n', { plugins: listing, prepare: esm, inspect }).result;
     const copyRoute = seedRun('install', 'skill markdown-style\nhook guard-catastrophic-rm\n', { plugins: listing, prepare: esm, inspect,
         env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' } }).result;
-    for (const [route, r] of [['plugin', plugin], ['copy', copyRoute]])
+    const routes: [string, typeof plugin][] = [['plugin', plugin], ['copy', copyRoute]];
+    for (const [route, r] of routes)
     {
         assert.deepStrictEqual(JSON.parse(r.marker || 'null'), { type: 'commonjs' }, `${route} route: the CommonJS marker is written beside the copies`);
         for (const run of r.runs) assert.strictEqual(run.status, 0, `${route} route, ${run.file}: ${run.stderr}`);
@@ -1397,9 +1483,9 @@ test('seed: the copied hooks run as CommonJS in a "type": "module" project, on b
 // run on the copy route must not read that leftover as the user's None.
 test('seed update --installed-only: a plugin-route project with a leftover prelude keeps its hooks on the copy route', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts');
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
-    const prepare = (off) => (repo) =>
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
+    const prepare = (off: string) => (repo: string) =>
     {
         const claude = path.join(repo, '.claude');
         fs.mkdirSync(path.join(claude, 'rules'), { recursive: true });
@@ -1409,13 +1495,13 @@ test('seed update --installed-only: a plugin-route project with a leftover prelu
         fs.writeFileSync(path.join(claude, 'alfred-code.stamp'), `version: 1.3.0\nsha: 0000000\nshipped-hooks: ${shipped.join(',')}\n`);
         fs.writeFileSync(path.join(claude, 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_HOOKS_OFF: off } }, null, 2));
     };
-    const inspect = (repo) => ({
+    const inspect = (repo: string) => ({
         onDisk: fs.readdirSync(path.join(repo, '.claude', 'hooks')).filter((f) => shipped.includes(f.replace(/\.js$/, ''))).sort(),
         off: String(JSON.parse(fs.readFileSync(path.join(repo, '.claude', 'settings.json'), 'utf8')).env.ALFRED_CODE_HOOKS_OFF || '').split(',').filter(Boolean).sort(),
         route: (/^hooks-route: (.*)$/m.exec(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8')) || [])[1],
     });
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '1.3.0', scope: 'project', enabled: true }]);
-    const run = (off) => seedRun('update', 'skill markdown-style\n', { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, plugins: listing,
+    const run = (off: string) => seedRun('update', 'skill markdown-style\n', { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, plugins: listing,
         args: ['--installed-only'], prepare: prepare(off), inspect }).result;
     const all = run('');
     assert.deepStrictEqual(all.onDisk, shipped.map((h) => `${h}.js`).sort(), 'every hook is copied, never a None');
@@ -1437,11 +1523,9 @@ test('seed plan: --print-plan over a project with cut plugins prints no removal 
 });
 
 const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.js', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'workspace-file.js', 'model-windows.json', 'package.json'];
-function hooksRouteSandbox(prefix, selection = 'skill markdown-style\n')
+function hooksRouteSandbox(prefix: string, selection = 'skill markdown-style\n')
 {
-    const os = require('node:os');
-    const { execFileSync } = require('node:child_process');
-    const { main } = require('./install/alfred-code.js');
+    const { main } = require('./install/alfred-code.js') as { main(argv: string[], env: Record<string, string>, io: { out: (line: string) => unknown; err: () => unknown; cwd: string }): number };
     const work = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
     const repo = path.join(work, 'repo');
     fs.mkdirSync(repo);
@@ -1464,7 +1548,7 @@ function hooksRouteSandbox(prefix, selection = 'skill markdown-style\n')
     return {
         work, repo, env, copyEnv, hooksDir,
         // An install names its scope: with none a fresh one is local since workspace stage 1; these cases run at project scope.
-        run: (action, runEnv, out = () => {}) => main([...action, ...(action[0] === 'install' && !action.includes('--scope') ? ['--scope', 'project'] : []), '--selection', selFile, '--source', ROOT], runEnv, { out, err: () => {}, cwd: repo }),
+        run: (action: string[], runEnv: Record<string, string>, out: (line: string) => unknown = () => {}) => main([...action, ...(action[0] === 'install' && !action.includes('--scope') ? ['--scope', 'project'] : []), '--selection', selFile, '--source', ROOT], runEnv, { out, err: () => {}, cwd: repo }),
         stamp: () => fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8'),
         onDisk: () => fs.readdirSync(hooksDir).sort(),
         hooksOff: () => hooksOffOf(repo),
@@ -1539,8 +1623,8 @@ test('seed: a copy-route None survives a plugin-route run that dies after the ma
 {
     const s = hooksRouteSandbox('m9-', 'skill markdown-style\nhook none\n');
     const fullCopy = { ...s.env, ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-    const locked = require('./install/selection.js').LOCKED_HOOKS.map((h) => `${h}.js`);   // stage 4c: copied on every selection
-    const stackHooks = () => s.onDisk().filter((f) => !HOOK_ENGINES.includes(f) && !require('./install/alfred-code.js').HOOK_MODULES.includes(f) && !locked.includes(f));
+    const locked = (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS.map((h) => `${h}.js`);   // stage 4c: copied on every selection
+    const stackHooks = () => s.onDisk().filter((f) => !HOOK_ENGINES.includes(f) && !(require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes(f) && !locked.includes(f));
     try
     {
         // Step 1: the full copy route with the user's None - the stamp says 'copy', no stack hook copied.
@@ -1570,14 +1654,15 @@ test('seed: a copy-route None survives a plugin-route run that dies after the ma
 test('seed: a plugin-to-copy run that dies after some hook copies never reads the partial folder as picks (m8)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.mts');
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))];
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const kept = shipped.filter((h) => !OFF.includes(h));
+    const variants: [string, string, string[]][] = [
+        ['nothing stored', 'skill markdown-style\n', []],
+        ['two stored off', `skill markdown-style\n${kept.map((h) => `hook ${h}\n`).join('')}`, OFF],
+    ];
     for (const route of ['mixed', 'full copy'])
-        for (const [label, selection, wantOff] of [
-            ['nothing stored', 'skill markdown-style\n', []],
-            ['two stored off', `skill markdown-style\n${kept.map((h) => `hook ${h}\n`).join('')}`, OFF],
-        ])
+        for (const [label, selection, wantOff] of variants)
         {
             const s = hooksRouteSandbox('m8-', selection);
             const copyEnv = route === 'mixed' ? s.copyEnv : { ...s.copyEnv, ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
@@ -1616,8 +1701,8 @@ test('seed: a plugin-to-copy run that dies after some hook copies never reads th
 test('seed: a copy-route run that dies after the hooks layer keeps the user\'s hook picks, never every hook (N7)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.mts');
-    const kept = [...new Set(loadManifest(ROOT).catalogs.hooks.map((e) => e.split('::')[0].replace(/\.js$/, '')))].filter((h) => !OFF.includes(h));
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const kept = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))].filter((h) => !OFF.includes(h));
     for (const route of ['full copy', 'mixed'])
     {
         const s = hooksRouteSandbox('n7-', `skill markdown-style\n${kept.map((h) => `hook ${h}\n`).join('')}`);
@@ -1688,8 +1773,8 @@ test('seed: a plugin-to-copy run that dies before the first hook copy never read
 // file does not hold is the invocation's own and stands; at local scope the local file is the install's.
 test('routes: at project scope a route switch only settings.local.json holds is read from settings.json (C5)', () =>
 {
-    const logs = [];
-    const log = (m) => logs.push(m);
+    const logs: string[] = [];
+    const log = (m: string) => logs.push(m);
     const personal = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
     const env = { ...personal };
     assert.deepStrictEqual(P.committedRoutes({ env, shared: {}, personal, scope: 'project', log }), { hooks: true, skills: true, skillsFrom: 'env' },
@@ -1697,9 +1782,9 @@ test('routes: at project scope a route switch only settings.local.json holds is 
     // A shell export the local file does not hold is the invocation's own and stands.
     assert.deepStrictEqual(P.committedRoutes({ env: { ...env, ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' }, shared: {}, personal: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, scope: 'project' }), { hooks: true, skills: false, skillsFrom: 'env' });
     assert.strictEqual(logs.length, 2, logs.join('\n'));
-    assert.match(logs[0], /^routes: ALFRED_CODE_HOOKS_VIA_PLUGIN=false comes from settings\.local\.json - personal, so this project-scope run follows settings\.json \(unset - the plugin route\)$/);
+    assert.match(outAt(logs, 0), /^routes: ALFRED_CODE_HOOKS_VIA_PLUGIN=false comes from settings\.local\.json - personal, so this project-scope run follows settings\.json \(unset - the plugin route\)$/);
     // settings.json holding the same value: nothing to override, nothing said.
-    const quiet = [];
+    const quiet: string[] = [];
     assert.deepStrictEqual(P.committedRoutes({ env, shared: env, personal, scope: 'project', log: (m) => quiet.push(m) }), { ...P.pluginRoutes(env), skillsFrom: 'shared' });
     assert.deepStrictEqual(quiet, []);
     // settings.json naming the other route: its value decides.
@@ -1712,8 +1797,8 @@ test('routes: at project scope a route switch only settings.local.json holds is 
 // then the run's env. The hooks key keeps the reading above.
 const SKILLS = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const HOOKS = 'ALFRED_CODE_HOOKS_VIA_PLUGIN';
-const ledgeredAt = (value) => ({ [SKILLS]: require('./install/stamp.js').valueHash(value) });
-const skillsRead = (input) => { const logs = []; const out = P.committedRoutes({ ...input, log: (m) => logs.push(m) }); return { skills: out.skills, skillsFrom: out.skillsFrom, logs }; };
+const ledgeredAt = (value: string) => ({ [SKILLS]: (require('./install/stamp.js') as typeof import('./install/stamp.js')).valueHash(value) });
+const skillsRead = (input: RoutesInput) => { const logs: string[] = []; const out = P.committedRoutes({ ...input, log: (m) => logs.push(m) }); return { skills: out.skills, skillsFrom: out.skillsFrom, logs }; };
 
 test('routes: a ledgered local false decides over an empty run env at local, project and user scope', () =>
 {
@@ -1791,7 +1876,7 @@ test('routes: --seats-route decides over the files, except against a settings.js
 
 test('routes: committedRoutesAt over an empty, a garbage and an absent settings.local.json does not throw and the next step decides', () =>
 {
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'routes-at-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'routes-at-'));
     try
     {
         const local = path.join(dir, 'settings.local.json');
@@ -1831,7 +1916,7 @@ test('seed: a personal ALFRED_CODE_HOOKS_VIA_PLUGIN=false in settings.local.json
     assert.deepStrictEqual(result.hooks, [], 'the runner\'s personal switch copied the hooks into the project');
     assert.ok(!JSON.stringify(result.wiring || {}).includes('/.claude/hooks/'), 'the run wires copied hooks');
     assert.match(result.stamp, /^hooks-route: plugin$/m);
-    assert.match(outs[1], /routes: ALFRED_CODE_HOOKS_VIA_PLUGIN=false comes from settings\.local\.json - personal, so this project-scope run follows settings\.json \(unset - the plugin route\)/, outs[1]);
+    assert.match(outAt(outs, 1), /routes: ALFRED_CODE_HOOKS_VIA_PLUGIN=false comes from settings\.local\.json - personal, so this project-scope run follows settings\.json \(unset - the plugin route\)/, outAt(outs, 1));
 });
 
 // Mode v2 stage 2 removed C5 / N6's split (the two-file overlay writes, and the read-back's committedEnv - Ruling 15): the
@@ -1839,8 +1924,8 @@ test('seed: a personal ALFRED_CODE_HOOKS_VIA_PLUGIN=false in settings.local.json
 // the copies and the wiring, both written there; settings.json is not written.
 test('seed: on a switch to the hooks copy route at project scope, settings.local.json\'s ALFRED_CODE_HOOKS_OFF decides the copies and the wiring it holds (was C5, N6)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts');
-    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => r.split('::')[0].replace(/\.js$/, '')))];
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const { result } = seedRun(['install', 'update'], 'skill markdown-style\n', {
         plugins: listing, args: [[], ['--installed-only']],
@@ -1868,11 +1953,11 @@ test('seed: on a switch to the hooks copy route at project scope, settings.local
 test('retired: a context7-local prune says how to switch the hosted context7 back on (A-I2)', () =>
 {
     const line = '  !! context7-local removed - if you ran /mcp disable context7 for it, run /mcp enable context7';
-    const logs = [];
+    const logs: string[] = [];
     const gone = P.prunedRetired({ rows: [prow('context7-local', 'envoydev', 'project'), prow('sentry', 'envoydev', 'project')], retired: ['context7-local', 'sentry'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: cli(), log: (m) => logs.push(m) });
     assert.deepStrictEqual(gone, ['context7-local', 'sentry']);
     assert.strictEqual(logs.filter((m) => m === line).length, 1, logs.join(' | '));
-    const refused = [];
+    const refused: string[] = [];
     P.prunedRetired({ rows: [prow('context7-local', 'envoydev', 'project')], retired: ['context7-local'], retiredRows: RETIRED_ROWS, market: 'envoydev', scope: 'project', cli: cli(['uninstall']), log: (m) => refused.push(m) });
     assert.ok(!refused.includes(line), 'nothing was removed');
 });
@@ -1894,7 +1979,7 @@ test('seed update: a move off local scope moves each plugin row found only at lo
         args: [['--scope', 'local'], ['--scope', 'project']],
         each: (repo, i) => { if (i === 0) fs.writeFileSync(path.join(path.dirname(repo), 'claude-calls.log'), ''); return null; },
     });
-    const out = outs[1];
+    const out = outAt(outs, 1);
     const moves = calls.filter((c) => /^plugin (install|uninstall|disable|enable|update) /.test(c) && !/claude-hud/.test(c));
     for (const spec of ['alfred-code@envoydev', 'typescript-lsp@claude-plugins-official'])
     {
@@ -1914,7 +1999,7 @@ test('seed update: a move off local scope moves each plugin row found only at lo
 test('seed install: claude-hud with no status line in the account settings names /alfred-code:init; a foreign status line or a user-disabled HUD says nothing (A-I4)', POSIX_ONLY, () =>
 {
     const LINE = /claude-hud has no status line yet - run \/alfred-code:init to set it up/g;
-    const run = (accountSettings, plugins = '[]') => seedRun('install', HUD_SELECTION, {
+    const run = (accountSettings: object | null, plugins = '[]') => seedRun('install', HUD_SELECTION, {
         plugins,
         prepare: (repo, work) =>
         {
@@ -1934,17 +2019,17 @@ test('seed install: claude-hud with no status line in the account settings names
 // chose, this project by default; an existing install is KEPT where it is on update, and only an explicit choice
 // (configure's --scope-of) moves it - installed at the new scope first, so a failed install leaves it serving, then
 // removed at the old one. Leaving user scope takes it from every other project, said loud with the way back.
-const hudRow = (scope, over = {}) => ({ name: 'claude-hud', marketplace: 'claude-hud', version: '0.8.0', scope, enabled: true, ...over });
+const hudRow = (scope: string, over: Partial<PluginRow> = {}): PluginRow => ({ name: 'claude-hud', marketplace: 'claude-hud', version: '0.8.0', scope, enabled: true, ...over });
 test('moveScoped: a choice moves the item - installed at the new scope first, then removed at the old; no choice moves nothing', () =>
 {
     const run = cli();
-    const logs = [];
+    const logs: string[] = [];
     const moved = P.moveScoped({ plugins: ['claude-hud@claude-hud'], rows: [hudRow('user')], scope: 'project', scopes: { 'claude-hud': 'project' }, cli: run, log: (m) => logs.push(m) });
     assert.deepStrictEqual(run.calls, ['plugin install claude-hud@claude-hud --scope project -y', 'plugin uninstall claude-hud@claude-hud --scope user -y']);
     assert.deepStrictEqual(moved, [{ spec: 'claude-hud@claude-hud', scope: 'project' }]);
     assert.ok(logs.some((m) => /^\s*!! plugin moved \[user -> project\]: claude-hud@claude-hud - every other project on this account loses it; .*claude plugin install claude-hud@claude-hud --scope user/.test(m)), logs.join('\n'));
     const up = cli();
-    const upLogs = [];
+    const upLogs: string[] = [];
     P.moveScoped({ plugins: ['typescript-lsp@claude-plugins-official'], rows: [{ name: 'typescript-lsp', marketplace: 'claude-plugins-official', version: '1.0.0', scope: 'project', enabled: true }],
         scope: 'project', scopes: { 'typescript-lsp': 'user' }, cli: up, log: (m) => upLogs.push(m) });
     assert.deepStrictEqual(up.calls, ['plugin install typescript-lsp@claude-plugins-official --scope user -y', 'plugin uninstall typescript-lsp@claude-plugins-official --scope project -y']);
@@ -1962,14 +2047,14 @@ test('moveScoped: a choice moves the item - installed at the new scope first, th
 
 test('moveScoped: a failed install removes nothing; a row already at the target loses only the old one', () =>
 {
-    const notes = [];
+    const notes: string[] = [];
     const failing = cli(['plugin install claude-hud']);
     assert.deepStrictEqual(P.moveScoped({ plugins: ['claude-hud@claude-hud'], rows: [hudRow('user')], scope: 'project', scopes: { 'claude-hud': 'project' }, cli: failing, note: (m) => notes.push(m) }), []);
     assert.deepStrictEqual(failing.matching(/uninstall/), [], 'the old row keeps serving');
     assert.ok(notes.some((m) => /plugin move failed: claude-hud@claude-hud - it stays at user scope; .*claude plugin install claude-hud@claude-hud --scope project, then claude plugin uninstall claude-hud@claude-hud --scope user/.test(m)), notes.join('\n'));
     // Scope rule 3: a row already at the target moves nothing, and a BROADER row at another scope stays, named.
     const both = cli();
-    const bothLogs = [];
+    const bothLogs: string[] = [];
     P.moveScoped({ plugins: ['claude-hud@claude-hud'], rows: [hudRow('user'), hudRow('project')], scope: 'project', scopes: { 'claude-hud': 'project' }, cli: both, log: (m) => bothLogs.push(m) });
     assert.deepStrictEqual(both.calls, []);
     assert.ok(bothLogs.some((m) => /claude-hud@claude-hud is installed at user scope too - kept for the projects that use it/.test(m)), bothLogs.join('\n'));
@@ -1993,20 +2078,20 @@ test('moveScoped: a failed install removes nothing; a row already at the target 
 // --scope-of configure passes moves it; a re-run with the same choice changes nothing.
 test('seed update --installed-only: optional items stay where they are, and --scope-of moves one (configure\'s route)', POSIX_ONLY, () =>
 {
-    const row = (id, extra = {}) => ({ id, version: '2.1.8', scope: 'project', enabled: true, ...extra });
+    const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, version: '2.1.8', scope: 'project', enabled: true, ...extra });
     const listing = JSON.stringify([
         ...['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory'].map((n) => row(`${n}@envoydev`)),
         row('claude-hud@claude-hud', { version: '0.8.0', scope: 'user' }),
         row('typescript-lsp@claude-plugins-official', { version: '1.0.0' }),
     ]);
-    const prepare = (repo) =>
+    const prepare = (repo: string) =>
     {
         fs.mkdirSync(path.join(repo, '.claude', 'rules'), { recursive: true });
         fs.writeFileSync(path.join(repo, '.claude', 'rules', 'alfred-interaction.md'), 'x\n');
     };
     const sel = 'skill markdown-style\nplugin claude-hud\nplugin typescript-lsp\n';
     const kept = seedRun('update', sel, { plugins: listing, args: ['--installed-only'], prepare });
-    const moves = (calls) => calls.filter((c) => /^plugin (install|uninstall) (claude-hud|typescript-lsp)@/.test(c));
+    const moves = (calls: string[]) => calls.filter((c) => /^plugin (install|uninstall) (claude-hud|typescript-lsp)@/.test(c));
     assert.deepStrictEqual(moves(kept.calls), [], `no choice moves nothing:\n${kept.calls.join('\n')}`);
     assert.ok(kept.calls.includes('plugin update claude-hud@claude-hud --scope user -y') && kept.calls.includes('plugin update typescript-lsp@claude-plugins-official --scope project -y'), kept.calls.join('\n'));
     const moved = seedRun('update', sel, { plugins: listing, args: ['--installed-only', '--scope-of', 'claude-hud=project', '--scope-of', 'typescript-lsp=global'], prepare });
@@ -2021,8 +2106,6 @@ test('seed update --installed-only: optional items stay where they are, and --sc
 // times, and nothing in the stack said why. `plugins.js unreached` names each such plugin for /alfred-code:status.
 test('unreachedPlugins: a plugin the settings switch on with no record reaching this project is named, and nothing else', () =>
 {
-    const os = require('node:os');
-    const { execFileSync } = require('node:child_process');
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'unreached-'));
     try
     {
@@ -2046,7 +2129,7 @@ test('unreachedPlugins: a plugin the settings switch on with no record reaching 
         ], 'a narrower off (webkit-control), an explicit off and a reaching record (project or user scope) are not named');
         const file = path.join(work, 'listing.json');
         fs.writeFileSync(file, listing);
-        const cli = (args) => execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'install', 'plugins.js'), 'unreached', project, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: account } });
+        const cli = (args: string[]) => execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'install', 'plugins.js'), 'unreached', project, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: account } });
         const out = cli(['--listing', file]);
         assert.match(out, /^unreached: chrome-control@envoydev\t\.claude\/settings\.json\tinstalled for 1 other project\(s\) only - switched on, loads nothing here; .*claude plugin install chrome-control@envoydev --scope project$/m);
         assert.match(out, /^unreached: typescript-lsp@claude-plugins-official\t.*settings\.json\tno install record/m);
@@ -2073,11 +2156,11 @@ test('floorLines: a plugin under its manifest floor is flagged with !!, its advi
 {
     const floors = P.pluginFloors(ROOT);
     assert.deepStrictEqual(floors['claude-hud@claude-hud'] && floors['claude-hud@claude-hud'].version, '0.15.0', 'the floor is read from meta/stack-manifest.json');
-    const row = (version, scope = 'user', id = 'claude-hud@claude-hud') => { const [name, marketplace] = id.split('@'); return { name, marketplace, version, scope, enabled: true }; };
+    const row = (version: string, scope = 'user', id = 'claude-hud@claude-hud'): PluginRow => { const [name = '', marketplace = ''] = id.split('@'); return { name, marketplace, version, scope, enabled: true }; };
     const under = P.floorLines({ rows: [row('0.12.1')], floors });
     assert.strictEqual(under.length, 1, under.join('\n'));
-    assert.match(under[0], /^!! claude-hud@claude-hud 0\.12\.1 is under its safe floor 0\.15\.0 - GHSA-f7gq-pcm8-rxr4, GHSA-25hg-g83m-4w35 \(HIGH\): .+ - update it: claude plugin update claude-hud@claude-hud --scope user$/);
-    assert.match(P.floorLines({ rows: [row('0.14.9', 'project')], floors })[0], /--scope project$/, 'the row\'s own scope');
+    assert.match(outAt(under, 0), /^!! claude-hud@claude-hud 0\.12\.1 is under its safe floor 0\.15\.0 - GHSA-f7gq-pcm8-rxr4, GHSA-25hg-g83m-4w35 \(HIGH\): .+ - update it: claude plugin update claude-hud@claude-hud --scope user$/);
+    assert.match(outAt(P.floorLines({ rows: [row('0.14.9', 'project')], floors }), 0), /--scope project$/, 'the row\'s own scope');
     for (const v of ['0.15.0', '0.15.1', '0.16.0', '1.0.0']) assert.deepStrictEqual(P.floorLines({ rows: [row(v)], floors }), [], `${v} is at or past the floor`);
     assert.deepStrictEqual(P.floorLines({ rows: [row('0.1.0', 'user', 'typescript-lsp@claude-plugins-official')], floors }), [], 'a plugin with no floor');
     assert.deepStrictEqual(P.floorLines({ rows: [row('0.1.0', 'user', 'claude-hud@elsewhere')], floors }), [], 'another marketplace\'s claude-hud is another plugin');
@@ -2089,8 +2172,6 @@ test('floorLines: a plugin under its manifest floor is flagged with !!, its advi
 // The CLI /alfred-code:status calls: `plugins.js floor [projectRoot] [--listing <file>]`.
 test('plugins.js floor: one line per row under its floor, `floor: none` when there is none, unknown on an unreadable listing', () =>
 {
-    const os = require('node:os');
-    const { execFileSync } = require('node:child_process');
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'floor-'));
     try
     {
@@ -2105,7 +2186,7 @@ test('plugins.js floor: one line per row under its floor, `floor: none` when the
         ]));
         const out = cli().trim().split('\n');
         assert.strictEqual(out.length, 1, out.join('\n'));
-        assert.match(out[0], /^!! claude-hud@claude-hud 0\.12\.1 is under its safe floor 0\.15\.0 - /, 'another project\'s record is left out');
+        assert.match(outAt(out, 0), /^!! claude-hud@claude-hud 0\.12\.1 is under its safe floor 0\.15\.0 - /, 'another project\'s record is left out');
         fs.writeFileSync(file, JSON.stringify([{ id: 'claude-hud@claude-hud', version: '0.15.0', scope: 'user', enabled: true }]));
         assert.strictEqual(cli().trim(), 'floor: none');
         fs.writeFileSync(file, 'not json');
@@ -2119,12 +2200,12 @@ test('plugins.js floor: one line per row under its floor, `floor: none` when the
 test('seed update: a claude-hud still under its safe floor after the plugin pass is flagged; one at the floor is not (PL-04)', POSIX_ONLY, () =>
 {
     const LINE = /!! claude-hud@claude-hud 0\.12\.1 is under its safe floor 0\.15\.0 - GHSA-f7gq-pcm8-rxr4, GHSA-25hg-g83m-4w35 \(HIGH\)/;
-    const listing = (v) => JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.6.0', scope: 'project', enabled: true }, { id: 'claude-hud@claude-hud', version: v, scope: 'user', enabled: true }]);
+    const listing = (v: string) => JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.6.0', scope: 'project', enabled: true }, { id: 'claude-hud@claude-hud', version: v, scope: 'user', enabled: true }]);
     const old = seedRun(['install', 'update'], HUD_SELECTION, { plugins: listing('0.12.1') });
-    assert.match(old.outs[1], LINE, old.outs[1]);
-    assert.strictEqual((old.outs[1].match(/is under its safe floor/g) || []).length, 1, 'said once');
+    assert.match(outAt(old.outs, 1), LINE, outAt(old.outs, 1));
+    assert.strictEqual((outAt(old.outs, 1).match(/is under its safe floor/g) || []).length, 1, 'said once');
     const safe = seedRun(['install', 'update'], HUD_SELECTION, { plugins: listing('0.15.0') });
-    assert.doesNotMatch(safe.outs[1], /is under its safe floor/, safe.outs[1]);
+    assert.doesNotMatch(outAt(safe.outs, 1), /is under its safe floor/, outAt(safe.outs, 1));
 });
 
 // audit 2026-10-14 PL14, measured on 2.1.300: a plugin a REGISTERED marketplace lists with a relative-path source loads
@@ -2132,8 +2213,6 @@ test('seed update: a claude-hud still under its safe floor after the plugin pass
 // fired, `plugin list` empty); a marketplace declared only in project settings loaded nothing. Such a plugin is reached.
 test('unreachedPlugins: a registered marketplace serving a relative-path entry reaches with no record; nothing else does', () =>
 {
-    const os = require('node:os');
-    const { execFileSync } = require('node:child_process');
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'unreached-mk-'));
     try
     {
@@ -2149,7 +2228,7 @@ test('unreachedPlugins: a registered marketplace serving a relative-path entry r
             'chrome-control@envoydev': true, 'remote-one@envoydev': true, 'dropped@envoydev': true, 'other@unregistered': true } }));
         const listing = JSON.stringify([{ id: 'chrome-control@envoydev', version: '2.3.0', scope: 'local', projectPath: path.join(work, 'other'), enabled: true }]);
         const registered = JSON.stringify([{ name: 'envoydev', source: 'directory', path: mk, installLocation: mk }]);
-        const names = (marketplaces) => P.unreachedPlugins({ listing, projectRoot: project, configDir: account, marketplaces }).map((u) => u.spec);
+        const names = (marketplaces: string | string[]) => P.unreachedPlugins({ listing, projectRoot: project, configDir: account, marketplaces }).map((u) => u.spec);
         assert.deepStrictEqual(names(registered), ['dropped@envoydev', 'other@unregistered', 'remote-one@envoydev'],
             'the relative entry reaches; a non-relative source, an id the catalog does not list and an unregistered marketplace do not');
         assert.deepStrictEqual(names([]), ['chrome-control@envoydev', 'dropped@envoydev', 'other@unregistered', 'remote-one@envoydev'], 'no marketplace rows: every spec needs a record');
@@ -2163,7 +2242,7 @@ test('unreachedPlugins: a registered marketplace serving a relative-path entry r
         const mf = path.join(work, 'marketplaces.json');
         fs.writeFileSync(lf, listing);
         fs.writeFileSync(mf, registered);
-        const cli = (args) => execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'install', 'plugins.js'), 'unreached', project, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: account } });
+        const cli = (args: string[]) => execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'install', 'plugins.js'), 'unreached', project, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: account } });
         const out = cli(['--listing', lf, '--marketplaces', mf]);
         assert.doesNotMatch(out, /chrome-control/, 'the CLI reads the marketplace file');
         assert.match(out, /^unreached: remote-one@envoydev\t/m);

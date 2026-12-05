@@ -94,7 +94,7 @@ context7 `/websites/code_claude`.)
 
 The snapshot is the newest core entry in the plugin cache, and only `plugin update` puts a newer
 one there. So a run that picked before updating installed the release it was meant to replace.
-`scripts/install-plugins.test.js` and `scripts/source-cache.test.js` pin the order: a recording
+`scripts/install-plugins.test.mts` and `scripts/source-cache.test.js` pin the order: a recording
 `claude` stub lands a newer entry on `plugin update`, and the run must take it.
 
 ## windows-control on 3.14 (2026-10-14)

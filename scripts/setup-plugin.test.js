@@ -1231,7 +1231,7 @@ test('the 2.0.0 add-back lines fit every install scope', () =>
 });
 
 // R109: superpowers left every stack selection surface. It belongs to another marketplace, so this is
-// no retirement - the seed tests (install-plugins.test.js) pin that no run touches an installed copy.
+// no retirement - the seed tests (install-plugins.test.mts) pin that no run touches an installed copy.
 test('superpowers is on no stack selection surface', () => {
     const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const manifest = JSON.parse(read('meta/stack-manifest.json'));
