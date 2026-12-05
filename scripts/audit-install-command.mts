@@ -172,7 +172,6 @@ export function audit(root: string): Row[]
         const layout = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.js')) as typeof import('../stack/hooks/layout.js');
         const rel = (p: string): string => path.relative(root, p).split(path.sep).join('/');
         const { staleTracked } = require(path.join(import.meta.dirname, 'install', 'memory-dir.mts')) as typeof import('./install/memory-dir.mts');
-        // @ts-expect-error - layout.js infers `tracked` as `() => boolean` from its default; type it `(file: string) => boolean` there to remove this
         for (const x of layout.staleLocalMemoryFiles(layout.gitTopOf(root) || root, { tracked: staleTracked }).found)
             rows.push(x.rootSets
                 ? { severity: 'medium', where: rel(x.file), finding: `${rel(x.file)} sets autoMemoryDirectory, which Claude Code 2.1.211+ ignores while ${rel(x.rootFile)} sets its own`, fix: `remove the key from ${rel(x.file)}` }

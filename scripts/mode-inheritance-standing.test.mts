@@ -222,7 +222,7 @@ test('inheritedMode in a sub-folder session reads the record the hook start made
     layout.applyVariables = (...args) => { applied += 1; return real(...args); };
     try
     {
-        for (let call = 0; call < 2; call += 1) assert.strictEqual(M.inheritedMode(at('root/child/src'), K('SCORING'), env).from, '..');
+        for (let call = 0; call < 2; call += 1) assert.strictEqual(M.inheritedMode(at('root/child/src'), K('SCORING'), env)?.from, '..');
         assert.strictEqual(M.fromTag(at('root/child/src'), K('SCORING'), true, env), ' (from ..)');
     }
     finally { layout.applyVariables = real; }

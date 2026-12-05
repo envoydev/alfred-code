@@ -1111,6 +1111,7 @@ test('R062: the hooks\' chain reads a child named with a double space as a membe
     const at = tree({ 'ws': { stamp: true, record: { children: ['a  b'] } }, 'ws/a  b': { stamp: true, record: { parent: '..' } } });
     const members = layoutLib.workspaceChain(layoutLib.chainProjectOf(at('ws/a  b'))).members.map((m) => m.root);
     assert.strictEqual(members.length, 1, JSON.stringify(members));
+    assert.ok(members[0] !== undefined);
     assert.ok(samePath(members[0], at('ws')), `${members[0]} is the root`);
 });
 

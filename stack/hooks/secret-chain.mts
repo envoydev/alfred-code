@@ -49,9 +49,8 @@ export function storesOf(start: string | undefined, { env = process.env, forDeny
         places = [...new Set([r.checkout, r.project])];
     }
     catch { /* the start directory alone */ }
-    const project = places[places.length - 1];
+    const project = places[places.length - 1] ?? at;
     const stores: Store[] = [];
-    // @ts-expect-error - layout.js declares dataRootOf with no parameters, so the two arguments are an error; a typed layout.js removes it
     for (const place of places) for (const file of filesAt(place, layout.dataRootOf(place, { env }), forDeny))
     {
         stores.push({ file, root: place, rel: '.', real: realOf(file), skip: new Set() });

@@ -28,7 +28,7 @@ interface Layout
   dataRoot: (env?: Env) => string;
   statsPath: (root: string, parts: string[], env?: Env) => string;
   statePath: (root: string, kind: string, name: string, env?: Env) => string;
-  planOf: (file: string) => { shape: string; dir: string } | null;
+  planOf: (file: string) => { shape: 'folder'; dir: string } | { shape: 'flat'; dir: null } | null;
   realpathOrSelf: (p: string) => string;
 }
 interface Prelude

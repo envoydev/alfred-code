@@ -70,7 +70,7 @@ function projectOf(given: string, env: NodeJS.ProcessEnv): string
 {
   const own = layout.projectRootOf(given).project;
   if (layout.gitTopOf(given)) return own;
-  const homes = new Set([env.HOME, env.USERPROFILE, os.homedir()].filter(Boolean).map((h) => layout.dirKey(h)));
+  const homes = new Set([env.HOME, env.USERPROFILE, os.homedir()].filter((h): h is string => Boolean(h)).map((h) => layout.dirKey(h)));
   for (let at = given; !homes.has(layout.dirKey(at)); at = path.dirname(at))
   {
     if (layout.holdsRecord(at)) return at;
