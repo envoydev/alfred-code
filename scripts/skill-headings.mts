@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-'use strict';
 // Writes meta/skill-headings.json: per skill the stack ships, a hash of every SKILL.md heading (frontmatter `name` +
 // `description`) it has shipped under that folder name - every state of `stack/skills/<name>/SKILL.md` and the older
 // top-level `skills/<name>/SKILL.md` in git history, plus the working tree's. The installer's M3 test reads it to know
@@ -8,27 +7,28 @@
 // old name stays out of shipped text. Append-only within a name: a hash already in the file stays, so a shallow clone
 // never drops history it cannot see.
 //
-//   node scripts/skill-headings.js [--root <repo>]      (npm run skill-headings)
-const fs = require('node:fs');
-const path = require('node:path');
-const rt = require('./install/runtime.mts');   // every external command through the one Windows-safe spawn (M6)
-const { FILE, headingOf, headingHash } = require('./install/skill-headings.mts');
+//   node scripts/skill-headings.mts [--root <repo>]      (npm run skill-headings)
+import fs, { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import * as rt from './install/runtime.mts';   // every external command through the one Windows-safe spawn (M6)
+import { FILE, headingOf, headingHash } from './install/skill-headings.mts';
 
 const SKILL_PATH = /^(?:stack\/)?skills\/([^/]+)\/SKILL\.md$/;
 const ZERO = /^0+$/;
 
-function collect(root)
+export function collect(root: string): Map<string, Set<string>>
 {
-    const out = new Map();
-    const add = (name, text) =>
+    const out = new Map<string, Set<string>>();
+    const add = (name: string, text: string): void =>
     {
         const heading = headingOf(text);
         if (!heading) return;
-        if (!out.has(name)) out.set(name, new Set());
-        out.get(name).add(headingHash(heading));
+        let hashes = out.get(name);
+        if (!hashes) { hashes = new Set(); out.set(name, hashes); }
+        hashes.add(headingHash(heading));
     };
     // Every blob either side of each change to a SKILL.md, keyed by its folder name.
-    const blobs = new Map();
+    const blobs = new Map<string, string>();
     let raw = '';
     try
     {
@@ -39,28 +39,31 @@ function collect(root)
     for (const line of raw.split('\n'))
     {
         const m = /^:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*\t(.+)$/.exec(line);
-        const p = m && SKILL_PATH.exec(m[3]);
-        if (!p) continue;
-        for (const blob of [m[1], m[2]]) if (!ZERO.test(blob)) blobs.set(blob, p[1]);
+        const [, before, after, changed] = m ?? [];
+        const p = changed === undefined ? null : SKILL_PATH.exec(changed);
+        const name = p?.[1];
+        if (before === undefined || after === undefined || name === undefined) continue;
+        for (const blob of [before, after]) if (!ZERO.test(blob)) blobs.set(blob, name);
     }
     if (blobs.size)
     {
         // One cat-file process for every blob: `<sha> blob <size>\n<content>\n` per entry.
         const ids = [...blobs.keys()];
-        const buf = rt.execCommand('git', ['-C', root, 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
+        const out = rt.execCommand('git', ['-C', root, 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
+        const buf = Buffer.isBuffer(out) ? out : Buffer.from(out);
         let at = 0;
-        for (const id of ids)
+        for (const [, name] of blobs)
         {
             const nl = buf.indexOf(0x0a, at);
             const head = buf.subarray(at, nl).toString('utf8').split(' ');
             const size = Number(head[2]);
             if (head[1] !== 'blob' || !Number.isFinite(size)) { at = nl + 1; continue; }
-            add(blobs.get(id), buf.subarray(nl + 1, nl + 1 + size).toString('utf8'));
+            add(name, buf.subarray(nl + 1, nl + 1 + size).toString('utf8'));
             at = nl + 1 + size + 1;
         }
     }
     const dir = path.join(root, 'stack', 'skills');
-    const shipped = new Set();
+    const shipped = new Set<string>();
     for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : [])
     {
         const file = path.join(dir, name, 'SKILL.md');
@@ -70,20 +73,21 @@ function collect(root)
     return out;
 }
 
-function write(root)
+export function write(root: string): { file: string; changed: boolean; names: number; hashes: number }
 {
     const file = path.join(root, FILE);
-    let prior = {};
+    let prior: Record<string, string[]> = {};
     try { prior = JSON.parse(fs.readFileSync(file, 'utf8')).skills || {}; } catch { prior = {}; }
     const found = collect(root);
     for (const [name, list] of Object.entries(prior))
     {
-        if (!found.has(name)) continue;   // no longer shipped
-        for (const h of list) found.get(name).add(h);
+        const hashes = found.get(name);
+        if (!hashes) continue;   // no longer shipped
+        for (const h of list) hashes.add(h);
     }
-    const skills = Object.fromEntries([...found.keys()].sort().map((name) => [name, [...found.get(name)].sort()]));
+    const skills = Object.fromEntries([...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, hashes]) => [name, [...hashes].sort()]));
     const data = {
-        about: 'GENERATED by scripts/skill-headings.js (npm run skill-headings) - never edit by hand. Per skill the stack ships, the first 16 hex of sha256 over `name\\ndescription` (frontmatter values as written) of every SKILL.md heading the stack has shipped. The installer claims a same-named copy the stamp does not record when its heading hashes to one of these (M3, scripts/install/skill-headings.mts); lint check 64 fails when a current heading is missing.',
+        about: 'GENERATED by scripts/skill-headings.mts (npm run skill-headings) - never edit by hand. Per skill the stack ships, the first 16 hex of sha256 over `name\\ndescription` (frontmatter values as written) of every SKILL.md heading the stack has shipped. The installer claims a same-named copy the stamp does not record when its heading hashes to one of these (M3, scripts/install/skill-headings.mts); lint check 64 fails when a current heading is missing.',
         skills,
     };
     const text = `${JSON.stringify(data, null, 2)}\n`;
@@ -92,12 +96,11 @@ function write(root)
     return { file, changed, names: Object.keys(skills).length, hashes: Object.values(skills).reduce((n, l) => n + l.length, 0) };
 }
 
-if (require.main === module)
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
     const i = process.argv.indexOf('--root');
-    const root = path.resolve(i === -1 ? path.join(__dirname, '..') : process.argv[i + 1]);
+    // @ts-expect-error - a `--root` with no value hands undefined to path.resolve, which throws as the JavaScript did; a guard would change that
+    const root = path.resolve(i === -1 ? path.join(import.meta.dirname, '..') : process.argv[i + 1]);
     const r = write(root);
     console.log(`${r.changed ? 'wrote' : 'unchanged'} ${path.relative(root, r.file)} - ${r.names} skill names, ${r.hashes} headings`);
 }
-
-module.exports = { collect, write };

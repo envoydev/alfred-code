@@ -1,4 +1,3 @@
-'use strict';
 // THE SOURCE: what Claude Code already cached, then the release archive, then a clone.
 //
 // The stack used to keep its own extracted-snapshot cache under the account dir, plus a version
@@ -21,14 +20,29 @@
 // What remains below are the guided walks' own bash/PowerShell SNIPPETS
 // (setup-plugin/references/source-protocol.md), never the twins - they read the same plugin cache
 // directly, with no installer subprocess in the loop, so they are unaffected by the twins' removal.
-const test = require('node:test');
-const assert = require('node:assert');
-const { execFileSync, spawnSync } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import assert from 'node:assert';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { pluginCache } from './install/source.mts';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+// The capture group a pattern always fills: its text, a failure where the match is missing or missed it.
+const groupAt = (parts: RegExpMatchArray | null, index = 1): string => {
+    const part = parts?.[index];
+    assert.ok(part !== undefined, `group ${index} of the match is there`);
+    return part;
+};
+// A value that must be there: noUncheckedIndexedAccess reads every index as possibly empty.
+function must<T>(value: T | null | undefined, what = 'the value'): T
+{
+    assert.ok(value !== undefined && value !== null, `${what} is there`);
+    return value;
+}
 const hasPwsh = spawnSync('pwsh', ['-v'], { encoding: 'utf8' }).status === 0;
 const skipNoPwsh = hasPwsh ? false : 'pwsh not installed - ps1 behavioral test skipped';
 
@@ -53,7 +67,7 @@ function work() {
 // A plugin cache entry the way `claude plugin install` leaves it: the whole repo under
 // <config>/plugins/cache/<marketplace>/alfred-code/<version>. Built from the same archive the
 // release host serves, so a run that reads it installs exactly what a download would have.
-function plantVersion(dir, version) {
+function plantVersion(dir: string, version: string): void {
     const file = path.join(dir, 'setup-plugin', '.claude-plugin', 'plugin.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     let manifest = {};
@@ -61,7 +75,7 @@ function plantVersion(dir, version) {
     fs.writeFileSync(file, JSON.stringify({ ...manifest, version }, null, 2));
 }
 
-function plantPluginCache(home, { version = VERSION, marketplace = 'envoydev', plugin = 'alfred-code', truncated = false } = {}) {
+function plantPluginCache(home: string, { version = VERSION, marketplace = 'envoydev', plugin = 'alfred-code', truncated = false }: { version?: string; marketplace?: string; plugin?: string; truncated?: boolean } = {}): string {
     const dir = path.join(home, '.claude', 'plugins', 'cache', marketplace, plugin, version);
     fs.mkdirSync(dir, { recursive: true });
     execFileSync('tar', ['-xzf', ARCHIVE, '-C', dir]);
@@ -80,17 +94,18 @@ function plantPluginCache(home, { version = VERSION, marketplace = 'envoydev', p
 // exactly where they drift, and a drifted walk silently pays a download the installer would not.
 // So run the protocol's OWN snippets against a planted cache and assert they land on: the newest
 // valid entry, the half-written one rejected, nothing fetched.
-function protocolSnippet(lang, index) {
+function protocolSnippet(lang: string, index: number): string {
     // The PowerShell route lives beside the protocol (audit 2026-10-11: the whole-file read spilled past the Bash output cap).
     const file = lang === 'powershell' ? 'source-protocol-powershell.md' : 'source-protocol.md';
     const md = fs.readFileSync(path.join(ROOT, 'setup-plugin', 'references', file), 'utf8');
     const blocks = [...md.matchAll(/```(bash|powershell)\n([\s\S]*?)```/g)].filter(m => m[1] === lang);
-    assert.ok(blocks[index], `source-protocol.md has no ${lang} block #${index}`);
-    return blocks[index][2];
+    const block = blocks[index];
+    assert.ok(block, `source-protocol.md has no ${lang} block #${index}`);
+    return groupAt(block, 2);
 }
 
 // The same three entries both snippets (bash and PowerShell) have to agree on.
-function plantThree(home) {
+function plantThree(home: string): string {
     plantPluginCache(home, { version: '0.9.0' });
     plantPluginCache(home, { version: '0.10.0' });                   // newest VALID - the expected answer
     plantPluginCache(home, { version: '0.11.0', truncated: true });  // newer, but half-written
@@ -99,13 +114,13 @@ function plantThree(home) {
 
 // Git Bash prints its own mount spelling (/tmp/tmp.X), which native node resolves against the current
 // drive - so on Windows the path is translated before node opens it.
-const nativePath = (p) => process.platform === 'win32'
+const nativePath = (p: string): string => process.platform === 'win32'
     ? execFileSync('bash', ['-c', 'cygpath -w "$1"', 'cygpath', p], { encoding: 'utf8' }).trim() : p;
 
 // The run marker a snippet run in `home` writes, named by the snippet's OWN lines run where it runs -
 // never a formula copied into the test: a copy spelled the root the way os.tmpdir() does while the
 // snippet reads the real path, so every cleanup missed and each run left its markers in /tmp.
-function markOf(home) {
+function markOf(home: string): string {
     const lines = protocolSnippet('bash', 0).split('\n').filter((l) => /^(RUN_ROOT|MARK)=/.test(l));
     assert.ok(lines.some((l) => l.startsWith('MARK=')), 'the bash snippet names no MARK= line');
     return nativePath(execFileSync('bash', ['-c', `${lines.join('\n')}\nprintf '%s' "$MARK"`], { cwd: home, encoding: 'utf8' }));
@@ -115,7 +130,7 @@ function markOf(home) {
 // `lands`, its `plugin update alfred-code@envoydev` writes that newer valid entry into the cache -
 // what the real CLI does - so a snippet that picks BEFORE it updates is caught taking the stale one.
 const POSIX_STUB = { skip: process.platform === 'win32' && 'the recording claude stub is a shell script' };
-function stubClaude(home, listing, lands) {
+function stubClaude(home: string, listing: string, lands?: string): string {
     const bin = path.join(home, 'bin');
     fs.mkdirSync(bin, { recursive: true });
     const cache = path.join(home, '.claude', 'plugins', 'cache', 'envoydev', 'alfred-code');
@@ -127,12 +142,12 @@ function stubClaude(home, listing, lands) {
         'exit 0', ''].join('\n'), { mode: 0o755 });
     return bin + path.delimiter + process.env.PATH;
 }
-const claudeCalls = (home) => { try { return fs.readFileSync(path.join(home, 'claude-calls.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; } };
-const CORE_ROW = (scope, version) => JSON.stringify([{ id: 'alfred-code@envoydev', version, scope, enabled: true }]);
+const claudeCalls = (home: string): string[] => { try { return fs.readFileSync(path.join(home, 'claude-calls.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+const CORE_ROW = (scope: string, version: string): string => JSON.stringify([{ id: 'alfred-code@envoydev', version, scope, enabled: true }]);
 // The core is updated at its own scope, and nothing else: a retired stack entry (serena) is pruned by the run, and
 // alfred-tools - listed in the same catalog from its own repo - is the user's, updated on its own (the user's
 // ruling of 2026-10-27). Not another project's row, and not the official marketplace's plugin of the same name.
-const STACK_ROWS = (home) => JSON.stringify([
+const STACK_ROWS = (home: string): string => JSON.stringify([
     { id: 'alfred-code@envoydev', version: '0.10.0', scope: 'user', enabled: true },
     { id: 'serena@envoydev', version: '0.10.0', scope: 'project', enabled: true, projectPath: fs.realpathSync(home) },
     { id: 'serena@envoydev', version: '0.9.0', scope: 'project', enabled: true, projectPath: '/elsewhere/another-project' },
@@ -140,7 +155,7 @@ const STACK_ROWS = (home) => JSON.stringify([
     { id: 'alfred-tools@envoydev', version: '0.1.0', scope: 'project', enabled: true, projectPath: fs.realpathSync(home) },
 ]);
 const WANT_UPDATES = ['plugin update alfred-code@envoydev --scope user -y'];
-const updatesIn = (home) => claudeCalls(home).filter((c) => /^plugin update /.test(c)).sort();
+const updatesIn = (home: string): string[] => claudeCalls(home).filter((c) => /^plugin update /.test(c)).sort();
 
 test("the protocol's bash snippet updates the core FIRST, takes the entry that lands, and says what was running", POSIX_STUB, () => {
     const home = work();
@@ -156,9 +171,9 @@ test("the protocol's bash snippet updates the core FIRST, takes the entry that l
         });
         const m = out.match(/RESOLVED TMP=(\S+) WIN=\S+ (\S+) .*running=(\S+)/);
         assert.ok(m, `the snippet printed no RESOLVED line with running=:\n${out}`);
-        tmp = m[1];
-        assert.strictEqual(m[2], '0.12.0', 'it read the cache before the update landed the newer entry');
-        assert.strictEqual(m[3], '0.10.0', 'running= must name the version this session loaded, from BEFORE the update');
+        tmp = groupAt(m);
+        assert.strictEqual(groupAt(m, 2), '0.12.0', 'it read the cache before the update landed the newer entry');
+        assert.strictEqual(groupAt(m, 3), '0.10.0', 'running= must name the version this session loaded, from BEFORE the update');
         const calls = claudeCalls(home);
         assert.ok(calls.includes('plugin marketplace update envoydev'), calls.join(' | '));
         assert.deepStrictEqual(updatesIn(home), WANT_UPDATES, calls.join(' | '));
@@ -190,9 +205,9 @@ test("the protocol's bash snippet finds the plugin cache under zsh too", { skip:
         const r = spawnSync('zsh', [script], { cwd: home, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin } });
         const m = (r.stdout || '').match(/RESOLVED TMP=(\S+) WIN=\S+ (\S+) /);
         assert.ok(m, `the snippet printed no RESOLVED line under zsh:\n${r.stdout}\n${r.stderr}`);
-        tmp = m[1];
+        tmp = groupAt(m);
         assert.ok(!fs.existsSync(curlLog), `zsh skipped the plugin cache and downloaded: ${fs.existsSync(curlLog) && fs.readFileSync(curlLog, 'utf8')}`);
-        assert.strictEqual(m[2], '0.12.0', 'zsh did not resolve the newest cache entry');
+        assert.strictEqual(groupAt(m, 2), '0.12.0', 'zsh did not resolve the newest cache entry');
     }
     finally
     {
@@ -216,7 +231,7 @@ test("the protocol's PowerShell snippet updates the core FIRST and takes the ent
         assert.match(out, /PS-VER=0\.12\.0/, `it read the cache before the update landed:\n${out}`);
         assert.match(out, /PS-WAS=0\.10\.0/, `$Was must name the version from BEFORE the update:\n${out}`);
         assert.deepStrictEqual(updatesIn(home), WANT_UPDATES, claudeCalls(home).join(' | '));
-        fs.rmSync(out.match(/PS-TMP=(.+)/)[1].trim(), { recursive: true, force: true });
+        fs.rmSync(groupAt(out.match(/PS-TMP=(.+)/)).trim(), { recursive: true, force: true });
     }
     finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
@@ -229,7 +244,8 @@ test('two roots sharing their first 80 characters get two run markers, and every
     try
     {
         const long = 'x'.repeat(90);
-        const [a, b] = ['a', 'b'].map((s) => path.join(base, long + s));
+        const a = path.join(base, `${long}a`);
+        const b = path.join(base, `${long}b`);
         for (const d of [a, b]) fs.mkdirSync(d);
         assert.notStrictEqual(markOf(a), markOf(b), 'two projects share one run marker');
         assert.strictEqual(markOf(a), markOf(a), 'the marker is not stable across calls');
@@ -240,10 +256,10 @@ test('two roots sharing their first 80 characters get two run markers, and every
             assert.ok(path.basename(markOf(deep)).length <= 255, 'a deep root names a marker past the file-name limit');
         }
         const md = fs.readFileSync(path.join(ROOT, 'setup-plugin', 'references', 'source-protocol.md'), 'utf8');
-        const markLines = [...md.matchAll(/```bash\n([\s\S]*?)```/g)].flatMap((m) => m[1].split('\n').filter((l) => /^(RUN_ROOT|MARK)=/.test(l)));
+        const markLines = [...md.matchAll(/```bash\n([\s\S]*?)```/g)].flatMap((m) => groupAt(m).split('\n').filter((l) => /^(RUN_ROOT|MARK)=/.test(l)));
         assert.ok(markLines.length >= 2, `expected the resolve block to name the marker: ${markLines.join(' | ')}`);
         assert.strictEqual(new Set(markLines.filter((l) => l.startsWith('MARK='))).size, 1, 'the bash blocks name the marker two ways');
-        assert.strictEqual([...md.matchAll(/```bash\n([\s\S]*?)```/g)].filter((m) => /^MARK=/m.test(m[1])).length, 1, 'only the resolve block names the marker: no later call re-reads it');
+        assert.strictEqual([...md.matchAll(/```bash\n([\s\S]*?)```/g)].filter((m) => /^MARK=/m.test(groupAt(m))).length, 1, 'only the resolve block names the marker: no later call re-reads it');
     }
     finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
@@ -262,11 +278,11 @@ test("the protocol's bash snippet resolves the newest valid cache entry", () => 
         });
         const m = out.match(/RESOLVED TMP=(\S+) WIN=\S+ (\S+)/);
         assert.ok(m, `the snippet printed no RESOLVED line:\n${out}`);
-        tmp = nativePath(m[1]);
-        assert.strictEqual(m[2], '0.10.0', 'it read the wrong entry - not the newest valid one');
+        tmp = nativePath(groupAt(m));
+        assert.strictEqual(groupAt(m, 2), '0.10.0', 'it read the wrong entry - not the newest valid one');
         assert.ok(fs.existsSync(path.join(tmp, 'repo', 'stack', 'skills')), 'nothing was copied into $TMP/repo');
         assert.ok(!fs.existsSync(path.join(tmp, 'alfred-code.tar.gz')), 'it downloaded the archive over a usable cache');
-        const manifestOf = (d) => fs.readFileSync(path.join(d, 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8');
+        const manifestOf = (d: string): string => fs.readFileSync(path.join(d, 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8');
         assert.strictEqual(manifestOf(path.join(tmp, 'repo')), manifestOf(want), 'the copy did not come from the newest valid entry');
         assert.ok(!fs.existsSync(path.join(tmp, 'repo', 'RELEASE-SOURCE')), 'a plugin-cache copy carries no RELEASE-SOURCE - the version came from its plugin.json');
     }
@@ -297,35 +313,35 @@ test("the protocol's bash snippet keeps its run marker under $TMPDIR, and a seco
         const first = execFileSync('bash', [script], { cwd: home, encoding: 'utf8', env });
         const m = first.match(/RESOLVED TMP=(\S+)/);
         assert.ok(m, first);
-        tmps.push(m[1]);
+        tmps.push(groupAt(m));
         assert.deepStrictEqual(fs.readdirSync(sbx).filter((f) => f.startsWith('alfred-code-run.')).length, 1, 'the marker is under $TMPDIR');
         // macOS's own mktemp -d picks the per-user temp dir whatever $TMPDIR says (measured), so the
         // snippet names the directory in its template.
-        assert.strictEqual(path.dirname(m[1]), sbx, '$TMP itself is under $TMPDIR');
+        assert.strictEqual(path.dirname(groupAt(m)), sbx, '$TMP itself is under $TMPDIR');
         // literal-run-dir: the line carries the Windows spelling and the marker path, so no later call re-reads either.
         const printed = first.match(/^RESOLVED TMP=(\S+) WIN=(\S+) .* MARK=(\S+)$/m);
         assert.ok(printed, `the RESOLVED line carries no WIN= and MARK=:\n${first}`);
-        if (process.platform !== 'win32') assert.strictEqual(printed[2], m[1], 'WIN= is the dir itself where cygpath is absent or an identity');
-        assert.ok(path.basename(printed[3]).startsWith('alfred-code-run.') && path.dirname(printed[3]) === sbx, 'MARK= names the run marker under $TMPDIR');
-        assert.strictEqual(fs.readFileSync(printed[3], 'utf8').trim(), m[1], 'the marker MARK= names holds the run dir');
+        if (process.platform !== 'win32') assert.strictEqual(groupAt(printed, 2), groupAt(m), 'WIN= is the dir itself where cygpath is absent or an identity');
+        assert.ok(path.basename(groupAt(printed, 3)).startsWith('alfred-code-run.') && path.dirname(groupAt(printed, 3)) === sbx, 'MARK= names the run marker under $TMPDIR');
+        assert.strictEqual(fs.readFileSync(groupAt(printed, 3), 'utf8').trim(), groupAt(m), 'the marker MARK= names holds the run dir');
         assert.match(first, new RegExp(` key=\\S+ ACCOUNT=${path.join(home, '.claude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} MARK=`), 'RESOLVED prints the account dir, so the walk writes it from the line');
         const second = execFileSync('bash', [script], { cwd: home, encoding: 'utf8', env });
         assert.match(second, new RegExp(` seed=\\S+ ACCOUNT=${path.join(home, '.claude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} MARK=`), 'REUSING prints it too');
-        assert.match(second, new RegExp(` MARK=${printed[3].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), 'REUSING prints the same MARK=');
-        assert.match(second, new RegExp(`^REUSING TMP=${m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} WIN=\\S+ 0\\.10\\.0 `, 'm'), 'the next call finds the same $TMP and names its version');
+        assert.match(second, new RegExp(` MARK=${groupAt(printed, 3).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), 'REUSING prints the same MARK=');
+        assert.match(second, new RegExp(`^REUSING TMP=${groupAt(m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} WIN=\\S+ 0\\.10\\.0 `, 'm'), 'the next call finds the same $TMP and names its version');
         // audit 2026-10-11 (sessions a9e06780 / bca100bd): a marker another session left - its cleanup rejected -
         // was reused 17 h later with a newer release installed. Only this session's own marker is reused.
         const other = execFileSync('bash', [script], { cwd: home, encoding: 'utf8', env: { ...env, CLAUDE_CODE_SESSION_ID: 'sess-b' } });
         const fresh = other.match(/^RESOLVED TMP=(\S+) /m);
         assert.ok(fresh, `another session's marker was reused:\n${other}`);
-        tmps.push(fresh[1]);
-        assert.notStrictEqual(fresh[1], m[1], 'a fresh resolve gets its own $TMP');
+        tmps.push(groupAt(fresh));
+        assert.notStrictEqual(groupAt(fresh), groupAt(m), 'a fresh resolve gets its own $TMP');
         // A marker written before the session check names no session: it resolves fresh too.
-        fs.rmSync(path.join(fresh[1], 'run-session'));
+        fs.rmSync(path.join(groupAt(fresh), 'run-session'));
         const legacy = execFileSync('bash', [script], { cwd: home, encoding: 'utf8', env: { ...env, CLAUDE_CODE_SESSION_ID: 'sess-b' } });
         const again = legacy.match(/^RESOLVED TMP=(\S+) /m);
         assert.ok(again, `a marker with no session was reused:\n${legacy}`);
-        tmps.push(again[1]);
+        tmps.push(groupAt(again));
     }
     finally
     {
@@ -372,7 +388,7 @@ test("with the documented heal line first, the snippet heals or stops on a Windo
         plantThree(home);
         const heal = HEAL_LINE.exec(fs.readFileSync(path.join(ROOT, 'setup-plugin', 'references', 'source-protocol.md'), 'utf8'));
         assert.ok(heal, 'the protocol names the heal line');
-        fs.writeFileSync(script, `${heal[1]}\n${protocolSnippet('bash', 0)}`);
+        fs.writeFileSync(script, `${groupAt(heal)}\n${protocolSnippet('bash', 0)}`);
         const mark = markOf(home);
         const r = spawnSync('bash', ['-c', `PATH='C:\\Windows\\system32;C:\\nowhere\\nodejs'; . "$1"`, 'resolve', script], {
             cwd: home, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, '.claude') },
@@ -390,7 +406,7 @@ test("with the documented heal line first, the snippet heals or stops on a Windo
         {
             const m = /^RESOLVED TMP=(\S+) WIN=\S+ 0\.10\.0 /m.exec(r.stdout);
             assert.ok(m, `neither a MISSING line nor a full resolve:\n${out}`);
-            fs.rmSync(nativePath(m[1]), { recursive: true, force: true });
+            fs.rmSync(nativePath(groupAt(m)), { recursive: true, force: true });
         }
         fs.rmSync(mark, { force: true });
     }
@@ -433,9 +449,9 @@ test("the protocol's PowerShell snippet resolves the same entry", { skip: skipNo
         });
         assert.match(out, /PS-VER=0\.10\.0/, `the ps snippet read a different version:\n${out}`);
         // compared as real paths: on Windows os.tmpdir() may be the 8.3 short name of the folder the snippet spells long
-        assert.strictEqual(fs.realpathSync.native(out.match(/PS-SRC=(.+)/)[1].trim()), fs.realpathSync.native(want),
+        assert.strictEqual(fs.realpathSync.native(groupAt(out.match(/PS-SRC=(.+)/)).trim()), fs.realpathSync.native(want),
             'it took a different cache entry than the sh snippet');
-        const tmp = out.match(/PS-TMP=(.+)/)[1].trim();
+        const tmp = groupAt(out.match(/PS-TMP=(.+)/)).trim();
         assert.ok(fs.existsSync(path.join(tmp, 'repo', 'stack', 'skills')), 'nothing was copied into $TMP/repo');
         assert.ok(!fs.existsSync(path.join(tmp, 'alfred-code.zip')), 'it downloaded the archive over a usable cache');
         fs.rmSync(tmp, { recursive: true, force: true });
@@ -450,10 +466,10 @@ test("the protocol's PowerShell snippet resolves the same entry", { skip: skipNo
 // 1.0.0), one where lexical order is wrong (0.9.0 after 0.10.0). The integration reviewer's cache lookup
 // is gone (2.1.4 audit I15): every stack skill is a library copy in the project since 2.1.0, so the
 // reviewer reads .claude/skills alone.
-function bodySnippet(file, re) {
+function bodySnippet(file: string, re: RegExp): string {
     const m = fs.readFileSync(path.join(ROOT, file), 'utf8').match(re);
     assert.ok(m, `${file}: its plugin-cache lookup snippet is missing`);
-    return m[1];
+    return groupAt(m);
 }
 
 test('the capabilities script resolves to the NEWEST cached entry', () => {
@@ -470,7 +486,7 @@ test('the capabilities script resolves to the NEWEST cached entry', () => {
                 fs.mkdirSync(path.join(skills, 'task-solve-cross', 'references'), { recursive: true });
                 fs.writeFileSync(path.join(skills, 'task-solve-cross', 'references', 'contract-protocol.md'), '');
             }
-            const newest = versions[versions.length - 1].replace(/\./g, '\\.');
+            const newest = must(versions[versions.length - 1], 'the newest version').replace(/\./g, '\\.');
             const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, 'acct') };
             // The capabilities block with its last line - the run - swapped for a print.
             const caps = bodySnippet('stack/skills/capture-awareness/SKILL.md', /```bash\n(CAPS=[\s\S]*?)echo "caps: \$\{CAPS:-absent\}"\n```/);
@@ -485,11 +501,10 @@ test('the capabilities script resolves to the NEWEST cached entry', () => {
 // The core is cached at cache/<key>/alfred-code/<v>, and a machine can hold it under more than one key.
 // A dir the CLI no longer serves is marked `.orphaned_at` with its files KEPT (S3). So every lookup reads
 // every key, newest valid first, and never takes an orphaned one - a stale copy must never serve a run.
-const { pluginCache } = require('./install/source.mts');
 const OTHER_KEY = 'other-key';
 
 // A bare cache entry: the two trees the validity test reads, and the RELEASE-SOURCE the snippets print.
-function plantBare(cfg, marketplace, plugin, version, { orphaned = false, file } = {}) {
+function plantBare(cfg: string, marketplace: string, plugin: string, version: string, { orphaned = false, file }: { orphaned?: boolean; file?: string } = {}): string {
     const dir = path.join(cfg, 'plugins', 'cache', marketplace, plugin, version);
     for (const sub of ['stack/skills', 'stack/agents', 'scripts', 'stack/skills/capture-awareness/scripts', 'stack/skills/task-solve-cross/references'])
         fs.mkdirSync(path.join(dir, sub), { recursive: true });
@@ -528,24 +543,25 @@ test('pluginCache skips a version dir marked .orphaned_at - a stale copy never s
     finally { fs.rmSync(cfg, { recursive: true, force: true }); }
 });
 
-function runBashSnippet(home, PATH, extra = {}) {
+function runBashSnippet(home: string, PATH: string, extra: Record<string, string> = {}): { version: string; running: string; seed: string | undefined; key: string | undefined } {
     const script = path.join(home, 'resolve.sh');
     fs.writeFileSync(script, protocolSnippet('bash', 0));
-    const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH, ...extra };
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH, ...extra };
     if (!('ALFRED_CODE_SEED' in extra)) delete env.ALFRED_CODE_SEED;
     const out = execFileSync('bash', [script], { cwd: home, encoding: 'utf8', env });
     const m = out.match(/RESOLVED TMP=(\S+) WIN=\S+ (\S+) .*running=(\S+)/);
     assert.ok(m, `the snippet printed no RESOLVED line:\n${out}`);
     const mark = markOf(home);
-    for (const p of [nativePath(m[1]), mark]) fs.rmSync(p, { recursive: true, force: true });
+    for (const p of [nativePath(groupAt(m)), mark]) fs.rmSync(p, { recursive: true, force: true });
     assert.ok(!fs.existsSync(mark), `the run marker outlived the test: ${mark}`);
-    return { version: m[2], running: m[3], seed: (out.match(/ seed=(\S+)/) || [])[1], key: (out.match(/ key=(\S+)/) || [])[1] };
+    return { version: groupAt(m, 2), running: groupAt(m, 3), seed: (out.match(/ seed=(\S+)/) || [])[1], key: (out.match(/ key=(\S+)/) || [])[1] };
 }
 
 // D1: the shell seed is refused from 2.0.0 - so the resolve line reports the setting, and the command
 // bodies stop on it. An empty setting is unset. No listing: key= is the fresh one.
 test("the protocol's bash snippet reports the seed setting, and key= with no core listed", POSIX_STUB, () => {
-    for (const [extra, want] of [[{}, 'node'], [{ ALFRED_CODE_SEED: '' }, 'node'], [{ ALFRED_CODE_SEED: 'shell' }, 'shell']])
+    const cases: [Record<string, string>, string][] = [[{}, 'node'], [{ ALFRED_CODE_SEED: '' }, 'node'], [{ ALFRED_CODE_SEED: 'shell' }, 'shell']];
+    for (const [extra, want] of cases)
     {
         const home = work();
         try
@@ -560,10 +576,11 @@ test("the protocol's bash snippet reports the seed setting, and key= with no cor
 });
 
 test("the protocol's bash snippet reads a core cached under another key, and skips an orphaned dir newer than a valid one", POSIX_STUB, () => {
-    for (const [plant, want] of [
+    const cases: [(cfg: string) => unknown, string][] = [
         [(cfg) => plantBare(cfg, OTHER_KEY, 'alfred-code', '1.3.0'), '1.3.0'],
         [(cfg) => { plantBare(cfg, 'envoydev', 'alfred-code', '2.1.0', { orphaned: true }); plantBare(cfg, OTHER_KEY, 'alfred-code', '2.0.0'); }, '2.0.0'],
-    ])
+    ];
+    for (const [plant, want] of cases)
     {
         const home = work();
         try
@@ -576,12 +593,12 @@ test("the protocol's bash snippet reads a core cached under another key, and ski
 });
 
 test("the protocol's PowerShell snippet reads a core cached under another key, skips an orphaned dir and reports the seed", { skip: skipNoPwsh || POSIX_STUB.skip }, () => {
-    const run = (home, PATH) => {
+    const run = (home: string, PATH: string) => {
         const script = path.join(home, 'resolve.ps1');
         fs.writeFileSync(script, `${protocolSnippet('powershell', 0)}\nWrite-Output "PS-VER=$Ver"\nWrite-Output "PS-TMP=$TMP"\n`);
         const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH, ALFRED_CODE_SEED: 'shell' };
         const out = execFileSync('pwsh', ['-NoProfile', '-File', script], { cwd: home, encoding: 'utf8', env });
-        fs.rmSync(out.match(/PS-TMP=(.+)/)[1].trim(), { recursive: true, force: true });
+        fs.rmSync(groupAt(out.match(/PS-TMP=(.+)/)).trim(), { recursive: true, force: true });
         const resolved = /RESOLVED TMP=\S+ \S* seed=(\S+) running=\S+ key=(\S+)/.exec(out) || [];
         return { version: (out.match(/PS-VER=(\S*)/) || [])[1], seed: resolved[1], key: resolved[2], out };
     };
@@ -603,7 +620,7 @@ test("the protocol's PowerShell snippet reads a core cached under another key, s
 // Audit 2026-10-14 SKC10: the four lookups that still spelled `*/alfred-code/*` now share the one-glob form of the
 // others, registered as `plugin-cache-newest-entry`; each still takes the newest entry and never an orphaned one.
 test('the aligned lookups (run book, AGENTS.md check, both spec checks) read a core cached under any key, never an orphaned one', () => {
-    const snippets = {
+    const snippets: Record<string, [string, string]> = {
         runBook: [bodySnippet('stack/skills/capture-awareness/references/project.md', /```bash\n( *SCAN=\$\(for d in[\s\S]*?cut -f2\))\n/) + '\nprintf %s "$SCAN"', '/scripts/scan-evidence.js'],
         agentsMd: [bodySnippet('stack/skills/habits-adjust-agents-md/SKILL.md', /```bash\n(STACK=[\s\S]*?cut -f2\))\n/) + '\nprintf %s "$STACK"', ''],
         solve: ['SPEC=.claude/skills/task-solve/scripts/spec-check.js\n' + bodySnippet('stack/skills/task-solve/references/full-spec.md', /\n(\[ -f "\$SPEC" \] \|\| SPEC=[\s\S]*?cut -f2\))\n/) + '\nprintf %s "$SPEC"', '/stack/skills/task-solve/scripts/spec-check.js'],
@@ -611,7 +628,7 @@ test('the aligned lookups (run book, AGENTS.md check, both spec checks) read a c
         // capture-quality's chain resolves its state script the same way (2026-10-29)
         quality: [bodySnippet('stack/skills/capture-quality/SKILL.md', /\n( *QS=\.claude\/skills\/capture-quality\/scripts\/quality-state\.js\n *\[ -f "\$QS" \] \|\| QS=[\s\S]*?cut -f2\))\n/) + '\nprintf %s "$QS"', '/stack/skills/capture-quality/scripts/quality-state.js'],
     };
-    const plantAll = (cfg, marketplace, version, opts) => {
+    const plantAll = (cfg: string, marketplace: string, version: string, opts?: { orphaned?: boolean }): void => {
         const dir = plantBare(cfg, marketplace, 'alfred-code', version, opts);
         for (const f of ['scripts/agents-md-check.js', 'stack/skills/task-solve/scripts/spec-check.js', 'stack/skills/task-solve-cross/scripts/spec-check.js', 'stack/skills/capture-quality/scripts/quality-state.js'])
         {
@@ -619,10 +636,11 @@ test('the aligned lookups (run book, AGENTS.md check, both spec checks) read a c
             fs.writeFileSync(path.join(dir, f), '');
         }
     };
-    for (const [plant, want] of [
+    const cases: [(cfg: string) => unknown, string][] = [
         [(cfg) => plantAll(cfg, OTHER_KEY, '1.3.0'), `/${OTHER_KEY}/alfred-code/1.3.0`],
         [(cfg) => { plantAll(cfg, 'envoydev', '2.1.0', { orphaned: true }); plantAll(cfg, OTHER_KEY, '2.0.0'); }, `/${OTHER_KEY}/alfred-code/2.0.0`],
-    ])
+    ];
+    for (const [plant, want] of cases)
     {
         const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cache lookup '));
         try
@@ -643,14 +661,15 @@ test('the aligned lookups (run book, AGENTS.md check, both spec checks) read a c
 });
 
 test('the three body snippets read a core cached under any key, and never an orphaned one', () => {
-    const snippets = {
+    const snippets: Record<string, [string, string]> = {
         capabilities: [bodySnippet('stack/skills/capture-awareness/SKILL.md', /```bash\n(CAPS=[\s\S]*?)echo "caps: \$\{CAPS:-absent\}"\n```/) + 'printf %s "$CAPS"', '/stack/skills/capture-awareness/scripts/awareness-state.js'],
         usage: [bodySnippet('stack/skills/capture-usage-report/SKILL.md', /```bash\n(TMP=\$\(mktemp -d "\$\{TMPDIR:-\/tmp\}\/alfred-code\.XXXXXX"\)[^\n]*\nCFG=[\s\S]*?cut -f2\))\n/) + '\nrm -rf "$TMP"; printf %s "$SRC"', ''],
     };
-    for (const [plant, want] of [
+    const cases: [(cfg: string) => unknown, string][] = [
         [(cfg) => plantBare(cfg, OTHER_KEY, 'alfred-code', '1.3.0'), `/${OTHER_KEY}/alfred-code/1.3.0`],
         [(cfg) => { plantBare(cfg, 'envoydev', 'alfred-code', '2.1.0', { orphaned: true }); plantBare(cfg, OTHER_KEY, 'alfred-code', '2.0.0'); }, `/${OTHER_KEY}/alfred-code/2.0.0`],
-    ])
+    ];
+    for (const [plant, want] of cases)
     {
         const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cache lookup '));
         try
@@ -687,8 +706,8 @@ test('READER-1: the snapshot reads a moved plugins root; unset, empty or blank r
         // a snapshot without plugins-root.mts reads <config>/plugins as before
         const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'srccache-noroot-'));
         fs.mkdirSync(path.join(bare, 'scripts', 'install'), { recursive: true });
-        for (const f of ['source.mts', 'brand.mts']) fs.copyFileSync(path.join(__dirname, 'install', f), path.join(bare, 'scripts', 'install', f));
-        try { assert.strictEqual(require(path.join(bare, 'scripts', 'install', 'source.mts')).pluginCache(cfg, { [VAR]: moved }), home, 'no plugins-root.mts: <config>/plugins/cache'); }
+        for (const f of ['source.mts', 'brand.mts']) fs.copyFileSync(path.join(import.meta.dirname, 'install', f), path.join(bare, 'scripts', 'install', f));
+        try { assert.strictEqual((require(path.join(bare, 'scripts', 'install', 'source.mts')) as typeof import('./install/source.mts')).pluginCache(cfg, { [VAR]: moved }), home, 'no plugins-root.mts: <config>/plugins/cache'); }
         finally { fs.rmSync(bare, { recursive: true, force: true }); }
     }
     finally { fs.rmSync(cfg, { recursive: true, force: true }); fs.rmSync(moved, { recursive: true, force: true }); }
@@ -696,7 +715,7 @@ test('READER-1: the snapshot reads a moved plugins root; unset, empty or blank r
 
 // Run C item 4 (Task 12 ruling 87): CLAUDE_CODE_PLUGIN_CACHE_DIR moves the whole plugins root, cache/ included, so both
 // snippets read the cache there - as source.mts pluginsBase does - instead of falling through to the release archive.
-function movedRootFixture(home) {
+function movedRootFixture(home: string) {
     plantThree(home);
     const moved = path.join(home, 'moved-plugins');
     fs.renameSync(path.join(home, '.claude', 'plugins'), moved);
@@ -716,10 +735,10 @@ test("the protocol's bash snippet reads the cache under a moved plugins root (CL
         fs.writeFileSync(script, protocolSnippet('bash', 0));
         const r = spawnSync('bash', [script], { cwd: home, encoding: 'utf8', env });
         const m = r.stdout.match(/RESOLVED TMP=(\S+) WIN=\S+ (\S+)/);
-        if (m) tmp = nativePath(m[1]);
+        if (m) tmp = nativePath(groupAt(m));
         assert.ok(!fs.existsSync(path.join(home, 'curl.log')), `it fetched the archive over the moved cache:\n${r.stdout}\n${r.stderr}`);
         assert.ok(m, `the snippet printed no RESOLVED line:\n${r.stdout}\n${r.stderr}`);
-        assert.strictEqual(m[2], '0.10.0', 'the newest valid entry under the moved root');
+        assert.strictEqual(groupAt(m, 2), '0.10.0', 'the newest valid entry under the moved root');
     }
     finally
     {
@@ -738,8 +757,8 @@ test("the protocol's PowerShell snippet reads the cache under a moved plugins ro
         fs.writeFileSync(script, `${protocolSnippet('powershell', 0)}\nWrite-Output "PS-SRC=$Src"\nWrite-Output "PS-VER=$Ver"\nWrite-Output "PS-TMP=$TMP"\n`);
         const out = execFileSync('pwsh', ['-NoProfile', '-File', script], { cwd: home, encoding: 'utf8', env });
         assert.match(out, /PS-VER=0\.10\.0/, `the ps snippet read a different version:\n${out}`);
-        assert.strictEqual(fs.realpathSync.native(out.match(/PS-SRC=(.+)/)[1].trim()), fs.realpathSync.native(path.join(moved, 'cache', 'envoydev', 'alfred-code', '0.10.0')));
-        fs.rmSync(out.match(/PS-TMP=(.+)/)[1].trim(), { recursive: true, force: true });
+        assert.strictEqual(fs.realpathSync.native(groupAt(out.match(/PS-SRC=(.+)/)).trim()), fs.realpathSync.native(path.join(moved, 'cache', 'envoydev', 'alfred-code', '0.10.0')));
+        fs.rmSync(groupAt(out.match(/PS-TMP=(.+)/)).trim(), { recursive: true, force: true });
     }
     finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

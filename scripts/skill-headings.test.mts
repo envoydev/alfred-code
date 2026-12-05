@@ -1,31 +1,32 @@
-'use strict';
 // meta/skill-headings.json and its generator: every SKILL.md heading the stack has shipped, from git history and the
 // working tree, append-only - and lint check 64, which holds the current headings to it.
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.mts');
-const { write } = require('./skill-headings.js');
-const { lintSkillHeadings } = require('./lint-skills.js');
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { headingOf, headingHash, pastHeadings } from './install/skill-headings.mts';
+import lintSkills from './lint-skills.js';
+import { write } from './skill-headings.mts';
 
-const roots = [];
+const { lintSkillHeadings } = lintSkills;
+
+const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
-const md = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n\nbody\n`;
+const md = (name: string, description: string): string => `---\nname: ${name}\ndescription: ${description}\n---\n\nbody\n`;
 
-function repo()
+function repo(): { root: string; put: (rel: string, text: string) => void; commit: (msg: string) => void; git: (...a: string[]) => Buffer }
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'headings-'));
     roots.push(root);
-    const git = (...a) => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' });
+    const git = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { stdio: 'ignore' });
     git('init', '-q');
     git('config', 'user.email', 't@example.invalid');
     git('config', 'user.name', 't');
     git('config', 'commit.gpgsign', 'false');
-    const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
-    const commit = (msg) => { git('add', '-A'); git('commit', '-q', '-m', msg); };
+    const put = (rel: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+    const commit = (msg: string): void => { git('add', '-A'); git('commit', '-q', '-m', msg); };
     return { root, put, commit, git };
 }
 
@@ -57,9 +58,9 @@ test('the generator records every heading a shipped skill had - the old skills/ 
     const res = write(r.root);
     assert.equal(res.changed, true);
     const past = pastHeadings(r.root);
-    const has = (name, heading) => Boolean(past.get(name) && past.get(name).has(headingHash(heading)));
+    const has = (name: string, heading: string): boolean => Boolean(past.get(name)?.has(headingHash(heading)));
     for (const v of ['first layout', 'v1', 'v2', 'v3 uncommitted']) assert.ok(has('demo', `demo\n${v}`), `demo ${v}`);
-    assert.ok(past.get('demo').has('00000000deadbeef'), 'a hash the file held stays (a shallow clone drops nothing)');
+    assert.ok(past.get('demo')?.has('00000000deadbeef'), 'a hash the file held stays (a shallow clone drops nothing)');
     assert.ok(!past.has('gone'), 'a name the stack no longer ships is left out - the rename and prune paths own it');
     assert.ok(!past.has('references') && !past.has('nested'), 'only <dir>/<name>/SKILL.md is a skill');
     assert.equal(write(r.root).changed, false, 'a second run writes nothing');
@@ -75,24 +76,31 @@ test('lint check 64: a current heading missing from the file is a finding; a mis
     assert.deepEqual(lintSkillHeadings(r.root), []);
     r.put('stack/skills/demo/SKILL.md', md('demo', 'v2'));
     assert.equal(lintSkillHeadings(r.root).length, 1);
-    assert.match(lintSkillHeadings(r.root)[0], /stack\/skills\/demo\/SKILL\.md: its heading .*npm run skill-headings/);
+    const [finding] = lintSkillHeadings(r.root);
+    assert.ok(finding !== undefined, 'the stale heading is a finding');
+    assert.match(finding, /stack\/skills\/demo\/SKILL\.md: its heading .*npm run skill-headings/);
     write(r.root);
     assert.deepEqual(lintSkillHeadings(r.root), [], 'the generator run clears it, the old heading kept');
-    assert.ok(pastHeadings(r.root).get('demo').has(headingHash('demo\nv1')));
+    assert.ok(pastHeadings(r.root).get('demo')?.has(headingHash('demo\nv1')));
 });
 
 // The real file: the pre-2.1.2 javascript heading (a ~720-char description, the shape 42 unrecorded copies in two
 // installs still held on 2026-10-16) is in it, so update takes such a copy over.
 test('the shipped file holds a pre-cap heading the installs still carry, and every current heading', () =>
 {
-    const past = pastHeadings(path.join(__dirname, '..'));
+    const past = pastHeadings(path.join(import.meta.dirname, '..'));
     const old = execOld();
-    if (old) assert.ok(past.get('javascript').has(headingHash(headingOf(old))), 'the pre-cap javascript heading');
+    if (old)
+    {
+        const heading = headingOf(old);
+        assert.ok(heading !== null, 'the pre-cap javascript file has a heading');
+        assert.ok(past.get('javascript')?.has(headingHash(heading)), 'the pre-cap javascript heading');
+    }
     assert.deepEqual(lintSkillHeadings(), []);
 });
 
-function execOld()
+function execOld(): string | null
 {
-    try { return execFileSync('git', ['-C', path.join(__dirname, '..'), 'show', '70fdd7c7^:stack/skills/javascript/SKILL.md'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+    try { return execFileSync('git', ['-C', path.join(import.meta.dirname, '..'), 'show', '70fdd7c7^:stack/skills/javascript/SKILL.md'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
     catch { return null; }   // a shallow clone has no such commit: the seed test carries the heading itself
 }

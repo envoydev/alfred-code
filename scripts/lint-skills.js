@@ -1145,7 +1145,7 @@ function lintAgentTools(label, text)
 
 // 64. The installer knows an older stack copy of a skill from a project's own by its heading (frontmatter `name` +
 // `description`): meta/skill-headings.json hashes every heading the stack has shipped, generated from git history by
-// scripts/skill-headings.js. A current heading missing from it means a description changed without the generator run -
+// scripts/skill-headings.mts. A current heading missing from it means a description changed without the generator run -
 // the copies made under it would read as the project's own once the next change lands (M3, 2026-10-16: 42 such copies
 // in two installs were never updated).
 function lintSkillHeadings(root = ROOT)
@@ -3172,7 +3172,7 @@ const REALPATH_PINS = {
     'scripts/session-surface.test.mts': 1,
     'scripts/shell-guards.test.mts': 7,
     'scripts/shell-writes.test.mts': 1,
-    'scripts/source-cache.test.js': 2,
+    'scripts/source-cache.test.mts': 2,
     'scripts/tools-doc.test.mts': 1,
     'scripts/tools-inventory.test.mts': 1,
     'scripts/tools-order.test.mts': 1,

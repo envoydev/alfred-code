@@ -1,6 +1,6 @@
 // THE SOURCE LAYER OF THE NODE SEED - Phase 7, T1.
 //
-// `scripts/source-cache.test.js` drives the two shell twins end to end against a live release host
+// `scripts/source-cache.test.mts` drives the two shell twins end to end against a live release host
 // and proves the ROUTES. This file is its unit-level counterpart for the Node seed: the same rules,
 // asserted on the module directly, so a route change fails in a second rather than in a matrix run.
 // Both survive - the end-to-end file is what catches a route that works in isolation and not from a

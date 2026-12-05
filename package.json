@@ -35,7 +35,7 @@
     "plugin-manifest": "node scripts/build-marketplace.mts --write && node scripts/build-marketplace.mts --write-manifest",
     "eval-bundle": "node scripts/build-eval-bundle.js",
     "scope-preloads": "node scripts/scope-agent-preloads.mts --write",
-    "skill-headings": "node scripts/skill-headings.js",
+    "skill-headings": "node scripts/skill-headings.mts",
     "rule-openings": "node scripts/install/rule-openings.mts",
     "tool-adapters": "node scripts/tool-adapters.mts --write",
     "kit:check": "node .claude/kit/check.mjs"

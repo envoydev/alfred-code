@@ -388,7 +388,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   half-written one is rejected. It is by construction the revision the enabled plugins run from. The
   stack writes no cache of its own (the old `stack-source` cache, its promote, the release probe and
   `STACK_SOURCE_CACHE` are RETIRED). A shape change is a THREE-site edit (`scripts/install/source.mts`,
-  the protocol's two snippets), covered by `scripts/source-cache.test.js` and
+  the protocol's two snippets), covered by `scripts/source-cache.test.mts` and
   `scripts/install-source.test.mts`. A first run BOOTSTRAPS: no cache on a plugin route installs the
   core first so its cache serves the same run. Every run takes the LATEST: the seed (no `--source`)
   and both protocol snippets refresh the catalog and `plugin update` the installed CORE at each of

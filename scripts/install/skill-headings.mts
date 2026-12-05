@@ -1,6 +1,6 @@
 // A stack skill's IDENTITY across releases: its SKILL.md heading (the frontmatter `name` and `description` lines), and
 // a hash of every heading the stack has shipped under each folder name (`meta/skill-headings.json`, generated from git
-// history by `scripts/skill-headings.js`, held to the working tree by lint check 64).
+// history by `scripts/skill-headings.mts`, held to the working tree by lint check 64).
 //
 // M3 claims a same-named copy the stamp does not record when its heading is the stack's. Checking the CURRENT heading
 // alone missed every copy made before the stamp recorded skills (pre-2.1.0): its heading is an older one the stack
