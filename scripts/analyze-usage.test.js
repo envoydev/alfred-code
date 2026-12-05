@@ -2874,10 +2874,10 @@ test('4c usage: the store rules join the inventory, a loader block names its rul
   for (const n of ['store-scoped.md', 'demo-conventions.md']) assert.strictEqual(inventory.rules.filter((r) => r.name === n).length, 1, `${n} once`);
 });
 
-// --- W2 Task 2: the analyzer reads the usage scope (scripts/usage-scope.js) ---
+// --- W2 Task 2: the analyzer reads the usage scope (scripts/usage-scope.mts) ---
 
 const usageFx = require('./usage-fixture.mts');
-const { usageScope } = require('./usage-scope.js');
+const { usageScope } = require('./usage-scope.mts');
 const { startFolderOf, sessionsOf } = require('./analyze-usage.js');
 const SCOPE_HEAD = 1048576;
 

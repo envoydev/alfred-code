@@ -93,7 +93,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
   or column table it names has rows (audit 2026-10-20 C40). A slash run of a
   manual-only skill counts as a skill run, its body read from the expansion's `Base directory for this skill:` row. Its rollup skips the live session (`CLAUDE_CODE_SESSION_ID`,
   `--exclude-session <id>`) and counts a plugin only where a registry record reaches or it was used.
-  With no path named it reads the USAGE SCOPE (`scripts/usage-scope.js`, W2 of 3.11.0): at a workspace root the root
+  With no path named it reads the USAGE SCOPE (`scripts/usage-scope.mts`, W2 of 3.11.0): at a workspace root the root
   and every project joined below it, anywhere else the project it runs in - each transcript kept by the folder it was
   started in (`startFolderOf`, the head only), a rollup with a `project` column and one `SUBTOTAL` per project, one
   inventory block and one advisory row per project, a project's probe lines from its own ledger folders, and a

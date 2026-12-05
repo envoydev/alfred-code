@@ -1,4 +1,4 @@
-// TEST HELPER (not shipped): the usage scope's trees and transcripts for scripts/usage-scope.test.js and
+// TEST HELPER (not shipped): the usage scope's trees and transcripts for scripts/usage-scope.test.mts and
 // scripts/analyze-usage.test.js. A tree is a throwaway workspace with its own config dir and an env pointing HOME,
 // USERPROFILE and CLAUDE_CONFIG_DIR inside it; a session is a synthetic transcript under that config dir, never a
 // real session's text. Nothing here asserts.

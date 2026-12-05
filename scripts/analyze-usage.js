@@ -79,7 +79,7 @@ const ACTIVITY_ROW_TYPES = new Set(['user', 'assistant', 'system', 'attachment']
 // Claude Code's idle compaction (hook-prelude.js idleByTiming): about an hour after the last reply, before the prompt
 // cache expires - no context limit, so the report labels it and keeps it out of the session span.
 const { idleByTiming, idleFloor, isIdleNotice, localOnlyRow } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js'));
-const { usageScope, sessionsDirOf } = require('./usage-scope.js');
+const { usageScope, sessionsDirOf } = require('./usage-scope.mts');
 // The stack's orchestration flows and their phases (guard-fresh-session-start.js ORCHESTRATION, skills half): a Skill
 // call of one of these opens a phase; any other skill loaded while one is open serves it.
 // A plan's close stamp (U03): `Completed: <date>` opening a line, a list marker or bold allowed.
@@ -5202,7 +5202,7 @@ async function runAnalysis() {
     process.exitCode = printCheckReport(checkReport(checkFile));
     return;
   }
-  // No folder or transcript named: the usage scope of where this runs (usage-scope.js) - its first transcript folder,
+  // No folder or transcript named: the usage scope of where this runs (usage-scope.mts) - its first transcript folder,
   // else the start project's own (sessionsDirOf), which a read then fails on as before. A named path sets no scope.
   const scope = named ? null : usageScope(process.cwd(), { env: process.env });
   const target = named || scope.projects.flatMap((p) => p.dirs)[0]

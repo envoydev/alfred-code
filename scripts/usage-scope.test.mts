@@ -1,31 +1,33 @@
-'use strict';
-// usage-scope.js - which projects a usage audit reads from where it is invoked (W2, D7 to D13): a root reads itself
+// usage-scope.mts - which projects a usage audit reads from where it is invoked (W2, D7 to D13): a root reads itself
 // and every project joined below it, a child or a standalone project itself alone; what is left out is named once.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const { tree, session, encode, gitEnv } = require('./usage-fixture.mts');
-const layout = require('../stack/hooks/layout.js');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { tree, session, encode, gitEnv, type Tree, type TreeEntry, type TreeSpec } from './usage-fixture.mts';
+import layout from '../stack/hooks/layout.js';
 
-const { usageScope, sessionsDirOf } = require('./usage-scope.js');
+import { usageScope, sessionsDirOf } from './usage-scope.mts';
 
-const rels = (s) => s.projects.map((p) => p.rel);
-const ws4 = (extra = {}) => tree({
+type Scope = ReturnType<typeof usageScope>;
+type WorkspaceRecordInput = NonNullable<TreeEntry['record']>;
+
+const rels = (s: Scope): string[] => s.projects.map((p) => p.rel);
+const ws4 = (extra: TreeSpec = {}) => tree({
     ws: { stamp: true, git: true, record: { role: 'root', children: ['api', 'web'] } },
     'ws/api': { stamp: true, git: true, record: { parent: '..', children: ['lib'] } },
     'ws/api/lib': { stamp: true, git: true, record: { parent: '..' } },
     'ws/web': { stamp: true, git: true, record: { parent: '..' } },
     ...extra,
 });
-const scope = (t, rel, env = {}) => usageScope(t(rel), { env: { ...t.env, ...env } });
+const scope = (t: Tree, rel: string, env: NodeJS.ProcessEnv = {}): Scope => usageScope(t(rel), { env: { ...t.env, ...env } });
 
 test('a standalone project: itself alone, nothing left out, no note', () =>
 {
     const t = tree({ solo: { stamp: true, git: true } });
     const s = scope(t, 'solo');
-    assert.deepStrictEqual([rels(s), s.projects[0].root, s.leftOut, s.notes], [['.'], t('solo'), [], []]);
+    assert.deepStrictEqual([rels(s), s.projects[0]?.root, s.leftOut, s.notes], [['.'], t('solo'), [], []]);
 });
 
 test('a root: itself and every project joined below it, pre-order, each root its real path', () =>
@@ -43,7 +45,7 @@ test('a child, a middle member and a grandchild: each itself alone (D7)', () =>
     for (const rel of ['ws/web', 'ws/api', 'ws/api/lib'])
     {
         const s = scope(t, rel);
-        assert.deepStrictEqual([rels(s), s.projects[0].root, s.leftOut], [['.'], t(rel), []], rel);
+        assert.deepStrictEqual([rels(s), s.projects[0]?.root, s.leftOut], [['.'], t(rel), []], rel);
     }
 });
 
@@ -92,12 +94,13 @@ test('an entry in a folder that is no holder does nothing (D20): the project is 
 
 test('the between tree, the mark in the nearer holder\'s list: one row, before and after its own release', () =>
 {
-    const spec = (p) => ({
+    const spec = (p: WorkspaceRecordInput) => ({
         b: { stamp: true, git: true, record: { role: 'root', children: ['mid', 'mid/p'] } },
         'b/mid': { stamp: true, git: true, record: { parent: '..', ignoredChildren: ['p'] } },
         'b/mid/p': { stamp: true, git: true, record: p },
     });
-    for (const record of [{ parent: '../..' }, {}])
+    const records: WorkspaceRecordInput[] = [{ parent: '../..' }, {}];
+    for (const record of records)
     {
         const s = scope(tree(spec(record)), 'b');
         assert.deepStrictEqual(rels(s), ['.', 'mid'], JSON.stringify(record));
@@ -137,7 +140,7 @@ test('a root whose one child is left out still names it - ignored, gone, naming 
         [{ one: { stamp: true, git: true, record: { role: 'root', children: ['old'] } } }, { rel: 'old', why: 'gone' }],
         [{ one: { stamp: true, git: true, record: { role: 'root', children: ['x'] } }, 'one/x': { stamp: true, git: true } }, { rel: 'x', why: 'names another parent' }],
         [{ one: { stamp: true, git: true, record: { role: 'root', ignoredChildren: ['legacy'] } }, 'one/legacy': { git: true } }, { rel: 'legacy', why: 'ignored' }],
-    ];
+    ] satisfies [TreeSpec, { rel: string; why: string }][];
     for (const [spec, row] of cases)
     {
         const s = scope(tree(spec), 'one');
@@ -175,25 +178,25 @@ test('a start in a sub-folder of a project in no repository: the project\'s root
 {
     const t = tree({ solo: { stamp: true }, 'solo/src/deep': {} });
     const s = scope(t, 'solo/src/deep');
-    assert.strictEqual(s.projects[0].root, t('solo'));
+    assert.strictEqual(s.projects[0]?.root, t('solo'));
     assert.ok(s.notes.includes('scope: started in src/deep - the sessions read are those started at the project root'), s.notes.join('\n'));
     const engine = tree({ eng: {}, 'eng/src': {} });
     fs.mkdirSync(path.join(engine('eng'), '.claude', 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(engine('eng'), '.claude', 'hooks', 'docs.js'), '');
-    assert.strictEqual(scope(engine, 'eng/src').projects[0].root, engine('eng'));
+    assert.strictEqual(scope(engine, 'eng/src').projects[0]?.root, engine('eng'));
 });
 
 test('a start in no repository with no record above it, or only the home folder\'s: the start alone, no note', () =>
 {
     const t = tree({ plain: {}, 'plain/src': {} });
     const s = scope(t, 'plain/src');
-    assert.deepStrictEqual([s.projects[0].root, s.notes], [t('plain/src'), []]);
+    assert.deepStrictEqual([s.projects[0]?.root, s.notes], [t('plain/src'), []]);
     const scratch = path.join(t.home, 'scratch', 'src');
     fs.mkdirSync(scratch, { recursive: true });
     fs.mkdirSync(path.join(t.home, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(t.home, '.claude', 'alfred-code.stamp'), 'sha: x\n');
     const h = usageScope(scratch, { env: t.env });
-    assert.deepStrictEqual([h.projects[0].root, h.notes], [fs.realpathSync.native(scratch), []]);
+    assert.deepStrictEqual([h.projects[0]?.root, h.notes], [fs.realpathSync.native(scratch), []]);
 });
 
 test('the switch off names nothing left out, and reads the project alone', () =>
@@ -217,17 +220,17 @@ test('a garbage record at the start: the project alone, one note', () =>
     const s = scope(t, 'ws');
     assert.deepStrictEqual(rels(s), ['.']);
     assert.strictEqual(s.notes.length, 1);
-    assert.match(s.notes[0], /is not valid JSON/);
+    assert.match(s.notes[0] ?? '', /is not valid JSON/);
 });
 
 test('a garbage record in a child: the child is read, nothing below it, one note, nothing on stdout', () =>
 {
     const t = ws4();
     fs.writeFileSync(path.join(t('ws/api'), '.alfred', 'workspace.json'), '{');
-    const written = [];
+    const written: string[] = [];
     const write = process.stdout.write;
-    process.stdout.write = (chunk, ...rest) => { written.push(String(chunk)); return true; };
-    let s;
+    process.stdout.write = (chunk: unknown, ..._rest: unknown[]) => { written.push(String(chunk)); return true; };
+    let s: Scope;
     try { s = scope(t, 'ws'); }
     finally { process.stdout.write = write; }
     assert.ok(rels(s).includes('api') && !rels(s).includes('api/lib'));
@@ -240,7 +243,7 @@ test('a member with no transcript folder is in scope with no folder, never left 
     const t = ws4();
     const s = scope(t, 'ws');
     const web = s.projects.find((p) => p.rel === 'web');
-    assert.deepStrictEqual([web.dirs, s.leftOut], [[], []]);
+    assert.deepStrictEqual([web?.dirs, s.leftOut], [[], []]);
 });
 
 test('dirs: a project that is its own git top, and one in no repository - one folder each, no duplicate', () =>
@@ -250,7 +253,7 @@ test('dirs: a project that is its own git top, and one in no repository - one fo
     {
         session(t, t(rel), `${rel}-1`);
         const s = scope(t, rel);
-        assert.deepStrictEqual(s.projects[0].dirs, [path.join(t.config, 'projects', encode(t(rel)))], rel);
+        assert.deepStrictEqual(s.projects[0]?.dirs, [path.join(t.config, 'projects', encode(t(rel)))], rel);
     }
 });
 
@@ -259,12 +262,12 @@ test('dirs: a package inside a larger repository reads its own folder, never the
     const t = tree({ mono: { git: true }, 'mono/pkg': { stamp: true } });
     session(t, t('mono'), 'top-1');
     session(t, t('mono/pkg'), 'pkg-1');
-    assert.deepStrictEqual(scope(t, 'mono/pkg').projects[0].dirs, [path.join(t.config, 'projects', encode(t('mono/pkg')))]);
+    assert.deepStrictEqual(scope(t, 'mono/pkg').projects[0]?.dirs, [path.join(t.config, 'projects', encode(t('mono/pkg')))]);
 });
 
 // A folder whose encoded name is exactly `n` characters, under `under` (a folder of the tree), or null where the temp
 // dir is too deep to spell it.
-const longRel = (t, under, n) =>
+const longRel = (t: Tree, under: string, n: number): string | null =>
 {
     const room = n - encode(path.join(t(under), 'p')).length;
     return room < 1 ? null : `${under}/p${'x'.repeat(room)}`;
@@ -284,9 +287,9 @@ test('dirs: a project past 200 characters that is its own git top is found where
         fs.mkdirSync(path.join(t(rel), '.claude'), { recursive: true });
         fs.writeFileSync(path.join(t(rel), '.claude', 'alfred-code.stamp'), 'sha: x\n');
         assert.strictEqual(encode(t(rel)).length, n);
-        const folder = path.dirname(layout.defaultMemoryDirs(t(rel), { env: t.env })[0]);
+        const folder = path.dirname(layout.defaultMemoryDirs(t(rel), { env: t.env })[0] ?? '');
         fs.mkdirSync(folder, { recursive: true });
-        assert.ok(scope(t, rel).projects[0].dirs.includes(folder), `${n}`);
+        assert.ok(scope(t, rel).projects[0]?.dirs.includes(folder), `${n}`);
     }
 });
 
@@ -298,7 +301,7 @@ test('dirs: past 200 characters inside another repository - no folder, and a not
     fs.mkdirSync(path.join(t(rel), '.claude'), { recursive: true });
     fs.writeFileSync(path.join(t(rel), '.claude', 'alfred-code.stamp'), 'sha: x\n');
     const s = scope(t, rel);
-    assert.deepStrictEqual(s.projects[0].dirs, []);
+    assert.deepStrictEqual(s.projects[0]?.dirs, []);
     assert.ok(s.notes.includes('.: a path past 200 characters inside another repository - its transcript folder is not looked up'), s.notes.join('\n'));
 });
 
@@ -307,7 +310,7 @@ test('dirs: CLAUDE_CODE_PROJECT_DIR_NAME set - the folder sessionsDirOf names, w
     const t = tree({ api: { stamp: true, git: true } });
     session(t, t('api'), 'a-1');
     const s = scope(t, 'api', { CLAUDE_CODE_PROJECT_DIR_NAME: 'my-project' });
-    assert.deepStrictEqual(s.projects[0].dirs, [sessionsDirOf(t('api'), t.config)]);
+    assert.deepStrictEqual(s.projects[0]?.dirs, [sessionsDirOf(t('api'), t.config)]);
 });
 
 test('a start in a sub-folder, and in a linked worktree: the project\'s own root, and a note naming the start (Review Focus 1)', () =>
@@ -315,7 +318,7 @@ test('a start in a sub-folder, and in a linked worktree: the project\'s own root
     const t = ws4();
     fs.mkdirSync(path.join(t('ws/api'), 'src'), { recursive: true });
     const sub = scope(t, 'ws/api/src');
-    assert.strictEqual(sub.projects[0].root, t('ws/api'));
+    assert.strictEqual(sub.projects[0]?.root, t('ws/api'));
     assert.ok(sub.notes.some((n) => n.startsWith('scope: started in src - ')), sub.notes.join('\n'));
 
     const w = tree({ solo: { stamp: true, git: true } });
@@ -323,7 +326,7 @@ test('a start in a sub-folder, and in a linked worktree: the project\'s own root
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: w('solo'), env });
     execFileSync('git', ['worktree', 'add', '-q', path.join(w.top, 'wt')], { cwd: w('solo'), env });
     const wt = scope(w, 'wt');
-    assert.strictEqual(wt.projects[0].root, w('solo'));
+    assert.strictEqual(wt.projects[0]?.root, w('solo'));
     assert.ok(wt.notes.some((n) => n.startsWith('scope: started in ')), wt.notes.join('\n'));
 });
 
@@ -332,5 +335,5 @@ test('a start typed in another letter case on Windows still finds the member\'s 
     const t = tree({ api: { stamp: true, git: true } });
     session(t, t('api'), 'a-1');
     const s = usageScope(t('api').toUpperCase(), { env: t.env });
-    assert.ok(s.projects[0].dirs.some((d) => d.toLowerCase() === path.join(t.config, 'projects', encode(t('api'))).toLowerCase()));
+    assert.ok(s.projects[0]?.dirs.some((d) => d.toLowerCase() === path.join(t.config, 'projects', encode(t('api'))).toLowerCase()));
 });
