@@ -29,13 +29,13 @@ interface SeedSandbox
 // One step's output or answer of a seeded run: a failure where the run has no such step.
 const outAt = (outs: readonly string[], index: number): string =>
 {
-    const out = outAt(outs, index);
+    const out = outs[index];
     assert.ok(out !== undefined, `step ${index} printed`);
     return out;
 };
 const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
 {
-    const step = stepAt(steps, index);
+    const step = steps[index];
     assert.ok(step !== undefined, `step ${index} answered`);
     return step;
 };

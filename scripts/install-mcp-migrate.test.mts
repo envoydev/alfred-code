@@ -674,7 +674,7 @@ test('A7e: ALFRED_CODE_MEMORY_DB leaves every scope\'s file through an update, a
             },
         });
         assert.strictEqual(stepAt(steps, 0), DB, 'the case did not set the key');
-        assert.strictEqual(stepAt(steps, 1), undefined, `${from} -> ${to}: the key stayed\n${outAt(outs, 1)}`);
+        assert.strictEqual(steps[1], undefined, `${from} -> ${to}: the key stayed\n${outAt(outs, 1)}`);
         assert.doesNotMatch(outAt(outs, 1), /ALFRED_CODE_MEMORY_DB stays here/, `${from} -> ${to}\n${outAt(outs, 1)}`);
     }
 });
