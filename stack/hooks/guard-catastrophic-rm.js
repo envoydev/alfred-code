@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // PreToolUse gate: block a recursive `rm` of a catastrophic, unrecoverable target.
 // The filesystem has no reflog, so this is the rm analog of the protected-branch
@@ -58,9 +59,33 @@
 const fs = require('fs');
 const path = require('path');
 
+/** @typedef {NodeJS.ProcessEnv} Env */
+/** @typedef {{ why: string, advice: string }} Harm */
+/** @typedef {{ tool_name?: string | undefined, tool_input?: { command?: unknown } | null | undefined, cwd?: string | undefined, hook_event_name?: string | undefined, agent_id?: string | undefined, tool_use_id?: string | undefined, session_id?: string | undefined, transcript_path?: string | undefined }} Payload */
+/**
+ * @typedef {object} Prelude
+ * @property {(input: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => unknown} askOrBlock
+ * @property {(input: Payload, decision: unknown) => number} blockExitCode
+ * @property {() => object} verdictFields
+ */
+/** @typedef {{ kind: 'tree', paths: string[], target: string | undefined }} TreePlan */
+/** @typedef {{ kind: 'clean', dry: string[], paths: string[] }} CleanPlan */
+/** @typedef {{ kind: 'stash', all?: boolean, ref?: string }} StashPlan */
+/** @typedef {TreePlan | CleanPlan | StashPlan} Plan */
+/** @typedef {{ kind: string, rows: string[], named?: boolean | undefined, cwd?: string | undefined }} Loss */
+/** @typedef {{ kind: string, rows: string[], named: boolean }} Group */
+/** @typedef {{ name: string, value?: string | undefined }} GitEntry */
+/** @typedef {{ short: string, value: string[], flags: string[] }} GitSpec */
+/** @typedef {(argv: string[]) => string} GitRun */
+/** @typedef {(argv: string[], opts?: import('child_process').ExecFileSyncOptions) => [string, string[], import('child_process').ExecFileSyncOptions]} GitSafe */
+/** @typedef {{ STASH_ROW_RE: RegExp, TREE_ROW_RE: RegExp, discardCleared: (request: object) => unknown }} Consent */
+/** @typedef {{ sub?: string | null | undefined, argv?: string[] | undefined, at?: number | undefined }} GitCall */
+/** @typedef {Omit<NonNullable<ReturnType<typeof import('./shell-writes.js').gitText>>, 'calls' | 'callDir'> & { calls: GitCall[], callDir: (call: GitCall) => string }} GitRead */
+
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
+/** @type {(env: Env, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 // R86: a repo never set up keeps this guard live but gets no block row (R54) - false fails open to logging.
 let unsetRepo = false;
@@ -78,11 +103,14 @@ if (require.main === module) {
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
+/** @param {Env} [env] @returns {string} */
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 
 // The reader every git guard shares (heredoc bodies are data there, carried scripts are shell); never a second, weaker
 // reader here - without it the command is asked about below (askUnread).
+/** @type {typeof import('./shell-writes.js')} */
+// @ts-expect-error - null until the require below; a missing module reaches no reader, since main() asks (askUnread) before one runs
 let shellWrites = null;
 try { shellWrites = require('./shell-writes.js'); } catch { /* askUnread, once the command is read */ }
 // A missing shell-writes.js (only on a broken install): this guard has no reader, so it reads the raw text alone. A
@@ -90,6 +118,7 @@ try { shellWrites = require('./shell-writes.js'); } catch { /* askUnread, once t
 // honest recommendation; every other command runs as before. Never a block, and never a prompt for a command that is
 // safe: the guard is there to help the task along, not to stall it (the user's ruling, 2026-11-19, on the hooks
 // audit's Q6 - a block stalled an auto-run and the repair, which runs through the shell).
+/** @param {string} command @param {(command: string) => Harm | null} judge */
 function askUnread(command, judge)
 {
     const harm = judge(command);
@@ -102,19 +131,22 @@ function askUnread(command, judge)
 // word. Only the words of one segment are judged together, so `rm -rf dist && cd ..` is no recursive delete of `..`. A
 // script typed for another shell (`bash -c '...'`, `eval '...'`) is unwrapped first and judged by its own words.
 const CARRIER = /(?:^|[\s;&|(])(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?(?:\s+-[a-zA-Z]+)*?\s+-(?:[a-zA-Z]*c|command)\s+|(?:^|[\s;&|(])eval\s+/g;
+/** @param {unknown} c @returns {string[][]} */
 const segmentsOf = (c) => String(c).replace(CARRIER, ';').split(/&&|\|\||[;&|\n]/).map((s) => s.trim().split(/\s+/).filter(Boolean)
     .map((w) => w.replace(/^['"]+|['"]+$/g, ''))).filter((w) => w.length);
 // The verb after `git` (or `sudo git`), past git's own options; -C and -c take a value.
+/** @param {string[]} w @returns {{ verb: string, rest: string[] } | null} */
 const gitVerb = (w) =>
 {
     let i = w[0] === 'sudo' ? 1 : 0;
     if (!/^git(?:\.exe)?$/.test(w[i] || '')) return null;
-    for (i++; i < w.length && w[i].startsWith('-'); i += /^-[Cc]$/.test(w[i]) ? 2 : 1);
-    return i < w.length ? { verb: w[i], rest: w.slice(i + 1) } : null;
+    for (i++; i < w.length && /** @type {string} */ (w[i]).startsWith('-'); i += /^-[Cc]$/.test(/** @type {string} */ (w[i])) ? 2 : 1);
+    return i < w.length ? { verb: /** @type {string} */ (w[i]), rest: w.slice(i + 1) } : null;
 };
 const RM_TARGETS = new Set(['/', '/*', '~', '~/', '~/*', '$HOME', '${HOME}', '$HOME/', '${HOME}/', '$HOME/*', '${HOME}/*',
     '.', './', './*', '..', '../', '../*', '*', '$PWD', '${PWD}', '$PWD/', '$PWD/*', '${PWD}/*']);
 const PIPED_SCRIPT = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?(?=\s*(?:$|[;&|)]|-[a-zA-Z]*s\b))/;
+/** @param {unknown} c @returns {Harm | null} */
 const RM_HARM = (c) =>
 {
     if (PIPED_SCRIPT.test(String(c)))
@@ -132,19 +164,20 @@ const RM_HARM = (c) =>
             || (g.verb === 'reset' && g.rest.includes('--hard'))
             || (g.verb === 'checkout' && (g.rest.includes('--') || g.rest.includes('.')))
             || (g.verb === 'restore' && !(g.rest.some((a) => a === '--staged' || a === '-S') && !g.rest.some((a) => a === '--worktree' || a === '-W')))
-            || (g.verb === 'stash' && ['drop', 'clear'].includes(g.rest[0]))))
+            || (g.verb === 'stash' && ['drop', 'clear'].includes(/** @type {string} */ (g.rest[0])))))
             return { why: 'This drops uncommitted changes or a stash for good', advice: 'Recommended: approve if git status and git stash list show nothing you want to keep, else deny.' };
     }
     return null;
 };
 // Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.js gitSafe, audit 2026-10-20 H2) - the same two
 // inline when the prelude is absent, since a protective read must not skip git or run a repository's own program.
-const gitSafe = (() => { try { return require('./hook-prelude.js').gitSafe; } catch { return (argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]; } })();
+const gitSafe = (() => { try { return /** @type {GitSafe} */ (require('./hook-prelude.js').gitSafe); } catch { return /** @type {GitSafe} */ ((argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]); } })();
 
 // A recursive flag: --recursive, a short cluster of rm's own letters containing r/R (-r, -R, -rf,
 // -fr, -Rf, -rfv), or PowerShell's -Recurse and its prefixes. --force alone never recurses - and
 // PowerShell's -Force is one word, not a cluster: read as letters it carried an r, so `rm -Force *`
 // was judged a recursive wipe.
+/** @param {string[]} args @returns {boolean} */
 function hasRecursive(args)
 {
     return args.some(t => t === '--recursive' || (/^-[fiIrRdv]+$/.test(t) && /[rR]/.test(t))
@@ -158,6 +191,7 @@ const REMOVE_VERBS = new Set(['rm', 'remove-item', 'ri', 'del', 'erase', 'rd', '
 const VALUE_PARAMS = /^-(?:filter|include|exclude|credential|stream)$/i;
 
 // Strip one layer of surrounding quotes.
+/** @param {string} tok @returns {string} */
 function unquote(tok)
 {
     const t = tok.trim();
@@ -175,6 +209,7 @@ function unquote(tok)
 // (literal-string matching would let '/home/../' and '/usr/../' resolve away to '/' at run
 // time yet read as non-catastrophic here) and drop a trailing slash ('~/' -> '~'). $HOME
 // stays literal because the string is unexpanded.
+/** @param {string} tok @returns {string} */
 function cleanTarget(tok)
 {
     let t = unquote(tok).replace(/['"]/g, '');
@@ -187,6 +222,7 @@ function cleanTarget(tok)
     const absolute = t.startsWith('/');
     const trailingGlob = /\/\*$/.test(t);
     // Collapse '..' against earlier segments; '/home/..' -> '', './a/..' -> '.', 'a/../..' -> '..'.
+    /** @type {string[]} */
     const out = [];
     for (const seg of t.split('/'))
     {
@@ -213,20 +249,26 @@ function cleanTarget(tok)
 // home directory, the project root and the shell's cwd themselves, or any folder holding the home directory or the
 // project (a folder holding only the cwd is often a scratch parent). Set by main from the payload; empty in a library
 // caller. A path with a variable, a glob or a tilde is the symbolic rules' (below).
+/** @type {{ cwd: string, dirs: string[], holds: string[] }} */
 const ANCHORS = { cwd: '', dirs: [], holds: [] };
+/** @param {string} t @returns {boolean} */
 function isAnchorPath(t)
 {
     // Only a LEADING tilde expands; one inside a segment is a name (Windows CI's 8.3 temp path `RUNNER~1`).
     if (!ANCHORS.dirs.length || /[$*?[{`]/.test(t) || t.startsWith('~') || !t) return false;
     let abs = path.resolve(ANCHORS.cwd || process.cwd(), t.replace(/\/\*$/, ''));
     try { abs = fs.realpathSync.native(abs); } catch { /* a path that does not exist yet is judged as written */ }
+    /** @param {string} p */
     const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
     const a = fold(abs);
+    /** @param {string} outer @param {string} inner */
     const inside = (outer, inner) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
     return ANCHORS.dirs.some((d) => fold(d) === a) || ANCHORS.holds.some((d) => inside(a, fold(d)));
 }
+/** @param {Payload} payload */
 function setAnchors(payload)
 {
+    /** @param {string} p */
     const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p ? path.resolve(p) : ''; } };
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? real(payload.cwd) : '';
     const home = real(require('os').homedir());
@@ -237,6 +279,7 @@ function setAnchors(payload)
 }
 
 // Catastrophic, unrecoverable single targets: root, home, or a bare whole-dir glob.
+/** @param {string} tok @returns {boolean} */
 function isCatastrophic(tok)
 {
     // Drop '.' path segments (a no-op in a path) so './.', '././', and './*' read the
@@ -260,17 +303,20 @@ function isCatastrophic(tok)
 
 // A single-segment absolute path ('/usr', '/etc', '/var') - non-catastrophic alone, but
 // a recursive rm naming TWO OR MORE of them is a system wipe each arg dodges individually.
+/** @param {string} tok @returns {boolean} */
 function isTopLevelDir(tok)
 {
     return /^\/[^/]+$/.test(cleanTarget(tok));
 }
 
 // The targets a delete names are catastrophic: one unrecoverable target, or several top-level dirs.
+/** @param {string[]} paths @returns {boolean} */
 const wipes = (paths) => paths.some(isCatastrophic) || paths.filter(isTopLevelDir).length >= 2;
 
 // A segment's command word and its arguments, past leading env-assignments and benign prefixes, so the
 // verb must be the segment's COMMAND, not an argument to another program (no false positive on
 // `echo rm -rf /` or a commit msg).
+/** @param {string} seg @returns {{ cmd: string, args: string[] }} */
 function commandOf(seg)
 {
     const tokens = seg.trim().split(/\s+/).filter(Boolean);
@@ -280,7 +326,8 @@ function commandOf(seg)
 }
 
 // The path arguments of a delete or a listing: not a flag, not a pattern parameter's value.
-const pathArgs = (args) => args.filter((a, k) => !a.startsWith('-') && !(k > 0 && VALUE_PARAMS.test(args[k - 1])));
+/** @param {string[]} args @returns {string[]} */
+const pathArgs = (args) => args.filter((a, k) => !a.startsWith('-') && !(k > 0 && VALUE_PARAMS.test(/** @type {string} */ (args[k - 1]))));
 
 // find's own leading options, before the start points (`-D` takes a value).
 const FIND_LEAD = /^-(?:H|L|P|O\d*)$/;
@@ -299,12 +346,14 @@ const FIND_EXEC_END = new Set([';', '\\;', '+', '\\']);
 
 // The expression as find reads it, one item per primary: '(' / ')', 'or' (`-o`, `-or`, `,`), 'delete' (`-delete`,
 // an exec of rm), 'filter' (a test that narrows) and 'wide' (everything that does not).
+/** @param {string[]} args @param {number} i @returns {string[]} */
 function findItems(args, i)
 {
+    /** @type {string[]} */
     const items = [];
     for (; i < args.length; i++)
     {
-        const t = args[i];
+        const t = /** @type {string} */ (args[i]);
         const bare = unquote(t);
         if (bare === '(' || bare === '\\(') items.push('(');
         else if (bare === ')' || bare === '\\)') items.push(')');
@@ -313,7 +362,7 @@ function findItems(args, i)
         else if (FIND_EXEC.has(t))
         {
             items.push(path.basename(unquote(args[i + 1] || '')) === 'rm' ? 'delete' : 'wide');
-            while (i + 1 < args.length && !FIND_EXEC_END.has(args[i + 1])) i++;
+            while (i + 1 < args.length && !FIND_EXEC_END.has(/** @type {string} */ (args[i + 1]))) i++;
         }
         else if (FIND_WIDE.has(t)) { if (FIND_WIDE_VALUE.has(t)) i++; items.push('wide'); }
         else if (t.startsWith('-')) { if (FIND_TEST_VALUE.test(t)) i++; items.push('filter'); }
@@ -325,6 +374,7 @@ function findItems(args, i)
 // each walked left to right from `narrowedIn` - a filter before the group already narrows what reaches it. A delete
 // reached before any filter in its alternative is a wipe; the level narrows only when every alternative holds a
 // filter of its own.
+/** @param {string[]} items @param {number} lo @param {number} hi @param {boolean} narrowedIn @returns {{ wipe: boolean, narrows: boolean }} */
 function judgeFind(items, lo, hi, narrowedIn)
 {
     let wipe = false;
@@ -355,15 +405,17 @@ function judgeFind(items, lo, hi, narrowedIn)
 }
 
 // A literal find that deletes what it walks, unfiltered: its start points are the delete's targets.
+/** @param {string[]} args @returns {boolean} */
 function findWipes(args)
 {
     let i = 0;
-    while (i < args.length && (FIND_LEAD.test(args[i]) || args[i] === '-D'))
+    while (i < args.length && (FIND_LEAD.test(/** @type {string} */ (args[i])) || args[i] === '-D'))
     {
         i += args[i] === '-D' ? 2 : 1;
     }
+    /** @type {string[]} */
     const starts = [];
-    while (i < args.length && !/^(?:-|\\?[()!])/.test(unquote(args[i]))) starts.push(args[i++]);
+    while (i < args.length && !/^(?:-|\\?[()!])/.test(unquote(/** @type {string} */ (args[i])))) starts.push(/** @type {string} */ (args[i++]));
     const items = findItems(args, i);
     if (!items.includes('delete') || !wipes(starts.length ? starts : ['.'])) return false;
     let depth = 0;
@@ -386,6 +438,7 @@ const LISTERS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi'])
 
 // True if any segment is a recursive rm naming a catastrophic target, or naming
 // several top-level system dirs at once - or a find or a piped listing that deletes the same.
+/** @param {string} command @returns {boolean} */
 function isCatastrophicRm(command)
 {
     // Split a compound command (`a && rm -rf / ; b`) into segments so each delete is inspected on its own;
@@ -458,13 +511,16 @@ const GIT_TRANSIENT = /^(?:rebase-merge|rebase-apply|sequencer|[^/]*\.lock|MERGE
 // `worktrees/<name>` (what `git worktree prune` removes) and `lfs/tmp`. A submodule's repository `modules/<path>` (its
 // unpushed commits) and `hooks` stay blocked; the denial names the submodule's safe route.
 const GIT_REGENERABLE = /^(?:refs\/original|worktrees\/[^/]+|lfs\/tmp)(?:\/|$)/;
+/** @param {string} abs @returns {boolean} */
 function underGit(abs)
 {
+    /** @param {string} s */
     const fold = (s) => (process.platform === 'darwin' || process.platform === 'win32' ? s.toLowerCase() : s);
     const parts = abs.split(path.sep);
     for (let i = 1; i < parts.length; i++)
     {
-        if (fold(parts[i]) !== '.git') continue;
+        if (fold(/** @type {string} */ (parts[i])) !== '.git') continue;
+        /** @type {import('fs').Stats | null} */
         let st = null;
         try { st = fs.statSync(parts.slice(0, i + 1).join(path.sep)); } catch { return false; }
         const rest = parts.slice(i + 1).join('/');
@@ -473,6 +529,7 @@ function underGit(abs)
     }
     return false;
 }
+/** @param {string} t @param {string | undefined} dir @returns {string | false} */
 function targetWipes(t, dir)
 {
     if (!t || /[$`]/.test(t)) return false;
@@ -483,6 +540,7 @@ function targetWipes(t, dir)
     const abs = path.resolve(dir || path.sep, p || '.');
     return isAnchorPath(abs) || underGit(abs) ? abs : false;
 }
+/** @param {GitRead | null | undefined} read @returns {string | false} */
 function parsedWipe(read)
 {
     if (!read || !read.parsed || !read.vars) return false;
@@ -510,6 +568,7 @@ function parsedWipe(read)
 // The resolved path of a parsed rm; else the first catastrophic operand of an rm or find segment as written; else the
 // command's own opening, cut at 80 characters, so the prompt never names nothing.
 const TARGET_NAME_MAX = 80;
+/** @param {string | false} parsed @param {string} command @returns {string} */
 function wipeTargetOf(parsed, command)
 {
     if (typeof parsed === 'string' && parsed) return parsed;
@@ -529,6 +588,7 @@ function wipeTargetOf(parsed, command)
 // before a sentence end that has more text after it (the prompt would end the sentence there). A `.` ends a sentence only
 // after a character that is no space and no dot: a `.` or `..` path word (`cd ..`, `. ./env.sh`) is no stop.
 const OPENING_SENTENCE_END = /(?:(?<=[^\s.])\.|[!?])(?=\s)/;
+/** @param {unknown} command @returns {string} */
 function commandOpening(command)
 {
     const line = String(command || '').trim().replace(/\s+/g, ' ').replace(/`/g, "'");
@@ -539,11 +599,12 @@ function commandOpening(command)
 
 // The safe route out of a submodule, for a denial whose target is its repository under `.git/modules/` (final review
 // 2026-10-30, FB): that repository holds the submodule's own unpushed commits, so it goes last, by the user's hand.
+/** @param {unknown} target @returns {string} */
 function submoduleRoute(target)
 {
     const m = typeof target === 'string' ? /[\\/]\.git[\\/]modules[\\/](.+)$/i.exec(target) : null;
     if (!m) return '';
-    const dir = m[1].replace(/\\/g, '/');
+    const dir = /** @type {string} */ (m[1]).replace(/\\/g, '/');
     // a nested submodule's repository sits under its parent's (`modules/a/modules/b`): its commands run in the parent
     const names = dir.split(/\/+modules\/+/);
     const leaf = names.pop();
@@ -574,6 +635,7 @@ const RT_CWD = [/^os\.getcwd\(\s*\)$/, /^process\.cwd\(\s*\)$/, /^Dir\.pwd$/, /^
 // node's `rm` / `rmdir` on any receiver (`fs.`, `require('fs').`, `fsp.`): recursive only when its options say so.
 const RT_DELETE = /(?:\b(shutil\.rmtree|File::Path::rmtree|rmtree|remove_tree|rimraf(?:\.sync)?|(?:fse|fsExtra|fs)\.(?:removeSync|remove|emptyDirSync|emptyDir)|FileUtils\.(?:rm_rf|rm_r|remove_dir|remove_entry(?:_secure)?|rmtree))|((?<=[\w$)\]])\.(?:rmSync|rmdirSync|rm|rmdir))|(\[(?:System\.)?IO\.Directory\]::Delete|\bDirectory\.Delete))(\s*\(|[ \t]+(?=\S))/g;
 // The argument list after an opening paren (to its close), or a paren-less call's words to the end of its statement.
+/** @param {string} body @param {number} from @param {boolean} paren @returns {string[] | null} */
 function callArgs(body, from, paren)
 {
     if (!paren)
@@ -581,13 +643,15 @@ function callArgs(body, from, paren)
         const end = body.slice(from).search(/[;\n]/);
         return [body.slice(from, end < 0 ? body.length : from + end).trim()];
     }
+    /** @type {string[]} */
     const args = [];
     let depth = 0;
+    /** @type {string | null} */
     let q = null;
     let start = from;
     for (let i = from; i < body.length; i++)
     {
-        const ch = body[i];
+        const ch = /** @type {string} */ (body[i]);
         if (q) { if (ch === '\\') i++; else if (ch === q) q = null; continue; }
         if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
         if ('([{'.includes(ch)) depth++;
@@ -600,13 +664,14 @@ function callArgs(body, from, paren)
     }
     return null; // unclosed: not a call this reader can judge
 }
+/** @param {unknown} expr @param {string} body @param {number} [depth] @returns {string | null} */
 function runtimeTarget(expr, body, depth = 0)
 {
     const e = String(expr || '').trim().replace(/;$/, '');
     if (RT_HOME.some((re) => re.test(e))) return '~';
     if (RT_CWD.some((re) => re.test(e))) return '.';
     const lit = /^(['"])([^'"\n]*)\1$/.exec(e) || /^os\.path\.expanduser\(\s*(['"])([^'"\n]*)\1\s*\)$/.exec(e) || /^(?:pathlib\.)?Path\(\s*(['"])([^'"\n]*)\1\s*\)$/.exec(e);
-    if (lit) return lit[2];
+    if (lit) return /** @type {string} */ (lit[2]);
     // a name the script bound once to one of the above (`h = os.path.expanduser('~')` then `shutil.rmtree(h)`)
     const name = /^\$?([A-Za-z_]\w*)$/.exec(e);
     if (name && depth < 2)
@@ -616,6 +681,7 @@ function runtimeTarget(expr, body, depth = 0)
     }
     return null;
 }
+/** @param {string} rawCommand @param {GitRead | null} read @param {Payload} payload @param {boolean} powershell @returns {boolean} */
 function runtimeWipe(rawCommand, read, payload, powershell)
 {
     const scripts = [];
@@ -626,6 +692,7 @@ function runtimeWipe(rawCommand, read, payload, powershell)
     {
         const body = String(s.body || '');
         if (!/rmtree|remove_tree|rimraf|rm_r|remove_dir|remove_entry|\brm(?:Sync|dir|dirSync)?\s*\(|remove(?:Sync)?\s*\(|emptyDir|Delete\s*\(/.test(body)) continue;
+        /** @type {(index: number) => boolean} */
         let inStr = () => false;
         try { inStr = shellWrites.codeStrings(body); } catch { /* every match counts */ }
         let vars = null;
@@ -637,8 +704,8 @@ function runtimeWipe(rawCommand, read, payload, powershell)
         catch { vars = null; }
         for (const m of body.matchAll(RT_DELETE))
         {
-            if (inStr(m.index)) continue;
-            const args = callArgs(body, m.index + m[0].length, m[4].includes('('));
+            if (inStr(/** @type {number} */ (m.index))) continue;
+            const args = callArgs(body, /** @type {number} */ (m.index) + m[0].length, /** @type {string} */ (m[4]).includes('('));
             if (!args || !args.length) continue;
             const recursive = m[1] ? true : m[2] ? args.slice(1).some((a) => /\brecursive\s*:\s*true\b/.test(a)) : args.slice(1).some((a) => /true/i.test(a));
             if (!recursive) continue;
@@ -659,6 +726,7 @@ const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', '
 // A `git stash list` or `show` beside the drop reads and moves nothing, so it is no second call: Claude checks the list
 // in the same command (the user's session of 2026-11-27, `git stash list && git stash drop`).
 const STASH_READ_SUBS = new Set(['list', 'show']);
+/** @param {GitCall} c @returns {boolean} */
 const stashRead = (c) => c.sub === 'stash' && STASH_READ_SUBS.has(String((c.argv || [])[0] || ''));
 // A command that may run a call more than once: a shell loop (zsh's repeat too), xargs, find -exec, fd --exec / -x,
 // parallel or watch, `for((` and zsh `foreach` too (fifth review R5-3). The word is read anywhere, an echo's or a comment's included: a false ask is the safe side
@@ -667,6 +735,7 @@ const LOOPED_RE = /(?:^|[\s;&|(`{!])(?:for|foreach|while|until|select|repeat|xar
 
 // Per verb: the short letters and long names that take a VALUE, and the long names this guard reads. A
 // long option may be cut to any unique prefix, as git's own parser allows (`git reset --har` is --hard).
+/** @type {Record<string, GitSpec>} */
 const GIT_OPTS = {
     checkout: { short: 'bB', value: ['orphan', 'conflict', 'pathspec-from-file'], flags: ['force', 'patch'] },
     restore: { short: 's', value: ['source', 'conflict', 'pathspec-from-file'], flags: ['staged', 'worktree', 'patch'] },
@@ -677,21 +746,26 @@ const GIT_OPTS = {
 
 // One verb's argv as entries (`-f`, `--force`, each with its value when it takes one), the positionals,
 // and the words after `--` (null when there is no `--`). Flags may sit anywhere before `--`.
+/** @param {string[]} args @param {GitSpec} spec */
 function parseGitArgs(args, spec)
 {
     const known = [...spec.value, ...spec.flags];
+    /** @param {string} name */
     const full = (name) =>
     {
         if (known.includes(name)) return name;
         const hits = known.filter((n) => n.startsWith(name));
-        return name && hits.length === 1 ? hits[0] : name;
+        return name && hits.length === 1 ? /** @type {string} */ (hits[0]) : name;
     };
+    /** @type {GitEntry[]} */
     const entries = [];
+    /** @type {string[]} */
     const pos = [];
+    /** @type {string[] | null} */
     let paths = null;
     for (let i = 0; i < args.length; i++)
     {
-        const a = args[i];
+        const a = /** @type {string} */ (args[i]);
         if (paths) { paths.push(a); continue; }
         if (a === '--') { paths = []; continue; }
         if (a.startsWith('--'))
@@ -706,7 +780,7 @@ function parseGitArgs(args, spec)
         {
             for (let k = 1; k < a.length; k++)
             {
-                if (spec.short.includes(a[k]))
+                if (spec.short.includes(/** @type {string} */ (a[k])))
                 {
                     entries.push({ name: `-${a[k]}`, value: a.slice(k + 1) || (args[++i] ?? '') });
                     break;
@@ -717,8 +791,11 @@ function parseGitArgs(args, spec)
         }
         pos.push(a);
     }
+    /** @param {...string} names */
     const has = (...names) => entries.some((e) => names.includes(e.name));
+    /** @param {...string} names */
     const values = (...names) => entries.filter((e) => names.includes(e.name) && e.value !== undefined).map((e) => e.value);
+    /** @param {...string} names */
     const count = (...names) => entries.filter((e) => names.includes(e.name)).length;
     return { entries, pos, paths, has, values, count };
 }
@@ -726,20 +803,24 @@ function parseGitArgs(args, spec)
 // What ONE git call would destroy, as a plan the loss reader in main() answers - or null when the call
 // is no destructive form at all. `isRev(word)` says whether a word names a commit or tree: git's own
 // rule for `checkout <tree-ish> <paths>` written without `--`.
+/** @param {string} verb @param {string[]} args @param {(word: string) => boolean} isRev @returns {Plan | null} */
 function gitPlan(verb, args, isRev)
 {
     const p = parseGitArgs(args, GIT_OPTS[verb] || { short: '', value: [], flags: [] });
+    /** @param {string} t */
     const prev = (t) => (t === '-' ? '@{-1}' : t);   // `-` is the previous branch to checkout and switch
     if (verb === 'checkout')
     {
         const forced = p.has('-f', '--force');
         const creates = p.has('-b', '-B', '--orphan');
+        /** @type {string | undefined} */
         let source;
+        /** @type {string[]} */
         let paths = [];
         if (p.has('--pathspec-from-file')) return { kind: 'tree', paths: [], target: undefined };   // paths unknowable: the whole tree
         if (p.paths) { source = p.pos[0]; paths = p.paths; }
         else if (creates) source = p.pos[0];
-        else if (p.pos.length && isRev(prev(p.pos[0]))) { source = p.pos[0]; paths = p.pos.slice(1); }
+        else if (p.pos.length && isRev(prev(/** @type {string} */ (p.pos[0])))) { source = p.pos[0]; paths = p.pos.slice(1); }
         else paths = p.pos;
         if (paths.length || p.has('-p', '--patch')) return { kind: 'tree', paths, target: source && prev(source) };
         // a branch switch or a new branch carries the work along - unless forced, which overwrites it
@@ -789,8 +870,10 @@ function gitPlan(verb, args, isRev)
 // denial lists, `named` when the command named paths.
 // `run(argv)` is git in the call's own directory; it throws when git cannot answer. `opAborted`: the same command aborts
 // a merge, rebase, cherry-pick, revert or am in progress here before this call (below).
+/** @param {Plan} plan @param {GitRun} run @param {boolean} [opAborted] @returns {Loss[]} */
 function readLoss(plan, run, opAborted = false)
 {
+    /** @param {string} out */
     const lines = (out) => out.split('\n').filter(Boolean);
     if (plan.kind === 'stash')
     {
@@ -802,7 +885,7 @@ function readLoss(plan, run, opAborted = false)
     {
         // `git status` never lists an ignored file, so -x / -X deleted an ignored .env or .claude/ with
         // exit 0; the dry run of the same flags lists exactly what goes, ignored files included.
-        const removed = lines(run(plan.dry)).map((l) => /^Would remove (.+)$/.exec(l)).filter(Boolean).map((m) => m[1]);
+        const removed = lines(run(plan.dry)).map((l) => /^Would remove (.+)$/.exec(l)).filter(Boolean).map((m) => /** @type {RegExpExecArray} */ (m)[1]);
         const named = plan.paths.length > 0 && !plan.paths.some((a) => /\$/.test(a));
         return [{ kind: 'tree', rows: removed.map((f) => `clean removes ${f}`), named }];
     }
@@ -817,11 +900,13 @@ function readLoss(plan, run, opAborted = false)
     // "caf\303\251.txt" never matched the target's ls-tree, and the untracked copy was overwritten).
     // A rename or copy record carries its source as the next field.
     const fields = run(['status', '--porcelain', '-z', ...(spec.length ? ['--', ...spec] : [])]).split('\0');
+    /** @type {{ xy: string, file: string, orig?: string | undefined }[]} */
     const recs = [];
     for (let i = 0; i < fields.length; i++)
     {
-        if (fields[i].length < 4) continue;
-        const rec = { xy: fields[i].slice(0, 2), file: fields[i].slice(3) };
+        if (/** @type {string} */ (fields[i]).length < 4) continue;
+        /** @type {{ xy: string, file: string, orig?: string | undefined }} */
+        const rec = { xy: /** @type {string} */ (fields[i]).slice(0, 2), file: /** @type {string} */ (fields[i]).slice(3) };
         if (/[RC]/.test(rec.xy)) rec.orig = fields[++i];
         recs.push(rec);
     }
@@ -829,6 +914,7 @@ function readLoss(plan, run, opAborted = false)
     // it); a path checkout, a restore and a reset to HEAD never touch one (measured: the guard's own
     // untracked ledger turned every whole-tree verb into a false block).
     const loose = recs.filter((r) => r.xy === '??').map((r) => r.file);
+    /** @type {Set<string>} */
     let clash = new Set();
     if (plan.target && loose.length)
     {
@@ -845,7 +931,8 @@ function readLoss(plan, run, opAborted = false)
     // staged-only row or an unmerged one is the operation's, and its abort drops it before this call runs (audit
     // 2026-10-10 C17, session 349e4825: `git merge --abort && git reset --hard origin/staging` was denied over the
     // conflicted merge's 37 index rows; split, the reset found 0). A row the work tree also changes is still judged.
-    const opRow = (xy) => /^(?:DD|AU|UD|UA|DU|AA|UU)$/.test(xy) || (/^[MADRCT]$/.test(xy[0]) && xy[1] === ' ');
+    /** @param {string} xy */
+    const opRow = (xy) => /^(?:DD|AU|UD|UA|DU|AA|UU)$/.test(xy) || (/^[MADRCT]$/.test(/** @type {string} */ (xy[0])) && xy[1] === ' ');
     const lost = recs.filter((r) => (r.xy === '??' ? clash.has(r.file) : r.xy !== '!!') && !(opAborted && opRow(r.xy)));
     return [{
         kind: 'tree',
@@ -856,12 +943,16 @@ function readLoss(plan, run, opAborted = false)
 
 // A discard the user's own typed word asked for, or one that loses only this session's own lines, runs unasked
 // (discard-consent.mts, the user's request of 2026-11-27). No module, no transcript or a git that cannot answer: it asks.
+/** @param {Payload} payload @param {Group[]} groups @param {Loss[]} losses @param {(cwd: string) => GitRun} gitIn @param {boolean} single @returns {boolean} */
 function discardConsented(payload, groups, losses, gitIn, single)
 {
+    /** @type {Consent} */
     let consent;
-    try { consent = require('./discard-consent.mts'); } catch { return false; }
+    try { consent = /** @type {Consent} */ (/** @type {unknown} */ (require('./discard-consent.mts'))); } catch { return false; }
+    /** @type {(text: string) => boolean} */
     let isHarness = () => false;
     try { isHarness = require('./hook-prelude.js').harnessPrompt; } catch { /* no prelude: every typed row reads as typed */ }
+    /** @param {Loss} loss @param {string} row */
     const diffOf = (loss, row) =>
     {
         if (!loss.cwd) return null;
@@ -871,14 +962,15 @@ function discardConsented(payload, groups, losses, gitIn, single)
             const top = run(['rev-parse', '--show-toplevel']).trim();
             if (loss.kind === 'stash')
             {
-                const ref = consent.STASH_ROW_RE.exec(row)[1];
+                const ref = /** @type {string} */ (/** @type {RegExpExecArray} */ (consent.STASH_ROW_RE.exec(row))[1]);
                 try { run(['rev-parse', '--verify', '--quiet', `${ref}^3`]); return null; } catch { /* no untracked part: judged */ }
                 // The index the stash saved is a third copy unless it equals the base or the tree (review F10).
+                /** @param {string} a @param {string} b */
                 const same = (a, b) => { try { run(['diff', '--quiet', a, b]); return true; } catch { return false; } };
                 if (!same(`${ref}^1`, `${ref}^2`) && !same(`${ref}^2`, ref)) return null;
                 return { top, diff: run(['stash', 'show', '-p', '--no-color', '--no-ext-diff', ref]) };
             }
-            const file = consent.TREE_ROW_RE.exec(row)[3];
+            const file = /** @type {RegExpExecArray} */ (consent.TREE_ROW_RE.exec(row))[3];
             return { top, diff: run(['diff', '--no-color', '--no-ext-diff', 'HEAD', '--', `:(top)${file}`]) };
         }
         catch { return null; }
@@ -887,9 +979,10 @@ function discardConsented(payload, groups, losses, gitIn, single)
 }
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
+/** @param {Payload} input @param {string} cls @param {string} text @param {string} [route] @returns {never} */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-catastrophic-rm', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-catastrophic-rm', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -919,8 +1012,9 @@ function main()
     // telemetry never changes the verdict and never throws.
     (() => {
         let last = '';
-        const w = process.stderr.write.bind(process.stderr);
-        process.stderr.write = (chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); };
+        const w = /** @type {(chunk: string | Uint8Array, ...rest: unknown[]) => boolean} */ (/** @type {unknown} */ (process.stderr.write.bind(process.stderr)));
+        process.stderr.write = /** @type {typeof process.stderr.write} */ (/** @type {unknown} */ ((/** @type {string | Uint8Array} */ chunk, /** @type {unknown[]} */ ...rest) => { last = String(chunk); return w(chunk, ...rest); }));
+        /** @type {typeof process.exit} */
         const exit = process.exit.bind(process);
         process.exit = (code) =>
         {
@@ -944,13 +1038,13 @@ function main()
                         // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
                         agent: payload.agent_id || null,
                         tool_use_id: payload.tool_use_id || null,
-                        reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0].slice(0, 200),
+                        reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0]?.slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }
@@ -968,12 +1062,13 @@ function main()
     // form and four plugins other projects used went with it. The scoped form passes; nothing is lost by naming it.
     // Read over the shared reader's text too, which joins every carried script (`bash -c '...'`), and the binary may be
     // spelled by its path (`/usr/local/bin/claude`) - both passed (audit 2026-10-08). Called once `read` exists, below.
+    /** @param {string} text */
     const marketplaceGate = (text) => {
         const bare = text.replace(/'[^'\n]*'/g, (m) => m.replace(/[^\n]/g, 'x')).replace(/"[^"\n]*"/g, (m) => m.replace(/[^\n]/g, 'x'));
         for (const seg of bare.split(/&&|\|\||[;|&\n]/))
         {
             const m = /(?:^|[\s(/\\])claude(?:\.exe|\.cmd)?\s+plugins?\s+marketplace\s+(?:remove|rm)\b(.*)$/.exec(seg);
-            if (!m || /(?:^|\s)(?:--scope(?:=|\s)|-h\b|--help\b)/.test(m[1])) continue;
+            if (!m || /(?:^|\s)(?:--scope(?:=|\s)|-h\b|--help\b)/.test(/** @type {string} */ (m[1]))) continue;
             global.BLOCK_DETAIL = { branch: 'marketplace-remove-unscoped' };
             blockCall(payload, 'route', withWipe('BLOCKED: `claude plugin marketplace remove` with no --scope removes the marketplace from EVERY scope and '
                 + 'uninstalls every plugin installed from it, in every project on this machine. Name the scope the declaration '
@@ -1003,10 +1098,12 @@ function main()
     // named no file and its discard passed): the text goes in with the two swapped, a translation and no second parser.
     const powershell = /powershell/i.test(String(payload.tool_name || ''));
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+    /** @type {GitRead} */
     const read = shellWrites.gitText(powershell ? rawCommand.replace(/\\/g, '\\\\').replace(/`([\s\S])/g, '\\$1') : rawCommand, path.resolve(payload.cwd || root));
     // The recursive-delete verdict of the same command as the block text, or null. The prompt is the user's basis for a Yes,
     // so a lesser harm (a one-file discard, a marketplace removal) never speaks alone for a command that also deletes
     // a catastrophic target (final review 2026-11-26): that sentence goes first and the others follow as 'And ...'.
+    /** @returns {{ detail: { branch: string } | undefined, text: string } | null} */
     const wipeReason = () =>
     {
         setAnchors(payload);
@@ -1032,6 +1129,7 @@ function main()
                 'wants it gone, they run that themselves.\n' + submoduleRoute(parsed),
         };
     };
+    /** @param {string} text @returns {string} */
     const withWipe = (text) =>
     {
         let wipe;
@@ -1043,21 +1141,28 @@ function main()
     };
     marketplaceGate(rawCommand);
     marketplaceGate(read.command);
+    /** @type {Loss[]} */
     const losses = [];
     const { execFileSync } = require('child_process');
     const budget = shellWrites.newRun().budget;
+    /** @type {GitCall[]} */
     const overCap = []; // the destructive calls past the cap: read conservatively below
+    /** @param {string} gitCwd @returns {GitRun} */
     const gitIn = (gitCwd) => (argv) => execFileSync(...gitSafe(argv, { cwd: gitCwd, timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } })).toString();
     // An abort earlier in the command, of an operation really in progress in that repo (its state file is there now),
     // keyed by the repo's top level - the reset after it is judged without that operation's rows (readLoss).
+    /** @type {Record<string, string[]>} */
     const ABORTS = { merge: ['MERGE_HEAD'], 'cherry-pick': ['CHERRY_PICK_HEAD'], revert: ['REVERT_HEAD'], rebase: ['rebase-merge', 'rebase-apply'], am: ['rebase-apply'] };
+    /** @type {Set<string | null>} */
     const aborted = new Set();
+    /** @param {string} gitCwd @returns {string | null} */
     const topOf = (gitCwd) => { try { return gitIn(gitCwd)(['rev-parse', '--show-toplevel']).trim(); } catch { return null; } };
     // A pathspec variable the same command assigned a LITERAL before the call is that literal (hooks review 2026-10-16,
     // sessions 7376ac10 and 9968046e: `F=src/big.ts; sed -i ... $F; npm test; git checkout -- $F` was judged as the whole
     // tree and named a dirty file the command never touched). A loop or `read` variable, a `$(...)` value and an unset
     // name stay unknowable - the whole tree.
-    const argvOf = (call) => (call.argv || []).map((a) => (!/\$/.test(a) || !read.literalAt ? a : a.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m, br, bare) =>
+    /** @param {GitCall} call @returns {string[]} */
+    const argvOf = (call) => (call.argv || []).map((/** @type {string} */ a) => (!/\$/.test(a) || !read.literalAt ? a : a.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (/** @type {string} */ m, /** @type {string | undefined} */ br, /** @type {string | undefined} */ bare) =>
     {
         const name = br || bare;
         if (new RegExp(`\\bfor\\s+${name}\\b|\\bread\\b[^;&|\\n]*\\b${name}\\b|\\b${name}\\+=`).test(read.command)) return m;
@@ -1089,6 +1194,7 @@ function main()
         // own stderr is CAPTURED - inherited, a non-repo path printed `fatal: not a git repository` to the
         // user on a call this gate then PASSED. LC_ALL=C: the dry runs are read by their English words.
         const run = gitIn(gitCwd);
+        /** @param {string} w */
         const isRev = (w) =>
         {
             if (!w || w.startsWith('-')) return false;
@@ -1107,7 +1213,9 @@ function main()
     // argv alone (no rev lookup - a checkout's word is a path, judged as the whole tree anyway), once per directory and
     // kind, at most OVER_CAP_READS of them; past that the rest is a loss nobody read, never let through.
     const OVER_CAP_READS = 16;
+    /** @param {string} why */
     const unread = (why) => losses.push({ kind: 'tree', rows: [why], named: false });
+    /** @param {Plan} plan @param {string} gitCwd @param {Set<string>} seen */
     const overCapRead = (plan, gitCwd, seen) =>
     {
         const key = `${gitCwd}|${plan.kind}|${plan.kind === 'tree' ? '' : JSON.stringify(plan)}`;
@@ -1117,13 +1225,14 @@ function main()
         try { losses.push(...readLoss(plan, gitIn(gitCwd))); }
         catch { /* nothing read, nothing claimed */ }
     };
+    /** @type {Set<string>} */
     const seenOverCap = new Set();
     for (const call of overCap)
     {
         const gitCwd = read.callDir(call);
         overCapRead({ kind: 'tree', paths: [], target: undefined }, gitCwd, seenOverCap);
         let own = null;
-        try { own = gitPlan(call.sub, argvOf(call), () => false); } catch { own = null; }
+        try { own = gitPlan(/** @type {string} */ (call.sub), argvOf(call), () => false); } catch { own = null; }
         if (own && own.kind !== 'tree') overCapRead(own, gitCwd, seenOverCap);
     }
     // Text the reader could not read (an alias git cannot answer, a subcommand xargs supplies, text past the scan budget
@@ -1136,6 +1245,7 @@ function main()
     }
 
     // ONE block for the whole command: the losses grouped by what they destroy, every row named.
+    /** @type {Map<string, Group>} */
     const groups = new Map();
     for (const l of losses)
     {
@@ -1152,14 +1262,16 @@ function main()
     if (groups.size && !discardConsented(payload, [...groups.values()], losses, gitIn, single))
     {
         const kinds = [...groups.values()];
+        /** @param {number} n */
         const entries = (n) => `entr${n === 1 ? 'y' : 'ies'}`;
+        /** @param {Group} g */
         const head = (g) => (g.kind === 'stash'
             ? `this destroys ${g.rows.length} stash ${entries(g.rows.length)}: 'drop' deletes the stash ${entries(g.rows.length)}, and ${g.rows.length === 1 ? 'its' : 'their'} changes are gone.\nA dropped stash leaves no reflog entry to recover it from.`
             : `this discards uncommitted work in ${g.rows.length} file(s) under ${g.named ? 'the path(s) this command names' : 'the working tree'}, and there is\nno reflog for a working tree - once it is gone it is gone.`);
         const body = kinds.map((g, k) => `${k ? 'And ' : 'Blocked: '}${head(g)}\n` +
             g.rows.slice(0, 10).map((r) => `  ${r}`).join('\n') +
             (g.rows.length > 10 ? `\n  ... and ${g.rows.length - 10} more` : '')).join('\n');
-        const one = kinds.length === 1 ? kinds[0].kind : '';
+        const one = kinds.length === 1 ? /** @type {Group} */ (kinds[0]).kind : '';
         const keep = one === 'stash' ? 'Keep the stash instead: leave it, or `git stash apply` it first.'
             : one === 'tree' ? 'Keep the work instead: `git stash -u`, or commit it.'
                 : 'Keep it all instead: run none of it; `git stash -u` or commit the work first.';
