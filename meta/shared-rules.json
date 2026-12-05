@@ -8036,7 +8036,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "setup-plugin/hooks/guard-layer-table.js",
+          "file": "setup-plugin/hooks/guard-layer-table-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

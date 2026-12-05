@@ -59,7 +59,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/secrets-run.js': { [MARKER.cli]: 1 },
   'stack/hooks/docs-session.js': { [MARKER.fallback]: 1, [MARKER.stop]: 2 },
   'stack/hooks/preferences-session.js': { [MARKER.fallback]: 1 },
-  'setup-plugin/hooks/guard-layer-table.js': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
+  'setup-plugin/hooks/guard-layer-table-command.mts': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
   // the Stop block of the turn build check, and the usage exits of the handoff CLI
   'stack/hooks/check-turn-build.js': { [MARKER.stop]: 1 },
   'stack/hooks/handoff.js': { [MARKER.cli]: 7 },
@@ -84,7 +84,7 @@ const BLOCKING_HOOKS = [
 ].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))));
 
 const hookFiles = () => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
-  .filter((f) => (f.endsWith('.js') || (dir === RUN_DIR_FOLDER_DIR && f.endsWith('.mts'))) && f !== PRELUDE).map((f) => `${dir}/${f}`));
+  .filter((f) => /\.(js|mts)$/.test(f) && f !== PRELUDE).map((f) => `${dir}/${f}`));
 const linesOf = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
 const markerIn = (line) => Object.values(MARKER).find((m) => line.includes(m));
 // Every unmarked deny site of one file: a marker on the site's own line or the line before it clears it.
