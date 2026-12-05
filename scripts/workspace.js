@@ -34,7 +34,7 @@ const ws = require('./install/workspace.js');
 const stamp = require('./install/stamp.js');
 // Lazy, and workspace.js must never require settings.js, copy.js or uninstall.js at the top either: they reach `hook-prelude.js`
 // (settings.js -> derive-state.js -> hook-prelude.js, and copy.js), whose line 67 runs `layout.applyVariables(<cwd project>)` at load
-// and changes `process.env`, which `role --answer leave` then reads (AC15, AC24 of install-workspace.test.js).
+// and changes `process.env`, which `role --answer leave` then reads (AC15, AC24 of install-workspace.test.mts).
 const nestedMod = () => require('./install/nested.js');
 const includeFx = () => require('./workspace-include/effects.js');
 const { STATE: { setAside: ASIDE_STATE }, ROW_GONE } = require('./workspace-include/constants.mts');
