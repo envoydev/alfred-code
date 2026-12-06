@@ -36,11 +36,11 @@ const { stackNames } = require('./manifest.mts');
 /** @typedef {{ name: string, marketplace?: string, version?: string, scope?: string, enabled?: boolean }} PluginRow - a row of `claude plugin list --json`, as brand.mts rowOn reads it */
 /** @typedef {import('./plugins-command.mts').IsOn} IsOn */
 /** @typedef {import('./plugins-command.mts').Logger} Logger */
-/** @typedef {import('../stack-select.js').Layer} Layer */
-/** @typedef {import('../stack-select.js').Picks} Lists - a list of entries per layer, any layer may be absent */
+/** @typedef {import('../stack-select-command.mts').Layer} Layer */
+/** @typedef {import('../stack-select-command.mts').Picks} Lists - a list of entries per layer, any layer may be absent */
 /** @typedef {{ [L in Layer]: string[] }} FullLists */
-/** @typedef {import('../stack-select.js').Graph} Graph */
-/** @typedef {import('../stack-select.js').GraphNode} GraphNode */
+/** @typedef {import('../stack-select-command.mts').Graph} Graph */
+/** @typedef {import('../stack-select-command.mts').GraphNode} GraphNode */
 /** @typedef {'skills' | 'agents' | 'rules' | 'mcps' | 'plugins'} ClosureLayer */
 /** @typedef {import('./docs.js').Keys} Keys */
 /** @typedef {Parameters<typeof stackNames>[0]} Manifest */
@@ -915,7 +915,7 @@ function addLines(lines, add = [], log = () => {})
 function closeLines(lines, { from = [], graph, parked = [], deny = [], log = () => {}, label = 'installed-only' } = {})
 {
     if (!graph || !graph.catalog) { log(`${label}: closure skipped - no dependency graph in this source`); return [...lines]; }
-    const { computeClosure, findUnknownNames, dropUnknownNames, categoryOf } = require('../stack-select.js');
+    const { computeClosure, findUnknownNames, dropUnknownNames, categoryOf } = require('../stack-select-command.mts');
     /** @type {Record<string, ClosureLayer>} */
     const key = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', plugin: 'plugins' };
     /** @type {Record<ClosureLayer, string[]>} */

@@ -260,11 +260,11 @@ function stampCarried({ stamp = {}, enabled = [], parked = [], deny = [], routes
 // seats it attaches) split into the entries it would enable that are not enabled now, and the
 // library items it would copy that the project has not copied yet. An offer is cheap only when
 // both are empty.
-/** @param {{ category: Kind, name: string, place: Place, graph: import('./stack-select.js').Graph | null, enabled: Set<string> | null, copied: Copied | null }} options @returns {{ enables: string[], copies: string[] }} */
+/** @param {{ category: Kind, name: string, place: Place, graph: import('./stack-select-command.mts').Graph | null, enabled: Set<string> | null, copied: Copied | null }} options @returns {{ enables: string[], copies: string[] }} */
 function costOfTaking({ category, name, place, graph, enabled, copied })
 {
     if (!graph) return { enables: [], copies: [] };
-    const { computeClosure } = require('./stack-select.js');
+    const { computeClosure } = require('./stack-select-command.mts');
     const closure = computeClosure(graph, { [`${category}s`]: [name] });
     /** @type {[ItemKind, string][]} */
     const items = [...closure.skills.map(/** @returns {[ItemKind, string]} */ (s) => ['skills', s]), ...closure.agents.map(/** @returns {[ItemKind, string]} */ (a) => ['agents', a])];
@@ -298,7 +298,7 @@ function classifyNew({ added = [], plugins = [], parked = [], deny = [], hooksOf
     if (!always) { try { always = /** @type {Record<string, string[] | undefined>} */ (JSON.parse(fs.readFileSync(path.join(sourceDir, 'meta', 'recommendations.json'), 'utf8')).always || {}); } catch { always = {}; } }
     const place = placement();
     const manifest = loadManifest(sourceDir);
-    /** @type {import('./stack-select.js').Graph | null} */
+    /** @type {import('./stack-select-command.mts').Graph | null} */
     let graph = null;
     try { graph = JSON.parse(fs.readFileSync(path.join(sourceDir, 'meta', 'stack-graph.json'), 'utf8')); } catch { graph = null; }
     const ships = {
@@ -319,7 +319,7 @@ function classifyNew({ added = [], plugins = [], parked = [], deny = [], hooksOf
     const brought = new Set(Object.values((graph && graph.mcps) || {}).flatMap((n) => n.skills || []));
     // The always CLOSURE arrives on its own: the locked rules and skills are adopted, the always seats
     // too unless denied, and the installer's closure pulls in what those require.
-    const { computeClosure } = require('./stack-select.js');
+    const { computeClosure } = require('./stack-select-command.mts');
     const alwaysClosed = graph && graph.catalog ? computeClosure(graph, always) : { skills: always.skills || [], agents: always.agents || [] };
     for (const { category, name, from, oldOnDisk } of added)
     {

@@ -615,7 +615,7 @@ test('seed install + re-run (full copy route): copies hold no server and bare pr
 // seat has no copy and no row; the stamp records how the seats came (`seats-route: library`).
 test('seed install (plugin route): the skills and the picked seat are copies, and no seat is denied', POSIX_ONLY, () =>
 {
-    const { computeClosure } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { computeClosure } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const graph = JSON.parse(fs.readFileSync(new URL('../meta/stack-graph.json', import.meta.url), 'utf8'));
     const closed = computeClosure(graph, { skills: ['markdown-style'], rules: ['markdown-docs'], agents: ['angular-test-resolver'] });
     const selection = [...closed.skills.map((x) => `skill ${x}`), ...closed.rules.map((x) => `rule ${x}`), ...closed.agents.map((x) => `agent ${x}`)].join('\n') + '\n';
@@ -781,7 +781,7 @@ test('keepMcpOrder: the file keeps its key order and formatting, a new entry goe
 // loaded first, as in the installer.
 test('keepMcpOrder: a CRLF or BOM file keeps its line ends, BOM and indent, and the top-level keys the CLI dropped come back in place - with stack-select.js loaded first (re-verify 4 T4)', () =>
 {
-    require('./stack-select.js') as typeof import('./stack-select.js');
+    require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const dir = path.join(TMP, 'order-t4');
     fs.mkdirSync(dir, { recursive: true });
     let n = 0;

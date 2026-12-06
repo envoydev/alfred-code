@@ -133,7 +133,7 @@ test('update over a 2.0.0 install (the 2.1.0 BLOCKER): picks kept, always skills
 
 test('a fresh install then its update: no seat is denied, and an --add of a rule copies the seats it requires', POSIX_ONLY, () =>
 {
-    const { computeClosure } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { computeClosure } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     // A walk's selection: the always skills and rules, and no seat at all.
     const always = JSON.parse(fs.readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8')).always;
     const closed = computeClosure(GRAPH, { skills: always.skills, rules: always.rules });

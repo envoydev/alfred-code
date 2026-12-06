@@ -631,7 +631,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
             // A deny row an older install left stands for 'never picked' until this run removes it - a seat an --add
             // REQUIRES is taken with it (the add is the user's newest word); the closure over the kept
             // picks still leaves a denied seat out.
-            const addSeats = new Set(graph.catalog && args.add.length ? require('../stack-select.js').computeClosure(graph, {
+            const addSeats = new Set(graph.catalog && args.add.length ? require('../stack-select-command.mts').computeClosure(graph, {
                 skills: args.add.filter((l) => l.startsWith('skill ')).map((l) => l.slice(6)), agents: args.add.filter((l) => l.startsWith('agent ')).map((l) => l.slice(6)),
                 rules: args.add.filter((l) => l.startsWith('rule ')).map((l) => l.slice(5)), mcps: [], plugins: [],
             }).agents : []);

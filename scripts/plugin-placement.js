@@ -24,14 +24,14 @@
 // the always closure instead (`formerCore` below), and every other seat was a library copy too.
 const fs = require('node:fs');
 const path = require('node:path');
-const { computeClosure } = require('./stack-select.js');
+const { computeClosure } = require('./stack-select-command.mts');
 
 const REPO = path.resolve(__dirname, '..');
 const CORE = 'alfred-code';
 const LIBRARY = 'library';
 
 /** @typedef {{ skills: string[], agents: string[], rules: string[], mcps: string[], plugins: string[], hooks: string[] }} Selection */
-/** @typedef {import('./stack-select.js').Graph} Graph */
+/** @typedef {import('./stack-select-command.mts').Graph} Graph */
 /** @typedef {{ always: Partial<Selection>, stacks: Record<string, Partial<Selection>> }} Recs */
 /** @typedef {{ graph?: unknown, recs?: unknown }} PlacementOptions */
 /** @typedef {{ skills: string[], agents: string[], dependencies: string[] }} PluginItems */

@@ -14,7 +14,7 @@ import { loadManifest } from './install/manifest.mts';
 import type { Manifest, StackNames } from './install/manifest.mts';
 import selection from './install/selection.js';
 import placement from './plugin-placement.js';
-import stackSelect from './stack-select.js';
+import * as stackSelect from './stack-select-command.mts';
 import graphJson from '../meta/stack-graph.json' with { type: 'json' };
 
 const require = createRequire(import.meta.url);
@@ -1161,7 +1161,7 @@ test('lockedLines: the always rules and skills and the locked hooks, nothing els
 test('O4: a partial --selection on install is closed', () =>
 {
     const graph = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), 'utf8'));
-    const { computeClosure, emitSelectionFile } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { computeClosure, emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const logs: string[] = [];
     const partial = ['agent angular-test-resolver', 'hook none'];
     const closed = sel.closeSelection(partial, { graph, log: (m: string) => logs.push(m) });

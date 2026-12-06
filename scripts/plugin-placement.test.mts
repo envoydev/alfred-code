@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import placementLib from './plugin-placement.js';
-import stackSelect from './stack-select.js';
+import * as stackSelect from './stack-select-command.mts';
 
 const { placement, formerCore, costOf, costToday, CORE, LIBRARY } = placementLib;
 const { computeClosure } = stackSelect;

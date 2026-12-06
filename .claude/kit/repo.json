@@ -510,7 +510,7 @@
         },
         {
           "path": "scripts/stack-select.js",
-          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: keeps its code whole as checked CommonJS, its Node floor check first - (c) in the graph.json cycle of 26 with scripts/install/docs.js, scripts/install/variables.js, scripts/install/versioning/effects.js, whose exports tests replace (reason (c))"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of stack-select-command.mts"
         },
         {
           "path": "scripts/stamp-compare.js",

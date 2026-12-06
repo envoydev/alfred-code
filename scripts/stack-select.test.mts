@@ -5,13 +5,13 @@ import fs, { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
-import stackSelect from './stack-select.js';
+import * as stackSelect from './stack-select-command.mts';
 import graphJson from '../meta/stack-graph.json' with { type: 'json' };
 import recommendationsJson from '../meta/recommendations.json' with { type: 'json' };
 import evidenceJson from '../meta/evidence.json' with { type: 'json' };
 
 interface GraphNode { skills?: string[]; mcps?: string[]; suggests?: unknown }
-type Graph = import('./stack-select.js').Graph;
+type Graph = import('./stack-select-command.mts').Graph;
 interface Seeds { skills?: string[]; agents?: string[]; rules?: string[]; mcps?: string[]; plugins?: string[]; hooks?: string[] }
 interface Recommendations
 {
@@ -116,14 +116,14 @@ test('the memory rule is retired - no seed picks it, the graph has no node for i
 test('hooks are leaf picks: kept as-is, emitted, and checked against the catalog', () => {
     const c = computeClosure(graph, { hooks: ['guard-catastrophic-rm'] });
     assert.deepStrictEqual(c.hooks, ['guard-catastrophic-rm'], 'a picked hook survives the closure untouched');
-    const { emitSelectionFile, findUnknownNames } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { emitSelectionFile, findUnknownNames } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     assert.ok(emitSelectionFile(c).includes('hook guard-catastrophic-rm'), 'the hook reaches the emitted selection');
     const unknown = findUnknownNames(graph, { hooks: ['guard-catastrophic-rm', 'no-such-hook'] });
     assert.deepStrictEqual(unknown, [{ category: 'hook', name: 'no-such-hook' }], 'an unknown hook is flagged');
 });
 
 test('a hooks layer ANSWERED with no pick emits the explicit none line; an unanswered one emits nothing', () => {
-    const { emitSelectionFile } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const c = computeClosure(graph, { hooks: [] });
     // Without a hook line the installer reads 'every hook' - the pre-hooks-layer default - so a
     // walk whose user picked None must say so, or every hook runs.
@@ -176,7 +176,7 @@ test('raw.mcps are direct picks the closure keeps and emits', () => {
     const c = computeClosure(graph, { mcps: ['browser'] });
     assert.ok(c.mcps.includes('browser'), 'a directly chosen mcp survives the closure');
     assert.strictEqual(c.reasons['browser'], undefined, 'a direct mcp pick is not a closure add');
-    const { emitSelectionFile } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     assert.ok(emitSelectionFile(c).includes('mcp browser'), 'the direct mcp reaches the emitted selection');
 });
 
@@ -391,7 +391,7 @@ test('findEvidenceGaps: missing vs unevidenced vs uncatalogued', () => {
 });
 
 test('findJudgment: overlap only when both installed, dormant only when installed', () => {
-    const { findJudgment } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { findJudgment } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const judgment = {
         overlaps: [{ items: ['mcp:browser', 'skill:browser-extension'], shared: 'drive a browser', gaps: { 'mcp:browser': 'automation + screenshots', 'skill:browser-extension': 'live debug of an open tab' } }],
         occasionBound: { 'skill:capacitor-release': 'release-time - store submission' },
@@ -762,13 +762,13 @@ test('CLI --redundant prints per-category redundant lines from an installed inve
 });
 
 test('onPath resolves a real binary without a shell and rejects a nonexistent one', () => {
-    const { onPath } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { onPath } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     assert.strictEqual(onPath('node'), true, 'node runs this test suite, so it must be on PATH');
     assert.strictEqual(onPath('no-such-binary-alfred-code-test'), false);
 });
 
 test('detectEnvironment probes bins via the PATH walk (no /bin/bash dependency)', () => {
-    const { detectEnvironment } = require('./stack-select.js') as { detectEnvironment: () => { bins: Record<string, boolean> } };
+    const { detectEnvironment } = require('./stack-select-command.mts') as { detectEnvironment: () => { bins: Record<string, boolean> } };
     const { bins } = detectEnvironment();
     assert.strictEqual(bins.node, true, 'all-false bins is the old /bin/bash-on-Windows failure signature');
     assert.strictEqual(bins.git, true);
@@ -1081,7 +1081,7 @@ test('--defer-init moves what init installs out of the blockers, and names it', 
 // graph's `mcps` block): the desktop servers bring desktop-automation, so the skill arrives wherever
 // either server does - a walk's seed, an --add - and a configure drop cascades both ways.
 test('a server pulls the skill it brings; dropping the server orphans it, and the skill names the server as its dependent', () => {
-    const { findDependents, findOrphans } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { findDependents, findOrphans } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const g = {
         skills: { 'desktop-automation': { mcps: [], plugins: [] }, csharp: { mcps: [], plugins: [] } },
         agents: {}, rules: {},
@@ -1104,7 +1104,7 @@ test('a server pulls the skill it brings; dropping the server orphans it, and th
 // module reads only JSON, which parses either way; loading it changes nothing another module reads.
 test('loading stack-select.js leaves the process-wide fs.readFileSync as it was', () =>
 {
-    const code = `const fs = require('fs'); const read = fs.readFileSync; require(${JSON.stringify(path.join(import.meta.dirname, 'stack-select.js'))}); process.exit(fs.readFileSync === read ? 0 : 3);`;
+    const code = `const fs = require('fs'); const read = fs.readFileSync; require(${JSON.stringify(path.join(import.meta.dirname, 'stack-select-command.mts'))}); process.exit(fs.readFileSync === read ? 0 : 3);`;
     const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, `fs.readFileSync was replaced (exit ${r.status}) ${r.stderr}`);
 });
@@ -1200,7 +1200,7 @@ test('a FRESH table reads what the always-on baseline requires as required, and 
         assert.strictEqual(row?.status, 'required', `${name}: ${JSON.stringify(row)}`);
         assert.match(row?.why as string, /rule markdown-docs/);
     }
-    const { dealSides } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { dealSides } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const sides = dealSides(rows, 'fresh');
     assert.ok(!JSON.stringify(sides).includes('"docs-as-code"'), JSON.stringify(sides).slice(0, 300));
 });
@@ -1404,7 +1404,7 @@ test('F22: --deal fresh rules prints only deal lines; a bad mode or layer exits 
 // Workspace stage 4c, Task 4: the two locked hooks ride every selection that names hooks, and the hooks table says locked.
 test('stack-select: withAlways joins the locked hooks, so an emitted selection carries both', () =>
 {
-    const { withAlways, emitSelectionFile } = require('./stack-select.js') as typeof import('./stack-select.js');
+    const { withAlways, emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const { LOCKED_HOOKS } = require('./install/selection.js') as typeof import('./install/selection.js');
     const joined = withAlways({ rules: [], skills: [], hooks: ['guard-ungated-commit'] }, {});
     assert.ok(joined.hooks);
