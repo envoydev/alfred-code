@@ -239,10 +239,7 @@ function blockCall(input, cls, text, route) {
 // honest recommendation; every other command runs as before. Never a block, and never a prompt for a command that is
 // safe: the guard is there to help the task along, not to stall it (the user's ruling, 2026-11-19, on the hooks
 // audit's Q6 - a block stalled an auto-run and the repair, which runs through the shell).
-/**
- * @param {string} command
- * @param {(command: string) => { why: string, advice: string } | null} judge
- */
+/** @param {string} command @param {(command: string) => { why: string, advice: string } | null} judge */
 function askUnread(command, judge)
 {
     const harm = judge(command);
@@ -255,19 +252,16 @@ function askUnread(command, judge)
 // word. Only the words of one segment are judged together, so `rm -rf dist && cd ..` is no recursive delete of `..`. A
 // script typed for another shell (`bash -c '...'`, `eval '...'`) is unwrapped first and judged by its own words.
 const CARRIER = /(?:^|[\s;&|(])(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?(?:\s+-[a-zA-Z]+)*?\s+-(?:[a-zA-Z]*c|command)\s+|(?:^|[\s;&|(])eval\s+/g;
-/** @param {unknown} c */
+/** @param {unknown} c @returns {string[][]} */
 const segmentsOf = (c) => String(c).replace(CARRIER, ';').split(/&&|\|\||[;&|\n]/).map((s) => s.trim().split(/\s+/).filter(Boolean)
     .map((w) => w.replace(/^['"]+|['"]+$/g, ''))).filter((w) => w.length);
 // The verb after `git` (or `sudo git`), past git's own options; -C and -c take a value.
-/**
- * @param {string[]} w
- * @returns {{ verb: string | undefined, rest: string[] } | null}
- */
+/** @param {string[]} w @returns {{ verb: string | undefined, rest: string[] } | null} */
 const gitVerb = (w) =>
 {
     let i = w[0] === 'sudo' ? 1 : 0;
     if (!/^git(?:\.exe)?$/.test(w[i] || '')) return null;
-    for (i++; i < w.length && w[i]?.startsWith('-'); i += /^-[Cc]$/.test(w[i] ?? '') ? 2 : 1);
+    for (i++; i < w.length && /** @type {string} */ (w[i]).startsWith('-'); i += /^-[Cc]$/.test(/** @type {string} */ (w[i])) ? 2 : 1);
     return i < w.length ? { verb: w[i], rest: w.slice(i + 1) } : null;
 };
 /**

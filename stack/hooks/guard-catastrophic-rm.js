@@ -118,7 +118,7 @@ try { shellWrites = require('./shell-writes.js'); } catch { /* askUnread, once t
 // honest recommendation; every other command runs as before. Never a block, and never a prompt for a command that is
 // safe: the guard is there to help the task along, not to stall it (the user's ruling, 2026-11-19, on the hooks
 // audit's Q6 - a block stalled an auto-run and the repair, which runs through the shell).
-/** @param {string} command @param {(command: string) => Harm | null} judge */
+/** @param {string} command @param {(command: string) => { why: string, advice: string } | null} judge */
 function askUnread(command, judge)
 {
     const harm = judge(command);
@@ -135,13 +135,13 @@ const CARRIER = /(?:^|[\s;&|(])(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)(
 const segmentsOf = (c) => String(c).replace(CARRIER, ';').split(/&&|\|\||[;&|\n]/).map((s) => s.trim().split(/\s+/).filter(Boolean)
     .map((w) => w.replace(/^['"]+|['"]+$/g, ''))).filter((w) => w.length);
 // The verb after `git` (or `sudo git`), past git's own options; -C and -c take a value.
-/** @param {string[]} w @returns {{ verb: string, rest: string[] } | null} */
+/** @param {string[]} w @returns {{ verb: string | undefined, rest: string[] } | null} */
 const gitVerb = (w) =>
 {
     let i = w[0] === 'sudo' ? 1 : 0;
     if (!/^git(?:\.exe)?$/.test(w[i] || '')) return null;
     for (i++; i < w.length && /** @type {string} */ (w[i]).startsWith('-'); i += /^-[Cc]$/.test(/** @type {string} */ (w[i])) ? 2 : 1);
-    return i < w.length ? { verb: /** @type {string} */ (w[i]), rest: w.slice(i + 1) } : null;
+    return i < w.length ? { verb: w[i], rest: w.slice(i + 1) } : null;
 };
 const RM_TARGETS = new Set(['/', '/*', '~', '~/', '~/*', '$HOME', '${HOME}', '$HOME/', '${HOME}/', '$HOME/*', '${HOME}/*',
     '.', './', './*', '..', '../', '../*', '*', '$PWD', '${PWD}', '$PWD/', '$PWD/*', '${PWD}/*']);
