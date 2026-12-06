@@ -3853,7 +3853,7 @@
     "hook-block-telemetry": {
       "_note": "One JSONL row per BLOCK, appended by every guard hook to <data root>/statistics/hook-blocks/<session>.jsonl. A block costs its denial text plus the retried turn, so a FALSE block is 10-100x the gate's own cost (measured 2026-09-04: a hook runs in 22-25ms, almost all node spawn) - and the transcript records only WHICH TOOL was denied, never which hook denied it. scripts/analyze-usage.js --hook-blocks reads the ledger. Each row carries `agent` (a seat's id, null for the main session) and `tool_use_id`, so HOOK BLOCKS splits main from seat and joins a row to its call. The block is identical in every guard hook that blocks and must stay that way: it wraps process.exit and stderr.write, and it is best-effort in both directions - telemetry never changes a verdict and never throws.",
       "owner": {
-        "file": "stack/hooks/guard-cross-project-write.js",
+        "file": "stack/hooks/guard-cross-project-write-command.mts",
         "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
       },
       "sites": [
@@ -4060,7 +4060,7 @@
     "cross-project-task-card-home": {
       "_note": "A change another repo needs is handed off as a task card at <docs-path>/work/cross-project-tasks/<other-project>.md, never written into that repo (guard-cross-project-write blocks the write). The hook is canonical - it prints the path in its block text; the docs-root rule lists the home, the habits-commit-checkpoint skill binds the receipt rule to it, and the three flows that hand off write the card.",
       "owner": {
-        "file": "stack/hooks/guard-cross-project-write.js",
+        "file": "stack/hooks/guard-cross-project-write-command.mts",
         "marker": "'work', 'cross-project-tasks', `${other}.md`"
       },
       "sites": [
@@ -4230,7 +4230,7 @@
     "shell-path-resolution-shared": {
       "_note": "How a guard resolves a path out of a shell command, identical in the two guards that do it: an in-command `cd`/`pushd` (and PowerShell's Set-Location / sl / Push-Location) moves the anchor for everything after it (the one CD_VERB list), and an UNEXPANDED variable is never judged - the guard bails rather than guessing. The two halves are one decision because they failed together: the read guard had neither and denied 6 of one session's 7 reads on paths it could not resolve (a `$VAR/...` target, and a bare name after `cd X && cat Y`) while the cross-project guard beside it resolved both correctly. Two guards disagreeing about the same command text is worse than either rule alone, so a change to one side is a change to both. The cross-project guard's side lives in shell-writes.mts, which the done gate reads the same shell writes through.",
       "owner": {
-        "file": "stack/hooks/guard-cross-project-write.js",
+        "file": "stack/hooks/guard-cross-project-write-command.mts",
         "marker": "an unexpanded variable - cannot judge, don't guess"
       },
       "sites": [
@@ -8060,7 +8060,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-cross-project-write.js",
+          "file": "stack/hooks/guard-cross-project-write-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

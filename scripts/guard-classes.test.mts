@@ -24,7 +24,7 @@ const SLOTS: Record<string, { cls: number; route: number } | null> = { blockCall
 const EXPECTED: Record<string, { route: number; critical: number; routine: number }> = {
   'stack/hooks/guard-catastrophic-rm-command.mts': { route: 1, critical: 2, routine: 0 },
   'stack/hooks/guard-config-protection-command.mts': { route: 0, critical: 4, routine: 1 },
-  'stack/hooks/guard-cross-project-write.js': { route: 3, critical: 5, routine: 1 },
+  'stack/hooks/guard-cross-project-write-command.mts': { route: 3, critical: 5, routine: 1 },
   'stack/hooks/guard-data-class-command.mts': { route: 0, critical: 2, routine: 0 },
   'stack/hooks/guard-fresh-session-start.js': { route: 8, critical: 0, routine: 0 },
   'stack/hooks/guard-protected-force-push-command.mts': { route: 0, critical: 1, routine: 0 },

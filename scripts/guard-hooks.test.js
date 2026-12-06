@@ -2596,7 +2596,7 @@ test('guard-cross-project-write: a linked worktree of the project\'s own reposit
 // The fork-liveness probe is retired (2026-10-09, the user's ruling after its rows were read): no transcript head read
 // on a mutating call, no `mode: probe` row.
 test('guard-cross-project-write: the retired fork-liveness probe reads no transcript head and writes no probe row', () => {
-  const src = fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write.js'), 'utf8');
+  const src = fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8');
   assert.doesNotMatch(src, /forkProbe|fork-liveness|FORK_LIVE_MS|FORK_HEAD_BYTES/, 'no fork probe code is left in the hook');
   // and since the deep hooks review 2026-10-16 no probe at all - the interpreter-write count went too
   assert.deepStrictEqual([...src.matchAll(/reason: 'probe: ([\w-]+)'/g)].map((m) => m[1]), []);
@@ -3223,7 +3223,7 @@ test('every guard fails open on a JSON scalar or null payload', () => {
 // the mount form first. The win32 half is pinned through path.win32 (a POSIX host cannot run
 // the branch); the POSIX half is pinned by running the hooks.
 // The rule's one home is shell-writes.mts since 2.1.5 (M8); the hooks that resolve a path require it from there.
-const MOUNT_SOURCES = ['guard-cross-project-write.js', 'guard-read-whole-file.js', 'guard-ungated-commit.js'];
+const MOUNT_SOURCES = ['guard-cross-project-write-command.mts', 'guard-read-whole-file.js', 'guard-ungated-commit.js'];
 const mountRuleOf = (hook) => {
   const src = fs.readFileSync(path.join(HOOKS, hook), 'utf8');
   const m = /^(?:export )?const MOUNT_RE = (\/.*\/);$/m.exec(src);
@@ -3270,7 +3270,7 @@ test('drive-less roots: every rooted path with no drive lands on the project\'s 
   assert.equal(on('sub\\x'), w.resolve('sub\\x'), 'a relative path resolves as before');
   assert.equal(resolveOn('/', '/home/u/proj', path.posix, 'linux'), '/', 'off Windows `/` is the one root');
   assert.equal(resolveOn('/dev/null', '/home/u/proj', path.posix, 'linux'), '/dev/null');
-  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write.js'), 'utf8'), /resolveOn \? resolveOn\(p, ROOT\)/,
+  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8'), /resolveOn \? resolveOn\(p, ROOT\)/,
     'the cross-project guard resolves every path through it');
 });
 
