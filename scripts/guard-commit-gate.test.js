@@ -1658,7 +1658,15 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
   for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
   const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview'];
-  fs.appendFileSync(path.join(hooks, 'hook-prelude.mts'), `\nfor (const k of ${JSON.stringify(words)}) delete module.exports[k];\n`);
+  // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it
+  const preludeFile = path.join(hooks, 'hook-prelude.mts');
+  let preludeText = fs.readFileSync(preludeFile, 'utf8');
+  for (const k of words) {
+    const exported = new RegExp(`^export (?=(?:async )?(?:function|const|let) ${k}\\b)`, 'm');
+    assert.match(preludeText, exported, `the copy exports ${k}`);
+    preludeText = preludeText.replace(exported, '');
+  }
+  fs.writeFileSync(preludeFile, preludeText);
   const gate = () => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: REVIEWED }), encoding: 'utf8',
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
@@ -2304,7 +2312,7 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   fs.cpSync(HOOKS, older, { recursive: true });
   const preludeCopy = path.join(older, 'hook-prelude.mts');
   const current = fs.readFileSync(preludeCopy, 'utf8');
-  const withoutByUser = current.replace(/(Object\.assign\(module\.exports, \{[^}]*?), byUser\b/, '$1');
+  const withoutByUser = current.replace(/^export (?=(?:async )?(?:function|const|let) byUser\b)/m, '');
   assert.notEqual(withoutByUser, current, 'the copy lost its byUser export');
   fs.writeFileSync(preludeCopy, withoutByUser);
   const runOlder = (hook, payload, opts) => legacyBlock(spawnSync(process.execPath, [path.join(older, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));

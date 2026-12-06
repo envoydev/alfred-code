@@ -670,7 +670,9 @@ test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists a
     ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(HOOK, path.join(dir, 'communication-reminder.js'));
     for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts'])
         fs.writeFileSync(path.join(dir, name), `module.exports = require(${JSON.stringify(path.join(real, name))});\n`);
-    fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), `const { autoRunFor, ...rest } = require(${JSON.stringify(path.join(real, 'hook-prelude.mts'))});\nmodule.exports = rest;\n`);
+    const realPrelude = path.join(real, 'hook-prelude.mts');
+    const kept = Object.keys(require(realPrelude)).filter((name) => name !== 'autoRunFor');
+    fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), `export { ${kept.join(', ')} } from ${JSON.stringify(realPrelude)};\n`);
     clearStamp();
     autoStamp('e7');
     const r = spawnSync(process.execPath, [path.join(dir, 'communication-reminder.js')], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'next', session_id: 'e7' }), encoding: 'utf8', env: { ...process.env, ...SCORING_CFG, ...OFF } });
