@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // Three routes into ONE decision: a DELIBERATE orchestration run - a capture, a loop, a solve
 // flow - must start in a session that is not already carrying a finished run's history.
@@ -47,24 +48,97 @@
 }
 const fs = require('fs');
 const nodePath = require('path');
+/** @typedef {typeof import('./layout.js')} Layout */
+/** @typedef {typeof import('./fresh-session.js')} Fresh */
+/** @typedef {import('./mode-settings.js').WriteResult} WriteResult */
+/** @typedef {{ old_string?: string | undefined, new_string?: string | undefined, replace_all?: boolean | undefined }} PlanEdit */
+/** @typedef {PlanEdit & { command?: string | undefined, file_path?: string | undefined, content?: string | undefined, edits?: (PlanEdit | null)[] | undefined, skill?: string | undefined, name?: string | undefined, args?: string | undefined, subagent_type?: string | undefined, prompt?: string | undefined }} ToolInput */
+/**
+ * @typedef {object} Payload What the harness sends this hook on stdin.
+ * @property {string} [session_id]
+ * @property {string} [agent_id]
+ * @property {string} [hook_event_name]
+ * @property {string} [tool_name]
+ * @property {ToolInput | null} [tool_input]
+ * @property {string} [tool_use_id]
+ * @property {string} [cwd]
+ * @property {string} [transcript_path]
+ * @property {string} [prompt]
+ * @property {string} [prompt_id]
+ * @property {string} [command_name]
+ * @property {string} [command_args]
+ * @property {string} [trigger]
+ * @property {string} [source]
+ * @property {string} [model]
+ * @property {string} [to_model]
+ */
+/** @typedef {{ commands: string[], family: boolean, run: string[], request: string, autoRun: string | null, scoring: string | null, compact: string | null, guardLevel: string | null, mode: string | null, extra: boolean, flagOnly: boolean, old: string[], level: unknown, rounds: unknown }} ModeFlags */
+/** @typedef {{ file: string, first: string, session: string, skill: string, live: boolean, mtimeMs: number }} ApprovalStamp */
+/**
+ * @typedef {object} Prelude What the hook reads of hook-prelude.js, whose Object.assign members the compiler cannot see.
+ * @property {(env: NodeJS.ProcessEnv, suffix: string) => string | undefined} envOf
+ * @property {(input?: Payload, env?: NodeJS.ProcessEnv) => boolean} [unattended]
+ * @property {(prompt: unknown) => boolean} [harnessPrompt]
+ * @property {(track: Record<string, unknown>, row: unknown) => string} [flowEndStep]
+ * @property {(hook: string) => boolean} standDown
+ * @property {(input: Payload, file: string) => boolean} cursorStandDown
+ * @property {() => object} verdictFields
+ * @property {(input: Payload, reason: string, options: { guard: string, cls: string, route: string, env?: NodeJS.ProcessEnv }) => unknown} askOrBlock
+ * @property {(input: Payload, decision: unknown) => number} blockExitCode
+ * @property {(tool: string, name: unknown) => boolean} codeReviewCall
+ * @property {(prompt: unknown, base: string) => unknown} briefTargets
+ * @property {(name: unknown, args: unknown, base: string) => unknown} reviewTargets
+ * @property {(root: string, sessionId: string | undefined, options: { toolUseId: string | undefined, targets: unknown }) => unknown} snapshotReview
+ * @property {(dir: string, prefix: string) => unknown} sweepStale
+ * @property {(root: string, sessionId: string) => unknown} writeTwinSnapshot
+ * @property {Record<string, string>} COMPACT_SAID
+ * @property {(input: Payload, env: NodeJS.ProcessEnv | undefined, flags: ModeFlags | null) => string} compactCause
+ * @property {(text: unknown) => ModeFlags} modeFlags
+ * @property {(hook: string, part: string) => boolean} partOff
+ * @property {(root: string, ours: string) => boolean} oursLoadable
+ * @property {(root: string, name: string) => string} skillCopyState
+ * @property {(root: string) => string} autoLasts
+ * @property {(root: string) => boolean} autoRunStanding
+ * @property {(root: string, sessionId: string) => string | null} runMarkerFile
+ * @property {(flags: ModeFlags) => string} runMarkerSkill
+ * @property {(root: string, sessionId: string, skill: string, promptText: string, env: NodeJS.ProcessEnv | undefined, promptId: string | undefined) => boolean} writeRunMarker
+ * @property {(input: Payload) => ApprovalStamp | null} approvalStamp
+ * @property {(input: Payload, env: NodeJS.ProcessEnv | undefined, flags: ModeFlags) => string} autoRunRefusal
+ * @property {(input: Payload, env: NodeJS.ProcessEnv | undefined, flags: ModeFlags) => boolean} autoRunFor
+ * @property {RegExp} MODE_LIKE_RE
+ */
+/** @typedef {{ id: string, at: number, usage: Usage | null, input: unknown }} AnsweredAsk */
+/** @typedef {{ type?: string, name?: string, id?: string, input?: unknown, text?: unknown, tool_use_id?: string }} ContentBlock */
+/** @typedef {{ name: string | undefined, slash: boolean, body: string | undefined, chars?: number, after?: number }} PointerRow One open run the compact pointer names. */
+/** @typedef {{ name: string, route: string, at?: number, chain?: Flow[], body?: string | null, after?: number, chars?: number, reread?: boolean }} Flow An open orchestration run found in the transcript. */
+/** @typedef {{ file: string, dir?: undefined, rel?: undefined, taskId?: undefined }} TickFlat A flat plan's tick: the edit's own file. */
+/** @typedef {{ file: string, dir: string, rel: string, taskId: string }} TickFolder A folder plan's tick: the plan-status call's plan. */
+/** @typedef {{ verb: string, task: string | null, dir: string, md: string, rel: string }} PlanCall */
+/** @typedef {{ at?: string, size?: number, route?: string, via?: string, ask?: string, plan?: string, dir?: string, rel?: string, task?: string, taskId?: string, resume?: string, payback?: number, denied?: number, ctx?: number, gapMs?: number, gapH?: number }} Hold The one-shot hold file. */
+/** @typedef {{ cache_read_input_tokens?: number, cache_creation_input_tokens?: number, input_tokens?: number }} Usage */
 // 2.8.0: the hooks' state lives under <data root>/state/ (layout.js) - the auto-mode stamp in approvals/, the PreCompact
 // snapshot in sessions/; the pre-2.8.0 <docs-path>/flow/ is still read for the 2.x line, and is the only home when
 // layout.js is not beside this file.
+/** @type {Layout | null} */
 let layout = null;
 try { layout = require('./layout.js'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
+/** @type {(env: NodeJS.ProcessEnv, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+/** @type {(input?: Payload, env?: NodeJS.ProcessEnv) => boolean} */
 let unattended = () => false;
 // hook-prelude.js harnessPrompt - a prompt the harness wrote (a task notice, a command's output, a seat's hand-back).
+/** @type {(prompt: unknown) => boolean} */
 let harnessPrompt = (prompt) => /^\s*<(?:task-notification|local-command-stdout|local-command-caveat)>/.test(String(prompt || ''));
 // hook-prelude.js flowEndStep - the one flow-end rule (card items 5, 7, 12); without the prelude a flow never ends, as before
+/** @type {(track: Record<string, unknown>, row: unknown) => string} */
 let flowEndStep = () => '';
 if (require.main === module) {
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
     harnessPrompt = prelude.harnessPrompt || harnessPrompt;
@@ -77,6 +151,7 @@ if (require.main === module) {
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
+/** @type {Payload} */
 let payload;
 try {
   payload = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -86,7 +161,7 @@ try {
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
 // GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
+try { cursorOff = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -98,9 +173,10 @@ if (cursorOff) process.exit(0);
 // telemetry never changes the verdict and never throws.
 (() => {
   let last = '';
-  const w = process.stderr.write.bind(process.stderr);
+  const w = /** @type {(chunk: string | Uint8Array, ...rest: unknown[]) => boolean} */ (/** @type {unknown} */ (process.stderr.write.bind(process.stderr)));
   process.stderr.write = (chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); };
   const exit = process.exit.bind(process);
+  // @ts-expect-error - process.exit is typed to return never, and this wrapper returns once the real exit(code) is called
   process.exit = (code) => {
     if (code === 2 || global.BLOCK_VERDICT) {
       try {
@@ -121,13 +197,13 @@ if (cursorOff) process.exit(0);
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
-          reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0].slice(0, 200),
+          reason: /** @type {string} */ ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0]).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -139,13 +215,15 @@ if (cursorOff) process.exit(0);
 // A hold or an offer that ASKS is itself the offer, shown once: `askedOffer`, set by the hold or the offer before its block,
 // runs when the prompt went out, so the next call is not held again whatever the user answered (the model never puts the
 // AskUserQuestion once the user approved the call). A deny - nobody to ask - leaves the state to its older readers.
+/** @type {(() => void) | null} */
 let askedOffer = null;
 // `denyOnly` is for a block no Yes could undo - a prompt there would do nothing: the same deny in every mode (ALFRED_CODE_GUARD_ASK=0
 // for this one call, as the layer-table gate's hold does).
+/** @param {Payload} input @param {string} cls @param {string} text @param {string} route @param {boolean} [denyOnly] */
 function blockCall(input, cls, text, route, denyOnly) {
   let code = 2;
   try {
-    const p = require('./hook-prelude.js');
+    const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
     const decision = p.askOrBlock(input, text, { guard: 'guard-fresh-session-start', cls, route, ...(denyOnly ? { env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } } : {}) });
     if (decision === 'ask' && askedOffer) { try { askedOffer(); } catch { /* state is best effort */ } }
     code = p.blockExitCode(input, decision);
@@ -155,6 +233,7 @@ function blockCall(input, cls, text, route, denyOnly) {
 }
 // One MEASUREMENT row in the hook-blocks ledger: it carries a `mode`, which the analyzer reads as a probe, never a
 // block. Best-effort - a lost row is a lost measurement, never a changed turn.
+/** @param {Record<string, unknown>} row */
 function ledgerRow(row) {
   try {
     const dir = (() => { try { return require('./layout.js').statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return nodePath.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
@@ -186,11 +265,12 @@ const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(payload.tool_name || '')) && (EVEN
   // [tool, name, the arguments a review reads its target from]
   const typedArgs = () => (typeof payload.command_args === 'string' ? payload.command_args
     : (String(payload.prompt || '').match(/^\s*\/[A-Za-z0-9:_-]+\s*([\s\S]*)$/) || [])[1] || '');
+  /** @type {[string, unknown, unknown] | null} */
   const call = IS_SKILL_CALL && (EVENT === 'PreToolUse' || !EVENT) ? ['Skill', input.skill || input.name, input.args]
     : /^(?:Agent|Task)$/.test(String(payload.tool_name || '')) && (EVENT === 'PreToolUse' || !EVENT) ? ['Agent', input.subagent_type, input.prompt]
       : EVENT === 'UserPromptExpansion' ? ['Skill', payload.command_name, typedArgs()] : null;
   try {
-    const pre = require('./hook-prelude.js');
+    const pre = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
     const project = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
     if (call && pre.codeReviewCall(call[0], call[1])) {
       const base = payload.cwd || project;
@@ -212,16 +292,18 @@ function compactHoldFile() {
 // is the choice itself, never a new slow ask (review fix pass, run B, M4: with the 5-minute wait, a 'Continue here' given
 // after the wait re-armed the hold it had just answered, and the next change was denied at once). The common case pays
 // one 256KB tail read and a substring test; the engine loads only once an answered ask is found.
+/** @returns {Fresh | null} */
 function engineOf() {
   try { return require(nodePath.join(__dirname, 'fresh-session.js')); } catch { return null; }   // no engine beside this hook: every offer is off anyway
 }
+/** @param {Usage | null} usage */
 function idleWaitOf(usage) {
   const eng = engineOf();
   try { return eng ? eng.idleWait(usage, process.env, eng.hostOf(payload)) : null; } catch { return null; }
 }
 function askGapArm() {
   try {
-    if (parseFloat(envOf(process.env, 'FRESH_SESSION_AFTER_HOURS')) === 0) return null;   // the route off: no read at all
+    if (parseFloat(String(envOf(process.env, 'FRESH_SESSION_AFTER_HOURS'))) === 0) return null;   // the route off: no read at all
     const p = payload.transcript_path;
     if (!p || payload.agent_id) return null;
     const size = fs.statSync(p).size;
@@ -231,6 +313,7 @@ function askGapArm() {
     try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     const text = buf.toString('utf8');
     if (!text.includes('"AskUserQuestion"')) return null;
+    /** @type {AnsweredAsk | null} */
     let ask = null;
     let answeredAt = NaN;
     for (const line of text.split('\n')) {
@@ -238,14 +321,14 @@ function askGapArm() {
         try {
           const o = JSON.parse(line);
           const use = o.type === 'assistant' && !o.isSidechain && Array.isArray(o.message && o.message.content)
-            && o.message.content.find((b) => b && b.type === 'tool_use' && b.name === 'AskUserQuestion');
+            && o.message.content.find((/** @type {ContentBlock | null} */ b) => b && b.type === 'tool_use' && b.name === 'AskUserQuestion');
           if (use) { ask = { id: String(use.id || ''), at: Date.parse(o.timestamp || ''), usage: o.message.usage || null, input: use.input }; answeredAt = NaN; }
         } catch { /* the window's cut first line */ }
       } else if (ask && ask.id && line.includes('"tool_result"') && line.includes(ask.id)) {
         try {
           const o = JSON.parse(line);
           if (o.type === 'user' && Array.isArray(o.message && o.message.content)
-            && o.message.content.some((b) => b && b.type === 'tool_result' && b.tool_use_id === ask.id)) answeredAt = Date.parse(o.timestamp || '');
+            && o.message.content.some((/** @type {ContentBlock | null} */ b) => b && b.type === 'tool_result' && b.tool_use_id === /** @type {AnsweredAsk} */ (ask).id)) answeredAt = Date.parse(o.timestamp || '');
         } catch { /* a cut row */ }
       }
     }
@@ -270,6 +353,7 @@ const PLAN_FILE_RE = /(?:^|[\\/])plans[\\/][^\\/]+\.md$/i;
 const STATUS_RE = /^\s*[-*]\s*\**status\**\s*:\s*\**\s*`?([A-Za-z_]+)/im;
 const DONE_LINE_RE = /^\s*[-*]\s*\**status\**\s*:\s*\**\s*`?DONE\b/im;
 // PF1 flat plan - until 4.0.0: the tick as an edit of a single-file plan
+/** @returns {TickFlat | null} */
 function tickCall() {
   try {
     if (payload.agent_id || !/^(?:Edit|MultiEdit|Write)$/.test(String(payload.tool_name || ''))) return null;
@@ -285,8 +369,11 @@ function tickCall() {
 }
 // PF1 (D12, spec 6): a main-session shell call of the plan writer script names its plan. The substring test is all a call
 // that names no plan pays; the engine is required on first use, and one that did not load is no evidence.
+const loadPlanStatus = () => require('./plan-status-command.mts');
+/** @type {ReturnType<typeof loadPlanStatus> | null | undefined} */
 let planStatusMod;
-const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts'); } catch { planStatusMod = null; } } return planStatusMod; };
+const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = loadPlanStatus(); } catch { planStatusMod = null; } } return planStatusMod; };
+/** @returns {PlanCall | null} */
 function planCall() {
   try {
     if (payload.agent_id || !/^(?:Bash|PowerShell|Monitor)$/.test(String(payload.tool_name || ''))) return null;
@@ -304,14 +391,15 @@ function planCall() {
 const PLAN_CALL = IS_HOLD_CALL && !IS_SKILL_CALL ? planCall() : null;
 // The set: a call that works on the plan names it as the session's (resume, or a writing verb but complete, whose close
 // the Stop's re-check nulls); the history-session stand-down gates the write as it gates the prompt's.
-if (PLAN_CALL && (PLAN_CALL.verb === 'resume' || (planStatusEngine().VERBS.write.includes(PLAN_CALL.verb) && PLAN_CALL.verb !== 'complete'))) {
+if (PLAN_CALL && (PLAN_CALL.verb === 'resume' || (planStatusEngine()?.VERBS.write.includes(PLAN_CALL.verb) && PLAN_CALL.verb !== 'complete'))) {
   try {
     let gate = () => true;
-    try { const prelude = require('./hook-prelude.js'); gate = () => !prelude.standDown('history-session'); } catch { /* no prelude: the write stands */ }
+    try { const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); gate = () => !prelude.standDown('history-session'); } catch { /* no prelude: the write stands */ }
     require('./session-status.mts').onPlan(payload, PLAN_CALL.dir, gate);
   } catch { /* the Stop's fallback sets it */ }
 }
 const ASK_GAP = IS_HOLD_CALL && !IS_SKILL_CALL ? askGapArm() : null;
+/** @type {TickFlat | TickFolder | null} */
 const TICK = IS_HOLD_CALL && !IS_SKILL_CALL
   ? tickCall() || (PLAN_CALL && PLAN_CALL.verb === 'done' && PLAN_CALL.task ? { file: PLAN_CALL.md, dir: PLAN_CALL.dir, rel: PLAN_CALL.rel, taskId: String(PLAN_CALL.task) } : null)
   : null;
@@ -322,15 +410,17 @@ if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmi
 // The fresh-session arithmetic lives in fresh-session.js beside this hook, shared with
 // guard-stop-contract.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
+/** @type {Fresh} */
 let fresh;
 try { fresh = require(require('path').join(__dirname, 'fresh-session.js')); } catch {
-  fresh = {
-    use() {}, freshAt: (k, d) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
+  // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
+  fresh = /** @type {Fresh} */ (/** @type {unknown} */ ({
+    use() {}, freshAt: (/** @type {unknown} */ k, /** @type {unknown} */ d) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
     sessionModelId: () => null, tableWindow: () => null, recordSessionModel: () => false, knownWindow: () => null,
     ctxThreshold: () => null, coldFloor: () => null, worthResuming: () => false,
     freshVerdict: () => ({ pays: false }), verdictProbe: () => null, payText: () => '', notPayText: () => '',
     transcriptSize: () => 0, freshAskAnsweredThisTurn: () => false, askAnsweredSince: () => true, autoCompactWindow: () => null,
-  };
+  }));
 }
 fresh.use(payload);
 // THE SESSION'S MODEL (the user's ruling, 2026-10-21): every SessionStart saves the `model` it carries and a /model switch
@@ -343,7 +433,7 @@ if (EVENT === 'SessionStart' && payload.agent_id) process.exit(0);
 // E1-3: the copied twins wired as this session begins - a twin written later is not yielded to (hook-prelude.js
 // writeTwinSnapshot). A compaction is the same session and wiring, so its start leaves the file.
 if (EVENT === 'SessionStart' && String(payload.source || '') !== 'compact' && payload.session_id) {
-  try { require('./hook-prelude.js').writeTwinSnapshot(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), String(payload.session_id)); }
+  try { /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).writeTwinSnapshot(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), String(payload.session_id)); }
   catch { /* an install without the prelude keeps today's yield */ }
 }
 if (EVENT === 'SessionStart' || EVENT === 'PostModelSwitch') {
@@ -354,13 +444,14 @@ const { ctxThreshold } = fresh;
 // No fresh-session ask where the session compacts instead (hook-prelude.js compactCause: the project's variable, this
 // session's auto-run, its own switch - this prompt's typed line first). An older prelude keeps the engine's constants.
 const COMPACT_WHY = (() => {
-  try { const pre = require('./hook-prelude.js'); return pre.COMPACT_SAID[pre.compactCause(payload, undefined, EVENT === 'UserPromptSubmit' ? pre.modeFlags(payload.prompt) : null)] || ''; }
+  try { const pre = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); return pre.COMPACT_SAID[pre.compactCause(payload, undefined, EVENT === 'UserPromptSubmit' ? pre.modeFlags(payload.prompt) : null)] || ''; }
   catch { return fresh.COMPACT_INSTEAD ? 'ALFRED_CODE_AUTO_COMPACT=1' : ''; }
 })();
 const COMPACT_INSTEAD = Boolean(COMPACT_WHY);
 const FRESH_OFF = fresh.FRESH_OFF || COMPACT_INSTEAD;
 // The cache-aware verdict on one route (fresh-session.js freshVerdict): its probe row goes to the ledger once per
 // session, route and answer, so a suppressed offer is counted beside a made one.
+/** @param {string} route @param {number} ctx */
 function paysAt(route, ctx) {
   const v = fresh.freshVerdict(ctx);
   const row = typeof fresh.verdictProbe === 'function' ? fresh.verdictProbe(route, ctx, v) : null;
@@ -392,11 +483,13 @@ const FEWER_RE = /\bfewer messages than the payback\b[^\n]*?~\s*(\d+)\s*messages
 const HOLD_EXIT = `If the remaining work is a single short step, or fewer messages than the payback, say so in one line -\n`
   + `'single short step: <what>' or 'fewer messages than the payback: <what>, ~N messages' - and retry this call.`;
 // 'single-short-step' or 'fewer-than-payback' - the exit the turn stated since `from` - or ''.
+/** @param {number} from @param {number} [payback] @returns {string} */
 function shortStepSince(from, payback = 0) {
-  const said = (text) => (SHORT_STEP_RE.test(text) ? 'single-short-step'
+  const said = (/** @type {string} */ text) => (SHORT_STEP_RE.test(text) ? 'single-short-step'
     : ((m) => (m && !(payback > 0 && Number(m[1]) >= payback) ? 'fewer-than-payback' : ''))(FEWER_RE.exec(text)));
   try {
     const p = payload.transcript_path;
+    if (!p) return '';
     const size = fs.statSync(p).size;
     const start = Math.max(from, size - 8 * 1024 * 1024, 0);
     if (start >= size) return '';
@@ -419,11 +512,12 @@ function shortStepSince(from, payback = 0) {
 // SD11) and the compaction route alike (audit 2026-10-20 C12, add5a91e: the first call after a compaction, a read-only
 // `cat COMPACT-STATE; grep`, was denied before any post-compaction context could be read - the next call would have read
 // 82k over a 74k floor and released the hold as not worth resuming, with no ask).
+/** @param {unknown} command */
 function writesNothing(command) {
   try {
     const sw = require(nodePath.join(__dirname, 'shell-writes.js'));
     const scan = sw.scanShell(String(command || ''));
-    return !!String(command || '').trim() && !scan.targets.some((t) => t.raw !== '/dev/null') && !(scan.gitWrites && scan.gitWrites.length)
+    return !!String(command || '').trim() && !scan.targets.some((/** @type {{ raw?: unknown }} */ t) => t.raw !== '/dev/null') && !(scan.gitWrites && scan.gitWrites.length)
       && !(scan.unread && scan.unread.length);
   } catch { return false; }
 }
@@ -431,10 +525,12 @@ function writesNothing(command) {
 // back at the terminal - the prompt route judges that prompt's own gap - so it releases the hold. Read in the tail past
 // that answer's tool_result (a hold written before the ask id was recorded reads past its own size); a harness prompt
 // and a Stop hook's feedback row are nobody typing.
+/** @param {Hold} hold */
 function typedAfterAnswer(hold) {
   if (typeof fresh.isTypedTurn !== 'function') return false;
   try {
     const p = payload.transcript_path;
+    if (!p) return false;
     const size = fs.statSync(p).size;
     const start = Math.max(hold.ask ? 0 : Number(hold.size) || 0, size - 8 * 1024 * 1024, 0);
     if (start >= size) return false;
@@ -448,9 +544,9 @@ function typedAfterAnswer(hold) {
       try { o = JSON.parse(line); } catch { continue; }
       if (!o || o.type !== 'user' || !o.message) continue;
       const c = o.message.content;
-      if (!after) { after = Array.isArray(c) && c.some((b) => b && b.type === 'tool_result' && b.tool_use_id === hold.ask); continue; }
+      if (!after) { after = Array.isArray(c) && c.some((/** @type {ContentBlock | null} */ b) => b && b.type === 'tool_result' && b.tool_use_id === hold.ask); continue; }
       if (!fresh.isTypedTurn(o)) continue;
-      const text = typeof c === 'string' ? c : c.filter((b) => b && b.type === 'text').map((b) => String(b.text || '')).join('\n');
+      const text = typeof c === 'string' ? c : c.filter((/** @type {ContentBlock | null} */ b) => b && b.type === 'text').map((/** @type {ContentBlock | null} */ b) => String(b && b.text || '')).join('\n');
       if (!harnessPrompt(text) && !/^\s*Stop hook feedback:/.test(text)) return true;
     }
   } catch { /* unreadable - the hold stands */ }
@@ -467,6 +563,7 @@ function compactHold() {
   if (tick && /^(?:Write|Edit|MultiEdit)$/.test(String(payload.tool_name || '')) && samePath((payload.tool_input || {}).file_path, hold.plan)) return;
   if (/^(?:Bash|PowerShell|Monitor)$/.test(String(payload.tool_name || '')) && writesNothing((payload.tool_input || {}).command)) return;
   const kind = idle ? 'idle-hold' : tick ? 'tick-hold' : 'compact-hold';
+  /** @param {string} outcome @param {Record<string, unknown>} [detail] */
   const release = (outcome, detail) => {
     try { fs.unlinkSync(compactHoldFile()); } catch { /* already gone */ }
     ledgerRow({ mode: 'probe', kind, reason: `probe: ${idle ? 'idle-gap' : tick ? 'plan-tick' : 'post-compaction'} hold released - ${outcome}`, detail: { outcome, ...(detail || {}) } });
@@ -505,7 +602,7 @@ function compactHold() {
   if (tick && hold.dir) {
     // PF1: the cursor as the status file holds it NOW - the build moves it after the tick through the script
     let resume = String(hold.resume || '');
-    try { if (folderStatus) resume = planStatusEngine().resumeText(folderStatus) || resume; } catch { /* the text read at the tick */ }
+    try { if (folderStatus) resume = planStatusEngine()?.resumeText(folderStatus) || resume; } catch { /* the text read at the tick */ }
     blockCall(payload, 'route',
       `Held once: plan task '${hold.task}' was just ticked DONE in ${hold.rel}, and the next task is a clean point\n`
       + `to resume from. ${pay}\n`
@@ -560,6 +657,7 @@ function compactHold() {
 // 'Continue here' included - is the last offer, so neither the prompt route nor the ask route speaks again until the
 // carry has grown fresh-session.js REOFFER_GROWTH past that ask's carry, as the Stop and tick routes wait. With the
 // 5-minute wait (U16) every gap of 5 minutes on a paying carry re-offered, a decline just made included.
+/** @param {number} ctx */
 function grownSinceAnswer(ctx) {
   const since = typeof fresh.freshAskAnsweredCtx === 'function' ? fresh.freshAskAnsweredCtx() : 0;
   return !(since && ctx < since * (Number(fresh.REOFFER_GROWTH) || 1.5));
@@ -568,9 +666,11 @@ function grownSinceAnswer(ctx) {
 // terminal and a resume worth it leave the idle hold (a standing hold is kept); either way the marker is written, so the
 // next call does not re-read the ask.
 function armAskGap() {
+  if (!ASK_GAP) return;
   try { fs.writeFileSync(ASK_GAP.marker, ASK_GAP.id); } catch { /* a lost marker re-judges the same ask, still once per hold */ }
   if (FRESH_OFF) return;
   const last = lastReply();
+  /** @type {Usage} */
   const u = (last && last.usage) || {};
   const ctx = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
   const detail = { gapH: ASK_GAP.gapH, ctx, floor: fresh.coldFloor(), via: 'ask-answer', wait: ASK_GAP.wait.from, waitMin: Math.round(ASK_GAP.wait.ms / 60000) };
@@ -585,39 +685,47 @@ function armAskGap() {
 // The tick hold's helpers: the plan's cards by their `### Task <n>` heading, each with its status word and whether a
 // `needs:` line parks it on a run; the text an Edit, MultiEdit or Write leaves (null when an edit matches nothing);
 // the Resume line; the plan's path as the project names it.
+/** @param {unknown} text */
 function planCards(text) {
+  /** @type {Map<string, { title: string, status: string, parked: boolean }>} */
   const cards = new Map();
   for (const part of String(text || '').split(/^(?=#{2,4}[ \t]+Task\b)/m)) {
     const head = /^#{2,4}[ \t]+(Task\b[^\r\n]*)/.exec(part);
     if (!head) continue;
-    const body = part.slice(head[0].length).split(/^#{1,6}[ \t]/m)[0];   // to the next heading, never the ledger after it
+    const headTitle = /** @type {string} */ (head[1]);   // the group is not optional
+    const body = /** @type {string} */ (part.slice(head[0].length).split(/^#{1,6}[ \t]/m)[0]);   // to the next heading, never the ledger after it
     const status = STATUS_RE.exec(body);
     if (!status) continue;
-    const id = /^Task\s+([\w.-]+)/i.exec(head[1]);
-    cards.set(id ? id[1].toLowerCase() : head[1].trim(), { title: head[1].trim(), status: status[1].toUpperCase(), parked: /^\s*[-*]\s*\**needs\**\s*:/im.test(body) });
+    const id = /^Task\s+([\w.-]+)/i.exec(headTitle);
+    cards.set(id ? /** @type {string} */ (id[1]).toLowerCase() : headTitle.trim(), { title: headTitle.trim(), status: /** @type {string} */ (status[1]).toUpperCase(), parked: /^\s*[-*]\s*\**needs\**\s*:/im.test(body) });
   }
   return cards;
 }
+/** @param {string} before @param {string | undefined} tool @param {ToolInput} input @returns {string | null} */
 function planAfter(before, tool, input) {
   if (tool === 'Write') return typeof input.content === 'string' ? input.content : null;
+  /** @type {(PlanEdit | null)[] | null} */
   const edits = tool === 'Edit' ? [input] : Array.isArray(input.edits) ? input.edits : null;
   if (!edits) return null;
   let text = before;
   for (const e of edits) {
     if (!e || typeof e.old_string !== 'string' || typeof e.new_string !== 'string' || !e.old_string || !text.includes(e.old_string)) return null;
-    text = e.replace_all ? text.split(e.old_string).join(e.new_string) : text.replace(e.old_string, () => e.new_string);
+    text = e.replace_all ? text.split(e.old_string).join(e.new_string) : text.replace(e.old_string, () => /** @type {string} */ (e.new_string));
   }
   return text;
 }
-const resumeLine = (text) => { const m = /^Resume:[ \t]*([^\r\n]*)/m.exec(String(text || '')); return m ? m[1].trim().slice(0, 200) : ''; };
+/** @param {unknown} text */
+const resumeLine = (text) => { const m = /^Resume:[ \t]*([^\r\n]*)/m.exec(String(text || '')); return m ? /** @type {string} */ (m[1]).trim().slice(0, 200) : ''; };
+/** @param {unknown} file */
 function relPlan(file) {
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const rel = nodePath.relative(root, String(file || ''));
   return (rel && !rel.startsWith('..') && !nodePath.isAbsolute(rel) ? rel : String(file || '')).split(nodePath.sep).join('/');
 }
+/** @param {unknown} a @param {unknown} b */
 function samePath(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
-  const norm = (f) => { const r = nodePath.resolve(payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd(), f); return process.platform === 'win32' ? r.toLowerCase() : r; };
+  const norm = (/** @type {string} */ f) => { const r = nodePath.resolve(payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd(), f); return process.platform === 'win32' ? r.toLowerCase() : r; };
   return norm(a) === norm(b);
 }
 // The carry the tick hold last armed at: its own offer is spent, so the next tick waits for the carry to grow by the
@@ -635,6 +743,7 @@ const tickOfferCtx = () => { try { return parseInt(fs.readFileSync(tickOfferFile
 // PF1: the tick of a folder plan, judged before the done call runs (R27): the named task must be in flight on disk, and
 // counting it as done another task must be left, none other in_progress (a blocked one is parked).
 function armTickFolder() {
+  if (!TICK || !TICK.dir) return;
   const S = planStatusEngine();
   if (!S) return;
   const read = S.readStatus(TICK.dir);
@@ -650,6 +759,7 @@ function armTickFolder() {
   armTickHold(`Task ${task.id} - ${task.title}`, open.length, TICK.rel, { plan: TICK.file, dir: TICK.dir, rel: TICK.rel, taskId: TICK.taskId, resume: S.resumeText(st) });
 }
 // The tests both shapes share once a task is ticked with others open, and the hold it leaves.
+/** @param {string} task @param {number} openCount @param {string} planShown @param {Record<string, unknown>} holdFields */
 function armTickHold(task, openCount, planShown, holdFields) {
   if (FRESH_OFF) return;
   const ctx = typeof fresh.contextNow === 'function' ? fresh.contextNow() : 0;
@@ -671,6 +781,7 @@ function armTickHold(task, openCount, planShown, holdFields) {
 }
 // PF1 flat plan - until 4.0.0
 function armTick() {
+  if (!TICK) return;
   if (TICK.dir) return armTickFolder();
   let before;
   try { const st = fs.statSync(TICK.file); if (!st.isFile() || st.size > 2 * 1024 * 1024) return; before = fs.readFileSync(TICK.file, 'utf8'); } catch { return; }
@@ -678,12 +789,12 @@ function armTick() {
   if (after === null) return;
   const was = planCards(before);
   const now = planCards(after);
-  const ticked = [...now].filter(([id, c]) => c.status === 'DONE' && was.has(id) && was.get(id).status !== 'DONE');
+  const ticked = [...now].filter(([id, c]) => c.status === 'DONE' && was.has(id) && was.get(id)?.status !== 'DONE');
   if (!ticked.length) return;
   const open = [...now.values()].filter((c) => c.status !== 'DONE');
   if (!open.length || /^Completed:/m.test(after)) return;
-  if ([...was].some(([id, c]) => c.status === 'IN_PROGRESS' && !c.parked && now.has(id) && now.get(id).status !== 'DONE')) return;
-  armTickHold(ticked[0][1].title, open.length, relPlan(TICK.file), { plan: TICK.file, resume: resumeLine(after) });
+  if ([...was].some(([id, c]) => c.status === 'IN_PROGRESS' && !c.parked && now.has(id) && now.get(id)?.status !== 'DONE')) return;
+  armTickHold(/** @type {[string, { title: string }]} */ (ticked[0])[1].title, open.length, relPlan(TICK.file), { plan: TICK.file, resume: resumeLine(after) });
 }
 if (IS_HOLD_CALL && !IS_SKILL_CALL) {
   if (ASK_GAP) armAskGap();
@@ -728,7 +839,7 @@ function lastReply() {
 }
 function idleGapOffer() {
   if (payload.agent_id || FRESH_OFF) return;
-  if (parseFloat(envOf(process.env, 'FRESH_SESSION_AFTER_HOURS')) === 0) return;   // the route off: no read at all
+  if (parseFloat(String(envOf(process.env, 'FRESH_SESSION_AFTER_HOURS'))) === 0) return;   // the route off: no read at all
   if (harnessPrompt(payload.prompt)) return;
   const last = lastReply();
   if (!last || !last.usage) return;
@@ -784,10 +895,12 @@ function idleGapOffer() {
 // harness prompt (hook-prelude.js harnessPrompt, HK14) are nobody typing. Only this session's own AUTO stamp is read.
 // Returns true when the prompt was a mode command or it wrote the prompt's context.
 const AUTO_SELF_RE = /^(?:alfred-code:)?(?:alfred-)?mode-auto-run$/;
+/** @param {string} root @param {string} file */
 const relToRoot = (root, file) => nodePath.relative(root, file).split(nodePath.sep).join('/') || file;
 // The AUTO stamp an auto-run start writes, naming its session: the user's words on one line, and the transcript's size
 // now - the reader proves the stamp by the typed row turning auto-run on near that offset (hook-prelude.js
 // autoStampVerified, audit 2026-10-30 HK-03), so a stamp the model wrote by hand carries none it can back.
+/** @param {{ root: string, sid: string, skill: string, words: string, current: ApprovalStamp | null }} stampOf */
 function writeAutoStamp({ root, sid, skill: name, words, current }) {
   // written to <data root>/state/approvals/; approvalStamp reads it there, then the pre-2.8.0 flow/
   const file = layout ? layout.statePath(root, 'approvals', 'APPROVAL') : nodePath.resolve(root, docsRootEnv(), 'flow', 'APPROVAL');
@@ -810,12 +923,14 @@ const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new
 // The one plain word typed after a mode command, as typed: 'om' in `auto-run om`, in the tagged form's args too. A line
 // with a second token, a digit or a flag after the command has none, and keeps the TYPE_ALONE line.
 const MODE_TYPO_RE = /^[A-Za-z]{1,20}$/;
+/** @param {string} prompt */
 function modeTypoWord(prompt) {
   const tagged = /<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(prompt);
-  const rest = tagged ? tagged[1] : prompt.trim().replace(/^\S+/, '');
+  const rest = tagged ? /** @type {string} */ (tagged[1]) : prompt.trim().replace(/^\S+/, '');
   const [word, ...more] = rest.match(/\S+/g) || [];
   return word && !more.length && MODE_TYPO_RE.test(word) ? word : '';
 }
+/** @param {Prelude} pre @param {ModeFlags} flags @param {string} root @param {ApprovalStamp | null} stamp @param {string | null} markerFile */
 function modeCommand(pre, flags, root, stamp, markerFile) {
   if (flags.mode === 'guard-level') return '';   // communication-reminder.js saves it and says the line, a wrong word included
   if (flags.extra) {
@@ -824,9 +939,10 @@ function modeCommand(pre, flags, root, stamp, markerFile) {
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
   const ms = require('./mode-settings.js');
-  const [input, held, envIs] = [{ ...payload, cwd: root }, ms.autoRunHeld(root), (k) => String(pre.envOf(process.env, k) ?? '').trim()];
+  const [input, held, envIs] = [{ ...payload, cwd: root }, ms.autoRunHeld(root), (/** @type {string} */ k) => String(pre.envOf(process.env, k) ?? '').trim()];
   const inherited = flags.mode === 'auto-run' && !held ? ms.autoRunInherited(root, process.env) : null;   // D2: read before the write below, which it never sees
   const refusal = flags.autoRun === 'on' ? pre.autoRunRefusal(input, undefined, flags) : '';   // a seat: the prompt never gets here
+  /** @type {{ why?: string } | WriteResult | null} */
   const r = refusal ? { why: refusal }
     : flags.autoRun ? ms.writeModes(root, flags.autoRun === 'on' ? { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_COMPACT: '1' } : { ALFRED_CODE_AUTO_RUN: '0' })
       : flags.compact === 'off' && pre.autoRunFor(input, undefined, flags) ? { why: 'held' }   // D11: auto-run holds it on, nothing written
@@ -846,12 +962,12 @@ function modeCommand(pre, flags, root, stamp, markerFile) {
     if (ended || (held && !why) || (inherited && inherited.held === 'own' && !why)) ledgerRow({ mode: 'auto', kind: 'auto-end', reason: 'auto-run ended: the user typed /alfred-code:mode:auto-run off' });
   }
   if (flags.autoRun === 'off' && inherited && inherited.held === 'own')   // D3: an off over an inherited on
-    return why ? ms.offRefused(inherited.from, r.why) : ms.offHere(inherited.from) + ms.said(r);
+    return why ? ms.offRefused(inherited.from, /** @type {{ why: string }} */ (r).why) : ms.offHere(inherited.from) + ms.said(/** @type {WriteResult} */ (r));
   if (why && ended) return `[mode] ${flags.mode} could not be saved: ${why} - this session's run is ended, the file is unchanged`;
   if (why) return `[mode] ${flags.mode} could not be saved: ${why} - nothing changed`;
-  if (flags.autoRun === 'on') return AUTO_ON + ms.said(r);
+  if (flags.autoRun === 'on') return AUTO_ON + ms.said(/** @type {WriteResult} */ (r));
   if (flags.autoRun === 'off')
-    return `[mode] auto-run is OFF${envIs('AUTO_COMPACT') === '1' ? ' - auto-compact stays ON until /alfred-code:mode:auto-compact off' : ''}${ms.said(r)}`;
+    return `[mode] auto-run is OFF${envIs('AUTO_COMPACT') === '1' ? ' - auto-compact stays ON until /alfred-code:mode:auto-compact off' : ''}${ms.said(/** @type {WriteResult} */ (r))}`;
   if (held && held !== 'own' && flags.mode === 'auto-run')   // a 1 nobody vouches for is said, never taken
     return `[mode] auto-run is OFF: the file holds it, but ${ms.WHY[held === 'tracked' ? held : 'unvouched']} - asks stay with you`;
   if (!r && inherited && ['tracked', 'unvouched'].includes(inherited.held))   // the same, for the member's file
@@ -861,22 +977,22 @@ function modeCommand(pre, flags, root, stamp, markerFile) {
     return `[mode] ${flags.mode} is ${on ? 'ON' : 'OFF'}${ms.fromTag(root, flags.mode === 'auto-run' ? 'ALFRED_CODE_AUTO_RUN' : 'ALFRED_CODE_AUTO_COMPACT', on, process.env)}`;
   }
   ledgerRow({ mode: 'auto', kind: 'compact-flag', reason: `auto-compact ${flags.compact}` });
-  const allOff = ['FOR_1M', 'FOR_300K', 'FOR_200K', 'DEFAULT'].every((k) => envIs(`CONTEXT_WINDOW_${k}`) === '0');
+  const allOff = ['FOR_1M', 'FOR_300K', 'FOR_200K', 'DEFAULT'].every((/** @type {string} */ k) => envIs(`CONTEXT_WINDOW_${k}`) === '0');
   if (flags.compact === 'off') return '[mode] auto-compact is OFF: fresh-session asks are back. From the next session Claude Code no longer compacts'
     + ` by itself here - /compact still works${allOff ? ' - the fresh-session offer is off here too, so nothing else relieves a full context' : ''}`
-    + ms.said(r);
+    + ms.said(/** @type {WriteResult} */ (r));
   // Claude Code reads the window when claude launches: a /clear in the same process kept the old one (usage audit
   // 2026-11-19, 0fe48ef1: the mode was saved 21 s before its /clear, and the session compacted at 967.6k of 1M).
   const id = (() => { try { return fresh.sessionModelId(); } catch { return null; } })();   // no engine: its own point
   return `[mode] auto-compact is ON: no fresh-session ask is made. From the next launch of claude - a /clear keeps the window this launch read - Claude Code compacts at ${
-    id && r.windows[id] ? `${Math.round(r.windows[id] / 1000)}k on ${id}` : 'its own point'}${ms.said(r)}`;
+    id && /** @type {WriteResult} */ (r).windows[id] ? `${Math.round(/** @type {WriteResult} */ (r).windows[id] / 1000)}k on ${id}` : 'its own point'}${ms.said(/** @type {WriteResult} */ (r))}`;
 }
 function modePrompt() {
   const sid = String(payload.session_id || '');
   const prompt = String(payload.prompt || '');
   if (!sid || payload.agent_id || harnessPrompt(prompt)) return false;
   let pre;
-  try { pre = require('./hook-prelude.js'); } catch { return false; }
+  try { pre = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { return false; }
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const markerFile = pre.runMarkerFile(root, sid);
   if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-']) pre.sweepStale(nodePath.dirname(markerFile), prefix);
@@ -944,6 +1060,7 @@ function livePlan() {
   // The LAST plan file a tool call touched in the transcript tail, else the newest plan under the docs root.
   try {
     const p = payload.transcript_path;
+    if (!p) throw new TypeError('no transcript');   // what statSync does with none
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - 2 * 1024 * 1024);
     const fd = fs.openSync(p, 'r');
@@ -952,9 +1069,10 @@ function livePlan() {
     fs.closeSync(fd);
     const lines = buf.toString('utf8').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (!lines[i].includes('"tool_use"') || !(/plans[\\/]/.test(lines[i]) || lines[i].includes('plan-status.js'))) continue;
+      const row = /** @type {string} */ (lines[i]);
+      if (!row.includes('"tool_use"') || !(/plans[\\/]/.test(row) || row.includes('plan-status.js'))) continue;
       let o;
-      try { o = JSON.parse(lines[i]); } catch { continue; }
+      try { o = JSON.parse(row); } catch { continue; }
       const blocks = (o && o.message && Array.isArray(o.message.content)) ? o.message.content : [];
       for (let j = blocks.length - 1; j >= 0; j--) {
         const input = blocks[j] && blocks[j].type === 'tool_use' ? blocks[j].input || {} : {};
@@ -976,7 +1094,7 @@ function livePlan() {
   let folder = null;
   try {
     for (const p of layout && layout.planFiles ? layout.planFiles(root) : []) {
-      if (p.shape === 'folder' && (!folder || p.mtimeMs > folder.t)) folder = { rel: `${nodePath.relative(root, p.dir).split(nodePath.sep).join('/')}/`, t: p.mtimeMs };
+      if (p.shape === 'folder' && (!folder || p.mtimeMs > folder.t)) folder = { rel: `${nodePath.relative(root, /** @type {string} */ (p.dir)).split(nodePath.sep).join('/')}/`, t: p.mtimeMs };
     }
   } catch { /* none */ }
   let flat = null;
@@ -999,7 +1117,9 @@ function livePlan() {
 // The open stamps: every receipt in <data root>/state/approvals/, then one a pre-2.8.0 hook or skill copy left in the old
 // flow/ - only a receipt's name there (layout.js flowKind), never the session scratch it shared the folder with.
 function flowStamps() {
+  /** @type {Map<string, number>} */
   const seen = new Map();
+  /** @param {string} dir @param {(name: string) => boolean} keep */
   const list = (dir, keep) => {
     try {
       for (const f of fs.readdirSync(dir)) {
@@ -1050,7 +1170,7 @@ const ORCHESTRATION = /^((alfred-)?(loop-(quality|code-quality|architecture-qual
 // a plugin-namespaced Skill call arrives as `<plugin>:<skill>`; the guided commands are
 // matched on their FULL name, so a bare `/setup` from some other plugin is not read as one of them - and only this
 // stack's own namespace is stripped, so another plugin's `other:task-solve` is not this stack's run (audit 2026-10-08)
-const isOrchestration = (n) => ORCHESTRATION.test(n) || ORCHESTRATION.test(n.replace(/^alfred-code:/, ''));
+const isOrchestration = (/** @type {string} */ n) => ORCHESTRATION.test(n) || ORCHESTRATION.test(n.replace(/^alfred-code:/, ''));
 let skill = '';
 if (IS_SKILL_CALL) {
   skill = String((payload.tool_input || {}).skill || (payload.tool_input || {}).name || '');
@@ -1082,11 +1202,12 @@ if (IS_SKILL_CALL) {
 // plugin root is read at every home its entries ship from: `stack/skills`, `skills`, `setup-plugin/skills`,
 // `commands` and `setup-plugin/commands`. A command one folder down carries the folder in its name
 // (`<plugin>:mode:scoring` is `commands/mode/scoring.md`): `folder` is the segments between the plugin and the name.
-const pluginHeads = (base, bare, folder = '') => [
+const pluginHeads = (/** @type {string} */ base, /** @type {string} */ bare, folder = '') => [
   nodePath.join(base, 'stack', 'skills', bare, 'SKILL.md'), nodePath.join(base, 'skills', bare, 'SKILL.md'),
   nodePath.join(base, 'setup-plugin', 'skills', bare, 'SKILL.md'), nodePath.join(base, 'commands', folder, `${bare}.md`),
   nodePath.join(base, 'setup-plugin', 'commands', folder, `${bare}.md`),
 ];
+/** @param {string} root @param {string} skill @returns {string[]} */
 function skillHeads(root, skill) {
   const bare = skill.replace(/^.*:/, '');
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
@@ -1101,8 +1222,8 @@ function skillHeads(root, skill) {
   // `commands/init.md` and was denied as disable-model-invocation); a plugin SKILL still answers to its bare name.
   const want = skill.includes(':') ? skill.slice(0, skill.indexOf(':')) : null;
   const mid = skill.split(':').slice(1, -1);
-  const folder = mid.length && mid.every((s) => /^[A-Za-z0-9_-]+$/.test(s)) ? nodePath.join(...mid) : '';
-  const heads = (base) => pluginHeads(base, bare, folder).filter((f) => want || !/[\\/]commands[\\/][^\\/]+\.md$/.test(f));
+  const folder = mid.length && mid.every((/** @type {string} */ s) => /^[A-Za-z0-9_-]+$/.test(s)) ? nodePath.join(...mid) : '';
+  const heads = (/** @type {string} */ base) => pluginHeads(base, bare, folder).filter((f) => want || !/[\\/]commands[\\/][^\\/]+\.md$/.test(f));
   // The running plugin's own root is the copy that is loaded, so it is read before any cached one.
   const running = process.env.CLAUDE_PLUGIN_ROOT;
   if (running && (!want || nodePath.basename(nodePath.dirname(running)) === want)) out.push(...heads(running));
@@ -1134,19 +1255,26 @@ function skillHeads(root, skill) {
 // first 5,000 tokens each within 25,000 in all (code.claude.com/docs/en/skills, verified 2026-10-21), so an older run
 // can come back cut or not at all.
 const FLOW_CHAIN = 3;
+/** @returns {Flow | null} */
 function activeFlow() {
   try {
     const p = payload.transcript_path;
+    if (!p) return null;
     const size = fs.statSync(p).size;
     const fd = fs.openSync(p, 'r');
+    /** @type {Flow | null} */
     let found = null;
+    /** @type {Flow[]} */
     let chain = [];
     let skillCalls = 0;
     // The one flow-end rule (hook-prelude.js flowEndStep): a run the user's later prompt closed is no open flow (card item 5,
     // fecb88be: a validate run that closed hours before was named open). The newest assistant row is parsed only when a
     // typed row needs it, so the whole-transcript read stays cheap.
+    /** @type {Record<string, unknown>} */
     const track = {};
+    /** @type {string | null} */
     let lastAssistant = null;
+    /** @type {{ found: Flow | null, chain: Flow[] } | null} */
     let ended = null;
     try {
       const CHUNK = 4 * 1024 * 1024;
@@ -1155,7 +1283,7 @@ function activeFlow() {
         const buf = Buffer.alloc(Math.min(CHUNK, size - at));
         fs.readSync(fd, buf, 0, buf.length, at);
         const lines = (carry + buf.toString('utf8')).split('\n');
-        carry = at + buf.length < size ? lines.pop() : '';
+        carry = at + buf.length < size ? /** @type {string} */ (lines.pop()) : '';
         for (const line of lines) {
           if (line.includes('"type":"assistant"')) lastAssistant = line;
           else if (line.includes('"type":"user"') && !line.includes('"tool_result"')) {
@@ -1168,9 +1296,9 @@ function activeFlow() {
           }
           if (line.includes('<command-name>') && line.includes('"type":"user"') && !line.includes('"tool_result"') && isHumanTurn(line)) {
             const c = (JSON.parse(line).message || {}).content;
-            const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : '';
+            const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((/** @type {ContentBlock | null} */ x) => (x && x.type === 'text' && x.text) || '').join('\n') : '';
             const m = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/.exec(text);
-            if (m && isOrchestration(m[1])) { found = { name: m[1], route: 'slash' }; chain = [found]; }
+            if (m && isOrchestration(/** @type {string} */ (m[1]))) { found = { name: /** @type {string} */ (m[1]), route: 'slash' }; chain = [found]; }
           } else if (line.includes('"Skill"') && line.includes('"tool_use"') && line.includes('"type":"assistant"')) {
             try {
               for (const b of JSON.parse(line).message.content || []) {
@@ -1190,7 +1318,7 @@ function activeFlow() {
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
     for (const run of chain) {
       run.body = skillHeads(root, run.name).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
-      run.after = run.route === 'skill' ? skillCalls - run.at : 0;
+      run.after = run.route === 'skill' ? skillCalls - /** @type {number} */ (run.at) : 0;
       try { run.chars = run.body ? fs.statSync(run.body).size : 0; } catch { run.chars = 0; }
       // re-read: a slash body is never re-attached; a Skill body past ~5,000 tokens comes back cut, and one with five
       // or more Skill calls after it can fall out of the 25,000-token budget
@@ -1207,13 +1335,15 @@ const REATTACH_LATER = 5;
 // records the last real model call's context; the compact start below adds the boundary row's own `preTokens`. A HELD
 // point (fresh-session.js idleCompaction: a 50-minute gap, perhaps Claude Code's idle compaction) counts toward no trigger
 // until the settle pass reads its transcript.
+/** @param {number} tokens @param {boolean} held */
 function recordCompaction(tokens, held) {
   if (typeof fresh.recordCompactPoint === 'function' && tokens) fresh.recordCompactPoint(tokens, fresh.sessionModelId(), { held });
 }
-const idleVerdict = (o) => (typeof fresh.idleCompaction === 'function' ? fresh.idleCompaction(o) : { idle: false, held: false });
+const idleVerdict = (/** @type {{ atBoundary?: boolean, preTokens?: number }} */ o) => (typeof fresh.idleCompaction === 'function' ? fresh.idleCompaction(o) : { idle: false, held: false });
 function boundaryPreTokens() {
   try {
     const p = payload.transcript_path;
+    if (!p) return null;
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - 4 * 1024 * 1024);
     const fd = fs.openSync(p, 'r');
@@ -1221,9 +1351,10 @@ function boundaryPreTokens() {
     try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     const lines = buf.toString('utf8').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
-      if (!lines[i].includes('"compact_boundary"')) continue;
+      const row = /** @type {string} */ (lines[i]);
+      if (!row.includes('"compact_boundary"')) continue;
       try {
-        const o = JSON.parse(lines[i]);
+        const o = JSON.parse(row);
         if (o.subtype === 'compact_boundary') return o.compactMetadata || {};
       } catch { /* a cut row */ }
     }
@@ -1266,7 +1397,7 @@ if (EVENT === 'PreCompact') {
     ];
     fs.mkdirSync(nodePath.dirname(COMPACT_STATE()), { recursive: true });
     fs.writeFileSync(COMPACT_STATE(), lines.join('\n') + '\n');
-    try { require('./hook-prelude.js').sweepStale(nodePath.dirname(COMPACT_STATE()), 'COMPACT-STATE-'); } catch { /* no prelude: no sweep */ }
+    try { /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).sweepStale(nodePath.dirname(COMPACT_STATE()), 'COMPACT-STATE-'); } catch { /* no prelude: no sweep */ }
   } catch { /* a snapshot that cannot be written never stands in the compaction's way */ }
   process.exit(0);
 }
@@ -1275,7 +1406,7 @@ if (EVENT === 'PreCompact') {
 function compactPointer() {
   try {
     const candidates = layout ? [layout.findState(projectRoot(), 'sessions', COMPACT_NAME()), layout.findState(projectRoot(), 'sessions', 'COMPACT-STATE')] : [COMPACT_STATE()];
-    const file = candidates.find((f) => fs.existsSync(f)) || candidates[0];
+    const file = candidates.find((f) => fs.existsSync(f)) || /** @type {string} */ (candidates[0]);
     if (Date.now() - fs.statSync(file).mtimeMs > 60 * 60 * 1000) return '';
     const state = fs.readFileSync(file, 'utf8').split('\n');
     if (!payload.session_id || !state.includes(`session: ${payload.session_id}`)) return '';
@@ -1290,9 +1421,9 @@ function compactPointer() {
       const flow = (state.find((l) => /^active flow: \/\S+ \(slash command/.test(l)) || '').match(/^active flow: (\/\S+)/);
       return flow ? [{ name: flow[1], slash: true, body: (state.find((l) => l.startsWith('flow body: ')) || '').slice('flow body: '.length).trim() }] : [];
     })();
-    const read = (r) => (r.body ? `Read ${r.body} again before its next step` : 're-read its SKILL.md before its next step');
-    const why = (r) => (r.slash ? `${r.name}, typed as a slash command, so its body was NOT carried through the compaction`
-      : `${r.name}, a Skill call whose body the harness re-attaches only within 5,000 tokens each and 25,000 in all (${r.chars > REATTACH_CHARS ? `${r.chars} chars here` : `${r.after} Skill calls came after it`})`);
+    const read = (/** @type {PointerRow} */ r) => (r.body ? `Read ${r.body} again before its next step` : 're-read its SKILL.md before its next step');
+    const why = (/** @type {PointerRow} */ r) => (r.slash ? `${r.name}, typed as a slash command, so its body was NOT carried through the compaction`
+      : `${r.name}, a Skill call whose body the harness re-attaches only within 5,000 tokens each and 25,000 in all (${/** @type {number} */ (r.chars) > REATTACH_CHARS ? `${r.chars} chars here` : `${r.after} Skill calls came after it`})`);
     const flowLine = rows.length
       ? ` This session's open ${rows.length > 1 ? 'flows are' : 'run is'} ${rows.map((r) => `${why(r)} - ${read(r)}`).join('; ')}`
         + ` (${rows.length > 1 ? 'their' : 'its'} stop asks and close lines are templates the summary does not keep).`
@@ -1337,12 +1468,13 @@ if (IS_SKILL_CALL && skill) {
 // copy - personal or project - never the core's own stack/skills source in the plugin cache.
 // `guard-fresh-session-start:builtin-review` in ALFRED_CODE_HOOKS_OFF switches this part off.
 const BUILTIN_REVIEW = { 'code-review': '/review-code', 'security-review': '/review-security' };
+/** @typedef {keyof typeof BUILTIN_REVIEW} BuiltinReview */
 // The copy and skillOverrides read live in the prelude (skillCopyState, shared with the scoring); no prelude skips the deny.
-const oursLoadable = (root, ours) => { try { return require('./hook-prelude.js').oursLoadable(root, ours); } catch { return false; } };
+const oursLoadable = (/** @type {string} */ root, /** @type {string} */ ours) => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).oursLoadable(root, ours); } catch { return false; } };
 if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, skill.trim().replace(/^\//, ''))) {
-  const name = skill.trim().replace(/^\//, '');
+  const name = /** @type {BuiltinReview} */ (skill.trim().replace(/^\//, ''));   // the hasOwnProperty test above
   let off = false;
-  try { off = require('./hook-prelude.js').partOff('guard-fresh-session-start', 'builtin-review'); } catch { /* no prelude: the part is on */ }
+  try { off = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).partOff('guard-fresh-session-start', 'builtin-review'); } catch { /* no prelude: the part is on */ }
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   if (!off && !skillHeads(root, name).some((f) => fs.existsSync(f)) && oursLoadable(root, BUILTIN_REVIEW[name].slice(1))) {
     global.BLOCK_DETAIL = { branch: 'builtin-review', skill: name };
@@ -1365,8 +1497,10 @@ if (IS_SKILL_CALL) compactHold();
 // passes with a row; a seat's call and nobody at the terminal (an AUTO waiver included - the flow waives its stops)
 // are never held. The marker sits at the cycle's head - 14.6MB and a compaction before the gate call in b35afe70 - so
 // the whole transcript is read, in 4MB chunks, on these two skill calls only.
+/** @param {(line: string) => void} each */
 function transcriptLines(each) {
   const p = payload.transcript_path;
+  if (!p) throw new TypeError('no transcript');   // what statSync does with none
   const size = fs.statSync(p).size;
   const fd = fs.openSync(p, 'r');
   try {
@@ -1378,7 +1512,7 @@ function transcriptLines(each) {
       fs.readSync(fd, buf, 0, buf.length, at);
       at += buf.length;
       const parts = (carry + dec.write(buf)).split('\n');
-      carry = parts.pop();
+      carry = /** @type {string} */ (parts.pop());
       for (const line of parts) each(line);
     }
     if (carry) each(carry);
@@ -1394,6 +1528,7 @@ function gatedStepHold() {
   const ANSWER_RE = /"(?:content|text)"\s*:\s*"(?:Your questions have been answered:|The user answered:|The user (?:declined|chose not) to answer)/;
   const STEP_RE = new RegExp(`"skill"\\s*:\\s*"(?:alfred-code:)?(?:alfred-)?${prev}"`);
   let gated = false;
+  /** @type {string | null} */
   let stepId = null;
   let stopped = false;
   // The DESIGN's stop comes after its ARTIFACT: an ask answered before the plan reached disk is the design's own clarify
@@ -1421,7 +1556,7 @@ function gatedStepHold() {
       if (stepId && (fileWrite || shellWrite)) { artifact = true; return; }
       if (STEP_RE.test(line)) {
         try {
-          const b = (JSON.parse(line).message.content || []).find((x) => x && x.type === 'tool_use' && x.name === 'Skill' && STEP_RE.test(JSON.stringify(x.input || {})));
+          const b = (JSON.parse(line).message.content || []).find((/** @type {ContentBlock | null} */ x) => x && x.type === 'tool_use' && x.name === 'Skill' && STEP_RE.test(JSON.stringify(x.input || {})));
           if (b) { stepId = String(b.id || 'step'); stopped = false; artifact = !needsArtifact; }
         } catch { /* a cut row */ }
       }
@@ -1429,7 +1564,7 @@ function gatedStepHold() {
   } catch { return; }   // unreadable - never held
   if (!gated || !stepId || stopped) return;
   const key = String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_');
-  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || require('os').tmpdir(), `guard-fresh-gated-${key}-${stepId.replace(/[^\w-]/g, '_').slice(-40)}.denied`);
+  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || require('os').tmpdir(), `guard-fresh-gated-${key}-${/** @type {string} */ (stepId).replace(/[^\w-]/g, '_').slice(-40)}.denied`);
   if (fs.existsSync(marker)) {
     ledgerRow({ mode: 'probe', kind: 'gated-stop', reason: 'probe: a gated step ran after its once-deny with no stop', detail: { skill: name, after: prev } });
     return;
@@ -1473,7 +1608,7 @@ function autoModeStart() {
   const sid = String(payload.session_id || '');
   if (!sid || payload.agent_id || !AUTO_SKILL_RE.test(skill)) return null;
   let pre;
-  try { pre = require('./hook-prelude.js'); } catch { return null; }   // no prelude: the run asks as it always has
+  try { pre = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { return null; }   // no prelude: the run asks as it always has
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const flags = pre.modeFlags(typedLine());
   const current = pre.approvalStamp({ ...payload, cwd: root });
@@ -1486,7 +1621,7 @@ function autoModeStart() {
     return null;
   }
   if (flags.autoRun !== 'on' && !liveHere) return null;
-  let stampFile = liveHere ? current.file : '';
+  let stampFile = liveHere ? /** @type {ApprovalStamp} */ (current).file : '';
   if (!liveHere) {
     const refusal = pre.autoRunRefusal({ ...payload, cwd: root }, undefined, flags);
     if (refusal) {
@@ -1517,7 +1652,7 @@ const auto = EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
 // a session nobody is at. It rides AFTER whatever else this expansion injects, so each of those keeps its own shape.
 const BANNER_RE = AUTO_SKILL_RE;   // every family a banner opens can run in auto-run (capture joined 2026-10-17, mode 2026-10-27)
 const BANNER_HEAD = 'Open your reply to this command with these two lines, exactly as written, and never repeat them in a later reply:';
-const tokens = (n) => (n >= 1000000 && n % 1000000 === 0 ? `${n / 1000000}M` : `${Math.round(n / 1000)}k`);
+const tokens = (/** @type {number} */ n) => (n >= 1000000 && n % 1000000 === 0 ? `${n / 1000000}M` : `${Math.round(n / 1000)}k`);
 // A configured auto-compact window this project's own compactions show was not honoured (fresh-session.js
 // compactWindowIgnored - audit 2026-10-20 C10): said ONCE per session, wherever the session first meets it (a compaction
 // start or a banner), naming the documented route that applies a window to the running session. No cause is claimed.
@@ -1547,14 +1682,15 @@ function acwIgnoredNote() {
 }
 // How long auto-run lasts here (hook-prelude.js autoLasts); with no prelude, the session wording.
 const PROJECT_ROOT = () => process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-const lasts = () => { try { return require('./hook-prelude.js').autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
-const standingHere = () => { try { return require('./hook-prelude.js').autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
+const lasts = () => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
+const standingHere = () => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
 // Where the standing auto-run is held, for the run contract: this folder's own mode file, or - mode inheritance D3 - the member's it inherits.
 const standingFile = () => {
   try { const i = require('./mode-settings.js').autoRunInherited(PROJECT_ROOT(), process.env);
     if (i && i.held === 'own') return `${i.from}/.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1 - this folder inherits it`; } catch { /* the own file's wording */ }
   return '.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1';
 };
+/** @param {boolean} autoOn */
 function modeBanner(autoOn) {
   const model = fresh.sessionModelId();
   // the model's own capacity, never a declared default: with none known, no window is quoted and the trigger is said
@@ -1609,7 +1745,7 @@ function firstExpansion() {
   if (EVENT !== 'UserPromptExpansion' || payload.agent_id || !BANNER_RE.test(skill)) return true;
   const sid = String(payload.session_id || '');
   let pre;
-  try { pre = require('./hook-prelude.js'); } catch { return true; }
+  try { pre = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { return true; }
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const runFile = sid ? pre.runMarkerFile(root, sid) : null;
   if (!runFile) return true;
@@ -1626,6 +1762,7 @@ const SAY = firstExpansion();
 const banner = SAY && EVENT === 'UserPromptExpansion' && !payload.agent_id && BANNER_RE.test(skill) && !unattended({ ...payload, session_id: '' })
   ? modeBanner(Boolean(auto) || autoAlreadyOn) : '';
 // Every UserPromptExpansion output goes through here, the banner after the text; `leave` is an exit with nothing else to say.
+/** @param {string} text */
 function expansionOut(text) {
   const body = [text, banner].filter(Boolean).join('\n\n');
   if (body) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: body } }));
@@ -1640,7 +1777,7 @@ function leave() {
 function solveFlowLine() {
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   let state = 'absent';
-  try { state = require('./hook-prelude.js').skillCopyState(root, 'task-solve'); } catch { /* no prelude: none named */ }
+  try { state = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).skillCopyState(root, 'task-solve'); } catch { /* no prelude: none named */ }
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
   const file = state === 'on' || state === 'user-invocable-only'
     ? [nodePath.join(cfg, 'skills', 'task-solve', 'SKILL.md'), nodePath.join(root, '.claude', 'skills', 'task-solve', 'SKILL.md')].find((f) => fs.existsSync(f))
@@ -1703,7 +1840,7 @@ if (EVENT === 'SessionStart') {
   if (boundary && boundary.trigger === 'auto' && boundary.preTokens) recordCompaction(boundary.preTokens, verdict.held);
   // a configured window this compaction (or an earlier one) shows was not honoured is said here, once (C10)
   const acwNote = acwIgnoredNote();
-  const withNote = (t) => (acwNote ? (t ? `${t} ${acwNote}` : acwNote) : t);
+  const withNote = (/** @type {string} */ t) => (acwNote ? (t ? `${t} ${acwNote}` : acwNote) : t);
   // Nobody at the terminal (hook-prelude.js unattended) has nobody to ask: the pointer, never the offer - and the
   // skipped offer leaves its row (review A, M3). A compaction the USER asked for (`/compact`) is no ceiling reached.
   const quiet = !FRESH_OFF && !idle && unattended(payload);
@@ -1794,6 +1931,7 @@ const CHAIN_TAIL = 8 * 1024 * 1024;   // measured over the audited corpus: p90 t
 // call read its own start as a prior run and offered a fresh session inside a fresh session.
 // The other harness-written kinds in the corpus: compact summaries, local-command output and
 // task notifications.
+/** @param {string} line */
 function isHumanTurn(line) {
   let row;
   try { row = JSON.parse(line); } catch { return false; }
@@ -1856,7 +1994,7 @@ function priorOrchestrationRun() {
       if (seenRun && calls >= RUN_MIN_CALLS) return true;
       const c = (JSON.parse(line).message || {}).content;
       const m = re.exec(typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : ''));
-      if (m && isOrchestration(m[1])) { seenRun = true; calls = 0; }
+      if (m && isOrchestration(/** @type {string} */ (m[1]))) { seenRun = true; calls = 0; }
     }
     // The command being judged, not on disk yet, is the human turn after an answered run.
     return EVENT === 'UserPromptExpansion' && seenRun && calls >= RUN_MIN_CALLS;
@@ -1884,7 +2022,7 @@ function chainedOfferSpent() {
   let text;
   try { text = fs.readFileSync(chainedOfferFile(), 'utf8'); } catch { return false; }
   const m = /^size (\d+)/.exec(text.trim());
-  return !m || fresh.askAnsweredSince(parseInt(m[1], 10));
+  return !m || fresh.askAnsweredSince(parseInt(/** @type {string} */ (m[1]), 10));
 }
 // The SIZE offer's re-arm. The denial mandates an AskUserQuestion whose second answer is 'run it
 // here anyway with the cost stated' - and until 0.2.74 nothing honoured that answer: no receipt, no
@@ -1914,6 +2052,7 @@ function sizeOfferAnswered() {
     return at === undefined || fresh.askAnsweredSince(parseInt(at, 10) || 0);
   } catch { return true; }
 }
+/** @param {number} ctx */
 function recordSizeOffer(ctx) {
   try { fs.writeFileSync(sizeOfferFile(), `${ctx} ${fresh.transcriptSize()}`); } catch { /* never let state break the gate */ }
   sweepOffers();
@@ -1921,7 +2060,7 @@ function recordSizeOffer(ctx) {
 // State hygiene when an offer is written (hook-prelude.js sweepStale, audit 2026-10-08 S9): offers past 7 days go.
 function sweepOffers() {
   try {
-    const pre = require('./hook-prelude.js');
+    const pre = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
     if (typeof pre.sweepStale === 'function') pre.sweepStale(envOf(process.env, 'HOOK_LOG_DIR') || require('os').tmpdir(), 'guard-fresh-');
   } catch { /* no prelude: nothing swept */ }
 }
@@ -1934,7 +2073,7 @@ if (payload.agent_id) leave();
 // fresh-session hand-off past the trigger, and the stop contract denies an ask that still carries one.
 if (COMPACT_INSTEAD) {
   let first = true;
-  try { fs.writeFileSync(compactNoteFile(), new Date().toISOString(), { flag: 'wx' }); sweepOffers(); } catch (e) { first = !(e && e.code === 'EEXIST'); }
+  try { fs.writeFileSync(compactNoteFile(), new Date().toISOString(), { flag: 'wx' }); sweepOffers(); } catch (e) { first = !(e && /** @type {NodeJS.ErrnoException} */ (e).code === 'EEXIST'); }
   const note = first ? `${COMPACT_NOTE} So /${skill} puts no fresh-session option in any ask and never ends a turn to move to a new session.` : '';
   if (EVENT === 'UserPromptExpansion') expansionOut(note);
   else if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }));
