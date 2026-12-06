@@ -153,9 +153,9 @@ test('RU-13: alfred-security keeps the secret invariants and points at the guard
         assert.ok(!line.includes(gone), `gone: '${gone}'`);
     assert.ok(line.length <= 750, `the line is ${line.length} chars (821 before)`);
     // what left the line is what the guard prints: the copy-ready route on a denial, --with-sensitive and its path at session start
-    const guard = read('stack', 'hooks', 'guard-secret-value.js');
+    const guard = read('stack', 'hooks', 'guard-secret-value-command.mts');
     assert.ok(guard.includes('runs a copy-ready command in their own terminal'), 'the copy-ready route rides the denial');
-    assert.ok(guard.includes('A command that needs them: node "${__filename}" --with-sensitive -- "<command line>"'), 'the Sensitive data: line names the run and its path');
+    assert.ok(guard.includes('A command that needs them: node "${ENTRY_FILE}" --with-sensitive -- "<command line>"'), 'the Sensitive data: line names the run and its path');
     // `.alfred` as the default data root stays always-on in the docs-root rule
     assert.match(read('stack', 'rules', 'alfred-docs-root.md'), /where `<data root>` is `\.alfred`/);
 });

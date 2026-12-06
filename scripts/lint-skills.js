@@ -2387,13 +2387,13 @@ function main()
         }
     }
 
-    // 31. guard-secret-value.js judges a key by meta/environment.json's `secret_key_pattern`, and layout.mts names a
+    // 31. guard-secret-value-command.mts judges a key by meta/environment.json's `secret_key_pattern`, and layout.mts names a
     //     `.variables` key by it (D7); both ship into projects without meta/, so each carries a copy - and the copy
     //     must be byte-identical, or a key the catalog calls secret is one the guard lets through.
     try
     {
         const envCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8'));
-        for (const file of ['guard-secret-value.js', 'layout.mts'])
+        for (const file of ['guard-secret-value-command.mts', 'layout.mts'])
         {
             const hookSrc = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', file), 'utf8');
             const m = hookSrc.match(/const SECRET_KEY_SOURCE = '([^']*)'/);
@@ -2409,7 +2409,7 @@ function main()
     }
     catch (err)
     {
-        flag(`the secret_key_pattern parity check (guard-secret-value.js, layout.mts) could not read its inputs: ${err.message}`);
+        flag(`the secret_key_pattern parity check (guard-secret-value-command.mts, layout.mts) could not read its inputs: ${err.message}`);
     }
 
     // 29. The capabilities usage policy carries a content stamp, and the stamp matches the block.
@@ -3446,7 +3446,7 @@ function lintHooksEntry(liveIn)
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
     const ENGINES = new Set(['docs.js', 'history.js', 'layout.mts', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.mts', 'fresh-session.mts', 'shell-writes.mts', 'hidden-chars.mts', 'forge.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
-        'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts']);
+        'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts']);
     const wired = new Set();
     for (const [event, blocks] of Object.entries(stack))
         for (const block of blocks)

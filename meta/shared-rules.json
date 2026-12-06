@@ -3882,7 +3882,7 @@
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
-          "file": "stack/hooks/guard-secret-value.js",
+          "file": "stack/hooks/guard-secret-value-command.mts",
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
@@ -5412,7 +5412,7 @@
     "credential-presence-line": {
       "_note": "The sanctioned presence read of a settings file - guard-secret-value.js --presence, pasted as-is, KEY=set (N chars) / KEY=empty (present, no value) / KEY=absent - carried by the command that reports env rows by presence (status). The hook owns the mode; the command restates the call because the two never co-load. The four other commands carried it for the documentation server's key, which left with the server (2026-10-24).",
       "owner": {
-        "file": "stack/hooks/guard-secret-value.js",
+        "file": "stack/hooks/guard-secret-value-command.mts",
         "marker": "--presence <file> [KEY ...]"
       },
       "sites": [
@@ -6502,7 +6502,7 @@
     "credential-literal-shapes": {
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), memory.js to redact what the session start injects, and instrument-tool-usage.js to mask its detail hints.",
       "owner": {
-        "file": "stack/hooks/guard-secret-value.js",
+        "file": "stack/hooks/guard-secret-value-command.mts",
         "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
       },
       "sites": [
@@ -6535,7 +6535,7 @@
     "credential-literal-pem": {
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses.",
       "owner": {
-        "file": "stack/hooks/guard-secret-value.js",
+        "file": "stack/hooks/guard-secret-value-command.mts",
         "marker": "const PEM_PRIVATE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;"
       },
       "sites": [
@@ -8076,7 +8076,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-secret-value.js",
+          "file": "stack/hooks/guard-secret-value-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
@@ -8546,7 +8546,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-secret-value.js",
+          "file": "stack/hooks/guard-secret-value-command.mts",
           "marker": "const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);"
         },
         {

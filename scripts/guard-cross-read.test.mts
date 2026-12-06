@@ -524,7 +524,7 @@ test('the plugin\'s own root is open to read, a sibling folder is not', withFixt
   const plugin = path.dirname(fx.put('plugin-dev/guard-secret-value.js', '// guard\n'));
   const env = { CLAUDE_PLUGIN_ROOT: plugin };
   passes(fx, bash(`node "${path.join(plugin, 'guard-secret-value.js')}" --with-sensitive -- "true"`), env, 'the runner call');
-  passes(fx, read(path.join(plugin, 'guard-secret-value.js')), env, 'a Read inside the plugin root');
+  passes(fx, read(path.join(plugin, 'guard-secret-value-command.mts')), env, 'a Read inside the plugin root');
   asks(fx, bash(`node "${fx.put('other-tool/run.js', '// x\n')}"`), env, 'a sibling folder');
   asks(fx, read(fx.other), env, 'another project');
   asks(fx, bash(`cat ${path.join(plugin, 'guard-secret-value.js')}`), { CLAUDE_PLUGIN_ROOT: fx.at('elsewhere') }, 'with the root elsewhere the folder asks');

@@ -532,7 +532,7 @@ test('RU03: the credentials section keeps its constraints and leaves the ask, th
         'Each rotation option names its site, action and command itself'])
         assert.ok(sec.includes(kept), `the constraint '${kept}' stays`);
     assert.ok(squash(rule('alfred-security')).includes('`guard-secret-value.js` covers those by content'), 'the coverage line is a maintainer note');
-    const guard = read('stack/hooks/guard-secret-value.js');
+    const guard = read('stack/hooks/guard-secret-value-command.mts');
     assert.ok(guard.includes('in this transcript permanently') && !guard.includes('SECRET-READ-ALLOW'), 'the Read ask says what allowing costs, and no receipt is named (swap 1)');
     const stop = read('stack/hooks/guard-stop-contract.js');
     assert.ok(stop.includes('This ask comes once') && stop.includes('guard-stop-contract:rotate in ALFRED_CODE_HOOKS_OFF turns it off'), 'the rotate ask names its switch');

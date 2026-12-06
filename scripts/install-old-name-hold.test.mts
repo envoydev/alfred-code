@@ -46,7 +46,7 @@ const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 const ROOT = '.alfred';
 const { RUN_BOOKS } = dataRoot;
 const INSTALLED = installedPaths({
-    hooks: ['guard-secret-value.js'], engines: ['layout.mts'], modules: [], skills: ['database-security'], agents: ['security-auditor.md'], rules: ['alfred-security.md', 'typescript-conventions.md'],
+    hooks: ['guard-secret-value.js'], engines: ['layout.mts'], modules: ['guard-secret-value-command.mts'], skills: ['database-security'], agents: ['security-auditor.md'], rules: ['alfred-security.md', 'typescript-conventions.md'],
 });
 const refs = (files: [string, string][], installed = INSTALLED) => oldNameReferences(ROOT, files.map(([file, text]) => ({ path: file, text })), { runBooks: RUN_BOOKS, installed });
 
@@ -65,7 +65,7 @@ test('oldNameReferences ignores what the installer wrote: its deny row, its hook
     const deny = '{"permissions":{"deny":["Read(.secrets)","Read(.sensitive-data)"]}}';
     assert.deepStrictEqual(refs([
         ['.claude/settings.local.json', deny],
-        ['.claude/hooks/guard-secret-value.js', "const OLD = '.sensitive-data';"],
+        ['.claude/hooks/guard-secret-value-command.mts', "const OLD = '.sensitive-data';"],
         ['.claude/hooks/layout.mts', "const OLD = '.sensitive-data';"],
         ['.claude/rules/alfred-security.md', 'the `.sensitive-data` file'],
         ['.claude/rules/typescript-conventions.md', 'the `.sensitive-data` file'],
@@ -99,7 +99,7 @@ test('a user hook, command or skill under .claude that names the old store holds
         ['.claude/hooks/mine.sh', '. .alfred/.sensitive-data'],
         ['.claude/commands/load.md', 'read .alfred/.sensitive-data'],
         ['.claude/skills/own-skill/SKILL.md', 'keys in .alfred/.sensitive-data'],
-        ['.claude/hooks/guard-secret-value.js', "const OLD = '.sensitive-data';"],
+        ['.claude/hooks/guard-secret-value-command.mts', "const OLD = '.sensitive-data';"],
         ['.claude/rules/alfred-security.md', 'the `.sensitive-data` file'],
     ]), ['.claude/commands/load.md', '.claude/hooks/mine.sh', '.claude/skills/own-skill/SKILL.md']);
 });

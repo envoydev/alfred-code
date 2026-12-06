@@ -47,7 +47,7 @@ function oldLayout(repo: string, { recorded = false }: { recorded?: boolean } = 
 {
     for (const rel of [
         '.claude/agents/aspnet-implementer.md', '.claude/agents/code-analyzer.md', '.claude/agents/my-own-seat.md',
-        '.claude/hooks/guard-secret-value.js', '.claude/hooks/require-convention-skill.js', '.claude/hooks/my-own-hook.js',
+        '.claude/hooks/guard-secret-value.js', '.claude/hooks/guard-secret-value-command.mts', '.claude/hooks/require-convention-skill.js', '.claude/hooks/my-own-hook.js',
         '.claude/skills/frontend/SKILL.md', '.claude/skills/my-own-skill/SKILL.md',
         '.claude/rules/house-baseline.md', '.claude/rules/my-own-rule.md',
     ]) write(repo, rel);
@@ -94,6 +94,7 @@ for (const action of ['update', 'install'])
         assert.ok(r.has('.claude/agents/aspnet-implementer.md'), 'an unrecorded core-seat file is the project\'s own and is kept');
         assert.match(out, /!! agent kept: aspnet-implementer\.md - a project seat of that name the stamp does not record/);
         assert.ok(!r.has('.claude/hooks/guard-secret-value.js'), 'a plugin-carried hook copy survived');
+        assert.ok(!r.has('.claude/hooks/guard-secret-value-command.mts'), 'a plugin-carried hook module survived');
         assert.ok(!r.wired.includes('guard-secret-value.js'), 'the pruned hook is still wired');
         assert.ok(r.has('.claude/agents/my-own-seat.md') && r.has('.claude/hooks/my-own-hook.js'), "the user's own seat or hook was pruned");
         assert.ok(r.wired.includes('my-own-hook.js'), "the user's own hook was unwired");
