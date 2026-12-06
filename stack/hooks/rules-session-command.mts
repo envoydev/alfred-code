@@ -272,7 +272,7 @@ function memberChildren(project: string, env: NodeJS.ProcessEnv = process.env): 
 {
     try
     {
-        const layout = require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js');
+        const layout = require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts');
         const file = require(path.join(import.meta.dirname, 'workspace-file.mts')) as typeof import('./workspace-file.mts');
         if (!layout.workspaceOn({ env, projectRoot: project })) return [];
         const read = file.readRecord(path.join(project, layout.dataRootOf(project, { env })));
@@ -337,7 +337,7 @@ function projectOf(start: string, prelude: Prelude | null): string | null
         if (!fs.existsSync(path.join(at, ...STAMP))) continue;
         // W3: a folder the stamped one's record ignores (or a record nobody can read) is sent nothing.
         const file = require(path.join(import.meta.dirname, 'workspace-file.mts')) as typeof import('./workspace-file.mts');
-        const { pathKey } = require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js');
+        const { pathKey } = require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts');
         const read = file.readRecord(path.join(at, '.alfred'));
         if (read.state === 'garbage' || file.covered(read.record.ignoredChildren, pathKey(at), pathKey(start))) return null;
         return at;
@@ -350,7 +350,7 @@ function projectOf(start: string, prelude: Prelude | null): string | null
 // `prelude` can be handed in (W3's keepRules): the installer walks with a stub, never loading hook-prelude.js into its process.
 export function rulesFor(start: string, env: NodeJS.ProcessEnv = process.env, { host = 'claude', prelude = loadPrelude() }: { host?: string; prelude?: Prelude | null } = {}): RuleSet
 {
-    const layout = require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js');
+    const layout = require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts');
     let from = path.resolve(start);
     try { from = fs.realpathSync.native(from); } catch { /* as given */ }
     const out: RuleSet = { project: projectOf(from, prelude), hasStore: false, always: [], scoped: [], natives: [], notes: [] };
@@ -451,7 +451,7 @@ export function main(argv: string[] = process.argv, env: NodeJS.ProcessEnv = pro
     if (session && part === 1)
         try
         {
-            const dir = (require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).statsPath(rules.project, ['hook-blocks'], env);
+            const dir = (require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).statsPath(rules.project, ['hook-blocks'], env);
             fs.mkdirSync(dir, { recursive: true });
             fs.appendFileSync(path.join(dir, `${session}.jsonl`), `${JSON.stringify({ ts: new Date().toISOString(), hook: 'rules-session.js', event, mode: 'probe',
                 kind: 'rules-push', chars: out.parts.join('').length, parts: out.parts.length, unsent: out.unsent.length, source: input.source,
@@ -466,10 +466,11 @@ export function main(argv: string[] = process.argv, env: NodeJS.ProcessEnv = pro
 // main starts after this module has finished evaluating: the PreToolUse branch loads rules-summary.mts, which requires this module back,
 // and an ES module still evaluating cannot be required (ERR_REQUIRE_CYCLE_MODULE). A throw outside the fail-open try is an unhandled
 // rejection - the stack on stderr, exit 1, as the uncaught throw it was. runGuard awaits `ran`, so an exit inside it is still its verdict.
-export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() =>
+export let ran: Promise<void> | undefined;
+if (IS_MAIN) ran = Promise.resolve().then(() =>
 {
     const prelude = loadPrelude();
     // The empty argv: `--part` is no CLI call. setUp: false: a never set-up repository below a stamped root is served.
     try { if (!(prelude && prelude.standDown('rules-session', process.env, [], { setUp: false }))) main(); } catch { /* fail open */ }
     process.exit(0);
-}) : undefined;
+});
