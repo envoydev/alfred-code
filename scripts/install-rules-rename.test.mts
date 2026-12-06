@@ -55,7 +55,7 @@ const SEL = `skill markdown-style\nrule markdown-docs\n${SHIPPED.map((n) => `rul
 // The install is the walk's; the update is what /alfred-code:update runs - the read-back of what is on disk.
 const UPDATE = (scope = 'project') => ['--scope', scope, '--installed-only'];
 const GENERATED = ['agent-capabilities', 'related-context', 'architecture', 'run-book'];
-// The name each generated pointer carries since the 2026-10-13 rename (selection.js GENERATED_RULES).
+// The name each generated pointer carries since the 2026-10-13 rename (selection.mts GENERATED_RULES).
 const NOW: Record<string, string> = { 'agent-capabilities': 'alfred-agent-awareness', 'related-context': 'alfred-related-context', architecture: 'alfred-architecture', 'run-book': 'alfred-project-awareness' };
 const body = (n: string) => `---\ndescription: generated ${n}\n---\n\n${n} body - kept byte for byte\n`;
 
@@ -538,7 +538,7 @@ test('a project holding both legacy spellings: the 2.3.x file moves, the older 2
 
 test('the generated set is named, never a prefix: no shipped rule takes a generated name, and every generated name is excluded', () =>
 {
-    const { GENERATED_RULES, RULE_EXCLUDE } = require('./install/selection.js') as typeof import('./install/selection.js');
+    const { GENERATED_RULES, RULE_EXCLUDE } = require('./install/selection.mts') as typeof import('./install/selection.mts');
     assert.deepStrictEqual(GENERATED_RULES, NOW);
     for (const f of fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'rules')))
         assert.ok(!RULE_EXCLUDE.test(f.replace(/\.md$/, '')), `${f} is a shipped rule under a generated name`);

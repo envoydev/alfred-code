@@ -1405,7 +1405,7 @@ test('F22: --deal fresh rules prints only deal lines; a bad mode or layer exits 
 test('stack-select: withAlways joins the locked hooks, so an emitted selection carries both', () =>
 {
     const { withAlways, emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
-    const { LOCKED_HOOKS } = require('./install/selection.js') as typeof import('./install/selection.js');
+    const { LOCKED_HOOKS } = require('./install/selection.mts') as typeof import('./install/selection.mts');
     const joined = withAlways({ rules: [], skills: [], hooks: ['guard-ungated-commit'] }, {});
     assert.ok(joined.hooks);
     assert.deepStrictEqual(joined.hooks.sort(), [...LOCKED_HOOKS, 'guard-ungated-commit'].sort());
@@ -1422,7 +1422,7 @@ test('stack-select: the hooks layer shows both hooks locked', () =>
     const layer = ['--table', 'hooks'];
     const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, ...layer], { encoding: 'utf8' });
     const rowOf = (n: string) => out.split('\n').find((l) => l.split('|')[1] && (l.split('|')[1] as string).trim() === n) || '';
-    for (const h of (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS) assert.match(rowOf(h), /\blocked\b/, h);
+    for (const h of (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS) assert.match(rowOf(h), /\blocked\b/, h);
     assert.doesNotMatch(rowOf('guard-ungated-commit'), /\blocked\b/);
     fs.rmSync(dir, { recursive: true, force: true });
 });

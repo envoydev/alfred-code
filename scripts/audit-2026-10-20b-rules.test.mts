@@ -66,7 +66,7 @@ test('R4: the markdown carve-out names every generated rule and no shipped one',
     assert.ok(injected('markdown-docs').includes(names), 'the rule');
     assert.ok(flat(read('stack/skills/markdown-style/SKILL.md')).includes(names), 'the skill restatement');
     assert.ok(!/alfred-architecture/.test(injected('markdown-docs')), 'the retired marker is no generated rule a capture writes');
-    const { RULE_EXCLUDE } = require('./install/selection.js') as typeof import('./install/selection.js');
+    const { RULE_EXCLUDE } = require('./install/selection.mts') as typeof import('./install/selection.mts');
     assert.ok(RULE_EXCLUDE.test('alfred-architecture') && RULE_EXCLUDE.test('alfred-awareness'), 'the installer treats them as generated');
     assert.ok(!RULE_EXCLUDE.test('alfred-preferences'), 'the preferences rule is shipped');
 });

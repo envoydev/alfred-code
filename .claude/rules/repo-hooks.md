@@ -68,7 +68,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   by `hook-prelude.test.mts`: `guard-answer-length` and `guard-answer` still switch communication-reminder off - audit 2026-10-20 and the rename of 2026-11-22, the hooks track's
   minor list). A value may name a PART (E-batch B-m6): `memory-session` -> `preferences-session:host`, where the retired
   hook's host traps live on - `partOff` reads the old name as that part, `hookDisabled` never as a whole hook, the settings
-  writer re-spells a stored one, and `selection.js` keeps it out of every hook name and selection line.
+  writer re-spells a stored one, and `selection.mts` keeps it out of every hook name and selection line.
   3.11.0's scoring rename leaves six old-name readers, each marked `until 4.0.0` so 4.0.0 finds them with one grep
   (the sixth, `scripts/install/workspace.js envPlan`, judges a 2.12 settings key under its new name before the rename pass):
   `layout.mts OLD_KEYS` (the four variables), the `guard-answer:scorer` / `guard-answer:scoring` (now `communication-reminder:scoring`) and `guard-stop-contract:scorer` rows of

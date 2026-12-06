@@ -698,7 +698,7 @@ function nameForeignRefs({ projectRoot, base, keys, label = 'awareness', late = 
     const rel = (file) => path.relative(projectRoot, file).split(path.sep).join('/');
     /** @type {string[]} */
     const named = [];
-    for (const file of require('./selection.js').foreignRefFiles(projectRoot, base))
+    for (const file of require('./selection.mts').foreignRefFiles(projectRoot, base))
     {
         let text;
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }

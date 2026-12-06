@@ -71,7 +71,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   migration still moves, the loose legacy `ORIENTATION.md`, `.branches`, any folder holding a `watch.json`): a hand-set root may be a
   folder the project uses too (`docs/`), so its other files stay and are named. One step: `git mv` for tracked files
   (history kept, staged as renames), a rename for the rest, every file put back on any failure, the rule re-stamped -
-  with every generated pointer rule (`selection.js` GENERATED_RULES, and an older install's `project-code-style`) that names the old root,
+  with every generated pointer rule (`selection.mts` GENERATED_RULES, and an older install's `project-code-style`) that names the old root,
   which a capture baked in literally (`selection.respellDocsRoot`, M11) - and a restart named; the old root's own
   `.gitignore`, when it holds a text the stack wrote, goes with it (`git rm` where tracked). A move keeps what git
   saw: an old root git ignored, with nothing tracked, becomes a `local` root. A CLASH (a file at both places) moves

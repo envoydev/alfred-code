@@ -1423,7 +1423,7 @@ function stampedAncestors(projectRoot, { env = process.env, exec = runtime.execC
 /** @param {string} ancestorRoot @param {{ childIgnores?: Ignore[], nearer?: string[] }} [options] @returns {string[]} */
 function ancestorExcludes(ancestorRoot, { childIgnores = [], nearer = [] } = {})
 {
-    const { GENERATED_FILES } = require('./selection.js');
+    const { GENERATED_FILES } = require('./selection.mts');
     const seeds = require('./seeds.js');
     const { hashItem } = require('./library.js');
     const claudeDir = path.join(ancestorRoot, '.claude');
@@ -1883,7 +1883,7 @@ function recordWord({ projectRoot, env = process.env, dataRoot, parentLines, ign
 /** @param {Record<string, string[] | undefined>} lists @returns {string[]} */
 function listLines(lists)
 {
-    const { CATEGORY } = require('./selection.js');
+    const { CATEGORY } = require('./selection.mts');
     return uniqSorted(Object.entries(CATEGORY).flatMap(([key, c]) => (lists[key] || []).map((e) => `${c.line} ${c.name(e)}`)));
 }
 

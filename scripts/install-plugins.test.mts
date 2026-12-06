@@ -1297,7 +1297,7 @@ test('seed update --installed-only: a pre-11b hooks-copy-route install - its pic
     });
     const run = (kept: string[], off?: string[], route?: string) => seedRun('update', 'skill markdown-style\n', { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, plugins: listing, args: ['--installed-only'], prepare: layout(kept, off, route), inspect }).result;
     const kept = ['guard-protected-force-push', 'guard-secret-value'];
-    const locked = (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
+    const locked = (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
     const two = run(kept);
     const held = [...kept, ...locked];
     assert.deepStrictEqual(two.onDisk, held.map((h) => `${h}.js`).sort(), 'the picked hooks and the locked two stay copied');
@@ -1377,7 +1377,7 @@ test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a
     assert.ok(MODULES.every((m) => stepAt(two.steps, 0).files.includes(m)), 'the copy route copies its modules');
     assert.deepStrictEqual(stepAt(two.steps, 1).files.filter((f) => MODULES.includes(f) || shipped.includes(f.replace(/\.js$/, ''))), [],
         'the plugin route leaves no copied hook and no copy-route module behind');
-    const held = [...kept, ...(require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS];   // stage 4c: the locked hooks ride every selection
+    const held = [...kept, ...(require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS];   // stage 4c: the locked hooks ride every selection
     assert.deepStrictEqual(hooksIn(stepAt(two.steps, 2)), held.map((h) => `${h}.js`).sort(), 'back on the copies: the hooks the plugin route ran');
     assert.deepStrictEqual(stepAt(two.steps, 2).off, shipped.filter((h) => !held.includes(h)).sort(), 'and the rest stay named off');
 
@@ -1392,7 +1392,7 @@ test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a
     {
         const none = seedRun(actions, 'skill markdown-style\nhook none\n', { plugins: listing, env, args: actions.map((a): string[] => (a === 'install' ? [] : ['--installed-only'])), each: read });
         const last = stepAt(none.steps, none.steps.length - 1);
-        const locked = (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
+        const locked = (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
         assert.deepStrictEqual(hooksIn(last), locked.map((h) => `${h}.js`).sort(), `${env.length} steps: the None holds`);
         assert.deepStrictEqual(last.off, shipped.filter((h) => !locked.includes(h)).sort(), `${env.length} steps: every other hook named off`);
     }
@@ -1623,7 +1623,7 @@ test('seed: a copy-route None survives a plugin-route run that dies after the ma
 {
     const s = hooksRouteSandbox('m9-', 'skill markdown-style\nhook none\n');
     const fullCopy = { ...s.env, ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-    const locked = (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS.map((h) => `${h}.js`);   // stage 4c: copied on every selection
+    const locked = (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS.map((h) => `${h}.js`);   // stage 4c: copied on every selection
     const stackHooks = () => s.onDisk().filter((f) => !HOOK_ENGINES.includes(f) && !(require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes(f) && !locked.includes(f));
     try
     {

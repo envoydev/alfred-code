@@ -12,7 +12,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { loadManifest } from './install/manifest.mts';
 import type { Manifest, StackNames } from './install/manifest.mts';
-import selection from './install/selection.js';
+import * as selection from './install/selection.mts';
 import * as placement from './plugin-placement.mts';
 import * as stackSelect from './stack-select-command.mts';
 import graphJson from '../meta/stack-graph.json' with { type: 'json' };
@@ -56,7 +56,7 @@ interface Inventory
 }
 interface RenameOptions { renamed: Partial<Manifest['renamed']>; log?: Log; said?: Set<string> }
 interface FormerPicksInput { lines?: string[]; listing?: ListingRow[]; lastVersion?: string; compare?: (a: string, b: string) => number; log?: Log; said?: Set<string> }
-// install/selection.js and the other CommonJS modules have inferred types that do not hold here (a default of `[]` reads as
+// install/selection.mts and the other CommonJS modules have inferred types that do not hold here (a default of `[]` reads as
 // `never[]`): the members this file uses.
 interface SelectionApi
 {

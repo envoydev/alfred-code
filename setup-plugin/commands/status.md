@@ -238,7 +238,7 @@ release's whole hook catalog (the stamp's `shipped-hooks:` line) MINUS the names
 wired ones), `.claude/hooks/*.js` bare basenames, excluding the engines (`docs`, `handoff`,
 `layout`, `history`, `fresh-session`, `shell-writes`, `hidden-chars`, `forge`, and an older install's `memory`), the shared `hook-prelude`, the dispatchers
 (`shell-guards`, `file-guards`) and the generated legacy `inject-code-style.js` - `HOOK_EXCLUDE` in
-`scripts/install/selection.js` is the list. On the plugin route the `wired` column reads `plugin` for every row and the
+`scripts/install/selection.mts` is the list. On the plugin route the `wired` column reads `plugin` for every row and the
 matcher comes from the release catalog; a row named in `ALFRED_CODE_HOOKS_OFF` reads `off (env)` - except
 `rules-session` and `guard-config-protection`, which every install carries: named there, they read `locked`.
 On the copy route the set is joined against the scope file's `hooks` block:

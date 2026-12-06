@@ -223,7 +223,7 @@ export function removeScopedMcp({ mcpAt = {}, readAt, cli, log = () => {}, note 
 interface AwarenessState { composeAwarenessRule(options: { projectRoot: string; docs: string }): { text: string } }
 export function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPath, log }: { claudeDir: string; projectRoot: string; sourceDir: string; docsPath: string; log: Log }): void
 {
-    const { GENERATED_FILES } = require('./selection.js') as typeof import('./selection.js');
+    const { GENERATED_FILES } = require('./selection.mts') as typeof import('./selection.mts');
     // The awareness rule of a root with a child carries the child-wins line; the record that says so may be gone by now.
     const { CHILD_WINS_LINE } = require('./native-rules-constants.mts') as typeof import('./native-rules-constants.mts');
     const norm = (text: unknown): string => String(text).replace(/\r\n/g, '\n').replace(`${CHILD_WINS_LINE}\n`, '').replace(/\n+$/, '\n');

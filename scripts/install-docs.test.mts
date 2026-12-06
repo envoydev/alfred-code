@@ -17,7 +17,7 @@ import { isolateHookSuite } from './hook-test-env.mts';
 isolateHookSuite();
 const require = createRequire(import.meta.url);
 
-// The members of ./install/docs.js and ./install/selection.js this file uses, typed by hand: the modules are plain JavaScript
+// The members of ./install/docs.js and ./install/selection.mts this file uses, typed by hand: the modules are plain JavaScript
 // whose inferred types do not hold in a test that feeds them partial input and stub spawns.
 type Log = (message: string) => unknown;
 interface SpawnResult { status: number | null; stdout: string; error?: Error }
@@ -436,8 +436,8 @@ test('D6: nothing named and nothing thrown with the watch present, with no quali
 // move carried it to .alfred/docs/ that way; only its capture moved it, and a capture never re-runs by itself. Its
 // always-on pointer rule and the project's AGENTS.md named the loose path, so a bare move would leave them dangling.
 const RC_RULE = (p: string) => `---\ndescription: generated\n---\n\nEverything past awareness lives in the committed \`${p}\`; read it when a task touches a seam.\n`;
-const rulesOf = (root: string) => (require('./install/selection.js') as SelectionApi).generatedRules(root);
-const instructionsOf = (root: string) => (require('./install/selection.js') as SelectionApi).instructionFiles(root);
+const rulesOf = (root: string) => (require('./install/selection.mts') as SelectionApi).generatedRules(root);
+const instructionsOf = (root: string) => (require('./install/selection.mts') as SelectionApi).instructionFiles(root);
 
 test('migration: the orientation doc loose at the docs root moves on to awareness/, its pointer rule follows, the project\'s AGENTS.md is named, and a re-run is quiet', () =>
 {
@@ -748,7 +748,7 @@ test('awareness: an old folder kept by a file the move does not take is named, e
 // run, a docs-root move included, so the generated-rule re-stamp never touches it.
 test('preferences: the shipped rule is the copy step\'s to render, so a docs-root move leaves it alone', () =>
 {
-    const { respellDocsRoot } = require('./install/selection.js') as SelectionApi;
+    const { respellDocsRoot } = require('./install/selection.mts') as SelectionApi;
     const root = project({});
     const rulePath = path.join(root, '.claude/rules/alfred-preferences.md');
     write(root, '.claude/rules/alfred-preferences.md', 'The docs in `.claude/docs/preferences/` bind every session.\n');
@@ -760,7 +760,7 @@ test('preferences: the shipped rule is the copy step\'s to render, so a docs-roo
 
 test('awareness: a docs-root move re-stamps the rule\'s import lines and the inventory doc, relative or absolute', () =>
 {
-    const { respellDocsRoot } = require('./install/selection.js') as SelectionApi;
+    const { respellDocsRoot } = require('./install/selection.mts') as SelectionApi;
     const { composeAwarenessRule } = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts') as typeof import('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const root = project({ files: {
         '.claude/docs/awareness/AGENTS-AWARENESS.md': '# x\n',

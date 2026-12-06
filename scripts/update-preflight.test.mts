@@ -905,7 +905,7 @@ test('--respell: the project\'s own instruction file gets a per-line plan, and -
         assert.strictEqual(fs.readFileSync(path.join(dir, '.claude', 'AGENTS.md'), 'utf8'), own, 'a dry run writes nothing');
         // the installer's `!!` line counts the same hits the plan lists
         const logs: string[] = [];
-        (require('./install/selection.js') as RespellRenamedModule).respellRenamed({ projectRoot: dir, renamed, log: (m) => logs.push(m), note: () => {} });
+        (require('./install/selection.mts') as RespellRenamedModule).respellRenamed({ projectRoot: dir, renamed, log: (m) => logs.push(m), note: () => {} });
         assert.ok(logs.some((l) => l.includes('.claude/AGENTS.md is yours and names 1 old stack name(s)') && l.includes('update-preflight.js --respell')), logs.join('\n'));
         const applied = run(['--respell', '--apply', '--root', dir]).out;
         assert.match(applied, /^respelled: \.claude\/AGENTS\.md - 1 line\(s\)$/m, applied);

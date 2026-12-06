@@ -12,7 +12,7 @@ import test, { type TestContext } from 'node:test';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
 import * as rt from './install/runtime.mts';
-import selectionLib from './install/selection.js';
+import * as selectionLib from './install/selection.mts';
 import * as stampModule from './install/stamp-command.mts';
 import variablesModule from './install/variables.js';
 import workspaceModule from './install/workspace.js';

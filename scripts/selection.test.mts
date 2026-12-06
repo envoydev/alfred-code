@@ -185,7 +185,7 @@ test('environment catalog: a renamed key is declared on both sides', () =>
 // under its new name and its old one, and the two new docs beside it; never the user's own file.
 test('awarenessDocs: the split docs and the run book under either name', () =>
 {
-    const { awarenessDocs } = require('./install/selection.js') as typeof import('./install/selection.js');
+    const { awarenessDocs } = require('./install/selection.mts') as typeof import('./install/selection.mts');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'selection-aware-'));
     try
     {
@@ -201,7 +201,7 @@ test('awarenessDocs: the split docs and the run book under either name', () =>
 // Workspace stage 4c, Task 4: the rule loader and the config guard are locked hooks - no selection leaves them out.
 test('selection: applySelection keeps both locked hooks when the picked set names other hooks only', () =>
 {
-    const { applySelection, LOCKED_HOOKS, lockedLines } = require('./install/selection.js') as typeof import('./install/selection.js');
+    const { applySelection, LOCKED_HOOKS, lockedLines } = require('./install/selection.mts') as typeof import('./install/selection.mts');
     assert.deepStrictEqual(LOCKED_HOOKS, ['rules-session', 'guard-config-protection']);
     const lists = { hooks: ['guard-ungated-commit.js::Bash', 'rules-session.js::SessionStart', 'rules-session.js::Read', 'guard-config-protection.js::Write', 'guard-secret-value.js::Bash'] };
     assert.deepStrictEqual(applySelection(lists, new Set(['hook guard-ungated-commit'])).hooks, lists.hooks.filter((e) => !e.startsWith('guard-secret-value')));

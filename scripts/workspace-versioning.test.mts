@@ -11,7 +11,7 @@ import * as layoutModule from '../stack/hooks/layout.mts';
 import workspaceModule from './install/workspace.js';
 import * as stampModule from './install/stamp-command.mts';
 import variablesModule from './install/variables.js';
-import selection from './install/selection.js';
+import * as selection from './install/selection.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 

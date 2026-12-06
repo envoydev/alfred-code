@@ -1,5 +1,3 @@
-// @ts-check
-'use strict';
 // THE SELECTION - which of the six manifest lists this run actually installs.
 //
 // Two ways in, and they meet in the same filter:
@@ -24,65 +22,65 @@
 //     the shipped list once read as a drop of everything, and an always rule never arrived. From
 //     2.1.0 the always SKILLS are copies too, adopted the same way; an always SEAT rides the core and
 //     is adopted unless the user denied it.
-const fs = require('node:fs');
-const path = require('node:path');
-const { readInstalled, stampCarried, splitPick, homeOf, stackSeat } = require('../derive-state-command.mts');
-const { hookDisabled, envOf } = require('../../stack/hooks/hook-prelude.mts');
-const { BRAND, rowOn } = require('./brand.mts');
-const { USER_OFF_WINS, corePluginOn, rowsOn } = require('./plugins-command.mts');
-const { stackNames } = require('./manifest.mts');
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { readInstalled, stampCarried, splitPick, homeOf, stackSeat } from '../derive-state-command.mts';
+import type { ItemKind } from '../derive-state-command.mts';
+import { hookDisabled, envOf } from '../../stack/hooks/hook-prelude.mts';
+import { BRAND, rowOn } from './brand.mts';
+import { USER_OFF_WINS, corePluginOn, rowsOn } from './plugins-command.mts';
+import type { RouteFlags as Routes, IsOn, Logger } from './plugins-command.mts';
+import { stackNames } from './manifest.mts';
+import type { Layer, Picks as Lists, Graph, GraphNode } from '../stack-select-command.mts';
+import type { Keys } from './docs.js';
 
-/** @typedef {import('./plugins-command.mts').RouteFlags} Routes */
-/** @typedef {{ name: string, marketplace?: string, version?: string, scope?: string, enabled?: boolean }} PluginRow - a row of `claude plugin list --json`, as brand.mts rowOn reads it */
-/** @typedef {import('./plugins-command.mts').IsOn} IsOn */
-/** @typedef {import('./plugins-command.mts').Logger} Logger */
-/** @typedef {import('../stack-select-command.mts').Layer} Layer */
-/** @typedef {import('../stack-select-command.mts').Picks} Lists - a list of entries per layer, any layer may be absent */
-/** @typedef {{ [L in Layer]: string[] }} FullLists */
-/** @typedef {import('../stack-select-command.mts').Graph} Graph */
-/** @typedef {import('../stack-select-command.mts').GraphNode} GraphNode */
-/** @typedef {'skills' | 'agents' | 'rules' | 'mcps' | 'plugins'} ClosureLayer */
-/** @typedef {import('./docs.js').Keys} Keys */
-/** @typedef {Parameters<typeof stackNames>[0]} Manifest */
-/** @typedef {ReturnType<typeof stackNames>} StackNames */
-/** @typedef {import('node:fs').Dirent} Dirent */
-/** @typedef {import('../derive-state-command.mts').ItemKind} ItemKind */
-/** @typedef {Record<string, string[] | undefined>} Picked - a stamp's picks, a list per kind */
-/** @typedef {{ skills?: Record<string, string> | undefined, agents?: Record<string, string> | undefined, rules?: Record<string, string> | undefined, mcps?: Record<string, string> | undefined, hooks?: Record<string, string> | undefined, topics?: Record<string, string> | undefined }} Renamed - the manifest's old -> new maps */
-/** @typedef {{ renamed?: Renamed | null | undefined, log?: Logger | undefined, said?: Set<string> | undefined }} RenameOptions */
-/** @typedef {RenameOptions & { sharedOnly?: string[] | undefined }} DenyOptions */
-/** @typedef {{ permissions?: { deny?: unknown } | undefined, env?: Record<string, unknown> | undefined, hooks?: unknown, [key: string]: unknown }} Settings */
-/** @typedef {{ file: string, line: number, before: string, after: string, names: [string, string][] }} PlanRow - one line a re-spelling would change */
-/** @typedef {{ lines: string[], closeFrom: string[], parked: string[], deny: unknown[], offCopies: string[], installed: boolean, answered: { hooks: boolean, agents: boolean }, blind?: boolean }} ReadBack */
+const require = createRequire(import.meta.url);
+
+/** A row of `claude plugin list --json`, as brand.mts rowOn reads it. */
+export type PluginRow = { name: string; marketplace?: string; version?: string; scope?: string; enabled?: boolean };
+export type { Routes, IsOn, Logger, Layer, Lists, Graph, GraphNode, Keys, ItemKind };
+export type FullLists = { [L in Layer]: string[] };
+export type ClosureLayer = 'skills' | 'agents' | 'rules' | 'mcps' | 'plugins';
+export type Manifest = Parameters<typeof stackNames>[0];
+export type StackNames = ReturnType<typeof stackNames>;
+export type Dirent = import('node:fs').Dirent;
+/** A stamp's picks, a list per kind. */
+export type Picked = Record<string, string[] | undefined>;
+/** The manifest's old -> new maps. */
+export type Renamed = { skills?: Record<string, string> | undefined; agents?: Record<string, string> | undefined; rules?: Record<string, string> | undefined; mcps?: Record<string, string> | undefined; hooks?: Record<string, string> | undefined; topics?: Record<string, string> | undefined };
+export type RenameOptions = { renamed?: Renamed | null | undefined; log?: Logger | undefined; said?: Set<string> | undefined };
+export type DenyOptions = RenameOptions & { sharedOnly?: string[] | undefined };
+export type Settings = { permissions?: { deny?: unknown } | undefined; env?: Record<string, unknown> | undefined; hooks?: unknown; [key: string]: unknown };
+/** One line a re-spelling would change. */
+export type PlanRow = { file: string; line: number; before: string; after: string; names: [string, string][] };
+export type ReadBack = { lines: string[]; closeFrom: string[]; parked: string[]; deny: unknown[]; offCopies: string[]; installed: boolean; answered: { hooks: boolean; agents: boolean }; blind?: boolean };
 
 // The rules a capture GENERATES into a project, by name - a list, never a prefix: the 2026-10-13 rename (the user's
 // to-do: the alfred-project-* rules to alfred-*, the run book to alfred-project-awareness, agent capabilities to
 // alfred-agent-awareness - three of which alfred-awareness replaced on 2026-10-16) left them beside the shipped alfred-*.md baseline, so a pattern would take one for the
 // other. Keyed by the name the stack generated first (`baseline-project-<key>`, then `alfred-project-<key>`), which
 // moveGeneratedRules carries forward; project-code-style is the code-style capture's (now /capture-awareness project-code-style) and never moved.
-const GENERATED_RULES = { 'agent-capabilities': 'alfred-agent-awareness', 'related-context': 'alfred-related-context', architecture: 'alfred-architecture', 'run-book': 'alfred-project-awareness' };
-const GENERATED_RULE_NAMES = /** @type {(keyof typeof GENERATED_RULES)[]} */ (Object.keys(GENERATED_RULES));
+export const GENERATED_RULES = { 'agent-capabilities': 'alfred-agent-awareness', 'related-context': 'alfred-related-context', architecture: 'alfred-architecture', 'run-book': 'alfred-project-awareness' };
+const GENERATED_RULE_NAMES = Object.keys(GENERATED_RULES) as (keyof typeof GENERATED_RULES)[];
 // Newest legacy spelling first: a project holding both moves the newer file, and the older one is judged against it.
-/** @type {[string, string][]} */
-const LEGACY_GENERATED = GENERATED_RULE_NAMES.flatMap((key) => [[`alfred-project-${key}`, GENERATED_RULES[key]], [`baseline-project-${key}`, GENERATED_RULES[key]]]);
+const LEGACY_GENERATED: [string, string][] = GENERATED_RULE_NAMES.flatMap((key) => [[`alfred-project-${key}`, GENERATED_RULES[key]], [`baseline-project-${key}`, GENERATED_RULES[key]]]);
 // The one awareness rule replaced three of them (the user's ruling of 2026-10-16): the capture-awareness script writes it,
 // and an update writes it from the moved docs (docs.js migrateAwareness). Its successors are named here for the text
 // re-spell alone - the files are moved by migrateAwareness, never by moveGeneratedRules, since `alfred-project-awareness`
 // is itself a current name there.
 const AWARENESS_RULE = 'alfred-awareness';
-/** @type {Record<string, string>} */
-const AWARENESS_SUCCEEDS = { 'alfred-agent-awareness': AWARENESS_RULE, 'alfred-project-awareness': AWARENESS_RULE, 'alfred-related-context': AWARENESS_RULE };
+const AWARENESS_SUCCEEDS: Record<string, string> = { 'alfred-agent-awareness': AWARENESS_RULE, 'alfred-project-awareness': AWARENESS_RULE, 'alfred-related-context': AWARENESS_RULE };
 // `alfred-preferences` is no generated rule since 2026-10-21: it ships, and a capture's copy is taken over by the library
 // copy. `project-code-style` is no longer written (the code style is preferences/PROJECT-CODE-PREFERENCES.md, which
 // docs.js migratePreferences moves), but a copy the update kept as the project's own stays out of the read-back's picks.
-const GENERATED_FILES = new Set([...Object.values(GENERATED_RULES), AWARENESS_RULE, 'project-code-style', ...LEGACY_GENERATED.filter(([old]) => old.startsWith('alfred-project-')).map(([old]) => old)]);
+export const GENERATED_FILES = new Set([...Object.values(GENERATED_RULES), AWARENESS_RULE, 'project-code-style', ...LEGACY_GENERATED.filter(([old]) => old.startsWith('alfred-project-')).map(([old]) => old)]);
 // The awareness docs an update re-spells beside the generated rules: the capture writes them, so they name the stack's
 // own skills and docs root too - the run book under either name (the 2026-10-29 split renamed it), never the user's own
 // USER-AWARENESS.md, which the stack never writes. `agentsOnly`: the inventory alone, which names the seats.
 const AWARENESS_DOCS = ['AGENTS-AWARENESS.md', 'PROJECT-INFO-AWARENESS.md', 'RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md', // the run book's legacy name
     'RESOURCES-AWARENESS.md', 'RELATED-PROJECTS-AWARENESS.md'];
-/** @param {string} projectRoot @param {string | null | undefined} docsPath @param {{ agentsOnly?: boolean | undefined }} [options] @returns {string[]} */
-function awarenessDocs(projectRoot, docsPath, { agentsOnly = false } = {})
+export function awarenessDocs(projectRoot: string, docsPath: string | null | undefined, { agentsOnly = false }: { agentsOnly?: boolean | undefined } = {}): string[]
 {
     if (!docsPath) return [];
     const dir = path.resolve(projectRoot, String(docsPath), 'awareness');
@@ -90,22 +88,18 @@ function awarenessDocs(projectRoot, docsPath, { agentsOnly = false } = {})
         .map((n) => path.join(dir, n)).filter((p) => fs.existsSync(p));
 }
 // A generated, project-owned file is not a stack item: the captures rewrite those.
-const RULE_EXCLUDE = { test: /** @param {string} name @returns {boolean} */ (name) => GENERATED_FILES.has(name) };
+export const RULE_EXCLUDE = { test: (name: string): boolean => GENERATED_FILES.has(name) };
 // docs.js / memory.js (retired) / handoff.js / layout.mts / workspace-file.mts / history.js / fresh-session.mts / shell-writes.mts / hidden-chars.mts / forge.mts /
 // plan-status.js (PF1) are ENGINES, hook-prelude.mts the shared gate module and shell-guards.js / file-guards.js the dispatchers that run the picked shell
 // and file guards - none is a hook item.
-const HOOK_EXCLUDE = /^(inject-code-style|docs|memory|handoff|layout|workspace-file|history|hook-prelude|fresh-session|shell-writes|hidden-chars|forge|plan-status|shell-guards|file-guards)$/;
+export const HOOK_EXCLUDE = /^(inject-code-style|docs|memory|handoff|layout|workspace-file|history|hook-prelude|fresh-session|shell-writes|hidden-chars|forge|plan-status|shell-guards|file-guards)$/;
 
-/** @param {unknown} entry @returns {string} */
-const nameOfSkill = (entry) => /** @type {string} */ (String(entry).split('|').pop());
-/** @param {unknown} entry @returns {string} */
-const nameOfMcp = (entry) => /** @type {string} */ (String(entry).split('|')[0]);
-/** @param {unknown} entry @returns {string} */
-const nameOfPlugin = (entry) => /** @type {string} */ (String(entry).split('@')[0]);
-/** @param {unknown} entry @returns {string} */
-const nameOfFile = (entry) => /** @type {string} */ (String(entry).split('::')[0]).replace(/\.(md|js)$/, '');
+const nameOfSkill = (entry: unknown): string => String(entry).split('|').pop() as string;
+const nameOfMcp = (entry: unknown): string => String(entry).split('|')[0] as string;
+const nameOfPlugin = (entry: unknown): string => String(entry).split('@')[0] as string;
+const nameOfFile = (entry: unknown): string => (String(entry).split('::')[0] as string).replace(/\.(md|js)$/, '');
 
-const CATEGORY = {
+export const CATEGORY = {
     skills: { line: 'skill', name: nameOfSkill },
     plugins: { line: 'plugin', name: nameOfPlugin },
     mcps: { line: 'mcp', name: nameOfMcp },
@@ -115,10 +109,9 @@ const CATEGORY = {
 };
 
 // '#' comments and blank lines ignored, exactly as the shell's grep -qxF sees them.
-/** @param {unknown} text @returns {Set<string>} */
-function parseSelection(text)
+export function parseSelection(text: unknown): Set<string>
 {
-    const picked = new Set();
+    const picked = new Set<string>();
     for (const raw of String(text).split('\n'))
     {
         const line = raw.trim();
@@ -131,13 +124,12 @@ function parseSelection(text)
 // Keep only the entries the selection names. HOOKS are the special case: no `hook` line at all
 // means the file predates the hooks layer, and every hook stays.
 // Workspace stage 4c: the rule loader and the config guard ride every selection that names hooks - no pick leaves them out.
-const LOCKED_HOOKS = ['rules-session', 'guard-config-protection'];
-/** @param {Lists} lists @param {Set<string>} picked @returns {FullLists} */
-function applySelection(lists, picked)
+export const LOCKED_HOOKS = ['rules-session', 'guard-config-protection'];
+export function applySelection(lists: Lists, picked: Set<string>): FullLists
 {
     const hasHooks = [...picked].some((l) => l.startsWith('hook '));
-    const out = /** @type {FullLists} */ ({});
-    for (const [key, { line, name }] of /** @type {[Layer, { line: string, name: (entry: unknown) => string }][]} */ (Object.entries(CATEGORY)))
+    const out = {} as FullLists;
+    for (const [key, { line, name }] of Object.entries(CATEGORY) as [Layer, { line: string; name: (entry: unknown) => string }][])
     {
         const entries = lists[key] || [];
         if (key === 'hooks' && !hasHooks) { out.hooks = [...entries]; continue; }
@@ -147,10 +139,9 @@ function applySelection(lists, picked)
 }
 
 // The dry run. One hook wired on two tools is ONE hook in the plan.
-/** @param {Lists} lists @returns {string[]} */
-function renderPlan(lists)
+export function renderPlan(lists: Lists): string[]
 {
-    const seen = new Set();
+    const seen = new Set<string>();
     const hooks = (lists.hooks || []).map(nameOfFile).filter((n) => !seen.has(n) && seen.add(n));
     return [
         `plan skills: ${(lists.skills || []).map(nameOfSkill).join(' ')}`,
@@ -162,8 +153,7 @@ function renderPlan(lists)
     ].map((l) => l.replace(/: $/, ':'));
 }
 
-/** @param {string} dir @param {(entry: Dirent) => boolean} test @returns {string[]} */
-const listDir = (dir, test) =>
+const listDir = (dir: string, test: (entry: Dirent) => boolean): string[] =>
 {
     try { return fs.readdirSync(dir, { withFileTypes: true }).filter(test).map((d) => d.name); }
     catch { return []; }
@@ -178,12 +168,10 @@ const listDir = (dir, test) =>
 // neither a pick nor install evidence; null reads every folder.
 // `foreignSkill(name)` (M3): a folder under a catalog skill name that is the project's own, never a pick.
 // `keptUnpicked(kind, name)`: a copy a drop kept (edited since its record, or a project's own seat) after the stamp's picks left it - never read back as a pick.
-/** @param {{ claudeDir: string, skillsDir?: string | undefined, agentsDir?: string | undefined, plugins?: string[] | undefined, knownPlugins?: string[] | undefined, shippedHooks?: string[] | null | undefined, known?: StackNames | null | undefined, foreignSkill?: ((name: string) => boolean) | undefined, keptUnpicked?: ((kind: string, name: string) => boolean) | undefined }} options @returns {string[]} */
-function deriveFromDisk({ claudeDir, skillsDir = path.join(claudeDir, 'skills'), agentsDir = path.join(claudeDir, 'agents'), plugins = [], knownPlugins = [], shippedHooks = null, known = null, foreignSkill = () => false, keptUnpicked = () => false })
+export function deriveFromDisk({ claudeDir, skillsDir = path.join(claudeDir, 'skills'), agentsDir = path.join(claudeDir, 'agents'), plugins = [], knownPlugins = [], shippedHooks = null, known = null, foreignSkill = () => false, keptUnpicked = () => false }: { claudeDir: string; skillsDir?: string | undefined; agentsDir?: string | undefined; plugins?: string[] | undefined; knownPlugins?: string[] | undefined; shippedHooks?: string[] | null | undefined; known?: StackNames | null | undefined; foreignSkill?: ((name: string) => boolean) | undefined; keptUnpicked?: ((kind: string, name: string) => boolean) | undefined }): string[]
 {
-    const lines = [];
-    /** @param {'skills' | 'agents' | 'rules'} kind @param {string} name @returns {boolean} */
-    const ours = (kind, name) => !known || known[kind].has(name);
+    const lines: string[] = [];
+    const ours = (kind: 'skills' | 'agents' | 'rules', name: string): boolean => !known || known[kind].has(name);
     for (const name of listDir(skillsDir, (d) => d.isDirectory() || d.isSymbolicLink()))
         if (ours('skills', name) && fs.existsSync(path.join(skillsDir, name, 'SKILL.md')) && !foreignSkill(name) && !keptUnpicked('skill', name)) lines.push(`skill ${name}`);
     // An agent is a folder `<name>/<name>.md` (a link to one too); an older install's flat `<name>.md` still reads, until an update moves it.
@@ -191,8 +179,7 @@ function deriveFromDisk({ claudeDir, skillsDir = path.join(claudeDir, 'skills'),
     for (const f of listDir(agentsDir, (d) => (d.isFile() || (d.isSymbolicLink() && fs.existsSync(path.join(agentsDir, d.name)))) && d.name.endsWith('.md'))) agentNames.add(f.replace(/\.md$/, ''));
     for (const name of agentNames)
         if (ours('agents', name) && !keptUnpicked('agent', name)) lines.push(`agent ${name}`);
-    /** @param {Dirent} d @returns {boolean} */
-    const ruleFile = (d) => d.isFile() && d.name.endsWith('.md');
+    const ruleFile = (d: Dirent): boolean => d.isFile() && d.name.endsWith('.md');
     for (const f of new Set([path.join(path.dirname(claudeDir), '.alfred', 'stack'), claudeDir].flatMap((d) => listDir(path.join(d, 'rules'), ruleFile))))
     {
         const name = f.replace(/\.md$/, '');
@@ -206,7 +193,7 @@ function deriveFromDisk({ claudeDir, skillsDir = path.join(claudeDir, 'skills'),
     // Plugins are machine-level, so they come from the CLI listing rather than a project directory -
     // without this the fast path filtered PLUGINS to empty and `update` ran on nothing.
     const listedKnown = new Set(knownPlugins.map(nameOfPlugin));
-    const seenPlugin = new Set();
+    const seenPlugin = new Set<string>();
     for (const p of plugins)
     {
         const name = nameOfPlugin(p);
@@ -219,12 +206,10 @@ function deriveFromDisk({ claudeDir, skillsDir = path.join(claudeDir, 'skills'),
 }
 
 // The FILE layers only. Plugins are machine-level, so they are no evidence that THIS target has an install.
-/** @param {string[]} lines @returns {boolean} */
-const hasInstall = (lines) => lines.some((l) => /^(skill|agent|rule|hook) /.test(l));
+export const hasInstall = (lines: string[]): boolean => lines.some((l) => /^(skill|agent|rule|hook) /.test(l));
 
 // Hooks: adopt every shipped one, except a name the PREVIOUS stamp shipped and disk no longer has.
-/** @param {{ lines: string[], catalog?: string[] | undefined, shippedBefore?: string[] | undefined, skip?: string[] | undefined, log?: Logger | undefined }} options @returns {string[]} */
-function adoptHooks({ lines, catalog = [], shippedBefore = [], skip = [], log = () => {} })
+export function adoptHooks({ lines, catalog = [], shippedBefore = [], skip = [], log = () => {} }: { lines: string[]; catalog?: string[] | undefined; shippedBefore?: string[] | undefined; skip?: string[] | undefined; log?: Logger | undefined }): string[]
 {
     // A None adopts nothing either: a hook this release added stays off with the rest.
     if (!lines.some((l) => l.startsWith('hook ')) || lines.includes('hook none')) return lines;
@@ -251,13 +236,11 @@ function adoptHooks({ lines, catalog = [], shippedBefore = [], skip = [], log = 
 // plugin-route stamp, or one from before 2.1.0) and only when `deny` does not name it - on a library stamp, and on
 // the full copy route, absence on disk is its off-state, and adopting there would undo a drop. `label` heads each
 // log line: `installed-only` on the update's read-back, `selection` on an install's --selection.
-/** @param {{ lines: string[], always?: Record<string, string[] | undefined> | undefined, log?: Logger | undefined, deny?: unknown, coreOn?: boolean | undefined, label?: string | undefined }} options @returns {string[]} */
-function adoptAlways({ lines, always = {}, log = () => {}, deny = [], coreOn = false, label = 'installed-only' })
+export function adoptAlways({ lines, always = {}, log = () => {}, deny = [], coreOn = false, label = 'installed-only' }: { lines: string[]; always?: Record<string, string[] | undefined> | undefined; log?: Logger | undefined; deny?: unknown; coreOn?: boolean | undefined; label?: string | undefined }): string[]
 {
     const out = [...lines];
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
-    /** @param {string} category @param {string} name */
-    const adopt = (category, name) =>
+    const adopt = (category: string, name: string) =>
     {
         if (out.includes(`${category} ${name}`)) return;
         out.push(`${category} ${name}`);
@@ -280,39 +263,37 @@ function adoptAlways({ lines, always = {}, log = () => {}, deny = [], coreOn = f
 // carried when the last install ran (derive-state readInstalled's `core`); `library` and `copy` stamps
 // carried no seat, so their seats are the ones on disk. `ledgerSeats`: the seats
 // whose deny the last run's ledger records as the stack's own (`managed-deny`).
-/**
- * @typedef {object} ReadBackOptions
- * @property {string} claudeDir
- * @property {string | undefined} [skillsDir]
- * @property {string | undefined} [agentsDir]
- * @property {((name: string) => boolean) | undefined} [foreignSkill]
- * @property {((kind: string, name: string) => boolean) | undefined} [keptUnpicked]
- * @property {PluginRow[] | undefined} [listing]
- * @property {PluginRow[] | undefined} [stackListing]
- * @property {Settings | null | undefined} [settings]
- * @property {Routes | undefined} [routes]
- * @property {Manifest} manifest
- * @property {string | undefined} [sourceDir]
- * @property {string[] | null | undefined} [stampHooks]
- * @property {string | null | undefined} [lastHooksRoute]
- * @property {Picked | null | undefined} [stampPicked]
- * @property {Record<string, string[] | undefined> | undefined} [always]
- * @property {string | undefined} [marketplace]
- * @property {Set<string> | undefined} [said]
- * @property {string[] | undefined} [sharedOnlyDeny]
- * @property {readonly (string | null)[] | undefined} [inertSeats]
- * @property {string | undefined} [scope]
- * @property {IsOn | undefined} [isOn]
- * @property {string | null | undefined} [seatsRoute]
- * @property {string[] | undefined} [ledgerSeats]
- * @property {string[] | undefined} [held]
- * @property {string[] | undefined} [linked]
- * @property {Logger | undefined} [log]
- */
-/** @param {ReadBackOptions} options @returns {ReadBack} */
-function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
+export type ReadBackOptions = {
+    claudeDir: string;
+    skillsDir?: string | undefined;
+    agentsDir?: string | undefined;
+    foreignSkill?: ((name: string) => boolean) | undefined;
+    keptUnpicked?: ((kind: string, name: string) => boolean) | undefined;
+    listing?: PluginRow[] | undefined;
+    stackListing?: PluginRow[] | undefined;
+    settings?: Settings | null | undefined;
+    routes?: Routes | undefined;
+    manifest: Manifest;
+    sourceDir?: string | undefined;
+    stampHooks?: string[] | null | undefined;
+    lastHooksRoute?: string | null | undefined;
+    stampPicked?: Picked | null | undefined;
+    always?: Record<string, string[] | undefined> | undefined;
+    marketplace?: string | undefined;
+    said?: Set<string> | undefined;
+    sharedOnlyDeny?: string[] | undefined;
+    inertSeats?: readonly (string | null)[] | undefined;
+    scope?: string | undefined;
+    isOn?: IsOn | undefined;
+    seatsRoute?: string | null | undefined;
+    ledgerSeats?: string[] | undefined;
+    held?: string[] | undefined;
+    linked?: string[] | undefined;
+    log?: Logger | undefined;
+};
+export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
     stampHooks = [], lastHooksRoute = null, stampPicked, always = {}, marketplace = BRAND.marketplace, said = new Set(), sharedOnlyDeny = [], inertSeats = [],
-    scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {} })
+    scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {} }: ReadBackOptions): ReadBack
 {
     const shipped = [...new Set(manifest.catalogs.hooks.map(nameOfFile))];
     // A copy an older release wrote under a name this one renamed is the renamed item (`renamed` below).
@@ -323,10 +304,8 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
     // A value naming a PART (`<hook>:<part>`, B-m6) is an off-list spelling alone: the settings writer re-spells the stored
     // csv to it, the prelude reads the old name as it, and no hook name here becomes one.
     const hookRenames = Object.fromEntries(Object.entries((manifest.renamed && manifest.renamed.hooks) || {}).filter(([, to]) => !String(to).includes(':')));
-    /** @param {string} h @returns {string} */
-    const hookNow = (h) => { const bare = String(h).trim().replace(/\.js$/, ''); return Object.hasOwn(hookRenames, bare) ? /** @type {string} */ (hookRenames[bare]) : h; };
-    /** @param {Record<string, unknown>} e */
-    const offNow = (e) => (e && typeof e === 'object' && envOf(e, 'HOOKS_OFF') != null
+    const hookNow = (h: string): string => { const bare = String(h).trim().replace(/\.js$/, ''); return Object.hasOwn(hookRenames, bare) ? (hookRenames[bare] as string) : h; };
+    const offNow = (e: Record<string, unknown>) => (e && typeof e === 'object' && envOf(e, 'HOOKS_OFF') != null
         ? { ...e, ALFRED_CODE_HOOKS_OFF: String(envOf(e, 'HOOKS_OFF')).split(',').map((h) => (h.trim() ? hookNow(h) : h)).join(',') } : e);
     stampHooks = [...new Set((stampHooks || []).map(hookNow))];
     let lines = renameLines(deriveFromDisk({ claudeDir, skillsDir, agentsDir, plugins: listing.map((r) => r.name), knownPlugins: manifest.plugins, shippedHooks: shipped.concat(Object.keys(hookRenames)), known: stackNames(manifest), foreignSkill, keptUnpicked }), renaming);
@@ -352,19 +331,17 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
     // keeps the name in the off-list, the full copy route's off-state is the missing copy). The plugin route keeps no copies, so it
     // returns none. A locked hook is no pick either way and is left as it was.
     const storedOff = { ALFRED_CODE_HOOKS_OFF: String(envOf(env, 'HOOKS_OFF') || '') };
-    /** @param {string} l @returns {boolean} */
-    const namedOff = (l) => l.startsWith('hook ') && shipped.includes(l.slice(5)) && !LOCKED_HOOKS.includes(l.slice(5)) && hookDisabled(l.slice(5), storedOff);
+    const namedOff = (l: string): boolean => l.startsWith('hook ') && shipped.includes(l.slice(5)) && !LOCKED_HOOKS.includes(l.slice(5)) && hookDisabled(l.slice(5), storedOff);
     const offHooks = lines.filter(namedOff).map((l) => l.slice(5));
     for (const name of offHooks)
         log(`installed-only: hook ${name} is copied here but ALFRED_CODE_HOOKS_OFF names it - read as switched off`);
     const offCopies = routes.hooks ? [] : offHooks;
     lines = lines.filter((l) => !namedOff(l));
-    for (let i = closeFrom.length - 1; i >= 0; i--) if (namedOff(/** @type {string} */ (closeFrom[i]))) closeFrom.splice(i, 1);
+    for (let i = closeFrom.length - 1; i >= 0; i--) if (namedOff(closeFrom[i] as string)) closeFrom.splice(i, 1);
     // On a library stamp a seat is a project copy: an `Agent(alfred-code:<shipped or retired seat>)` row switches nothing off, so it
     // is no deny here - the picks come from the stamp. A local-scope run never writes settings.json, so the rows only it holds
     // stay, and the run says so once.
-    /** @param {unknown} entry @returns {boolean} */
-    const inert = (entry) => seatsRoute === 'library' && inertSeats.includes(stackSeat(entry));
+    const inert = (entry: unknown): boolean => seatsRoute === 'library' && inertSeats.includes(stackSeat(entry));
     const inertShared = sharedOnlyDeny.filter(inert);
     if (inertShared.length && !said.has('inert-shared-seat-rows'))
     {
@@ -405,8 +382,7 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
         const denied = new Set(deny.map(stackSeat).filter(Boolean));
         // A stamp is project text: only a seat this release ships is ever read back from it.
         const shippedSeats = new Set((manifest.agents || []).map(nameOfFile));
-        /** @param {string} name @returns {boolean} */
-        const validSeat = (name) => shippedSeats.has(name);
+        const validSeat = (name: string): boolean => shippedSeats.has(name);
         for (const entry of stampPicked.agents || [])
         {
             const { name, home } = splitPick(entry);
@@ -421,7 +397,7 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
         for (const line of stampCarried({ stamp: stampPicked, enabled: names, parked, deny, routes }))
             if (!lines.includes(line)) { lines.push(line); log(`installed-only: keeping ${line} - the last install carried it and this release moved it`); }
     if (stampPicked)
-        for (const [kind, line] of /** @type {[string, string][]} */ ([['skills', 'skill'], ['agents', 'agent']]))
+        for (const [kind, line] of [['skills', 'skill'], ['agents', 'agent']] as [string, string][])
             for (const entry of stampPicked[kind] || [])
             {
                 const pick = `${line} ${splitPick(entry).name}`;
@@ -460,8 +436,7 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
     // ALFRED_CODE_HOOKS_OFF is carried across, read the way that route reads it - nothing stored is
     // every hook, never a None. Only a STACK hook is a hook line at all (R56, deriveFromDisk above):
     // the user's own file there is neither evidence nor a pick.
-    /** @param {string} l @returns {boolean} */
-    const stackHook = (l) => l.startsWith('hook ') && shipped.includes(l.slice(5));
+    const stackHook = (l: string): boolean => l.startsWith('hook ') && shipped.includes(l.slice(5));
     // m8: a stamp that says 'plugin' means the last FINISHED run left no stack hook here - the plugin
     // route prunes every copy - so one on disk now is a switch to the copy route that died part way,
     // never a pick. Its files are set aside and the rule above reads the stored list instead.
@@ -480,7 +455,7 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
     if (!routes.hooks && lastRoute === 'plugin' && lines.some(stackHook))
     {
         lines = lines.filter((l) => !stackHook(l));
-        for (let i = closeFrom.length - 1; i >= 0; i--) if (stackHook(/** @type {string} */ (closeFrom[i]))) closeFrom.splice(i, 1);
+        for (let i = closeFrom.length - 1; i >= 0; i--) if (stackHook(closeFrom[i] as string)) closeFrom.splice(i, 1);
         log(lastHooksRoute ? 'installed-only: the hooks copied here are an unfinished switch to the copy route, not a pick - reading ALFRED_CODE_HOOKS_OFF instead'
             : 'installed-only: the stamp names no hooks route, and nothing stored or wired says the copy route made the hooks copied here - read as the plugin route\'s leftovers, not a pick; reading ALFRED_CODE_HOOKS_OFF instead');
     }
@@ -516,8 +491,7 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
     // No stack row at all: the listing could not be read (or nothing of ours is installed), so this
     // run cannot tell a pick the user dropped from one it merely cannot see.
     // Workspace stage 3: what this root holds for its members below (the stamp's member-picks) is never its own pick.
-    /** @param {string} l @returns {boolean} */
-    const own = (l) => !held.includes(l);
+    const own = (l: string): boolean => !held.includes(l);
     return { lines: lines.filter(own), closeFrom: closeFrom.filter(own), parked, deny, offCopies, installed: true, answered, blind: !ours.length };
 }
 
@@ -527,28 +501,26 @@ function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false,
 // dropped with ONE line; the listed copy an older install picked is named on the first update past
 // that release only (the retired-MCP pattern, mcp.dueRetired), and is silent after it. `said` carries
 // the names already told across the run's calls, so one run says each once.
-const FORMER_PLUGINS = { superpowers: '2.0.0' };
-/** @param {{ lines?: string[] | undefined, listing?: { name?: string | undefined }[] | undefined, lastVersion?: string | undefined, compare?: ((a: string, b: string) => number) | undefined, log?: Logger | undefined, said?: Set<string> | undefined }} [options] @returns {string[]} */
-function dropFormerPicks({ lines = [], listing = [], lastVersion = '', compare, log = () => {}, said = new Set() } = {})
+export const FORMER_PLUGINS = { superpowers: '2.0.0' };
+export function dropFormerPicks({ lines = [], listing = [], lastVersion = '', compare, log = () => {}, said = new Set() }: { lines?: string[] | undefined; listing?: { name?: string | undefined }[] | undefined; lastVersion?: string | undefined; compare?: ((a: string, b: string) => number) | undefined; log?: Logger | undefined; said?: Set<string> | undefined } = {}): string[]
 {
-    /** @param {unknown} l @returns {string | null} */
-    const former = (l) =>
+    const former = (l: unknown): string | null =>
     {
         const m = /^plugin\s+(\S+)$/.exec(String(l).trim());
         const name = m && nameOfPlugin(m[1]);
         return name && Object.hasOwn(FORMER_PLUGINS, name) ? name : null;
     };
-    const named = new Set(/** @type {string[]} */ (lines.map(former).filter(Boolean)));
+    const named = new Set(lines.map(former).filter(Boolean) as string[]);
     for (const r of listing)
     {
         const name = r && nameOfPlugin(r.name || '');
-        if (Object.hasOwn(FORMER_PLUGINS, name) && lastVersion && compare && compare(lastVersion, FORMER_PLUGINS[/** @type {keyof typeof FORMER_PLUGINS} */ (name)]) < 0) named.add(name);
+        if (Object.hasOwn(FORMER_PLUGINS, name) && lastVersion && compare && compare(lastVersion, FORMER_PLUGINS[name as keyof typeof FORMER_PLUGINS]) < 0) named.add(name);
     }
     for (const name of named)
     {
         if (said.has(name)) continue;
         said.add(name);
-        log(`plugin ${name}: no longer a stack pick (${FORMER_PLUGINS[/** @type {keyof typeof FORMER_PLUGINS} */ (name)]}) - dropped from the picks; an installed copy stays as your own, never refreshed, disabled or uninstalled`);
+        log(`plugin ${name}: no longer a stack pick (${FORMER_PLUGINS[name as keyof typeof FORMER_PLUGINS]}) - dropped from the picks; an installed copy stays as your own, never refreshed, disabled or uninstalled`);
     }
     return lines.filter((l) => !former(l));
 }
@@ -558,11 +530,9 @@ function dropFormerPicks({ lines = [], listing = [], lastVersion = '', compare, 
 // (--selection, --add, --drop); each is read under the new name here, so a pick is carried and a
 // switch-off holds, and the old copy goes with the retired list. `said` makes it one line per rename
 // per run, whichever of those places names it first.
-/** @type {{ skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', hook: 'hooks' }} */
-const RENAMED_KIND = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', hook: 'hooks' };
-/** @typedef {keyof typeof RENAMED_KIND} ItemWord */
-/** @param {{ renamed?: Renamed | null | undefined, kind: ItemWord, name: string, log?: Logger | undefined, said?: Set<string> | undefined }} options @returns {string} */
-function renamedTo({ renamed, kind, name, log = () => {}, said = new Set() })
+const RENAMED_KIND: { skill: 'skills'; agent: 'agents'; rule: 'rules'; mcp: 'mcps'; hook: 'hooks' } = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', hook: 'hooks' };
+export type ItemWord = keyof typeof RENAMED_KIND;
+export function renamedTo({ renamed, kind, name, log = () => {}, said = new Set() }: { renamed?: Renamed | null | undefined; kind: ItemWord; name: string; log?: Logger | undefined; said?: Set<string> | undefined }): string
 {
     const to = ((renamed && renamed[RENAMED_KIND[kind]]) || {})[name];
     // A hook renamed to a PART (B-m6) keeps its name: a part is no item a selection line can carry.
@@ -571,26 +541,22 @@ function renamedTo({ renamed, kind, name, log = () => {}, said = new Set() })
     return to;
 }
 
-/** @param {string[]} [lines] @param {RenameOptions} [opts] @returns {string[]} */
-function renameLines(lines = [], opts = {})
+export function renameLines(lines: string[] = [], opts: RenameOptions = {}): string[]
 {
     return lines.map((l) =>
     {
         const m = /^\s*(skill|agent|rule|mcp|hook)\s+(\S+)\s*$/.exec(String(l));
-        return m ? `${m[1]} ${renamedTo({ ...opts, kind: /** @type {ItemWord} */ (m[1]), name: /** @type {string} */ (m[2]) })}` : l;
+        return m ? `${m[1]} ${renamedTo({ ...opts, kind: m[1] as ItemWord, name: m[2] as string })}` : l;
     });
 }
 
 // The stamp's picks keep their `@home`: a later read-back decides from it whether the item moved.
-/** @param {Picked | null | undefined} picked @param {RenameOptions} [opts] @returns {Picked | null | undefined} */
-function renamePicked(picked, opts = {})
+export function renamePicked(picked: Picked | null | undefined, opts: RenameOptions = {}): Picked | null | undefined
 {
     if (!picked) return picked;
-    /** @param {ItemWord} kind */
-    const each = (kind) => /** @param {unknown} entry @returns {string} */ (entry) => { const { name, home } = splitPick(entry); const to = renamedTo({ ...opts, kind, name }); return home ? `${to}@${home}` : to; };
+    const each = (kind: ItemWord) => (entry: unknown): string => { const { name, home } = splitPick(entry); const to = renamedTo({ ...opts, kind, name }); return home ? `${to}@${home}` : to; };
     // A merge maps several old picks to one name (the three awareness captures, 2026-10-16): it is one pick.
-    /** @param {string[]} list @returns {string[]} */
-    const unique = (list) => [...new Set(list)];
+    const unique = (list: string[]): string[] => [...new Set(list)];
     return { ...picked, skills: unique((picked.skills || []).map(each('skill'))), agents: unique((picked.agents || []).map(each('agent'))) };
 }
 
@@ -598,8 +564,7 @@ function renamePicked(picked, opts = {})
 // new seat. The file itself is re-spelled by the writer (settings.js `renamed`). M1: `sharedOnly` -
 // at local scope, the entries only settings.json holds - is a file that run never writes, so no
 // rename happens there: each gets a note, never a `renamed:` line.
-/** @param {Settings} settings @param {DenyOptions} [opts] @returns {Settings} */
-function renameDeny(settings, opts = {})
+export function renameDeny(settings: Settings, opts: DenyOptions = {}): Settings
 {
     const deny = settings && settings.permissions && Array.isArray(settings.permissions.deny) ? settings.permissions.deny : null;
     if (!deny) return settings;
@@ -624,13 +589,11 @@ function renameDeny(settings, opts = {})
 // says how many, and a second run finds nothing.
 // The instruction files a project may hold - a seed of the stack's only while its ledger row still matches, else the
 // project's own.
-/** @param {string} projectRoot @returns {string[]} */
-const instructionFiles = (projectRoot) => ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md'].map((r) => path.join(projectRoot, ...r.split('/')));
+export const instructionFiles = (projectRoot: string): string[] => ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md'].map((r) => path.join(projectRoot, ...r.split('/')));
 
 // The rules a capture GENERATED into the project (GENERATED_RULES, an alfred-project-* one an update has not moved yet,
 // project-code-style) - never a catalog rule, never one of the project's own.
-/** @param {string} projectRoot @returns {string[]} */
-function generatedRules(projectRoot)
+export function generatedRules(projectRoot: string): string[]
 {
     const rules = path.join(projectRoot, '.claude', 'rules');
     try { return fs.readdirSync(rules).filter((f) => f.endsWith('.md') && GENERATED_FILES.has(f.slice(0, -3))).sort().map((f) => path.join(rules, f)); }
@@ -642,8 +605,7 @@ function generatedRules(projectRoot)
 // its current name with its content kept (a rename of the file, never a copy or a rewrite). Only the names the stack
 // ever generated: a project's own `alfred-project-notes.md` is no file of ours. A file already there under the new name
 // is a newer capture and wins; the old one stays and is named, since two of them would both load.
-/** @param {{ projectRoot: string, log?: Logger | undefined, note?: Logger | undefined }} options @returns {number} */
-function moveGeneratedRules({ projectRoot, log = () => {}, note = () => {} })
+export function moveGeneratedRules({ projectRoot, log = () => {}, note = () => {} }: { projectRoot: string; log?: Logger | undefined; note?: Logger | undefined }): number
 {
     const rules = path.join(projectRoot, '.claude', 'rules');
     let moved = 0;
@@ -659,11 +621,11 @@ function moveGeneratedRules({ projectRoot, log = () => {}, note = () => {} })
             try { superseded = fs.readFileSync(from).equals(fs.readFileSync(to)) || fs.statSync(from).mtimeMs <= fs.statSync(to).mtimeMs; } catch { /* unreadable: keep and warn */ }
             if (!superseded) { log(`  !! .claude/rules/${old}.md is newer than ${now}.md and differs - both load; merge what you need, then remove the old one`); continue; }
             try { fs.rmSync(from); log(`  removed: rule ${old}.md - superseded by the ${now}.md already there`); }
-            catch (err) { note(`.claude/rules/${old}.md is superseded by ${now}.md but could not be removed (${/** @type {Error} */ (err).message}) - remove it by hand`); }
+            catch (err) { note(`.claude/rules/${old}.md is superseded by ${now}.md but could not be removed (${(err as Error).message}) - remove it by hand`); }
             continue;
         }
         try { fs.renameSync(from, to); moved += 1; log(`  moved: rule ${old}.md -> ${now}.md (content kept)`); }
-        catch (err) { note(`.claude/rules/${old}.md could not be moved to ${now}.md (${/** @type {Error} */ (err).message}) - rename it by hand`); }
+        catch (err) { note(`.claude/rules/${old}.md could not be moved to ${now}.md (${(err as Error).message}) - rename it by hand`); }
     }
     return moved;
 }
@@ -672,30 +634,26 @@ function moveGeneratedRules({ projectRoot, log = () => {}, note = () => {} })
 // setting at load), so a data move that carried the docs from `from` to `to` re-stamps each of them, as the
 // installer re-stamps alfred-docs-root. Only the root as a whole path segment is replaced (`.alfred/docs`
 // never inside `.alfred/docs-old` or `x/.alfred/docs`); a rule naming it nowhere is left as it is.
-/** @param {{ projectRoot: string, from: string | null | undefined, to: string | null | undefined, log?: Logger | undefined, note?: Logger | undefined }} options @returns {number} */
-function respellDocsRoot({ projectRoot, from, to, log = () => {}, note = () => {} })
+export function respellDocsRoot({ projectRoot, from, to, log = () => {}, note = () => {} }: { projectRoot: string; from: string | null | undefined; to: string | null | undefined; log?: Logger | undefined; note?: Logger | undefined }): number
 {
     if (!from || !to || from === to) return 0;
-    /** @param {string} o @returns {string} */
-    const escape = (o) => o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escape = (o: string): string => o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`(?<![A-Za-z0-9_./-])${escape(from)}(?![A-Za-z0-9_.-])`, 'g');
     // The awareness rule's @ imports reach the root from .claude/rules/ (`@../../<root>/...`), so the root there sits
     // after a slash the pattern above refuses; it takes the import spelling of the new root (the capture script's
     // awarenessImport).
     const importRe = new RegExp(`^@\\.\\./\\.\\./${escape(from)}(?=/)`, 'gm');
-    /** @param {string} root @returns {string} */
-    const importOf = (root) => (/^(?:\/|[A-Za-z]:\/|~\/)/.test(String(root).replace(/\\/g, '/')) ? '' : '../../') + root;
-    /** @type {string[]} */
-    const done = [];
+    const importOf = (root: string): string => (/^(?:\/|[A-Za-z]:\/|~\/)/.test(String(root).replace(/\\/g, '/')) ? '' : '../../') + root;
+    const done: string[] = [];
     // The inventory doc moved with the docs, so it is read at the new root; its routing rows name the old one.
     for (const file of [...generatedRules(projectRoot), ...awarenessDocs(projectRoot, to, { agentsOnly: true })])
     {
-        let text;
+        let text: string;
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
         const out = text.replace(re, to).replace(importRe, () => `@${importOf(to)}`);
         if (out === text) continue;
         try { fs.writeFileSync(file, out); done.push(path.basename(file)); }
-        catch (err) { note(`${path.basename(file)} still names the docs root ${from} and could not be re-stamped (${/** @type {Error} */ (err).message}) - re-run its capture`); }
+        catch (err) { note(`${path.basename(file)} still names the docs root ${from} and could not be re-stamped (${(err as Error).message}) - re-run its capture`); }
     }
     if (done.length) log(`  docs root: ${done.length} generated rule(s) re-stamped: ${from} -> ${to} (${done.join(', ')})`);
     return done.length;
@@ -707,21 +665,16 @@ function respellDocsRoot({ projectRoot, from, to, log = () => {}, note = () => {
 // The old -> new pairs and the patterns both re-spellings read: `re` for a file the stack wrote, and the narrower
 // `nameRe` for the project's own instruction file. Null when no rename applies. A retired MCP server's old names are
 // no pair: no successor ships (2.10.1), and an old tool name in a file may be a server the user added back.
-/** @param {Renamed | null | undefined} renamed */
-function respellPatterns(renamed)
+function respellPatterns(renamed: Renamed | null | undefined)
 {
     // A rule is named in a seeded AGENTS.md by its path (`.claude/rules/baseline-git.md`), so its pairs are the
     // file names without the extension; the four generated pointers moved by moveGeneratedRules follow the same way.
-    /** @type {Record<string, string>} */
-    const rules = Object.fromEntries(Object.entries((renamed && renamed.rules) || {}).map(([o, n]) => [o.replace(/\.md$/, ''), n.replace(/\.md$/, '')]));
+    const rules: Record<string, string> = Object.fromEntries(Object.entries((renamed && renamed.rules) || {}).map(([o, n]) => [o.replace(/\.md$/, ''), n.replace(/\.md$/, '')]));
     // An old generated name takes its successor's final name: `alfred-project-agent-capabilities` -> `alfred-awareness`.
-    /** @type {Record<string, string>} */
-    const generated = Object.fromEntries([...LEGACY_GENERATED.map(([o, n]) => [o, AWARENESS_SUCCEEDS[n] || n]), ...Object.entries(AWARENESS_SUCCEEDS)]);
-    /** @type {Record<string, string>} */
-    const pairs = { ...((renamed && renamed.skills) || {}), ...((renamed && renamed.agents) || {}), ...rules, ...generated };
+    const generated: Record<string, string> = Object.fromEntries([...LEGACY_GENERATED.map(([o, n]) => [o, AWARENESS_SUCCEEDS[n] || n]), ...Object.entries(AWARENESS_SUCCEEDS)]);
+    const pairs: Record<string, string> = { ...((renamed && renamed.skills) || {}), ...((renamed && renamed.agents) || {}), ...rules, ...generated };
     const olds = Object.keys(pairs).sort((a, b) => b.length - a.length);
-    /** @param {string} o @returns {string} */
-    const escape = (o) => o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escape = (o: string): string => o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (!olds.length) return null;
     const re = new RegExp(`(?<![A-Za-z0-9_-])(${olds.map(escape).join('|')})(?![A-Za-z0-9_-])`, 'g');
     // The project's own file: a name inside a path (`scripts/<name>.sh`) or a backticked word is no hit.
@@ -731,11 +684,10 @@ function respellPatterns(renamed)
     // name - takes its part's topic word, so `/<old capture> src` still runs that part; a path or a plain mention
     // takes the bare new name. `swap` is the replace callback both re-spellings use.
     const topicOf = { ...((renamed && renamed.topics) || {}) };
-    /** @param {string} old @param {string} _name @param {number} at @param {string} text @returns {string} */
-    const swap = (old, _name, at, text) =>
+    const swap = (old: string, _name: string, at: number, text: string): string =>
     {
-        if (!Object.hasOwn(topicOf, old) || text[at - 1] !== '/' || text[at + old.length] === '/') return /** @type {string} */ (pairs[old]);
-        return at < 2 || /[\s`'"(]/.test(/** @type {string} */ (text[at - 2])) ? `${pairs[old]} ${topicOf[old]}` : /** @type {string} */ (pairs[old]);
+        if (!Object.hasOwn(topicOf, old) || text[at - 1] !== '/' || text[at + old.length] === '/') return pairs[old] as string;
+        return at < 2 || /[\s`'"(]/.test(text[at - 2] as string) ? `${pairs[old]} ${topicOf[old]}` : pairs[old] as string;
     };
     return { pairs, re, nameRe, topicOf, swap };
 }
@@ -748,31 +700,28 @@ function respellPatterns(renamed)
 // `keys` (docs.js KEY_RENAMES rows whose move is complete) plan the section refs in `keyFiles` too - a file the stack does not
 // own that names a renamed doc's section, read the way the update's !! line read it (a folder-qualified spelling or a bare
 // key after a `/` is another file's path, never a hit). Name and key changes on one line make one row.
-/** @param {{ projectRoot: string, renamed?: Renamed | null | undefined, files?: string[] | null | undefined, keys?: Keys | undefined, keyFiles?: string[] | null | undefined }} options @returns {PlanRow[]} */
-function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], keyFiles = null })
+export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], keyFiles = null }: { projectRoot: string; renamed?: Renamed | null | undefined; files?: string[] | null | undefined; keys?: Keys | undefined; keyFiles?: string[] | null | undefined }): PlanRow[]
 {
     const p = respellPatterns(renamed);
-    /** @type {PlanRow[]} */
-    const plan = [];
+    const plan: PlanRow[] = [];
     const nameFiles = p ? files || instructionFiles(projectRoot) : [];
     const keyed = keys.length ? keyFiles || instructionFiles(projectRoot) : [];
-    const docs = keyed.length ? require('./docs.js') : null;
+    const docs = keyed.length ? require('./docs.js') as typeof import('./docs.js') : null;
     for (const file of [...new Set([...nameFiles, ...keyed])])
     {
-        let text;
+        let text: string;
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
         const rel = path.relative(projectRoot, file).split(path.sep).join('/');
         const lines = text.split('\n');
         lines.forEach((before, i) =>
         {
-            /** @type {[string, string][]} */
-            const names = [];
+            const names: [string, string][] = [];
             let after = p && nameFiles.includes(file) ? before.replace(p.nameRe, (old, name, at, text) => { const to = p.swap(old, name, at, text); names.push([old, to]); return to; }) : before;
             if (docs && keyed.includes(file))
                 for (const [key, homes] of keys)
                 {
                     const next = docs.respellKeys(after, [[key, homes]], 'awareness', { strict: true, refsOnly: true, keep: docs.ownFileRef(projectRoot, file) });
-                    if (next !== after) { names.push([/** @type {[string, string]} */ (homes[0])[1], key]); after = next; }
+                    if (next !== after) { names.push([(homes[0] as [string, string])[1], key]); after = next; }
                 }
             if (after !== before) plan.push({ file: rel, line: i + 1, before, after, names });
         });
@@ -783,16 +732,13 @@ function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], keyFile
 // The files a section-key respell names and never rewrites: the project's AGENTS.md / CLAUDE.md and every .md under the
 // docs root that is no domain doc, generated rule or branch version the update rewrites itself (docs.js respellTargets) -
 // a plan, the work folders, the user's own USER-AWARENESS.md.
-/** @param {string} projectRoot @param {string} docsBase @returns {string[]} */
-function foreignRefFiles(projectRoot, docsBase)
+export function foreignRefFiles(projectRoot: string, docsBase: string): string[]
 {
-    const own = new Set(require('./docs.js').respellTargets(docsBase));
-    /** @type {string[]} */
-    const out = [];
-    /** @param {string} dir */
-    const walk = (dir) =>
+    const own = new Set((require('./docs.js') as typeof import('./docs.js')).respellTargets(docsBase));
+    const out: string[] = [];
+    const walk = (dir: string) =>
     {
-        let entries;
+        let entries: Dirent[];
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
         for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)))
         {
@@ -805,14 +751,11 @@ function foreignRefFiles(projectRoot, docsBase)
     return [...instructionFiles(projectRoot), ...out];
 }
 
-/** @param {{ projectRoot: string, plan: PlanRow[] }} options @returns {{ file: string, lines: number, stale: number[] }[]} */
-function respellOwnApply({ projectRoot, plan })
+export function respellOwnApply({ projectRoot, plan }: { projectRoot: string; plan: PlanRow[] }): { file: string; lines: number; stale: number[] }[]
 {
-    /** @type {Map<string, PlanRow[]>} */
-    const byFile = new Map();
+    const byFile = new Map<string, PlanRow[]>();
     for (const row of plan) byFile.set(row.file, [...(byFile.get(row.file) || []), row]);
-    /** @type {{ file: string, lines: number, stale: number[] }[]} */
-    const done = [];
+    const done: { file: string; lines: number; stale: number[] }[] = [];
     for (const [rel, rows] of byFile)
     {
         const file = path.join(projectRoot, ...rel.split('/'));
@@ -826,21 +769,19 @@ function respellOwnApply({ projectRoot, plan })
     return done;
 }
 
-/** @param {{ projectRoot: string, renamed?: Renamed | null | undefined, docsPath?: string | undefined, owned?: ((name: string) => boolean) | undefined, onWrite?: ((name: string) => void) | undefined, log?: Logger | undefined, note?: Logger | undefined }} options @returns {number} */
-function respellRenamed({ projectRoot, renamed, docsPath = '', owned = () => false, onWrite = () => {}, log = () => {}, note = () => {} })
+export function respellRenamed({ projectRoot, renamed, docsPath = '', owned = () => false, onWrite = () => {}, log = () => {}, note = () => {} }: { projectRoot: string; renamed?: Renamed | null | undefined; docsPath?: string | undefined; owned?: ((name: string) => boolean) | undefined; onWrite?: ((name: string) => void) | undefined; log?: Logger | undefined; note?: Logger | undefined }): number
 {
     const patterns = respellPatterns(renamed);
     if (!patterns) return 0;
     const { re, nameRe, swap } = patterns;
-    /** @param {string} file @returns {string} */
-    const rel = (file) => path.relative(projectRoot, file).split(path.sep).join('/');
+    const rel = (file: string): string => path.relative(projectRoot, file).split(path.sep).join('/');
     const instructions = instructionFiles(projectRoot);
     let total = 0;
     // removed as a superseded rule, never re-spelled (spec 2026-10-29 5 step 7)
     const kept = generatedRules(projectRoot).filter((file) => path.basename(file) !== 'alfred-architecture.md'); // the retired marker
     for (const file of [...instructions, ...kept, ...awarenessDocs(projectRoot, docsPath)])
     {
-        let text;
+        let text: string;
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
         const name = rel(file);
         if (instructions.includes(file) && !owned(name))
@@ -850,10 +791,10 @@ function respellRenamed({ projectRoot, renamed, docsPath = '', owned = () => fal
             continue;
         }
         let n = 0;
-        const out = text.replace(re, /** @param {[string, string, number, string]} hit */ (...hit) => { n += 1; return swap(...hit); });
+        const out = text.replace(re, (...hit: [string, string, number, string]) => { n += 1; return swap(...hit); });
         if (!n) continue;
         try { fs.writeFileSync(file, out); }
-        catch (err) { note(`${name} names ${n} old skill or seat name(s) and could not be re-spelled (${/** @type {Error} */ (err).message})`); continue; }
+        catch (err) { note(`${name} names ${n} old skill or seat name(s) and could not be re-spelled (${(err as Error).message})`); continue; }
         if (instructions.includes(file)) onWrite(name);
         total += n;
         log(`  renamed: ${name} - ${n} old skill or seat name(s) re-spelled to the new names`);
@@ -866,20 +807,19 @@ function respellRenamed({ projectRoot, renamed, docsPath = '', owned = () => fal
 // `.claude/agents/<name>`, so its name is bare and `<core>:<seat>` resolves to nothing. A roster written while the
 // core carried the seats - `<core>:<seat>` in its `## Subagent seats` list - is re-spelled bare; another plugin's
 // seat keeps the prefix it answers to, and every line that is not a plain name list is left as written.
-/** @param {{ projectRoot: string, core: string, docsPath?: string | undefined, log?: Logger | undefined, note?: Logger | undefined }} options @returns {number} */
-function respellRosterSeats({ projectRoot, core, docsPath = '', log = () => {}, note = () => {} })
+export function respellRosterSeats({ projectRoot, core, docsPath = '', log = () => {}, note = () => {} }: { projectRoot: string; core: string; docsPath?: string | undefined; log?: Logger | undefined; note?: Logger | undefined }): number
 {
     // The inventory doc since 2026-10-16; the rule it replaced while an update has not moved it yet.
     const file = awarenessDocs(projectRoot, docsPath, { agentsOnly: true })[0] || path.join(projectRoot, '.claude', 'rules', 'alfred-agent-awareness.md');
     const shown = path.relative(projectRoot, file).split(path.sep).join('/');
-    let text;
+    let text: string;
     try { text = fs.readFileSync(file, 'utf8'); } catch { return 0; }
     const lines = text.split('\n');
     let inSeats = false;
     let changed = 0;
     for (let i = 0; i < lines.length; i += 1)
     {
-        const current = /** @type {string} */ (lines[i]);
+        const current = lines[i] as string;
         if (/^## /.test(current)) { inSeats = /^## Subagent seats\s*$/.test(current); continue; }
         if (!inSeats || !current.trim()) continue;
         const names = current.split(',').map((t) => t.trim());
@@ -892,15 +832,14 @@ function respellRosterSeats({ projectRoot, core, docsPath = '', log = () => {}, 
     }
     if (!changed) return 0;
     try { fs.writeFileSync(file, lines.join('\n')); }
-    catch (err) { note(`${shown} names ${changed} seat(s) under the old ${core}:<seat> spelling and could not be re-spelled (${/** @type {Error} */ (err).message}) - re-run /capture-awareness`); return 0; }
+    catch (err) { note(`${shown} names ${changed} seat(s) under the old ${core}:<seat> spelling and could not be re-spelled (${(err as Error).message}) - re-run /capture-awareness`); return 0; }
     log(`  roster: ${shown} - ${changed} seat name(s) re-spelled bare, as the linked seats resolve`);
     return changed;
 }
 
 // `--add`: the items the user said yes to (update's new-item ask, configure's add), on top of the
 // read-back. Duplicates are dropped; each real addition is logged.
-/** @param {string[]} lines @param {string[]} [add] @param {Logger} [log] @returns {string[]} */
-function addLines(lines, add = [], log = () => {})
+export function addLines(lines: string[], add: string[] = [], log: Logger = () => {}): string[]
 {
     const out = [...lines];
     for (const line of add) if (!out.includes(line)) { out.push(line); log(`installed-only: adding ${line} - named by --add`); }
@@ -911,37 +850,32 @@ function addLines(lines, add = [], log = () => {})
 // introduced, or one an --add pulls in, arrives with what needs it. `from` is what the user picked;
 // hook lines are leaf picks and pass through untouched (`hook none` included), and a name the graph
 // does not know - the user's own item - is left where it is.
-/** @param {string[]} lines @param {{ from?: string[] | undefined, graph?: Graph | null | undefined, parked?: string[] | undefined, deny?: unknown, log?: Logger | undefined, label?: string | undefined }} [options] @returns {string[]} */
-function closeLines(lines, { from = [], graph, parked = [], deny = [], log = () => {}, label = 'installed-only' } = {})
+export function closeLines(lines: string[], { from = [], graph, parked = [], deny = [], log = () => {}, label = 'installed-only' }: { from?: string[] | undefined; graph?: Graph | null | undefined; parked?: string[] | undefined; deny?: unknown; log?: Logger | undefined; label?: string | undefined } = {}): string[]
 {
     if (!graph || !graph.catalog) { log(`${label}: closure skipped - no dependency graph in this source`); return [...lines]; }
-    const { computeClosure, findUnknownNames, dropUnknownNames, categoryOf } = require('../stack-select-command.mts');
-    /** @type {Record<string, ClosureLayer>} */
-    const key = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', plugin: 'plugins' };
-    /** @type {Record<ClosureLayer, string[]>} */
-    const raw = { skills: [], agents: [], rules: [], mcps: [], plugins: [] };
-    for (const l of from) { const [cat, ...rest] = /** @type {[string, ...string[]]} */ (String(l).split(' ')); if (key[cat]) raw[key[cat]].push(rest.join(' ')); }
+    const { computeClosure, findUnknownNames, dropUnknownNames, categoryOf } = require('../stack-select-command.mts') as typeof import('../stack-select-command.mts');
+    const key: Record<string, ClosureLayer> = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', plugin: 'plugins' };
+    const raw: Record<ClosureLayer, string[]> = { skills: [], agents: [], rules: [], mcps: [], plugins: [] };
+    for (const l of from) { const [cat, ...rest] = String(l).split(' ') as [string, ...string[]]; if (key[cat]) raw[key[cat]].push(rest.join(' ')); }
     const unknown = findUnknownNames(graph, raw);
     const known = unknown.length ? dropUnknownNames(raw, unknown) : raw;
     // The user's own off-state wins over a requirement: a parked entry stays parked and a denied seat
     // stays denied - left out and said so, never switched back on behind them. A left-out item's own
     // requirements go with it: its node is blanked and the closure recomputed until nothing new is
     // left out.
-    const { placement } = require('../plugin-placement.mts');
+    const { placement } = require('../plugin-placement.mts') as typeof import('../plugin-placement.mts');
     const place = placement();
     const off = new Set(parked);
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
-    /** @param {string} category @param {string} name @returns {string | null} */
-    const offReason = (category, name) =>
+    const offReason = (category: string, name: string): string | null =>
     {
         const kind = `${category}s`;
-        const home = category === 'skill' || category === 'agent' ? homeOf(place, /** @type {ItemKind} */ (kind), name) : null;
+        const home = category === 'skill' || category === 'agent' ? homeOf(place, kind as ItemKind, name) : null;
         if (home && off.has(home)) return `its entry ${home} is parked here`;
         if (category === 'agent' && denied.has(name)) return 'switched off in permissions.deny';
         return null;
     };
-    /** @type {Map<string, { category: string, why: string, reason: string }>} */
-    const left = new Map();
+    const left = new Map<string, { category: string; why: string; reason: string }>();
     let g = graph;
     let closure = computeClosure(g, known);
     for (;;)
@@ -954,8 +888,7 @@ function closeLines(lines, { from = [], graph, parked = [], deny = [], log = () 
             if (reason && !left.has(name)) { left.set(name, { category, why, reason }); grew = true; }
         }
         if (!grew) break;
-        /** @param {'skills' | 'agents'} kind @param {{ mcps: string[], plugins: string[], skills?: string[], agents?: string[] }} empty @returns {Record<string, GraphNode>} */
-        const blank = (kind, empty) => /** @type {Record<string, GraphNode>} */ (Object.fromEntries(Object.entries(g[kind]).map(([n, node]) => [n, left.has(n) ? empty : node])));
+        const blank = (kind: 'skills' | 'agents', empty: { mcps: string[]; plugins: string[]; skills?: string[]; agents?: string[] }): Record<string, GraphNode> => Object.fromEntries(Object.entries(g[kind]).map(([n, node]) => [n, left.has(n) ? empty : node])) as Record<string, GraphNode>;
         g = { ...g, skills: blank('skills', { mcps: [], plugins: [] }), agents: blank('agents', { skills: [], agents: [], mcps: [], plugins: [] }) };
         closure = computeClosure(g, known);
     }
@@ -975,8 +908,7 @@ function closeLines(lines, { from = [], graph, parked = [], deny = [], log = () 
 // E-batch O4: install takes a --selection file as the walk wrote it, already closed - a hand-written partial one was applied
 // as given and closed only by the next update's read-back. It is closed here from its own picks, each line it adds said
 // once; the walk's own selection gains nothing (computeClosure is what wrote it), so the pass is idempotent.
-/** @param {string[]} lines @param {{ graph?: Graph | null | undefined, log?: Logger | undefined }} [options] @returns {string[]} */
-function closeSelection(lines, { graph, log = () => {} } = {})
+export function closeSelection(lines: string[], { graph, log = () => {} }: { graph?: Graph | null | undefined; log?: Logger | undefined } = {}): string[]
 {
     const picks = lines.map((l) => String(l).trim()).filter((l) => /^(?:skill|agent|rule|mcp|plugin) \S/.test(l));
     if (!graph || !graph.catalog) return [...lines];
@@ -986,8 +918,7 @@ function closeSelection(lines, { graph, log = () => {} } = {})
 // `--drop`: the items the user switched off (configure's drop, update carrying a renamed item's
 // off-state onto its new name), removed after the closure. Dropping the last hook line keeps the
 // hooks answered as `hook none` - no hook line at all would read as 'every hook'.
-/** @param {string[]} lines @param {string[]} [drop] @param {Logger} [log] @returns {string[]} */
-function dropLines(lines, drop = [], log = () => {})
+export function dropLines(lines: string[], drop: string[] = [], log: Logger = () => {}): string[]
 {
     const had = lines.some((l) => l.startsWith('hook '));
     const out = lines.filter((l) => { const gone = drop.includes(l); if (gone) log(`installed-only: dropping ${l} - named by --drop`); return !gone; });
@@ -1008,11 +939,9 @@ function dropLines(lines, drop = [], log = () => {})
 // seats denied, the items of a parked entry - so the walk's closure cannot quietly turn it back on.
 // A disabled claude-hud is parked but gets no DISABLED row: that row's accept action is an enable,
 // and the user's off wins for it (plugins.js USER_OFF_WINS).
-/** @param {{ lists: Lists, listing?: PluginRow[] | undefined, answered: { hooks: boolean, agents: boolean }, pluginCatalog?: string[] | undefined, leftOut?: string[] | undefined }} options */
-function planInventory({ lists, listing = [], answered, pluginCatalog = [], leftOut = [] })
+export function planInventory({ lists, listing = [], answered, pluginCatalog = [], leftOut = [] }: { lists: Lists; listing?: PluginRow[] | undefined; answered: { hooks: boolean; agents: boolean }; pluginCatalog?: string[] | undefined; leftOut?: string[] | undefined })
 {
-    /** @param {string[]} xs @returns {string[]} */
-    const uniq = (xs) => [...new Set(xs)];
+    const uniq = (xs: string[]): string[] => [...new Set(xs)];
     const rowOf = new Map(listing.map((r) => [r.name, r]));
     const picked = uniq([...(lists.plugins || []).map(nameOfPlugin), ...pluginCatalog.filter((n) => rowOf.has(n) && rowOf.get(n)?.enabled)]);
     return {
@@ -1034,17 +963,13 @@ function planInventory({ lists, listing = [], answered, pluginCatalog = [], left
 // project on the account, `project` and `local` for this project's own, `managed` for the admin's (shown, never
 // moved) - so the walk shows it and offers the move as `--scope-of <item>=<global|project|local>`. An item at
 // several reads its narrowest: that row is the one this project loads.
-/** @param {{ name: string, version?: string | undefined, scope?: string | undefined }[]} [listing] @returns {Record<string, string>} */
-function itemScopes(listing = [])
+export function itemScopes(listing: { name: string; version?: string | undefined; scope?: string | undefined }[] = []): Record<string, string>
 {
-    const { SCOPED_ITEMS } = require('./args.mts');
-    const { scopeRank } = require('./plugins-command.mts');
-    /** @param {string | undefined} scope @returns {string} */
-    const label = (scope) => (scope === 'user' ? 'global' : scope === 'local' || scope === 'managed' ? scope : 'project');
-    /** @param {string | undefined} scope @returns {number} */
-    const rank = (scope) => scopeRank(scope === 'global' ? 'user' : scope);
-    /** @type {Record<string, string>} */
-    const out = {};
+    const { SCOPED_ITEMS } = require('./args.mts') as typeof import('./args.mts');
+    const { scopeRank } = require('./plugins-command.mts') as typeof import('./plugins-command.mts');
+    const label = (scope: string | undefined): string => (scope === 'user' ? 'global' : scope === 'local' || scope === 'managed' ? scope : 'project');
+    const rank = (scope: string | undefined): number => scopeRank(scope === 'global' ? 'user' : scope);
+    const out: Record<string, string> = {};
     for (const r of listing)
     {
         if (!SCOPED_ITEMS.includes(r.name) || !r.version) continue;
@@ -1056,13 +981,11 @@ function itemScopes(listing = [])
 
 // What the user switched off, as selection lines: every item a parked stack entry carries, and
 // every shipped or retired seat `permissions.deny` names under a stack entry. The closure never crosses either.
-/** @param {{ parked?: string[] | undefined, deny?: unknown, seats?: readonly (string | null)[] | null | undefined }} options @returns {string[]} */
-function leftOut({ parked = [], deny = [], seats = null })
+export function leftOut({ parked = [], deny = [], seats = null }: { parked?: string[] | undefined; deny?: unknown; seats?: readonly (string | null)[] | null | undefined }): string[]
 {
-    const { placement } = require('../plugin-placement.mts');
+    const { placement } = require('../plugin-placement.mts') as typeof import('../plugin-placement.mts');
     const place = placement();
-    /** @type {string[]} */
-    const out = [];
+    const out: string[] = [];
     for (const name of parked)
     {
         const entry = place.plugins[name];
@@ -1081,15 +1004,13 @@ function leftOut({ parked = [], deny = [], seats = null })
 //
 // The core (the hooks ride it) is never queued: a drop of it is refused before it gets here anyway.
 const NEVER_DISABLED = new Set([BRAND.core]);
-/** @param {{ before: string[], after: string[], listing?: PluginRow[] | undefined, deps?: Record<string, string[] | undefined> | undefined, marketplace?: string | undefined }} options @returns {PluginRow[]} */
-function droppedEntries({ before, after, listing = [], deps = {}, marketplace })
+export function droppedEntries({ before, after, listing = [], deps = {}, marketplace }: { before: string[]; after: string[]; listing?: PluginRow[] | undefined; deps?: Record<string, string[] | undefined> | undefined; marketplace?: string | undefined }): PluginRow[]
 {
     const gone = new Set(before.filter((n) => !after.includes(n)));
     const queue = listing
         .filter((r) => r.marketplace === marketplace && r.enabled && !NEVER_DISABLED.has(r.name) && gone.has(r.name))
         .sort((a, b) => a.name.localeCompare(b.name));
-    /** @type {PluginRow[]} */
-    const out = [];
+    const out: PluginRow[] = [];
     while (queue.length)
     {
         const i = queue.findIndex((r) => !queue.some((o) => o !== r && (deps[o.name] || []).includes(r.name)));
@@ -1100,16 +1021,8 @@ function droppedEntries({ before, after, listing = [], deps = {}, marketplace })
 
 // The always-on rules and skills are locked: the read-back adopts them whatever the disk says, so a drop of one would
 // come straight back on the next update. One home for the installer's drop refusal and stack-select's `locked` rows.
-/** @param {Record<string, string[] | undefined> | null | undefined} always @returns {Set<string>} */
-function lockedLines(always)
+export function lockedLines(always: Record<string, string[] | undefined> | null | undefined): Set<string>
 {
-    /** @param {string} k @returns {string[]} */
-    const list = (k) => (always && Array.isArray(always[k]) ? always[k] : []);
+    const list = (k: string): string[] => (always && Array.isArray(always[k]) ? always[k] : []);
     return new Set([...list('rules').map((n) => `rule ${n}`), ...list('skills').map((n) => `skill ${n}`), ...LOCKED_HOOKS.map((n) => `hook ${n}`)]);
 }
-
-module.exports = {
-    LOCKED_HOOKS,
-    lockedLines, addLines, closeLines, closeSelection, dropLines, dropFormerPicks, renamedTo, renameLines, renamePicked, renameDeny, moveGeneratedRules, awarenessDocs, respellRenamed, respellOwnPlan, respellOwnApply, foreignRefFiles, respellRosterSeats, respellDocsRoot, generatedRules, instructionFiles, parseSelection, applySelection, renderPlan, deriveFromDisk, hasInstall,
-    adoptHooks, adoptAlways, readBack, planInventory, itemScopes, leftOut, droppedEntries, CATEGORY, RULE_EXCLUDE, HOOK_EXCLUDE, GENERATED_RULES, GENERATED_FILES, FORMER_PLUGINS,
-};

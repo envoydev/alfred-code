@@ -656,7 +656,7 @@ function runRespellMode(): void
     // form shows its topic word in the plan the user approves
     const manifest = readJson<{ renamed?: Renamed; renamedTopics?: Record<string, string> }>(path.join(snapshot, 'meta', 'stack-manifest.json')) || {};
     const renamed: Renamed = { ...(manifest.renamed || {}), topics: { ...(manifest.renamedTopics || {}) } };
-    const selection = require('./install/selection.js') as SelectionModule;
+    const selection = require('./install/selection.mts') as SelectionModule;
     const docs = require('./install/docs.js') as DocsModule;
     // The section keys this release renamed, each only once its doc sits at the new home alone (the update's own gate)
     const claudeDir = path.join(root, '.claude');

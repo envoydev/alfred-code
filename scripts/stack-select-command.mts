@@ -286,7 +286,7 @@ export function categoryOf(closure: Partial<Closure>, name: string): string
 // The picks plus the always-on rules and skills, which ride every install whatever raw.json holds - the walk keeps
 // locked rows out of it, so a closure over raw alone reads what the baseline requires as unrequired (the 2026-10-28
 // fix run: a root install emitted without its baseline, and a FRESH table offered docs-as-code as a free pick).
-const lockedHooks = (): string[] => (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS;   // lazy: selection.js requires this file
+const lockedHooks = (): string[] => (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS;   // lazy: selection.mts requires this file
 export function withAlways(raw: Selection, always: Record<string, string[] | undefined> | null | undefined): Selection
 {
     const join = (k: string) => [...new Set([...(Array.isArray(raw[k]) ? raw[k] : []), ...(always && Array.isArray(always[k]) ? always[k] : [])])];

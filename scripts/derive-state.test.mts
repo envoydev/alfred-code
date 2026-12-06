@@ -232,7 +232,7 @@ test('derive-state: rules and MCP servers pass through as picked - they are copi
     const got = derive(file);
     assert.deepStrictEqual(got.rules.copy, ['alfred-security', 'csharp-conventions']);
     assert.deepStrictEqual(got.mcps, ['alfred-documentation', 'alfred-navigation', 'chrome-control']);
-    assert.deepStrictEqual([...got.hooks.on].sort(), ['guard-secret-value', ...(require('./install/selection.js') as unknown as SelectionApi).LOCKED_HOOKS].sort(), 'the locked hooks ride the answer');
+    assert.deepStrictEqual([...got.hooks.on].sort(), ['guard-secret-value', ...(require('./install/selection.mts') as unknown as SelectionApi).LOCKED_HOOKS].sort(), 'the locked hooks ride the answer');
 });
 
 test('derive-state: an empty selection installs the core and denies nothing - no seat rides it', () =>
@@ -490,7 +490,7 @@ test('derive-state: `hook none` - the walk\'s None at the hooks layer - switches
 {
     const got = derive(selectionFile(['rule alfred-security', 'hook none']));
     assert.strictEqual(got.hooks.answered, true);
-    const locked = (require('./install/selection.js') as unknown as SelectionApi).LOCKED_HOOKS;
+    const locked = (require('./install/selection.mts') as unknown as SelectionApi).LOCKED_HOOKS;
     assert.deepStrictEqual([...got.hooks.on].sort(), [...locked].sort(), 'only the locked hooks stay on (stage 4c)');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map((r) => (r.split('::')[0] ?? '').replace(/\.js$/, '')))];
     assert.deepStrictEqual(got.hooks.off, shipped.filter((h) => !locked.includes(h)));

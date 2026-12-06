@@ -90,7 +90,7 @@ test('stack-manifest: superpowers has no row, and the installer knows it as a fo
     const m: ManifestFile = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     assert.ok(!m.plugins.some((r) => /^superpowers@/.test(r.id)), 'no manifest row - it is no stack pick');
     assert.ok(!(m.retired && JSON.stringify(m.retired).includes('superpowers')), 'and no retirement - an installed copy is never pruned');
-    const { FORMER_PLUGINS } = require('./install/selection.js') as typeof import('./install/selection.js');
+    const { FORMER_PLUGINS } = require('./install/selection.mts') as typeof import('./install/selection.mts');
     assert.strictEqual(FORMER_PLUGINS.superpowers, '2.0.0', 'the release it left in');
 });
 

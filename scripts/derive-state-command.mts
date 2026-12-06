@@ -118,7 +118,7 @@ export function deriveState({ selection, selectionText, sourceDir = REPO, market
     // selection that never reached the hooks layer answers nothing about hooks.
     const hooksAnswered = flat.hooks.size > 0;
     // The locked hooks ride every answered selection (selection.applySelection), so they are never off.
-    const held = (h: string) => flat.hooks.has(h) || (require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS.includes(h);
+    const held = (h: string) => flat.hooks.has(h) || (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS.includes(h);
     const hooksOn = hooksAnswered ? shipped.filter(held) : shipped;
     const hooksOff = hooksAnswered ? shipped.filter((h) => !held(h)) : [];
 
@@ -153,7 +153,7 @@ const HOOKS_HOME = BRAND.core;
 // minus the seats `permissions.deny` names, and the hook catalog minus ALFRED_CODE_HOOKS_OFF (the stack ships no MCP
 // entry since 2.10.1, so none folds back). Deriving from these lines writes back the state they came from,
 // which is how a seat or hook the user switched off survives an update. `plugins` is this stack's
-// ENABLED entries only (`install/selection.js` readBack filters the listing); a surface whose route
+// ENABLED entries only (`install/selection.mts` readBack filters the listing); a surface whose route
 // is off, or whose entry is absent, reads back nothing and the caller's disk read decides.
 //
 // `core` says what the enabled core carried when the LAST install ran (the stamp's `seats-route:`):
@@ -195,7 +195,7 @@ export function readInstalled({ plugins = [], deny = [], hooksOff, routes = {}, 
         const on = shipped.filter((h) => !hookDisabled(h, env));
         // Every hook off is the walk's None, and reads back as it was written - no hook line at all
         // would mean 'every hook' to the next derivation. The locked hooks ride every selection, so they are no pick.
-        if (on.some((h) => !(require('./install/selection.js') as typeof import('./install/selection.js')).LOCKED_HOOKS.includes(h))) for (const h of on) lines.push(`hook ${h}`);
+        if (on.some((h) => !(require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS.includes(h))) for (const h of on) lines.push(`hook ${h}`);
         else lines.push('hook none');
     }
     return lines;
@@ -313,7 +313,7 @@ export function classifyNew({ added = [], plugins = [], parked = [], deny = [], 
         if (category === 'skill' && brought.has(name)) continue;
         const row: Row = { category, name, verdict: 'offer', entry: null };
         if (category === 'rule') { if ((always.rules || []).includes(name)) row.verdict = 'arrives'; }
-        // A locked skill is copied into every install (install/selection.js adoptAlways), whatever the route.
+        // A locked skill is copied into every install (install/selection.mts adoptAlways), whatever the route.
         else if (category === 'skill' && alwaysClosed.skills.includes(name)) row.verdict = 'arrives';
         else if (category === 'hook')
         {
