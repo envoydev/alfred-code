@@ -10,7 +10,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as ws from './install/workspace.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 
 const { hashItem } = library;
 

@@ -40,11 +40,11 @@ const seeds = require('./seeds.js');
 const pinsLayer = require('./pins.mts');
 const { seatsLine, countSeatFiles } = require('./seats-line.mts');
 const stampLayer = require('./stamp-command.mts');
-const library = require('./library.js');
+const library = require('./library.mts');
 const { recordView, recordOf, editedSince, carriedRows } = require('./records.mts');
 const skillHeadings = require('./skill-headings.mts');
 const ruleOpenings = require('./rule-openings.mts');
-const nativeRules = require('./native-rules.js');
+const nativeRules = require('./native-rules.mts');
 const { CANARY_RULE } = require('./native-rules-constants.mts');
 const { nvmPathWarning } = require('./node-path.mts');
 const { createReport } = require('./report.mts');
@@ -58,9 +58,9 @@ const { installedPaths } = require('./old-name-hold/installed.mts');
 const { MAX_SCAN_FILES } = require('./old-name-hold/constants.mts');
 const workspace = require('./workspace.mts');
 const childKeep = require('./child-keep.mts');
-const childHide = require('./child-hide.js');
+const childHide = require('./child-hide.mts');
 const { takeLock, sleepMs } = require('./file-lock.mts');
-const links = require('./links.js');
+const links = require('./links.mts');
 const fixedRoot = require('./fixed-root.mts');
 const variables = require('./variables.js');
 const modes = require('./modes.mts');
@@ -458,7 +458,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
         const wsPrep = workspace.prepare({ projectRoot, env, args, sourceDir: resolved.dir, rt, log, note, dataRoot: dataInfo.root, manifest });
         // D2 rank 2: a linked child whose chain holds a docs versioning is not reseeded - the stack's own local seed leaves through the remover.
         if (wsPrep.on && wsPrep.members.length && chainValueOf(projectRoot, env) !== undefined) docsReseed = null;
-        // Workspace stage 3 (links.js): each kind's home - the store where git cannot commit a link, else .claude/<kind>. A local
+        // Workspace stage 3 (links.mts): each kind's home - the store where git cannot commit a link, else .claude/<kind>. A local
         // install hides .claude first, and the stamped copies (either record, ruling 3) move in before the read-back.
         const writes = !args.printPlan && args.action !== 'uninstall';
         // D4: the agent-folder pass, with the docs versioning every rank but the carry gives (the carry exists after docsRootStep).
@@ -821,7 +821,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
         const copied = (k) => (k === 'skills' ? lists.skills.map((e) => e.split('|').pop()) : ctx.routes.skills ? Object.keys((ctx.library && ctx.library.agents) || {}) : lists.agents.map((a) => a.replace(/\.md$/, '')));
         const keptOnly = new Set(ctx.held ? ctx.held.keepOnly : []);
         const want = links.KINDS.flatMap((k) => (homes[k].store ? [...new Set([...storeList(k), ...(child && child.linked[k] ? copied(k) : [])])] : ['visible', 'unknown'].includes(homes[k].state) ? copied(k) : []).filter((name) => !keptOnly.has(`${k.slice(0, -1)} ${name}`)).map((name) => ({ kind: k, name })));
-        // What the run links into the root's own .claude/skills: the skills a child may also list, which the root then hides (child-hide.js).
+        // What the run links into the root's own .claude/skills: the skills a child may also list, which the root then hides (child-hide.mts).
         ctx.linkedSkills = want.filter((w) => w.kind === 'skills').map((w) => w.name);
         const linkRecord = links.syncLinks({ projectRoot, members: child ? wsPrep.members : [], want, prior: recorded, keep: !wsPrep.on, rt, log, said, report, pruneDangling: true });
         nameUsersItems(ctx, linkRecord);

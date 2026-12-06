@@ -287,7 +287,7 @@ function status(out: Out)
     if (own.view.ignoredChildren.length) out(`ignored-children: ${own.view.ignoredChildren.join(', ')}`);
     // The stage 3 links: whole, or each entry that is not, then the picks this root holds for a member below.
     const record = stampFile ? stamp.readLinks(stampFile) : [];
-    const broken = (require('./install/links.js') as LinksModule).checkLinks({ projectRoot: root, record, members: linked.members, rt }).filter((c) => c.state !== 'ok');
+    const broken = (require('./install/links.mts') as LinksModule).checkLinks({ projectRoot: root, record, members: linked.members, rt }).filter((c) => c.state !== 'ok');
     if (record.length) out(broken.length ? broken.map((c) => `  !! link ${c.path}: ${c.state}`).join('\n') : `links: ${record.length} whole`);
     const held = (stampFile && stamp.readMemberPicks(stampFile)) || [];
     if (held.length) out(`held for members: ${held.sort().join(', ')}`);

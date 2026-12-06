@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { SOURCE, CHILD, TOP, at, join, demote, runSteps } from './child-world-fixture.mts';
-import nativeRules from './install/native-rules.js';
+import * as nativeRules from './install/native-rules.mts';
 import * as stampLib from './install/stamp-command.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 

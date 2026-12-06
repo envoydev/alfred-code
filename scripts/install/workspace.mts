@@ -215,7 +215,7 @@ export function readWorkspace(projectRoot: string, opts: { dataRoot?: string | n
 // project's own store is a local-scope install's, no workspace) or member picks, or its record names a parent or a child. A garbage or absent record names nothing.
 export function inWorkspace({ projectRoot, stampFile, dataRoot }: { projectRoot: string, stampFile?: string | null | undefined, dataRoot?: string | null | undefined }): boolean
 {
-    if (stampFile && ((require('./links.js') as typeof import('./links.js')).inherited(projectRoot, stamp.readLinks(stampFile)).length || (stamp.readMemberPicks(stampFile) || []).length)) return true;
+    if (stampFile && ((require('./links.mts') as typeof import('./links.mts')).inherited(projectRoot, stamp.readLinks(stampFile)).length || (stamp.readMemberPicks(stampFile) || []).length)) return true;
     const { view } = readWorkspace(projectRoot, { dataRoot });
     return Boolean(view.parent) || view.children.length > 0;
 }
@@ -860,7 +860,7 @@ export function keepRules(child: string, { env = process.env, log = () => {} }: 
     const real = realOf(child);
     const sent = (require('../../stack/hooks/rules-session-command.mts') as typeof import('../../stack/hooks/rules-session-command.mts')).rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
     if (!sent.project || realKey(sent.project) !== realKey(real)) return [];
-    const store = (require('./links.js') as typeof import('./links.js')).storeOf(real, 'rules');
+    const store = (require('./links.mts') as typeof import('./links.mts')).storeOf(real, 'rules');
     const copied = [];
     for (const rule of [...sent.always, ...sent.scoped].sort((a, b) => a.name.localeCompare(b.name)))
     {
@@ -877,7 +877,7 @@ export function keepRules(child: string, { env = process.env, log = () => {} }: 
 // own store and linked there - so its next session lists the same skills. Never on its own uninstall.
 export function copyIn(child: string, log: Log = () => {}): void
 {
-    const links = require('./links.js') as typeof import('./links.js');
+    const links = require('./links.mts') as typeof import('./links.mts');
     const file = path.join(child, '.claude', brand.BRAND.stamp);
     const prior = stamp.readLinks(file);
     for (const e of prior)   // a copy entry too: its file goes into the child's store, or the sync below would drop it
@@ -1318,7 +1318,7 @@ export function ancestorExcludes(ancestorRoot: string, { childIgnores = [], near
 {
     const { GENERATED_FILES } = require('./selection.mts') as typeof import('./selection.mts');
     const seeds = require('./seeds.js') as typeof import('./seeds.js');
-    const { hashItem } = require('./library.js') as typeof import('./library.js');
+    const { hashItem } = require('./library.mts') as typeof import('./library.mts');
     const claudeDir = path.join(ancestorRoot, '.claude');
     const stampFile = path.join(claudeDir, brand.BRAND.stamp);
     const rulesDir = path.join(claudeDir, 'rules');
@@ -1443,7 +1443,7 @@ export function memberPicks(root: string, { seatsRoute = 'library', maxDepth = 8
 // itself, its member-picks entry. 'added' | 'present' | 'locked' | 'not-held' (the top's kind is not linkable).
 export function addToStore({ root, kind, name, copy, route = 'plugin', from = root, mine = false, log = () => {} }: { root: string, kind: string, name: string, copy: (dir: string) => void, route?: string, from?: string, mine?: boolean, log?: Log }): 'added' | 'present' | 'locked' | 'not-held'
 {
-    const links = require('./links.js') as typeof import('./links.js');
+    const links = require('./links.mts') as typeof import('./links.mts');
     const home = kind === 'rules' ? { store: true, dir: links.storeOf(root, 'rules') } : links.homeOf(root, kind);   // a rule is never linked (4c)
     if (!home.store) return 'not-held';
     const [rel, item, at] = [relPosix(from, root) || '.', path.join(home.dir, links.fileOf(kind, name)), (locate(root) as LocatedOk)];
@@ -1456,7 +1456,7 @@ export function addToStore({ root, kind, name, copy, route = 'plugin', from = ro
         const present = fs.existsSync(item);
         if (!present) { fs.mkdirSync(home.dir, { recursive: true }); copy(home.dir); log(`store: ${kind}/${name} added to ${rel}/.alfred/stack`); }
         const file = path.join(root, '.claude', brand.BRAND.stamp);
-        const hash = (require('./library.js') as typeof import('./library.js')).hashItem(item);
+        const hash = (require('./library.mts') as typeof import('./library.mts')).hashItem(item);
         const pairs = (map: Record<string, string | null | undefined>) => Object.entries(map).map(([n, h]) => `${n}=${h}`).join(',');
         if (route === 'plugin' || kind === 'rules') stamp.markLine(file, `library-${kind}`, pairs({ ...(stamp.readLibrary(file) as Record<string, Record<string, string>> | null)?.[kind], [name]: hash }));
         else stamp.markLine(file, 'managed-files', pairs({ ...((stamp.readLedger(file) || {}).files || {}), [`${kind}/${kind === 'agents' ? `${name}.md` : links.fileOf(kind, name)}`]: hash }));
@@ -1482,7 +1482,7 @@ export function addToStore({ root, kind, name, copy, route = 'plugin', from = ro
 // what it or a member between ignores, under its own lock. A child with no `links:` line is not moved yet: its update does it.
 function relink(child: string, top: string, rel: string, ignores: Ignore[], log: Log, { aside = false }: { aside?: boolean } = {}): void
 {
-    const links = require('./links.js') as typeof import('./links.js');
+    const links = require('./links.mts') as typeof import('./links.mts');
     const file = path.join(child, '.claude', brand.BRAND.stamp);
     const prior = stamp.readLinks(file);
     const { members } = chain(child);
@@ -1660,7 +1660,7 @@ export function prepare({ projectRoot, env = process.env, args, sourceDir, rt = 
     // W3: a folder the workspace ignores, still holding a parent, its own-picks or a link from above, releases itself first;
     // a release that cannot finish freezes the workspace part of this run (Review Focus 4), and the next run retries.
     const by = args.printPlan ? null : ignoredBy(projectRoot, { env });
-    if (by && by.ignored && (own.view.parent || base.ownPrior !== null || (read && (require('./links.js') as typeof import('./links.js')).inherited(projectRoot, stamp.readLinks(read)).length)))
+    if (by && by.ignored && (own.view.parent || base.ownPrior !== null || (read && (require('./links.mts') as typeof import('./links.mts')).inherited(projectRoot, stamp.readLinks(read)).length)))
     {
         if (!releaseChildren({ projectRoot: by.root, only: projectRoot, keepRules: true, env, log, note }).length) return { ...base, on: false };
         own = readWorkspace(projectRoot, { env, dataRoot: ownDataRoot });
@@ -1754,8 +1754,8 @@ export function workspaceStep(ctx: Ctx): { created: boolean }
     ctx.ownPicks = w.ownPrior;
     if (!w.on) { mcpHint(ctx); return { created: false }; }
     const ancestors = stampedAncestors(ctx.projectRoot, { env: ctx.env });
-    // What this root hides of its children's here: the globs of the rules it keeps for a set-aside child. The skill keys are synced at the end of the run (child-hide.js syncSkillKeys).
-    const hidden = (require('./child-hide.js') as typeof import('./child-hide.js')).wantedRules(ctx);
+    // What this root hides of its children's here: the globs of the rules it keeps for a set-aside child. The skill keys are synced at the end of the run (child-hide.mts syncSkillKeys).
+    const hidden = (require('./child-hide.mts') as typeof import('./child-hide.mts')).wantedRules(ctx);
     for (const { name, rel } of hidden.stays) ctx.log(`  workspace: rule ${name} stays loading here - ${rel} keeps it and shares this repository's settings`);
     const want = uniqSorted([...excludeGlobs(chainExcludes(ancestors, ctx.projectRoot, w.ignores), process.platform), ...hidden.ruleGlobs]);
     const prior = ((ctx.ledger && ctx.ledger.settings) || {})['settings.local.json'] || {};
@@ -1768,7 +1768,7 @@ export function workspaceStep(ctx: Ctx): { created: boolean }
         ? syncMembers({ file: path.join(ctx.claudeDir, 'settings.local.json'), arrayPath, want: uniqSorted(list), prior, log: ctx.log, note: ctx.note, report: ctx.report })
         : { rows: {}, created: false });
     const r = sync('claudeMdExcludes', want);
-    // The `skillOverrides` rows of the last run still in the file ride in this stamp; the run's last step (child-hide.js syncSkillKeys) brings the keys themselves up to date.
+    // The `skillOverrides` rows of the last run still in the file ride in this stamp; the run's last step (child-hide.mts syncSkillKeys) brings the keys themselves up to date.
     const k = { rows: ctx.localBad ? {} : carriedRows(path.join(ctx.claudeDir, 'settings.local.json'), prior) };
     // `ignore mcp <name>` for a server in an ancestor's .mcp.json, which reaches this project natively (probe P2): the
     // entry that hides it here. Every stamped folder above counts, linked or not, as for the excludes.

@@ -135,11 +135,11 @@ function writeDecision(root: string, scope: string, value: string): string | nul
 // name until the next update writes the new one; read whichever exists, same as every other reader.
 function restampLibraryHash(claudeDir: string, ruleFile: string): void
 {
-    let stampFile: typeof import('./install/brand.mts').stampFile, hashItem: typeof import('./install/library.js').hashItem;
+    let stampFile: typeof import('./install/brand.mts').stampFile, hashItem: typeof import('./install/library.mts').hashItem;
     try
     {
         ({ stampFile } = require('./install/brand.mts') as typeof import('./install/brand.mts'));
-        ({ hashItem } = require('./install/library.js') as typeof import('./install/library.js'));
+        ({ hashItem } = require('./install/library.mts') as typeof import('./install/library.mts'));
     }
     catch { return; }
     const target = stampFile(claudeDir).read;

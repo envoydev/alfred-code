@@ -24,7 +24,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as copyModule from './copy.mts';
-import libraryModule from './library.js';
+import * as libraryModule from './library.mts';
 import seedsModule from './seeds.js';
 import * as stampModule from './stamp-command.mts';
 import { FOLDER, FOLDERS, IGNORE_FILE } from './agent-folders/constants.mts';

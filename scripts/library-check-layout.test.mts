@@ -32,10 +32,10 @@ interface WorkspaceApi
 interface ExecFailure { stdout?: unknown; status?: number | null }
 // The check's answer: what it printed and its exit status.
 interface CheckResult { out: string; code: number | null | undefined }
-const { hashItem } = require('./install/library.js') as LibraryApi;
+const { hashItem } = require('./install/library.mts') as LibraryApi;
 const stampLib = require('./install/stamp-command.mts') as StampApi;
 const workspace = require('./install/workspace.mts') as WorkspaceApi;
-const nativeRules = require('./install/native-rules.js') as NativeRulesApi;
+const nativeRules = require('./install/native-rules.mts') as NativeRulesApi;
 
 const REPO = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(import.meta.dirname, 'library-check.js');

@@ -6,7 +6,7 @@ import type { TestOptions } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import nativeRules from './install/native-rules.js';
+import * as nativeRules from './install/native-rules.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
 

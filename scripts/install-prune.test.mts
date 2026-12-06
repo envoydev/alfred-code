@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
 const { hashItem } = library;

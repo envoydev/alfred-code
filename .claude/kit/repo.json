@@ -589,22 +589,6 @@
           "reason": "(c) require.cache at scripts/docs-engine.test.js:83 - the row 'require.cache' has no ES module form"
         },
         {
-          "path": "scripts/install/child-hide.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/install/library.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/install/links.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/install/native-rules.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
           "path": "scripts/install/seeds.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },

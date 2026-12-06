@@ -361,7 +361,7 @@ test('install-copy: syncTree hands the render each file\'s relative path, and a 
     const stamp = 'Write `<project root>/<data root>/state/approvals/<plan id>/APPROVAL`.\n';
     const { base, src } = fixture({ 'SKILL.md': stamp, 'references/a.md': stamp, 'references/SKILL.md': stamp });
     const dest = path.join(base, 'dest');
-    const { renderSkillFile } = require('./install/library.js') as typeof import('./install/library.js');
+    const { renderSkillFile } = require('./install/library.mts') as typeof import('./install/library.mts');
     const render = (text: string, rel: string) => renderSkillFile(rel, text);
     assert.ok(copy.syncTree({ src, dest, render }));
     assert.match(fs.readFileSync(path.join(dest, 'SKILL.md'), 'utf8'), /`\$\{CLAUDE_PROJECT_DIR\}\/<data root>\/state\/approvals\//);

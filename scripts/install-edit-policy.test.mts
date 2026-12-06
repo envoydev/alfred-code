@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import libraryLib from './install/library.js';
+import * as libraryLib from './install/library.mts';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
 import * as wsLib from './install/workspace.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
-// install/stamp.js and install/library.js have inferred types that do not hold here: the members this file uses.
+// install/stamp.js and install/library.mts have inferred types that do not hold here: the members this file uses.
 interface StampApi
 {
     readLedger(file: string): { files: Record<string, string> | null } | null;

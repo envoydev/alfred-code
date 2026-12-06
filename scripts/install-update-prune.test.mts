@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import libraryLib from './install/library.js';
+import * as libraryLib from './install/library.mts';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
 import * as wsLib from './install/workspace.mts';

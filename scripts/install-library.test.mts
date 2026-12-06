@@ -1,4 +1,4 @@
-// The library copy (install/library.js): every skill and agent outside the core is copied into the
+// The library copy (install/library.mts): every skill and agent outside the core is copied into the
 // project per pick, and the stamp keeps the hash of what was written so a hand edit is visible.
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
@@ -7,13 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import libraryModule from './install/library.js';
+import * as libraryModule from './install/library.mts';
 import { check } from './library-check-command.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 
-// seed-sandbox.mts and install/library.js have inferred types that do not hold here (a default of `() => null` reads as the only
+// seed-sandbox.mts and install/library.mts have inferred types that do not hold here (a default of `() => null` reads as the only
 // shape, `stamped = null` as the only value): the members this file uses.
 interface SeedRunOptions<Result, Step>
 {

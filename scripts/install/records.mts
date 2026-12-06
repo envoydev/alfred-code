@@ -3,9 +3,9 @@
 // `agents/<n>.md`) the plugin route's ledger keeps - and every caller asks through this view.
 import path from 'node:path';
 import * as stampLayer from './stamp-command.mts';
-import libraryLayer from './library.js';
+import * as libraryLayer from './library.mts';
 import { RECORD_KIND, VIEW_MAP, LEDGER_ROW } from './records-constants.mts';
-import linksLayer from './links.js';
+import * as linksLayer from './links.mts';
 
 const { readLibrary } = stampLayer;
 const { hashItem } = libraryLayer;

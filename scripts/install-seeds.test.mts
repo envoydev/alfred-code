@@ -10,7 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import seedsModule from './install/seeds.js';
-import libraryLayer from './install/library.js';
+import * as libraryLayer from './install/library.mts';
 import * as pins from './install/pins.mts';
 
 const require = createRequire(import.meta.url);
@@ -540,7 +540,7 @@ test('name: the stamp keeps the answer for either name, and no line means it was
 
 test('name: the seed\'s ledger row follows a rename - its hash folds in the file name, so the unedited seed stays the stack\'s', () =>
 {
-    const library = require('./install/library.js') as typeof import('./install/library.js');
+    const library = require('./install/library.mts') as typeof import('./install/library.mts');
     const projectRoot = dir({ '.claude/AGENTS.md': '# shop\n\nOutline.\n' });
     const held = library.hashItem(path.join(projectRoot, '.claude', 'AGENTS.md'));
     seeds.renameInstructionFiles({ projectRoot, kind: 'claude' });

@@ -93,7 +93,7 @@ function locateSeed(projectRoot, kind = 'agents', held = '')
 {
     if (held)
     {
-        const { hashItem } = require('./library.js');
+        const { hashItem } = require('./library.mts');
         const names = [instructionName(kind), instructionName(kind === 'claude' ? 'agents' : 'claude')];
         /** @param {string} dir */
         const atHash = (dir) => names.map((name) => path.join(dir, name)).find((at) =>
@@ -143,7 +143,7 @@ function seedAgentsMd({ projectRoot, sourceDir, at = '', kind = 'agents', log = 
  */
 function seedCanary({ projectRoot, sourceDir, on, priorHash = '', log = () => {} })
 {
-    const { hashItem } = require('./library.js');
+    const { hashItem } = require('./library.mts');
     const at = path.join(projectRoot, '.claude', 'rules', 'alfred-rules.md');
     const [have, text] = [fs.existsSync(at) ? hashItem(at) : null, fs.readFileSync(path.join(sourceDir, 'stack', 'alfred-rules.canary.md'))];
     if (have && have !== priorHash) return null;
@@ -365,7 +365,7 @@ function seedRowAfterRename(held, file)
     if (!held) return held;
     let buf;
     try { buf = fs.readFileSync(file); } catch { return held; }
-    const { hashBuffer } = require('./library.js');
+    const { hashBuffer } = require('./library.mts');
     const name = path.basename(file);
     const other = name === 'AGENTS.md' ? 'CLAUDE.md' : 'AGENTS.md';
     return hashBuffer(other, buf) === held ? hashBuffer(name, buf) : held;

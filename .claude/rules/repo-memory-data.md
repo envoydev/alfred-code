@@ -159,7 +159,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   costs only the mod's view.
 - **The library skills and copy-route seats live in `<data root>/stack`** (workspace stage 3, 2026-11-12), beside the
   data: `.alfred/stack/skills/<name>/` and `.alfred/stack/agents/<name>/<name>.md`, each linked into `.claude` where git
-  ignores that folder (`install/links.js`, `repo-installer.md`). The store is the stack's copies and the project's own
+  ignores that folder (`install/links.mts`, `repo-installer.md`). The store is the stack's copies and the project's own
   items there, never state - the data root's `/*` ignore keeps it out of git at every versioning. A workspace root's
   store also holds its members' picks (the stamp's `member-picks:` line). No hook names the store: each reads
   `.claude/skills` or `.claude/agents` and follows the link; only the installer and `scripts/workspace.js status` name it.

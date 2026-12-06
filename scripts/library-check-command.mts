@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 import * as stampLib from './install/stamp-command.mts';
 import { headingOf, headingHash, pastHeadings } from './install/skill-headings.mts';
 import { stampFile } from './install/brand.mts';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 import * as jsonFile from './install/json-file.mts';
 import * as copy from './install/copy.mts';
 import { layoutOf } from './library-check/effects.mts';

@@ -2070,7 +2070,7 @@ const apiState = (work: string) =>
         local: readOr(LOCAL(work, 'api')),
         store: fs.existsSync(store) ? treeHash(store) : '',
         links: lineOf(stampOf(work, 'api'), 'links'),
-        inherited: (require('./install/links.js') as typeof import('./install/links.js')).inherited(at(work, 'api'), stampLib.readLinks(stampFile)).length,
+        inherited: (require('./install/links.mts') as typeof import('./install/links.mts')).inherited(at(work, 'api'), stampLib.readLinks(stampFile)).length,
         canary: fs.existsSync(path.join(at(work, 'api'), '.claude', 'rules', 'alfred-rules.md')),
         rulesRow: wsLib.excludeGlobs([`${path.join(fs.realpathSync.native(at(work)), '.claude', 'rules')}${path.sep}`], process.platform)[0],
     };

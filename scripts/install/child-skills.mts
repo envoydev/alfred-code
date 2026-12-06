@@ -1,5 +1,5 @@
 // What a child below a workspace root holds, read from its stamp and its folder: shared by the root's hide keys
-// (child-hide.js) and its trim keys (children-only-read.mts), so neither requires the other.
+// (child-hide.mts) and its trim keys (children-only-read.mts), so neither requires the other.
 
 import fs from 'node:fs';
 import path from 'node:path';

@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { POSIX_ONLY } from './seed-sandbox.mts';
 import { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } from './nested-sandbox.mts';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 import * as stamp from './install/stamp-command.mts';
 import { MARK, END } from './install/tool-ignores.mts';
 

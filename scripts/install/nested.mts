@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as copyModule from './copy.mts';
-import linksModule from './links.js';
+import * as linksModule from './links.mts';
 import * as mcpModule from './mcp.mts';
 import * as settingsModule from './settings.mts';
 import * as stampModule from './stamp-command.mts';

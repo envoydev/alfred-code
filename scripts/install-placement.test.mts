@@ -12,7 +12,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import GRAPH from '../meta/stack-graph.json' with { type: 'json' };
-import libraryLib from './install/library.js';
+import * as libraryLib from './install/library.mts';
 import * as placement from './plugin-placement.mts';
 
 // The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`, a

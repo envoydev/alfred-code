@@ -1,108 +1,54 @@
-// @ts-check
-'use strict';
 // Workspace stage 3: a library skill - on the copy route a library agent too - lives once in `.alfred/stack/<kind>` of the
 // workspace root (or a project in no workspace), linked from each project's `.claude/<kind>` where git cannot commit a
 // link; both kinds are folders (an agent `<name>/<name>.md`). On Windows a skill is a junction and an agent a folder copy
 // with its hash only while AGENT_JUNCTION_ON_WIN32 is off (no hard link: every save breaks one, P11).
-const fs = require('node:fs');
-const path = require('node:path');
-const { hashItem } = require('./library.js');
-const { validItemName } = require('./stamp-command.mts');
-/** @typedef {import('node:fs').Stats} Stats */
-/** @typedef {(line: string) => void} Log */
-/** @typedef {(label: string, name: string) => void} ReportFn */
-/** @typedef {{ add: ReportFn, update: ReportFn, remove: ReportFn, keep: ReportFn }} Report */
-/** @typedef {{ spawnCommand: (bin: string, argv: readonly string[], opts: { cwd: string, encoding: BufferEncoding, stdio: ('ignore' | 'pipe')[] }) => { status: number | null, stdout: string | Buffer, error?: Error | undefined } }} Runtime */
-/** @typedef {{ path: string, kind: string, hash: string }} LinkRow */
-/** @typedef {{ kind: string, name: string }} Want */
-/** @typedef {{ root: string }} Member */
-/** @typedef {{ dir: string, store: boolean }} StoreHome */
-/** @typedef {{ dir: string, store: boolean, state: string }} Home */
-/** @typedef {(from: string, to: string) => void} GitMove */
-const KINDS = ['skills', 'agents'];
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { hashItem } from './library.mts';
+import { validItemName } from './stamp-command.mts';
+
+const require = createRequire(import.meta.url);
+export type Stats = import('node:fs').Stats;
+export type Log = (line: string) => void;
+export type ReportFn = (label: string, name: string) => void;
+export type Report = { add: ReportFn, update: ReportFn, remove: ReportFn, keep: ReportFn };
+export type Runtime = { spawnCommand: (bin: string, argv: readonly string[], opts: { cwd: string, encoding: BufferEncoding, stdio: ('ignore' | 'pipe')[] }) => { status: number | null, stdout: string | Buffer, error?: Error | undefined } };
+export type LinkRow = { path: string, kind: string, hash: string };
+export type Want = { kind: string, name: string };
+export type Member = { root: string };
+export type StoreHome = { dir: string, store: boolean };
+export type Home = { dir: string, store: boolean, state: string };
+export type GitMove = (from: string, to: string) => void;
+export const KINDS = ['skills', 'agents'];
 // Whether an agent folder is a junction on Windows, like a skill. On since 2026-11-24: a headless claude -p in the VM listed and
 // dispatched an agent through a junction (docs/layered-native-rules-evidence.md, check 1).
-const AGENT_JUNCTION_ON_WIN32 = true;
-/**
- * @param {string} kind
- * @param {string} name
- */
-const fileOf = (kind, name) => (kind === 'rules' ? `${name}.md` : name);
-/**
- * @param {string} p
- * @returns {Stats | null}
- */
-const lstat = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
-/**
- * @param {string} p
- * @returns {string | null}
- */
-const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
-/**
- * @param {string} kind
- * @param {Stats | null} st
- */
-const isItem = (kind, st) => Boolean(st) && !/** @type {Stats} */ (st).isSymbolicLink() && (kind === 'rules' ? /** @type {Stats} */ (st).isFile() : /** @type {Stats} */ (st).isDirectory());
+export const AGENT_JUNCTION_ON_WIN32 = true;
+export const fileOf = (kind: string, name: string) => (kind === 'rules' ? `${name}.md` : name);
+const lstat = (p: string): Stats | null => { try { return fs.lstatSync(p); } catch { return null; } };
+const real = (p: string): string | null => { try { return fs.realpathSync(p); } catch { return null; } };
+const isItem = (kind: string, st: Stats | null) => Boolean(st) && !(st as Stats).isSymbolicLink() && (kind === 'rules' ? (st as Stats).isFile() : (st as Stats).isDirectory());
 // An agent is the folder `<dir>/<name>` holding `<name>.md`; a name may come as its file (`<name>.md`), the spelling the lists and ledger rows keep.
 // `agentAt` is what is on disk for it - the folder, else an older install's flat `<name>.md` still waiting for its move - and `agentFile`
 // the file that holds its text.
-/**
- * @param {string} dir
- * @param {string} nameOrFile
- */
-const agentDir = (dir, nameOrFile) => path.join(dir, String(nameOrFile).replace(/\.md$/, ''));
-/**
- * @param {string} dir
- * @param {string} nameOrFile
- */
-const agentAt = (dir, nameOrFile) => { const folder = agentDir(dir, nameOrFile); return lstat(folder) || !lstat(`${folder}.md`) ? folder : `${folder}.md`; };
-/**
- * @param {string} dir
- * @param {string} nameOrFile
- */
-const agentFile = (dir, nameOrFile) => { const at = agentAt(dir, nameOrFile); return at.endsWith('.md') ? at : path.join(at, `${path.basename(at)}.md`); };
-/**
- * @param {string} root
- * @param {string} kind
- */
-const storeOf = (root, kind) => path.join(root, '.alfred', 'stack', kind);
-/**
- * @param {string} p
- * @param {string} [base]
- */
-const kept = (p, base = '.claude') => `  agent kept: ${base}/${p} - edited since it was copied from the store, so it is yours`;
-/** @type {Report} */
-const NO_REPORT = Object.freeze({ add() {}, update() {}, remove() {}, keep() {} });
+export const agentDir = (dir: string, nameOrFile: string) => path.join(dir, String(nameOrFile).replace(/\.md$/, ''));
+export const agentAt = (dir: string, nameOrFile: string) => { const folder = agentDir(dir, nameOrFile); return lstat(folder) || !lstat(`${folder}.md`) ? folder : `${folder}.md`; };
+export const agentFile = (dir: string, nameOrFile: string) => { const at = agentAt(dir, nameOrFile); return at.endsWith('.md') ? at : path.join(at, `${path.basename(at)}.md`); };
+export const storeOf = (root: string, kind: string) => path.join(root, '.alfred', 'stack', kind);
+export const kept = (p: string, base: string = '.claude') => `  agent kept: ${base}/${p} - edited since it was copied from the store, so it is yours`;
+const NO_REPORT: Report = Object.freeze({ add() {}, update() {}, remove() {}, keep() {} });
 const STACK_STORE_MARK = `${path.sep}.alfred${path.sep}stack${path.sep}`;
 // A line said once per `said` set: the migration and the link pass both meet the same user's file.
-/**
- * @param {Log} log
- * @param {Set<string>} said
- * @param {string} line
- */
-const tell = (log, said, line) => { if (said.has(line)) return; said.add(line); log(line); };
+export const tell = (log: Log, said: Set<string>, line: string) => { if (said.has(line)) return; said.add(line); log(line); };
 // A `<kind>/<file>` path as the report names it: `skill x`, `agent y`.
-/**
- * @param {Report} report
- * @param {string} p
- */
-const keepPath = (report, p) => { const [kind, file] = /** @type {[string, string]} */ (p.split('/')); report.keep(kind.slice(0, -1), file); };
+const keepPath = (report: Report, p: string) => { const [kind, file] = (p.split('/') as [string, string]); report.keep(kind.slice(0, -1), file); };
 // Whether the link `name` in `dir` points into a `.alfred/stack/` folder (a path that may be gone), and whether it does while
 // its target is gone: the stack's own link, as pruneDanglingLinks and the library check read it.
-/**
- * @param {string} dir
- * @param {string} name
- */
-const pointsIntoStore = (dir, name) => `${path.resolve(dir, fs.readlinkSync(path.join(dir, name)))}${path.sep}`.includes(STACK_STORE_MARK);
-/**
- * @param {string} dir
- * @param {string} name
- */
-const isDanglingStackLink = (dir, name) => !fs.existsSync(path.join(dir, name)) && pointsIntoStore(dir, name);
+export const pointsIntoStore = (dir: string, name: string) => `${path.resolve(dir, fs.readlinkSync(path.join(dir, name)))}${path.sep}`.includes(STACK_STORE_MARK);
+export const isDanglingStackLink = (dir: string, name: string) => !fs.existsSync(path.join(dir, name)) && pointsIntoStore(dir, name);
 // The links in `.claude/<kind>` that no record lists, whose target path lies in a `.alfred/stack/` folder and is gone: the stack's own
 // (its store lost the item). A link to any other place, and a live one, is the user's and stays.
-/** @param {{ projectRoot: string, kind: string, listed: { has(key: string): boolean }, log: Log, report: Report }} options */
-function pruneDanglingLinks({ projectRoot, kind, listed, log, report })
+function pruneDanglingLinks({ projectRoot, kind, listed, log, report }: { projectRoot: string, kind: string, listed: { has(key: string): boolean }, log: Log, report: Report })
 {
     const dir = path.join(projectRoot, '.claude', kind);
     let entries = [];
@@ -116,24 +62,14 @@ function pruneDanglingLinks({ projectRoot, kind, listed, log, report })
         log(`link removed: .claude/${kind}/${entry.name} - its target in the store is gone`);
     }
 }
-/**
- * @param {string} from
- * @param {string} to
- */
-const copyItem = (from, to) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
+const copyItem = (from: string, to: string) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
 // `none` outside a repository, else git's own word; a tracked file inside makes the folder `visible` (a link would replace
 // a committed path); `unknown` when git cannot be run.
-/**
- * @param {string} dir
- * @param {{ rt?: Runtime | undefined }} [options]
- * @returns {string}
- */
-function gitState(dir, { rt = require('./runtime.mts') } = {})
+export function gitState(dir: string, { rt = require('./runtime.mts') as typeof import('./runtime.mts') }: { rt?: Runtime | undefined } = {}): string
 {
     let at = path.resolve(dir);
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
-    /** @param {string[]} args */
-    const run = (args) => rt.spawnCommand('git', args, { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const run = (args: string[]) => rt.spawnCommand('git', args, { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const inside = run(['rev-parse', '--is-inside-work-tree']);
     if (inside.error) return 'unknown';
     if (inside.status !== 0 || String(inside.stdout).trim() !== 'true') return 'none';
@@ -142,13 +78,7 @@ function gitState(dir, { rt = require('./runtime.mts') } = {})
     return String(run(['ls-files', '--', dir]).stdout || '').trim() ? 'visible' : 'ignored';
 }
 // Where a project's items of a kind live; a plan run (`write` false) reads the store only once it exists (ruling 5).
-/**
- * @param {string} projectRoot
- * @param {string} kind
- * @param {{ rt?: Runtime | undefined, write?: boolean }} [options]
- * @returns {Home}
- */
-function homeOf(projectRoot, kind, { rt, write = true } = {})
+export function homeOf(projectRoot: string, kind: string, { rt, write = true }: { rt?: Runtime | undefined, write?: boolean } = {}): Home
 {
     const state = gitState(path.join(projectRoot, '.claude', kind), { rt });
     const store = (state === 'none' || state === 'ignored') && (write || Boolean(fs.statSync(storeOf(projectRoot, kind), { throwIfNoEntry: false })?.isDirectory()));
@@ -156,34 +86,15 @@ function homeOf(projectRoot, kind, { rt, write = true } = {})
 }
 // The nearest real item: the project's own store, then each member's home. A link is never a holder; a name of another
 // shape than the installer's own never reaches a path join.
-/**
- * @param {string} root
- * @param {Member[]} members
- * @param {string} kind
- * @param {Runtime | undefined} rt
- */
-const dirsOf = (root, members, kind, rt) => [storeOf(root, kind), ...members.map((m) => homeOf(m.root, kind, { rt, write: false }).dir)];
-/**
- * @param {string[]} dirs
- * @param {string} kind
- * @param {string} name
- * @returns {string | null}
- */
-const findHolder = (dirs, kind, name) => (validItemName(name) ? dirs.map((d) => path.join(d, fileOf(kind, name))).find((p) => isItem(kind, lstat(p))) || null : null);
-/** @param {{ projectRoot: string, members?: Member[], kind: string, name: string, rt?: Runtime | undefined }} options */
-const holderOf = ({ projectRoot, members = [], kind, name, rt }) => findHolder(dirsOf(projectRoot, members, kind, rt), kind, name);
+const dirsOf = (root: string, members: Member[], kind: string, rt: Runtime | undefined) => [storeOf(root, kind), ...members.map((m) => homeOf(m.root, kind, { rt, write: false }).dir)];
+const findHolder = (dirs: string[], kind: string, name: string): string | null => (validItemName(name) ? dirs.map((d) => path.join(d, fileOf(kind, name))).find((p) => isItem(kind, lstat(p))) || null : null);
+export const holderOf = ({ projectRoot, members = [], kind, name, rt }: { projectRoot: string, members?: Member[], kind: string, name: string, rt?: Runtime | undefined }) => findHolder(dirsOf(projectRoot, members, kind, rt), kind, name);
 // Each named real item of `.claude/<kind>` the store lacks is renamed into it; the first rename that throws puts back
 // what this call moved, and the kind runs from `.claude` as copies this run.
-/**
- * @param {{ projectRoot: string, kind: string, names?: string[], home: StoreHome, log?: Log }} options
- * @returns {{ moved: string[], failed: string[] }}
- */
-function moveIn({ projectRoot, kind, names = [], home, log = () => {} })
+export function moveIn({ projectRoot, kind, names = [], home, log = () => {} }: { projectRoot: string, kind: string, names?: string[], home: StoreHome, log?: Log }): { moved: string[], failed: string[] }
 {
-    /** @type {string[]} */
-    const moved = [];
-    /** @param {string} n */
-    const src = (n) => path.join(projectRoot, '.claude', kind, fileOf(kind, n));
+    const moved: string[] = [];
+    const src = (n: string) => path.join(projectRoot, '.claude', kind, fileOf(kind, n));
     for (const name of home && home.store ? names.filter((n) => validItemName(n)) : [])
     {
         if (!isItem(kind, lstat(src(name))) || lstat(path.join(home.dir, fileOf(kind, name)))) continue;
@@ -191,7 +102,7 @@ function moveIn({ projectRoot, kind, names = [], home, log = () => {} })
         catch (err)
         {
             for (const m of moved) fs.renameSync(path.join(home.dir, fileOf(kind, m)), src(m));
-            log(`  !! ${kind} stay in .claude this run: ${name} could not be moved (${/** @type {NodeJS.ErrnoException} */ (err).code || /** @type {Error} */ (err).message})`);
+            log(`  !! ${kind} stay in .claude this run: ${name} could not be moved (${(err as NodeJS.ErrnoException).code || (err as Error).message})`);
             return { moved: [], failed: [name] };
         }
     }
@@ -199,43 +110,30 @@ function moveIn({ projectRoot, kind, names = [], home, log = () => {} })
     return { moved, failed: [] };
 }
 // Removes what the record made - a link, or a copy still at its recorded hash; true when it went.
-/**
- * @param {string} at
- * @param {LinkRow} e
- */
-function drop(at, e)
+function drop(at: string, e: LinkRow)
 {
-    const st = /** @type {Stats} */ (lstat(at));
+    const st = (lstat(at) as Stats);
     const ours = Boolean(st) && (e.kind === 'copy' ? !st.isSymbolicLink() && hashItem(at) === e.hash : st.isSymbolicLink());
     if (ours) { if (st.isSymbolicLink()) fs.unlinkSync(at); else fs.rmSync(at, { recursive: true, force: true }); }
     return ours;
 }
-/**
- * @param {{ projectRoot: string, kind: string, p: string, at: string, holder: string, platform: string, symlink: typeof fs.symlinkSync, agentJunction: boolean, log: Log }} options
- * @returns {LinkRow | null}
- */
-function make({ projectRoot, kind, p, at, holder, platform, symlink, agentJunction, log })
+function make({ projectRoot, kind, p, at, holder, platform, symlink, agentJunction, log }: { projectRoot: string, kind: string, p: string, at: string, holder: string, platform: string, symlink: typeof fs.symlinkSync, agentJunction: boolean, log: Log }): LinkRow | null
 {
     fs.mkdirSync(path.dirname(at), { recursive: true });
-    const copy = () => { copyItem(holder, at); log(`agent copy: .claude/${p} - a link cannot be made here`); return { path: p, kind: 'copy', hash: /** @type {string} */ (hashItem(at)) }; };
+    const copy = () => { copyItem(holder, at); log(`agent copy: .claude/${p} - a link cannot be made here`); return { path: p, kind: 'copy', hash: (hashItem(at) as string) }; };
     if (kind === 'agents' && platform === 'win32' && !agentJunction) return copy();
     const junction = platform === 'win32';
-    try { symlink(junction ? holder : path.relative(/** @type {string} */ (real(path.dirname(at))), /** @type {string} */ (real(holder))), at, junction ? 'junction' : 'dir'); }
-    catch (err) { if (kind === 'agents') return copy(); log(`  !! link not made: .claude/${p} - ${/** @type {NodeJS.ErrnoException} */ (err).code || /** @type {Error} */ (err).message}`); return null; }
+    try { symlink(junction ? holder : path.relative((real(path.dirname(at)) as string), (real(holder) as string)), at, junction ? 'junction' : 'dir'); }
+    catch (err) { if (kind === 'agents') return copy(); log(`  !! link not made: .claude/${p} - ${(err as NodeJS.ErrnoException).code || (err as Error).message}`); return null; }
     log(`link: .claude/${p} -> ${path.relative(projectRoot, holder).split(path.sep).join('/')}`);
     return { path: p, kind: junction ? 'junction' : 'symlink', hash: '' };
 }
 // Makes, keeps, re-points and removes the links of `want` ([{ kind, name }]) against the record `prior`; returns the new
 // record. A real item or an unlisted link at a path is the user's; a kind git sees is named and left (ruling 11).
-/**
- * @param {{ projectRoot: string, members?: Member[], want?: Want[], prior?: LinkRow[], keep?: boolean, rt?: Runtime | undefined, platform?: string, symlink?: typeof fs.symlinkSync, agentJunction?: boolean, log?: Log, said?: Set<string>, report?: Report, pruneDangling?: boolean }} options
- * @returns {LinkRow[]}
- */
-function syncLinks({ projectRoot, members = [], want = [], prior = [], keep = false, rt, platform = process.platform, symlink = fs.symlinkSync, agentJunction = AGENT_JUNCTION_ON_WIN32, log = () => {}, said = new Set(), report = NO_REPORT, pruneDangling = false })
+export function syncLinks({ projectRoot, members = [], want = [], prior = [], keep = false, rt, platform = process.platform, symlink = fs.symlinkSync, agentJunction = AGENT_JUNCTION_ON_WIN32, log = () => {}, said = new Set(), report = NO_REPORT, pruneDangling = false }: { projectRoot: string, members?: Member[], want?: Want[], prior?: LinkRow[], keep?: boolean, rt?: Runtime | undefined, platform?: string, symlink?: typeof fs.symlinkSync, agentJunction?: boolean, log?: Log, said?: Set<string>, report?: Report, pruneDangling?: boolean }): LinkRow[]
 {
-    /** @type {LinkRow[]} */
-    const out = [];
-    const listed = new Map(prior.map((e) => /** @type {[string, LinkRow]} */ ([e.path, e])));
+    const out: LinkRow[] = [];
+    const listed = new Map(prior.map((e) => ([e.path, e] as [string, LinkRow])));
     for (const kind of KINDS)
     {
         const mine = prior.filter((e) => e.path.startsWith(`${kind}/`));
@@ -254,7 +152,7 @@ function syncLinks({ projectRoot, members = [], want = [], prior = [], keep = fa
         {
             const p = `${kind}/${fileOf(kind, name)}`;
             const at = path.join(projectRoot, '.claude', p);
-            const [was, st] = /** @type {[LinkRow, Stats]} */ ([listed.get(p), lstat(at)]);
+            const [was, st] = ([listed.get(p), lstat(at)] as [LinkRow, Stats]);
             // keep (the workspace switched off): a listed link that still resolves, or copy at its hash, stays - its chain unread this run
             const holder = findHolder(dirs, kind, name) || (keep && was && real(at)) || null;
             const link = Boolean(st) && st.isSymbolicLink() && Boolean(was) && was.kind !== 'copy';
@@ -278,7 +176,7 @@ function syncLinks({ projectRoot, members = [], want = [], prior = [], keep = fa
                 const made = make({ projectRoot, kind, p, at, holder, platform, symlink, agentJunction, log });
                 if (made) { out.push(made); log(`agent copy replaced by a junction: .claude/${p}`); report.update('agent', name); }
             }
-            else if (copy) { const h = /** @type {string} */ (hashItem(holder)); if (h !== was.hash) copyItem(holder, at); out.push({ path: p, kind: 'copy', hash: h }); }
+            else if (copy) { const h = (hashItem(holder) as string); if (h !== was.hash) copyItem(holder, at); out.push({ path: p, kind: 'copy', hash: h }); }
             else { keepPath(report, p); log(`  !! link skipped: .claude/${p} - ${st.isSymbolicLink() ? 'a link the stamp does not list, so it is yours' : 'a real folder or file of that name is yours'}`); }
         }
         for (const e of mine.filter((x) => !seen.has(x.path)))
@@ -292,24 +190,15 @@ function syncLinks({ projectRoot, members = [], want = [], prior = [], keep = fa
 }
 // What a project links from a chain: each listed link pointing (dangling or not) outside its own store, and a copy its store lacks -
 // one that is on disk: a link or copy the user deleted is missing here, not inherited.
-/**
- * @param {string} projectRoot
- * @param {LinkRow[]} record
- */
-const inherited = (projectRoot, record) => record.filter((e) => { const own = real(storeOf(projectRoot, /** @type {string} */ (e.path.split('/')[0]))) || storeOf(real(projectRoot) || projectRoot, /** @type {string} */ (e.path.split('/')[0])), at = path.join(projectRoot, '.claude', e.path); if (!lstat(at)) return false; if (e.kind === 'copy') return !fs.existsSync(path.join(own, /** @type {string} */ (e.path.split('/')[1]))); return !(real(at) || path.resolve(real(path.dirname(at)) || '', (() => { try { return fs.readlinkSync(at); } catch { return ''; } })())).startsWith(own + path.sep); });
-/** @param {{ projectRoot: string, record?: LinkRow[], log?: Log }} options */
-const removeLinks = ({ projectRoot, record = [], log = () => {} }) => record.forEach((e) => { const at = path.join(projectRoot, '.claude', e.path); if (!drop(at, e) && e.kind === 'copy' && lstat(at)) log(kept(e.path)); });
+export const inherited = (projectRoot: string, record: LinkRow[]) => record.filter((e) => { const own = real(storeOf(projectRoot, (e.path.split('/')[0] as string))) || storeOf(real(projectRoot) || projectRoot, (e.path.split('/')[0] as string)), at = path.join(projectRoot, '.claude', e.path); if (!lstat(at)) return false; if (e.kind === 'copy') return !fs.existsSync(path.join(own, (e.path.split('/')[1] as string))); return !(real(at) || path.resolve(real(path.dirname(at)) || '', (() => { try { return fs.readlinkSync(at); } catch { return ''; } })())).startsWith(own + path.sep); });
+export const removeLinks = ({ projectRoot, record = [], log = () => {} }: { projectRoot: string, record?: LinkRow[], log?: Log }) => record.forEach((e) => { const at = path.join(projectRoot, '.claude', e.path); if (!drop(at, e) && e.kind === 'copy' && lstat(at)) log(kept(e.path)); });
 // Each entry's state: ok, dangling, missing, edited (a copy changed here) or stale (a copy at its recorded text while the
 // store's file moved on).
-/**
- * @param {{ projectRoot: string, record?: LinkRow[], members?: Member[], rt?: Runtime | undefined }} options
- * @returns {{ path: string, state: string }[]}
- */
-function checkLinks({ projectRoot, record = [], members = [], rt })
+export function checkLinks({ projectRoot, record = [], members = [], rt }: { projectRoot: string, record?: LinkRow[], members?: Member[], rt?: Runtime | undefined }): { path: string, state: string }[]
 {
     return record.map((e) =>
     {
-        const [kind, file] = /** @type {[string, string]} */ (e.path.split('/'));
+        const [kind, file] = (e.path.split('/') as [string, string]);
         const at = path.join(projectRoot, '.claude', e.path);
         const st = lstat(at);
         if (!st || (e.kind !== 'copy' && !st.isSymbolicLink())) return { path: e.path, state: 'missing' };
@@ -324,19 +213,17 @@ function checkLinks({ projectRoot, record = [], members = [], rt })
 // bytes under the same hash) and is logged; so does one of a name nothing recorded that `isStacks(name, file)` vouches for
 // (the caller's test: the stack's own text, or a stamp that never recorded picks). Any other is the user's and stays - the
 // store's is named here, the `.claude` one by syncLinks. `names` are the seats looked at, besides the recorded ones.
-/** @param {{ projectRoot: string, home: StoreHome, hashes?: Record<string, string[]>, names?: string[], isStacks?: (name: string, file: string) => boolean, log?: Log, said?: Set<string>, report?: Report }} options */
-function migrateFlatAgents({ projectRoot, home, hashes = {}, names = [], isStacks = () => false, log = () => {}, said = new Set(), report = NO_REPORT })
+export function migrateFlatAgents({ projectRoot, home, hashes = {}, names = [], isStacks = () => false, log = () => {}, said = new Set(), report = NO_REPORT }: { projectRoot: string, home: StoreHome, hashes?: Record<string, string[]>, names?: string[], isStacks?: (name: string, file: string) => boolean, log?: Log, said?: Set<string>, report?: Report })
 {
-    /** @param {string} name */
-    const target = (name) => path.join(home.dir, name);
+    const target = (name: string) => path.join(home.dir, name);
     for (const name of [...new Set([...Object.keys(hashes), ...names])].filter((n) => validItemName(n)))
     {
         let moved = false;
-        for (const [flat, base] of /** @type {[string, string | null][]} */ ([[path.join(storeOf(projectRoot, 'agents'), `${name}.md`), '.alfred/stack/agents'], [path.join(projectRoot, '.claude', 'agents', `${name}.md`), null]]))
+        for (const [flat, base] of ([[path.join(storeOf(projectRoot, 'agents'), `${name}.md`), '.alfred/stack/agents'], [path.join(projectRoot, '.claude', 'agents', `${name}.md`), null]] as [string, string | null][]))
         {
             const st = lstat(flat);
             if (!st || !st.isFile()) continue;
-            if (!(hashes[name] || []).includes(/** @type {string} */ (hashItem(flat))) && (Object.hasOwn(hashes, name) || !isStacks(name, flat)))
+            if (!(hashes[name] || []).includes((hashItem(flat) as string)) && (Object.hasOwn(hashes, name) || !isStacks(name, flat)))
             {
                 // The store's flat file is named here; the `.claude` one by the prune or syncLinks - unless the home is the store, where neither looks at it.
                 if (base) tell(log, said, kept(`${name}.md`, `.alfred/stack/agents`));
@@ -351,4 +238,3 @@ function migrateFlatAgents({ projectRoot, home, hashes = {}, names = [], isStack
         if (moved) { report.update('agent', name); log(`agent moved to a folder: ${name}`); }
     }
 }
-module.exports = { KINDS, AGENT_JUNCTION_ON_WIN32, pointsIntoStore, isDanglingStackLink, kept, tell, migrateFlatAgents, agentDir, agentAt, agentFile, fileOf, storeOf, gitState, homeOf, holderOf, moveIn, syncLinks, inherited, removeLinks, checkLinks };

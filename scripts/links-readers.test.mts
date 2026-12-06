@@ -17,7 +17,7 @@ after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const put = (p: string, text: string): string => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
 const skillMd = (name: string): string => `---\nname: ${name}\ndescription: Use when ${name} is asked for.\n---\n\n# ${name}\n`;
 const agentMd = (name: string): string => `---\nname: ${name}\ndescription: Use when ${name} is dispatched.\n---\n\nYou are ${name}.\n`;
-// A link the way links.js makes one: a directory symlink (a junction on Windows) for a skill, a file symlink for an
+// A link the way links.mts makes one: a directory symlink (a junction on Windows) for a skill, a file symlink for an
 // agent (a hard link on Windows).
 function linkSkill(proj: string, name: string): void
 {
@@ -169,7 +169,7 @@ test('status: a dangling link is named, and a root holding a member\'s pick says
 test('status: an edited copy and a stale copy are named', () =>
 {
     const proj = path.join(TMP, 'status-copies');
-    const { hashItem } = require('./install/library.js') as typeof import('./install/library.js');
+    const { hashItem } = require('./install/library.mts') as typeof import('./install/library.mts');
     const sha = (rel: string): string | null => hashItem(path.join(proj, rel));
     // an edited copy: its text is not the recorded one
     put(path.join(proj, '.claude', 'agents', 'edited', 'edited.md'), agentMd('edited-here'));

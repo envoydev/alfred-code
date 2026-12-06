@@ -7,8 +7,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import libraryLib from './install/library.js';
-import nativeRulesLib from './install/native-rules.js';
+import * as libraryLib from './install/library.mts';
+import * as nativeRulesLib from './install/native-rules.mts';
 import * as stampLib from './install/stamp-command.mts';
 import * as workspaceLib from './install/workspace.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
@@ -1241,7 +1241,7 @@ const trackRules = (ws: string): void =>
     fs.mkdirSync(claude(ws, 'rules'), { recursive: true });
     fs.writeFileSync(claude(ws, 'rules', 'team.md'), '# the team rule\n');
     (require('./install/runtime.mts') as typeof import('./install/runtime.mts')).execCommand('git', ['-C', ws, 'add', '-f', '.gitignore', '.claude/rules/team.md']);
-    assert.strictEqual((require('./install/links.js') as typeof import('./install/links.js')).gitState(claude(ws, 'rules')), 'visible', 'the fixture puts .claude/rules in git\'s view');
+    assert.strictEqual((require('./install/links.mts') as typeof import('./install/links.mts')).gitState(claude(ws, 'rules')), 'visible', 'the fixture puts .claude/rules in git\'s view');
 };
 
 test('child: a joined child copies no rule its parent holds', POSIX_ONLY, () =>

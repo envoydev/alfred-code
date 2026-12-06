@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as seedSandbox from './seed-sandbox.mts';
 import * as stamp from './install/stamp-command.mts';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 
 // seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
 interface SeedRunOptions<Result, Step>

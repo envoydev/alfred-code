@@ -1,6 +1,6 @@
 // workspace-include: what a root hides from its own sessions that a child below it also loads - the child's copy of a
 // skill the root lists, and the native rule file the root keeps for a set-aside child. Pure, like select.mts: the installer
-// side (install/child-hide.js) reads the stamps and the records and hands the values in.
+// side (install/child-hide.mts) reads the stamps and the records and hands the values in.
 
 import { ROW_GONE, TOP_RELS, SKILL_KEY_JOIN, SKILL_LINK_PREFIX, REL_JOIN, RULE_CATEGORY } from './constants.mts';
 

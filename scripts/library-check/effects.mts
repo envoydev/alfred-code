@@ -1,10 +1,10 @@
 // Gathers the facts the layout rows judge from a project on disk - the one file of this folder that touches the file
 // system, the workspace and git - then hands them to layout-rows.mts. Read-only. The tests of "what counts as ours" are the
-// installer's own (links.js, native-rules.js, settings.mts, workspace.js), so validate and update agree.
+// installer's own (links.mts, native-rules.mts, settings.mts, workspace.js), so validate and update agree.
 import fs from 'node:fs';
 import path from 'node:path';
-import linksLib from '../install/links.js';
-import nativeRulesLib from '../install/native-rules.js';
+import * as linksLib from '../install/links.mts';
+import * as nativeRulesLib from '../install/native-rules.mts';
 import { CANARY_RULE } from '../install/native-rules-constants.mts';
 import * as settingsLib from '../install/settings.mts';
 import * as workspaceLib from '../install/workspace.mts';

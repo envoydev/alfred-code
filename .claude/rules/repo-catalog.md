@@ -18,7 +18,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   refused; `skillOverrides` is the per-project lever, and `library-check.js` flags a `blocked` row where
   one set `off` or `user-invocable-only` hits a skill a shipped rule still sends the model to - 2.1.5 audit
   M75) - and every rule is a library copy in
-  `.alfred/stack/rules` the same way (`scripts/install/library.js`, each copy's hash in the stamp; workspace stage 4c moved
+  `.alfred/stack/rules` the same way (`scripts/install/library.mts`, each copy's hash in the stamp; workspace stage 4c moved
   it from `.claude/rules`, and the `rules-session.js` loader sends it), because a
   plugin skill is locked on and only a project copy can be switched off per project (measured, the
   2026-09-24 library test). `scripts/library-check.js` reports drift and staleness for validate and

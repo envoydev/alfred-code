@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import libraryLib from './install/library.js';
+import * as libraryLib from './install/library.mts';
 import * as stampLib from './install/stamp-command.mts';
-import nativeRulesLib from './install/native-rules.js';
+import * as nativeRulesLib from './install/native-rules.mts';
 
 const require = createRequire(import.meta.url);
 const { copyLibrary } = libraryLib as unknown as {
@@ -104,7 +104,7 @@ function fx({
     // rewrite - exactly what alfred-code.js must do for the recorded hash to mean anything.
     const docsRootFile = path.join(rules, 'alfred-docs-root.md');
     fs.writeFileSync(docsRootFile, fs.readFileSync(docsRootFile, 'utf8').replace('__DOCS_ROOT__', docsRoot || '.alfred/docs'));
-    library.rules['alfred-docs-root'] = (require('./install/library.js') as { hashItem(item: string): string }).hashItem(docsRootFile);
+    library.rules['alfred-docs-root'] = (require('./install/library.mts') as { hashItem(item: string): string }).hashItem(docsRootFile);
     if (!noStamp)
     {
         fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({

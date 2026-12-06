@@ -1,4 +1,4 @@
-// Layered native rules, Task 2: the picked rules written to .claude/rules as marked files (install/native-rules.js).
+// Layered native rules, Task 2: the picked rules written to .claude/rules as marked files (install/native-rules.mts).
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -6,9 +6,9 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { MARKER, CHILD_WINS_LINE } from './install/native-rules-constants.mts';
-import nativeImport from './install/native-rules.js';
+import * as nativeImport from './install/native-rules.mts';
 
-// The members of ./install/native-rules.js this file uses, typed by hand: the module is plain JavaScript whose inferred
+// The members of ./install/native-rules.mts this file uses, typed by hand: the module is plain JavaScript whose inferred
 // types do not hold in a test that feeds it hostile and partial input.
 interface NativeResult { written: string[]; updated: string[]; kept: string[] }
 interface PruneResult { removed: string[]; kept: string[] }

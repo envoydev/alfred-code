@@ -10,7 +10,7 @@ import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import retiredRuleTexts from './fixtures/retired-rules.js';
 import { shippedText } from './install/retired-rules.mts';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 import seeds from './install/seeds.js';
 import * as seedSandbox from './seed-sandbox.mts';
 

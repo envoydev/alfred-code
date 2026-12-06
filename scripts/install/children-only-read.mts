@@ -1,7 +1,7 @@
 // The root's trim keys (root-children-only-picks): reads the catalogs, the children and the root's own files, and hands them
 // to the pure verdict in children-only.mts. Returns { want: { [name]: 'name-only' }, said: [line] }. A root that is no top
 // root, a switch at `all`, no child below, a catalog that cannot be read or a walk that stopped at the depth cap gets an
-// empty `want` - and the last two say why. It never requires child-hide.js (child-skills.mts holds what both read).
+// empty `want` - and the last two say why. It never requires child-hide.mts (child-skills.mts holds what both read).
 
 import fs from 'node:fs';
 import path from 'node:path';

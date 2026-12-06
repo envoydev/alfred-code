@@ -14,7 +14,7 @@ import test from 'node:test';
 import type { TestOptions } from 'node:test';
 
 import { loadManifest } from './install/manifest.mts';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 import * as selectionModule from './install/selection.mts';
 import * as settingsModule from './install/settings.mts';
 import * as seedSandbox from './seed-sandbox.mts';

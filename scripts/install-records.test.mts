@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import libraryLayer from './install/library.js';
+import * as libraryLayer from './install/library.mts';
 import { recordView, recordOf, editedSince, carriedRows } from './install/records.mts';
 
 const { hashItem } = libraryLayer;

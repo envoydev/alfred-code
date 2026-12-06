@@ -12,7 +12,7 @@ import * as wfLib from '../stack/hooks/workspace-file.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as wsModule from './install/workspace.mts';
 import * as stampLib from './install/stamp-command.mts';
-import library from './install/library.js';
+import * as library from './install/library.mts';
 import * as runtime from './install/runtime.mts';
 import { compareVersions } from './install/source.mts';
 import { samePath } from './test-paths.mts';

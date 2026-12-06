@@ -501,7 +501,7 @@ test('update keeps the navigation context file while a kept registration still l
             {
                 putJson(mcpJson, { mcpServers: { 'alfred-navigation': edited } });
                 fs.writeFileSync(context, SHIPPED.navigationContext);
-                const { hashItem } = require('./install/library.js') as typeof import('./install/library.js');
+                const { hashItem } = require('./install/library.mts') as typeof import('./install/library.mts');
                 olderStamp(repo, { lines: { 'managed-mcp': `alfred-navigation=${entryHash(shippedRow('alfred-navigation'))}`, 'managed-files': `navigation-context.yml=${hashItem(context)}` } });
             }
             const state = { context: fs.existsSync(context), kept: Object.keys((jsonAt(mcpJson) || {}).mcpServers || {}) };

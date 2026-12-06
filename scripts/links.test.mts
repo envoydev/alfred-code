@@ -1,4 +1,4 @@
-// Workspace stage 3, Task 1: scripts/install/links.js - the store, the links, their record - and the two stamp lines.
+// Workspace stage 3, Task 1: scripts/install/links.mts - the store, the links, their record - and the two stamp lines.
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import libraryModule from './install/library.js';
-import linksModule from './install/links.js';
+import * as libraryModule from './install/library.mts';
+import * as linksModule from './install/links.mts';
 import * as runtime from './install/runtime.mts';
 import * as stampModule from './install/stamp-command.mts';
 import { samePath } from './test-paths.mts';

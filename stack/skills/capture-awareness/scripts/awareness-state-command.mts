@@ -1326,7 +1326,7 @@ export const MAP_LINE = `Architecture map: \`<docs-path>/${AWARENESS_DIR}/${MAP_
 const mapLineOf = (projectRoot: string, docs: unknown): string | null => (statOf(path.resolve(projectRoot, String(docs), AWARENESS_DIR, MAP_DOC)) ? MAP_LINE : null);
 
 // A root whose workspace record lists a child carries this line right after the rule's frontmatter, so a session inside the
-// child reads the child's own awareness rule. The installer writes the same bytes (scripts/install/native-rules.js).
+// child reads the child's own awareness rule. The installer writes the same bytes (scripts/install/native-rules.mts).
 const CHILD_WINS_LINE = 'For a file under a child project\'s folder, that child\'s own .claude/rules/alfred-awareness.md wins over this one.';
 function hasChildren(projectRoot: string): boolean
 {

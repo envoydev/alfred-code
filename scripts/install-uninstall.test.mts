@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as inventory from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
-import libraryModule from './install/library.js';
+import * as libraryModule from './install/library.mts';
 import * as stampModule from './install/stamp-command.mts';
 import * as uninstall from './install/uninstall-command.mts';
 import { seedRun, POSIX_ONLY, plantOlderRoot } from './seed-sandbox.mts';
