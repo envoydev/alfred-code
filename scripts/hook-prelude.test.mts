@@ -1236,7 +1236,7 @@ test('B-m6: a stored memory-session turns the host part off before an update', (
   assert.strictEqual(prelude.partOff('preferences-session', 'tools', env), false, 'no other part');
   assert.strictEqual(prelude.hookDisabled('preferences-session', env), false, 'never the whole hook');
   assert.strictEqual(prelude.hookDisabled('memory-session', env), false, 'nor a hook named by the old spelling');
-  const guard = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-config-protection.js'), 'utf8');
+  const guard = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-config-protection-command.mts'), 'utf8');
   assert.match(guard, /\.filter\(\(n\) => PROTECTIVE_GUARDS\.includes\(n\)\)/, 'the config guard keeps whole-hook names only');
 });
 
