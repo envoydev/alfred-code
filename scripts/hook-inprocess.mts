@@ -8,7 +8,7 @@
 // spawned node cost about 50ms on macOS (22ms of it node's own boot) and about six times that on the Windows runner;
 // guard-stop-fresh.test.mts ran in 65.7s spawned and 14.6s in-process, guard-stop-closes.test.mts 13.8s and 6.2s. Not for a
 // hook whose time is its own git calls: the commit gate's phrase matrix took 13.9s spawned and 13.4s in-process, so it
-// stays spawned. guard-hooks.test.js stays spawned too: its 23 stop-contract runs in-process saved 5.6s of 112.5s, and
+// stays spawned. guard-hooks.test.mts stays spawned too: its 23 stop-contract runs in-process saved 5.6s of 112.5s, and
 // its other hooks run in-process stalled the suite past ten minutes.
 //
 // `inProcess` goes through shell-guards-command.mts `runGuard` - the runner production already uses for the ten shell guards:

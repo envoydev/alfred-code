@@ -68,7 +68,7 @@ test('M47: every verifier whose Checks run the built app bounds the run and repo
     }
 });
 
-// --- M48 lives in guard-hooks.test.js (the dispatch guard pins a diagnoser to the evidence gatherer) ---
+// --- M48 lives in guard-hooks.test.mts (the dispatch guard pins a diagnoser to the evidence gatherer) ---
 
 // --- M49: the three opus pins outside the designers carry their reason where the other pins do -------
 test('M49: every opus pin outside the designers is named, with its effort and reason, in the house-pins paragraph', () =>

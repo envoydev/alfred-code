@@ -230,7 +230,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   a redirection or name itself with `-t`, a subshell's `cd` ends with it and `popd` returns, and a runtime's script
   (`node -e`, `python3 - <<`) is read only when the runtime is the command it is fed to - `cat > run-node.txt <<` is
   text - and read whole, quote-aware (the review's corpus plus the runtime and carried-script shapes,
-  `scripts/fixtures/cross-write-corpus.json`, replayed in guard-hooks.test.js). Audit 2026-10-10 C13: a runtime's write
+  `scripts/fixtures/cross-write-corpus.json`, replayed in guard-hooks.test.mts). Audit 2026-10-10 C13: a runtime's write
   through a NAME takes every literal the script binds it to (`p = '<file>'` then `open(p, 'w')`, `writeFileSync(f, ...)`,
   `Path(p).write_text`; a verb, open or binding inside a string literal is no write, a `$NAME` the shell expands in a
   double-quoted `-e` or unquoted heredoc takes the latest literal the command assigned it, and `process.argv[N]` /
@@ -418,7 +418,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   order (the three run in parallel), with
   Claude Code's 8-consecutive-continuation cap the outer guard - and an unwritable marker dir stands a continuation
   down, the old reading. The stop contract's per-turn probes skip a continuation (the same turn), and its SubagentStop
-  hold keeps the plain flag beside its own once-marker (`guard-hooks.test.js`: never held again, marker or not). The
+  hold keeps the plain flag beside its own once-marker (`guard-hooks.test.mts`: never held again, marker or not). The
   stop contract alone opts into `workSince` (audit 2026-10-11 SD10, 31da645f): a continuation that made a tool call
   after its own block (the marker's ISO stamp) reopens its cycle, so new work's close is judged; a bare rewrite stays held.
   STDIO BLOCKS (2026-10-10): Node writes a pipe async on macOS and `process.exit()` drops what the pipe has not taken,

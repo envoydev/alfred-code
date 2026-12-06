@@ -34,7 +34,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-commit-gate-'));
 
 // Pin an empty account dir and a scratch project root for the whole run - a real machine's
 // account settings and this checkout's own `.alfred/statistics/hook-blocks/` must never be touched by
-// a test run (the same containment guard-hooks.test.js's head applies).
+// a test run (the same containment guard-hooks.test.mts's head applies).
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 delete process.env.ALFRED_CODE_CONTEXT_WINDOW_DEFAULT;
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
@@ -54,7 +54,7 @@ const gateIn = (dir: string, command: string, env: Env = {}) => gateFull(dir, co
 
 function forty() { return Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n'); }
 
-// A dirty repo, no remote - for the COMMIT-GATE cases (mirrors guard-hooks.test.js's scratchRepo).
+// A dirty repo, no remote - for the COMMIT-GATE cases (mirrors guard-hooks.test.mts's scratchRepo).
 function scratchRepo(ext = 'txt') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-repo-'));
   const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });

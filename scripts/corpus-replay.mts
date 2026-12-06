@@ -164,7 +164,7 @@ export const UNEXERCISED: Record<string, string> = {
   'guard-config-protection.js::PreToolUse:Write':
     'the corpus predates the guard switch-off check, its one check since stage 1 B11; the gate fires in audit-2026-11-03-guard-asks.test.mts',
   'guard-protected-force-push.js::PreToolUse:Bash':
-    'no force-push to a protected branch occurred in 21.5k Bash payloads; the gate fires in guard-hooks.test.js',
+    'no force-push to a protected branch occurred in 21.5k Bash payloads; the gate fires in guard-hooks.test.mts',
   'guard-secret-value.js::PreToolUse:Grep':
     'the corpus predates this matcher - it was wired after a content-mode Grep was measured reading a settings.json the Bash route had just blocked; the gate fires in guard-secret-value.test.mts',
   // The output masker (swap 1, 2026-11-11): it reads what a command PRINTED, and a failed call's error text.
@@ -175,26 +175,26 @@ export const UNEXERCISED: Record<string, string> = {
   // The PowerShell spelling of the shell route, wired 2026-09-12 after an audit measured 122
   // PowerShell tool calls in a 115-session corpus against six guards matching `Bash` alone. The
   // replay corpus predates the wiring, so it can prove nothing about these six; each fires on its
-  // own PowerShell-spelled case in guard-hooks.test.js / guard-secret-value.test.mts. Delete a line
+  // own PowerShell-spelled case in guard-hooks.test.mts / guard-secret-value.test.mts. Delete a line
   // here once the corpus carries a real PowerShell payload for that guard.
   'guard-protected-force-push.js::PreToolUse:PowerShell':
-    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
+    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.mts',
   'guard-catastrophic-rm.js::PreToolUse:PowerShell':
-    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
+    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.mts',
   'guard-read-whole-file.js::PreToolUse:PowerShell':
-    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
+    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.mts',
   'guard-secret-value.js::PreToolUse:PowerShell':
     'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-secret-value.test.mts',
   'guard-ungated-commit.js::PreToolUse:PowerShell':
-    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
+    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.mts',
   'guard-cross-project-write.js::PreToolUse:PowerShell':
-    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.js',
+    'the corpus predates this matcher; the gate fires on a PowerShell payload in guard-hooks.test.mts',
   // Wired 2026-09-19 from a field report on another machine (a fork closed on 'I'll just wait for the
   // pilot fork's completion notification' and dropped its brief). The first replay held 0 of 126 real
   // subagent stops (17 sessions, 6 forks) - no false hold - and 1 of 1 when that close was appended to
-  // a real fork transcript; the gate fires in guard-hooks.test.js.
+  // a real fork transcript; the gate fires in guard-hooks.test.mts.
   'guard-stop-contract.js::SubagentStop':
-    'the field-report stop happened on another machine; 0 of 126 local subagent stops held; the gate fires in guard-hooks.test.js',
+    'the field-report stop happened on another machine; 0 of 126 local subagent stops held; the gate fires in guard-hooks.test.mts',
   // Wired 2026-09-23 (improvement plan 2.2). The route writes a snapshot file and prints nothing, so a
   // replay has no verdict and no injection to count; what it writes is pinned in compact-state.test.mts.
   'guard-fresh-session-start.js::PreCompact':

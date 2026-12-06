@@ -3141,7 +3141,7 @@ const REALPATH_PINS = {
     'scripts/docs-engine.test.mts': 2,
     'scripts/docs-versioning-rule.test.mts': 1,
     'scripts/guard-commit-gate.test.mts': 1,
-    'scripts/guard-hooks.test.js': 6,
+    'scripts/guard-hooks.test.mts': 6,
     'scripts/guard-read-write.test.mts': 7,
     'scripts/guard-secret-value.test.mts': 3,
     'scripts/guard-sensitive-data.test.mts': 2,

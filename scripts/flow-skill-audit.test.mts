@@ -71,7 +71,7 @@ const asksIn = (text: unknown) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*
 const askWith = (text: string, first: string) => asksIn(text).find((a) => a.options[0] === first);
 
 // C5, D5, MATERIAL loop-architecture-quality:27 / loop-code-quality:33: guard-fresh-session-start re-arms on 1.5x growth
-// (scripts/guard-hooks.test.js 'the size offer is answerable - the retry passes'), so a loop retries an answered block.
+// (scripts/guard-hooks.test.mts 'the size offer is answerable - the retry passes'), so a loop retries an answered block.
 test('C5: a loop re-issues a capture call the fresh-session guard blocked, never reads the capture\'s SKILL.md instead', () => {
     for (const name of LOOPS) {
         const text = flat(skill(name));
