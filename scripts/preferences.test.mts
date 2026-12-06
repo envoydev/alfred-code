@@ -504,7 +504,7 @@ test('lint notes a Check: that measures files its Scope: does not reach - never 
 test('the script and the hook read a Scope: alike - one table, every path', () =>
 {
     const script = require(SCRIPT) as Preferences;
-    const hook = require(path.join(ROOT, 'stack', 'hooks', 'preferences-session.js')) as PreferencesSession;
+    const hook = require(path.join(ROOT, 'stack', 'hooks', 'preferences-session-command.mts')) as PreferencesSession;
     const scopes = ['api/**/*.cs', '*.ts', '`src/**/*.ts`, `*.tsx`', 'every language', 'Node.js', 'api/', 'src/api', '/src/**', './web/*.{ts,html}', '**/*Extensions.cs', ',,', '', 'src/*.ts', 'src/?.ts', 'src/**/*.{ts,tsx}', '`*.{cs,ts}`, web/'];
     const paths = ['api/Orders/Order.cs', 'api/Program.cs', 'src/app.ts', 'src/a/b.tsx', 'src/b.ts', 'web/x.html', 'web/sub/x.ts', 'src/api/x.cs', 'src/apix/y.cs', 'lib/FooExtensions.cs', 'README.md'];
     for (const s of scopes)

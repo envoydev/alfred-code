@@ -60,7 +60,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-secret-value-command.mts': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
   'stack/hooks/secrets-run-command.mts': { [MARKER.cli]: 1 },
   'stack/hooks/docs-session.js': { [MARKER.fallback]: 1, [MARKER.stop]: 2 },
-  'stack/hooks/preferences-session.js': { [MARKER.fallback]: 1 },
+  'stack/hooks/preferences-session-command.mts': { [MARKER.fallback]: 1 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
   // the Stop block of the turn build check, and the usage exits of the handoff CLI
   'stack/hooks/check-turn-build-command.mts': { [MARKER.stop]: 1 },

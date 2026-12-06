@@ -3382,8 +3382,8 @@ test('member: with no workspace the first hook\'s file is never loaded', () => {
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-hooks-copy-'));
   const mark = path.join(hooks, 'LOADED');
   fs.cpSync(HOOKS, hooks, { recursive: true });
-  const pf = path.join(hooks, 'preferences-session.js');
-  fs.appendFileSync(pf, `\nrequire('fs').writeFileSync(${JSON.stringify(mark)}, 'x');\n`); // appended: the file opens on a shebang
+  const pf = path.join(hooks, 'preferences-session-command.mts');
+  fs.appendFileSync(pf, `\nrequire('fs').writeFileSync(${JSON.stringify(mark)}, 'x');\n`); // appended: the module's last statement, the code docs-session loads
   const plain = repo({ docsPath: '.alfred/docs', files: { 'src/a.ts': 'a\n' }, docs: { 'references/patterns.md': section('root-sec', 'src/**', 'ROOT-SECTION rule.') } });
   const r = joined();
   const via = (p, payload) => spawnSync(process.execPath, [path.join(hooks, 'docs-session.js')], { cwd: p.root, input: JSON.stringify({ cwd: p.root, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_DOCS_PATH: '.alfred/docs', ALFRED_CODE_DOCS_VERSIONING: '', ...(p.env || {}) } });

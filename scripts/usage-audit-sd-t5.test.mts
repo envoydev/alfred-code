@@ -79,7 +79,7 @@ test('SD13 177c5743#3 e90a1845#2 42951e5b#7 7f8803eb#9: JSON through node -e, re
     const nav = flat(read('stack/rules/alfred-navigation.md'));
     assert.match(nav, /queried \(a `node -e` projection - Git for Windows ships no `jq` - or `grep -n`, then a ranged Read\)/);
     // audit 2026-10-14 RU13: the Windows line rides preferences-session.js on win32 only, never the always-on rule
-    const win = (require('../stack/hooks/preferences-session.js') as typeof import('../stack/hooks/preferences-session.js')).hostLines('win32', '/usr/bin/bash').join('\n');
+    const win = (require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts')).hostLines('win32', '/usr/bin/bash').join('\n');
     assert.match(win, /prefix a `git show <rev>:<path>` with `MSYS2_ARG_CONV_EXCL='\*'`, or path conversion rewrites it/);
     assert.match(win, /run PowerShell as a quoted-heredoc \(`<<'EOF'`\) `\.ps1` via `-File "\$\(cygpath -w <file>\)"`, never a double-quoted `-Command` \(Bash expands its `\$_`\)/);
     for (const rel of ['stack/rules', 'stack/skills/capture-usage-report', 'stack/skills/capture-awareness', 'stack/skills/habits-adjust-agents-md'])

@@ -711,7 +711,7 @@ function main() {
   let undo = null;
   let rel = '';
   if (event === 'PreToolUse' && layout && typeof layout.hasMembers === 'function' && layout.hasMembers(start)) {
-    try { const ps = /** @type {PreferencesSession} */ (/** @type {unknown} */ (require('./preferences-session.js'))); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
+    try { const ps = /** @type {PreferencesSession} */ (/** @type {unknown} */ (require('./preferences-session-command.mts'))); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
       if (member) { rel = toPosix(path.relative(layout.realpathOrSelf(start), member.root)); PATH_LINE = ps.pathLine(rel); } } catch {}
     if (member) undo = layout.enterMember(member.root);
     try { if (member && require('./hook-prelude.mts').hookDisabled('docs-session')) return /** @type {() => void} */ (undo)(); } catch {}
@@ -1971,7 +1971,7 @@ function seatHold(input, root, docs) {
 const deny = (input, reason, route) => {
   // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
-  let text = PATH_LINE ? /** @type {PreferencesSession} */ (/** @type {unknown} */ (require('./preferences-session.js'))).withPathLine(reason, PATH_LINE) : reason;
+  let text = PATH_LINE ? /** @type {PreferencesSession} */ (/** @type {unknown} */ (require('./preferences-session-command.mts'))).withPathLine(reason, PATH_LINE) : reason;
   if (ENTRY && text.length + 2 + ENTRY.text.length <= 7000 && claimed()) text += `\n\n${ENTRY.text}`;
   WROTE = true;
   blockWrite(input, text, route);

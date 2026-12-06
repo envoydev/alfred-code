@@ -112,7 +112,7 @@ test('M68: the browser-only screenshot line leaves the always-on navigation rule
     // row 6 dropped the pointer as a no-op: the hook line arrives on its own, where it applies.
     assert.ok(!nav.includes('The traps of this host\'s own shell'), 'the no-op pointer is gone');
     assert.ok(!nav.includes('cygpath'), 'the Windows line left the always-on rule');
-    const { hostLines } = require('../stack/hooks/preferences-session.js') as typeof import('../stack/hooks/preferences-session.js');
+    const { hostLines } = require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts');
     assert.ok(hostLines('win32', 'C:\\Program Files\\Git\\usr\\bin\\bash.exe').some((l) => l.startsWith('- On Windows (Git Bash): pass a `/tmp/x` path')), 'the hook carries it on win32');
 });
 
@@ -334,7 +334,7 @@ test('C14: no shipped instruction prescribes the bash-only PIPESTATUS read; the 
     assert.ok(!/opening with `=`|a glob the TOOL owns/.test(nav), 'a hook-held clause left the rule');
     // audit 2026-10-14 RU13: the two zsh traps ride preferences-session.js on a zsh host only
     assert.ok(!/word-splits|bare path glob/.test(nav), 'the zsh lines left the always-on rule');
-    const zsh = (require('../stack/hooks/preferences-session.js') as typeof import('../stack/hooks/preferences-session.js')).hostLines('darwin', '/bin/zsh').join('\n');
+    const zsh = (require('../stack/hooks/preferences-session-command.mts') as typeof import('../stack/hooks/preferences-session-command.mts')).hostLines('darwin', '/bin/zsh').join('\n');
     assert.match(zsh, /never word-splits `\$VAR`/);
     assert.match(zsh, /a path glob that may match nothing with `find <dir> -name '<pat>'`/);
 });

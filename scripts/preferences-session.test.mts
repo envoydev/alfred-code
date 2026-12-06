@@ -756,7 +756,7 @@ test('PF-4: with no seed beside the hook (a copy route without the skill), only 
     {
         const dir = path.join(p.root, '.claude', 'hooks');
         fs.mkdirSync(dir, { recursive: true });
-        for (const f of ['preferences-session.js', 'layout.mts', 'workspace-file.mts', 'shell-writes.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+        for (const f of ['preferences-session.js', 'preferences-session-command.mts', 'layout.mts', 'workspace-file.mts', 'shell-writes.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
         const text = reason(p.hook(bash('git commit -m x', sid()), {}, path.join(dir, 'preferences-session.js')));
         const othersAt = text.indexOf('The other entries');
         assert.ok(othersAt > text.indexOf('Do NOT commit or push'), text);
@@ -1822,6 +1822,7 @@ test('a missing tools.js leaves every other push as it was', () =>
         const file = path.join(lone, 'hooks', 'preferences-session.js');
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.copyFileSync(HOOK, file);
+        fs.copyFileSync(path.join(HOOKS, 'preferences-session-command.mts'), path.join(path.dirname(file), 'preferences-session-command.mts'));
         const r = p.hook(start(sid(), 'startup'), {}, file);
         assert.strictEqual(r.status, 0, r.stderr);
         assert.match(pushed(r), /^The user's personal preferences/);
@@ -2296,7 +2297,7 @@ test('a personal doc at its cap, the tools line and a 6 KB index stay under 10,0
 
 test('the path-only floor - 299 characters left gives the path alone, 300 and 301 give the cut index', () =>
 {
-    const { memoryLine, MEMORY_ROOM } = require('../stack/hooks/preferences-session.js') as PreferencesHook;
+    const { memoryLine, MEMORY_ROOM } = require('../stack/hooks/preferences-session-command.mts') as PreferencesHook;
     const file = path.join(os.tmpdir(), 'mem', 'MEMORY.md');
     const head = `Workspace root memory (read-only): ${file}`;
     const index = indexOf(60);
@@ -2949,7 +2950,7 @@ test('entry: the first hook\'s push at 3,599 / 3,600 / 3,601', () =>
 });
 
 test('withPathLine: the line follows the first sentence, else the first line, else the end of a one-line reason', () => {
-    const { withPathLine } = require(path.join(HOOKS, 'preferences-session.js')) as PreferencesHook;
+    const { withPathLine } = require(path.join(HOOKS, 'preferences-session-command.mts')) as PreferencesHook;
     const line = 'Project api - paths below are from api/.';
     assert.strictEqual(withPathLine('Docs not read yet in this session. Before changing src/b.ts, read it.\nMore.', line),
         `Docs not read yet in this session.\n${line}\nBefore changing src/b.ts, read it.\nMore.`);

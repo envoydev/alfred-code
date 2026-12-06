@@ -265,7 +265,7 @@ const PINNED: Record<string, string> = {
     'review-snapshot-': 'hook-prelude.mts',
     'untracked-': 'docs-session.js',
     'untracked-at-start-': 'docs-session.js',
-    'preferences-': 'preferences-session.js',
+    'preferences-': 'preferences-session-command.mts',
 };
 function pinned(prefix: string, hooksDir: string = path.join(REPO, 'stack', 'hooks'))
 {

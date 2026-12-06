@@ -12,7 +12,7 @@ const SKIPPED_FOLDERS = new Set(['node_modules', '.git']);
 const TEXT_EXTENSIONS = new Set(['.md', '.js', '.json', '.txt', '.yml', '.yaml', '.html', '.ps1', '.sh']);
 // A comment line of a reader: it says which spelling the code still accepts, so it may name the prefixed form.
 const READER_COMMENT_FILES = new Map([
-    ['stack/hooks/preferences-session.js', 'reads the stack seat an agent type names; its comments say the prefix is still accepted'],
+    ['stack/hooks/preferences-session-command.mts', 'reads the stack seat an agent type names; its comments say the prefix is still accepted'],
     ['stack/hooks/guard-unapproved-dispatch-command.mts', 'judges both spellings of a dispatch; its comments say so'],
     ['stack/skills/capture-awareness/scripts/awareness-state-command.mts', 'reads deny rows an earlier release wrote in the prefixed spelling'],
 ]);
