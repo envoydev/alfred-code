@@ -41,7 +41,7 @@
 // fork - so it is back after each compaction), comments dropped and cut at PUSH_CAP with a Read line for the rest. A seat
 // answers the main session, never the user: nothing is pushed into one.
 // The docs are found from the session's folder up (a subfolder start, a monorepo package) and, for a linked worktree whose
-// docs are git-ignored, in the main checkout (hook-prelude.js checkoutsOf). A doc that is a link is never read: a cloned
+// docs are git-ignored, in the main checkout (hook-prelude.mts checkoutsOf). A doc that is a link is never read: a cloned
 // repo could point one at a credential store. A target in a seat's `.claude/worktrees/<n>/` is judged as the project path
 // it mirrors. Edits outside the project, under the data root and the docs root (bar the plan folders), .claude/ and .git/
 // are no code change. It holds with nobody at the terminal too: the hold asks nothing, it only hands content over.
@@ -77,7 +77,7 @@ const crypto = require('crypto');
 /** @typedef {{ frontmatter: string }} SeatFile */
 /** @typedef {{ file: string, ranges: [number, number][] }} PrintedRange */
 /**
- * @typedef {object} Prelude What the hook reads of hook-prelude.js, whose Object.assign members the compiler cannot see.
+ * @typedef {object} Prelude What the hook reads of hook-prelude.mts, whose Object.assign members the compiler cannot see.
  * @property {(hook: string) => boolean} standDown
  * @property {(dir: string) => string[]} checkoutsOf
  * @property {(dir: string, prefix: string) => unknown} sweepStale
@@ -97,12 +97,12 @@ const crypto = require('crypto');
 /** @typedef {typeof import('./layout.mts')} Layout */
 /** @typedef {typeof import('./shell-writes.js')} ShellReader */
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 if (require.main === module) {
   let off = false;
-  try { off = require('./hook-prelude.js').standDown('preferences-session'); } catch { /* an install without the prelude runs the hook */ }
+  try { off = require('./hook-prelude.mts').standDown('preferences-session'); } catch { /* an install without the prelude runs the hook */ }
   // Outside the try: the dispatchers run this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
@@ -127,7 +127,7 @@ const toolsLib = () => {
 };
 try { forgeLib = require(path.join(__dirname, 'forge.mts')); } catch { /* no classifier: forge writes past git go unread */ }
 /** @returns {Prelude | null} */
-const prelude = () => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { return null; } };
+const prelude = () => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); } catch { return null; } };
 
 /** @param {NodeJS.ProcessEnv} env @param {string} suffix @returns {string | undefined} */
 const envOf = (env, suffix) => { const v = env[`ALFRED_CODE_${suffix}`]; return v === '' ? undefined : v; };
@@ -181,7 +181,7 @@ const SHELL_GREP = /^(?:grep|egrep|fgrep|rg|select-string|sls)$/i;
 const RUN_NAME = /^(?:(?:alfred-)?(?:capture|loop|task|issue|mode)-[\w-]+|review-code|review-security|code-review|security-review)$/;
 const REVIEW_RUN = /^(?:review-code|review-security|code-review|security-review|loop-code-quality|loop-architecture-quality)$/;
 const ARCH_RUN = /^loop-architecture-quality$/;
-// capture-quality's run is its part (hook-prelude.js qualityPart, recorded beside the run; an older copy's capture name
+// capture-quality's run is its part (hook-prelude.mts qualityPart, recorded beside the run; an older copy's capture name
 // is read from its words there): the code and architecture parts and the chain review the code, the architecture part
 // and the chain read the architecture doc (2026-10-29).
 /** @param {unknown} run @param {unknown} part @returns {{ review: boolean, arch: boolean }} */
@@ -1205,7 +1205,7 @@ function recordRun(marks, run, input) {
   if (file) { marks.runFile = file; marks.runAt = Number.isFinite(size) ? size : 0; } else { delete marks.runFile; delete marks.runAt; }
 }
 // A row the user typed: not the harness's (a skill body, a summary, a command's output, a notification, a seat's hand-back
-// frame - hook-prelude.js harnessPrompt's list - a `!` shell command and its output, an Esc's interrupt marker, which
+// frame - hook-prelude.mts harnessPrompt's list - a `!` shell command and its output, an Esc's interrupt marker, which
 // carries no isMeta), not a tool result.
 const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|bash-input|bash-stdout|bash-stderr)\b|Another Claude session sent a message:|Here is a note offered by a side agent\b|\[Request interrupted by user)/;
 // A typed reply that only says go on keeps the run (the user's answer of 2026-10-22, 'Keep go-on replies'): a typed

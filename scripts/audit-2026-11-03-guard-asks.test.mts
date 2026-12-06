@@ -19,7 +19,7 @@ import { isolateHookSuite, verdictOf, blockText, legacyBlock } from './hook-test
 import * as hookInprocess from './hook-inprocess.mts';
 
 isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.mts unattended()
 const { runHook, spawned } = hookInprocess;
 const require = createRequire(import.meta.url);
 type Row = Record<string, unknown>;
@@ -38,7 +38,7 @@ interface Project
   receipt(name: string, body: string): Project;
   file(rel: string, text: string): string;
 }
-const prelude = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+const prelude = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-asks-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

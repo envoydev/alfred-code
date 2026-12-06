@@ -140,7 +140,7 @@ export const SWEEP_ROOT_MIN_AGE_MS = 25 * 3600 * 1000;
 const ROOT_FORM_LINE = '/.claude/session-inspector/status/';
 
 // The engines, each loaded on first use: an unchanged prompt pays one small file read, never fresh-session's load.
-const ENGINE_FILES: Record<EngineName, string> = { fresh: './fresh-session.js', prelude: './hook-prelude.js', history: './history.js', layout: './layout.mts', planStatus: './plan-status.js' };
+const ENGINE_FILES: Record<EngineName, string> = { fresh: './fresh-session.js', prelude: './hook-prelude.mts', history: './history.js', layout: './layout.mts', planStatus: './plan-status.js' };
 const loaded: { [N in EngineName]?: Engines[N] | null } = {};
 const engine = <N extends EngineName>(name: N): Engines[N] | null =>
 {
@@ -365,7 +365,7 @@ export function buildStatus(payload: unknown, fields?: Fields | null, deps?: Dep
     else if (d.prelude && d.prelude.autoRunFor) out.autoRun = Boolean(d.prelude.autoRunFor(p, d.env, null));   // R118
   } catch { out.autoRun = false; }
   // Auto-run offers no fresh session - the session compacts (guard-fresh-session-start's context line) - whatever the
-  // trigger; nor does a session nobody attends (hook-prelude.js unattended) or one that compacts instead (compactCause).
+  // trigger; nor does a session nobody attends (hook-prelude.mts unattended) or one that compacts instead (compactCause).
   let noOffer = out.autoRun;
   try { noOffer = noOffer || Boolean(d.prelude && ((d.prelude.unattended && d.prelude.unattended(p, d.env)) || (d.prelude.compactCause && d.prelude.compactCause(p, d.env)))); } catch { /* attended */ }
   if (noOffer) out.fullContext = 'compact';

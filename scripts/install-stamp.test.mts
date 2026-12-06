@@ -607,7 +607,7 @@ const legacyTree = ({ names = [], own = [], hooks = [], agents = [], rules = [],
 };
 test('installState: an unstamped legacy copy-route install reads legacy-unstamped on two signatures, never on one', () => {
     const stamp = require('./install/stamp.js') as StampModule;
-    const { neverSetUp } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const { neverSetUp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
     const oldSkills = Object.keys(renamed.skills).slice(0, 3);
     const oldSeat = `${Object.keys(renamed.agents)[0]}.md`;
@@ -615,7 +615,7 @@ test('installState: an unstamped legacy copy-route install reads legacy-unstampe
     const env = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
     const state = (root: string) => stamp.installState(root, env);
 
-    const full = legacyTree({ names: oldSkills, own: ['my-own-helper'], hooks: ['guard-catastrophic-rm.js', 'hook-prelude.js'], agents: [oldSeat], rules: ['alfred-security.md'], env: { ...legacyKey, MY_OWN_VAR: '1' } });
+    const full = legacyTree({ names: oldSkills, own: ['my-own-helper'], hooks: ['guard-catastrophic-rm.js', 'hook-prelude.mts'], agents: [oldSeat], rules: ['alfred-security.md'], env: { ...legacyKey, MY_OWN_VAR: '1' } });
     assert.strictEqual(state(full), 'legacy-unstamped');
     assert.strictEqual(neverSetUp({ CLAUDE_PLUGIN_ROOT: '/x', CLAUDE_PROJECT_DIR: full }), true, 'no install record - the hooks stay down until the update writes one');
     const cli = spawnSync(process.execPath, [path.join(import.meta.dirname, 'install', 'stamp.js'), 'state', full], { encoding: 'utf8', env: { ...process.env, ...env } });
@@ -632,7 +632,7 @@ test('installState: an unstamped legacy copy-route install reads legacy-unstampe
     // Under three names is no signature - a single common name is the project's as often as ours.
     assert.strictEqual(state(legacyTree({ names: oldSkills.slice(0, 2), env: legacyKey })), 'not-installed');
     // The project's own files and keys are no signature at all.
-    assert.strictEqual(state(legacyTree({ own: ['a', 'b', 'c', 'd'], hooks: ['my-check.js', 'hook-prelude.js'], agents: ['mine.md'], rules: ['mine.md'], env: { MY_OWN_VAR: '1', STACK_X: '2' } })), 'not-installed');
+    assert.strictEqual(state(legacyTree({ own: ['a', 'b', 'c', 'd'], hooks: ['my-check.js', 'hook-prelude.mts'], agents: ['mine.md'], rules: ['mine.md'], env: { MY_OWN_VAR: '1', STACK_X: '2' } })), 'not-installed');
     // A settings file that does not parse is no signature, and never a throw.
     assert.strictEqual(state(legacyTree({ hooks: ['guard-catastrophic-rm.js'], raw: '{ not json' })), 'not-installed');
     assert.strictEqual(state(legacyTree({ hooks: ['guard-catastrophic-rm.js'], raw: '["x"]' })), 'not-installed');
@@ -695,7 +695,7 @@ const worktreeOf = () =>
 };
 test('installState: a worktree with no record of its own is a worktree of the installed checkout - the hooks still count it set up (N2, R95)', () => {
     const stamp = require('./install/stamp.js') as StampModule;
-    const { neverSetUp } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const { neverSetUp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const { main, wt } = worktreeOf();
     const env = { CLAUDE_CONFIG_DIR: path.join(main, 'no-account') };
     const real = (p: string | null | undefined) => fs.realpathSync.native(p as string);      // the file system's own letter case, as git names it

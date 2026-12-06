@@ -1308,7 +1308,8 @@
       "asked-calls.js",
       "agent-cap.js",
       "layout.js",
-      "mode-settings.js"
+      "mode-settings.js",
+      "hook-prelude.js"
     ],
     "mcps": [
       "angular-cli",

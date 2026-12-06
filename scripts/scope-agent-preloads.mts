@@ -133,7 +133,7 @@ function main(argv: string[]): number
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
     catch (err) { console.error(String((err as Error).message || err)); process.exit(1); }
 }

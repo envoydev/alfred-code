@@ -7,9 +7,9 @@
 // The two copies it replaces were identical, block for block, when they were moved here.
 'use strict';
 const fs = require('fs');
-// Ships beside hook-prelude.js on both routes (never among the three engines copied alone), so the
+// Ships beside hook-prelude.mts on both routes (never among the three engines copied alone), so the
 // require is unconditional, the same assumption every other cross-file require here already makes.
-const prelude = require('./hook-prelude.js');
+const prelude = require('./hook-prelude.mts');
 const { envOf } = prelude;
 // An ask the idle timeout closed is no answer (ruling S3); a prelude without the test reads none as timed out.
 const askTimedOut = typeof prelude.askTimedOut === 'function' ? prelude.askTimedOut : () => false;
@@ -64,7 +64,7 @@ function use(p) {
 // before the harness decides. Read through envOf - the key is passed with the ALFRED_CODE_ prefix, read by its suffix.
 /** @param {unknown} key @param {number} dflt @returns {number} */
 function freshAt(key, dflt) {
-  const n = parseInt(envOf(process.env, String(key).replace(/^ALFRED_CODE_/, '')), 10);
+  const n = parseInt(String(envOf(process.env, String(key).replace(/^ALFRED_CODE_/, ''))), 10);
   return Number.isNaN(n) || n < 0 ? dflt : n;   // unset or garbage takes the fallback; 0 is a real answer (off)
 }
 // The default's seed, and what it reads as when unset or garbage: it fires before compaction in every window of 200K or
@@ -398,14 +398,14 @@ function recordCompactPoint(tokens, model, { held } = {}) {
   } catch { return false; }
 }
 // The points that count. A HELD one - a compaction after a 50-minute gap, so perhaps Claude Code's idle compaction
-// (hook-prelude.js idleByTiming) - counts only once the settle pass found no idle notice after its boundary.
+// (hook-prelude.mts idleByTiming) - counts only once the settle pass found no idle notice after its boundary.
 /** @returns {Point[]} */
 function truePoints() {
   if (!_settleRan) { _settleRan = true; settleCompactPoints(); }
   return readCompactPoints().filter((r) => !r.held);
 }
 // --- the settle pass (2026-10-30): each pending point confirmed against its own transcript ---------
-// Once per process. A row with no session, or one that is no id (hook-prelude.js SESSION_ID_RE), is out of reach: kept,
+// Once per process. A row with no session, or one that is no id (hook-prelude.mts SESSION_ID_RE), is out of reach: kept,
 // counted, never read. Else, read the transcript beside this session's own: missing 10 min on - dropped (untied); not
 // 30 s old - wait; its boundary's idle notice - dropped; no boundary while the session went on 10 min, or after an hour -
 // dropped (untied); a boundary 30 s past with no notice - settled, a true point. Untied is DROPPED, not kept: a kept one
@@ -529,7 +529,7 @@ function readWindow(file, fromMs, toMs, { slackMs = READ_SLACK, capBytes = READ_
   };
   /** @param {string} line */
   const take = (line) => {
-    if (!line.includes('"compact_boundary"') && !line.includes('Compacted ')) return;   // either notice spelling (hook-prelude.js)
+    if (!line.includes('"compact_boundary"') && !line.includes('Compacted ')) return;   // either notice spelling (hook-prelude.mts)
     let o;
     try { o = JSON.parse(line); } catch { return; }   // a garbage line, or one still being written
     const at = Date.parse((o && o.timestamp) || '');
@@ -653,7 +653,7 @@ function compactionFacts({ atBoundary = false } = {}) {
   }
   return { lastReplyAt, promptSince, start: boundaryAt - (Number.isFinite(duration) ? duration : 0), preTokens: Number(meta.preTokens), boundaryAt, notice };
 }
-// The verdict on this session's compaction: `idle` - the notice, else the timing (hook-prelude.js idleByTiming); `held`
+// The verdict on this session's compaction: `idle` - the notice, else the timing (hook-prelude.mts idleByTiming); `held`
 // - `idle`, or a gap of 50 minutes or more whatever came since and whatever the tokens (PreCompact's count is the last
 // reply's input side, 1-5k under the boundary's preTokens, so a floor test there lets an idle one through). A reader that
 // fails answers neither, and the point is recorded as before.
@@ -896,7 +896,7 @@ const IDLE_WAIT_FALLBACK_MS = 3600000;
 // a negative - is null, follow the cache.
 /** @param {Env} [env] @returns {number | null} */
 function afterHoursOf(env = process.env) {
-  const n = parseFloat(envOf(env || {}, 'FRESH_SESSION_AFTER_HOURS'));
+  const n = parseFloat(String(envOf(env || {}, 'FRESH_SESSION_AFTER_HOURS')));
   return Number.isNaN(n) || n < 0 ? null : n;
 }
 // THE HOST ADAPTER. A reader per host takes the newest main-conversation reply's usage and answers the cache life that
@@ -913,7 +913,7 @@ function claudeCodeCacheLife(usage) {
 }
 /** @type {Readonly<Record<string, (usage: unknown) => number | null>>} */
 const CACHE_LIFE_READERS = Object.freeze({ 'claude-code': claudeCodeCacheLife });
-// The host that sent the payload: Cursor by the payload alone (hook-prelude.js cursorHost, never the environment), else
+// The host that sent the payload: Cursor by the payload alone (hook-prelude.mts cursorHost, never the environment), else
 // Claude Code. A host this file cannot tell apart reads as Claude Code, whose reader finds no split in a record it did not write.
 /** @param {Record<string, unknown>} [p] @returns {string} */
 function hostOf(p = payload) {

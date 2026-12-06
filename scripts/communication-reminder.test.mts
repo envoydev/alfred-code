@@ -12,7 +12,7 @@ import { isolateHookSuite, statusAccount } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
 const require = createRequire(import.meta.url);
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k]; // C19: the session's own stack env never decides a case
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'communication-reminder.js');
@@ -399,7 +399,7 @@ test('S3: an ask the idle timeout closed is no answer - marker, row and note; an
     assert.ok(fs.existsSync(marker));
     spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid, prompt: 'back - go on' }), encoding: 'utf8', env });
     assert.ok(!fs.existsSync(marker), 'a typed prompt clears it');
-    const prelude = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const prelude = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     assert.strictEqual(prelude.askTimedOut({ answers: { a: 'b' } }), false, 'a human-resolved result has no afkTimeoutMs');
     assert.strictEqual(prelude.askTimedOut('Your questions have been answered: "a"="b".'), false);
 });
@@ -632,7 +632,7 @@ test('ON line: a plugin walk turn says auto-run does not answer its asks - the t
     const WALK_LINE = 'auto-run: on, but not for /alfred-code:update - put each of its asks to the user and wait for the answer';
     assert.ok(prompt('w1', '/alfred-code:update', OFF).endsWith(` ${WALK_LINE}`), 'the typed walk command');
     const t = path.join(TMP, 'walk.jsonl');
-    // the user's own mode command first: a live stamp is proven by it (hook-prelude.js autoStampVerified)
+    // the user's own mode command first: a live stamp is proven by it (hook-prelude.mts autoStampVerified)
     fs.writeFileSync(t, [{ type: 'user', message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
         { type: 'user', message: { role: 'user', content: '<command-message>alfred-code:update</command-message>\n<command-name>/alfred-code:update</command-name>' } }]
         .map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -670,7 +670,7 @@ test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists a
     ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(HOOK, path.join(dir, 'communication-reminder.js'));
     for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts'])
         fs.writeFileSync(path.join(dir, name), `module.exports = require(${JSON.stringify(path.join(real, name))});\n`);
-    fs.writeFileSync(path.join(dir, 'hook-prelude.js'), `const { autoRunFor, ...rest } = require(${JSON.stringify(path.join(real, 'hook-prelude.js'))});\nmodule.exports = rest;\n`);
+    fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), `const { autoRunFor, ...rest } = require(${JSON.stringify(path.join(real, 'hook-prelude.mts'))});\nmodule.exports = rest;\n`);
     clearStamp();
     autoStamp('e7');
     const r = spawnSync(process.execPath, [path.join(dir, 'communication-reminder.js')], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'next', session_id: 'e7' }), encoding: 'utf8', env: { ...process.env, ...SCORING_CFG, ...OFF } });

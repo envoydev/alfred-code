@@ -68,7 +68,7 @@ function git(cwd: string, args: string[]): string
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     const args = process.argv.slice(2);
     const [repo = process.cwd(), dest] = args.length >= 2 ? args : [process.cwd(), args[0]];
     if (!dest) { console.error('usage: clean-export.mts [<repo>] <dest>'); process.exit(1); }

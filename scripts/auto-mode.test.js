@@ -33,7 +33,7 @@ delete process.env.CLAUDE_PROJECT_DIR;
 // With no project dir the prelude reads the variables of the project the cwd sits in, at load and in every hook it
 // spawns: run from a temp dir, so this checkout's own mode switches (its local settings) never decide a case.
 process.chdir(TMP);
-const { approvalStamp, autoStampLive } = require('../stack/hooks/hook-prelude.js');
+const { approvalStamp, autoStampLive } = require('../stack/hooks/hook-prelude.mts');
 const settings = require('../scripts/install/settings.js');
 const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp.js');
 
@@ -52,7 +52,7 @@ function transcript(rows = [], model = 'claude-opus-5-5', ctx = 30000)
     const p = path.join(TMP, `t-${++n}.jsonl`);
     const at = new Date(Date.now() - 60000).toISOString();
     const base = [
-        // The typed turns a live AUTO stamp is proven by (audit 2026-10-30 HK-03, hook-prelude.js autoStampVerified): the
+        // The typed turns a live AUTO stamp is proven by (audit 2026-10-30 HK-03, hook-prelude.mts autoStampVerified): the
         // user's mode command, in the harness's tagged shape, and the hand-written waiver's words.
         { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
         { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: [{ type: 'text', text: 'take every recommendation' }] } },
@@ -84,7 +84,7 @@ const sub = (p, sid, prompt, t, env = {}, extra = {}) => run('guard-fresh-sessio
 // 28 s to 74 s after the user typed. A live stamp reads as away only once the newest typed prompt is 10 minutes old.
 test('unattended: a live auto-run stamp is no absence while the user typed in the last 10 minutes (A11)', () =>
 {
-    const { unattended, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.js');
+    const { unattended, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.mts');
     const p = project();
     const env = { CLAUDE_PROJECT_DIR: p.root };
     const typedAt = (ms) => { const t = transcript(); const rows = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -504,7 +504,7 @@ test('auto-mode asks: the walk of another plugin (alfred-tools update, install) 
 
 test('pluginWalkOf: another plugin\'s walk is read, and a compaction summary naming it keeps it open', () =>
 {
-    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.js');
+    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts');
     const summary = (t) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
     assert.strictEqual(pluginWalkOf([pluginCommand('alfred-tools', 'update')]), 'update', 'a typed alfred-tools command');
     assert.strictEqual(pluginWalkOf([walkRow('/acme-kit:setup acme-app')]), 'setup', 'the typed spelling');
@@ -2276,7 +2276,7 @@ test('old flag: a stamp whose only on-row is a retired flag is not live (R5)', (
     typedRow(t, '/task-solve --mode-auto-run-on X');
     fs.writeFileSync(p.gate, 'AUTO - "/task-solve --mode-auto-run-on X"\nsession: o6\nskill: task-solve\ntranscript-size: 0\n');
     const env = { CLAUDE_PROJECT_DIR: p.root };
-    const pre = require('../stack/hooks/hook-prelude.js');
+    const pre = require('../stack/hooks/hook-prelude.mts');
     assert.strictEqual(pre.autoRunFor({ session_id: 'o6', transcript_path: t, cwd: p.root }, env, null), false);
     const said = JSON.parse(run('communication-reminder.js', { hook_event_name: 'UserPromptSubmit', session_id: 'o6', cwd: p.root, transcript_path: t, prompt: 'go on' }, env).stdout || '{}');
     assert.doesNotMatch(String(said.systemMessage || ''), /auto-run/, 'the ON line lists no auto-run');
@@ -2564,7 +2564,7 @@ test('auto-mode asks: UTF-8, SHA-256, ISO-8601, RFC-9110 and X-1 are no ticket k
 
 test('pluginWalkOf: the newest typed slash command decides; a compaction, a meta row and a harness row never open a walk', () =>
 {
-    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.js');
+    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts');
     assert.strictEqual(pluginWalkOf([]), null, 'no row decides');
     assert.strictEqual(pluginWalkOf([walkCommand('validate')]), 'validate');
     assert.strictEqual(pluginWalkOf([walkRow('/alfred-code:configure skills')]), 'configure', 'the typed spelling');
@@ -2581,7 +2581,7 @@ test('pluginWalkOf: the newest typed slash command decides; a compaction, a meta
 // the text still reads as typed.
 test('pluginWalkOf: the walk keeps through a compaction, a built-in command and a mode command, and ends at its close', () =>
 {
-    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.js');
+    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts');
     const said = (blocks) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
     const text = (t) => said([{ type: 'text', text: t }]);
     const summary = (t) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
@@ -2615,7 +2615,7 @@ test('pluginWalkOf: the walk keeps through a compaction, a built-in command and 
 // closed hours before, went to the user as a walk ask. The one flow-end rule: the rows before the summary decide.
 test('pluginWalkOf: a summary naming a walk that closed before the compaction keeps nothing (A12)', () =>
 {
-    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.js');
+    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts');
     const said = (blocks) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
     const text = (t) => said([{ type: 'text', text: t }]);
     const summary = (t) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });

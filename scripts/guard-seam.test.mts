@@ -14,7 +14,7 @@ import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
 isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-// The shell-writes.js and hook-prelude.js loads stay at the places that read them.
+// The shell-writes.js and hook-prelude.mts loads stay at the places that read them.
 const require = createRequire(import.meta.url);
 interface ShellWrites { WRAPPERS: Set<string>; RUN_TOOLS: Set<string> }
 interface HookPrelude { SCAN_LIMITS: { gitJudged: number } }
@@ -200,7 +200,7 @@ test('seam M3: a recursive rm of a catastrophic target is blocked inside a wrapp
 });
 
 test('seam m4: past the judged-call cap the rest of a command reads as one whole-tree discard', () => {
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.js')) as HookPrelude;
+  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as HookPrelude;
   const many = (n: number, line: string) => Array.from({ length: n }, () => line).join('\n');
   assert.ok(!blocks(RM, many(SCAN_LIMITS.gitJudged, 'git checkout -- clean.txt'), GR), 'at the cap every call is judged alone and names no loss');
   assert.ok(blocks(RM, many(SCAN_LIMITS.gitJudged + 1, 'git checkout -- clean.txt'), GR), 'one over: the dirty tree is at risk, so it blocks');

@@ -17,7 +17,7 @@
 //   Stop          -> once per session, the same ask for what the SESSION wrote itself (a skill's work is main-session
 //                    work) plus every change no actor claimed - a script's output, a tool this hook is not wired on
 // `docs-session:<part>` in ALFRED_CODE_HOOKS_OFF turns a part off - block, gate or ask (the env audit of 2026-10-21;
-// the old ALFRED_CODE_DOCS_BLOCK / _GATE / _ASK at 0 still do for the 2.x line - hook-prelude.js partOff).
+// the old ALFRED_CODE_DOCS_BLOCK / _GATE / _ASK at 0 still do for the 2.x line - hook-prelude.mts partOff).
 'use strict';
 {
     const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
@@ -88,7 +88,7 @@ const path = require('path');
 /** @typedef {DeadRow & { matches: (file: string) => boolean }} DeadScope */
 /** @typedef {{ deadScopes: (root: string) => { doc?: { file?: unknown } | null, id: string, glob: string }[], scopeOf: (glob: string) => { test: (file: string) => boolean }[], scopeWitnesses?: (root: string) => { file: string, id: string, glob: string, witness: string | null }[], scopeDocsKey?: (root: string) => string }} PrefsReader */
 /**
- * @typedef {object} Prelude What the hook reads of hook-prelude.js, whose Object.assign members the compiler cannot see.
+ * @typedef {object} Prelude What the hook reads of hook-prelude.mts, whose Object.assign members the compiler cannot see.
  * @property {(env: NodeJS.ProcessEnv, suffix: string) => string | undefined} envOf
  * @property {(input?: HookInput, env?: NodeJS.ProcessEnv) => boolean} [unattended]
  * @property {(hook: string, input: HookInput) => boolean} stopHeldThisCycle
@@ -106,9 +106,9 @@ const path = require('path');
  * @property {(dir: string, project: string | undefined) => boolean} leavesProject
  */
 /** @type {(argv: string[], opts?: GitOptions) => [string, string[], GitOptions]} */
-const gitSafe = (argv, opts) => /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).gitSafe(argv, opts);
+const gitSafe = (argv, opts) => /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).gitSafe(argv, opts);
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way, so a skewed copy (this hook beside an older or missing engine/prelude) still orients instead
@@ -117,7 +117,7 @@ const gitSafe = (argv, opts) => /** @type {Prelude} */ (/** @type {unknown} */ (
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 /** @type {(input?: HookInput, env?: NodeJS.ProcessEnv) => boolean} */
 let unattended = () => false;
-// The Stop chain (hook-prelude.js stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
+// The Stop chain (hook-prelude.mts stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
 /** @type {(input: HookInput) => boolean} */
 let stopHeld = (input) => !!(input && input.stop_hook_active);
 /** @type {(input: HookInput) => void} */
@@ -125,7 +125,7 @@ let markHeld = () => {};
 if (require.main === module) {
   let off = false;
   try {
-    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
+    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts')));
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
     if (prelude.stopHeldThisCycle) {
@@ -138,11 +138,11 @@ if (require.main === module) {
   if (off) process.exit(0);
 }
 
-// A part's off switch (hook-prelude.js partOff); with no prelude, the old per-part keys alone.
+// A part's off switch (hook-prelude.mts partOff); with no prelude, the old per-part keys alone.
 const LEGACY_PART = { block: 'DOCS_BLOCK', gate: 'DOCS_GATE', ask: 'DOCS_ASK' };
 /** @type {(hook: string, part: Part) => boolean} */
 let partOff = (hook, part) => envOf(process.env, LEGACY_PART[part]) === '0';
-try { partOff = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).partOff || partOff; } catch { /* an install without the prelude reads the old keys */ }
+try { partOff = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).partOff || partOff; } catch { /* an install without the prelude reads the old keys */ }
 /** @param {Part} part */
 const docsOff = (part) => partOff('docs-session', part);
 
@@ -684,9 +684,9 @@ function main() {
   const input = asFileTool(readInput());
   const event = input.hook_event_name;
   if (!event) return;
-  // GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+  // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
   let cursorOff = false;
-  try { cursorOff = require('./hook-prelude.js').cursorStandDown(input, __filename); } catch { /* no prelude: run */ }
+  try { cursorOff = require('./hook-prelude.mts').cursorStandDown(input, __filename); } catch { /* no prelude: run */ }
   if (cursorOff) return;
   let root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   if (BUDGETED_EVENTS.has(event)) DEADLINE = PROCESS_START + HOOK_BUDGET_MS;
@@ -714,7 +714,7 @@ function main() {
     try { const ps = /** @type {PreferencesSession} */ (/** @type {unknown} */ (require('./preferences-session.js'))); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
       if (member) { rel = toPosix(path.relative(layout.realpathOrSelf(start), member.root)); PATH_LINE = ps.pathLine(rel); } } catch {}
     if (member) undo = layout.enterMember(member.root);
-    try { if (member && require('./hook-prelude.js').hookDisabled('docs-session')) return /** @type {() => void} */ (undo)(); } catch {}
+    try { if (member && require('./hook-prelude.mts').hookDisabled('docs-session')) return /** @type {() => void} */ (undo)(); } catch {}
   }
   /** @param {{ root: string, key: string } | null} m @returns {Docs} */
   const bind = (m) => {
@@ -921,8 +921,8 @@ function recordUntracked(input, root) {
 /** @param {string} dir @param {number} [now] @param {{ project?: string | undefined }} [options] */
 function sweepRecords(dir, now = Date.now(), { project = process.env.CLAUDE_PROJECT_DIR } = {}) {
   try {
-    // a state folder inside the project that a link takes outside it is never swept (hook-prelude.js sweepStale)
-    try { if (require('./hook-prelude.js').leavesProject(dir, project)) return; } catch { /* no prelude: swept as before */ }
+    // a state folder inside the project that a link takes outside it is never swept (hook-prelude.mts sweepStale)
+    try { if (require('./hook-prelude.mts').leavesProject(dir, project)) return; } catch { /* no prelude: swept as before */ }
     for (const f of fs.readdirSync(dir)) {
       if (!f.startsWith('untracked-at-start-') && !f.startsWith('untracked-session-')) continue;
       const full = path.join(dir, f);
@@ -1209,7 +1209,7 @@ const HOLD_ROUTE = 'repeat the change now; the docs it needed are in the reason'
 function blockWrite(input, reason, route = HOLD_ROUTE) {
   /** @type {Prelude | null} */
   let prelude = null;
-  try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { /* an install without the prelude denies as before */ }
+  try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); } catch { /* an install without the prelude denies as before */ }
   if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session', cls: 'route', route }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })); // guard-ask fallback: no prelude
 }
@@ -1399,7 +1399,7 @@ function unknownRoots(command, roots) {
   });
 }
 // U27-2 (usage audit 2026-11-03): an interpreter write through a computed path whose every path word - the words after an
-// inline script and the path literals inside it - sits under a temp root (hook-prelude.js tempRoots) and outside the
+// inline script and the path literals inside it - sits under a temp root (hook-prelude.mts tempRoots) and outside the
 // project is a scratch write, never a source write: a scratchpad path holding 'src/' named a source root, so the copy was
 // held, and its retry held again. A word holding `$` proves nothing, and with no path word the reading is as before.
 const INLINE_FLAG = /^-(?:e|c|p|-eval|-print)$/;
@@ -1407,7 +1407,7 @@ const INLINE_FLAG = /^-(?:e|c|p|-eval|-print)$/;
 function scratchOnly(command, root, cwd) {
   if (!shellReader || typeof shellReader.commandWords !== 'function') return false;
   let temps;
-  try { temps = require('./hook-prelude.js').tempRoots(); } catch { return false; }
+  try { temps = require('./hook-prelude.mts').tempRoots(); } catch { return false; }
   /** @param {string} p @returns {string} */
   const real = (p) => {
     let at = path.resolve(cwd || root, p.replace(/^~(?=\/|$)/, process.env.HOME || process.env.USERPROFILE || '~'));
@@ -1558,7 +1558,7 @@ function unattendedRow(root, input, kind) {
   try {
     /** @type {Prelude | null} */
     let prelude = null;
-    try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { /* no prelude */ }
+    try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); } catch { /* no prelude */ }
     const dir = (prelude && typeof prelude.envOf === 'function' && prelude.envOf(process.env, 'HOOK_LOG_DIR')) || os.tmpdir();
     /** @param {unknown} v @returns {string} */
     const part = (v) => String(v || '').replace(/[^\w.-]/g, '_').slice(-80);
@@ -1571,7 +1571,7 @@ function unattendedRow(root, input, kind) {
 }
 /** @returns {object} */
 function verdictFieldsOf() {
-  try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; }
+  try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).verdictFields(); } catch { return {}; }
 }
 // A block row written after its verdict carries the decision, the class and the run (verdictFields); a row naming a `mode` is a
 // measurement and carries none, and a Stop hold, which no ask or deny answers, finds none set.
@@ -1614,7 +1614,7 @@ function markClose(input, abs) {
   } catch { /* no marker: the stamp guard judges as before */ }
   // Nothing removes a marker once its close is over: the state hygiene rule's 7-day sweep of the prefix (B2-DS2,
   // .claude/rules/repo-hooks.md 'STATE HYGIENE'), spelled out so the store drift test maps it to the tmp row.
-  try { require('./hook-prelude.js').sweepStale(os.tmpdir(), 'alfred-close-'); } catch { /* no prelude: no sweep */ }
+  try { require('./hook-prelude.mts').sweepStale(os.tmpdir(), 'alfred-close-'); } catch { /* no prelude: no sweep */ }
 }
 /** @param {HookInput} input @param {string} abs @returns {boolean} */
 function closeStillOpen(input, abs) {
@@ -1653,7 +1653,7 @@ function closeStillOpen(input, abs) {
 function stampAfterTimeoutWrite(input, root) {
   if (input.agent_id) return false;
   let marker = '';
-  try { const pre = require('./hook-prelude.js'); if (typeof pre.askTimeoutMarker === 'function') marker = pre.askTimeoutMarker(input.session_id); } catch { return false; }
+  try { const pre = require('./hook-prelude.mts'); if (typeof pre.askTimeoutMarker === 'function') marker = pre.askTimeoutMarker(input.session_id); } catch { return false; }
   if (!marker || !fs.existsSync(marker)) return false;
   const name = input.tool_name || '';
   const t = input.tool_input || {};
@@ -2088,7 +2088,7 @@ function preToolUse(input, root, docs, state) {
   try { readable = durableDocFiles(docs).filter(notPrefs).length > 0; } catch {}
   if (!readable) { allow(); return; }
   if (gate.holds >= MAX_HOLDS) { log(root, input, { event: 'bypass', target: targets[0], holds: gate.holds }); allow(); return; }
-  // Nobody at the terminal (hook-prelude.js unattended): the hold is still logged as a bypass, never made. Judged at the
+  // Nobody at the terminal (hook-prelude.mts unattended): the hold is still logged as a bypass, never made. Judged at the
   // session's own root: under a joined member CLAUDE_PROJECT_DIR is the member's, whose standing auto-run is not this session's.
   if (unattended(input, { ...process.env, CLAUDE_PROJECT_DIR: home })) { log(root, input, { event: 'bypass', target: targets[0], why: 'unattended' }); unattendedRow(root, input, 'docs hold'); allow(); return; }
   gate.holds++;
@@ -2350,7 +2350,7 @@ function captureSaw(root, docs, h, startedAt) {
 /** @param {HookInput} input @param {string} root @param {Docs} docs @param {State} state */
 function stop(input, root, docs, state) {
   // Once per session (state.asked); a continuation a SIBLING Stop hook caused is judged, since what it rewrote is this
-  // session's change too (hook-prelude.js, the Stop chain - audit 2026-10-08 S1).
+  // session's change too (hook-prelude.mts, the Stop chain - audit 2026-10-08 S1).
   if (docsOff('ask') || stopHeld(input) || state.asked || !state.snapshot) return;
   if (typeof docs.askRef !== 'function') return;
   // Nothing watched and no dead Scope: to name, nothing to ask: the tree diff it would pay for (47-261ms, every turn)
@@ -2422,7 +2422,7 @@ function stop(input, root, docs, state) {
   const files = [...new Set([...hits, ...rcHits].flatMap((h) => h.files))];
   for (const f of [...new Set(changed.files)]) if (!files.includes(f) && dead.some((r) => r.matches(f))) files.push(f);
   const deadIds = dead.map((r) => `${r.file} ${r.id}`);
-  // Nobody at the terminal (hook-prelude.js unattended): the ask would only turn the final answer into
+  // Nobody at the terminal (hook-prelude.mts unattended): the ask would only turn the final answer into
   // 'docs ok' (8 of 12 print-mode cells, pilot 2). Logged, never made.
   if (unattended(input)) {
     log(root, input, { event: 'ask-skipped', why: 'unattended', sections: asks.map((r) => r.id), deadScopes: deadIds, files: files.slice(0, 5) });

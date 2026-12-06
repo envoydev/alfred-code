@@ -1597,7 +1597,7 @@ test('check 70 reads umbrellaParts', () => {
 
 test('check 70b over two umbrellas', () => {
     const { lintUmbrellaTopics } = require('./lint-skills.js');
-    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.js');
+    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.mts');
     const table = (rows) => ['| Part | Topic words | Writes |', '|---|---|---|', ...rows.map(([part, words]) => `| ${part} | ${words.map((w) => `\`${w}\``).join(', ')} | a |`)].join('\n') + '\n';
     const qualityParts = Object.keys(topics);
     const awarenessParts = ['project-code-style', 'architecture', 'project', 'agents', 'related-projects'];
@@ -1620,7 +1620,7 @@ test('check 70b over two umbrellas', () => {
 test('check 70b holds the router and renamedTopics to QUALITY_TOPICS', () => {
     const { lintUmbrellaTopics } = require('./lint-skills.js');
     const lintQualityTopics = ({ routerText, topics, renamedTopics, renamedSkills }) => lintUmbrellaTopics({ umbrellas: [{ name: 'capture-quality', routerText, parts: Object.keys(topics), topics }], renamedTopics, renamedSkills });
-    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.js');
+    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.mts');
     const router = (coverage) => ['| Part | Topic words | Writes | Seats |', '|---|---|---|---|',
         '| architecture-quality | `architecture-quality`, `architecture` | a | b |',
         '| code-quality | `code-quality`, `code` | a | b |',

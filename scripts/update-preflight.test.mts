@@ -44,7 +44,7 @@ function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa111\nvers
     fs.copyFileSync(path.join(import.meta.dirname, 'install', 'brand.mts'), path.join(snap, 'scripts', 'install', 'brand.mts')); for (const f of ['node-floor.js', 'node-floor-constants.js']) fs.copyFileSync(path.join(import.meta.dirname, 'install', f), path.join(snap, 'scripts', 'install', f));
     // The compare makes its stdio blocking through the prelude a release snapshot carries beside it.
     fs.mkdirSync(path.join(snap, 'stack', 'hooks'), { recursive: true });
-    fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.js'), path.join(snap, 'stack', 'hooks', 'hook-prelude.js'));
+    fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts'), path.join(snap, 'stack', 'hooks', 'hook-prelude.mts'));
     fs.writeFileSync(path.join(snap, 'RELEASE-SOURCE'), 'sha: bbb222\nversion: 0.2.70\n');
     fs.writeFileSync(path.join(snap, 'meta', 'migrations.json'), JSON.stringify({ _comment: 'x'.repeat(2000), migrations }));
 
@@ -430,7 +430,7 @@ const NEW_FIXTURE = { files: [
     { status: 'added', filename: 'stack/agents/code-style-analyzer.md' },
     { status: 'renamed', filename: 'stack/rules/sql-conventions.md' },
     // a name this release does not ship is no item at all
-    { status: 'added', filename: 'stack/hooks/hook-prelude.js' },
+    { status: 'added', filename: 'stack/hooks/hook-prelude.mts' },
     { status: 'added', filename: 'stack/hooks/docs-session.js' },
 ] };
 

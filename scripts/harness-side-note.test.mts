@@ -25,7 +25,7 @@ process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // Out of TMP first: Windows refuses to remove the folder a process stands in (EBUSY).
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.chdir(TMP);
-const { harnessPrompt } = require('../stack/hooks/hook-prelude.js') as { harnessPrompt: (prompt: string) => boolean };
+const { harnessPrompt } = require('../stack/hooks/hook-prelude.mts') as { harnessPrompt: (prompt: string) => boolean };
 
 const NOTE_OPENER = 'Here is a note offered by a side agent';
 const PEER_OPENER = 'Another Claude session sent a message:';

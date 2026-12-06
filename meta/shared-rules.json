@@ -6527,7 +6527,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/hook-prelude.js",
+          "file": "stack/hooks/hook-prelude.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         }
       ]
@@ -6552,7 +6552,7 @@
     "env-reader": {
       "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the three engines (docs.js, memory.js, history.js) and data-root.js (read by the installer and plugin-root scripts) ship without the prelude beside them on at least one route, so each carries its own byte-identical inline copy instead of a require. A change to the reader is five edits, not one.",
       "owner": {
-        "file": "stack/hooks/hook-prelude.js",
+        "file": "stack/hooks/hook-prelude.mts",
         "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
       },
       "sites": [
@@ -6593,7 +6593,7 @@
     "install-records": {
       "_note": "What marks a folder as set up (review 2.1.6 re-verify 3 S3): hook-prelude's 'set up' gate and layout.js projectRootOf - the one project-root resolver the secret guard and the handoff bus read (memory.js held it until 2.10.1 retired it) - look for the same install records, inside the same bound (re-verify 4 T1): the folder up to its git top level and a linked worktree's main checkout, never an ancestor above that top level. layout.js is copied into .claude/hooks on every route without the prelude beside it, so it carries its own copy of the list; a record added to one is added to both.",
       "owner": {
-        "file": "stack/hooks/hook-prelude.js",
+        "file": "stack/hooks/hook-prelude.mts",
         "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
       },
       "sites": [
@@ -7086,7 +7086,7 @@
     "blocking-stdio": {
       "_note": "hook-prelude.js blockingStdio makes stdout and stderr blocking, so a pipe gets every byte before process.exit - Node writes a pipe async on macOS, and a hook decision or CLI report past the pipe buffer reached its reader cut off (2026-10-10: the secret guard rewrite of a 100 KB command arrived as 65,536 bytes and ran unredacted). Every hook loads the prelude; a CLI beside it calls it in its main block. The two engines that ship without the prelude on one route (docs.js, and secrets-run.js, the MCP launcher, on every route), the six skill scripts a skill copy carries alone and the gate leg (copied to a VM with only install/runtime.mts) each carry this byte-identical copy. A change to it is ten edits, not one.",
       "owner": {
-        "file": "stack/hooks/hook-prelude.js",
+        "file": "stack/hooks/hook-prelude.mts",
         "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
       },
       "sites": [
@@ -8487,7 +8487,7 @@
     "prose-of": {
       "_note": "proseOf - the prose of a message with its code blocks, tables, quotes, inline spans and link targets dropped. The prelude's copy serves the scoring (the stack reader and the flags); communication-reminder.js keeps its own because it runs fail-open without the prelude and its answer budget calls it (R32 of the mode-output-scoring plan). The marker is the whole body, so a change to either copy fails lint until the other matches.",
       "owner": {
-        "file": "stack/hooks/hook-prelude.js",
+        "file": "stack/hooks/hook-prelude.mts",
         "marker": ".replace(/```[\\s\\S]*?```/g, '')\n.replace(/^\\s*\\|.*$/gm, '')\n.replace(/^\\s*>.*$/gm, '')\n.replace(/`[^`\\n]*`/g, '')\n.replace(/\\]\\([^)\\s]*\\)/g, ']')\n.replace(/\\s+/g, ' ')\n.trim();"
       },
       "sites": [

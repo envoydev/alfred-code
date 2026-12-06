@@ -33,7 +33,7 @@
 // exits non-zero without JSON fails open for ITSELF - the others' verdicts stand - and the user gets
 // the same notice a separate hook's failure gave (a `systemMessage`, never seen by the model).
 //
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them; each guard runs its own.
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them; each guard runs its own.
 // The dispatcher's one is GATE 2 for itself: a project that wires the copied dispatcher (the hooks
 // copy route) is judged by that copy, so the plugin's steps aside - yieldToCopiedTwin('shell-guards').
 import crypto from 'node:crypto';
@@ -62,7 +62,7 @@ interface HookJson { hookSpecificOutput?: Hso; systemMessage?: string; decision?
 interface Context { text: string; asked: boolean }
 interface Combined { code: number; stdout: string; stderr: string }
 interface VerdictRecord { decision?: string; cls?: string; route?: unknown }
-// what hook-prelude.js adds to its exports with Object.assign, which a type check does not read
+// what hook-prelude.mts adds to its exports with Object.assign, which a type check does not read
 interface PreludeAsk
 {
     blockVerdict: (payload: Payload, reason: string, options: { guard: string; cls: string; route?: string | undefined }) => { decision?: string; hookSpecificOutput?: unknown };
@@ -70,9 +70,9 @@ interface PreludeAsk
     verdictFields: () => object;
     ASKED_PREFIX?: unknown;
 }
-type Prelude = typeof import('./hook-prelude.js') & PreludeAsk;
+type Prelude = typeof import('./hook-prelude.mts') & PreludeAsk;
 
-// the process globals a guard's block leaves behind (hook-prelude.js blockVerdict) and the dispatcher's own, typed as optional so each can be deleted
+// the process globals a guard's block leaves behind (hook-prelude.mts blockVerdict) and the dispatcher's own, typed as optional so each can be deleted
 const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string> } = global;
 
 // The guards a shell call runs, in the manifest's order. A guard joins when its verdict is a
@@ -93,7 +93,7 @@ export const GUARDS = [
 ];
 export const SELF = 'shell-guards';
 export const MATCHER = 'Bash|PowerShell|Monitor';
-// The guards whose exit 2 ends the run where it stands (2.1.5 M2) - hook-prelude.js PROTECTIVE's shell members,
+// The guards whose exit 2 ends the run where it stands (2.1.5 M2) - hook-prelude.mts PROTECTIVE's shell members,
 // spelled here so a dispatcher running without the prelude keeps the rule.
 export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value']);
 // The order the guards RUN in: the protective ones first, so a guard stalling past the budget can never drop their
@@ -189,7 +189,7 @@ function compileGuard(file: string, source: string): { fn: Function; save: () =>
                 const tmp = `${entry}.${process.pid}.tmp`;
                 fs.writeFileSync(tmp, script.createCachedData(), { mode: CACHE_FILE_MODE, flag: CREATE_ONLY });
                 fs.renameSync(tmp, entry);
-                const prelude = require('./hook-prelude.js') as typeof import('./hook-prelude.js');
+                const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
                 if (typeof prelude.sweepStale === 'function') prelude.sweepStale(os.tmpdir(), CACHE_PREFIX);
             }
             // EEXIST lands here too - another account's link, or this pid's leftover from a crashed run until sweepStale
@@ -368,7 +368,7 @@ export function blockResult(payload: Payload, text: string, guard: string, cls: 
 {
     try
     {
-        const prelude = require('./hook-prelude.js') as Prelude;
+        const prelude = require('./hook-prelude.mts') as Prelude;
         const verdict = prelude.blockVerdict(payload, text, { guard: String(guard).replace(/\.js$/, ''), cls, route });
         const code = prelude.blockExitCode(payload, verdict.decision);
         return { guard, code, stdout: JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }), stderr: code === 2 ? text : '' };
@@ -390,11 +390,11 @@ export function isDenied(result: GuardResult | null | undefined): boolean
 // The prelude beside this file, or null where a copy set has none (a block ask then reads as any other context).
 function preludeOf(): Prelude | null
 {
-    try { return require('./hook-prelude.js') as Prelude; }
+    try { return require('./hook-prelude.mts') as Prelude; }
     catch { return null; }
 }
 
-// The helper's recommendation line ends each of its prompts (hook-prelude.js ASK_RECOMMENDATION). Joined prompts keep it once,
+// The helper's recommendation line ends each of its prompts (hook-prelude.mts ASK_RECOMMENDATION). Joined prompts keep it once,
 // after the last text, so the user reads one recommendation and never a copy beside each harm.
 const RECOMMENDED_LINE_RE = /\nRecommended: [^\n]*$/; // its own line only: a missing-helper ask's mid-line advice stays
 function joinPrompts(reasons: string[]): string
@@ -488,7 +488,7 @@ export function combine(results: GuardResult[]): Combined
 
 // ---- the dispatcher's own checks (audit 2026-10-10) ---------------------------------------------
 // Three habits the rules state and no guard held, judged once here on the shell route - never per guard - and only where
-// the stack runs its non-protective hooks (hook-prelude.js standDown: the csv, `minimal`, a repo never set up, a Cursor
+// the stack runs its non-protective hooks (hook-prelude.mts standDown: the csv, `minimal`, a repo never set up, a Cursor
 // payload):
 //   - zsh (the Bash tool runs the user's $SHELL) aborts the WHOLE command on a bare glob it cannot match and on a bare
 //     word opening with `=` (`=====` looks up a command `====`); a tool-owned glob (`--include=*.ts`, `-name *.md`) and
@@ -664,7 +664,7 @@ export function ownChecks(stdin: Buffer): OwnChecks
     const command = typeof input.command === 'string' ? input.command : '';
     if (!command || !/^(?:Bash|PowerShell|Monitor)$/.test(tool)) return out;
     let prelude: Prelude | null = null;
-    try { prelude = require('./hook-prelude.js') as Prelude; }
+    try { prelude = require('./hook-prelude.mts') as Prelude; }
     catch { prelude = null; }
     try { if (prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, import.meta.filename))) return out; }
     catch { /* gates unreadable: judged */ }
@@ -983,7 +983,7 @@ async function runnerResults(stdin: Buffer, guards: string[]): Promise<GuardResu
     catch { lines = []; }
     const out: GuardResult[] = [];
     let prelude: Prelude | null = null;
-    try { prelude = require('./hook-prelude.js') as Prelude; }
+    try { prelude = require('./hook-prelude.mts') as Prelude; }
     catch { prelude = null; }
     const guarded = OWN_READERS.filter((name) => guards.includes(name));
     if (guarded.length && (lines.length > RUNNER_LINES_MAX || lines.unread))
@@ -1029,19 +1029,19 @@ async function main(): Promise<void>
     try { stdin = fs.readFileSync(0); }
     catch { stdin = Buffer.alloc(0); }
     // E1-3: the session this call belongs to narrows every twin check in this process - the dispatcher's and each
-    // in-process guard's - to the twins wired when that session began (hook-prelude.js useSession).
+    // in-process guard's - to the twins wired when that session began (hook-prelude.mts useSession).
     let session: string | undefined;
     try { const id = (JSON.parse(stdin.toString('utf8')) || {}).session_id; session = typeof id === 'string' && id ? id : undefined; } catch { session = undefined; }
     try
     {
-        const prelude = require('./hook-prelude.js') as typeof import('./hook-prelude.js');
+        const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
         if (prelude.useSession) prelude.useSession(session);
         if (prelude.yieldToCopiedTwin(SELF, undefined, { session })) process.exit(0);
     }
     catch { /* an install without the prelude runs every guard */ }
     // the dispatcher's own checks first: a zsh fix hands every guard the command that will run
     const started = performance.now();
-    globals.PARK_ONCE = new Set(); // hook-prelude.js parkAct: this call's act is listed once, whichever guard parks it
+    globals.PARK_ONCE = new Set(); // hook-prelude.mts parkAct: this call's act is listed once, whichever guard parks it
     let own: OwnChecks = { stdin, results: [] };
     try { own = ownChecks(stdin); }
     catch { /* never breaks the guards */ }
@@ -1078,7 +1078,7 @@ async function main(): Promise<void>
         {
             const payload: Payload | null = JSON.parse(stdin.toString('utf8'));
             let prelude: Prelude | null = null;
-            try { prelude = require('./hook-prelude.js') as Prelude; }
+            try { prelude = require('./hook-prelude.mts') as Prelude; }
             catch { prelude = null; }
             if (payload && typeof payload === 'object' && !(prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, import.meta.filename))))
                 ledgerRow(payload, prelude, slow);
@@ -1095,5 +1095,5 @@ async function main(): Promise<void>
     if (!pending) process.exit(verdict.code);
 }
 
-// main starts after the thin entry has set module.exports: hook-prelude.js reads require.main.exports.MATCHER while a guard runs.
+// main starts after the thin entry has set module.exports: hook-prelude.mts reads require.main.exports.MATCHER while a guard runs.
 if (IS_MAIN) Promise.resolve().then(main).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });

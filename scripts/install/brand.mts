@@ -91,7 +91,7 @@ export function marketOf({ listing = [], marketplaces = [], env = {} }: MarketOp
 
     // Required here, not at load: stamp.js needs only stampFile, and the core's SessionStart hook
     // loads stamp.js from the plugin root with nothing else of the installer around it.
-    const { envOf } = require('../../stack/hooks/hook-prelude.js') as typeof import('../../stack/hooks/hook-prelude.js');
+    const { envOf } = require('../../stack/hooks/hook-prelude.mts') as typeof import('../../stack/hooks/hook-prelude.mts');
     const named = String(envOf(env || {}, 'MARKETPLACE') || '');
     const isSlug = /^[\w.-]+\/[\w.-]+$/.test(named) && !fs.existsSync(named);
     const setting = { slug: isSlug ? named : '', dir: named && !isSlug ? named : '' };

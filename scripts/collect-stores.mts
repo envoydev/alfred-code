@@ -161,8 +161,8 @@ const realOrSelf = (fsx: Fsx, p: string): string =>
     try { return (fsx.realpathSync.native || fsx.realpathSync)(p); }
     catch { return path.resolve(p); }
 };
-// A hook module loaded for one function, with the process env put back after: hook-prelude.js applies a project's
-// variables to process.env on load (hook-prelude.js:65), and the collector reads no ALFRED_CODE_* value of its own.
+// A hook module loaded for one function, with the process env put back after: hook-prelude.mts applies a project's
+// variables to process.env on load (hook-prelude.mts:65), and the collector reads no ALFRED_CODE_* value of its own.
 export function requireQuiet(file: string): unknown
 {
     const before = { ...process.env };
@@ -174,7 +174,7 @@ export function requireQuiet(file: string): unknown
     }
 }
 // The roots a store's writer may have used, the project's own first, deduped by real path. handoff: layout.projectRootOf;
-// preferences: every checkout hook-prelude.js checkoutsOf names (preferences-session.js contextOf).
+// preferences: every checkout hook-prelude.mts checkoutsOf names (preferences-session.js contextOf).
 function rootsFor(ctx: Ctx, kind: string): string[]
 {
     const key = `roots:${kind}`;
@@ -183,7 +183,7 @@ function rootsFor(ctx: Ctx, kind: string): string[]
     try
     {
         if (kind === 'handoff') roots.push(layout.projectRootOf(ctx.project).project);
-        else if (kind === 'preferences') roots.push(...(requireQuiet('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).checkoutsOf(realOrSelf(ctx.fs, ctx.project)));
+        else if (kind === 'preferences') roots.push(...(requireQuiet('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).checkoutsOf(realOrSelf(ctx.fs, ctx.project)));
     }
     catch { /* the project alone */ }
     const seen = new Set();

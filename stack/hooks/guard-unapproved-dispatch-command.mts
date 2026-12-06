@@ -11,7 +11,7 @@
 // clears it at run end - per plan since 2.8.0 (<data root>/state/approvals/<plan id>/APPROVAL, the brief's
 // `plan: <plan id>` line naming which; below). A stamp is the writing session's own: one written before this
 // session began is absent (a resumed flow re-stamps), unless it names its session on a
-// `session:` line (an auto-run stamp, that session's for up to a week - hook-prelude.js
+// `session:` line (an auto-run stamp, that session's for up to a week - hook-prelude.mts
 // approvalStamp). Stamps older than MAX_STAMP_AGE_MS are treated as absent - measured: a
 // leftover stamp from a finished flow silently authorized three later, unrelated
 // runs' dispatches in one consuming project.
@@ -39,12 +39,12 @@ const require = createRequire(import.meta.url);
 
 declare global
 {
-  // Set by hook-prelude.js (blockVerdict) and by each block site; read by the telemetry row and the cap wrapper below.
+  // Set by hook-prelude.mts (blockVerdict) and by each block site; read by the telemetry row and the cap wrapper below.
   var BLOCK_VERDICT: { decision?: string; reason: string } | undefined;
   var BLOCK_DETAIL: Record<string, unknown> | undefined;
 }
 
-// The members of the payload, hook-prelude.js, layout.mts and agent-cap.mts this file reads; the JavaScript modules' inferred types do not hold here.
+// The members of the payload, hook-prelude.mts, layout.mts and agent-cap.mts this file reads; the JavaScript modules' inferred types do not hold here.
 interface ToolInput { subagent_type?: unknown; prompt?: unknown; description?: unknown; to?: unknown; model?: unknown }
 interface HookPayload
 {
@@ -113,13 +113,13 @@ interface Stamp { file: string; first: string; stale: boolean; state: ApprovalSt
 interface SpentWaiver { file: string; completed: string; folder?: boolean }
 type PlanRow = { folder: PlanListing; ms: number; size: number } | { file: string; ms: number; size: number; folder?: undefined };
 type BriefExtra = { prompt?: string };
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 let envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => env[`ALFRED_CODE_${suffix}`];
@@ -127,14 +127,14 @@ let envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => env[
 // implementer approval gate stays live there - for the core's own spelling only, writing no block row
 // (R54). Every other rule of this hook stands down there with the rest of the non-protective hooks.
 let unsetRepo = false;
-// hook-prelude.js approvalStamp - the one reading of the stamp's age, birth and named session; null without the prelude.
+// hook-prelude.mts approvalStamp - the one reading of the stamp's age, birth and named session; null without the prelude.
 let approvalStamp: Prelude['approvalStamp'] | null = null;
-// hook-prelude.js runMarkerFile - the auto-run marker of a session, open while its run goes; null without the prelude.
+// hook-prelude.mts runMarkerFile - the auto-run marker of a session, open while its run goes; null without the prelude.
 let runMarkerFile: Prelude['runMarkerFile'] | null = null;
 if (IS_MAIN) {
   let off = false;
   try {
-    const prelude = require('./hook-prelude.js') as Prelude;
+    const prelude = require('./hook-prelude.mts') as Prelude;
     envOf = prelude.envOf;
     approvalStamp = prelude.approvalStamp || null;
     runMarkerFile = prelude.runMarkerFile || null;
@@ -150,9 +150,9 @@ try {
   process.exit(0); // unparseable stdin - don't block
 }
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
-// GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = (require('./hook-prelude.js') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -191,7 +191,7 @@ if (cursorOff) process.exit(0);
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return (require('./hook-prelude.js') as Prelude).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return (require('./hook-prelude.mts') as Prelude).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -223,7 +223,7 @@ function changedInput(call: ToolInput, extra: BriefExtra | undefined = briefExtr
 function blockCall(input: HookPayload, cls: string, text: string, route: string) {
   let code = 2;
   try {
-    const p = require('./hook-prelude.js') as Prelude;
+    const p = require('./hook-prelude.mts') as Prelude;
     const dispatched = (input.tool_name === 'Agent' || input.tool_name === 'Task') && input.tool_input && typeof input.tool_input === 'object';
     let updatedInput: ToolInput | null = null;
     if (dispatched && input.tool_input) { try { updatedInput = changedInput(input.tool_input); } catch { /* no change rides the ask */ } }
@@ -464,7 +464,7 @@ const MAX_STAMP_AGE_MS = 8 * 60 * 60 * 1000; // 8h - re-stamping is one Write; s
 // One stamp's reading: its file, its first line while it is live, and whether it is stale. `planId` names a plan's own
 // stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.mts approvalPath); none, the root one.
 function readStamp(file: string, planId?: string): Stamp {
-  // An auto-run stamp names its session and is that session's for the whole session (hook-prelude.js approvalStamp); the
+  // An auto-run stamp names its session and is that session's for the whole session (hook-prelude.mts approvalStamp); the
   // prelude reads every stamp, so the age and birth rules below are its stand-in for an install without it.
   const state = approvalStamp ? approvalStamp({ ...payload, cwd: root }, undefined, planId) : undefined;
   if (state !== undefined) return { file: state ? state.file : file, first: state && state.live ? state.first : '', stale: state !== null && !state.live, state };
@@ -580,11 +580,11 @@ const planId = layout && layout.planIdOf ? layout.planIdOf(input.prompt) : undef
 const approvalsDir = layout ? layout.statePath(root, 'approvals', '') : path.dirname(gateWrite);
 const planWrite = layout ? path.join(approvalsDir, planId || '<plan id>', 'APPROVAL') : gateWrite;
 // Ruling S3 (2026-10-20): a stamp written AFTER an ask the idle timeout closed records no one's approval - nobody
-// answered (hook-prelude.js `askTimedOut`; the answer hook writes the session's marker and clears it on the next
+// answered (hook-prelude.mts `askTimedOut`; the answer hook writes the session's marker and clears it on the next
 // answer or typed prompt). Denied once, the marker spent, so a re-asked and answered approval is never held twice.
 function stampAfterTimeout(file: string): boolean {
   try {
-    const pre = require('./hook-prelude.js') as Prelude;
+    const pre = require('./hook-prelude.mts') as Prelude;
     if (typeof pre.askTimeoutMarker !== 'function') return false;
     const marker = pre.askTimeoutMarker(payload.session_id);
     const at = fs.statSync(marker).mtimeMs;

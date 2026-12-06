@@ -53,7 +53,7 @@
 // reads the same span, and only inside such a walk (commands track T2-03: validate's '<Layer>: ...' consent asks were
 // denied for a `--table` call validate never makes).
 //
-// STACK HOOK GATES (2.1.5 M4) - the core's hook-prelude.js, reached from the plugin root (the core entry ships
+// STACK HOOK GATES (2.1.5 M4) - the core's hook-prelude.mts, reached from the plugin root (the core entry ships
 // the whole repo). The csv opt-out, `hook_profile: minimal` and a Cursor payload all stand it down
 // like any non-protective hook; GATE 4 is skipped (`setUp: false`), since it serves the install walk before any
 // install record exists - and such a repo is written nothing (R54), so the block row waits for an installed one.
@@ -198,7 +198,7 @@ const hostGlobal = global as typeof global & { BLOCK_VERDICT?: Record<string, un
 const MARKER = 'alfred-code layer-table gate';
 const MAX_DENIALS = 3;
 const PRINTED = 'the gate printed the table for the user';
-const PRELUDE = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.js');
+const PRELUDE = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 
 let payload: Payload;
 try {

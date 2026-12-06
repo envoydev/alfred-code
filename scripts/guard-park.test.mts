@@ -44,7 +44,7 @@ interface Prelude
     actOf: (input: Payload | null) => string;
     runMarkerFile: (root: string, sessionId: string, env: NodeJS.ProcessEnv) => string;
 }
-const { blockVerdict, askOrBlock, blockExitCode, parkedFile, parkedRows, parkAct, clearParked, runIdOf, verdictFields, actOf, runMarkerFile } = require('../stack/hooks/hook-prelude.js') as Prelude;
+const { blockVerdict, askOrBlock, blockExitCode, parkedFile, parkedRows, parkAct, clearParked, runIdOf, verdictFields, actOf, runMarkerFile } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 // The prelude keeps the last block's verdict on the global object.
 const blockState = globalThis as unknown as { BLOCK_VERDICT?: BlockState };
 const lastVerdict = (): BlockState | undefined => blockState.BLOCK_VERDICT;

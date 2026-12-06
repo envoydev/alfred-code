@@ -264,7 +264,7 @@ test('autoCompact: on with the window, on with none, off, and null without the e
     assert.strictEqual(field(null, '{ fresh: null }'), null);
     assert.strictEqual(S().buildStatus({ session_id: 's1', cwd: project() }, { entry: null, autoRun: true }, { env: {}, fresh: null, prelude: null, history: null }).autoCompact, null);
     const { root, P } = sonnetSession();
-    const viaAutoRun = inChild({ CLAUDE_PROJECT_DIR: root }, `return S.buildStatus(${P}, { entry: null }, { prelude: { ...require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.js'))}), compactCause: () => 'auto-run' } }).autoCompact;`);
+    const viaAutoRun = inChild({ CLAUDE_PROJECT_DIR: root }, `return S.buildStatus(${P}, { entry: null }, { prelude: { ...require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.mts'))}), compactCause: () => 'auto-run' } }).autoCompact;`);
     assert.strictEqual(viaAutoRun.on, true, 'auto-run is a cause');
 });
 test('an auto-compact-only change is written at the prompt, not a turn later', () =>
@@ -313,7 +313,7 @@ test('auto-run reads compact without the fresh engine', () =>
     }
 });
 
-// Nobody at the terminal (hook-prelude.js unattended) is never offered a fresh session either - the gate leaves the
+// Nobody at the terminal (hook-prelude.mts unattended) is never offered a fresh session either - the gate leaves the
 // pointer and the session compacts - though autoRunFor, which needs the session's own stamp, reads false there.
 test('nobody at the terminal reads compact, autoRun false', () =>
 {
@@ -322,7 +322,7 @@ test('nobody at the terminal reads compact, autoRun false', () =>
         const file = (require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts')).statePath(root, 'approvals', 'APPROVAL', {});
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, 'AUTO - the user is away\n');
-        // the user TYPED the words the stamp quotes (audit 2026-10-30 HK-03, hook-prelude.js autoStampVerified)
+        // the user TYPED the words the stamp quotes (audit 2026-10-30 HK-03, hook-prelude.mts autoStampVerified)
         fs.appendFileSync(tp, JSON.stringify({ type: 'user', message: { role: 'user', content: 'the user is away' } }) + '\n');
     };
     for (const [label, env, setUp] of [['UNATTENDED', { ALFRED_CODE_UNATTENDED: '1' }], ['print mode', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }], ['a hand-written AUTO stamp', {}, handWritten]] as [string, Env, ((root: string, tp: string) => void)?][])

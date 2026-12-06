@@ -16,7 +16,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./forge-session.js', import.meta.url))
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of forge.mts and hook-prelude.js this file reads, and the shapes it builds.
+// The members of forge.mts and hook-prelude.mts this file reads, and the shapes it builds.
 interface InstallHint { brew?: string; after?: string[]; how?: string }
 interface Hints { clis?: Record<string, string>; kinds?: Record<string, string>; mcpLaunch?: unknown; install?: Record<string, InstallHint> }
 interface Lexicon { hints?: Hints; notice?: string }
@@ -42,10 +42,10 @@ interface HookPayload { hook_event_name?: string; cwd?: string }
 // The classifier engine beside it; an install without it says nothing (fail-open, like a missing prelude).
 let forge: Forge | null = null;
 try { forge = require(path.join(import.meta.dirname, 'forge.mts')) as Forge; } catch { /* no engine: no line */ }
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every hook. Fail-open: no
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every hook. Fail-open: no
 // prelude runs the hook ungated.
 let prelude: Prelude | null = null;
-try { prelude = require(path.join(import.meta.dirname, 'hook-prelude.js')) as Prelude; prelude.blockingStdio(); } catch { /* no prelude: no gates */ }
+try { prelude = require(path.join(import.meta.dirname, 'hook-prelude.mts')) as Prelude; prelude.blockingStdio(); } catch { /* no prelude: no gates */ }
 
 export const LINE_MAX = 200;
 const hints = (root: string | null = null, env: NodeJS.ProcessEnv = process.env): Hints => { try { return forge?.loadLexicon(root, env).hints || {}; } catch { return {}; } };
@@ -171,7 +171,7 @@ async function main(): Promise<number> {
   let payload: HookPayload | null | undefined;
   try { payload = JSON.parse(await readStdinBounded(STDIN_TIMEOUT_MS)); } catch { return 0; }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 0;
-  // GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards.
+  // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards.
   if (prelude && prelude.cursorStandDown(payload, ENTRY_FILE)) return 0;
   const event = payload.hook_event_name || '';
   // The start line alone is left (complexity stage 1 B9): a PostToolUse or Stop row an older install still wires is a no-op.

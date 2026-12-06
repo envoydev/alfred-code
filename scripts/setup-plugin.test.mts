@@ -286,7 +286,7 @@ test('the router: nothing installed -> init (install phase), installed but never
     assert.match(router, /Installed, never initialised -> `\/alfred-code:init`/);
     assert.match(router, /Initialised -> no bootstrap/);
     // The same record list the hook gate and init read - one definition of 'set up'.
-    const { INSTALL_RECORDS } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const { INSTALL_RECORDS } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     assert.deepStrictEqual(INSTALL_RECORDS.map((r) => r.join('/')), ['alfred-code.stamp', 'hooks/docs.js']);
 });
 

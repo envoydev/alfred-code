@@ -83,7 +83,7 @@ test('skillCopyState reads a linked skill as on, so the scoring state is usable'
     const proj = linkedProject('copy-state');
     put(path.join(proj, '.alfred', 'stack', 'skills', 'mode-output-scoring', 'SKILL.md'), skillMd('mode-output-scoring'));
     linkSkill(proj, 'mode-output-scoring');
-    const prelude = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const prelude = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const env = { HOME: TMP, CLAUDE_CONFIG_DIR: path.join(TMP, 'copy-state-acct') };
     assert.strictEqual(prelude.skillCopyState(proj, 'linked-skill', env), 'on');
     assert.strictEqual(prelude.scoringState(proj, 'sess-1', env).usable, true);

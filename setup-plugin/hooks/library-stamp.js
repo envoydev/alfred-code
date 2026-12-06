@@ -16,10 +16,10 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-// STACK HOOK GATES (2.1.5 M4) - the core's hook-prelude.js from the plugin root: the csv opt-out, `hook_profile:
+// STACK HOOK GATES (2.1.5 M4) - the core's hook-prelude.mts from the plugin root: the csv opt-out, `hook_profile:
 // minimal` and a Cursor payload stand it down; GATE 4 is skipped (`setUp: false`) - the stamp
 // reads below already say nothing in a repo never set up.
-const PRELUDE = path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.js');
+const PRELUDE = path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 
 const NODE_PATH_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-path.mts');
 const NODE_FLOOR_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-floor.js');

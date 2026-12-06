@@ -154,7 +154,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   act with no way to approve it and switch the stateful hooks off silently; an absolute `ALFRED_CODE_DATA_PATH` is the
   sanctioned way to put state elsewhere, and a hand-made link is the same intent. What a link may NOT do is let a
   scheduled sweep list and delete outside the project: `sweepStale`, `sweepScoringFolders` and docs-session
-  `sweepRecords` stand down on a folder inside the project that resolves outside it (`hook-prelude.js leavesProject`).
+  `sweepRecords` stand down on a folder inside the project that resolves outside it (`hook-prelude.mts leavesProject`).
   The status file alone refuses the link (`session-status.mts linkedState`): another program reads it, so a refusal
   costs only the mod's view.
 - **The library skills and copy-route seats live in `<data root>/stack`** (workspace stage 3, 2026-11-12), beside the

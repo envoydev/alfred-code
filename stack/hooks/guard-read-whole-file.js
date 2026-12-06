@@ -41,7 +41,7 @@ const fs = require('fs');
  * @property {(input: Payload, verdict: unknown) => number} blockExitCode
  * @property {() => object} verdictFields
  */
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
@@ -61,7 +61,7 @@ class JudgeBudget extends Error {}
 /** @param {number} units */
 function judgeTick(units) { JUDGE_WORK.used += units; if (JUDGE_WORK.used > JUDGE_WORK.max) throw new JudgeBudget('work'); }
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 /** @type {(env: Record<string, string | undefined>, suffix: string) => string | undefined} */
@@ -69,7 +69,7 @@ let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 if (require.main === module) {
   let off = false;
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = require('./hook-prelude.mts');
     envOf = prelude.envOf;
     off = prelude.standDown('guard-read-whole-file');
   } catch { /* an install without the prelude runs the hook unchanged */ }
@@ -84,9 +84,9 @@ try {
   process.exit(0); // unparseable stdin - don't block
 }
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
-// GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
+try { cursorOff = require('./hook-prelude.mts').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -127,7 +127,7 @@ if (cursorOff) process.exit(0);
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -139,7 +139,7 @@ if (cursorOff) process.exit(0);
 /** @param {Payload} input @param {string} cls @param {string} text @param {unknown} [route] */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -640,7 +640,7 @@ const fileVersion = (abs, lineCount) => { try { return `${Math.floor(fs.statSync
 const treeState = (abs) => {
   try {
     // gitSafe sets windowsHide: true on every call.
-    const args = /** @type {[string, string[], import('child_process').ExecFileSyncOptions]} */ (require('./hook-prelude.js').gitSafe(['status', '--porcelain', '--', pathMod.basename(abs)],
+    const args = /** @type {[string, string[], import('child_process').ExecFileSyncOptions]} */ (require('./hook-prelude.mts').gitSafe(['status', '--porcelain', '--', pathMod.basename(abs)],
       { cwd: pathMod.dirname(abs), timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }));
     const out = require('child_process').execFileSync(...args).toString();
     const code = out.slice(0, 2);
@@ -655,9 +655,9 @@ function rangeCap(abs, shown, lineCount, a, b) {
   const rangeLog = sessionStateFile().replace(/\.json$/, '-ranges.jsonl');
   const rowId = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: actorKey, v: ver }) + '\n'); } catch { /* best-effort */ }
-  // State hygiene when this guard writes its state (hook-prelude.js sweepStale, audit 2026-10-08 S9): its session files
+  // State hygiene when this guard writes its state (hook-prelude.mts sweepStale, audit 2026-10-08 S9): its session files
   // past 7 days go.
-  try { const pre = require('./hook-prelude.js'); if (typeof pre.sweepStale === 'function') pre.sweepStale(os.tmpdir(), 'guard-read-'); } catch { /* no prelude */ }
+  try { const pre = require('./hook-prelude.mts'); if (typeof pre.sweepStale === 'function') pre.sweepStale(os.tmpdir(), 'guard-read-'); } catch { /* no prelude */ }
   /** @param {Array<[number, number]>} merged @param {number} x @param {number} y @returns {Array<[number, number]>} */
   const mergeIn = (merged, x, y) => {
     const out = merged.concat(/** @type {Array<[number, number]>} */ ([[x, y]])).sort((p, q) => p[0] - q[0]);
@@ -1196,7 +1196,7 @@ function gitOut(argv, dir) {
   const opts = { cwd: dir, timeout: 3000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] };
   /** @type {[string, string[], import('child_process').ExecFileSyncOptionsWithBufferEncoding]} */
   let spawn;
-  try { spawn = /** @type {[string, string[], import('child_process').ExecFileSyncOptionsWithBufferEncoding]} */ (require('./hook-prelude.js').gitSafe(argv, opts)); } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
+  try { spawn = /** @type {[string, string[], import('child_process').ExecFileSyncOptionsWithBufferEncoding]} */ (require('./hook-prelude.mts').gitSafe(argv, opts)); } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
   try { return require('child_process').execFileSync(...spawn); } catch (e) { return e && /** @type {{ code?: unknown }} */ (e).code === 'ENOBUFS' && /** @type {{ stdout?: Buffer }} */ (e).stdout ? /** @type {{ stdout: Buffer }} */ (e).stdout : null; }
 }
 /** @param {string} spec @param {string} dir @returns {string | null} */

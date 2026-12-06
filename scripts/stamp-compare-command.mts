@@ -118,5 +118,5 @@ async function main(): Promise<void>
             console.log(f.status + '\t' + f.filename + (f.previous_filename ? '\t<- ' + f.previous_filename : ''));
 }
 
-(require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+(require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
 main().catch((e: unknown) => { console.log('compare-unreachable'); console.error(`stamp-compare: ${messageOf(e)}`); process.exit(3); });

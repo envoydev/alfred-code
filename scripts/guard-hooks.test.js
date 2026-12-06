@@ -6,7 +6,7 @@ const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 const { reviewedTranscript, REVIEW_ROW, userPick, verdictOf, blockText, askText, legacyBlock } = require('./hook-test-env.mts');
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -1602,7 +1602,7 @@ test('guard-catastrophic-rm: PowerShell .\\ and ..\\ are the cwd and its parent;
 });
 
 test('guard-catastrophic-rm: past the judged-call cap a clean, a stash clear and unread git text are still read (audit 2026-10-08)', () => {
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.js'));
+  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts'));
   const dir = cleanRepo();
   const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   fs.writeFileSync(path.join(dir, 'seed.txt'), 'stashed\n'); git('stash', '-q');
@@ -2721,7 +2721,7 @@ test("guard-cross-project-write: the account's plugins folder and the running pl
   assert.equal(w(sibling, bareEnv).status, 0, 'a repo never set up: any other outside write stays unjudged');
   {
     // a script past the scan budget: asked in a set-up repo, nothing asked where the guard stands down
-    const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.js'));
+    const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts'));
     const huge = path.join(fs.mkdtempSync(path.join(TMP, 'huge-')), 'huge.sh');
     fs.writeFileSync(huge, `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
     assert.equal(sh(`bash ${huge}`).status, 2, 'set up: an unread script is asked');
@@ -2868,7 +2868,7 @@ test('guard-cross-project-write: a script file a shell runs is read as its comma
 // 2.1.6 re-verify 3 R3-m4: the verdict flipped on size alone - a 1.1MB script writing outside was allowed, the same text
 // at 0.99MB denied - and so did every other place the reader stopped (a glob, `make` / `npm run`, a fish shebang, a
 // file the same command wrote with `tee` or `cp`, a fourth level of nesting). A script is read under the scan budget
-// (hook-prelude.js), and one the reader cannot read is asked about each time, never allowed.
+// (hook-prelude.mts), and one the reader cannot read is asked about each time, never allowed.
 const xpFull = (command, env = {}) => legacyBlock(hookSpawn([path.join(HOOKS, 'guard-cross-project-write.js')], {
   input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
   encoding: 'utf8',
@@ -2884,7 +2884,7 @@ test('guard-cross-project-write: a script is judged at any size - read under the
     fs.writeFileSync(path.join(dir, name), (fill ? `${'#'.repeat(fill - 1)}\n` : '') + body + last);
     return fs.statSync(path.join(dir, name)).size;
   };
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.js'));
+  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts'));
   assert.strictEqual(sized('at.sh', 1024 * 1024), 1024 * 1024);
   assert.strictEqual(xpBash(`bash ${rel}/at.sh`), 2, 'a 1MB script is read');
   assert.strictEqual(sized('over.sh', 1024 * 1024 + 1), 1024 * 1024 + 1);
@@ -3160,7 +3160,7 @@ test('guard-cross-project-write: space account dirs, ~ in the allowance, and unr
 });
 
 test("guard-cross-project-write: a block asks each time, and a receipt, a typed path and an answered ask open nothing (guards ask, D3)", () => {
-  // The block is the permission prompt's question now (hook-prelude.js askOrBlock). The receipt an 'allow' answer once
+  // The block is the permission prompt's question now (hook-prelude.mts askOrBlock). The receipt an 'allow' answer once
   // wrote, a root the user typed and an AskUserQuestion answered since are no longer read: each leaves the block asking.
   const root = fs.mkdtempSync(path.join(TMP, 'projC-'));
   const other = fs.mkdtempSync(path.join(TMP, 'projD-'));
@@ -4729,7 +4729,7 @@ test('coldFloor: no reply in the first 8MB gives null', () => {
 
 test('fresh-session engine: both hooks run silent when the engine file is missing', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'no-engine-'));
-  for (const f of ['guard-stop-contract.js', 'guard-fresh-session-start.js', 'hook-prelude.js', 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['guard-stop-contract.js', 'guard-fresh-session-start.js', 'hook-prelude.mts', 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const tp = transcript('no-engine', [{ type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 1, cache_read_input_tokens: 900000 } } }]);
   const go = (hook, payload) => hookSpawn([path.join(dir, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   const stop = go('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: 'Done.' });
@@ -6055,7 +6055,7 @@ test('guards ask (D3): the proof receipts still decide, the missing one asks, an
 
 test('guard-cross-project-write: a seat past its boundary asks in default and is denied under dontAsk (B24, B28)', () => {
   const { root, otherRoot } = crossProject('seat-d3');
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.js'));
+  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts'));
   const huge = path.join(fs.mkdtempSync(path.join(TMP, 'huge-d3-')), 'huge.sh');
   fs.writeFileSync(huge, `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
   try {
@@ -6076,7 +6076,7 @@ test('guard-cross-project-write: a seat past its boundary asks in default and is
 
 test('guard-cross-project-write: a subagent\'s unread script is refused - the session\'s `unread` receipt opens it for nobody', () => {
   const { root } = crossProject('seat-unread');
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.js'));
+  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts'));
   const huge = path.join(fs.mkdtempSync(path.join(TMP, 'huge-')), 'huge.sh');
   fs.writeFileSync(huge, `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
   try {
@@ -6170,7 +6170,7 @@ test('the CROSS-WRITE-ALLOW receipt, in any session or answer state, opens nothi
 });
 
 test('audit 2026-10-30 HK-03: an AUTO stamp counts only where the transcript shows the user typing it - the mode command\'s stamp and task-solve\'s waiver', () => {
-  const { approvalStamp } = require('../stack/hooks/hook-prelude.js');
+  const { approvalStamp } = require('../stack/hooks/hook-prelude.mts');
   let k = 0;
   const fresh = () => {
     const root = fs.mkdtempSync(path.join(TMP, 'rc-auto-'));
@@ -6268,7 +6268,7 @@ test('audit 2026-10-30 HK-03: a plan APPROVAL re-stamped in a resumed session fr
 });
 
 test('audit 2026-10-30 HK-03: the AUTO proof\'s 5MB window', () => {
-  const { approvalStamp } = require('../stack/hooks/hook-prelude.js');
+  const { approvalStamp } = require('../stack/hooks/hook-prelude.mts');
   // the window: a typed auto-run row counts while the newline before it sits inside 5MB of the recorded offset
   const WINDOW = 5 * 1024 * 1024;
   const typedOn = rcLine(rc.command('alfred-code:mode:auto-run', 'on'));

@@ -34,7 +34,7 @@ const path = require('node:path');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { BRAND, alwaysOn, marketOf, marketKey } = require('./brand.mts');
 const { valueHash, readLedger } = require('./stamp.js');
-const { envOf } = require('../../stack/hooks/hook-prelude.js');
+const { envOf } = require('../../stack/hooks/hook-prelude.mts');
 
 /** @typedef {Record<string, string | undefined>} EnvMap */
 /** @typedef {Record<string, string>} LedgerEnv */
@@ -1180,7 +1180,7 @@ module.exports = {
 // come from --marketplaces alone (none when it is absent), so a test never spawns the CLI.
 if (require.main === module)
 {
-    require('../../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../../stack/hooks/hook-prelude.mts').blockingStdio();
     const argv = process.argv.slice(2);
     /** @param {string} name @returns {string | null | undefined} */
     const flag = (name) => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };

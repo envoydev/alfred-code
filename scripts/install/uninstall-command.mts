@@ -319,7 +319,7 @@ export function removeAgentFolders({ projectRoot, claudeDir, created = [], log =
 // `instructions-seed: <path> unedited|edited` line per seed, or `instructions-seed: none` (no stamp, no ledger, no seed).
 if (IS_MAIN)
 {
-    (require('../../stack/hooks/hook-prelude.js') as typeof import('../../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../../stack/hooks/hook-prelude.mts') as typeof import('../../stack/hooks/hook-prelude.mts')).blockingStdio();
     const [cmd, root = '.'] = process.argv.slice(2);
     if (cmd !== 'seed') { process.stderr.write('usage: node uninstall.js seed <project root>\n'); process.exit(2); }
     const stamp = require('./stamp.js') as typeof import('./stamp.js');

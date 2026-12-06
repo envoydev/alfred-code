@@ -40,7 +40,7 @@ const SENSITIVE_FILE = SECRETS_FILE;
 
 // ------------------------------------------------------------------ the setting
 
-// The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This file is read where hook-prelude.js is not beside it
+// The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This file is read where hook-prelude.mts is not beside it
 // (the installer, a plugin-root script), so its own copy of envOf is inline - pinned with the hooks' copy as env-reader
 // (meta/shared-rules.json).
 /** @param {NodeJS.ProcessEnv} env @param {string} suffix @returns {string | undefined} */

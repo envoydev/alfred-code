@@ -134,8 +134,8 @@ interface Workspace
 }
 const ws = wsModule as unknown as Workspace;
 const stamp = stampModule as unknown as Stamp;
-// Lazy, and workspace.js must never require settings.js, copy.js or uninstall.js at the top either: they reach `hook-prelude.js`
-// (settings.js -> derive-state.js -> hook-prelude.js, and copy.js), whose line 67 runs `layout.applyVariables(<cwd project>)` at load
+// Lazy, and workspace.js must never require settings.js, copy.js or uninstall.js at the top either: they reach `hook-prelude.mts`
+// (settings.js -> derive-state.js -> hook-prelude.mts, and copy.js), whose line 67 runs `layout.applyVariables(<cwd project>)` at load
 // and changes `process.env`, which `role --answer leave` then reads (AC15, AC24 of install-workspace.test.mts).
 const nestedMod = () => require('./install/nested.mts') as NestedModule;
 const includeFx = () => require('./workspace-include/effects.mts') as typeof import('./workspace-include/effects.mts');

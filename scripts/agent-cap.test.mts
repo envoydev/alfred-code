@@ -513,7 +513,7 @@ test('8 dispatches at once at cap 5 on an empty registry: 5 pass, 3 are denied (
 });
 
 // An asked dispatch holds its slot while its prompt waits: its pending file is marked `asked` with the call's id, and the
-// count reads the session transcript for that id's result (hook-prelude.js toolResultOf) - a result of any kind releases it.
+// count reads the session transcript for that id's result (hook-prelude.mts toolResultOf) - a result of any kind releases it.
 const DECLINE = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
 const transcriptFor = (root: string, results: [string, string, boolean?][] = []) =>
 {

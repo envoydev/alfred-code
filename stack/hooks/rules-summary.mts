@@ -29,8 +29,8 @@ const EDIT_TOOLS = Object.freeze(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 const AWARENESS_RULE = 'alfred-awareness.md';
 const EDIT_PREFIX = 'rules-edit-';
 const TOUCH_PREFIX = 'rules-touched-';
-// State hygiene when a record is written: this hook's session files past 7 days go (hook-prelude.js sweepStale); no prelude, no sweep.
-const sweepOld = (dir: string, prefix: string): void => { try { (require(path.join(import.meta.dirname, 'hook-prelude.js')) as typeof import('./hook-prelude.js')).sweepStale(dir, prefix); } catch { /* no prelude */ } };
+// State hygiene when a record is written: this hook's session files past 7 days go (hook-prelude.mts sweepStale); no prelude, no sweep.
+const sweepOld = (dir: string, prefix: string): void => { try { (require(path.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts')).sweepStale(dir, prefix); } catch { /* no prelude */ } };
 const editFile = (session: unknown, actor: unknown): string => `${EDIT_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}-${String(actor || 'main').replace(/[^\w.-]/g, '_')}.json`;
 const SETTINGS_FILES = ['settings.local.json', 'settings.json'];
 const touchFile = (session: unknown): string => `${TOUCH_PREFIX}${String(session || 'nosession').replace(/[^\w.-]/g, '_')}.json`;

@@ -13,9 +13,9 @@ import { isolateHookSuite, foreignWords } from './hook-test-env.mts'; // foreign
 import * as hookInprocess from './hook-inprocess.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.mts unattended()
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
-// The hook-prelude.js load stays at the place that reads it: it applies the project's variables to process.env on load.
+// The hook-prelude.mts load stays at the place that reads it: it applies the project's variables to process.env on load.
 const require = createRequire(import.meta.url);
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
@@ -602,7 +602,7 @@ test('retune 3.7.1: a close in another language is read on its English close lab
 // --- the scoring backstop (mode-output-scoring, spec 5.9): a cycle that released an output the scoring owes a grade for,
 // with no Scored: line its loop wrote, is held once per typed prompt. CLAUDE_PROJECT_DIR holds a skill copy, so the
 // scoring is usable; the suite strips ALFRED_CODE_*, so the docs root is .alfred/docs (layout.mts:25).
-const { scoringHeldFile } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+const { scoringHeldFile } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 const ROOT = PROJECT_DIR;
 fs.mkdirSync(path.join(ROOT, '.claude', 'skills', 'mode-output-scoring'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, '.claude', 'skills', 'mode-output-scoring', 'SKILL.md'), '---\nname: mode-output-scoring\ndescription: x\n---\n');
@@ -836,7 +836,7 @@ test('scoring backstop: the switch at 0, any value but 1, or guard-stop-contract
   assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'S0') ?? ''));
 });
 test('scoring backstop: all four keys unset (or the switch empty) read the default - on, plan files only - and hold (B1)', () => {
-  // closeOver seeds the switch at 1 and no outputs key; an empty value reads as unset (hook-prelude.js envOf)
+  // closeOver seeds the switch at 1 and no outputs key; an empty value reads as unset (hook-prelude.mts envOf)
   const unset = { ALFRED_CODE_SCORING: '' };
   assert.strictEqual(scoring([typed('go'), T2], 'done', { session_id: 'S1' }, unset), 2, 'a plan file');
   assert.strictEqual(scoring([typed('go'), T3W], 'done', { session_id: 'S2' }, unset), 0, 'no root-cause');

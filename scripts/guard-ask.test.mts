@@ -27,7 +27,7 @@ interface Prelude
     unattended: (payload: Payload, env: NodeJS.ProcessEnv) => boolean;
     ASKED_PREFIX: string;
 }
-const { canAsk, blockVerdict, askOrBlock, blockExitCode, unattended, ASKED_PREFIX } = require('../stack/hooks/hook-prelude.js') as Prelude;
+const { canAsk, blockVerdict, askOrBlock, blockExitCode, unattended, ASKED_PREFIX } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 const hostGlobal = global as typeof global & { BLOCK_VERDICT?: unknown };
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-ask-'));

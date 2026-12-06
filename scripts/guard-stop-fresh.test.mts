@@ -29,7 +29,7 @@ type C15Opts = { rows?: Row[]; setup?: (root: string, sid: string) => void; env?
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stop-fresh-'));
 
@@ -1240,7 +1240,7 @@ test('check 15: it leaves the ask alone', () => {
   };
   kept(c15('off', 100000, q, { env: { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:fresh-ask' } }), 'the part switched off');
   // audit 2026-10-30 HK-03: the stamp the start hook writes records the transcript's size, and the typed row turning
-  // auto-run on sits there (hook-prelude.js autoStampVerified)
+  // auto-run on sits there (hook-prelude.mts autoStampVerified)
   const typedOn = { type: 'user', message: { role: 'user', content: '<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } };
   kept(c15('auto', 100000, q, { rows: [typedOn, ...c15Rows(100000)], setup: (root: string, sid: string) => {
     const dir = path.join(root, '.alfred', 'state', 'approvals');

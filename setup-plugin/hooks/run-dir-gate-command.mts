@@ -26,7 +26,7 @@ interface Prelude extends NonNullable<Parameters<Effects['emit']>[2]['prelude']>
 }
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..', '..');
-const PRELUDE = path.join(ROOT, 'stack', 'hooks', 'hook-prelude.js');
+const PRELUDE = path.join(ROOT, 'stack', 'hooks', 'hook-prelude.mts');
 const GATE = path.join(ROOT, 'scripts', 'run-dir-gate');
 
 function main(): void

@@ -45,7 +45,7 @@ function fx({ stampVersion = '1.3.0', stackVersion = '1.3.0', noStamp = false, s
         fs.copyFileSync(path.join(REPO, f), path.join(plugin, f));
     }
     fs.mkdirSync(path.join(plugin, 'stack', 'hooks'), { recursive: true });
-    fs.copyFileSync(path.join(REPO, 'stack', 'hooks', 'hook-prelude.js'), path.join(plugin, 'stack', 'hooks', 'hook-prelude.js'));
+    fs.copyFileSync(path.join(REPO, 'stack', 'hooks', 'hook-prelude.mts'), path.join(plugin, 'stack', 'hooks', 'hook-prelude.mts'));
     fs.mkdirSync(path.join(plugin, 'setup-plugin', '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(plugin, 'setup-plugin', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'alfred-code', version: stackVersion }));
     const project = path.join(root, 'proj');

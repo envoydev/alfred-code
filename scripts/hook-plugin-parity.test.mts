@@ -159,7 +159,7 @@ test('a missing prelude leaves every hook running - the gate is fail-open', () =
 // the installed plugins' code asks in every project, so `rm -rf /` - which takes ~/.claude/plugins with
 // it - is its one block. HOME is a temp folder holding that tree, so the real one is never read.
 test('in a never-set-up project every plugin-launched hook writes nothing, and only the protective guards speak', () => {
-    const { PROTECTIVE } = require(path.join(HOOKS_DIR, 'hook-prelude.js')) as HookPrelude;
+    const { PROTECTIVE } = require(path.join(HOOKS_DIR, 'hook-prelude.mts')) as HookPrelude;
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-unset-'));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-home-'));
     fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
@@ -228,7 +228,7 @@ test('in a never-set-up project every plugin-launched hook writes nothing, and o
 test('no suite states the hook count as a number that went stale with the eighteenth hook (2.1.5 final review R12)', () => {
     // The counts written before the eighteenth hook outlived it; the comments now say what holds at any count.
     // The pattern is assembled, so this file does not match itself.
-    for (const f of ['install-plugins.test.mts', 'install-selection.test.mts', 'hook-plugin-parity.test.mts', 'hook-prelude.test.js'])
+    for (const f of ['install-plugins.test.mts', 'install-selection.test.mts', 'hook-plugin-parity.test.mts', 'hook-prelude.test.mts'])
     {
         const src = fs.readFileSync(path.join(import.meta.dirname, f), 'utf8');
         const stale = new RegExp([['16', '17'], ['1', '17']].map(([n, m]) => `\\b${n} of ${m}\\b`).concat(['over', 'seventeen', 'rows'].join(' '), ['seventeen', 'stale', 'lists'].join(' ')).join('|'));
@@ -242,7 +242,7 @@ test('stage 1 B12: the desktop exec guard is retired', () => {
     assert.equal(fs.existsSync(path.join(repo, 'stack/hooks/guard-desktop-exec.js')), false);
     assert.equal(m.hooks.some((h) => h.file === 'guard-desktop-exec.js'), false);
     assert.ok(m.retired.hooks.includes('guard-desktop-exec.js'));
-    assert.equal((require('../stack/hooks/hook-prelude.js') as HookPrelude).PROTECTIVE.has('guard-desktop-exec'), false);
+    assert.equal((require('../stack/hooks/hook-prelude.mts') as HookPrelude).PROTECTIVE.has('guard-desktop-exec'), false);
     // The desktop skill no longer promises the guard or its receipt.
     const skill = path.join(repo, 'stack/skills/desktop-automation');
     const files = fs.readdirSync(skill, { recursive: true, encoding: 'utf8' }).map((f) => path.join(skill, f)).filter((f) => fs.statSync(f).isFile());

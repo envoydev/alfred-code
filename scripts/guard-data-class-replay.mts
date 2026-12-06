@@ -2,7 +2,7 @@
 // Replays local Claude Code transcripts through the data-class guard's judges and prints counts only.
 import { run } from './guard-data-class-replay/effects.mts';
 import { FLAG } from './guard-data-class-replay/constants.mts';
-import prelude from '../stack/hooks/hook-prelude.js';
+import * as prelude from '../stack/hooks/hook-prelude.mts';
 
 function valueOf(argv: string[], flag: string): string | undefined {
   const at = argv.indexOf(flag);

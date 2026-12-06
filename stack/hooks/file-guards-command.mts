@@ -16,7 +16,7 @@
 // held to (scripts/shell-guards.test.mts) - so a guard never judges a tool it was never wired on. instrument-tool-
 // usage is not here: it is wired on every tool (`.*`).
 //
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them; each guard runs its own.
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them; each guard runs its own.
 // The dispatcher's one is GATE 2 for itself: a project that wires the copied dispatcher (the hooks
 // copy route) is judged by that copy, so the plugin's steps aside - yieldToCopiedTwin('file-guards').
 import fs, { existsSync, realpathSync } from 'node:fs';
@@ -27,7 +27,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./file-guards.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of hook-prelude.js and shell-guards.js this file reads.
+// The members of hook-prelude.mts and shell-guards.js this file reads.
 interface Prelude
 {
     useSession?: (session: string | undefined) => void;
@@ -129,7 +129,7 @@ async function main(): Promise<void>
     // leaves the rest to the plugin, never to nobody - and was wired when this session began (E1-3, useSession).
     try
     {
-        const prelude = require('./hook-prelude.js') as Prelude;
+        const prelude = require('./hook-prelude.mts') as Prelude;
         if (prelude.useSession) prelude.useSession(session);
         if (prelude.yieldToCopiedTwin(SELF, undefined, { event: 'PreToolUse', tool, session })) process.exit(0);
     }

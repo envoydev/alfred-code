@@ -158,7 +158,7 @@ if (IS_MAIN)
 {
     const launch = { ...process.env };
     // A pipe's write is async on POSIX: blocking first, so process.exit never cuts the output short.
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     process.exit(main(launch));
 }
 

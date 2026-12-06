@@ -37,7 +37,7 @@ function project({ git = true }: { git?: boolean } = {})
     fs.writeFileSync(transcript, `${JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - 60000).toISOString() })}\n`);
     const run = (payload: string | Record<string, unknown>, env: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [HOOK], {
         input: typeof payload === 'string' ? payload : JSON.stringify({ session_id: 'sess', cwd: root, transcript_path: transcript, ...payload }),
-        // The Stop-chain marker (hook-prelude.js) lives in the project, so no case reads another's.
+        // The Stop-chain marker (hook-prelude.mts) lives in the project, so no case reads another's.
         encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_HOOK_LOG_DIR: root, ...env },
     });
     let tick = Date.now() / 1000 + 1;

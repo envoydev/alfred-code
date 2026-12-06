@@ -50,7 +50,7 @@ interface HookPayload
   tool_input?: { questions?: AskQuestion[] } | null;
   tool_response?: ToolResponse | string | null;
 }
-// What modeFlags (hook-prelude.js) returns for a typed line, and the scoring state it reads.
+// What modeFlags (hook-prelude.mts) returns for a typed line, and the scoring state it reads.
 interface ModeFlags
 {
   family: boolean;
@@ -97,7 +97,7 @@ interface ModeSettings
   autoRunInherited: (root: string, env: NodeJS.ProcessEnv) => { held?: string; from?: string } | null;
   fromTag: (root: string, key: string, on: boolean, env: NodeJS.ProcessEnv) => string;
 }
-// The members of hook-prelude.js this file reads. All but envOf, standDown and cursorStandDown are feature-detected or
+// The members of hook-prelude.mts this file reads. All but envOf, standDown and cursorStandDown are feature-detected or
 // read only once the prelude has the scoring state, since a copy older than this hook may lack them.
 interface Prelude
 {
@@ -128,23 +128,23 @@ interface ModesPrelude extends Prelude
   guardLevel?: (env: NodeJS.ProcessEnv) => string;
 }
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way.
 let envOf: Prelude['envOf'] = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
-let harnessPrompt: (prompt: unknown) => boolean = (prompt) => /^\s*<task-notification>/.test(String(prompt || ''));   // hook-prelude.js harnessPrompt
+let harnessPrompt: (prompt: unknown) => boolean = (prompt) => /^\s*<task-notification>/.test(String(prompt || ''));   // hook-prelude.mts harnessPrompt
 let pre: ModesPrelude | null = null;   // the prelude, for the modes' state and lines - no prelude, no scoring, no auto-run line, no ON line (R32)
 if (IS_MAIN) {
   try {
-    const prelude = require('./hook-prelude.js') as Prelude;
+    const prelude = require('./hook-prelude.mts') as Prelude;
     envOf = prelude.envOf;
     harnessPrompt = prelude.harnessPrompt || harnessPrompt;
     if (prelude.scoringState) pre = prelude as ModesPrelude;
     if (prelude.standDown('communication-reminder')) process.exit(0);
   } catch { /* an install without the prelude runs the hook unchanged */ }
 }
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
@@ -156,9 +156,9 @@ try {
   process.exit(0);
 }
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
-// GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = (require('./hook-prelude.js') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -436,15 +436,15 @@ function typedAnswers(p: HookPayload): { question: string; answer: string }[] {
   }
   return out;
 }
-// An ask the idle timeout closed is no answer (ruling S3, hook-prelude.js `askTimedOut`): the session's timeout marker is
+// An ask the idle timeout closed is no answer (ruling S3, hook-prelude.mts `askTimedOut`): the session's timeout marker is
 // written, one `ask-timeout` probe row, and a note that the run may go on on its own judgment but holds no approval -
 // the dispatch guard denies the next implementer dispatch on a stamp written after it, once. An answered ask, or a
 // typed prompt, clears the marker.
 const ASK_TIMEOUT_NOTE = 'The question above timed out - nobody answered it (Claude Code closed the idle dialog). '
   + 'It is no answer: no approval, no consent, no pick. Go on only with steps that need no decision; never write an '
   + 'APPROVAL or AUTO stamp, commit or dispatch on it - re-ask when the user is back.';
-const timeoutMarker = (): string | null => { try { const p = require('./hook-prelude.js') as Prelude; return typeof p.askTimeoutMarker === 'function' ? p.askTimeoutMarker(payload.session_id) : null; } catch { return null; } };
-const askTimedOut = (r: unknown): boolean => { try { const p = require('./hook-prelude.js') as Prelude; return typeof p.askTimedOut === 'function' && p.askTimedOut(r); } catch { return false; } };
+const timeoutMarker = (): string | null => { try { const p = require('./hook-prelude.mts') as Prelude; return typeof p.askTimeoutMarker === 'function' ? p.askTimeoutMarker(payload.session_id) : null; } catch { return null; } };
+const askTimedOut = (r: unknown): boolean => { try { const p = require('./hook-prelude.mts') as Prelude; return typeof p.askTimedOut === 'function' && p.askTimedOut(r); } catch { return false; } };
 if (payload.hook_event_name === 'PostToolUse' && payload.tool_name === 'AskUserQuestion' && askTimedOut(payload.tool_response)) {
   const marker = timeoutMarker();
   try { if (marker) fs.writeFileSync(marker, new Date().toISOString()); } catch { /* a dir that takes no marker: the note still goes */ }
@@ -481,7 +481,7 @@ if (payload.hook_event_name === 'PostToolUse' && payload.tool_name === 'AskUserQ
 }
 
 // --- the modes (stack-modes spec section 3; the mode-commands spec, 2026-11-12): the session's modes and their lines ---
-// A mode is switched by its command, typed alone on its line (hook-prelude.js modeFlags). A mode's state for this prompt
+// A mode is switched by its command, typed alone on its line (hook-prelude.mts modeFlags). A mode's state for this prompt
 // is that line, else the stored state - computed here, never read back after the start hook's write, since the two
 // hooks run in parallel: an auto-run `on` counts only when autoRunRefusal says '', else the stamp live for this session
 // decides; the scoring command writes the session's SCORING- file, which outranks ALFRED_CODE_SCORING, and gets its

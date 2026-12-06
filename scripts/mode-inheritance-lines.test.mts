@@ -181,7 +181,7 @@ test('auto-run off over an inherited on writes the auto-end ledger row an own-fi
 // scoringState runs in a child process: loading the prelude applies the cwd project's variables to that process's env.
 function scoringSource(project: string, ownEnv?: Record<string, string>): { source: string; on?: boolean }
 {
-    const script = `const p = require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.js'))}); process.stdout.write(JSON.stringify(p.scoringState(${JSON.stringify(project)}, 's')));`;
+    const script = `const p = require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.mts'))}); process.stdout.write(JSON.stringify(p.scoringState(${JSON.stringify(project)}, 's')));`;
     const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: ACCT };
     for (const key of Object.keys(env)) if (/^ALFRED_CODE_/.test(key) || key === 'CLAUDE_PROJECT_DIR') delete env[key];
     const r = spawnSync(process.execPath, ['-e', script], { cwd: project, env: { ...env, ...ownEnv }, encoding: 'utf8' });

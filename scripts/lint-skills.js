@@ -2738,7 +2738,7 @@ function main()
     // 70b. Each umbrella's parts have one home.
     {
         const { renamed } = require('./install/manifest.mts').loadManifest(ROOT);
-        const { QUALITY_TOPICS } = require('../stack/hooks/hook-prelude.js');
+        const { QUALITY_TOPICS } = require('../stack/hooks/hook-prelude.mts');
         const umbrellas = Object.entries(renamed.parts).map(([name, parts]) =>
         {
             let routerText = '';
@@ -3148,7 +3148,7 @@ const REALPATH_PINS = {
     'scripts/habits-scoring-card.test.mts': 2,
     'scripts/handoff-engine.test.mts': 1,
     'scripts/history-session.test.mts': 3,
-    'scripts/hook-prelude.test.js': 10,
+    'scripts/hook-prelude.test.mts': 10,
     'scripts/hooks-entry.test.mts': 1,
     'scripts/init-plan.test.mts': 1,
     'scripts/install-args.test.mts': 1,
@@ -3346,7 +3346,7 @@ function lintRetiredQuality(files, map)
 }
 // 70b. Each umbrella's parts have one home, the manifest's `umbrellaParts`: its router table (`| <part> | <backticked
 // words> | ...`, in the umbrella's SKILL.md) has a row per part; capture-quality's words have their code home too,
-// hook-prelude.js QUALITY_TOPICS, which the table lists in the same order; and every renamedTopics row is a renamed.skills
+// hook-prelude.mts QUALITY_TOPICS, which the table lists in the same order; and every renamedTopics row is a renamed.skills
 // key merged into an umbrella whose topic is a part of THAT umbrella.
 function lintUmbrellaTopics({ umbrellas, renamedTopics, renamedSkills })
 {
@@ -3360,12 +3360,12 @@ function lintUmbrellaTopics({ umbrellas, renamedTopics, renamedSkills })
             const cells = line.split('|').map((c) => c.trim());
             if (cells.length > 3 && parts.includes(cells[1])) rows.set(cells[1], [...cells[2].matchAll(/`([^`]+)`/g)].map((m) => m[1]));
         }
-        if (topics && Object.keys(topics).join(',') !== parts.join(',')) out.push(`umbrellaParts ${name} lists ${parts.join(', ')} - hook-prelude.js QUALITY_TOPICS has ${Object.keys(topics).join(', ')} (check 70b)`);
+        if (topics && Object.keys(topics).join(',') !== parts.join(',')) out.push(`umbrellaParts ${name} lists ${parts.join(', ')} - hook-prelude.mts QUALITY_TOPICS has ${Object.keys(topics).join(', ')} (check 70b)`);
         for (const part of parts)
         {
             const words = topics && topics[part];
             if (!rows.has(part)) out.push(`${name}'s topic table has no row for ${part} - add \`| ${part} | ${(words || [part]).map((w) => `\`${w}\``).join(', ')} | ...\` (check 70b)`);
-            else if (words && rows.get(part).join(',') !== words.join(',')) out.push(`${name}'s topic table lists ${part} as ${rows.get(part).join(', ') || 'nothing'} - hook-prelude.js QUALITY_TOPICS has ${words.join(', ')} (check 70b)`);
+            else if (words && rows.get(part).join(',') !== words.join(',')) out.push(`${name}'s topic table lists ${part} as ${rows.get(part).join(', ') || 'nothing'} - hook-prelude.mts QUALITY_TOPICS has ${words.join(', ')} (check 70b)`);
         }
     }
     for (const [old, topic] of Object.entries(renamedTopics || {}))
@@ -3445,7 +3445,7 @@ function lintHooksEntry(liveIn)
         out.push(`the \`${wanted.name}\` plugin manifest's hooks are STALE against the manifest's hooks table - run \`npm run plugin-manifest\` (\`node scripts/build-marketplace.mts --hooks-entry\` prints the wanted block).`);
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
-    const ENGINES = new Set(['docs.js', 'history.js', 'layout.mts', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
+    const ENGINES = new Set(['docs.js', 'history.js', 'layout.mts', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.mts', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
         'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts']);
     const wired = new Set();
     for (const [event, blocks] of Object.entries(stack))
@@ -3753,6 +3753,6 @@ if (require.main === module)
         process.stdout.write(Object.entries(pins).map(([file, n]) => `    '${file}': ${n},\n`).join(''));
         return;
     }
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../stack/hooks/hook-prelude.mts').blockingStdio();
     main();
 }

@@ -10,7 +10,7 @@ const { statusAccount, verdictResult } = require('./hook-test-env.mts');
 require('./hook-test-env.mts').isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -2038,8 +2038,8 @@ test('PF1: the hold passes every plan call on its three routes, and still holds 
 // slash command ends the walk. `flowEndStep` itself does not change.
 test('flowEndStep: /alfred-tools:update opens a walk as /alfred-code:update does, and the next typed slash command ends it', () =>
 {
-    // hook-prelude.js is not type-checked and adds flowEndStep with Object.assign, so the module is typed here once
-    const prelude = /** @type {{ flowEndStep: (track: Row, row: Row) => string }} */ (/** @type {unknown} */ (require('../stack/hooks/hook-prelude.js')));
+    // hook-prelude.mts is not type-checked and adds flowEndStep with Object.assign, so the module is typed here once
+    const prelude = /** @type {{ flowEndStep: (track: Row, row: Row) => string }} */ (/** @type {unknown} */ (require('../stack/hooks/hook-prelude.mts')));
     const { flowEndStep } = prelude;
     /** @param {string} text */
     const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });

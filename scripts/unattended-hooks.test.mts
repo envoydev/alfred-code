@@ -1,6 +1,6 @@
 // Print mode has nobody at the terminal (pilot 2, 2026-09-27): a Stop block there never reaches a
 // person, it only buys the model another turn - 8 of 12 `ours` cells ended on 'docs ok', and nine
-// em-dash blocks re-sent finished answers. `unattended(input)` in hook-prelude.js is the one test the
+// em-dash blocks re-sent finished answers. `unattended(input)` in hook-prelude.mts is the one test the
 // hooks share: ALFRED_CODE_UNATTENDED=1, or the transcript's last row carrying an `entrypoint` says
 // `sdk-cli` (every row of a `claude -p` transcript does; an interactive one says `cli`). Both
 // directions are pinned per hook through its real entry: print mode quiet, an interactive transcript
@@ -31,9 +31,9 @@ const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'unattended-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
-// hook-prelude.js adds most of its exports through Object.assign, which its inferred type leaves out: the member this file uses.
+// hook-prelude.mts adds most of its exports through Object.assign, which its inferred type leaves out: the member this file uses.
 interface HookPrelude { unattended(input: unknown, env: NodeJS.ProcessEnv): boolean }
-const { unattended } = require('../stack/hooks/hook-prelude.js') as HookPrelude;
+const { unattended } = require('../stack/hooks/hook-prelude.mts') as HookPrelude;
 
 type TranscriptKind = 'print' | 'interactive' | 'missing' | 'empty' | 'garbage';
 // What a hook run decided (verdictResult: `status` the one-word decision, `stderr` the guard's own reason, both text here).
@@ -119,7 +119,7 @@ test('unattended: a live AUTO waiver of this session is nobody at the terminal (
     const root = fs.mkdtempSync(path.join(TMP, 'auto-'));
     const flow = path.join(root, '.alfred', 'docs', 'flow');
     fs.mkdirSync(flow, { recursive: true });
-    // the user TYPED the waiver the hand-written stamps below quote (audit 2026-10-30 HK-03, hook-prelude.js autoStampVerified)
+    // the user TYPED the waiver the hand-written stamps below quote (audit 2026-10-30 HK-03, hook-prelude.mts autoStampVerified)
     const waiver = { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text: 'run it overnight, take every recommendation' }] } };
     const t = { interactive: file([waiver, ...convo('cli')]) };
     const env = { CLAUDE_PROJECT_DIR: root };

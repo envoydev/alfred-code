@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
-import hookPrelude from '../stack/hooks/hook-prelude.js';
+import * as hookPrelude from '../stack/hooks/hook-prelude.mts';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import * as jsonFile from './install/json-file.mts';
 import { KEY as VERSIONING_KEY } from './install/versioning/constants.mts';
@@ -35,7 +35,7 @@ const require = createRequire(import.meta.url);
 
 interface Layout
 {
-    variablesOf(root: string, options: { env: Record<string, string>; layers: string; dataRoot: string }): { values: object };
+    variablesOf(root: string, options: { env: Record<string, string>; layers: string; dataRoot: string }): { values: Record<string, string> };
 }
 const layout = layoutModule as unknown as Layout;
 interface Variables

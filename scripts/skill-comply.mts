@@ -167,9 +167,9 @@ const ENV_REFUSED = new Set([...SECRETS, 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_A
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const EXIT_STATUS = /^Exit code \d+/;
 // An AskUserQuestion Claude Code closed on its idle timeout - nobody answered (the hook prelude's own pattern, one home).
-const ASK_TIMEOUT_RE = (() => { try { return (require(path.join(ROOT, 'stack', 'hooks', 'hook-prelude.js')) as typeof import('../stack/hooks/hook-prelude.js')).ASK_TIMEOUT_RE; } catch { return /\bNo response after \d+\s*s\b/i; } })();
+const ASK_TIMEOUT_RE = (() => { try { return (require(path.join(ROOT, 'stack', 'hooks', 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts')).ASK_TIMEOUT_RE; } catch { return /\bNo response after \d+\s*s\b/i; } })();
 // A user row the harness wrote with no isMeta - a task notice, a command's output, a peer session's message, an
-// interrupt marker (hook-prelude.js harnessPrompt's list) - is no typed turn: it marks as an attachment.
+// interrupt marker (hook-prelude.mts harnessPrompt's list) - is no typed turn: it marks as an attachment.
 const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|Another Claude session sent a message:|\[Request interrupted by user)/;
 
 const COPY_ROUTE = ['ALFRED_CODE_SKILLS_VIA_PLUGIN=false', 'ALFRED_CODE_HOOKS_VIA_PLUGIN=false', 'ALFRED_CODE_MCPS_VIA_PLUGIN=false'];
@@ -1059,6 +1059,6 @@ export function main(argv: string[]): number
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     process.exitCode = main(process.argv.slice(2));
 }

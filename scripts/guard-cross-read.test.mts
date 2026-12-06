@@ -396,7 +396,7 @@ test('system paths and missing paths pass', withFixture((fx) => {
 }));
 
 test('an unread script beside a zone read names the read', withFixture((fx) => {
-  const { SCAN_LIMITS } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+  const { SCAN_LIMITS } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
   const huge = fx.put('scratch/huge.sh', `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
   const command = bash(`sqlite3 ${fx.put('other-proj/mem.db')} 'select 1'; bash ${huge}`);
   assert.match(reasonOf(denies(fx, command, {}, 'an unreadable script and a zone read, default level')), /^Not asked - take this route instead: run a smaller piece of the command that the guard can read\n/);

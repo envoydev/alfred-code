@@ -40,7 +40,7 @@ const path = require('node:path');
 const { pluginsFor, readSelection, parseSelectionText, itemsOf } = require('./selection-plugins.js');
 const { placement, formerCore, formerSeats, descriptionChars, CORE } = require('./plugin-placement.js');
 const { loadManifest } = require('./install/manifest.mts');
-const { hookDisabled } = require('../stack/hooks/hook-prelude.js');
+const { hookDisabled } = require('../stack/hooks/hook-prelude.mts');
 const { committedRoutesAt, ledgerEnvOf, corePluginOn } = require('./install/plugins.js');
 const { BRAND, stampFile: stampIn } = require('./install/brand.mts');
 const { validItemName } = require('./install/stamp.js');
@@ -609,7 +609,7 @@ function main(argv)
 
 if (require.main === module)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../stack/hooks/hook-prelude.mts').blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
     catch (err) { console.error(String(/** @type {Error} */ (err).message || err)); process.exit(1); }
 }

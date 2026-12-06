@@ -108,7 +108,7 @@ export function build(out: string, { repo = REPO, coreOnly = false }: { repo?: s
 
 if (IS_MAIN)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     const args = process.argv.slice(2);
     const coreOnly = args.includes('--core');
     const rest = args.filter((a) => a !== '--core');

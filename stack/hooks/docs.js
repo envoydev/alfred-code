@@ -101,7 +101,7 @@ const { execFileSync, spawnSync } = require('child_process');
 /** @typedef {{ error?: undefined, closed: CeilingRow[], stale: CeilingRow[], total: number, chars?: number, moved?: number, wrote?: string | undefined, history?: string | undefined }} CeilingsOk */
 
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This engine ships alone (copied beside
-// docs-session.js, without hook-prelude.js), so its own copy of envOf is inline rather than required -
+// docs-session.js, without hook-prelude.mts), so its own copy of envOf is inline rather than required -
 // pinned with the hooks' copy as env-reader (meta/shared-rules.json).
 /**
  * @param {Record<string, string | undefined>} env

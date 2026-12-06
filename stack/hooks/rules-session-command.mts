@@ -8,7 +8,7 @@
 // rule name get no note about each other. No store: nothing. Its PreToolUse branch (folded into file-guards, Claude Code only)
 // calls rules-summary.mts: the touch record behind the prompt reminder's summary line, and on an edit tool the key lines of the
 // path rules matching the file.
-// The plugin copy yields to a copied twin by event and matcher only, never by `--part` (hook-prelude.js).
+// The plugin copy yields to a copied twin by event and matcher only, never by `--part` (hook-prelude.mts).
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -17,9 +17,9 @@ const ENTRY_FILE = fileURLToPath(new URL('./rules-session.js', import.meta.url))
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them. Required inside main only: loading it
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them. Required inside main only: loading it
 // changes the process, and scripts require this file.
-const loadPrelude = (): HookPrelude | null => { try { return require(path.join(import.meta.dirname, 'hook-prelude.js')) as HookPrelude; } catch { return null; } };
+const loadPrelude = (): HookPrelude | null => { try { return require(path.join(import.meta.dirname, 'hook-prelude.mts')) as HookPrelude; } catch { return null; } };
 
 export const PART_ROOM = 9900;   // under the 10,000-character cap on one hook's context (stage 0, P1: 10,000 arrive whole); 100 spare
 export const RULE_PARTS = 5;
@@ -56,7 +56,7 @@ interface Holder { root: string; ignores: { category: string; name: string }[]; 
 interface RuleSet { project: string | null; hasStore: boolean; always: LoadedRule[]; scoped: LoadedRule[]; natives: string[]; notes: string[]; holders?: Holder[] }
 // What rulesFor reads of the prelude: the installer hands in a stub of these two.
 interface Prelude { checkoutsOf: (start: string) => string[]; INSTALL_RECORDS: string[][] }
-// The members of hook-prelude.js this file reads.
+// The members of hook-prelude.mts this file reads.
 interface HookPrelude extends Prelude
 {
     blockingStdio: () => void;
@@ -327,7 +327,7 @@ function seatsMoved(project: string): boolean
 // The first checkout holding `.alfred`; with no install record in them, the nearest stamped folder above; else null.
 function projectOf(start: string, prelude: Prelude | null): string | null
 {
-    if (prelude === null) throw new TypeError("Cannot read properties of null (reading 'checkoutsOf')");   // no hook-prelude.js beside this file
+    if (prelude === null) throw new TypeError("Cannot read properties of null (reading 'checkoutsOf')");   // no hook-prelude.mts beside this file
     const roots = prelude.checkoutsOf(start);
     const found = roots.find((d) => isDir(path.join(d, '.alfred')));
     if (found || roots.some((d) => prelude.INSTALL_RECORDS.some((r) => fs.existsSync(path.join(d, '.claude', ...r))))) return found || null;
@@ -347,7 +347,7 @@ function projectOf(start: string, prelude: Prelude | null): string | null
 
 // The rules for a session or seat started in `start`: each holder's (the project, then its workspace members) store
 // rules, the nearest holder winning by name, a native `.claude/rules` file at one holder first (Claude Code only).
-// `prelude` can be handed in (W3's keepRules): the installer walks with a stub, never loading hook-prelude.js into its process.
+// `prelude` can be handed in (W3's keepRules): the installer walks with a stub, never loading hook-prelude.mts into its process.
 export function rulesFor(start: string, env: NodeJS.ProcessEnv = process.env, { host = 'claude', prelude = loadPrelude() }: { host?: string; prelude?: Prelude | null } = {}): RuleSet
 {
     const layout = require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts');
@@ -414,7 +414,7 @@ export function main(argv: string[] = process.argv, env: NodeJS.ProcessEnv = pro
     try { parsed = JSON.parse(fs.readFileSync(0, 'utf8') || 'null'); } catch { return; }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
     const input: HookPayload = parsed;
-    // GATE 6 (hook-prelude.js): this hook answers Cursor in its own shape, so the prelude lets it through.
+    // GATE 6 (hook-prelude.mts): this hook answers Cursor in its own shape, so the prelude lets it through.
     if (prelude && prelude.cursorStandDown(input, ENTRY_FILE)) return;
     if (input.hook_event_name === 'PreToolUse')
     {

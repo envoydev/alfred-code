@@ -66,18 +66,18 @@ const fs = require('fs');
  * @property {(input: Payload, verdict: unknown) => number} blockExitCode
  * @property {() => object} verdictFields
  */
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 const { execFileSync } = require('child_process');
-// Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.js gitSafe, audit 2026-10-20 H2) - the same two
+// Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.mts gitSafe, audit 2026-10-20 H2) - the same two
 // inline when the prelude is absent, since a protective read must not skip git or run a repository's own program.
 /** @type {(argv: string[], opts?: Partial<GitOptions>) => [string, string[], GitOptions]} */
-const gitSafe = (() => { try { return /** @type {(argv: string[], opts?: Partial<GitOptions>) => [string, string[], GitOptions]} */ (/** @type {unknown} */ (require('./hook-prelude.js').gitSafe)); } catch { return (/** @type {string[]} */ argv, /** @type {Partial<GitOptions>} */ opts = {}) => /** @type {[string, string[], GitOptions]} */ (/** @type {unknown} */ (['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }])); } })();
+const gitSafe = (() => { try { return /** @type {(argv: string[], opts?: Partial<GitOptions>) => [string, string[], GitOptions]} */ (/** @type {unknown} */ (require('./hook-prelude.mts').gitSafe)); } catch { return (/** @type {string[]} */ argv, /** @type {Partial<GitOptions>} */ opts = {}) => /** @type {[string, string[], GitOptions]} */ (/** @type {unknown} */ (['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }])); } })();
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 /** @type {(env: Record<string, string | undefined>, suffix: string) => string | undefined} */
@@ -87,7 +87,7 @@ let unsetRepo = false;
 if (require.main === module) {
   let off = false;
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = require('./hook-prelude.mts');
     envOf = prelude.envOf;
     off = prelude.standDown('guard-protected-force-push');
     unsetRepo = prelude.neverSetUp();
@@ -963,7 +963,7 @@ function main()
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }
@@ -993,7 +993,7 @@ function main()
 /** @param {Payload} input @param {string} cls @param {string} text @param {unknown} [route] */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-protected-force-push', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-protected-force-push', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }

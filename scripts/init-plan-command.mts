@@ -324,7 +324,7 @@ export function leftovers(cwd: string = process.cwd()): string
 
 if (IS_MAIN)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     const argv = process.argv.slice(2);
     const flag = (name: string): string | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
     if (argv.includes('--mode'))

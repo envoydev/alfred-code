@@ -23,7 +23,7 @@ interface Prelude
     askOrBlock: (payload: Payload, reason: string, options: { env: NodeJS.ProcessEnv; guard: string }) => unknown;
     blockVerdict: (payload: Payload, reason: string, options: { env: NodeJS.ProcessEnv; guard: string }) => unknown;
 }
-const prelude = require(path.join(HOOKS, 'hook-prelude.js')) as Prelude;
+const prelude = require(path.join(HOOKS, 'hook-prelude.mts')) as Prelude;
 const DECLINED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
 const REASON = 'rewriting or deleting a shared branch (main/master/develop) is forbidden - run it yourself if you meant it.';
 

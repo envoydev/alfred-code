@@ -5,7 +5,7 @@ const test = require('node:test');
 require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true }); // its per-session state files left 138 per run in the machine's temp dir (2026-10-16)
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -2498,7 +2498,7 @@ test('the SessionStart lists are cut at six names with a count', () => {
   const { spawnSync } = require('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-'));
   const hooks = path.join(__dirname, '..', 'stack', 'hooks');
-  for (const f of ['docs-session.js', 'hook-prelude.js']) fs.copyFileSync(path.join(hooks, f), path.join(dir, f));
+  for (const f of ['docs-session.js', 'hook-prelude.mts']) fs.copyFileSync(path.join(hooks, f), path.join(dir, f));
   const nine = (p) => Array.from({ length: 9 }, (_, i) => `${p}${i + 1}`);
   fs.writeFileSync(path.join(dir, 'docs.js'), `const nine = ${nine.toString()};
 module.exports = { DOCS_ROOT: require('path').join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'docs'), BLOCK_FILE: '/nonexistent-orientation', domains: () => ['architecture'], snapshot: () => ({}), refreshBaseMeta() {}, autoPromote: () => [], docFiles: () => [],
@@ -2528,7 +2528,7 @@ test('S3: a stamp written while the last question timed out is denied; a delete,
     const stamp = `${r.root}/.claude/docs/flow/APPROVAL`;
     const write = (content, session = s) => r.hook(pre('Write', { file_path: stamp, content }, session), env);
     assert.ok(!blocked(write('APPROVED 1 - "build it"\n')), 'no timeout: the stamp is written');
-    const marker = require('../stack/hooks/hook-prelude.js').askTimeoutMarker(s, env);
+    const marker = require('../stack/hooks/hook-prelude.mts').askTimeoutMarker(s, env);
     fs.writeFileSync(marker, String(Date.now()));
     const held = write('APPROVED 1 - "build it"\n');
     assert.ok(denied(held), 'after a timeout an APPROVED stamp is denied');

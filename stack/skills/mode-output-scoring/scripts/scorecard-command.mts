@@ -362,7 +362,7 @@ function parseArgs(argv: string[]): Args {
 }
 
 // A whole number in min..max, else `otherwise` - the runtime parse of the level and the run cap (the hooks' own copy
-// sits in hook-prelude.js; this script ships in a skill folder and loads no hook file).
+// sits in hook-prelude.mts; this script ships in a skill folder and loads no hook file).
 function wholeIn<T>(value: unknown, min: number, max: number, otherwise: T): number | T {
   const s = String(value === undefined || value === null ? '' : value).trim();
   if (!/^\d+$/.test(s)) return otherwise;
@@ -592,7 +592,7 @@ function runGrade(args: Args): number {
   return r.exit;
 }
 
-// A session id as a folder name - hook-prelude.js's safeSession, copied (R31): a separator, a space or any other
+// A session id as a folder name - hook-prelude.mts's safeSession, copied (R31): a separator, a space or any other
 // character outside [\w.-] becomes `_`, and a whole `.` or `..` is `_`, so no id names a path outside scoring/.
 export function safeSession(id: unknown): string {
   const s = String(id === undefined || id === null ? '' : id).replace(/[^\w.-]/g, '_');

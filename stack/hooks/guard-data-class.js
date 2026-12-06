@@ -651,7 +651,7 @@ function runGit(argv, cwd, timeout) {
   let result;
   try {
     // gitSafe sets windowsHide: true on every call.
-    const args = /** @type {[string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding]} */ (require('./hook-prelude.js').gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' }));
+    const args = /** @type {[string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding]} */ (require('./hook-prelude.mts').gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' }));
     result = spawnSync(...args);
   } catch {
     return { kind: 'fail', stdout: '' };
@@ -969,14 +969,14 @@ function deliver(ctx, outcome) {
   }
 }
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every hook. Fail-open: no
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every hook. Fail-open: no
 // prelude leaves this hook silent.
 function main() {
   /** @type {Prelude} */
   let prelude;
   try {
-    // TypeScript cannot see the members hook-prelude.js adds with Object.assign, so the module is typed by the Prelude shape above.
-    prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
+    // TypeScript cannot see the members hook-prelude.mts adds with Object.assign, so the module is typed by the Prelude shape above.
+    prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts')));
   } catch {
     return;
   }

@@ -726,7 +726,7 @@ function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoComp
 
     // ALFRED_CODE_HOOKS_OFF: a walk that answered the hooks layer THIS run wins over the stored
     // value - the one exception to absent-only, because the user is looking at the question. The walk answers HOOKS, so a
-    // stored `<hook>:<part>` entry (a part switched off, hook-prelude.js partOff) is no part of its answer and is kept.
+    // stored `<hook>:<part>` entry (a part switched off, hook-prelude.mts partOff) is no part of its answer and is kept.
     if (hooksAnswered)
     {
         const { into, lab, mine } = at('ALFRED_CODE_HOOKS_OFF');

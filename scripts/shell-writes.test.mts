@@ -4,7 +4,7 @@
 // scripts carry (a comment block, `$((y<<shift))`, an unterminated heredoc opener, nested `cd`, a run of redirects);
 // R3-M4 - the git option regexes backtracked exponentially (36 x ' -c' took 67s); R3-m5 - one git spawn per alias
 // call, uncached. Every worst-case shape the review measured is read whole or left unread by a WORK cap - the
-// scan budget (hook-prelude.js, the one home) counts characters and depth, never time - and what is unread is judged
+// scan budget (hook-prelude.mts, the one home) counts characters and depth, never time - and what is unread is judged
 // conservatively, never let through.
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
@@ -20,7 +20,7 @@ const require = createRequire(import.meta.url);
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
-const prelude = require(path.join(HOOKS, 'hook-prelude.js')) as typeof import('../stack/hooks/hook-prelude.js');
+const prelude = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shell-writes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -136,7 +136,7 @@ test('R3-m5: alias lookups are one table per place git runs, and a fan-out past 
   assert.deepStrictEqual(wrong, []);
 });
 
-test('the scan budget lives in hook-prelude.js: characters scanned and depth, never time, and past either the rest is unread', () => {
+test('the scan budget lives in hook-prelude.mts: characters scanned and depth, never time, and past either the rest is unread', () => {
   assert.strictEqual(typeof prelude.scanBudget, 'function');
   assert.deepStrictEqual(Object.keys(prelude.SCAN_LIMITS).sort(), ['bytes', 'depth', 'gitJudged'], 'no time limit - a verdict never depends on the load');
   const b = prelude.scanBudget({ bytes: 10, depth: 3 });

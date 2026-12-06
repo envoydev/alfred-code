@@ -19,7 +19,7 @@
 //   - THE DESTINATION DIRECTORY IS MADE ON THE WAY, including for a nested path.
 const fs = require('node:fs');
 const path = require('node:path');
-const { envOf } = require('../../stack/hooks/hook-prelude.js');
+const { envOf } = require('../../stack/hooks/hook-prelude.mts');
 const { RANK } = require('./versioning/constants.mts');
 
 /** @typedef {(line: string) => void} Log */
@@ -179,7 +179,7 @@ function resolveDocsRoot(projectRoot, scope)
     const at = scope || readStampScope(stampFile(claudeDir).read || '');
     // R98: at project and user scope the docs root is settings.json's alone - the stamped rule is shared.
     const env = readBackSettings(claudeDir, at === 'local' ? 'local' : 'project').env;
-    const view = env && typeof env === 'object' ? env : {};
+    const view = /** @type {Record<string, string | undefined>} */ (env && typeof env === 'object' ? env : {});
     // The data root is `.alfred`, or the folder an earlier release left elsewhere until an update moves it (the reader).
     return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.js').dataRootOf({ projectDir: projectRoot }).root}/docs`;
 }

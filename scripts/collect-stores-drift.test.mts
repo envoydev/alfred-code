@@ -262,7 +262,7 @@ const PINNED: Record<string, string> = {
     'AUTO-SAID-': 'guard-fresh-session-start.js',
     'turn-check-': 'check-turn-build-command.mts',
     'AGENT-CAP-': 'agent-cap.mts',
-    'review-snapshot-': 'hook-prelude.js',
+    'review-snapshot-': 'hook-prelude.mts',
     'untracked-': 'docs-session.js',
     'untracked-at-start-': 'docs-session.js',
     'preferences-': 'preferences-session.js',

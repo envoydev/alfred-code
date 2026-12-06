@@ -1378,7 +1378,7 @@ test('the umbrella rule holds on the local inherited path', () =>
 // the test home allowed to spell the names.
 test('qualityPart reads every old capture spelling by its words, and agrees with the manifest\'s renamedTopics', () =>
 {
-    const { qualityPart } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const { qualityPart } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     for (const [old, part] of Object.entries(QUALITY_TOPICS_OF))
     {
         assert.strictEqual(qualityPart(old, 'anything'), part, old);
@@ -1395,7 +1395,7 @@ test('qualityPart reads every old capture spelling by its words, and agrees with
 // The coverage loop's first name, on an older copy, is the same review: one kind, one result-line proof (spec 4).
 test('the coverage loop\'s old name shares its new name\'s review kind and proof', () =>
 {
-    const { reviewKind, reviewProof, REVIEW_SKILL } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const { reviewKind, reviewProof, REVIEW_SKILL } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const olds = Object.keys(RENAMED.skills).filter((k) => RENAMED.skills[k] === 'loop-test-coverage-quality' && !/^(alfred|project)-/.test(k));
     assert.ok(olds.length >= 1, 'the map renames the loop');
     for (const old of olds)

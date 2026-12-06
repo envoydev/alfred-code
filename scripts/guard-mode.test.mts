@@ -30,7 +30,7 @@ interface Prelude
     GUARD_CLASSES: readonly string[];
     AWAY_AFTER_MS: number;
 }
-const { guardMode, guardLevel, classOf, awayNow, GUARD_CLASSES, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.js') as Prelude;
+const { guardMode, guardLevel, classOf, awayNow, GUARD_CLASSES, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
 const MINUTE_MS = 60 * 1000;
 let counter = 0;

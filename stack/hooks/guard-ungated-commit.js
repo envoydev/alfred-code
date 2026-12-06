@@ -97,7 +97,7 @@
 /** @typedef {(argv: string[], opts?: GitOptions) => [string, string[], GitOptions]} GitSafe */
 /** @typedef {(chunk: string | Uint8Array, ...rest: unknown[]) => boolean} WriteFn */
 /**
- * What hook-prelude.js hands over: TypeScript cannot see the members it adds with Object.assign, so the module is typed by this shape.
+ * What hook-prelude.mts hands over: TypeScript cannot see the members it adds with Object.assign, so the module is typed by this shape.
  * @typedef {object} Prelude
  * @property {(env: Record<string, string | undefined>, suffix: string) => string | undefined} envOf
  * @property {(hook: string) => boolean} standDown
@@ -127,7 +127,7 @@
  */
 
 const fs = require('fs');
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
@@ -139,11 +139,11 @@ let layout = null;
 try { layout = require('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 const path = require('path');
 const { execSync, execFileSync, spawnSync } = require('child_process');
-// Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.js gitSafe, audit 2026-10-20 H2) - the same two
+// Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.mts gitSafe, audit 2026-10-20 H2) - the same two
 // inline when the prelude is absent, since a protective read must not skip git or run a repository's own program.
-const gitSafe = /** @type {() => GitSafe} */ (() => { try { return require('./hook-prelude.js').gitSafe; } catch { return (argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]; } })();
+const gitSafe = /** @type {() => GitSafe} */ (() => { try { return require('./hook-prelude.mts').gitSafe; } catch { return (argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]; } })();
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 /** @type {(env: Record<string, string | undefined>, suffix: string) => string | undefined} */
@@ -151,7 +151,7 @@ let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 if (require.main === module) {
   let off = false;
   try {
-    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
+    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts')));
     envOf = prelude.envOf;
     off = prelude.standDown('guard-ungated-commit');
   } catch { /* an install without the prelude runs the hook unchanged */ }
@@ -166,7 +166,7 @@ try {
   process.exit(0); // unparseable stdin - don't block
 }
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
-// GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
 try { cursorOff = prelude().cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
@@ -294,7 +294,7 @@ const sw = require(path.join(__dirname, 'shell-writes.js'));
 // '...'` (an alias's included), a literal piped to `sh`, a heredoc into it, `eval '...'`, a script FILE a shell runs -
 // runs as shell too (review re-verify N2 / N4, re-verify 2 R2-M5 / R2-m2). shell-writes.js is the one home of that reader
 // (`gitText`, shared with the force-push and rm guards, seam M3): aliases expanded, every carried script joined after a
-// newline, one scan budget (hook-prelude.js) bounding the whole read. What it leaves unread gates as a commit and as a
+// newline, one scan budget (hook-prelude.mts) bounding the whole read. What it leaves unread gates as a commit and as a
 // push, never passes (re-verify 3 R3-m4; the push since the seventh fuzz pass): `unreadAt` names a call whose alias could not be read, and any text the budget or the
 // depth stopped in when what is left names git at all.
 const gitCwd = payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -533,8 +533,8 @@ const commitMatch = commitCall ? { index: commitCall.at, call: commitCall, opaqu
       : gitRead.unreadAt >= 0 ? { index: gitRead.unreadAt, call: null, opaque: true } : null;
 // The publish half is on by default and switched off per install for a repo whose remote already
 // gates the branch (protection rules, a required review): `guard-ungated-commit:push` in ALFRED_CODE_HOOKS_OFF, or the old
-// ALFRED_CODE_PUSH_GATE=0 for the 2.x line (hook-prelude.js partOff).
-const PUSH_GATE_ON = !(() => { try { return require('./hook-prelude.js').partOff('guard-ungated-commit', 'push'); } catch { return envOf(process.env, 'PUSH_GATE') === '0'; } })();
+// ALFRED_CODE_PUSH_GATE=0 for the 2.x line (hook-prelude.mts partOff).
+const PUSH_GATE_ON = !(() => { try { return require('./hook-prelude.mts').partOff('guard-ungated-commit', 'push'); } catch { return envOf(process.env, 'PUSH_GATE') === '0'; } })();
 // The PUBLISH verbs, found as command words the way the commit verb is, so a `git push` inside a report's prose or a
 // commit message is text, not an act - the false-positive pair this gate MUST not reproduce cost 430,740 tokens when a
 // report write was denied for quoting a merge command. `--dry-run` / `-n` publishes nothing, and neither does a push
@@ -634,7 +634,7 @@ if (!PUSH_GATE_ON) {
 // Every `git add` in the command: what a commit after it takes in (the staged-diff scan and the receipt count, below).
 const addCalls = calls.filter((c) => c.sub === 'add');
 // The ask for a forge call the lexicon cannot read: the user decides whether it publishes. Where nobody can answer an ask
-// (hook-prelude.js canAsk: dontAsk, bypassPermissions, print mode, an unattended run, Cursor, no prelude) it is a deny naming the act.
+// (hook-prelude.mts canAsk: dontAsk, bypassPermissions, print mode, an unattended run, Cursor, no prelude) it is a deny naming the act.
 /** @param {AskMatch} r */
 function forgeAsk(r) {
   let nobody = true;
@@ -1036,7 +1036,7 @@ function consentIn(text, gate, detail) {
 // every AskUserQuestion option label the assistant wrote, and the user's own typed turns.
 const TRANSCRIPT_SCAN_MAX = 64 * 1024 * 1024;
 // A skill's bare name, a review's kind whatever its spelling, and the words that make a skill or a seat a review live in
-// hook-prelude.js since 2026-10-22, shared with the session-start guard that snapshots a review this guard judges. With
+// hook-prelude.mts since 2026-10-22, shared with the session-start guard that snapshots a review this guard judges. With
 // the prelude missing, or older than this hook, no review is seen - every check that needs one refuses, a carried review
 // or the user's waiver still passes - where a throwing load let every commit and push through (the dispatcher fails a
 // throwing guard open; review 2026-10-23).
@@ -1074,7 +1074,7 @@ function transcriptScan() {
   // result row is its report; a background one's is a launch notice (`toolUseResult.status: async_launched`), so it
   // counts at its `<task-notification>` naming its `<tool-use-id>` with `<status>completed</status>`. A review SKILL, the
   // model's call or the user's typed command, counts once its result line followed it (the user's 'Fix ALL left gaps',
-  // 2026-10-22: a Skill review counted once it launched) - hook-prelude.js REVIEW_PROOF, in the model's own text or in the
+  // 2026-10-22: a Skill review counted once it launched) - hook-prelude.mts REVIEW_PROOF, in the model's own text or in the
   // report of a seat dispatched after the call (review-code and review-security hand a large change to one).
   /** @type {ScanCall[]} */
   const calls = [];
@@ -1547,7 +1547,7 @@ function lastCodeReviewMs() {
 // A file gone from the tree whose index still stages a version of its own is late whatever the times say: that version is
 // committed and its time is unknown (a staged removal commits no content and is skipped). A file a review's snapshot saw
 // with the content it holds now passes whatever its time says: a stash and pop or a branch round-trip moved the time,
-// not the code (a third side note; the user's ruling 'Snapshot at review' - hook-prelude.js snapshotReview).
+// not the code (a third side note; the user's ruling 'Snapshot at review' - hook-prelude.mts snapshotReview).
 // B15 (session audit 2026-11-27): prose is a closed list. An edit to prose files only after the review, or after the receipt,
 // leaves the review standing - a README or a changelog holds no code to review. Prose is a file with a prose extension, a
 // CHANGELOG file with no extension or a prose one (`scripts/changelog.js` is code), and a file under `docs/` whose extension is
@@ -2218,8 +2218,8 @@ function lineFinding(file, text, lineNo) {
   return '';
 }
 /** @returns {Prelude} */
-function prelude() { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); }
-// A prompt the harness wrote (hook-prelude.js harnessPrompt); an install without the prelude judges by the gate's own openers alone.
+function prelude() { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); }
+// A prompt the harness wrote (hook-prelude.mts harnessPrompt); an install without the prelude judges by the gate's own openers alone.
 /** @param {string} text */
 function harnessRow(text) { try { return prelude().harnessPrompt(text) === true; } catch { return false; } }
 
@@ -2456,7 +2456,7 @@ function recordTrivial(set) {
   } catch { /* an unwritable ledger only loosens the next commit's bar to this one */ }
   sweepLedgers();
 }
-// When this guard writes its ledger, other sessions' ledgers past 7 days go (hook-prelude.js sweepStale, audit
+// When this guard writes its ledger, other sessions' ledgers past 7 days go (hook-prelude.mts sweepStale, audit
 // 2026-10-08 S9) - the bar reads only this session's.
 function sweepLedgers() {
   try { const pre = prelude(); if (typeof pre.sweepStale === 'function') pre.sweepStale(path.dirname(trivialLedger()), 'trivial-'); } catch { /* no prelude */ }
@@ -2652,7 +2652,7 @@ if (carriesOwnReceipt('COMMIT-GATE', /** @type {CommitMatch} */ (commitMatch).in
 // detached scratch worktree was held for the project's receipt). The staged scan above still ran; a branch, the
 // project's own tree or a path outside the temp roots is gated as before.
 if (/** @type {CommitMatch} */ (commitMatch).call && gitTop && !(projectDir && gitTop === topOf(projectDir))) {
-  // hook-prelude.js tempRoots is the one home; the inline list stays for a prelude older than this hook
+  // hook-prelude.mts tempRoots is the one home; the inline list stays for a prelude older than this hook
   const tmpRoots = (() => { try { const r = prelude().tempRoots; if (typeof r === 'function') return r(); } catch { /* an older prelude */ }
     const UID = typeof process.getuid === 'function' ? process.getuid() : null;
     const realOr = (/** @type {string} */ p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };

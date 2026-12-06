@@ -1,6 +1,6 @@
 // THE REASON AFTER A NO. A No at a hook's `ask` ends the turn, and the tool result carries only Claude Code's rejection
 // text: the hook's additionalContext is dropped, so the model cannot say why the call was refused or offer the guard's fix
-// (live, 2026-11-27, Claude Code 2.1.332). Every ask a guard builds (`hook-prelude.js blockVerdict`) is recorded here; the
+// (live, 2026-11-27, Claude Code 2.1.332). Every ask a guard builds (`hook-prelude.mts blockVerdict`) is recorded here; the
 // next UserPromptSubmit (`communication-reminder.js`) reads which of them the user declined and hands the model each
 // one's guard and reason, once. A flat hook module by contract (the installer copies it by name, HOOK_MODULES).
 import fs from 'fs';
@@ -42,7 +42,7 @@ export function recordAsked(input: Input | null | undefined, guard: unknown, rea
         if (!sessionId || !id) return;
         const row = { id: String(id), guard: String(guard || ''), reason: String(reason).slice(0, REASON_MAX_CHARS), at: now };
         fs.appendFileSync(askedFile(sessionId, env), `${JSON.stringify(row)}\n`);
-        try { (require('./hook-prelude.js') as typeof import('./hook-prelude.js')).sweepStale(logDir(env), ASKED_FILE_PREFIX, { now }); }
+        try { (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).sweepStale(logDir(env), ASKED_FILE_PREFIX, { now }); }
         catch { /* a sweep never costs the record */ }
     }
     catch { /* the relay is never allowed to break the ask */ }
@@ -73,7 +73,7 @@ export function refusedCalls(input: Input | null | undefined, env: Env = process
         if (!sessionId) return [];
         const file = askedFile(sessionId, env);
         if (!fs.existsSync(file)) return [];
-        const { toolResultOf, declinedByUser } = require('./hook-prelude.js') as typeof import('./hook-prelude.js');
+        const { toolResultOf, declinedByUser } = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
         const refused: Refused[] = [];
         const kept: Row[] = [];
         for (const row of pendingRows(file).slice(-ASKED_MAX))

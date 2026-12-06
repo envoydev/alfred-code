@@ -169,7 +169,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { stampFile } = require('./brand.mts');
 // Fix round 1: inlined rather than `require('../derive-state.js')` - that module pulls in
-// selection-plugins.js, plugin-placement.js, install/manifest.mts, hook-prelude.js and install/
+// selection-plugins.js, plugin-placement.js, install/manifest.mts, hook-prelude.mts and install/
 // plugins.js, a heavy graph for a one-line splitter, and every consumer of stamp.js (library-
 // stamp.js's SessionStart hook included) would have had to ship the whole chain just to get this.
 // Kept identical to derive-state.js's own copy (scripts/derive-state.js:200) - a drift there is a
@@ -808,7 +808,7 @@ const accountDir = (env = process.env) => env.CLAUDE_CONFIG_DIR
 /** @param {string} projectRoot */
 function recordCheckout(projectRoot)
 {
-    const { INSTALL_RECORDS, checkoutsOf } = require(path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.js'));
+    const { INSTALL_RECORDS, checkoutsOf } = require(path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts'));
     const holds = (/** @type {string} */ at) => INSTALL_RECORDS.some((/** @type {string[]} */ record) => fs.existsSync(path.join(at, '.claude', ...record)));
     const roots = checkoutsOf(path.resolve(projectRoot));
     return { roots, at: roots.find(holds) || null };
@@ -953,7 +953,7 @@ module.exports = {
 // the record, said as one line; exit 1 with no stamp there.
 if (require.main === module)
 {
-    require('../../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../../stack/hooks/hook-prelude.mts').blockingStdio();
     const [cmd, root] = process.argv.slice(2);
     const at = path.resolve(root || '.');
     if (cmd === 'scope') { console.log(installScope(at)); process.exit(0); }

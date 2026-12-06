@@ -12,16 +12,16 @@ const require = createRequire(import.meta.url);
 
 interface Prelude { leavesProject: (dir: string, project: string) => boolean }
 
-const PRELUDE_SOURCE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.js');
+const PRELUDE_SOURCE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts');
 const PROJECT_FOLDER = 'proj';
 const SPELLED_UPPER = PROJECT_FOLDER.toUpperCase();
 
-// hook-prelude.js alone in a folder, so its `require('./layout.mts')` fails and realKey takes the no-layout fallback.
+// hook-prelude.mts alone in a folder, so its `require('./layout.mts')` fails and realKey takes the no-layout fallback.
 function preludeWithoutLayout()
 {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-nolayout-'));
-    fs.copyFileSync(PRELUDE_SOURCE, path.join(folder, 'hook-prelude.js'));
-    return { folder, prelude: require(path.join(folder, 'hook-prelude.js')) as Prelude };
+    fs.copyFileSync(PRELUDE_SOURCE, path.join(folder, 'hook-prelude.mts'));
+    return { folder, prelude: require(path.join(folder, 'hook-prelude.mts')) as Prelude };
 }
 
 const caseInsensitiveDisk = (probe: string) => fs.existsSync(path.join(probe, SPELLED_UPPER));

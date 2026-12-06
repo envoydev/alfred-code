@@ -1,4 +1,4 @@
-// The modes' one parser and its refusal check (hook-prelude.js modeFlags / autoRunRefusal), and the run marker's
+// The modes' one parser and its refusal check (hook-prelude.mts modeFlags / autoRunRefusal), and the run marker's
 // helpers: every hook that reads a mode calls these, so the grammar has one test table (stack-modes spec section 1).
 import test from 'node:test';
 import assert from 'node:assert';
@@ -31,7 +31,7 @@ interface Prelude
 }
 
 const require = createRequire(import.meta.url);
-const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.js') as Prelude;
+const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
 const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null };
 
@@ -254,7 +254,7 @@ test('run marker: runMarkerSkill picks the first flow name past mode-output-scor
 // Why no fresh-session ask is made (mode commands v2, stage 3): the project's variable (the mode file's, through the
 // loader), then this session's auto-run - the typed line first. The session switch file and the typed compact word are gone.
 test('compactCause: project, then auto-run; no session file and no typed compact word', () => {
-    const P = require('../stack/hooks/hook-prelude.js') as Prelude;
+    const P = require('../stack/hooks/hook-prelude.mts') as Prelude;
     const { compactCause, COMPACT_SAID } = P;
     assert.deepStrictEqual(COMPACT_SAID, { project: 'ALFRED_CODE_AUTO_COMPACT=1', 'auto-run': 'auto-run is on' });
     assert.strictEqual(P.compactFile, undefined);

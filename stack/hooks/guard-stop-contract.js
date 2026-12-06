@@ -62,37 +62,37 @@ function unrecordedAutoLines(reply, rows) {
 module.exports = { unrecordedAutoLines };
 if (require.main !== module) return; // a test requires the check above; the hook's own run reads stdin below
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 let unattended = () => false;
-let autoLive = () => false;   // hook-prelude.js autoStampLive - a live AUTO waiver of this session
-let stampOf = () => null;     // hook-prelude.js approvalStamp - the stamp's state, an auto-run's named session included
-// hook-prelude.js runMarkerFile - this session's auto-run marker, open while a run goes; null without the prelude (no hold)
+let autoLive = () => false;   // hook-prelude.mts autoStampLive - a live AUTO waiver of this session
+let stampOf = () => null;     // hook-prelude.mts approvalStamp - the stamp's state, an auto-run's named session included
+// hook-prelude.mts runMarkerFile - this session's auto-run marker, open while a run goes; null without the prelude (no hold)
 let runMarkerOf = () => null;
-// hook-prelude.js pluginWalkNow - the plugin walk (init, update, configure, validate, install, setup) this call runs inside, else ''
+// hook-prelude.mts pluginWalkNow - the plugin walk (init, update, configure, validate, install, setup) this call runs inside, else ''
 let pluginWalk = () => '';
-// hook-prelude.js modeFlags - a typed line's mode flags and request; without the prelude no line arms the solve-flow mark
+// hook-prelude.mts modeFlags - a typed line's mode flags and request; without the prelude no line arms the solve-flow mark
 let modeFlagsOf = () => ({ request: '' });
-// hook-prelude.js flowEndStep - the one flow-end rule (card items 5, 7, 12); without the prelude a run ends only at its stamp
+// hook-prelude.mts flowEndStep - the one flow-end rule (card items 5, 7, 12); without the prelude a run ends only at its stamp
 let flowEndStep = () => '';
-// The Stop chain (hook-prelude.js stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
+// The Stop chain (hook-prelude.mts stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
 let stopHeld = (input) => !!(input && input.stop_hook_active);
 let markHeld = () => {};
 // Where the auto-continue count lives (audit 2026-10-14 HK05): beside this hook's chain marker, never in it - the marker
 // is cleared at every new cycle and every workSince reopen, which is exactly what an auto-mode run does between holds.
 let autoCountFile = (input) => require('path').join(envOf(process.env, 'HOOK_LOG_DIR') || require('os').tmpdir(),
   `alfred-stop-held-guard-stop-contract-Stop-${String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}-main.auto`);
-let houseDash = /[\u2014\u2013\u2015]/; // hook-prelude.js HOUSE_DASH, the one dash class
-let withoutShortLived = (text) => text; // hook-prelude.js withoutShortLived - a short-lived link's own token blanked
-// hook-prelude.js unreadable - text the English lists cannot judge (30% or more of its letters outside ASCII)
+let houseDash = /[\u2014\u2013\u2015]/; // hook-prelude.mts HOUSE_DASH, the one dash class
+let withoutShortLived = (text) => text; // hook-prelude.mts withoutShortLived - a short-lived link's own token blanked
+// hook-prelude.mts unreadable - text the English lists cannot judge (30% or more of its letters outside ASCII)
 let unreadable = (text) => { const l = String(text || '').match(/\p{L}/gu) || []; return l.length > 0 && l.filter((c) => c > '\u007f').length / l.length >= 0.3; };
-// hook-prelude.js harnessPrompt - a row the harness wrote (a task notice, a command's output, a seat's hand-back)
+// hook-prelude.mts harnessPrompt - a row the harness wrote (a task notice, a command's output, a seat's hand-back)
 let harnessPrompt = (text) => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message)\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(text || ''));
 if (require.main === module) {
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = require('./hook-prelude.mts');
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
     autoLive = prelude.autoStampLive || autoLive;
@@ -113,7 +113,7 @@ if (require.main === module) {
     if (prelude.standDown('guard-stop-contract')) process.exit(0);
   } catch { /* an install without the prelude runs the hook unchanged */ }
 }
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
@@ -125,9 +125,9 @@ try {
   process.exit(0);
 }
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
-// GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
+try { cursorOff = require('./hook-prelude.mts').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -171,7 +171,7 @@ if (cursorOff) process.exit(0);
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
           // An ask says so there: a user's No on it reads like their own rejection of the AskUserQuestion, and `decision` tells the two apart (hookAskedCall).
-          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return require('./hook-prelude.mts').verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -224,7 +224,7 @@ function hookAskedCall(id) {
 // A hook's `ask` the user declined (limit H): Claude Code's rejection of a permission prompt on a call a hook asked about. A user's
 // own rejection of an AskUserQuestion carries the same text but no ask row, so it keeps its old reading.
 function declinedHookAsk(id, result) {
-  try { return require('./hook-prelude.js').declinedByUser(result) && hookAskedCall(id); } catch { return false; }
+  try { return require('./hook-prelude.mts').declinedByUser(result) && hookAskedCall(id); } catch { return false; }
 }
 // Did this tool result ANSWER an ask - a picked or typed answer, or the user's own rejection of the AskUserQuestion? The user's No on a
 // hook's `ask` is neither: the question was never shown, so it settles nothing (limit H).
@@ -288,7 +288,7 @@ function ledgerRow(row) {
 // hold: those stay exit 2 (Claude Code gives Stop and SubagentStop no ask).
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-stop-contract', cls, route })); }
+  try { const p = require('./hook-prelude.mts'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-stop-contract', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -323,8 +323,8 @@ try { fresh = require(require('path').join(__dirname, 'fresh-session.js')); } ca
 }
 fresh.use(payload);
 const { ctxThreshold, coldFloor } = fresh;
-// why this session compacts instead of offering a fresh one (hook-prelude.js compactCause): the project's variable, auto-run or its own switch
-const COMPACT_WHY = (() => { try { const pre = require('./hook-prelude.js'); return pre.COMPACT_SAID[pre.compactCause(payload)] || ''; } catch { return fresh.COMPACT_INSTEAD ? 'ALFRED_CODE_AUTO_COMPACT=1' : ''; } })();
+// why this session compacts instead of offering a fresh one (hook-prelude.mts compactCause): the project's variable, auto-run or its own switch
+const COMPACT_WHY = (() => { try { const pre = require('./hook-prelude.mts'); return pre.COMPACT_SAID[pre.compactCause(payload)] || ''; } catch { return fresh.COMPACT_INSTEAD ? 'ALFRED_CODE_AUTO_COMPACT=1' : ''; } })();
 const COMPACT_INSTEAD = Boolean(COMPACT_WHY);
 const FRESH_OFF = fresh.FRESH_OFF || COMPACT_INSTEAD;
 // The cache-aware verdict on one route (fresh-session.js freshVerdict): its probe row goes to the ledger once per
@@ -1320,7 +1320,7 @@ function rowText(o) {
   return typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && b.type === 'text' && b.text) || '').join('\n') : '';
 }
 // A MESSAGE the user typed, for typedTurnsBeforeThisReply - a turn boundary is not always one: a harness row (a task
-// notice, a command's output, a seat's hand-back - hook-prelude.js harnessPrompt), an interrupt marker, and a built-in
+// notice, a command's output, a seat's hand-back - hook-prelude.mts harnessPrompt), an interrupt marker, and a built-in
 // local command (/exit, /model, /reload-plugins), whose row the command's own output row follows, reach the model as no
 // request (hooks review 2026-10-16: 42 'more than one message' notes in two weeks, none over two typed messages; 25
 // still fired after the live-branch fix). Declared here, above the top-level branches that call it.
@@ -1372,7 +1372,7 @@ function walkBack(start, fallback) {
 const SCORED_RE = /(?:^|\n)\s*\**Scored\**:\s*\d+\/100/;
 const DIAGNOSER_RE = /(?:^|:)issue-diagnoser-(?:ci|runtime)$/;
 // A typed stack naming habits-adjust-agents-md grades nothing (mode-output-scoring SKILL.md), so it owes no T4 (sc-8): the
-// slash form, a `<command-name>` row, or the bare name after a usage word - the shape of hook-prelude.js STACK_RE.
+// slash form, a `<command-name>` row, or the bare name after a usage word - the shape of hook-prelude.mts STACK_RE.
 const ADJUST_STACK_RE = /(?:^|[\s(>])(?:\/(?:alfred-code:)?|(?:using|with|via|run|stack|through)\s+(?:the\s+)?)habits-adjust-agents-md(?=[\s.,;:)!?<]|$)/i;
 // a placeholder in bold or backticks (`Cause: **<pending>**`) is no verdict either (final review 2)
 const VERDICT_RE = /^\s*Cause:\s*[*_`]*(?!<pending>)[^\s*_`]/m;
@@ -1936,7 +1936,7 @@ function credentialScan() {
   }
 }
 // The newest row that put a credential shape in front of the model, as `{ at, key, id }`, or null. A token inside a link that
-// states an hour of life or less (hook-prelude.js shortLivedLinks - a Jira media `?token=`, an S3 presigned URL) is that
+// states an hour of life or less (hook-prelude.mts shortLivedLinks - a Jira media `?token=`, an S3 presigned URL) is that
 // link's own capability and expires by itself, so it is blanked before the shape test: rotating it is no answer to anything.
 const exposedShape = (row) => SECRET_SHAPE.test(withoutShortLived(row));
 const secretExposure = () => credentialScan().user;
@@ -1969,11 +1969,11 @@ function askedExposure(row) {
 // BEFORE it - tool results and the user's own pastes alike; only a shape that arrives after it asks
 // again. Judged over the same window secretExposure reads, and fail-open like it.
 // `guard-stop-contract:rotate` in ALFRED_CODE_HOOKS_OFF turns the branch off for a user who accepts the exposure - the value
-// is in the transcript either way, so that is theirs to decide. Parts (hook-prelude.js partOff) also honour the old
+// is in the transcript either way, so that is theirs to decide. Parts (hook-prelude.mts partOff) also honour the old
 // ALFRED_CODE_ROTATE_ASK / _DONE_GATE at 0 for the 2.x line; with no prelude, those keys alone.
 const LEGACY_PART = { rotate: 'ROTATE_ASK', done: 'DONE_GATE' };
 let partOff = (hook, part) => envOf(process.env, LEGACY_PART[part]) === '0';
-try { partOff = require('./hook-prelude.js').partOff || partOff; } catch { /* an install without the prelude reads the old keys */ }
+try { partOff = require('./hook-prelude.mts').partOff || partOff; } catch { /* an install without the prelude reads the old keys */ }
 const ROTATE_ASK_ON = !partOff('guard-stop-contract', 'rotate');
 const ROTATE_ANSWER_RE = /(?:Your questions have been answered|The user answered):[^\n]*?(rotat|revok|acknowledge and defer)/i;
 // ANY answered or declined ask after this hook's own rotate-ask block is the answer to it (review of pilot 4, M3): a
@@ -1990,7 +1990,7 @@ function rotateAskAnswered() {
 
 // The auto-continue count per run (HK05): this Stop's number under the open run marker, 1 for the first. The key is the
 // session and the marker's mtime - a typed run writes its marker once and a second expansion of the same line leaves it
-// (hook-prelude.js writeRunMarker), so a rewritten marker is a new run and starts over (stack-modes spec section 2). A torn
+// (hook-prelude.mts writeRunMarker), so a rewritten marker is a new run and starts over (stack-modes spec section 2). A torn
 // or foreign file reads as 0; an unwritable one counts nothing (0), the uncapped reading.
 const AUTO_CONTINUE_CAP = 50;
 // A RUN CLOSE ends the run (session f2de8d99, 2026-11-26/27: Claude Code's auto-mode classifier refused the model's `rm` of
@@ -2019,14 +2019,14 @@ function closesRun(text) {
   if (progress && progress.n < progress.m) return false;
   return RUN_CLOSE_PAIRS.some((pair) => pair.every((name) => closeLabel(name).test(t)));
 }
-// The parked list (guard prompt classes, 2026-12-03; hook-prelude.js parkedRows / clearParked / parkedHeldFile). A park is a guard's
+// The parked list (guard prompt classes, 2026-12-03; hook-prelude.mts parkedRows / clearParked / parkedHeldFile). A park is a guard's
 // act held for the user under auto-run; the close must print each under 'Left for you'. A row counts as printed when its `act`'s first
 // PARKED_NAME_CHARS characters stand in the text. Only the main session acts, and with a live run marker only on the run's close
 // (a mid-run Stop keeps the list for it).
 const PARKED_LEAD = "Parked for you this run - print each under 'Left for you':";
 const PARKED_NAME_CHARS = 80;
 // An act as the list prints it: credential values masked and line breaks joined (a row an older release wrote, or a hand, may hold either).
-const listedAct = (row) => require('./hook-prelude.js').redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
+const listedAct = (row) => require('./hook-prelude.mts').redactShapes(String(row.act || '')).replace(/\s*[\r\n]+\s*/g, ' ');
 // A run marker counts only while this session's AUTO stamp is live: a marker left by a run whose stamp lapsed hides nothing.
 const runLive = (input) => {
   const marker = runMarkerOf(input);
@@ -2039,7 +2039,7 @@ function parkedState(input, text) {
   try {
     if (input.agent_id) return none;
     if (runLive(input) && !closesRun(text)) return none;
-    const rows = require('./hook-prelude.js').parkedRows(input);
+    const rows = require('./hook-prelude.mts').parkedRows(input);
     const body = String(text || '');
     return { acts: rows.length > 0, unnamed: rows.filter((row) => !body.includes(listedAct(row).slice(0, PARKED_NAME_CHARS))) };
   } catch { return none; }
@@ -2049,13 +2049,13 @@ function parkedState(input, text) {
 function parkedHoldText(input, text) {
   const { unnamed } = parkedState(input, text);
   if (!unnamed.length) return '';
-  try { const mark = require('./hook-prelude.js').parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
+  try { const mark = require('./hook-prelude.mts').parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
   return `${PARKED_LEAD}\n${unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`).join('\n')}`;
 }
 // Clears the list once a Stop has printed it or asked for it; the one place that removes it. With `untilMs` only the rows written at
 // or before that time go, so an act parked after the hold stays for the next close.
 function parkedClear(input, untilMs) {
-  try { require('./hook-prelude.js').clearParked(input, process.env, untilMs); } catch { /* an unremovable list is asked for again at the next Stop */ }
+  try { require('./hook-prelude.mts').clearParked(input, process.env, untilMs); } catch { /* an unremovable list is asked for again at the next Stop */ }
 }
 // The time a hold mark was written: its own text, else the file's time.
 function heldMarkTime(mark) {
@@ -2067,7 +2067,7 @@ function heldMarkTime(mark) {
 function parkedOnHeldPass(input, text) {
   if (input.agent_id) return;
   try {
-    const mark = require('./hook-prelude.js').parkedHeldFile(input);
+    const mark = require('./hook-prelude.mts').parkedHeldFile(input);
     if (mark && fs.existsSync(mark)) return parkedClear(input, heldMarkTime(mark));
   } catch { return; }
   const state = parkedState(input, text);
@@ -2192,7 +2192,7 @@ function sealScorecard(message) {
   let file = null;
   let written = false;
   try {
-    const pre = require('./hook-prelude.js');
+    const pre = require('./hook-prelude.mts');
     const text = String(message == null ? '' : message);
     const head = text.split('\n').filter((l) => l.trim()).slice(0, 3).map((l) => /^score-file:\s*(\S.*?)\s*$/.exec(l.replace(/[*`]/g, '').trim())).find(Boolean);
     if (head) {
@@ -2388,7 +2388,7 @@ function ignoredEdits(root, edits) {
   }
   let out = '';
   try {
-    const r = require('child_process').spawnSync(...require('./hook-prelude.js').gitSafe(['check-ignore', '-z', '--stdin'], {
+    const r = require('child_process').spawnSync(...require('./hook-prelude.mts').gitSafe(['check-ignore', '-z', '--stdin'], {
       cwd: root, input: [...byQuery.keys()].join('\0') + '\0', encoding: 'utf8', timeout: 3000, windowsHide: true,
     }));
     if (!r.error && r.status === 0) out = r.stdout || '';
@@ -2665,10 +2665,10 @@ function noTestRule(root) {
 }
 
 if (payload.hook_event_name === 'Stop') {
-  // State hygiene, once a Stop (hook-prelude.js sweepStale, audit 2026-10-08 S9): this hook's markers and the Stop-chain
+  // State hygiene, once a Stop (hook-prelude.mts sweepStale, audit 2026-10-08 S9): this hook's markers and the Stop-chain
   // markers past 7 days go, and its log keeps its newest 256KB past 1MB.
   try {
-    const pre = require('./hook-prelude.js');
+    const pre = require('./hook-prelude.mts');
     const logDir = envOf(process.env, 'HOOK_LOG_DIR') || require('os').tmpdir();
     if (typeof pre.sweepStale === 'function') { pre.sweepStale(logDir, 'guard-stop-'); pre.sweepStale(logDir, 'alfred-stop-held-'); pre.capLog(require('path').join(logDir, 'guard-stop-contract.log')); }
   } catch { /* no prelude: nothing swept */ }
@@ -2685,7 +2685,7 @@ if (payload.hook_event_name === 'Stop') {
   let scoringOwes = false;
   if (!payload.agent_id && payload.transcript_path) {
     try {
-      const pre = require('./hook-prelude.js');
+      const pre = require('./hook-prelude.mts');
       const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
       const state = typeof pre.scoringState === 'function' ? pre.scoringState(root, payload.session_id) : { usable: false };
       if (state.usable && !seatLive(/(?:^|:)output-scoring$/)) {
@@ -2720,7 +2720,7 @@ if (payload.hook_event_name === 'Stop') {
     }
   }
   // Only a continuation THIS hook caused stands down; one a sibling Stop hook caused is judged once more, and this
-  // hook still blocks at most once per cycle (hook-prelude.js, the Stop chain - audit 2026-10-08 S1).
+  // hook still blocks at most once per cycle (hook-prelude.mts, the Stop chain - audit 2026-10-08 S1).
   // A close written right after this hook's own hold is a Stop the chain passes unread (the temp-project drive of
   // 2026-11-27), so a run close there ends the run first. Any other close goes on to every hold below - the rotation ask,
   // the auto-fields hold - and ends the run in the AUTO-RUN section (review 2026-11-27, finding 2).
@@ -2974,7 +2974,7 @@ if (payload.hook_event_name === 'Stop') {
   const exposure = ROTATE_ASK_ON && !askJustAnswered() && !rotateAskAnswered()
     ? (ROTATE_RE.test(prose) ? { route: 'close' } : (() => { const row = secretExposure(); return row && !askedExposure(row) ? { route: 'shape', key: row.key } : null; })())
     : null;
-  // With nobody at the terminal (hook-prelude.js unattended - print mode, never an SDK session) the ask
+  // With nobody at the terminal (hook-prelude.mts unattended - print mode, never an SDK session) the ask
   // cannot be answered and only replaced the final answer (pilot 3, 2 of 12 finals): one ledger row per
   // exposure records it instead, keyed on the row that exposed it, and the close stands.
   if (exposure && unattended(payload)) {
@@ -3026,7 +3026,7 @@ if (payload.hook_event_name === 'Stop') {
   // close, which this hook reads to remove it (endRunOnClose), or a typed stop (endRunOnTypedStop). Until then a turn that ends between steps idles the run
   // until a person comes back, so a Stop under both is sent back to the run. Between runs the mode answers asks and holds
   // nothing. A torn or garbage marker still counts (spec, Error handling). The Stop chain bounds a cycle: once held, the
-  // next Stop passes unless a tool call ran in between (hook-prelude.js stopHeldThisCycle, workSince). A hand-written AUTO
+  // next Stop passes unless a tool call ran in between (hook-prelude.mts stopHeldThisCycle, workSince). A hand-written AUTO
   // stamp (task-solve's, no session line) is never held here: its flow closes itself. Claude Code's own 8-continuation cap
   // 'resets each time Claude calls a tool' (code.claude.com/docs/en/hooks, Stop decision control), so the holds are counted
   // per run marker, and the AUTO_CONTINUE_CAP-th Stop passes with one `auto-continue-cap` row (audit 2026-10-14 HK05, the
@@ -3059,13 +3059,13 @@ if (payload.hook_event_name === 'Stop') {
     blockDetail('auto-continue', autoStamp.first.slice(0, 120));
     process.stderr.write(`auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
       + 'not a question to the user: go on with the run\'s next step now, taking each stop\'s (Recommended) option, or close the run. If the run is finished,\n'
-      + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return require('./hook-prelude.js').autoLasts(process.env.CLAUDE_PROJECT_DIR || payload.cwd); } catch { return 'auto-run stays on for the session until'; } })()}\n`
+      + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return require('./hook-prelude.mts').autoLasts(process.env.CLAUDE_PROJECT_DIR || payload.cwd); } catch { return 'auto-run stays on for the session until'; } })()}\n`
       + '/alfred-code:mode:auto-run off. If it waits on work this session started, end the turn with one line saying so; if the next\n'
       + 'step needs the user - an ask that must wait (open it \'waits for you: <why>\' and mark the safe option), or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - put that ask once now (for a series, one ask covering the rest of it) and end the turn on it; never restate it in prose.');
     process.exit(2); // guard-ask: Stop hold
   }
   // Every branch below asks a PERSON something - a decision, a pending step, a fresh session - and
-  // with nobody at the terminal (hook-prelude.js unattended) the block only buys another turn. The
+  // with nobody at the terminal (hook-prelude.mts unattended) the block only buys another turn. The
   // probes above still log, and so does the credential branch - its row is the record of the exposure.
   if (unattended(payload)) {
     if (proseAsk(tail) || doneClose || endsOnQuestion) {
@@ -3340,7 +3340,7 @@ const REMOTE_NAME_RE = /\b(?:remote|upstream)\b(?!-)/;
 const namesRemoteState = (text) => REMOTE_STATE_RE.test(text) || REMOTE_NAME_RE.test(text);
 const insideGitWorkTree = (root) => {
   try {
-    const run = require('child_process').spawnSync(...require('./hook-prelude.js').gitSafe(['rev-parse', '--is-inside-work-tree'], {
+    const run = require('child_process').spawnSync(...require('./hook-prelude.mts').gitSafe(['rev-parse', '--is-inside-work-tree'], {
       cwd: root, encoding: 'utf8', timeout: 3000, windowsHide: true,
     }));
     return !run.error && run.status === 0 && String(run.stdout).trim() === 'true';
@@ -3393,7 +3393,7 @@ function typedStopSinceStamp(stampMtimeMs) {
 }
 // The time a typed stop is judged against: the later of the stamp FILE's mtime and this session's run marker's (a typed run start
 // writes its marker, never a newer stamp, so a stop typed before it ends there: 'stop', then '/task-solve next', answers again).
-// The standing switch's stamp is made in memory with no file and a time of now (hook-prelude.js approvalStamp), which no typed
+// The standing switch's stamp is made in memory with no file and a time of now (hook-prelude.mts approvalStamp), which no typed
 // prompt is newer than, so it reads 0 where no file is there: a stop typed in this session holds the answers, and a real stamp the
 // mode command writes later, or a run marker, is newer and resumes.
 function mtimeOf(file) {
@@ -3681,7 +3681,7 @@ const passLevelsIn = (text) => [...String(text).matchAll(PASS_LEVEL_RE)].map((hi
 // The pass a grade meets when no sentence names one: the scoring level the prelude reads, else 90.
 function defaultPassLevel()
 {
-    try { return require('./hook-prelude.js').scoringLevel(); } catch { return SCORING_LEVEL_FALLBACK; }
+    try { return require('./hook-prelude.mts').scoringLevel(); } catch { return SCORING_LEVEL_FALLBACK; }
 }
 const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+|\n+/;
 const OF_PASS_MIN = 50;
@@ -3825,7 +3825,7 @@ if (autoRun) {
 // THE ask-fixed ROW IS SETTLED LATER (audit 2026-10-20, the hooks track's minor list): PreToolUse hooks run in parallel, so
 // a sibling gate (guard-layer-table.js) can deny the very call this hook fixed, and the row then counted a fix the user
 // never saw. The row waits in `guard-stop-askfixed-<session>.jsonl` with the call's tool_use_id, and this hook's next
-// AskUserQuestion or Stop writes it once the call's own tool_result is on disk (hook-prelude.js toolResultOf) - unless that
+// AskUserQuestion or Stop writes it once the call's own tool_result is on disk (hook-prelude.mts toolResultOf) - unless that
 // result is a hook's denial (the layer gate's marker, or Claude Code's 'hook error' / 'blocked' wording) or the user's No on a
 // hook's `ask` (declinedHookAsk): the user never saw the question. A result not yet written waits; a pending
 // row older than a day is written as it stands.
@@ -3843,7 +3843,7 @@ function settleAskFixed() {
   try { pending = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return; }
   const results = {};
   try {
-    const pre = require('./hook-prelude.js');
+    const pre = require('./hook-prelude.mts');
     for (const x of pending) {
       const found = x && x.id ? pre.toolResultOf(payload.transcript_path, x.id, { tailBytes: 4 * 1024 * 1024 }) : null;
       if (found && found.found) results[x.id] = found;
@@ -3885,7 +3885,7 @@ function reAskDeny() {
   // own and carries the verdict's fields, so the verdict is dropped after it: the exit wrapper must not write a second row.
   let wrote = false;
   let fields = {};
-  try { const p = require('./hook-prelude.js'); p.askOrBlock(payload, why, { guard: 'guard-stop-contract', cls: 'route', route: 'answer the user\'s question in prose and end the turn' }); wrote = true; fields = p.verdictFields(); } catch { /* no prelude: today's deny */ }
+  try { const p = require('./hook-prelude.mts'); p.askOrBlock(payload, why, { guard: 'guard-stop-contract', cls: 'route', route: 'answer the user\'s question in prose and end the turn' }); wrote = true; fields = p.verdictFields(); } catch { /* no prelude: today's deny */ }
   ledgerRow({ agent: null, tool_use_id: payload.tool_use_id || null, reason: redactShapes(why.split('\n')[0]).slice(0, 200), detail: { branch: 'reask', kind: open.kind }, ...fields });
   delete global.BLOCK_VERDICT;
   if (!wrote) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })); // guard-ask fallback: no prelude
@@ -3926,7 +3926,7 @@ if (payload.tool_name === 'AskUserQuestion') {
     // back unchanged by the fix - rewriting it corrupted the snippet the corrected ask carried.
     const CODE_SPAN = /```[\s\S]*?```|`[^`\n]*`/g;
     const proseText = askText.replace(CODE_SPAN, (m) => ' '.repeat(m.length));
-    // The house dash class (hook-prelude.js HOUSE_DASH), and a curly double quote is a
+    // The house dash class (hook-prelude.mts HOUSE_DASH), and a curly double quote is a
     // double quote too - U+201C / U+201D passed the `"` test (audit 2026-10-08).
     const DASH = houseDash.source;
     const voice = [];
@@ -4022,7 +4022,7 @@ if (payload.tool_name === 'AskUserQuestion') {
     // 12. A SMALL CLOSE WITH NO REVIEW RECEIPT (smallCloseOwesReview, below) - denied once per ask text: the verifier runs
     // before the close is put to the user, not after the answer.
     const noReview = (() => { try { const f = flowState(); return f.flow ? smallCloseOwesReview(f, `${turnProseBeforeAsk()}\n${askText}`) : null; } catch { return null; } })();
-    // 13. A FRESH-SESSION OPTION WHERE THE SESSION COMPACTS INSTEAD (hook-prelude.js compactCause, the user's ruling of
+    // 13. A FRESH-SESSION OPTION WHERE THE SESSION COMPACTS INSTEAD (hook-prelude.mts compactCause, the user's ruling of
     // 2026-10-14). The flows' stop asks offer the hand-off from their own text; here the session compacts and goes on, so
     // the option is dropped - mechanical, so the fix is handed back: a '(Recommended)' mark it carried moves to the first
     // option left, listed first.
@@ -4482,7 +4482,7 @@ function flowLine(line, at, state) {
   const FLOW_MARK_RE = /<command-name>\s*\/?(?:[a-z0-9-]+:)?(?:alfred-)?task-solve(?:-cross)?\s*<\/command-name>|"skill"\s*:\s*"[^"]*task-solve(?:-cross)?"/;
   const isUser = /"type"\s*:\s*"user"/.test(line);
   const isAssistant = !isUser && /"type"\s*:\s*"assistant"/.test(line);
-  // The one flow-end rule (hook-prelude.js flowEndStep), before this row can open a run: a prompt typed after the run's close
+  // The one flow-end rule (hook-prelude.mts flowEndStep), before this row can open a run: a prompt typed after the run's close
   // ends it, so a later reply owes no solve-task fields (card item 7, 3d4c416d: four holds on answers to plain questions).
   if (isAssistant || (isUser && !line.includes('"tool_result"'))) {
     const row = lineRow(line);

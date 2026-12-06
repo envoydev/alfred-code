@@ -12,7 +12,7 @@
 // checks every literal). The regexes this replaced were quadratic on shapes real scripts carry - a comment block, a
 // `$((y<<shift))`, a heredoc opener with no terminator, nested `cd`s, a run of redirects - and the git option regexes
 // backtracked exponentially: 36 x ' -c' before a push took 67s, 24 x ' --git-dir' timed out, and on a hook timeout
-// the call is never judged. What is read is also bounded: the scan budget (hook-prelude.js, the one home) caps the
+// the call is never judged. What is read is also bounded: the scan budget (hook-prelude.mts, the one home) caps the
 // bytes and the time a scan spends, and the depth of scripts nested in scripts; past it the rest is UNREAD, and every
 // caller judges unread text conservatively - the cross-project guard asks, the commit guard gates.
 'use strict';
@@ -20,7 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { scanBudget } = require(path.join(__dirname, 'hook-prelude.js'));
+const { scanBudget } = require(path.join(__dirname, 'hook-prelude.mts'));
 
 // THE SHELL ROUTE - every tool whose payload carries a shell `tool_input.command`. The PowerShell tool is the
 // same route under a second name (122 PowerShell calls measured in a 115-session corpus with no gate on any,

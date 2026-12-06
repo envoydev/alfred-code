@@ -43,7 +43,7 @@ export interface StopPayload { session_id?: unknown; transcript_path?: unknown; 
 interface StartItem { text: string; states?: string[]; level?: number; entry?: number; rank?: number | undefined }
 
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This engine ships alone (copied beside
-// history-session.js, without hook-prelude.js), so its own copy of envOf is inline rather than
+// history-session.js, without hook-prelude.mts), so its own copy of envOf is inline rather than
 // required - pinned with the hooks' copy as env-reader (meta/shared-rules.json).
 const envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined = function envOf(env, suffix)
 {

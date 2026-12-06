@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import prelude from '../stack/hooks/hook-prelude.js';
+import * as prelude from '../stack/hooks/hook-prelude.mts';
 import { checkoutLedgers, ledgerSnapshot, ledgerGrowth } from './hook-test-env.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');

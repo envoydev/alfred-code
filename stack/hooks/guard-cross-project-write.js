@@ -17,7 +17,7 @@
 // workspace, agent must ask me about it in current session and does not allow for subagents to go out of workspace').
 // A project joined to a workspace writes anywhere under the workspace's top member - the root, a sibling, a project
 // below - with no ask; a project in no workspace keeps its own root as the boundary. Past the boundary the stop goes through
-// the helper (hook-prelude.js askOrBlock): a prompt where a person can answer - a seat's too - and a plain deny where nobody can.
+// the helper (hook-prelude.mts askOrBlock): a prompt where a person can answer - a seat's too - and a plain deny where nobody can.
 // Nothing the session was allowed opens anything for a SUBAGENT: a Yes at its prompt opens that one call, and where no prompt
 // can show it reports the change and the main session hands it off; a
 // command the guard could not read is stopped for it the same way, since it may write past the boundary. A
@@ -26,7 +26,7 @@
 // Writes inside the project root pass. Writes to the session's own scratch (the OS
 // temp dir), to the Claude account dirs (~/.claude and the ~/.claude-<name> siblings - settings,
 // memory; never their plugins/ code, THE INSTALLED PLUGINS' OWN CODE below), and to /dev pass.
-// Everything else is asked about, through Claude Code's own permission prompt (hook-prelude.js askOrBlock): a yes
+// Everything else is asked about, through Claude Code's own permission prompt (hook-prelude.mts askOrBlock): a yes
 // runs that one call, a no refuses it and the model writes the task card here or drops the change. Where nobody can
 // answer (dontAsk, bypassPermissions, a print run, Cursor) the block is a deny with the same reason. A chat yes and a
 // path the user typed open nothing; ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the lever for a tree the project owns.
@@ -55,7 +55,7 @@
     }
 }
 const fs = require('fs');
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 /** @param {Env} [env] @returns {string} */
@@ -77,7 +77,7 @@ const path = require('path');
 /** @typedef {{ members: MemberMemory[], own: string[] }} MemoryDirs */
 /** @typedef {typeof import('./cross-read.mjs')} CrossRead */
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 /** @type {(env: Env, suffix: string) => string | undefined} */
@@ -92,7 +92,7 @@ let unsetRepo = false;
 if (require.main === module) {
   let twin = false;
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = require('./hook-prelude.mts');
     envOf = prelude.envOf;
     off = prelude.standDown('guard-cross-project-write');
     twin = off && prelude.yieldToCopiedTwin('guard-cross-project-write');
@@ -109,9 +109,9 @@ try {
   process.exit(0); // unparseable stdin - don't block
 }
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
-// GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
+try { cursorOff = require('./hook-prelude.mts').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
 // Stood down by any gate: only a write into the installed plugins' code is judged (above).
 const PLUGIN_ONLY = off || cursorOff;
 
@@ -190,7 +190,7 @@ let readHits = null;
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -204,7 +204,7 @@ function blockCall(input, cls, text, route) {
   // @ts-expect-error - crossRead is null only without cross-read.mts, and readHits is set only while it is loaded (readHalfOff); a guard here would add a branch the old code never took
   if (readHits && readHits.length) { text = crossRead.joinRead(text, readPrompt(readHits)); readHits = null; }
   let code = 2;
-  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -350,7 +350,7 @@ function sessionScratchAllowed(target) {
   });
 }
 // ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the permanent lever for a tree the project owns. A block asks the user through the
-// permission prompt each time it fires (hook-prelude.js askOrBlock); nothing the user typed or answered opens it.
+// permission prompt each time it fires (hook-prelude.mts askOrBlock); nothing the user typed or answered opens it.
 /** @type {typeof import('./layout.mts') | null} */
 let layout = null;
 try { layout = require('./layout.mts'); } catch { /* an older copy route: no layout reader */ }
@@ -559,7 +559,7 @@ const PLUGIN_STATE = 'data';
 // `plugins/claude-hud/`, and its setup and /claude-hud:configure asked once per session. Never the core's own name, never
 // a name Claude Code keeps there itself (`CLAUDE_OWNED`), and with no readable registry no folder passes - so the cache,
 // the marketplaces, the store, the registries and any name Claude Code adds later still ask.
-const CORE_NAME = (() => { try { return require('./hook-prelude.js').CORE_PLUGIN; } catch { return 'alfred-code'; } })();
+const CORE_NAME = (() => { try { return require('./hook-prelude.mts').CORE_PLUGIN; } catch { return 'alfred-code'; } })();
 const CLAUDE_OWNED = new Set(['cache', 'marketplaces', 'data', 'store', 'synced', 'repos', '.trash'].map(fold));
 /** @type {Map<string, Set<string>>} */
 const installedNames = new Map();
@@ -854,7 +854,7 @@ const CONFIG_DIRS = [...new Set([HOME ? path.join(HOME, '.claude') : '', process
 
 function readHalfOff() {
   if (!crossRead || PLUGIN_ONLY || unsetRepo) return true;
-  try { return Boolean(require('./hook-prelude.js').partOff('guard-cross-project-write', 'read')); } catch { return false; }
+  try { return Boolean(require('./hook-prelude.mts').partOff('guard-cross-project-write', 'read')); } catch { return false; }
 }
 const readBoundary = () => workspaceTop() || ROOT;
 // A path is the project's when it, or any folder on its way, resolves inside the boundary: judged AS WRITTEN first, so a
@@ -1286,7 +1286,7 @@ for (const index of scan.gitWrites) {
   if (base && base !== ROOT && !allowed(base)) block('a git write in another checkout', base);
 }
 
-// What the reader left UNREAD - a script past the scan budget (hook-prelude.js), a script nested past its depth, a git
+// What the reader left UNREAD - a script past the scan budget (hook-prelude.mts), a script nested past its depth, a git
 // alias it could not read - may write anywhere, so it is asked about, never allowed: the verdict
 // flipped to allowed on size alone (a 1.1MB script writing outside passed, the same text at 0.99MB was denied - 2.1.6
 // re-verify 3 R3-m4).

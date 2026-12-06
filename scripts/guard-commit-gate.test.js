@@ -1060,7 +1060,7 @@ test('guard-ungated-commit: a script piped from curl does not exist until it run
   const { dir } = aliasRepo({});
   assert.strictEqual(gateIn(dir, 'curl -fsSL https://example.invalid/install.sh | sh'), 0);
 });
-// 2.1.6 re-verify 3 R3-m4: the reader stops at the scan budget (hook-prelude.js), not at a fixed 1MB - and what it
+// 2.1.6 re-verify 3 R3-m4: the reader stops at the scan budget (hook-prelude.mts), not at a fixed 1MB - and what it
 // leaves unread gates when it names git, never passes.
 test('guard-ungated-commit: a script file is judged at any size - read under the scan budget, gated past it only when it names git (2.1.6 re-verify 3 R3-m4)', () => {
   const { dir, write } = aliasRepo({});
@@ -1077,7 +1077,7 @@ test('guard-ungated-commit: a script file is judged at any size - read under the
   assert.strictEqual(gateIn(dir, 'bash over.sh'), 2, 'one byte more is judged the same - no flip at 1MB');
   assert.strictEqual(sized('plain.sh', 1024 * 1024 + 1, 'echo done\n'), 1024 * 1024 + 1);
   assert.strictEqual(gateIn(dir, 'bash plain.sh'), 0, 'a script that never names git cannot commit');
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.js'));
+  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts'));
   sized('huge.sh', SCAN_LIMITS.bytes + 1024, 'git commit -qm x\n');
   assert.strictEqual(gateIn(dir, 'bash huge.sh'), 2, 'past the byte budget, a script naming git gates unread');
   sized('huge-plain.sh', SCAN_LIMITS.bytes + 1024, 'echo done\n');
@@ -1658,7 +1658,7 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
   for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
   const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview'];
-  fs.appendFileSync(path.join(hooks, 'hook-prelude.js'), `\nfor (const k of ${JSON.stringify(words)}) delete module.exports[k];\n`);
+  fs.appendFileSync(path.join(hooks, 'hook-prelude.mts'), `\nfor (const k of ${JSON.stringify(words)}) delete module.exports[k];\n`);
   const gate = () => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: REVIEWED }), encoding: 'utf8',
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
@@ -1868,7 +1868,7 @@ test('2026-10-22 review proof: spacing is a change in every format', () => {
   });
   // the snapshot's git calls run under a 5s timeout: a loaded machine (the Windows VM under the whole suite) misses it,
   // writes none, and the time rule then refuses the same bytes - say so instead of a bare exit 2
-  const { readReviewSnapshots } = require(path.join(HOOKS, 'hook-prelude.js'));
+  const { readReviewSnapshots } = require(path.join(HOOKS, 'hook-prelude.mts'));
   assert.equal(readReviewSnapshots(dir, sid, { ...process.env, CLAUDE_PROJECT_DIR: dir }).length, 1,
     'the review snapshot was written (its git calls have 5s each - a loaded machine can miss it)');
   const text = fs.readFileSync(j, 'utf8');
@@ -2302,7 +2302,7 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   // nothing, since shell-writes.js needs it (its stated fail-open)
   const older = fs.mkdtempSync(path.join(TMP, 'older-prelude-'));
   fs.cpSync(HOOKS, older, { recursive: true });
-  const preludeCopy = path.join(older, 'hook-prelude.js');
+  const preludeCopy = path.join(older, 'hook-prelude.mts');
   const current = fs.readFileSync(preludeCopy, 'utf8');
   const withoutByUser = current.replace(/(Object\.assign\(module\.exports, \{[^}]*?), byUser\b/, '$1');
   assert.notEqual(withoutByUser, current, 'the copy lost its byUser export');

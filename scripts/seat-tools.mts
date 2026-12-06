@@ -178,7 +178,7 @@ export function writeAll({ intent = loadIntent(), pins = loadPins(), dir = AGENT
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     const run = <T,>(fn: () => T): T =>
     {
         try { return fn(); }

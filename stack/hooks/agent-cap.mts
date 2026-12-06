@@ -74,7 +74,7 @@ export function openRegistry(root: string | null | undefined, sessionId: unknown
         const layout = require('./layout.mts') as typeof import('./layout.mts');
         const dir = path.dirname(layout.statePath(root, 'sessions', 'x', env));
         // The 7-day sweep of the prefix, every session's files at once - at most once a day per folder (the prelude's stamp).
-        try { (require('./hook-prelude.js') as typeof import('./hook-prelude.js')).sweepStale(dir, 'AGENT-CAP-'); } catch { /* no prelude: nothing swept */ }
+        try { (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).sweepStale(dir, 'AGENT-CAP-'); } catch { /* no prelude: nothing swept */ }
         return { dir, sid };
     }
     catch { return null; }
@@ -217,7 +217,7 @@ function resultOfAsked(reg: Registry, body: EntryBody): boolean
         // A seat's own call lands in the seat's transcript, beside the session's, not in it.
         const parent = cleanId(body.parent, { agent: true });
         const file = parent ? subagentTranscript(reg.transcript, reg.sid, parent) : reg.transcript;
-        return Boolean(file) && ((require('./hook-prelude.js') as typeof import('./hook-prelude.js')).toolResultOf(file, String(body.tool_use_id)) as { found: boolean }).found === true;
+        return Boolean(file) && ((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).toolResultOf(file, String(body.tool_use_id)) as { found: boolean }).found === true;
     }
     catch { return false; }
 }
@@ -329,7 +329,7 @@ export function capGates(payload: Payload | null | undefined, env: Env = process
     try
     {
         if (!payload || typeof payload !== 'object') return null;
-        const pre = require('./hook-prelude.js') as typeof import('./hook-prelude.js');
+        const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
         if (pre.cursorHost(payload)) return null;
         for (const hook of ['guard-unapproved-dispatch', 'guard-stop-contract'])
         {

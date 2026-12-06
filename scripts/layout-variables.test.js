@@ -274,7 +274,7 @@ test('out of a session, step 4 reads what a session lays over its launch env: th
 test('AC13: the prelude loaded in ws/api/tool reads the root\'s SCORING_LEVEL=90', () =>
 {
     const at = three({ ws: { vars: `${K('SCORING_LEVEL')}=90\n` } });
-    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.js'))}); process.stdout.write(String(process.env.${K('SCORING_LEVEL')}))`],
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.mts'))}); process.stdout.write(String(process.env.${K('SCORING_LEVEL')}))`],
         { encoding: 'utf8', env: { ...process.env, ...ON, CLAUDE_PROJECT_DIR: at('ws/api/tool') } });
     assert.strictEqual(r.stdout, '90', r.stderr);
 });
@@ -285,7 +285,7 @@ test('AC13 skew: the root\'s file still holding the old SCORER_LEVEL=90 is read 
     /** @type {Record<string, string | undefined>} */
     const env = { ...process.env, ...ON, CLAUDE_PROJECT_DIR: at('ws/api/tool') };
     for (const k of Object.keys(env)) if (/^ALFRED_CODE_SCOR/.test(k)) delete env[k];
-    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.js'))}); process.stdout.write(String(process.env.${K('SCORING_LEVEL')}))`],
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.mts'))}); process.stdout.write(String(process.env.${K('SCORING_LEVEL')}))`],
         { encoding: 'utf8', env });
     assert.strictEqual(r.stdout, '90', r.stderr);
 });
@@ -351,7 +351,7 @@ test('Review Focus 1: a hook started in src/ reads the project\'s file', () =>
     const at = tree({ 'p': { stamp: true, git: true, vars: `${K('HISTORY')}=7\n` }, 'p/src': {} });
     const env = { ...process.env, ...UNSET };
     delete env.CLAUDE_PROJECT_DIR;
-    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.js'))}); process.stdout.write(String(process.env.${K('HISTORY')}))`],
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.mts'))}); process.stdout.write(String(process.env.${K('HISTORY')}))`],
         { encoding: 'utf8', cwd: at('p/src'), env });
     assert.strictEqual(r.stdout, '7', r.stderr);
 });
@@ -470,7 +470,7 @@ test('Review Focus 7: the root\'s push switch-off reaches the child\'s hook', ()
 // their fallback from source, the reader being inline in a hook's main block.
 test('A10: every catalog row\'s reader resolves its default with no file, no settings key and no launch value', () =>
 {
-    const prelude = /** @type {typeof import('../stack/hooks/hook-prelude.js') & { guardLevel: (env: Record<string, string>) => string, canAsk: (input: object, env?: Record<string, string>) => boolean }} */ (require('../stack/hooks/hook-prelude.js'));
+    const prelude = /** @type {typeof import('../stack/hooks/hook-prelude.mts') & { guardLevel: (env: Record<string, string>) => string, canAsk: (input: object, env?: Record<string, string>) => boolean }} */ (require('../stack/hooks/hook-prelude.mts'));
     const history = require('../stack/hooks/history-command.mts');
     const cap = require('../stack/hooks/agent-cap.mts');
     const fresh = require('../stack/hooks/fresh-session.js');

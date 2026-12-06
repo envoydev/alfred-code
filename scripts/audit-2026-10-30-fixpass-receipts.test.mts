@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, userPick, legacyBlock } from './hook-test-env.mts';
 
 isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.mts unattended()
 const require = createRequire(import.meta.url);
 
 type Row = Record<string, unknown>;
@@ -33,7 +33,7 @@ interface Project
 }
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const { approvalStamp } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+const { approvalStamp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fixpass-receipts-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -254,7 +254,7 @@ test('E1-1: a typed off command after the words ends a hand-written waiver', () 
 // ---- D25 (mode commands v2 stage 3, Task 5): an answer is the user's only when its own row says a person gave it ----
 // Claude Code 2.1.323 writes `permissionDecision.source` on the answer row: `user_temporary` for a pick, `hook` for a hook's
 // answer (meta/probes/answer-source.mts). The standing auto-run answers asks with no typed `on` row, so the row decides.
-const P25 = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+const P25 = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 const transcriptOf = (text: string) => { const f = path.join(fs.mkdtempSync(path.join(TMP, 'd25-')), `${S}.jsonl`); fs.writeFileSync(f, text); return f; };
 let stampAt = 1;
 const verifiedByStart = (text: string) => P25.autoStampVerified({ file: 'hand-written', mtimeMs: stampAt++, session: '', first: 'AUTO - "a waiver nobody typed here"', text: '' },

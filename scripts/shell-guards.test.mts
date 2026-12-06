@@ -18,7 +18,7 @@ import { realLong } from './test-paths.mts';
 
 const require = createRequire(import.meta.url);
 isolateHookSuite({ ownTmp: true }); // RU04: the background note's once-per-actor marker sits in the hook temp dir
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
@@ -27,14 +27,14 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-guards-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const BIG = path.join(import.meta.dirname, 'lint-skills.js');
 const ROUTE_LEAD = 'Not asked - take this route instead: ';
-// hook-prelude.js adds most of its exports through Object.assign, which its inferred type leaves out: the members this file uses.
+// hook-prelude.mts adds most of its exports through Object.assign, which its inferred type leaves out: the members this file uses.
 interface HookPrelude
 {
   blockVerdict(input: object, reason: string, opts: { env: object; guard: string }): { hookSpecificOutput: unknown };
   parkAct(input: object, who: { guard: string; cls: string; reason: string }, env: NodeJS.ProcessEnv): { first: boolean; act: string };
   parkedFile(input: object, env: NodeJS.ProcessEnv): string;
 }
-const { blockVerdict } = require('../stack/hooks/hook-prelude.js') as HookPrelude;
+const { blockVerdict } = require('../stack/hooks/hook-prelude.mts') as HookPrelude;
 
 // The containment every guard suite applies: an empty account dir, no ambient stack settings from the
 // session this suite may run inside (an installed checkout exports ALFRED_CODE_* into every tool call).
@@ -433,7 +433,7 @@ test('a protective block is answered at once - a guard that stalls after it cann
   assert.match(blockText(res), /recursive rm of a catastrophic/);
   assert.doesNotMatch(blockText(res), /COMMIT-GATE/, 'a guard after the protective block never ran');
   assert.deepStrictEqual(hooksOf(ledgerRows(dir)), ['guard-catastrophic-rm.js'], 'one row, the protective guard\'s own');
-  const prelude = require(path.join(HOOKS, 'hook-prelude.js'));
+  const prelude = require(path.join(HOOKS, 'hook-prelude.mts'));
   assert.deepStrictEqual([...shell.PROTECTIVE].sort(), shell.GUARDS.filter((g: string) => prelude.PROTECTIVE.has(g)).sort(),
     'the dispatcher\'s protective set is the prelude\'s, on the shell route');
 });
@@ -746,7 +746,7 @@ test('file-guards: the protective secret guard is answered at once, and a guard 
 // manifest order for its messages.
 test('both dispatchers run every protective guard before any other, the rest in manifest order', () => {
   const fg = require(FILES);
-  const prelude = require(path.join(HOOKS, 'hook-prelude.js'));
+  const prelude = require(path.join(HOOKS, 'hook-prelude.mts'));
   for (const [name, table, order, protective] of [['shell-guards', shell.GUARDS, shell.RUN_ORDER, shell.PROTECTIVE], ['file-guards', fg.NAMES, fg.RUN_ORDER, fg.PROTECTIVE]])
   {
     assert.deepStrictEqual([...order].sort(), [...table].sort(), `${name}: the run order holds every guard once`);
@@ -1544,7 +1544,7 @@ test('blockResult: a class and a route reach the verdict; a missing class reads 
 });
 
 test('parkAct: a nested guard writes no list row and no push marker', () => {
-  const { parkAct, parkedFile } = require('../stack/hooks/hook-prelude.js') as HookPrelude;
+  const { parkAct, parkedFile } = require('../stack/hooks/hook-prelude.mts') as HookPrelude;
   const { dir, env } = autoRunProject('nested-park');
   const input = { ...bashPayload('cat /somewhere/else', dir), session_id: 'nested-park' };
   const nested = parkAct(input, { guard: 'guard-x', cls: 'routine', reason: 'a reason' }, { ...env, ALFRED_CODE_GUARD_NESTED: '1' });

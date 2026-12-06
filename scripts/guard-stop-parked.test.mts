@@ -30,7 +30,7 @@ interface Prelude
     blockVerdict: (input: Payload, reason: string, options: BlockOptions) => { decision: string };
     markStopHeld: (hook: string, input: Payload, env: NodeJS.ProcessEnv) => void;
 }
-const prelude = require('../stack/hooks/hook-prelude.js') as Prelude;
+const prelude = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
 const LEAD = "Parked for you this run - print each under 'Left for you':";
 const ACT_ONE = 'cp notes.md ~/Desktop/notes.md';

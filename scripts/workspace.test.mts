@@ -792,7 +792,7 @@ test('keepRules: the process environment is untouched', () =>
         'const before = JSON.stringify(process.env);',
         `const got = ws.keepRules(${JSON.stringify(at('top/ws/api'))}, { env: ${JSON.stringify(env0)} });`,
         'const after = JSON.stringify(process.env);',
-        'const prelude = Object.keys(require.cache).some((k) => k.endsWith(\'hook-prelude.js\'));',
+        'const prelude = Object.keys(require.cache).some((k) => k.endsWith(\'hook-prelude.mts\'));',
         'process.stdout.write(JSON.stringify({ same: before === after, prelude, got }));',
     ].join('\n'));
     const env = { ...process.env };

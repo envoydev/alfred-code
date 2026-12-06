@@ -82,7 +82,7 @@ const path = require('path');
 /** @typedef {{ sub?: string | null | undefined, argv?: string[] | undefined, at?: number | undefined }} GitCall */
 /** @typedef {Omit<NonNullable<ReturnType<typeof import('./shell-writes.js').gitText>>, 'calls' | 'callDir'> & { calls: GitCall[], callDir: (call: GitCall) => string }} GitRead */
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 /** @type {(env: Env, suffix: string) => string | undefined} */
@@ -92,7 +92,7 @@ let unsetRepo = false;
 if (require.main === module) {
   let off = false;
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = require('./hook-prelude.mts');
     envOf = prelude.envOf;
     off = prelude.standDown('guard-catastrophic-rm');
     unsetRepo = prelude.neverSetUp();
@@ -100,7 +100,7 @@ if (require.main === module) {
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 /** @param {Env} [env] @returns {string} */
@@ -169,9 +169,9 @@ const RM_HARM = (c) =>
     }
     return null;
 };
-// Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.js gitSafe, audit 2026-10-20 H2) - the same two
+// Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.mts gitSafe, audit 2026-10-20 H2) - the same two
 // inline when the prelude is absent, since a protective read must not skip git or run a repository's own program.
-const gitSafe = (() => { try { return /** @type {GitSafe} */ (require('./hook-prelude.js').gitSafe); } catch { return /** @type {GitSafe} */ ((argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]); } })();
+const gitSafe = (() => { try { return /** @type {GitSafe} */ (require('./hook-prelude.mts').gitSafe); } catch { return /** @type {GitSafe} */ ((argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]); } })();
 
 // A recursive flag: --recursive, a short cluster of rm's own letters containing r/R (-r, -R, -rf,
 // -fr, -Rf, -rfv), or PowerShell's -Recurse and its prefixes. --force alone never recurses - and
@@ -951,7 +951,7 @@ function discardConsented(payload, groups, losses, gitIn, single)
     try { consent = /** @type {Consent} */ (/** @type {unknown} */ (require('./discard-consent.mts'))); } catch { return false; }
     /** @type {(text: string) => boolean} */
     let isHarness = () => false;
-    try { isHarness = require('./hook-prelude.js').harnessPrompt; } catch { /* no prelude: every typed row reads as typed */ }
+    try { isHarness = require('./hook-prelude.mts').harnessPrompt; } catch { /* no prelude: every typed row reads as typed */ }
     /** @param {Loss} loss @param {string} row */
     const diffOf = (loss, row) =>
     {
@@ -982,7 +982,7 @@ function discardConsented(payload, groups, losses, gitIn, single)
 /** @param {Payload} input @param {string} cls @param {string} text @param {string} [route] @returns {never} */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-catastrophic-rm', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-catastrophic-rm', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -1044,7 +1044,7 @@ function main()
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }
@@ -1237,7 +1237,7 @@ function main()
     }
     // Text the reader could not read (an alias git cannot answer, a subcommand xargs supplies, text past the scan budget
     // that names git) is judged as a whole-tree discard where the shell runs, as the scan budget promises
-    // (hook-prelude.js SCAN_LIMITS: 'never let through') - it passed unjudged before (audit 2026-10-08).
+    // (hook-prelude.mts SCAN_LIMITS: 'never let through') - it passed unjudged before (audit 2026-10-08).
     if (read.unreadAt >= 0)
     {
         const gitCwd = path.resolve(payload.cwd || root);

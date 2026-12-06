@@ -98,7 +98,7 @@ export function drift({ file = SHIPPED }: { file?: string } = {}): string[]
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     if (process.argv.includes('--write'))
     {
         try { fs.writeFileSync(SHIPPED, render(build())); }

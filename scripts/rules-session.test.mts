@@ -71,7 +71,7 @@ test('requiring the loader loads no prelude and no layout', () =>
 {
     // A child process: this file's own process loads the prelude for other tests.
     const code = `require(${JSON.stringify(LOADER)}); process.stdout.write(Object.keys(require.cache)`
-        + '.filter((f) => /hook-prelude\\.js$|layout\\.mts$/.test(f)).join())';
+        + '.filter((f) => /hook-prelude\\.mts$|layout\\.mts$/.test(f)).join())';
     assert.strictEqual(execFileSync(process.execPath, ['-e', code], { encoding: 'utf8' }), '');
 });
 
@@ -1097,7 +1097,7 @@ test('start: a marked folder with no install prints nothing, on a Claude Code an
     }
 });
 
-// W3 Task 6 [F12]: the installer hands the loader a stub prelude, so it walks with that and loads no hook-prelude.js.
+// W3 Task 6 [F12]: the installer hands the loader a stub prelude, so it walks with that and loads no hook-prelude.mts.
 test('rulesFor: a prelude handed in is the one it walks with', () =>
 {
     const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-prelude-')));

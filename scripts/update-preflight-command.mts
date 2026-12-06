@@ -344,7 +344,7 @@ function changedHere(compareLines: string[], { claudeDir, stampFile, settings, r
     const seatsOnCore = [null, 'plugin'].includes(stamp.readSeatsRoute(stampFile));
     const hooksRoute = stamp.readHooksRoute(stampFile);
     const hooksOnPlugin = hooksRoute ? hooksRoute === 'plugin' : Boolean(routes && routes.hooks);
-    const { hookDisabled } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const { hookDisabled } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const has = (...p: string[]) => fs.existsSync(path.join(claudeDir, ...p));
     const here = {
         skills: [...seen.skills].filter((n) => has('skills', n, 'SKILL.md')),
@@ -497,7 +497,7 @@ function newItemLines({ root, claudeDir, snapshot, settings, stampFile, compareL
     let hasHooks = false;
     try { hasHooks = fs.readdirSync(hooksDir).some((f) => /^(guard-|docs-session|memory-session|instrument-).*\.js$/.test(f)); } catch { hasHooks = false; }
     // The walk's None held across a release: every hook the LAST release shipped is switched off.
-    const { hookDisabled } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
+    const { hookDisabled } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const hooksOff = String(env.ALFRED_CODE_HOOKS_OFF || '');
     let shippedBefore: string[] = [];
     try { shippedBefore = ((/^shipped-hooks: (.*)$/m.exec(fs.readFileSync(stampFile, 'utf8')) || [])[1] || '').split(',').filter(Boolean); } catch { shippedBefore = []; }
@@ -828,5 +828,5 @@ function main(): void
     process.exit(typeof res.status === 'number' ? res.status : 3);
 }
 
-(require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+(require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
 main();

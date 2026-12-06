@@ -87,7 +87,7 @@ export const TAIL_MS = 120000;
 // The docs caps (spec 4.3): a file past 1 MB, or one that would take the docs past 20 MB, is capped - named, not copied.
 const DOC_CAP = 1048576;
 const DOCS_TOTAL = 20971520;
-// hook-prelude.js sweepStale removes a per-session file untouched for 7 days.
+// hook-prelude.mts sweepStale removes a per-session file untouched for 7 days.
 const SWEEP_MS = 604800000;
 // The bundle's top-level second copies of the two ledgers (spec 4.2), under the names audit.md and the analyzer read.
 const SECOND_COPIES = [['hook-blocks', 'hook-blocks'], ['tools-usage', 'tool-usage']];

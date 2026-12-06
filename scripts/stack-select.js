@@ -1053,6 +1053,6 @@ module.exports = { computeClosure, withAlways, normalizeInventory, evaluatePrere
 
 if (require.main === module)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../stack/hooks/hook-prelude.mts').blockingStdio();
     main(process.argv.slice(2));
 }

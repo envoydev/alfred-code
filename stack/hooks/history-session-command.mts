@@ -16,7 +16,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./history-session.js', import.meta.url
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of hook-prelude.js this file reads, and of the payload the hook gets on stdin.
+// The members of hook-prelude.mts this file reads, and of the payload the hook gets on stdin.
 interface Prelude
 {
   envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
@@ -32,7 +32,7 @@ type HistoryModule = typeof import('./history-command.mts');
 type StatusModule = typeof import('./session-status.mts');
 type TurnCheckModule = typeof import('./check-turn-build-command.mts');
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open: no prelude runs the hook - envOf falls back to the bare ALFRED_CODE_ read
 // (pre-2.0.0 behaviour) the same way.
 let envOf: Prelude['envOf'] = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
@@ -40,7 +40,7 @@ let envOf: Prelude['envOf'] = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 let historyOff = false;
 if (IS_MAIN) {
   try {
-    const prelude = require('./hook-prelude.js') as Prelude;
+    const prelude = require('./hook-prelude.mts') as Prelude;
     envOf = prelude.envOf;
     historyOff = prelude.standDown('history-session');
   } catch { /* an install without the prelude runs the hook unchanged */ }
@@ -95,9 +95,9 @@ function history(payload: Payload): HistoryResult {
   try { H = require(path.join(import.meta.dirname, 'history.js')) as HistoryModule; } catch { return NONE; }
   const count = H.historyCount(envOf(process.env, 'HISTORY'));
   if (!count) return NONE;
-  // GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+  // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
   let cursorOff = false;
-  try { cursorOff = (require('./hook-prelude.js') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+  try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
   if (cursorOff) return NONE;
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const event = payload.hook_event_name || '';
@@ -121,7 +121,7 @@ function history(payload: Payload): HistoryResult {
 function status(payload: Payload, entry: HistoryResult['entry']): string {
   if (historyOff) return '';
   let cursorOff = false;
-  try { cursorOff = (require('./hook-prelude.js') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+  try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
   if (cursorOff) return '';
   try {
     const S = require(path.join(import.meta.dirname, 'session-status.mts')) as StatusModule;

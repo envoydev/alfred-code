@@ -137,7 +137,7 @@ const readText = (file: string): string | null => { try { return fs.readFileSync
 
 // ---------------------------------------------------------------- the docs root
 
-// This script ships inside a skill with no hook-prelude.js beside it, so it reads the settings itself: the environment,
+// This script ships inside a skill with no hook-prelude.mts beside it, so it reads the settings itself: the environment,
 // then settings.local.json over settings.json (R99). The docs root is <data root>/docs (2.8.0, the user's ruling of
 // 2026-10-20); a leftover ALFRED_CODE_DOCS_PATH, which an update moves and removes, is still read first for the 2.x line.
 export function setting(projectRoot: string, key: string): string | undefined
@@ -164,7 +164,7 @@ const prefsDir = (projectRoot: string): string => path.resolve(projectRoot, docs
 // store (audit 2026-10-21 PF-1); lint names it.
 const isLink = (file: string): boolean => { try { return fs.lstatSync(file).isSymbolicLink(); } catch { return false; } };
 
-// The main checkout of a linked worktree, read from git's own files as the hooks read it (hook-prelude.js checkoutsOf),
+// The main checkout of a linked worktree, read from git's own files as the hooks read it (hook-prelude.mts checkoutsOf),
 // or null: the `.git` file's `gitdir:`, then that dir's `commondir`.
 function mainCheckout(projectRoot: string): string | null
 {

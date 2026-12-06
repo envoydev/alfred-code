@@ -68,27 +68,27 @@ const path = require('path');
  * @property {Record<string, string>} HOOK_RENAMED
  */
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way.
 /** @type {(env: Record<string, string | undefined>, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
-// The stand-downs are read (the prelude's gate contract, which hook-prelude.test.js holds every hook to) and none is
+// The stand-downs are read (the prelude's gate contract, which hook-prelude.test.mts holds every hook to) and none is
 // applied: the guard switch-off half (SYS-01, below) holds under every one of them. R86: a repo never set up gets no
 // block row from that half.
 let off = false;
 let unsetRepo = false;
 if (require.main === module) {
   try {
-    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js')));
+    const prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts')));
     envOf = prelude.envOf;
     off = prelude.standDown('guard-config-protection');
     unsetRepo = prelude.neverSetUp();
   } catch { /* an install without the prelude runs the hook unchanged */ }
 }
 
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
@@ -117,9 +117,9 @@ function stripJsonComments(s) {
 let payload;
 try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
 if (!payload || typeof payload !== 'object') process.exit(0);
-// GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards - read for the contract; SYS-01 holds under it.
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - read for the contract; SYS-01 holds under it.
 let cursorOff = false;
-try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
+try { cursorOff = require('./hook-prelude.mts').cursorStandDown(payload, __filename); } catch { /* no prelude: run */ }
 
     // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
     // A block costs a whole turn - the stderr goes back to the model and the work is re-done - so a
@@ -161,7 +161,7 @@ try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filena
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))).verdictFields(); } catch { return {}; } })(),
                     }) + '\n');
                 }
                 catch { /* telemetry is never allowed to break the gate */ }
@@ -174,7 +174,7 @@ try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filena
 /** @param {Payload} input @param {string} cls @param {string} text @param {unknown} [route] */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-config-protection', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-config-protection', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -293,16 +293,16 @@ const real = (p) => {
 /** @type {typeof import('./layout.mts') | null} */
 let layout = null;
 try { layout = require('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
-// The prelude (hook-prelude.js) supplies PROTECTIVE and HOOK_RENAMED below; with no prelude PROTECTIVE falls back to a fixed list and HOOK_RENAMED to none.
+// The prelude (hook-prelude.mts) supplies PROTECTIVE and HOOK_RENAMED below; with no prelude PROTECTIVE falls back to a fixed list and HOOK_RENAMED to none.
 /** @type {Prelude | null} */
 let prelude = null;
-try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { prelude = null; }
+try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.mts'))); } catch { prelude = null; }
 
 // ---- SYS-01 (system audit 2026-11-03, BLOCKER): a write that switches a PROTECTIVE guard off --------------------------
-// The hooks read their off-list (the HOOKS_OFF csv) from the settings `env` (hook-prelude.js GATE 1: layout.mts applies the project's
+// The hooks read their off-list (the HOOKS_OFF csv) from the settings `env` (hook-prelude.mts GATE 1: layout.mts applies the project's
 // settings.local.json and settings.json at every hook start, and Claude Code hands each hook the env of the user, project,
 // local - the repository root's since 2.1.211 - and managed files), and Claude Code's `disableAllHooks: true` stands every
-// hook down. So a write adding the rm, secret or force-push guard (hook-prelude.js PROTECTIVE) to the csv, or
+// hook down. So a write adding the rm, secret or force-push guard (hook-prelude.mts PROTECTIVE) to the csv, or
 // setting disableAllHooks, stood that guard down from the next call on, and no guard judged it (replayed under
 // bypassPermissions). Such a write is asked about (a deny where nobody can answer) on every route this guard covers - a file tool and a filesystem
 // server judged on the file it leaves, a shell write on the JSON it carries (a heredoc body, a quoted literal, a copied
@@ -361,7 +361,7 @@ function settingsAt(abs) {
 const readOr = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 /** @param {unknown} e @returns {string} */
 const offEntry = (e) => { const n = String(e).trim().toLowerCase().replace(/\.js$/, ''); return RENAMED_HOOKS[n] || n; };
-// THE COPIED TWIN (review fix pass run B M2): hook-prelude.js yieldToCopiedTwin stands a plugin hook down beside a copy at
+// THE COPIED TWIN (review fix pass run B M2): hook-prelude.mts yieldToCopiedTwin stands a plugin hook down beside a copy at
 // `<project>/.claude/hooks/<hook>.js` that a project settings entry wires - the copy route's own shape. A hooks entry
 // naming the shell or file dispatcher, a protective guard or the cross-project guard (whose transcript rule every
 // security receipt rests on) under `.claude/hooks/` therefore switches the plugin's guard off once the file is there,
@@ -452,7 +452,7 @@ const switchedOff = (file, before, after) => {
   return added.length || twins.length || (after.all && !before.all) || core ? { ...file, added, twins, all: after.all && !before.all, core } : null;
 };
 // The plugin route is live when this run is the plugin's copy (Claude Code sets CLAUDE_PLUGIN_ROOT for a plugin hook) and
-// not the project's own copy under an inherited root - hook-prelude.js yieldToCopiedTwin's test.
+// not the project's own copy under an inherited root - hook-prelude.mts yieldToCopiedTwin's test.
 const HOOKS_DIR = path.join(ROOT, '.claude', 'hooks');
 const pluginLive = () => Boolean(process.env.CLAUDE_PLUGIN_ROOT) && foldCase(real(__dirname)) !== foldCase(real(HOOKS_DIR));
 // The guarded hook a path is a copied twin of, as { abs, shown, name, twinFile } - only while the plugin route is live:
@@ -1151,7 +1151,7 @@ function storeWrite() {
   if (file) {
     const clearList = /[\\/]\.sensitive-paths$/i.test(file);
     let cursor = false;
-    try { cursor = require('./hook-prelude.js').cursorHost(payload); } catch { cursor = typeof payload.cursor_version === 'string'; }
+    try { cursor = require('./hook-prelude.mts').cursorHost(payload); } catch { cursor = typeof payload.cursor_version === 'string'; }
     if (cursor) blockCall(payload, 'critical', `hand this edit to the user: ${file} is ${clearList ? 'the data-class guard\'s list of cleared paths' : 'a project rule source'}`);
     const reason = clearList
       ? `${file} is your list of sensitive and cleared paths for the data-class guard - a '!' line lets a dump or document be read without asking. Confirm this write only if you made this change.`

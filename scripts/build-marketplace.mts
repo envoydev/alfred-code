@@ -30,7 +30,7 @@ import { createRequire } from 'node:module';
 import pluginPlacement from './plugin-placement.js';
 import installSettings from './install/settings.js';
 import { loadManifest } from './install/manifest.mts';
-import hookPrelude from '../stack/hooks/hook-prelude.js';
+import * as hookPrelude from '../stack/hooks/hook-prelude.mts';
 import * as shellGuards from '../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../stack/hooks/file-guards-command.mts';
 import * as historySession from '../stack/hooks/history-session-command.mts';
@@ -127,7 +127,7 @@ export function coreEntry(options: BuildOptions = {}): CoreEntry
         license: 'MIT',
         keywords: ['setup', 'installer', 'skills', 'agents', 'hooks', 'bootstrap'],
         // One /config row for the whole hook set, per user (pluginConfigs lives in the account settings
-        // only). hook-prelude.js reads it as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE; a project's
+        // only). hook-prelude.mts reads it as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE; a project's
         // ALFRED_CODE_HOOKS_OFF still wins. A plain string, NOT an `options` picker: a plugin declaring
         // `options` on any field does not load at all on Claude Code before v2.1.271
         // (code.claude.com/docs/en/plugins-reference), and the core carries every guard. The prelude reads
@@ -353,7 +353,7 @@ function main(argv: string[]): number
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
     catch (err) { console.error(String((err instanceof Error ? err.message : undefined) || err)); process.exit(1); }
 }

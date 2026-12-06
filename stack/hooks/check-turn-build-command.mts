@@ -52,7 +52,7 @@ interface StopPayload
   transcript_path?: string;
   stop_hook_active?: boolean;
 }
-// The members of hook-prelude.js this file reads: all but envOf are feature-detected, since a skewed copy may lack them.
+// The members of hook-prelude.mts this file reads: all but envOf are feature-detected, since a skewed copy may lack them.
 interface Prelude
 {
   envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
@@ -208,18 +208,18 @@ export function sessionStartMs(transcript: string): number
 const PASS: StopResult = Object.freeze({ code: 0, stderr: '' });
 export function stopCheck(rawPayload: unknown): StopResult
 {
-  // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in
+  // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in
   // every hook. Fail-open: envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour: 'an
-  // install without the prelude runs the hook unchanged') when hook-prelude.js cannot be loaded - a
+  // install without the prelude runs the hook unchanged') when hook-prelude.mts cannot be loaded - a
   // skewed copy (a newer hook beside an older/missing engine) must still orient, not crash.
   let envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => env[`ALFRED_CODE_${suffix}`];
   let switchOn = (suffix: string): boolean => String(envOf(process.env, suffix) || '').trim() === '1';
-  // The Stop chain (hook-prelude.js stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
+  // The Stop chain (hook-prelude.mts stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
   let stopHeld = (input: StopPayload): boolean => !!(input && input.stop_hook_active);
   let markHeld = (input: StopPayload): void => { void input; };
   try
   {
-    const prelude = require('./hook-prelude.js') as Prelude;
+    const prelude = require('./hook-prelude.mts') as Prelude;
     envOf = prelude.envOf;
     if (prelude.stopHeldThisCycle)
     {
@@ -237,9 +237,9 @@ export function stopCheck(rawPayload: unknown): StopResult
   if (!switchOn('TURN_CHECK')) return PASS;
   if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return PASS;
   const payload = rawPayload as StopPayload;
-  // GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards.
+  // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards.
   let cursorOff = false;
-  try { cursorOff = (require('./hook-prelude.js') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+  try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
   if (cursorOff) return PASS;
   const event = payload.hook_event_name;
   const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd());
@@ -257,7 +257,7 @@ export function stopCheck(rawPayload: unknown): StopResult
   if (event !== 'Stop') return PASS;
   // The continuation after OUR block passes and leaves the marker where the blocked Stop set it, so the fix-up edits
   // are the next turn's check - once per turn. One a sibling Stop hook caused is checked: its fix-up edits are this
-  // turn's (hook-prelude.js, the Stop chain - audit 2026-10-08 S1).
+  // turn's (hook-prelude.mts, the Stop chain - audit 2026-10-08 S1).
   if (stopHeld(payload)) return PASS;
 
   // This turn began at the previous Stop's marker, or - the session's first Stop - when the session began. The marker
@@ -268,7 +268,7 @@ export function stopCheck(rawPayload: unknown): StopResult
   {
     fs.mkdirSync(path.dirname(marker), { recursive: true });
     fs.writeFileSync(marker, `${new Date().toISOString()}\n`);
-    const prelude = require('./hook-prelude.js') as Prelude;
+    const prelude = require('./hook-prelude.mts') as Prelude;
     if (typeof prelude.sweepStale === 'function') prelude.sweepStale(path.dirname(marker), 'turn-check-');
   }
   catch { /* no marker: the next Stop measures from the session start again */ }

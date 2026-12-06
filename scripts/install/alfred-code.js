@@ -76,7 +76,7 @@ const { RUN_SESSION_FILE, SESSION_ENV } = require('./run-session-constants.mts')
 const { readJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { envMigrations } = require('./env-migrations.mts');
 const { BRAND, marketOf, movedCatalog } = require('./brand.mts');
-const { envOf, hookDisabled } = require('../../stack/hooks/hook-prelude.js');
+const { envOf, hookDisabled } = require('../../stack/hooks/hook-prelude.mts');
 
 const USAGE = `alfred-code - install or update the Claude Code stack into a project.
 
@@ -142,7 +142,7 @@ const NAV_CONTEXT = 'navigation-context.yml';
 // What only a COPIED hook loads - the engines inline their own helpers and a plugin hook loads these
 // from its own root - so the copy route ships them and the plugin route removes them with the hooks.
 // shell-guards.js and file-guards.js are the dispatchers the copy route wires for the picked shell and file guards (no catalog row).
-const HOOK_MODULES = ['hook-prelude.js', 'asked-calls.mts', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'forge-lexicon.json', 'shell-guards.js', 'shell-guards-command.mts',
+const HOOK_MODULES = ['hook-prelude.mts', 'asked-calls.mts', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'forge-lexicon.json', 'shell-guards.js', 'shell-guards-command.mts',
     'file-guards.js', 'file-guards-command.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'forge-session-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'rules-session-command.mts'];
 // The one rule copy.stampDocsRoot rewrites in place, after copyLibrary already hashed it - its
 // bare name, matching a copyLibrary/stamp key (no .md).
@@ -3132,7 +3132,7 @@ function runSelectionPlugins(ctx)
 
 if (require.main === module)
 {
-    require('../../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../../stack/hooks/hook-prelude.mts').blockingStdio();
     process.exitCode = main(process.argv.slice(2), process.env, {
         out: (s) => process.stdout.write(s),
         err: (s) => process.stderr.write(s),

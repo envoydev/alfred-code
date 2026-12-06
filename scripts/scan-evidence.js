@@ -639,6 +639,6 @@ module.exports = { scan, walk, matchesPackage, basenameMatches, majorOf, findVer
 
 if (require.main === module)
 {
-    require('../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../stack/hooks/hook-prelude.mts').blockingStdio();
     main(process.argv.slice(2));
 }

@@ -1,4 +1,4 @@
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way.
@@ -10,7 +10,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./instrument-tool-usage.js', import.me
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of hook-prelude.js, layout.mts and the event this file reads.
+// The members of hook-prelude.mts, layout.mts and the event this file reads.
 interface Prelude
 {
   envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
@@ -32,7 +32,7 @@ interface PluginManifest { name?: unknown; version?: unknown }
 let envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => env[`ALFRED_CODE_${suffix}`];
 if (IS_MAIN) {
   try {
-    const prelude = require('./hook-prelude.js') as Prelude;
+    const prelude = require('./hook-prelude.mts') as Prelude;
     envOf = prelude.envOf;
     if (prelude.standDown('instrument-tool-usage')) process.exit(0);
   } catch { /* an install without the prelude runs the hook unchanged */ }
@@ -63,7 +63,7 @@ if (IS_MAIN) {
 // Code build propagates PreToolUse into dispatched subagents, their internal Skill / MCP
 // calls are captured too - verify coverage against a known run before trusting a tally.
 
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
@@ -103,9 +103,9 @@ process.stdin.on('end', () => {
     const ev = JSON.parse(raw || '{}') as ToolEvent;
     const tool = ev.tool_name || '';
     if (!tool) { process.exit(0); }
-    // GATE 6 (hook-prelude.js): a Cursor payload runs only the protective guards.
+    // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards.
     let cursorOff = false;
-    try { cursorOff = (require('./hook-prelude.js') as Prelude).cursorStandDown(ev, ENTRY_FILE); } catch { /* no prelude: run */ }
+    try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(ev, ENTRY_FILE); } catch { /* no prelude: run */ }
     if (cursorOff) process.exit(0);
     const input = ev.tool_input || {};
     // Every tool call is logged (built-ins like Read/Edit/Grep/Bash/Task + Skill + mcp__*).

@@ -76,9 +76,9 @@ const fmt = (n) => {
 const approxTok = (chars) => Math.round(chars / 4);
 const sharePct = (part, whole) => `${((100 * part) / whole).toFixed(1)}%`;
 const ACTIVITY_ROW_TYPES = new Set(['user', 'assistant', 'system', 'attachment']);
-// Claude Code's idle compaction (hook-prelude.js idleByTiming): about an hour after the last reply, before the prompt
+// Claude Code's idle compaction (hook-prelude.mts idleByTiming): about an hour after the last reply, before the prompt
 // cache expires - no context limit, so the report labels it and keeps it out of the session span.
-const { idleByTiming, idleFloor, isIdleNotice, localOnlyRow } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js'));
+const { idleByTiming, idleFloor, isIdleNotice, localOnlyRow } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.mts'));
 const { usageScope, sessionsDirOf } = require('./usage-scope.mts');
 // The stack's orchestration flows and their phases (guard-fresh-session-start.js ORCHESTRATION, skills half): a Skill
 // call of one of these opens a phase; any other skill loaded while one is open serves it.
@@ -3754,7 +3754,7 @@ function settingsEnvsOf(root) {
 }
 // One stack setting (`DOCS_PATH`) as `envs` answer it: the first non-empty value, else undefined.
 const settingIn = (envs, suffix) => {
-  const { envOf } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js'));
+  const { envOf } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.mts'));
   return envs.map((env) => envOf(env, suffix)).find((v) => v !== undefined && v !== '');
 };
 // The probe tallies a rollup sums, and the lines one sum prints - the conditions of the totals' own lines.
@@ -3768,7 +3768,7 @@ const probeLines = (p) => [
 // `sessions`: a folder, walked, or a list of transcript files (one project of the usage scope).
 // `launch`: whether this run's own env answers after the settings - the start project's, never another member's (3.12 #4).
 function turnCheckAdvice(sessions, projectRoot, exclude = new Map(), { launch = true } = {}) {
-  const { envOf, hookProfile, CORE_PLUGIN } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.js'));
+  const { envOf, hookProfile, CORE_PLUGIN } = require(path.join(__dirname, '..', 'stack', 'hooks', 'hook-prelude.mts'));
   const root = path.resolve(projectRoot);
   const account = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   const readSettings = (f) => { try { const d = parseJson(fs.readFileSync(f, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
@@ -5440,6 +5440,6 @@ async function runAnalysis() {
 // it must define its functions and do nothing else - otherwise the require prints the usage
 // line and exits 1 before a single assertion runs.
 if (require.main === module) {
-  require('../stack/hooks/hook-prelude.js').blockingStdio();
+  require('../stack/hooks/hook-prelude.mts').blockingStdio();
   main().catch((e) => { console.error(e.message); process.exit(1); });
 }

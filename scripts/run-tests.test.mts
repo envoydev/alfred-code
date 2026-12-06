@@ -16,7 +16,7 @@ function fixture({ tests = ['a', 'b', 'c', 'nested/d'], mtsTests = [] }: { tests
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(path.join(root, 'stack', 'hooks'), { recursive: true });
   for (const file of ['run-tests.mts', 'hook-test-env.mts']) fs.copyFileSync(path.join(import.meta.dirname, file), path.join(root, 'scripts', file));
-  for (const file of ['hook-prelude.js', 'layout.mts', 'workspace-file.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(root, 'stack', 'hooks', file));
+  for (const file of ['hook-prelude.mts', 'layout.mts', 'workspace-file.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(root, 'stack', 'hooks', file));
   for (const name of tests) {
     const file = path.join(root, 'scripts', `${name}.test.js`);
     fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -42,14 +42,14 @@ const pathMod = require('path');
 /** @typedef {{ branch?: unknown, kind?: unknown, [field: string]: unknown }} LedgerDetail */
 /** @typedef {ReturnType<typeof import('./shell-writes.js').parseShell> & { cds: Array<{ index: number }> }} ParsedShell */
 /**
- * @typedef {object} PreludeAsk - what hook-prelude.js adds to its exports with Object.assign, which a type check does not read
+ * @typedef {object} PreludeAsk - what hook-prelude.mts adds to its exports with Object.assign, which a type check does not read
  * @property {(payload: Payload, env: Env) => boolean} canAsk
  * @property {(payload: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => { hookSpecificOutput?: unknown }} blockVerdict
  * @property {(input: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => unknown} askOrBlock
  * @property {(input: Payload, verdict: unknown) => number} blockExitCode
  * @property {() => object} verdictFields
  */
-/** @typedef {typeof import('./hook-prelude.js') & PreludeAsk} Prelude */
+/** @typedef {typeof import('./hook-prelude.mts') & PreludeAsk} Prelude */
 /** @typedef {{ mod: SecretChain | null }} SecretChainCache */
 /** @typedef {{ list: DenyStore[] | undefined }} DenyStoresCache */
 /** @typedef {Record<string, unknown>} JsonObject */
@@ -76,7 +76,7 @@ const pathMod = require('path');
  * @property {string} [transcript_path]
  */
 
-// STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
 /** @type {(env: Env, suffix: string) => string | undefined} */
@@ -88,7 +88,7 @@ let twinYield = null;
 if (require.main === module) {
   let off = false;
   try {
-    const prelude = require('./hook-prelude.js');
+    const prelude = require('./hook-prelude.mts');
     envOf = prelude.envOf;
     // The twin yield waits for the payload's session (E-batch final review M1): a twin wired mid-session never stands it down.
     off = prelude.standDown('guard-secret-value', undefined, undefined, { twin: false });
@@ -98,7 +98,7 @@ if (require.main === module) {
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
+// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
@@ -1944,8 +1944,7 @@ if (payload.hook_event_name === 'SessionStart') {
     let exposed = '';
     try {
       if (file) {
-        // @ts-expect-error - gitSafe returns an array where spawnSync's spread needs a tuple, and the hook-prelude test reads this call as written; typing gitSafe's return as a tuple removes it
-        const r = require('child_process').spawnSync(...require('./hook-prelude.js').gitSafe(['check-ignore', '-q', '--', pathMod.basename(file)], { cwd: pathMod.dirname(file), timeout: 5000, stdio: 'ignore' }));
+        const r = require('child_process').spawnSync(...require('./hook-prelude.mts').gitSafe(['check-ignore', '-q', '--', pathMod.basename(file)], { cwd: pathMod.dirname(file), timeout: 5000, stdio: 'ignore' }));
         if (r.status === 1) exposed = ` WARNING: git does not ignore ${rel} (or it is tracked) - a commit publishes every value; tell the user to add it to .gitignore, and to untrack it with git rm --cached if it is tracked.`;
       }
     } catch { /* no git: nothing to commit it with */ }
@@ -2001,7 +2000,7 @@ if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) de
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return /** @type {Prelude} */ (require('./hook-prelude.js')).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (require('./hook-prelude.mts')).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -2014,7 +2013,7 @@ if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) de
 // (R54), like a block. Best-effort - a lost row is a lost measurement, never a changed verdict. The payload's
 // `permission_mode` rides along (audit 2026-10-10 C09), with the actor, the call id and, on a Cursor payload, `host: 'cursor'`.
 let onCursor = false;
-try { onCursor = Boolean(require('./hook-prelude.js').cursorHost(payload)); } catch { /* no prelude: Claude Code */ }
+try { onCursor = Boolean(require('./hook-prelude.mts').cursorHost(payload)); } catch { /* no prelude: Claude Code */ }
 /**
  * @param {string} mode
  * @param {LedgerDetail} detail
@@ -2296,7 +2295,7 @@ const input = payload.tool_input || {};
  */
 function blockCall(input, cls, text, route) {
   let code = 2;
-  try { const p = /** @type {Prelude} */ (require('./hook-prelude.js')); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-secret-value', cls, route })); }
+  try { const p = /** @type {Prelude} */ (require('./hook-prelude.mts')); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-secret-value', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -2323,7 +2322,7 @@ const presenceHint = (file) =>
 /** @type {(name?: unknown) => boolean} */
 let isShellTool = () => typeof input.command === 'string';
 try { ({ isShellTool } = require(pathMod.join(__dirname, 'shell-writes.js'))); } catch { /* see above */ }
-// SHORT-LIVED LINKS (hook-prelude.js shortLivedLinks, the user's ruling 2026-10-14): a token in a link's query whose
+// SHORT-LIVED LINKS (hook-prelude.mts shortLivedLinks, the user's ruling 2026-10-14): a token in a link's query whose
 // link states an hour or less - a Jira media `?token=<JWT>`, an S3 presigned URL - is that link's own capability, and a
 // FETCH of it sends it only to the host that issued it. So a command whose every step naming such a token is a fetch OF
 // that link - the step's first URL carries it, so `curl https://other -d 'u=<link>'` is no such fetch - passes the
@@ -2333,7 +2332,7 @@ try { ({ isShellTool } = require(pathMod.join(__dirname, 'shell-writes.js'))); }
 let shortLivedLinks = () => [];
 /** @type {(text: string) => string} */
 let withoutShortLived = (text) => text;
-try { ({ shortLivedLinks, withoutShortLived } = require(pathMod.join(__dirname, 'hook-prelude.js'))); } catch { /* blocks as before */ }
+try { ({ shortLivedLinks, withoutShortLived } = require(pathMod.join(__dirname, 'hook-prelude.mts'))); } catch { /* blocks as before */ }
 const FETCH_STEP_RE = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:sudo|nohup|time|command|exec|timeout\s+\S+)\s+)*(?:curl|wget|xh|https?|Invoke-WebRequest|iwr|Invoke-RestMethod|irm)(?:\.exe)?(?=\s)/i;
 /**
  * @param {string} raw
@@ -2377,7 +2376,7 @@ const MASKER_FLOOR = '2.1.322';
  * @returns {unknown}
  */
 function clientVersion(p) {
-  try { return typeof p.transcript_path === 'string' && p.transcript_path ? require('./hook-prelude.js').transcriptField(p.transcript_path, 'version') : null; } catch { return null; }
+  try { return typeof p.transcript_path === 'string' && p.transcript_path ? require('./hook-prelude.mts').transcriptField(p.transcript_path, 'version') : null; } catch { return null; }
 }
 /**
  * @param {unknown} version
@@ -2678,13 +2677,13 @@ function askOrDeny(file, key) {
   const what = `holds a credential under \`${key}\``;
   const presence = `node "${__filename}" --presence "${file}" [KEY ...]`;
   let nobody = true; // no prelude reads as nobody: deny
-  try { nobody = !/** @type {Prelude} */ (require('./hook-prelude.js')).canAsk(payload, process.env); } catch { /* no prelude: deny */ }
+  try { nobody = !/** @type {Prelude} */ (require('./hook-prelude.mts')).canAsk(payload, process.env); } catch { /* no prelude: deny */ }
   if (nobody) refuse('route', `Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`, presence);
   // The exit wrapper writes this block's ONE row - the decision, the class and the call id - with this branch as its detail;
   // the stop contract reads an ask there as the consent to the Read (askedExposure).
   global.BLOCK_DETAIL = { branch: 'read', file: pathMod.basename(file) };
   // The helper's own prompt (its label, its recommendation, the presence route for the model on a decline) around this sentence.
-  const verdict = /** @type {Prelude} */ (require('./hook-prelude.js')).blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${__filename}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
+  const verdict = /** @type {Prelude} */ (require('./hook-prelude.mts')).blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${__filename}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
   process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   process.exit(0);
 }

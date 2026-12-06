@@ -9,7 +9,7 @@ const test = require('node:test');
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 require('./hook-test-env.mts').isolateHookSuite();
 const { verdictResult } = require('./hook-test-env.mts');
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.js unattended()
+delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 const assert = require('node:assert');
 const { readClaudeDocs } = require('./claude-docs.mts');
 const fs = require('node:fs');

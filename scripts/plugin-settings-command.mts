@@ -392,6 +392,6 @@ export function main(argv: string[]): number
 
 if (IS_MAIN)
 {
-    (require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js')).blockingStdio();
+    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     process.exit(main(process.argv.slice(2)));
 }

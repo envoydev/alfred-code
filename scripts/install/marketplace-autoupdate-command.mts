@@ -236,7 +236,7 @@ export function applyAutoUpdate({ value, ...opts }: StateOptions & { value?: boo
 
 if (IS_MAIN)
 {
-    require('../../stack/hooks/hook-prelude.js').blockingStdio();
+    require('../../stack/hooks/hook-prelude.mts').blockingStdio();
     const argv = process.argv.slice(2);
     const flag = (name: string): string | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
     const modes = ['--check', '--apply', '--decline'].filter((m) => argv.includes(m));
