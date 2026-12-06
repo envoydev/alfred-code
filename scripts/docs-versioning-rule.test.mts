@@ -3,7 +3,7 @@
 // of git - no domain is tracked AND either (a) a domain exists or (b) git ignores the docs root - and 'git'
 // otherwise, a fresh project whose docs root is not ignored included. The rule is written in three languages: the
 // engine's fallback (stack/hooks/docs.js keptOutOfGit), the re-probe (scripts/stamp-docs-root.js), and the Node
-// seed's own (scripts/install/docs.js, composed with the settings writer that stores it). Nothing but this table
+// seed's own (scripts/install/docs.mts, composed with the settings writer that stores it). Nothing but this table
 // makes them one rule: every scenario is built from scratch for every home, run through it end to end, and the value
 // each home lands on is READ back - from the engine's own resolver, and from settings.json for the other two.
 import test from 'node:test';
@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite } from './hook-test-env.mts';
-import installDocs from './install/docs.js';
+import * as installDocs from './install/docs.mts';
 import ENV_CATALOG from '../meta/environment.json' with { type: 'json' };
 import MIGRATIONS from '../meta/migrations.json' with { type: 'json' };
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.

@@ -33,7 +33,7 @@ import { USER_OFF_WINS, corePluginOn, rowsOn } from './plugins-command.mts';
 import type { RouteFlags as Routes, IsOn, Logger } from './plugins-command.mts';
 import { stackNames } from './manifest.mts';
 import type { Layer, Picks as Lists, Graph, GraphNode } from '../stack-select-command.mts';
-import type { Keys } from './docs.js';
+import type { Keys } from './docs.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -706,7 +706,7 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
     const plan: PlanRow[] = [];
     const nameFiles = p ? files || instructionFiles(projectRoot) : [];
     const keyed = keys.length ? keyFiles || instructionFiles(projectRoot) : [];
-    const docs = keyed.length ? require('./docs.js') as typeof import('./docs.js') : null;
+    const docs = keyed.length ? require('./docs.mts') as typeof import('./docs.mts') : null;
     for (const file of [...new Set([...nameFiles, ...keyed])])
     {
         let text: string;
@@ -734,7 +734,7 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
 // a plan, the work folders, the user's own USER-AWARENESS.md.
 export function foreignRefFiles(projectRoot: string, docsBase: string): string[]
 {
-    const own = new Set((require('./docs.js') as typeof import('./docs.js')).respellTargets(docsBase));
+    const own = new Set((require('./docs.mts') as typeof import('./docs.mts')).respellTargets(docsBase));
     const out: string[] = [];
     const walk = (dir: string) =>
     {

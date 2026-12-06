@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as dataRoot from '../stack/mcp/data-root.mts';
-import docsModule from './install/docs.js';
+import * as docsModule from './install/docs.mts';
 import { ownNotice, trackedNotice } from './install/agent-folders/constants.mts';
 import { apply } from './install/agent-folders/effects.mts';
 import { folderPlan } from './install/agent-folders/plan.mts';

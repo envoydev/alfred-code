@@ -93,12 +93,12 @@ test('what only looks like a path is not judged - refs, MIME types, members, nam
     assert.deepStrictEqual(run(root, text), []);
 });
 
-// Measured on this repo's own CLAUDE.md: a partial path (`install/docs.js`) or a bare name
+// Measured on this repo's own CLAUDE.md: a partial path (`install/docs.mts`) or a bare name
 // (`settings.local.json`) names a file wherever it sits - only one nothing in the project ends with is stale.
 test('an unanchored path exists when some path in the project ends with it; an anchored one is read from its base only', () =>
 {
-    const root = tree({ 'scripts/install/docs.js': '', 'stack/skills/a/references/x.md': '', '.claude/settings.local.json': '' });
-    assert.deepStrictEqual(run(root, 'See `install/docs.js`, `references/x.md`, `settings.local.json` and `skills/`.'), []);
+    const root = tree({ 'scripts/install/docs.mts': '', 'stack/skills/a/references/x.md': '', '.claude/settings.local.json': '' });
+    assert.deepStrictEqual(run(root, 'See `install/docs.mts`, `references/x.md`, `settings.local.json` and `skills/`.'), []);
     assert.deepStrictEqual(kinds(run(root, 'See `references/gone.md` and `./docs.js`.')), ['1 path references/gone.md', '1 path ./docs.js']);
 });
 

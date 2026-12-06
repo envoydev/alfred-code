@@ -457,7 +457,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
     const cap = require('../stack/hooks/agent-cap.mts') as typeof import('../stack/hooks/agent-cap.mts');
     const fresh = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
     const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts') as typeof import('../stack/skills/capture-preferences/scripts/tools-command.mts');
-    const installDocs = require('./install/docs.js') as typeof import('./install/docs.js');
+    const installDocs = require('./install/docs.mts') as typeof import('./install/docs.mts');
     const empty = fs.mkdtempSync(path.join(TMP, 'empty-'));
     let freshLoads = 0;
     const freshAt = async (key: string, env: Record<string, string | undefined>) =>

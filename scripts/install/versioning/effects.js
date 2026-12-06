@@ -6,7 +6,7 @@
 const { KEY } = require('./constants.mts');
 const { rankVersioning, seedLeaves, normaliseValue } = require('./rank.mts');
 const copy = require('../copy.mts');
-const docs = require('../docs.js');
+const docs = require('../docs.mts');
 const stamp = require('../stamp-command.mts');
 const workspace = require('../workspace.mts');
 
@@ -24,7 +24,7 @@ function chainValueOf(projectRoot, env, stale)
 // from the project's own stamp, so a caller with no run context ranks as the installer does.
 /**
  * @param {{ projectRoot: string, scope?: string | null | undefined, docsPath?: string | null | undefined, dataRoot?: string | undefined, env?: NodeJS.ProcessEnv | undefined, flag?: string | null | undefined, carry?: string | null | undefined, reseed?: string | null | undefined, ledgerRows?: Record<string, string> | null | undefined, answeredEnv?: string[] | null | undefined }} options
- * @returns {{ value: string, source: string, advice: import('../docs.js').Advice, linked: boolean, chain: string | undefined, stale: unknown[] }}
+ * @returns {{ value: string, source: string, advice: import('../docs.mts').Advice, linked: boolean, chain: string | undefined, stale: unknown[] }}
  */
 function effectiveVersioning({ projectRoot, scope, docsPath, dataRoot, env = process.env, flag = null, carry = null, reseed = null, ledgerRows = null, answeredEnv = null })
 {

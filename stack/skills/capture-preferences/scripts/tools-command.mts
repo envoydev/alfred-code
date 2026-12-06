@@ -3,7 +3,7 @@
 // uses first, what each is for, which servers stay with the main session), this machine's inventory of every tool it
 // reaches, the order each session and seat is told at its start, and the inventory's refresh on update. The doc is the
 // user's decisions and may be committed; the inventory is this machine's facts and never is. The hooks
-// (preferences-session.js) and the installer (install/docs.js) require this file from the snapshot.
+// (preferences-session.js) and the installer (install/docs.mts) require this file from the snapshot.
 //
 // Usage, from the project root:
 //   node .claude/skills/capture-preferences/scripts/tools.js lint      the doc against the adapter table and the inventory

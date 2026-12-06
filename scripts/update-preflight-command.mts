@@ -633,7 +633,7 @@ const dataRootNow = (root: string, stampFile?: string) => (require('../stack/mcp
 
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {
-    const docs = require('./install/docs.js') as DocsModule;
+    const docs = require('./install/docs.mts') as DocsModule;
     const stampLib = require('./install/stamp-command.mts') as StampModule;
     const ledger = stampLib.readLedger(stampFile);
     const ledgered = Object.values((ledger && ledger.env) || {}).map((m) => m && m.ALFRED_CODE_DOCS_PATH).filter((v): v is string => Boolean(v));
@@ -657,7 +657,7 @@ function runRespellMode(): void
     const manifest = readJson<{ renamed?: Renamed; renamedTopics?: Record<string, string> }>(path.join(snapshot, 'meta', 'stack-manifest.json')) || {};
     const renamed: Renamed = { ...(manifest.renamed || {}), topics: { ...(manifest.renamedTopics || {}) } };
     const selection = require('./install/selection.mts') as SelectionModule;
-    const docs = require('./install/docs.js') as DocsModule;
+    const docs = require('./install/docs.mts') as DocsModule;
     // The section keys this release renamed, each only once its doc sits at the new home alone (the update's own gate)
     const claudeDir = path.join(root, '.claude');
     const docsBase = path.resolve(root, dataRootNow(root), 'docs');

@@ -1366,7 +1366,7 @@ export function composeAwarenessRule({ projectRoot, docs, skillText }: ComposeIn
 }
 
 // --rule: compose, compare, write on differs, put the notOwned entry back, remove the superseded rules whose doc is
-// now imported. Also the installer's route on an update that moved an older layout in (scripts/install/docs.js), so
+// now imported. Also the installer's route on an update that moved an older layout in (scripts/install/docs.mts), so
 // both write the same bytes; `say` takes its log there.
 // A superseded rule goes only when it holds the capture's own text - its stamp, or a description naming the capture
 // that generated it; one the user wrote or changed past that still loads, so it is named and kept. The 1.x rule's

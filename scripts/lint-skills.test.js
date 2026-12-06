@@ -1460,7 +1460,7 @@ test('check 65 passes layout.mts, the migration code, the tests, the history and
     const { lintOldLocations } = require('./lint-skills.js');
     const of = (file, text) => lintOldLocations([{ file, text }]);
     const old = "path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL') and <docs-path>/plans/\n";
-    for (const file of ['stack/hooks/layout.mts', 'scripts/install/docs.js', 'scripts/x.test.js', 'setup-plugin/references/update-history.md', 'docs/plugin-migration-evidence.md', 'docs/superpowers/plans/p.md', 'docs/ecc-comparison-2026-09-20.md', 'scripts/fixtures/retired-rules.js'])
+    for (const file of ['stack/hooks/layout.mts', 'scripts/install/docs.mts', 'scripts/x.test.js', 'setup-plugin/references/update-history.md', 'docs/plugin-migration-evidence.md', 'docs/superpowers/plans/p.md', 'docs/ecc-comparison-2026-09-20.md', 'scripts/fixtures/retired-rules.js'])
         assert.deepStrictEqual(of(file, old), [], `${file} is exempt`);
     assert.deepStrictEqual(of('stack/hooks/h.js', "const f = layout ? layout.findState(root, 'approvals', 'APPROVAL') : path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL');\n"), [], 'the fallback of a layout.mts read is the skew window');
     assert.deepStrictEqual(of('stack/hooks/h.js', "const legacyDir = (root) => path.resolve(root, docsRootEnv(), 'history');\n"), [], 'a legacy-named read is the skew window');
@@ -1541,7 +1541,7 @@ test('check 70 keeps the exemptions', () => {
         assert.deepStrictEqual(of(file, old), [], `${file} is exempt`);
     for (const word of ['older copy', 'renamed', 'retired', 'layout', 'legacy'])
     {
-        assert.deepStrictEqual(of('scripts/install/docs.js', `const OLD = 'old-code-capture'; // ${word}\n`), [], `an installer line saying ${word}`);
+        assert.deepStrictEqual(of('scripts/install/docs.mts', `const OLD = 'old-code-capture'; // ${word}\n`), [], `an installer line saying ${word}`);
         assert.deepStrictEqual(of('stack/hooks/x.js', `const OLD = /old-code-capture/; // ${word}\n`), [], `a hook line saying ${word}`);
     }
     assert.strictEqual(of('stack/hooks/x.js', "const OLD = 'old-code-capture';\n").length, 1, 'a hook line saying none of them');
@@ -1571,7 +1571,7 @@ test('check 70\'s file tokens', () => {
     assert.deepStrictEqual(of('scripts/x.js', "const OLD = 'ORIENTATION.md'; // legacy\n"), [], 'code outside scripts/install/ and stack/hooks/ saying legacy');
     assert.deepStrictEqual(of('meta/shared-rules.json', `${JSON.stringify({ rules: [{ marker: 'ARCHITECTURE.md, the legacy home' }] }, null, 2)}\n`), [], 'a JSON value saying legacy');
     assert.strictEqual(of('stack/agents/x.md', '- read ARCHITECTURE.md first\n').length, 1, 'the same seat line without the word');
-    for (const file of ['stack/mcp/data-root.mts', 'stack/skills/mode-output-scoring/scripts/scorecard.js', 'stack/skills/capture-awareness/scripts/awareness-state.js', 'scripts/scan-evidence.js', 'meta/conformance.json', 'meta/skill-comply/x/fixtures/a.md', 'scripts/install/docs.js'])
+    for (const file of ['stack/mcp/data-root.mts', 'stack/skills/mode-output-scoring/scripts/scorecard.js', 'stack/skills/capture-awareness/scripts/awareness-state.js', 'scripts/scan-evidence.js', 'meta/conformance.json', 'meta/skill-comply/x/fixtures/a.md', 'scripts/install/docs.mts'])
         assert.deepStrictEqual(of(file, file.endsWith('.json') ? JSON.stringify({ a: 'PROJECT-AWARENESS.md, ORIENTATION.md' }) : 'PROJECT-AWARENESS.md and ORIENTATION.md\n'), [], `${file} is exempt`);
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', 'ARCHITECTURE-AWARENESS.md, ARCHITECTURE-ORIENTATION-AWARENESS.md, ARCHITECTURE-PREFERENCES.md, ARCHITECTURE-ASSESSMENT.md, RUN-AND-DEBUG-AWARENESS.md, alfred-awareness.md\n'), [], 'the new and the -suffixed names never');
     assert.strictEqual(of('stack/skills/x/SKILL.md', 'the legacy old-code-capture\n').length, 1, 'the word exempts the file tokens alone');

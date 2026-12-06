@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import * as copyModule from './install/copy.mts';
-import docsModule from './install/docs.js';
+import * as docsModule from './install/docs.mts';
 import * as stampModule from './install/stamp-command.mts';
 import effects from './install/versioning/effects.js';
 import * as rankModule from './install/versioning/rank.mts';
@@ -331,16 +332,22 @@ test('layerHolding names the first layer between .variables and the members that
     fs.rmSync(acct, { recursive: true, force: true });
 });
 
+// An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source,
+// so its importers and its own calls all see it.
+const docsStandIn = (file: string, appended: string): string =>
+{
+    fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
+    return `--import ${pathToFileURL(file).href}`;
+};
+
 // One read per run: the settings pass seeds from the ranked advice the run already holds, never from a second
 // docsVersioningSeed read. A preloaded spy counts the calls in the installer process.
 test('an install reads the docs versioning seed rule once, through the ranked advice', POSIX_ONLY, () =>
 {
-    const spy = path.join(TMP, 'seed-spy.js');
     const log = path.join(TMP, 'seed-spy.log');
-    fs.writeFileSync(spy, `const fs = require('node:fs');\nconst docs = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'docs.js'))});\n`
-        + `const real = docs.docsVersioningSeed;\ndocs.docsVersioningSeed = (...args) => { fs.appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); };\n`);
+    const preload = docsStandIn(path.join(TMP, 'seed-spy.mjs'), `\n;{ const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
     const { steps } = seedRun(['install'], 'skill javascript\n', {
-        env: { NODE_OPTIONS: `--require ${spy}` },
+        env: { NODE_OPTIONS: preload },
         each: (repo) => fs.readFileSync(path.join(repo, '.alfred', '.variables'), 'utf8'),
     });
     assert.match(stepAt(steps, 0), /^ALFRED_CODE_DOCS_VERSIONING=git$/m, 'the seed still lands');
@@ -350,11 +357,9 @@ test('an install reads the docs versioning seed rule once, through the ranked ad
 // P1 (parked fixes): when the advice read fails, the run seeds no docs versioning, and its note says so and that the next run seeds it.
 test('a failed advice read says no docs versioning is seeded this run and that the next run seeds it', POSIX_ONLY, () =>
 {
-    const spy = path.join(TMP, 'advice-fail.js');
-    fs.writeFileSync(spy, `const docs = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'docs.js'))});\n`
-        + `docs.docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
+    const preload = docsStandIn(path.join(TMP, 'advice-fail.mjs'), `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
     const { outs, steps } = seedRun(['install', 'update'], 'skill javascript\n', {
-        env: [{ NODE_OPTIONS: `--require ${spy}` }, {}],
+        env: [{ NODE_OPTIONS: preload }, {}],
         each: (repo) => { try { return fs.readFileSync(path.join(repo, '.alfred', '.variables'), 'utf8'); } catch { return ''; } },
     });
     const note = outAt(outs, 0).split('\n').find((l) => l.includes('the docs versioning could not be read (advice down)'));

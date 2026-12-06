@@ -14,7 +14,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 // Finder / Explorer litter a working-tree source can hold (release archives never do - it is untracked): never
 // copied into a project and never hashed, so it neither ships nor reads as a hand edit (audit 2026-10-08 S8).
-const { OS_LITTER } = require('./docs.js');
+const { OS_LITTER } = require('./docs.mts');
 
 /** @typedef {(rel: string, text: string) => string} Render */
 /** @typedef {{ keep: (label: string, name: string) => void, update: (label: string, name: string) => void, add: (label: string, name: string) => void }} Report */

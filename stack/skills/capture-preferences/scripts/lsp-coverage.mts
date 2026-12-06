@@ -1,7 +1,7 @@
 // lsp-coverage.mts - whether a language server covers this project (spec N2), so the tool order ranks `LSP` only where it
 // would answer: the enabled plugins' declared servers (a plugin's own plugin.json, its marketplace entry, its .lsp.json -
 // the three ways Claude Code reads one, per code.claude.com/docs/en/plugins-reference), each command on PATH or not,
-// against the file types the project holds. The installer runs it on every run (`tools.js lsp`, install/docs.js) and the
+// against the file types the project holds. The installer runs it on every run (`tools.js lsp`, install/docs.mts) and the
 // hooks only read its file, so no session or seat start pays for the walk.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

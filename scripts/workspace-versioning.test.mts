@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import * as workspaceModule from './install/workspace.mts';
 import * as stampModule from './install/stamp-command.mts';
@@ -591,10 +592,11 @@ test('ownVersioningLine throws a defect instead of hiding it', () =>
 // P6 (parked fixes): a run whose advice read failed has no firm mark, so the remover would judge the seed on a guess; it waits.
 test('a linked child whose advice read failed keeps its stack seed this run and says so', POSIX_ONLY, () =>
 {
-    const spy = path.join(TMP, 'advice-fail.js');
-    fs.writeFileSync(spy, `const docs = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'docs.js'))});\n`
-        + `docs.docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
-    const r = scenario([{}, { at: API, after: look }, { at: API, act: 'update', before: join, env: { NODE_OPTIONS: `--require ${spy}` }, after: look }]);
+    const spy = path.join(TMP, 'advice-fail.mjs');
+    // An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source.
+    const appended = `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`;
+    fs.writeFileSync(spy, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
+    const r = scenario([{}, { at: API, after: look }, { at: API, act: 'update', before: join, env: { NODE_OPTIONS: `--import ${pathToFileURL(spy).href}` }, after: look }]);
     assert.deepStrictEqual(r.steps[2], { own: 'git', read: 'git', row: hashOf('git'), answered: [] }, r.outs[2]);
     assert.ok(r.outs[2] !== undefined);
     assert.match(r.outs[2], /workspace: ALFRED_CODE_DOCS_VERSIONING in \.alfred\/\.variables is left as it is - the docs versioning advice could not be read this run/, r.outs[2]);

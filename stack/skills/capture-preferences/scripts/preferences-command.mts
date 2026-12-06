@@ -117,7 +117,7 @@ const DOCS: Doc[] = [
     { area: 'personal', file: 'PERSONAL-PREFERENCES.md', prefix: 'P', pushed: true },
 ];
 const AREAS = DOCS.map((d) => d.area);
-// The name the personal code doc had until 2026-10-21; an update renames it (install/docs.js).
+// The name the personal code doc had until 2026-10-21; an update renames it (install/docs.mts).
 const OLD_CODE_DOC = 'CODE-PREFERENCES.md';
 // The first git write's hold hands the git doc over whole (the user's ruling S-Q3 of 2026-10-21), inside the hook's
 // 7,000-char room. The first edit's hold hands the personal code and architecture docs over entry by entry, in parts past

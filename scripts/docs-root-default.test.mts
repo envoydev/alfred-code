@@ -22,7 +22,7 @@ isolateHookSuite();
 
 const REPO = path.join(import.meta.dirname, '..');
 const copy = require('./install/copy.mts') as typeof import('./install/copy.mts');
-const docs = require('./install/docs.js') as typeof import('./install/docs.js');
+const docs = require('./install/docs.mts') as typeof import('./install/docs.mts');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-root-default-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

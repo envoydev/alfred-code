@@ -210,7 +210,7 @@ function baseOf(root: string, file: string): string
 
 // Every file and folder on disk under the root (ignored ones included - `.claude/settings.local.json` is
 // real), the vendored and build folders and nested repositories left out. A path an instruction file names without
-// an anchor - `appsettings.json`, `install/docs.js` - is a name, not a location: it exists when some
+// an anchor - `appsettings.json`, `install/docs.mts` - is a name, not a location: it exists when some
 // file or folder here ends with it.
 function projectIndex(root: string): TreeIndex
 {
@@ -477,7 +477,7 @@ export function checkText({ root, file, text, template = null, locate = (cmd: st
         const rels = candidates.map((c) => posix(path.relative(root, c))).filter((r) => r && !r.startsWith('..'));
         return !rels.some((r) => ignored(r) && !staleDoc(r));
     };
-    const LEGACY_DOCS = `${(require('./install/docs.js') as typeof import('./install/docs.js')).LEGACY_DOCS_ROOT}/`;
+    const LEGACY_DOCS = `${(require('./install/docs.mts') as typeof import('./install/docs.mts')).LEGACY_DOCS_ROOT}/`;
     const docsNow = docs.replace(/^\.\//, '').replace(/\/+$/, '');
     const movedTwin = (rel: string): boolean => rel.startsWith(LEGACY_DOCS) && `${docsNow}/` !== LEGACY_DOCS && exists(path.join(root, docsNow, rel.slice(LEGACY_DOCS.length)));
     const staleDoc = (rel: string): boolean => movedTwin(rel) || (rel.startsWith(`${docsNow}/`) && exists(path.dirname(path.join(root, rel))));

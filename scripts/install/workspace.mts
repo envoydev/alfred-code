@@ -1173,7 +1173,7 @@ const csv = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.tr
 function holdsStaleSeed(member: { root: string }, value: unknown): boolean
 {
     const { KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
-    if (!(require('./docs.js') as typeof import('./docs.js')).outsideRepo(member.root)) return false;
+    if (!(require('./docs.mts') as typeof import('./docs.mts')).outsideRepo(member.root)) return false;
     const file = stamp.stampFiles({ projectRoot: member.root }).read;
     if (!file) return false;
     const rows = (((stamp.readLedger(file) || {}).env || {})['.variables']) || {};

@@ -193,7 +193,7 @@ const DRIFT_EXEMPT: Record<string, string> = {
     'tool-preferences': 'capture-preferences\' marker (tools.js)',
     'workspace-mcp.json': 'retired, removed by the installer (workspace.js)',
     'usage-report': 'the bundle home (spec 4.3, Not collected)',
-    migrations: 'installer state, no session (scripts/install/docs.js)',
+    migrations: 'installer state, no session (scripts/install/docs.mts)',
     statistics: 'a folder list under state (docs-session.js)',
 };
 

@@ -17,7 +17,7 @@ import { isolateHookSuite } from './hook-test-env.mts';
 isolateHookSuite();
 const require = createRequire(import.meta.url);
 
-// The members of ./install/docs.js and ./install/selection.mts this file uses, typed by hand: the modules are plain JavaScript
+// The members of ./install/docs.mts and ./install/selection.mts this file uses, typed by hand: the modules are plain JavaScript
 // whose inferred types do not hold in a test that feeds them partial input and stub spawns.
 type Log = (message: string) => unknown;
 interface SpawnResult { status: number | null; stdout: string; error?: Error }
@@ -73,7 +73,7 @@ interface SelectionApi
     respellDocsRoot(options: { projectRoot: string; from: string; to: string }): number;
 }
 type StepError = Error & { step?: number };
-const docs = require('./install/docs.js') as DocsApi;
+const docs = require('./install/docs.mts') as DocsApi;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-docs-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

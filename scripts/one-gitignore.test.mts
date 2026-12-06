@@ -54,7 +54,7 @@ interface WorkspaceApi
     writeWorkspace(projectRoot: string, mutate: (record: WorkspaceRecord) => WorkspaceRecord, options?: { env?: Env }): { ok: boolean };
 }
 interface VariablesApi { set(projectRoot: string, pairs: string[], options: { env: Env; log: Log }): { refused: unknown[] } }
-const docs = require('./install/docs.js') as DocsApi;
+const docs = require('./install/docs.mts') as DocsApi;
 const dataRoot = require('../stack/mcp/data-root.mts') as DataRootApi;
 const wsLib = require('./install/workspace.mts') as WorkspaceApi;
 const variablesLib = require('./install/variables.js') as VariablesApi;

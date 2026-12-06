@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import docs from './install/docs.js';
+import * as docs from './install/docs.mts';
 import lintSkills from './lint-skills.js';
 
 const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = lintSkills;

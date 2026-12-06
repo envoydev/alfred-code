@@ -3,7 +3,7 @@ paths:
   - "stack/hooks/handoff.js"
   - "stack/mcp/data-root.mts"
   - "scripts/install/data-root*"
-  - "scripts/install/docs.js"
+  - "scripts/install/docs.mts"
 ---
 
 # Memory, docs root and data root

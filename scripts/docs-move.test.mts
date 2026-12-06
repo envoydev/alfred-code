@@ -62,7 +62,7 @@ const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: numbe
     assert.ok(step !== undefined && step !== null, `step ${index} answered`);
     return step;
 };
-const docs = require('./install/docs.js') as DocsApi;
+const docs = require('./install/docs.mts') as DocsApi;
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-move-'));

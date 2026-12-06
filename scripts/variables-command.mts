@@ -111,7 +111,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     {
         const scope = args.scope || 'project';
         const docsPath = (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsRoot(args.root, scope);
-        const advice = (require('./install/docs.js') as DocsApi).docsVersioningAdvice({ projectRoot: args.root, docsPath, scope, child: args.child });
+        const advice = (require('./install/docs.mts') as DocsApi).docsVersioningAdvice({ projectRoot: args.root, docsPath, scope, child: args.child });
         const inherited = args.child ? inheritedVersioning(args.root, advice, env) : undefined;
         console.log(inherited ? `docs-versioning: from root ${inherited}` : `docs-versioning: recommend ${advice.value} - ${advice.reason}`);
         return 0;

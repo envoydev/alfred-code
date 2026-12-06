@@ -9,7 +9,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { isolateHookSuite } from './hook-test-env.mts';
 
-import docs from './install/docs.js';
+import * as docs from './install/docs.mts';
 import * as selection from './install/selection.mts';
 
 isolateHookSuite();
