@@ -229,7 +229,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   release's rows out, where the ledger or the exact shipped shape vouches for them, and gives the file back its bytes
   (`repo-mcp.md`). Every JSON file the installer parses
   that a person may edit (`.mcp.json`, `settings*.json`, the account's `.claude.json`) goes through ONE reader,
-  `stack/hooks/json-file.js` since 3.11.0 (the hooks read the mode file through it; `install/json-file.js` re-exports it) (`parseJson` / `readJson`; the scripts that read the same files - `stack-select.js`, `plugin-settings.js`,
+  `stack/hooks/json-file.mts` since 3.11.0 (the hooks read the mode file through it; `install/json-file.mts` re-exports it) (`parseJson` / `readJson`; the scripts that read the same files - `stack-select.js`, `plugin-settings.js`,
   `analyze-usage.js`, `library-check.js`, `audit-install.js`, `hud-statusline.js`, `agents-md-check.js` - use it too, and all run from
   the whole tree, so it ships beside them): a leading BOM is stripped, and anything else wrong - a BOM plus
   garbage included - still throws, so it is still unreadable. Every installer WRITE of such a file goes back through the
@@ -250,7 +250,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   recorded)`) - and `above` (a `..` run or `none`) records the tree it was asked against, so the role ask (`roleAsk`) comes back only when that
   changes: init asks it before screen A, configure offers it in the Environment area, and update's preflight prints
   `workspace: role-ask <case> <rel>` for the walk to ask. The record is `<data root>/workspace.json`, read
-  through `stack/hooks/workspace-file.js` (`repo-memory-data.md`) - `parent` here and a `children` entry in the parent;
+  through `stack/hooks/workspace-file.mts` (`repo-memory-data.md`) - `parent` here and a `children` entry in the parent;
   a parent counts only while its `children` entry points back (hop
   rule N1, `install/workspace.js chain`), and the walk stops at depth 8. The installer touches it at TWO points:
   `workspace.prepare` before the run reads its own set (the parent's lines from `--parent-plan`, or from the parent's own
@@ -331,7 +331,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   them; no block is sent on a touch any more. A resume or fork sends like a startup. `repo-hooks.md`
   holds the caps.
 - **A project the workspace ignores (W3, 3.11.0; `install-workspace.test.mts`, `workspace-cli.test.mts`).** A root's
-  `ignoredChildren` (`workspace.json`) marks a path below it: `workspace-file.js covered` is the one predicate, the
+  `ignoredChildren` (`workspace.json`) marks a path below it: `workspace-file.mts covered` is the one predicate, the
   walkers (`subtree`, `refreshBelow`, the rescan) cut at a covered folder, and `ignoredBy` answers from the TWO holders -
   the folder the project's record names as `parent` (with none, as `above`: a released project whose root sat past a
   nearer stamped folder keeps that root there, the between tree), then the nearest stamped one. `stampedAncestors` carries the cut:

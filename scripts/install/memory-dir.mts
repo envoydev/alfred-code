@@ -16,7 +16,7 @@ import './stamp.js';
 import variablesModule from './variables.js';
 import * as rt from './runtime.mts'; // every external command through the one Windows-safe spawn (M6)
 import layoutModule from '../../stack/hooks/layout.js';
-import jsonFile from './json-file.js';
+import * as jsonFile from './json-file.mts';
 
 type Env = NodeJS.ProcessEnv;
 type SettingsData = Record<string, unknown>;

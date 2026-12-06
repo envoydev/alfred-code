@@ -728,13 +728,13 @@ test('a garbage workspace.json reads as no record, and the old file beside it is
     assert.deepStrictEqual(layout.workspaceChain(at('ws/api'), { env: env0 }).members, []);
 });
 
-test('layout.js requires only Node\'s own modules and ./workspace-file.js', () =>
+test('layout.js requires only Node\'s own modules and ./workspace-file.mts', () =>
 {
     const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.js'), 'utf8');
     const required = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1] as string);
     const builtin = builtinModules;
-    assert.deepStrictEqual(required.filter((r) => !builtin.includes(r.replace(/^node:/, '')) && r !== './workspace-file.js'), []);
-    assert.ok(required.includes('./workspace-file.js'), required.join(', '));
+    assert.deepStrictEqual(required.filter((r) => !builtin.includes(r.replace(/^node:/, '')) && r !== './workspace-file.mts'), []);
+    assert.ok(required.includes('./workspace-file.mts'), required.join(', '));
 });
 
 // workspace.json design, Section 1 (the session-start line): the walk names each garbage record it read, the start's own first.

@@ -27,7 +27,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 
 const { parseJson, formatOf, stringifyLike } = jsonFile;
 const require = createRequire(import.meta.url);

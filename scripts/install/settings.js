@@ -27,7 +27,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
+const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { stackSeat } = require('../derive-state.js');
 const { BRAND } = require('./brand.mts');
 const { valueHash } = require('./stamp.js');

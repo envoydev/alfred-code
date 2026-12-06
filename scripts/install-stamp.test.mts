@@ -791,7 +791,7 @@ test('installState / installScope: an account-dir stamp is never read as this pr
 // plus garbage is still unreadable.
 test('json-file: a leading BOM is stripped before the parse, and a BOM plus garbage is still unreadable (matrix F-BOM)', () =>
 {
-    const { parseJson, readJson, stripBom } = require('./install/json-file.js') as typeof import('./install/json-file.js');
+    const { parseJson, readJson, stripBom } = require('./install/json-file.mts') as typeof import('./install/json-file.mts');
     const dir = fs.mkdtempSync(path.join(TMP, 'jf-'));
     const write = (name: string, text: string) => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
     assert.deepStrictEqual(parseJson('\uFEFF{"a":1}'), { a: 1 });

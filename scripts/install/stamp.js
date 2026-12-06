@@ -177,7 +177,7 @@ const { stampFile } = require('./brand.mts');
 /** @param {unknown} entry */
 const splitPick = (entry) => { const [name, home = ''] = String(entry).split('@'); return { name, home: home || null }; };
 
-const { readJson, parseJson } = require('./json-file.js');
+const { readJson, parseJson } = require('./json-file.mts');
 
 // N1 (R58 fix round 2, security): a stamp is a project file a clone can fill with ANY text, so a
 // name it records - a skill, a seat or a rule - is validated before it ever reaches a path join, a

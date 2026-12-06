@@ -4,7 +4,7 @@
 // workspace.json design, 2026-11-10, 'The fixture helper'). This is the one renderer of the old line format left.
 import fs from 'node:fs';
 import path from 'node:path';
-import wf from '../stack/hooks/workspace-file.js';
+import * as wf from '../stack/hooks/workspace-file.mts';
 
 export interface WorkspaceRecord
 {

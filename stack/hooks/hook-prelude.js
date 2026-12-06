@@ -1325,7 +1325,7 @@ function cursorHost(input)
 
 // Guards ask instead of block (2026-11-25). A guard that stops a PreToolUse call hands its reason to askOrBlock: where a
 // person can answer, Claude Code's own permission prompt shows the guard's first sentence (Yes runs the call; No refuses it
-// and ends the turn, and the model gets the full reason at the user's next message - asked-calls.js); where nobody can, the
+// and ends the turn, and the model gets the full reason at the user's next message - asked-calls.mts); where nobody can, the
 // call is denied with the full reason, as before.
 const ASKED_PREFIX = 'A guard asked the user about this call: ';
 // After a No, Claude Code ends the turn and the model writes nothing until the user does (live, 2026-11-27, 2.1.332).
@@ -1619,10 +1619,10 @@ function firstSentence(text)
     return `${(atWord > 0 ? room.slice(0, atWord) : room).trimEnd()}...`;
 }
 
-// A No at the prompt drops the hook's additionalContext, so the call is recorded for the next prompt's relay (asked-calls.js).
+// A No at the prompt drops the hook's additionalContext, so the call is recorded for the next prompt's relay (asked-calls.mts).
 function recordAskedCall(input, guard, reason, opts)
 {
-    try { require('./asked-calls.js').recordAsked(input, guard, reason, (opts && opts.env) || process.env); }
+    try { require('./asked-calls.mts').recordAsked(input, guard, reason, (opts && opts.env) || process.env); }
     catch { /* an install without the module only loses the relay */ }
 }
 

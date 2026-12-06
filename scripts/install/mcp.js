@@ -14,7 +14,7 @@
 //     key order (keepMcpOrder).
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
+const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { isDeepStrictEqual } = require('node:util');
 const { entryHash } = require('./stamp.js');
 // How each server shipped: the copy route's argument templates, the anchor code and the hosted documentation remote.

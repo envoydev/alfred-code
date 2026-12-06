@@ -675,8 +675,8 @@ if (payload.hook_event_name === 'UserPromptSubmit') {
   }
   const nudge = inject ? ` CORRECTION: this reads as a correction - ${SAVE_LINE}` : '';
   const modes = modesText(payload.prompt);
-  // The reason of each guard ask the user said No to: Claude Code drops the ask's own context on a No (asked-calls.js).
-  const refused = (() => { try { const calls = require('./asked-calls.js') as AskedCalls; return calls.refusalNote(calls.refusedCalls(payload)); } catch { return ''; } })();
+  // The reason of each guard ask the user said No to: Claude Code drops the ask's own context on a No (asked-calls.mts).
+  const refused = (() => { try { const calls = require('./asked-calls.mts') as AskedCalls; return calls.refusalNote(calls.refusedCalls(payload)); } catch { return ''; } })();
   // The ON line is a systemMessage beside the context: the user sees it, the model reads the context lines (spec section 3).
   process.stdout.write(JSON.stringify({
     ...(modes.message ? { systemMessage: modes.message } : {}),

@@ -23,7 +23,7 @@ import path from 'node:path';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import hookPrelude from '../stack/hooks/hook-prelude.js';
 import layoutModule from '../stack/hooks/layout.js';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 import { KEY as VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
 import { existsSync, realpathSync } from 'node:fs';

@@ -6,7 +6,7 @@
 // function, since workspace.js requires this file first.
 const path = require('node:path');
 const layout = require('../../stack/hooks/layout.js');
-const { readJson } = require('./json-file.js');
+const { readJson } = require('./json-file.mts');
 
 /** @typedef {NodeJS.ProcessEnv} Env */
 

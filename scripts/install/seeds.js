@@ -13,7 +13,7 @@
 //   no longer ships, and a key already there is the user's account, left as it is.
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseJson } = require('./json-file.js');
+const { parseJson } = require('./json-file.mts');
 
 /** @typedef {(line: string) => void} Log */
 /** @typedef {(from: string, to: string) => void} GitMove */

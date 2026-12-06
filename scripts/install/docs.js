@@ -22,7 +22,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
+const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const rt = require('./runtime.mts');  // R105: every external command through the one Windows-safe spawn
 
 /** @typedef {(line: string) => void} Log */
@@ -1491,7 +1491,7 @@ function mergeArchWatch({ base, log })
             ...(Array.isArray(e.sections) ? { sections: e.sections.map((/** @type {unknown} */ x) => (typeof x === 'string' ? respellKeys(x, keys, AWARENESS, { strict: true }) : x)) } : {}) }
         : e));
     const moved = { ...arch, ...(Array.isArray(arch.watch) ? { watch: entries } : {}) };
-    /** @param {WatchFile} data @param {import('../../stack/hooks/json-file.js').JsonFormat} f */
+    /** @param {WatchFile} data @param {import('../../stack/hooks/json-file.mts').JsonFormat} f */
     const write = (data, f) => fs.writeFileSync(awFile, stringifyLike(data, f));
     const awText = read(awFile);
     if (awText === null && !exists(awFile))

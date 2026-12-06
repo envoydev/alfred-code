@@ -1,4 +1,4 @@
-// stack/hooks/workspace-file.js - the one reader of a project's workspace record, `<data root>/workspace.json`, with the
+// stack/hooks/workspace-file.mts - the one reader of a project's workspace record, `<data root>/workspace.json`, with the
 // old line file `<data root>/workspace` read until the support floor (spec: the workspace.json design, 2026-11-10).
 import test from 'node:test';
 import assert from 'node:assert';
@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import workspaceFile from '../stack/hooks/workspace-file.js';
+import * as workspaceFile from '../stack/hooks/workspace-file.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -361,10 +361,10 @@ test('validators: isChildPath and isIgnoreEntry', () =>
     assert.strictEqual(wf.LOCK_NAME, 'workspace.lock');
 });
 
-test("workspace-file.js requires only Node's own modules", () =>
+test("workspace-file.mts requires only Node's own modules", () =>
 {
-    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'workspace-file.js'), 'utf8');
-    const reqs = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1] ?? '');
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'workspace-file.mts'), 'utf8');
+    const reqs = [...src.matchAll(/(?:require\(\s*|^import [^'"\n]*from\s+)['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     assert.ok(reqs.length > 0);
     for (const r of reqs) assert.ok(/^(?:node:)?(?:fs|path|os)$/.test(r), r);
 });

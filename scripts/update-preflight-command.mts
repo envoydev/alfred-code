@@ -92,7 +92,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { isCore, rowOn, marketKey, stampFile as stampIn } from './install/brand.mts';
 

@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as brand from './brand.mts';
-import jsonFile from './json-file.js';
+import * as jsonFile from './json-file.mts';
 import type workspaceModule from './workspace.js';
 
 const require = createRequire(import.meta.url);

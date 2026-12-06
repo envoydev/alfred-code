@@ -1302,7 +1302,10 @@
       "forge.js",
       "hidden-chars.js",
       "session-status.js",
-      "agent-models.js"
+      "agent-models.js",
+      "workspace-file.js",
+      "json-file.js",
+      "asked-calls.js"
     ],
     "mcps": [
       "angular-cli",

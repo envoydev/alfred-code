@@ -40,7 +40,7 @@ export interface Answer
 // A map read as an own key only: a child named `constructor` or `toString` is an ordinary child, never an inherited member.
 export const ownValue = <Value,>(map: Record<string, Value> | null | undefined, key: string): Value | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 const unique = <Item,>(list: Item[]): Item[] => [...new Set(list)];
-// How a key is compared with a child: the caller passes the platform's rule (`workspace-file.js low`); the default compares as written.
+// How a key is compared with a child: the caller passes the platform's rule (`workspace-file.mts low`); the default compares as written.
 export const asWritten: Fold = (text) => text;
 
 function stateOf(view: ChildView, rel: string): string

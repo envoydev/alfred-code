@@ -7,7 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { formatOf, stringifyLike } = require('./json-file.js');
+const { formatOf, stringifyLike } = require('./json-file.mts');
 const { valueHash } = require('./stamp.js');
 const { KEY_PATH } = require('./settings-keys-constants.mts');
 

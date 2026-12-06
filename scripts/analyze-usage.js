@@ -61,7 +61,7 @@ const path = require('path');
 const readline = require('readline');
 const { createHash } = require('crypto');
 const { loadManifest } = require('./install/manifest.mts');
-const { parseJson } = require('./install/json-file.js');
+const { parseJson } = require('./install/json-file.mts');
 const { pluginsRoot } = require('../stack/skills/capture-preferences/scripts/plugins-root.mts');
 
 // ---------- small helpers ----------

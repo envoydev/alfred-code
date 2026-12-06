@@ -33,7 +33,7 @@ import stampLib from './install/stamp.js';
 import { headingOf, headingHash, pastHeadings } from './install/skill-headings.mts';
 import { stampFile } from './install/brand.mts';
 import library from './install/library.js';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 import copy from './install/copy.js';
 import { layoutOf } from './library-check/effects.mts';
 import { NOTE_ROWS } from './library-check/constants.mts';

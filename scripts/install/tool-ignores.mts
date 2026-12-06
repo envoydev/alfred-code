@@ -13,7 +13,7 @@
 // is rewritten.
 import fs from 'node:fs';
 import path from 'node:path';
-import jsonFile from './json-file.js';
+import * as jsonFile from './json-file.mts';
 
 const { readJson } = jsonFile;
 

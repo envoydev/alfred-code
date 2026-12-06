@@ -312,7 +312,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   asked, but a No DROPS it: the tool result carries only Claude Code's rejection text (measured the same day, session
   transcript saved: at 'why?' the model said it was given no reason). So every ask a guard builds is recorded
   (`blockVerdict`, which `askOrBlock`, the dispatchers' `blockResult`, the credential Read and the data-class and layer
-  asks all go through; `asked-calls.js recordAsked`: call id, guard, reason, in `alfred-asked-<session>.jsonl` under the
+  asks all go through; `asked-calls.mts recordAsked`: call id, guard, reason, in `alfred-asked-<session>.jsonl` under the
   hook temp dir, the prefix swept after 7 days by `sweepStale`), and the
   next UserPromptSubmit (`communication-reminder.js`) hands the model the guard and reason of each call the user declined,
   once (`refusedCalls`: `toolResultOf` plus `declinedByUser`; a call that ran or a hook's deny is dropped, one with no

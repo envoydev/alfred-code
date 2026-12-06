@@ -168,10 +168,10 @@ The stores and what each holds, where the docs root and the data root live, and 
   run) or `role` (`root` | `standalone`), `above` (a `..` run or `none` - the tree its role was asked against),
   `children`, `ignoredChildren` (W3: paths below a root that take nothing from it; an entry in both lists reads ignored)
   and `ignore` (category -> names; the five stack kinds are written plural - `skills`, `agents`, `rules`,
-  `hooks`, `plugins` - and read in either spelling, `workspace-file.js PLURAL`: a file with no plural key stays singular
+  `hooks`, `plugins` - and read in either spelling, `workspace-file.mts PLURAL`: a file with no plural key stays singular
   until an update's one rewrite in `refreshBelow`, held while a stamped project below is older than `PLURAL_SINCE`).
   ONE reader parses it for the installer and every hook on both routes:
-  `stack/hooks/workspace-file.js`, an engine copied beside `layout.js` (`readRecord` -> `state` ok | absent | garbage).
+  `stack/hooks/workspace-file.mts`, an engine copied beside `layout.js` (`readRecord` -> `state` ok | absent | garbage).
   The 2.11-3.9 line file `<data root>/workspace` (`parent ..`, `child api`; `parent none` reads as standalone) is read
   until the support floor - alone, or beside the JSON as a union - and the installer's next write of the record
   converts it (`install/workspace.js writeWorkspace`, through `workspace.lock` beside it), naming each older-release

@@ -31,7 +31,7 @@ const { exitUnderFloor } = require('./node-floor.js');
 if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
+const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { BRAND, alwaysOn, marketOf, marketKey } = require('./brand.mts');
 const { valueHash, readLedger } = require('./stamp.js');
 const { envOf } = require('../../stack/hooks/hook-prelude.js');

@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 import { SECRET_SHAPE, PEM_PRIVATE } from './credential-shapes.mts';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

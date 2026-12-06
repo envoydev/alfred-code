@@ -30,7 +30,7 @@ const stampOf = (version: string): string => `sha: ${'a'.repeat(40)}\nversion: $
 // across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.js at load). The pinned
 // test below walks the eager requires, so a missing file is never the six silent no-ops it was - develop went red on
 // exactly this in 2.1.6, an eager `../../` require the old `./`-only pin never saw.
-const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/brand.mts', 'scripts/install/json-file.js', 'stack/hooks/json-file.js', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
+const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/brand.mts', 'scripts/install/json-file.mts', 'stack/hooks/json-file.mts', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
 // A plugin root holding the files the hook reads - the stamp reader (with the prelude its install-state
 // read walks) and the release version - and a project with (or without) a stamp. `record` leaves a
 // copied engine in the project, `globalStamp` a stamp in the account dir the hook must never read.
@@ -201,7 +201,7 @@ test('a stamp from before 2.1.0 under a 2.1 core names the skew window and the u
 
 test('the installer files the hook loads standalone are copied whole: every eager local require of stamp.js and brand.mts is in the fixture', () =>
 {
-    // Every top-level `const ... = require('<relative>')`, followed from file to file - a require inside a function is lazy.
+    // Every top-level `const ... = require('<relative>')` or `export * from '<relative>'`, followed from file to file - a require inside a function is lazy.
     const eager = new Set<string>();
     const queue = ['scripts/install/stamp.js', 'scripts/install/brand.mts'];
     while (queue.length)
@@ -209,15 +209,17 @@ test('the installer files the hook loads standalone are copied whole: every eage
         const f = queue.shift() as string;
         if (eager.has(f)) continue;
         eager.add(f);
-        for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.(?:js|mts))'\)/gm))
-            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1] as string)));
+        for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.(?:js|mts))'\)|export \* from '(\.{1,2}\/[\w./-]+\.(?:js|mts))')/gm))
+            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), (m[1] ?? m[2]) as string)));
     }
     assert.deepStrictEqual([...eager].filter((f) => !HOOK_INSTALL_FILES.includes(f)), [], 'a file stamp.js or brand.mts now requires at load is not in the plugin fixture (and the hook would fail open, silently)');
     assert.deepStrictEqual(HOOK_INSTALL_FILES.filter((f) => !eager.has(f)), [], 'the fixture copies a file nothing loads eagerly any more');
     // The one place a BOM strip must not diverge: json-file.js is what every installer reader uses.
-    assert.ok(fs.existsSync(path.join(REPO, 'scripts', 'install', 'json-file.js')));
-    assert.ok(fs.existsSync(path.join(REPO, 'stack', 'hooks', 'json-file.js')));
-    assert.strictEqual(require('./install/json-file.js') as typeof import('./install/json-file.js'), require('../stack/hooks/json-file.js') as typeof import('../stack/hooks/json-file.js'), 'the installer path is the hooks module, re-exported');
+    assert.ok(fs.existsSync(path.join(REPO, 'scripts', 'install', 'json-file.mts')));
+    assert.ok(fs.existsSync(path.join(REPO, 'stack', 'hooks', 'json-file.mts')));
+    const installerJson = require('./install/json-file.mts') as typeof import('./install/json-file.mts');
+    const hooksJson = require('../stack/hooks/json-file.mts') as typeof import('../stack/hooks/json-file.mts');
+    assert.strictEqual(installerJson.parseJson, hooksJson.parseJson, 'the installer path is the hooks module, re-exported');
 });
 
 // A1 (R10): node on one nvm version folder is lost with that version, and every hook then fails. The line shows once,

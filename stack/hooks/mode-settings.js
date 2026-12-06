@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const layout = require('./layout.js');
-const { parseJson, formatOf, stringifyLike } = require('./json-file.js');
+const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 
 /** @typedef {NodeJS.ProcessEnv} Env */
 /** @typedef {{ env?: Record<string, unknown> | undefined, modelSettings?: Record<string, Record<string, unknown>> | undefined, autoCompactEnabled?: unknown, autoCompactWindow?: unknown, [key: string]: unknown }} Settings */

@@ -11,7 +11,7 @@ import workspaceLib from '../install/workspace.js';
 import stampModule from '../install/stamp.js';
 import selection from '../install/selection.js';
 import { loadManifest } from '../install/manifest.mts';
-import jsonFile from '../install/json-file.js';
+import * as jsonFile from '../install/json-file.mts';
 import { stampFile } from '../install/brand.mts';
 import { layoutRows } from './layout-rows.mts';
 import type { DenyFact, ExcludeFacts, LayoutRow, LinkFacts, RuleFacts } from './layout-rows.mts';

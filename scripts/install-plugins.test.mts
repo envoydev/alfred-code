@@ -1360,7 +1360,7 @@ test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a
     const copies = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
     // The installer's own list, so a module added there is never a stack hook here.
     const MODULES = (require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES;
-    for (const f of ['mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts']) assert.ok(MODULES.includes(f) && fs.existsSync(path.join(ROOT, 'stack', 'hooks', f)), f);
+    for (const f of ['mode-settings.js', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts']) assert.ok(MODULES.includes(f) && fs.existsSync(path.join(ROOT, 'stack', 'hooks', f)), f);
     const read = (repo: string) => ({
         files: fs.readdirSync(path.join(repo, '.claude', 'hooks')),
         off: hooksOffOf(repo),
@@ -1424,7 +1424,7 @@ test('seed: on the plugin route the copied engines still run, with no copy-route
         });
         return { files: fs.readdirSync(path.join(repo, '.claude', 'hooks')).sort(), runs };
     } });
-    assert.deepStrictEqual(result.files, ['docs.js', 'handoff-command.mts', 'handoff.js', 'history-command.mts', 'history.js', 'layout.js', 'model-windows.json', 'package.json', 'plan-status-command.mts', 'plan-status.js', 'secret-chain.mts', 'secrets-run-command.mts', 'secrets-run.js', 'workspace-file.js'], 'only the engines, the window table and the CommonJS marker');
+    assert.deepStrictEqual(result.files, ['docs.js', 'handoff-command.mts', 'handoff.js', 'history-command.mts', 'history.js', 'layout.js', 'model-windows.json', 'package.json', 'plan-status-command.mts', 'plan-status.js', 'secret-chain.mts', 'secrets-run-command.mts', 'secrets-run.js', 'workspace-file.mts'], 'only the engines, the window table and the CommonJS marker');
     for (const run of result.runs)
     {
         assert.strictEqual(run.status, 0, `${run.file}: ${run.stderr}`);
@@ -1522,7 +1522,7 @@ test('seed plan: --print-plan over a project with cut plugins prints no removal 
     assert.ok(!/plugin pruned|add it back:|plugin removed/.test(out), out.split('\n').filter((l) => /plugin pruned|add it back:|plugin removed/.test(l)).join('\n'));
 });
 
-const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.js', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.js', 'model-windows.json', 'package.json'];
+const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.js', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json', 'package.json'];
 function hooksRouteSandbox(prefix: string, selection = 'skill markdown-style\n')
 {
     const { main } = require('./install/alfred-code.js') as { main(argv: string[], env: Record<string, string>, io: { out: (line: string) => unknown; err: () => unknown; cwd: string }): number };

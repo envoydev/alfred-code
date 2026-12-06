@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 import settings from './install/settings.js';
 import workspace from './install/workspace.js';
 
@@ -88,7 +88,7 @@ test('every indented JSON write in the installer and the init settings writers g
     const dir = path.join(import.meta.dirname, 'install');
     const files: [string, string][] = [...fs.readdirSync(dir).filter((n) => (n.endsWith('.js') || n.endsWith('.mts'))).map((n): [string, string] => [n, path.join(dir, n)]),
         ...PERSON_FILE_WRITERS.map((n): [string, string] => [n, path.join(import.meta.dirname, n)]),
-        ['json-file.js', path.join(import.meta.dirname, '..', 'stack', 'hooks', 'json-file.js')] as [string, string]].sort(([a], [b]) => a.localeCompare(b));
+        ['json-file.mts', path.join(import.meta.dirname, '..', 'stack', 'hooks', 'json-file.mts')] as [string, string]].sort(([a], [b]) => a.localeCompare(b));
     const counts: Record<string, number> = {};
     const lines: string[] = [];
     for (const [name, file] of files)
@@ -101,6 +101,6 @@ test('every indented JSON write in the installer and the init settings writers g
         });
     }
     // The helper itself, the plan-out file (alfred-code.js) and the generated meta/rule-openings.json are machine files.
-    const allowed = { 'alfred-code.js': 1, 'json-file.js': 1, 'rule-openings.mts': 1 };
+    const allowed = { 'alfred-code.js': 1, 'json-file.mts': 1, 'rule-openings.mts': 1 };
     assert.deepStrictEqual(counts, allowed, `indented JSON writes found: ${lines.join(', ')}`);
 });

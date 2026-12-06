@@ -140,7 +140,7 @@ function dataRootOf({ projectDir, stampFile } = {})
     /** @type {DataRootInfo} */
     const out = { root: DATA_ROOT_DEFAULT, sources: [], refused: [], candidates: [] };
     if (!projectDir) return out;
-    const { readJson } = require('../../scripts/install/json-file.js');
+    const { readJson } = require('../../scripts/install/json-file.mts');
     const named = [];
     for (const file of ['settings.local.json', 'settings.json'])
     {

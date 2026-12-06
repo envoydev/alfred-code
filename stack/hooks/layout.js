@@ -10,12 +10,12 @@
 // only when /alfred-code:update runs, so a hook WRITES the new path and READS the new path first, the old one second
 // (findState / findStats / planDirs) - for the rest of the 2.x line; the fallback goes in 3.0. LAYOUT_MOVES is the
 // move map the installer applies (scripts/install/docs.js migrateLayout). Only Node's own modules are required (fs, path,
-// os) plus ./workspace-file.js, the workspace record's one reader - itself an engine: the engines copy both beside
+// os) plus ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy both beside
 // themselves (HOOK_ENGINES) and load them with no prelude.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const workspaceFile = require('./workspace-file.js');
+const workspaceFile = require('./workspace-file.mts');
 
 /** @typedef {NodeJS.ProcessEnv} Env */
 /** @typedef {import('fs').Stats} Stats */

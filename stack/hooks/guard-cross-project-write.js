@@ -880,7 +880,7 @@ function workspaceRoots() {
   workspaceRootList = [ROOT];
   try {
     if (!layout || !layout.workspaceOn({ env: process.env, projectRoot: ROOT })) return workspaceRootList;
-    const files = require('./workspace-file.js');
+    const files = require('./workspace-file.mts');
     const queue = [ROOT, ...layout.workspaceChain(layout.chainProjectOf(ROOT)).members.map((m) => m.root)];
     const seen = new Set(queue.map((r) => fold(realish(r))));
     for (let i = 0; i < queue.length && queue.length < 64; i++) {

@@ -15,7 +15,7 @@ if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const path = require('path');
 const { USER_OFF_WINS } = require('./install/plugins.js');
-const { parseJson } = require('./install/json-file.js');
+const { parseJson } = require('./install/json-file.mts');
 const { probeTsServer } = require('./ts-server/effects.mts');
 const { IGNORED_IN_FLAG } = require('./redundant-ignored/constants.mts');
 const { dropIgnoredRows } = require('./redundant-ignored/drop-ignored.mts');

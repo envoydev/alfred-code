@@ -3,7 +3,7 @@
 // WORKSPACE LAYERING (spec docs: workspace layering design, section 2.1). A workspace ROOT folder holds an Alfred
 // install, and the child projects under it hold their own installs that inherit the root's set and can ignore parts
 // of it. Each project records its place in the tree in ONE machine-local record, `<data root>/workspace.json` (spec:
-// the workspace.json design, 2026-11-10), read through the one reader `stack/hooks/workspace-file.js`:
+// the workspace.json design, 2026-11-10), read through the one reader `stack/hooks/workspace-file.mts`:
 //
 //   parent    a run of `..` segments, so moving the whole tree keeps it valid - or role `root` / `standalone`, never both
 //   above     the nearest stamped folder above when the role was last answered (a `..` run, or `none`) - update's tree-change test
@@ -20,10 +20,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dataRootMod = require('../../stack/mcp/data-root.js');
-const workspaceFile = require('../../stack/hooks/workspace-file.js');
+const workspaceFile = require('../../stack/hooks/workspace-file.mts');
 const { inheritKept } = require('../workspace-include/keep.mts');
 const brand = require('./brand.mts');
-const { readJson, parseJson, formatOf, stringifyLike } = require('./json-file.js');
+const { readJson, parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { sleepMs, takeLock } = require('./file-lock.mts');
 const runtime = require('./runtime.mts');
 const stamp = require('./stamp.js');
@@ -34,9 +34,9 @@ const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, i
 /** @typedef {(line: string) => void} Log */
 /** @typedef {NodeJS.ProcessEnv} Env */
 /** @typedef {typeof runtime.execCommand} Exec */
-/** @typedef {import('../../stack/hooks/workspace-file.js').WorkspaceRecord} WorkspaceRecord */
-/** @typedef {import('../../stack/hooks/workspace-file.js').WorkspaceView} WorkspaceView */
-/** @typedef {import('../../stack/hooks/workspace-file.js').Role} Role */
+/** @typedef {import('../../stack/hooks/workspace-file.mts').WorkspaceRecord} WorkspaceRecord */
+/** @typedef {import('../../stack/hooks/workspace-file.mts').WorkspaceView} WorkspaceView */
+/** @typedef {import('../../stack/hooks/workspace-file.mts').Role} Role */
 /** @typedef {{ category: string, name: string }} Ignore */
 /** @typedef {{ root: string, rel: string, dataRoot: string, view: WorkspaceView }} Member - one folder of a chain, nearest first */
 /** @typedef {{ root: string, dir: string, file: string, legacy: string, lock: string, why?: undefined }} LocatedOk */
@@ -62,7 +62,7 @@ const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, i
 /** @typedef {{ on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean }} Prepared - what `prepare` reads of the workspace */
 /** @typedef {{ projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.js').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
 
-// ------------------------------------------------------------------ the mutators, on a record (workspace-file.js emptyRecord's shape)
+// ------------------------------------------------------------------ the mutators, on a record (workspace-file.mts emptyRecord's shape)
 
 // A parent excludes a role: setting one clears the other. `none` is the 2.11 spelling of role standalone.
 /** @param {WorkspaceRecord} record @param {string | null} rel @returns {WorkspaceRecord} */
@@ -347,7 +347,7 @@ function convertOwn({ projectRoot, env = process.env, dataRoot, log = () => {} }
 
 // The first release that reads workspace.json - the version bump that ships it sets this (review I3, 2026-11-10).
 const JSON_SINCE = '3.10.0';
-const PLURAL_SINCE = '3.11.0';   // the first release that reads the plural ignore keys (workspace-file.js PLURAL)
+const PLURAL_SINCE = '3.11.0';   // the first release that reads the plural ignore keys (workspace-file.mts PLURAL)
 
 // After a conversion: each project whose older release would now misread - a child a converted record lists, the parent
 // a converted record names, and the owner of a converted record not this run's own - when its stamp names a release

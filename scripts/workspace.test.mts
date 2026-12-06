@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import wfLib from '../stack/hooks/workspace-file.js';
+import * as wfLib from '../stack/hooks/workspace-file.mts';
 import layoutLib from '../stack/hooks/layout.js';
 import wsModule from './install/workspace.js';
 import stampLib from './install/stamp.js';
@@ -38,7 +38,7 @@ interface Opts
     approval?: boolean | undefined; seatsRoute?: string | undefined; childIgnores?: IgnoreRow[] | undefined; nearer?: unknown[] | undefined;
 }
 interface Result { ok: boolean; why?: string; changed?: boolean; wrote?: boolean; lines: string[]; view: View; [key: string]: unknown }
-type Rec = import('../stack/hooks/workspace-file.js').WorkspaceRecord;
+type Rec = import('../stack/hooks/workspace-file.mts').WorkspaceRecord;
 type AtFn = (rel?: string) => string;
 interface RulesSession { rulesFor(root: string, env: Env, opts: { host: string }): { always: { name: string }[] } }
 interface TreeSpec { stamp?: boolean | string; git?: boolean; record?: Partial<WorkspaceRecord>; legacy?: boolean; vars?: string }

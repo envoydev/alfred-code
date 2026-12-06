@@ -283,7 +283,7 @@ function memberChildren(project, env = process.env)
     try
     {
         const layout = require(path.join(__dirname, 'layout.js'));
-        const file = require(path.join(__dirname, 'workspace-file.js'));
+        const file = require(path.join(__dirname, 'workspace-file.mts'));
         if (!layout.workspaceOn({ env, projectRoot: project })) return [];
         const read = file.readRecord(path.join(project, layout.dataRootOf(project, { env })));
         const view = file.viewOf(read.state === 'ok' ? read.record : file.emptyRecord());
@@ -351,7 +351,7 @@ function projectOf(start, prelude)
     {
         if (!fs.existsSync(path.join(at, ...STAMP))) continue;
         // W3: a folder the stamped one's record ignores (or a record nobody can read) is sent nothing.
-        const file = require(path.join(__dirname, 'workspace-file.js'));
+        const file = require(path.join(__dirname, 'workspace-file.mts'));
         const { pathKey } = require(path.join(__dirname, 'layout.js'));
         const read = file.readRecord(path.join(at, '.alfred'));
         if (read.state === 'garbage' || file.covered(read.record.ignoredChildren, pathKey(at), pathKey(start))) return null;

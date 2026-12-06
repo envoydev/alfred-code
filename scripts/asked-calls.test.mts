@@ -17,7 +17,7 @@ process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
 const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const asked = require(path.join(HOOKS, 'asked-calls.js')) as typeof import('../stack/hooks/asked-calls.js');
+const asked = require(path.join(HOOKS, 'asked-calls.mts')) as typeof import('../stack/hooks/asked-calls.mts');
 interface Prelude
 {
     askOrBlock: (payload: Payload, reason: string, options: { env: NodeJS.ProcessEnv; guard: string }) => unknown;

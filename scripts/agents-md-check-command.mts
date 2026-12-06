@@ -36,7 +36,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as rt from './install/runtime.mts';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./agents-md-check.js', import.meta.url));

@@ -46,7 +46,7 @@ import { createRequire } from 'node:module';
 // R105 / M6: an external command starts through runtime.mts, the one Windows-safe spawn (a node.cmd shim resolves there).
 import * as rt from './install/runtime.mts';
 import stampLib from './install/stamp.js';
-import jsonFile from './install/json-file.js';
+import * as jsonFile from './install/json-file.mts';
 import shellWrites from '../stack/hooks/shell-writes.js';
 import { planFor, applyTargets, backupOnce, report, readDoc } from './plugin-settings-command.mts';
 // The plugins root (CLAUDE_CODE_PLUGIN_CACHE_DIR, else <account>/plugins) - one home, beside lsp-coverage.mts, its other reader.
