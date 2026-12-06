@@ -10,7 +10,7 @@ import childHide from './install/child-hide.js';
 import childrenOnly from './install/children-only-read.js';
 import { NAME_ONLY, ROOT_SKILLS, trimLogLine } from './install/children-only-constants.mts';
 import * as rt from './install/runtime.mts';
-import settingsKeys from './install/settings-keys.js';
+import * as settingsKeys from './install/settings-keys.mts';
 import { SKILL_SHOWN } from './install/settings-keys-constants.mts';
 import * as stampLib from './install/stamp-command.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';

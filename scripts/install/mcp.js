@@ -23,7 +23,7 @@ const SHIPPED = require('../../stack/mcp/shipped-mcps.json');
 // user's, put back on purpose - the retire step never prunes or names one, whatever its shape.
 const ADD_BACK_NAMES = new Set(Object.keys(require('../../stack/mcp/original-mcps.json').mcpServers));
 
-const { ENGINES: PW_ENGINES, engineServer, engineOfServer } = require('../../stack/mcp/data-root.js');
+const { ENGINES: PW_ENGINES, engineServer, engineOfServer } = require('../../stack/mcp/data-root.mts');
 // Every name the browser server was registered under: the 1.x single `playwright`, the `playwright-<engine>`
 // servers 2.0.0 renamed, the `browser-<engine>` ones 2026-10-13 renamed, and one `<engine>-control` per engine.
 const PW_SERVERS = ['playwright', ...PW_ENGINES.map((e) => `playwright-${e}`), ...PW_ENGINES.map((e) => `browser-${e}`), ...PW_ENGINES.map(engineServer)];

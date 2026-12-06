@@ -15,20 +15,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ws = require('./workspace.js');
 const stamp = require('./stamp-command.mts');
-const childKeep = require('./child-keep.js');
+const childKeep = require('./child-keep.mts');
 const nativeRules = require('./native-rules.js');
-const { stackSkillsOf, relOnDisk } = require('./child-skills.js');
+const { stackSkillsOf, relOnDisk } = require('./child-skills.mts');
 const { trimWant } = require('./children-only-read.js');
 const childrenOnly = require('./children-only-constants.mts');
 const hide = require('../workspace-include/hide.mts');
 const brand = require('./brand.mts');
-const settingsKeys = require('./settings-keys.js');
+const settingsKeys = require('./settings-keys.mts');
 const { OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } = require('./settings-keys-constants.mts');
 const { RULES_DIR_PARTS } = require('./native-rules-constants.mts');
 
 /** @typedef {(line: string) => void} Log */
 /** @typedef {Record<string, string>} Rows - ledger rows, a key at the hash of its value */
-/** @typedef {{ projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, linkedSkills?: string[] | undefined, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-keys.js').Report | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
+/** @typedef {{ projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, linkedSkills?: string[] | undefined, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
 /** @typedef {{ want: Record<string, string>, said: string[] }} SkillKeys */
 
 /** @param {string} file @returns {string} */

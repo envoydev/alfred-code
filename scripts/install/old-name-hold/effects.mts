@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MAX_SCAN_FILES, MAX_FILE_BYTES, MAX_SCAN_BYTES, NUL_PROBE_BYTES, EXTRA_FILES, SETTINGS_DIR, SETTINGS_FILE_PATTERN } from './constants.mts';
-import dataRoot from '../../../stack/mcp/data-root.js';
+import * as dataRoot from '../../../stack/mcp/data-root.mts';
 import { oldNameReferences, isInstallerFile } from './references.mts';
 import type { InstalledPaths } from './installed.mts';
 

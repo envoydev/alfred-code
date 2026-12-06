@@ -321,10 +321,6 @@
           "reason": "the core plugin launches it at SessionStart and it prints the Node floor line, so it must load on a Node under the floor"
         },
         {
-          "path": "stack/mcp/**",
-          "reason": "older installs' configs name these paths, and the stack's MCP record and its retire path read them"
-        },
-        {
           "path": "scripts/install/stamp.js",
           "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of stamp-command.mts"
         },
@@ -597,14 +593,6 @@
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
         {
-          "path": "scripts/install/child-keep.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/install/child-skills.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
           "path": "scripts/install/children-only-read.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
@@ -641,10 +629,6 @@
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
         {
-          "path": "scripts/install/settings-keys.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
           "path": "scripts/install/settings.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
@@ -655,10 +639,6 @@
         {
           "path": "scripts/install/versioning/effects.js",
           "reason": "(c) a test replaces its export effectiveVersioning (scripts/workspace-versioning.test.mts:573)"
-        },
-        {
-          "path": "scripts/install/workspace-modes.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
         {
           "path": "scripts/install/workspace.js",

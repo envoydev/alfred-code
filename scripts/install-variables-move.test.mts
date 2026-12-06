@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as layoutLib from '../stack/hooks/layout.mts';
-import dataRootLib from '../stack/mcp/data-root.js';
+import * as dataRootLib from '../stack/mcp/data-root.mts';
 import environmentJson from '../meta/environment.json' with { type: 'json' };
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
 import * as rt from './install/runtime.mts';
@@ -573,7 +573,7 @@ test('ensureRootIgnore writes no !/.variables', () =>
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'root-ignore-'));
     try
     {
-        const dataRoot = require('../stack/mcp/data-root.js') as DataRootApi;
+        const dataRoot = require('../stack/mcp/data-root.mts') as DataRootApi;
         assert.strictEqual(dataRoot.ensureRootIgnore({ projectDir: dir, root: '.alfred', env: { CLAUDE_CONFIG_DIR: path.join(dir, 'acct') } }), 'written');
         assert.doesNotMatch(fs.readFileSync(path.join(dir, '.alfred', '.gitignore'), 'utf8'), /\.variables/);
     }

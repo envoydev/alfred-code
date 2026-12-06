@@ -144,7 +144,7 @@ function docsVersioningAdvice({ projectRoot, docsPath, git, scope, child, dataRo
     if (names.some((name) => g.tracked(`${base}/${name}`)))
         return { value: 'git', reason: 'a docs domain is committed here', firm: true };
     const rel = parts.join('/');
-    const verdict = rel ? require('./variables.js').ignoreVerdict(projectRoot, dataRoot || require('../../stack/mcp/data-root.js').dataRootOf({ projectDir: projectRoot }).root, `${rel}/`) : { ignored: false };
+    const verdict = rel ? require('./variables.js').ignoreVerdict(projectRoot, dataRoot || require('../../stack/mcp/data-root.mts').dataRootOf({ projectDir: projectRoot }).root, `${rel}/`) : { ignored: false };
     if (verdict.ignored && !verdict.own) return { value: 'local', reason: 'a rule of the repository keeps the docs out of git', firm: true };
     if (names.length > 0 || g.ignored(rel))
         return { value: 'local', reason: 'the docs are kept out of git here', firm: hasBranchOverlay(`${base}/.branches`) };
@@ -1575,14 +1575,14 @@ function repointDocs({ projectRoot, docsPath, base, rules = [], instructions = [
 }
 
 // THE DOCS ROOT'S OWN .gitignore - only for a docs root OUTSIDE the data root, or under a data root whose
-// .gitignore is the project's own: everywhere else the data root's one file carries these rules (data-root.js
+// .gitignore is the project's own: everywhere else the data root's one file carries these rules (data-root.mts
 // dataIgnoreText, the user's ruling of 2026-10-13) and an update removes this file when it is the stack's text.
 // `local` keeps the whole root out of git - and git then answers check-ignore for the root, so the four-home rule
-// reads it back as kept out. `git` commits the docs and keeps out what is machine-local under them (data-root.js
+// reads it back as kept out. `git` commits the docs and keeps out what is machine-local under them (data-root.mts
 // DOCS_STATE_IGNORE): the run book's old credentials file, the awareness inventory and the hooks' pre-2.8.0 state homes,
 // which a session started before the update still writes - the state itself left for the data root's state/ and
 // statistics/ in 2.8.0 (docs.migrateLayout).
-const { DOCS_STATE_IGNORE } = require('../../stack/mcp/data-root.js');
+const { DOCS_STATE_IGNORE } = require('../../stack/mcp/data-root.mts');
 const DOCS_IGNORE = {
     local: '# alfred-code: the docs root is machine-local (ALFRED_CODE_DOCS_VERSIONING=local)\n*\n',
     git: '# alfred-code: the docs are committed (ALFRED_CODE_DOCS_VERSIONING=git) but for the lines below\n'
@@ -2407,12 +2407,12 @@ function moveDocsRoot({ projectRoot, plan })
     return { ok: true, moved: done.length, gitMoved: done.filter(([k]) => k === 'git').length };
 }
 
-// THE DATA ROOT'S OWN .gitignore - the one the stack writes; its text and why live in stack/mcp/data-root.js
+// THE DATA ROOT'S OWN .gitignore - the one the stack writes; its text and why live in stack/mcp/data-root.mts
 // (dataIgnoreText), the one home the launchers read too. The installer keeps it CURRENT: absent or the stack's own
 // older text is written, any other text is the project's own and is left alone. `mode` is the docs versioning; a
 // `local` root over docs git already tracks keeps them visible (a `*` would hide every NEW doc while the old ones
 // stay committed - `docs.js status` reports the disagreement), the hooks' state still kept out.
-const { DATA_IGNORE_HEAD, dataIgnoreText, docsInsideRoot } = require('../../stack/mcp/data-root.js');
+const { DATA_IGNORE_HEAD, dataIgnoreText, docsInsideRoot } = require('../../stack/mcp/data-root.mts');
 
 // 'written' | 'replaced' | 'current' | 'kept' (the project's own file).
 /**

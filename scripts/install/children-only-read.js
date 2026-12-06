@@ -3,18 +3,18 @@
 // The root's trim keys (root-children-only-picks): reads the catalogs, the children and the root's own files, and hands them
 // to the pure verdict in children-only.mts. Returns { want: { [name]: 'name-only' }, said: [line] }. A root that is no top
 // root, a switch at `all`, no child below, a catalog that cannot be read or a walk that stopped at the depth cap gets an
-// empty `want` - and the last two say why. It never requires child-hide.js (child-skills.js holds what both read).
+// empty `want` - and the last two say why. It never requires child-hide.js (child-skills.mts holds what both read).
 
 const fs = require('node:fs');
 const path = require('node:path');
 const ws = require('./workspace.js');
-const childKeep = require('./child-keep.js');
+const childKeep = require('./child-keep.mts');
 const selection = require('./selection.js');
 const hide = require('../workspace-include/hide.mts');
 const scanEvidence = require('../scan-evidence.js');
 const layout = require('../../stack/hooks/layout.mts');
 const { parseJson } = require('./json-file.mts');
-const { stackSkillsOf, relOnDisk } = require('./child-skills.js');
+const { stackSkillsOf, relOnDisk } = require('./child-skills.mts');
 const { signalsOf, trimmedSkills } = require('./children-only.mts');
 const { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, sameRepoLine } = require('./children-only-constants.mts');
 

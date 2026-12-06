@@ -36,7 +36,7 @@ const DATA_IGNORE = '/*\n!/.gitignore\n!/docs/\n';
 
 test('offer: local docs under the root, or the docs root elsewhere - nothing under it is committed', () =>
 {
-    // The root's own .gitignore (data-root.js dataIgnoreText) is present, as after every install.
+    // The root's own .gitignore (data-root.mts dataIgnoreText) is present, as after every install.
     const local = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' }, files: { '.alfred/docs/a.md': 'x', '.alfred/.gitignore': DATA_IGNORE } });
     const o = dataRootOffer({ projectRoot: local });
     assert.deepStrictEqual([o.state, o.root], ['offer', '.alfred']);

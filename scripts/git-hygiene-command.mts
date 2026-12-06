@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // THE DATA ROOT'S GIT LINE - whether `.alfred/` (the data root) should be ignored by the repo, and the
-// write on the user's answer. The root carries its own `.gitignore` (stack/mcp/data-root.js dataIgnoreText), which
+// write on the user's answer. The root carries its own `.gitignore` (stack/mcp/data-root.mts dataIgnoreText), which
 // re-includes itself and the docs folder so committed docs reach a teammate's clone - so git always lists the root
 // as untracked (`?? .alfred/`). Where nothing under it is meant to be committed - the docs root sits elsewhere, or
 // the docs are machine-local (ALFRED_CODE_DOCS_VERSIONING=local) - that line is noise, and the guided commands
@@ -53,7 +53,7 @@ function localChild(projectRoot: string): boolean
 // { state: 'offer' | 'none', root, why, top? } - the decision, with no write.
 export function dataRootOffer({ projectRoot, localChild: asked = false }: OfferOptions): DataRootOffer
 {
-    const dataRoot = require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js');
+    const dataRoot = require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts');
     // Settings only, never a shell export: a settings value applies over one, and the installer reads it so.
     const root = dataRoot.dataRootOf({ projectDir: projectRoot }).root;
     const none = (why: string): DataRootOffer => ({ state: 'none', root, why });

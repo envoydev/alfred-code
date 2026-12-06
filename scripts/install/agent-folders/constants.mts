@@ -1,5 +1,5 @@
 // The agent-folder pass (workspace versioning, D4 / D8): which folders it keeps out of git and the texts it writes there.
-import dataRoot from '../../../stack/mcp/data-root.js';
+import * as dataRoot from '../../../stack/mcp/data-root.mts';
 
 export const { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE } = dataRoot;
 

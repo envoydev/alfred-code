@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
-import dataRoot from '../stack/mcp/data-root.js';
+import * as dataRoot from '../stack/mcp/data-root.mts';
 import { MAX_SCAN_FILES, OLD_TEMPLATE_LINES } from './install/old-name-hold/constants.mts';
 import { scanOldNameReferences } from './install/old-name-hold/effects.mts';
 import { installedPaths } from './install/old-name-hold/installed.mts';

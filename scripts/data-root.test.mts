@@ -1,4 +1,4 @@
-// THE PROJECT DATA ROOT (stack/mcp/data-root.js) - one folder, `.alfred` by default, for what the stack keeps for a
+// THE PROJECT DATA ROOT (stack/mcp/data-root.mts) - one folder, `.alfred` by default, for what the stack keeps for a
 // project: the docs, the hooks' state and statistics and the project's sensitive data. One module answers where each
 // lives, so the installer, init's plan and the hooks can never disagree. The stack ships no MCP server since 2.10.1, so
 // what an older release's servers left under the root is no row of any plan here.
@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import dr from '../stack/mcp/data-root.js';
+import * as dr from '../stack/mcp/data-root.mts';
 
 const require = createRequire(import.meta.url);
 

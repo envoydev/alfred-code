@@ -302,7 +302,7 @@ export function projectRootOf(start: string | undefined, { home = (require('os')
 // ---- the workspace chain (workspace layering, release 2) -------------------------------------------------------------
 // The hook-side twin of scripts/install/workspace.js chain(): the hooks cannot require the installer, so the same files
 // are read here with Node's own modules alone. scripts/layout-workspace.test.mts holds the two equal on every tree, and
-// the reader below is a byte-for-byte copy of stack/mcp/data-root.js's (data-path-setting in meta/shared-rules.json).
+// the reader below is a byte-for-byte copy of stack/mcp/data-root.mts's (data-path-setting in meta/shared-rules.json).
 
 // One ALFRED_CODE_<suffix> setting as a script outside a session sees it: the shell env, then this machine's file before
 // the shared one, then the account's.
@@ -484,7 +484,7 @@ const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
 const switchValueOn = (value: unknown) => String(value) !== '0';
 
 // The dotenv reader of the `.secrets` grammar (secret-chain.mts reads its stores through it; guard-sensitive-data.test.mts
-// holds the guard, data-root.js and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
+// holds the guard, data-root.mts and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
 export const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 export const unquote = (v: string): string => v.trim().replace(/^(["'])(.*)\1$/, '$2');
 const DOTENV_LINES = /\r?\n/;
@@ -709,7 +709,7 @@ function resolveVariables(projectRoot: string, env: Env, which: string = 'all', 
 // settings.json - no account file, process env or member: a session's env carries settings.local.json's values, so a
 // script deciding what a file holds reads the files) or 'team' (the two files a teammate shares, no settings.local.json).
 // `dataRoot`: the checkout's data folder in place of .alfred - the installer side's way to read an older install's
-// unmoved folder through this loader (stack/mcp/data-root.js dataRootOf names it). A hook never passes it.
+// unmoved folder through this loader (stack/mcp/data-root.mts dataRootOf names it). A hook never passes it.
 export function variablesOf(projectRoot: string, { env = process.env, layers = 'all', dataRoot }: { env?: Env | undefined, layers?: string | undefined, dataRoot?: string | undefined } = {})
 {
     const { values, from, notes, modeFrom } = resolveVariables(projectRoot, env, layers, dataRoot);

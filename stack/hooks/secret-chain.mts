@@ -17,7 +17,7 @@ interface StoresOptions extends ChainOptions { forDeny?: boolean }
 export const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);
 
 // { KEY: value } of one store, through layout.mts's dotenv reader (the `.variables` grammar is this one); {} when it
-// cannot be read. guard-sensitive-data.test.mts holds the guard, data-root.js and this to one fixture.
+// cannot be read. guard-sensitive-data.test.mts holds the guard, data-root.mts and this to one fixture.
 export function readStore(file: string): Record<string, string>
 {
     const read = layout.readDotenv(file);

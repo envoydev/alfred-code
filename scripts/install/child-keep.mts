@@ -1,66 +1,48 @@
-// @ts-check
-'use strict';
 // The root's installer side of the keep (workspace-child-stacks): it reads the workspace records at and below a root for what
 // the root keeps for each set-aside child, and writes back the lines a run changed. The rules are pure, in
 // scripts/workspace-include/keep.mts and select.mts. This file requires workspace.js, so workspace.js requires it only inside
 // a function.
 
-const path = require('node:path');
-const ws = /** @type {WorkspaceModule} */ (/** @type {unknown} */ (require('./workspace.js')));
-const stamp = require('./stamp-command.mts');
-const recordFile = require('../../stack/hooks/workspace-file.mts');
-const keep = require('../workspace-include/keep.mts');
-const select = require('../workspace-include/select.mts');
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import * as recordFile from '../../stack/hooks/workspace-file.mts';
+import * as keep from '../workspace-include/keep.mts';
+import * as select from '../workspace-include/select.mts';
+import * as stamp from './stamp-command.mts';
 
-/** @typedef {NodeJS.ProcessEnv} Env */
-/** @typedef {ReturnType<typeof import('./workspace.js').readWorkspace>} WorkspaceRead */
-/** @typedef {ReturnType<typeof import('./workspace.js').subtree>} SubtreeRows */
-/** @typedef {Parameters<typeof keep.settleKept>[0]} SettleInput */
-/** @typedef {{ category: string, name: string }} IgnoreEntry */
-/** @typedef {{ root: string, dataRoot?: string | undefined, keptFor: Record<string, string[]> }} Rewrite */
-/** @typedef {{ storeLines: string[], rewrite: Rewrite[], notes: string[] }} KeepRead */
-/** @typedef {{ env?: Env | undefined, dataRoot?: string | undefined, log?: ((line: string) => void) | undefined }} BelowOptions */
-/** @typedef {{ projectRoot: string, dataRoot?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, ownLines: string[], priorOwn?: string[] | null | undefined, priorKept?: string[] | undefined, renamed?: SettleInput['renamed'], retired?: SettleInput['retired'] }} ReadKeepArgs */
-/**
- * What workspace.js hands over, as far as this file reads it.
- * @typedef {object} WorkspaceModule
- * @property {(projectRoot: string, opts?: { env?: Env | undefined, dataRoot?: string | undefined }) => WorkspaceRead} readWorkspace
- * @property {(projectRoot: string, opts?: { env?: Env | undefined, maxDepth?: number, log?: (line: string) => void }) => SubtreeRows} subtree
- * @property {(projectRoot: string, mutate: (record: { keptFor: unknown }) => unknown, opts?: { dataRoot?: string | undefined, runRoot?: string, plural?: boolean, log?: (line: string) => void }) => { ok: boolean, why?: string }} writeWorkspace
- */
+const require = createRequire(import.meta.url);
+const ws = require('./workspace.js') as unknown as WorkspaceModule;
+
+type Env = NodeJS.ProcessEnv;
+type WorkspaceRead = ReturnType<typeof import('./workspace.js').readWorkspace>;
+type SubtreeRows = ReturnType<typeof import('./workspace.js').subtree>;
+type SettleInput = Parameters<typeof keep.settleKept>[0];
+type IgnoreEntry = { category: string, name: string };
+type Rewrite = { root: string, dataRoot?: string | undefined, keptFor: Record<string, string[]> };
+type KeepRead = { storeLines: string[], rewrite: Rewrite[], notes: string[] };
+type BelowOptions = { env?: Env | undefined, dataRoot?: string | undefined, log?: ((line: string) => void) | undefined };
+type ReadKeepArgs = { projectRoot: string, dataRoot?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, ownLines: string[], priorOwn?: string[] | null | undefined, priorKept?: string[] | undefined, renamed?: SettleInput['renamed'], retired?: SettleInput['retired'] };
+/** What workspace.js hands over, as far as this file reads it. */
+type WorkspaceModule = {
+  readWorkspace: (projectRoot: string, opts?: { env?: Env | undefined, dataRoot?: string | undefined }) => WorkspaceRead,
+  subtree: (projectRoot: string, opts?: { env?: Env | undefined, maxDepth?: number, log?: (line: string) => void }) => SubtreeRows,
+  writeWorkspace: (projectRoot: string, mutate: (record: { keptFor: unknown }) => unknown, opts?: { dataRoot?: string | undefined, runRoot?: string, plural?: boolean, log?: (line: string) => void }) => { ok: boolean, why?: string },
+};
 
 const quiet = () => {};
 // A kept key is compared with a child the way the hook's `keptLinesFor` does: case folded where the disk folds it.
-/** @param {string} text */
-const low = (text) => recordFile.low(text);
-/** @param {IgnoreEntry} entry */
-const lineOf = (entry) => `${entry.category} ${entry.name}`;
-/** @param {string} line */
-const isEntry = (line) => recordFile.isIgnoreEntry(.../** @type {[string, string]} */ (line.split(' ')));
-/**
- * @param {string} root
- * @param {string} rel
- */
-const childRoot = (root, rel) => path.join(root, ...rel.split('/'));
-/**
- * @param {string} root
- * @param {string[]} rels
- * @param {Env | undefined} env
- */
-const ignoresOf = (root, rels, env) => Object.fromEntries(rels.map((rel) => [rel, ws.readWorkspace(childRoot(root, rel), { env }).view.ignores.map(lineOf)]));
-/** @param {string} root */
-const ownPicksOf = (root) => { const file = stamp.stampFiles({ projectRoot: root }).read; return (file && stamp.readOwnPicks(file)) || []; };
+const low = (text: string) => recordFile.low(text);
+const lineOf = (entry: IgnoreEntry) => `${entry.category} ${entry.name}`;
+const isEntry = (line: string) => recordFile.isIgnoreEntry(...(line.split(' ') as [string, string]));
+const childRoot = (root: string, rel: string) => path.join(root, ...rel.split('/'));
+const ignoresOf = (root: string, rels: string[], env: Env | undefined) => Object.fromEntries(rels.map((rel) => [rel, ws.readWorkspace(childRoot(root, rel), { env }).view.ignores.map(lineOf)]));
+const ownPicksOf = (root: string) => { const file = stamp.stampFiles({ projectRoot: root }).read; return (file && stamp.readOwnPicks(file)) || []; };
 
 // Each readable record at or below `top`: the `subtree()` rows, the records ({ root, rel, view }) and each record's view by its row.
-/**
- * @param {string} top
- * @param {BelowOptions} options
- */
-function recordsBelow(top, { env, dataRoot, log = quiet })
+export function recordsBelow(top: string, { env, dataRoot, log = quiet }: BelowOptions)
 {
     const rows = ws.subtree(top, { env, log });
-    /** @type {Array<{ root: string, rel: string, view: WorkspaceRead['view'] }>} */
-    const records = [];
+    const records: Array<{ root: string, rel: string, view: WorkspaceRead['view'] }> = [];
     for (const row of rows.filter((entry) => entry.state === 'ok'))
     {
         const read = ws.readWorkspace(row.root, row.rel === '.' ? { env, dataRoot } : { env });
@@ -73,11 +55,9 @@ function recordsBelow(top, { env, dataRoot, log = quiet })
 // rewrite, notes }. `storeLines` are the skills, agents and rules the store holds for a keep; `rewrite` each record root whose
 // kept lines changed (a backstop line, a line read under a new name or dropped) with its new `keptFor`. Nothing is written
 // here - the run holds the workspace lock.
-/** @param {ReadKeepArgs} args @returns {KeepRead} */
-function readKeep({ projectRoot, dataRoot, env = process.env, log = quiet, ownLines, priorOwn, priorKept = [], renamed, retired })
+export function readKeep({ projectRoot, dataRoot, env = process.env, log = quiet, ownLines, priorOwn, priorKept = [], renamed, retired }: ReadKeepArgs): KeepRead
 {
-    /** @type {KeepRead} */
-    const out = { storeLines: [], rewrite: [], notes: [] };
+    const out: KeepRead = { storeLines: [], rewrite: [], notes: [] };
     const { records } = recordsBelow(projectRoot, { env, dataRoot, log });
     // A line the last stamp kept that no record holds - its write-back was refused - is a drop the backstop keeps once more.
     const written = new Set(records.flatMap((record) => Object.values(record.view.keptFor || {}).flat()));
@@ -104,10 +84,7 @@ function readKeep({ projectRoot, dataRoot, env = process.env, log = quiet, ownLi
 
 // The member lines and the keep a root's run holds, from the lock state (`locked` true, false, or neither when no record is read):
 // { lines, memberOwn, keptStore, rewrite, notes }. `readArgs` are `readKeep`'s; the keep is read whether the lock is taken or not.
-/**
- * @param {{ locked: boolean | null | undefined, lines: string[], priorOnly: string[], readArgs: ReadKeepArgs }} args
- */
-function settleLines({ locked, lines, priorOnly, readArgs })
+export function settleLines({ locked, lines, priorOnly, readArgs }: { locked: boolean | null | undefined, lines: string[], priorOnly: string[], readArgs: ReadKeepArgs })
 {
     const split = keep.splitMemberLines({ lines, priorOnly, locked });
     if (typeof locked !== 'boolean') return { ...split, keptStore: priorOnly, rewrite: [], notes: [] };
@@ -116,31 +93,18 @@ function settleLines({ locked, lines, priorOnly, readArgs })
 }
 
 // The `subtree()` rows below `top` that a parent's record sets aside, as the rels the records write them.
-/**
- * @param {string} top
- * @param {BelowOptions} options
- */
-function asideRows(top, { env, dataRoot })
+export function asideRows(top: string, { env, dataRoot }: BelowOptions)
 {
     const { rows, viewsByParent } = recordsBelow(top, { env, dataRoot });
     return select.asideRows(rows, viewsByParent);
 }
 
-/**
- * @param {string} top
- * @param {string} root
- */
-const relOf = (top, root) => path.relative(top, root).split(path.sep).join('/') || '.';
-/** @param {Record<string, string[]>} keptFor */
-const keptSummary = (keptFor) => Object.entries(keptFor).map(([rel, lines]) => `${rel} keeps ${lines.join(', ')}`).join('; ') || 'none left';
+const relOf = (top: string, root: string) => path.relative(top, root).split(path.sep).join('/') || '.';
+const keptSummary = (keptFor: Record<string, string[]>) => Object.entries(keptFor).map(([rel, lines]) => `${rel} keeps ${lines.join(', ')}`).join('; ') || 'none left';
 
 // Writes each record's new kept lines, after the run's lock is released, and names each write (a set-aside middle root's record
 // is one). A refused write is named and the next root run makes it.
-/**
- * @param {Rewrite[]} rewrite
- * @param {{ top: string, log?: (line: string) => void }} options
- */
-function writeBack(rewrite, { top, log = quiet })
+export function writeBack(rewrite: Rewrite[], { top, log = quiet }: { top: string, log?: (line: string) => void })
 {
     for (const entry of rewrite)
     {
@@ -151,4 +115,7 @@ function writeBack(rewrite, { top, log = quiet })
     }
 }
 
-module.exports = { recordsBelow, readKeep, settleLines, asideRows, writeBack, keepOnlyLines: keep.keepOnlyLines, keptRuleNames: keep.keptRuleNames, memberOnlyRules: keep.memberOnlyRules, goneRuleNames: keep.goneRuleNames };
+export const keepOnlyLines = keep.keepOnlyLines;
+export const keptRuleNames = keep.keptRuleNames;
+export const memberOnlyRules = keep.memberOnlyRules;
+export const goneRuleNames = keep.goneRuleNames;

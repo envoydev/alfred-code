@@ -1,6 +1,6 @@
 // THE ONE-TIME MOVE INTO `.alfred` (the fixed root, 2026-11-11). The data root is always `.alfred`; an earlier release
 // let a project name another folder. Every installer run but `--print-plan` and `uninstall` plans from what the reader
-// found (stack/mcp/data-root.js dataRootOf) and moves the stack's own entries of such a folder into `.alfred`, before the
+// found (stack/mcp/data-root.mts dataRootOf) and moves the stack's own entries of such a folder into `.alfred`, before the
 // run's first write. Deleted whole at the support floor.
 //
 // The rules:
@@ -15,13 +15,13 @@
 // - the user's data is never deleted: a rename each, one duplicate hook state file dropped for the copy the hooks read.
 import fs from 'node:fs';
 import path from 'node:path';
-import dataRoot from '../../stack/mcp/data-root.js';
+import * as dataRoot from '../../stack/mcp/data-root.mts';
 import * as runtime from './runtime.mts';
 
 type Runtime = typeof runtime;
 type How = 'move' | 'merge' | 'ignore' | 'copy';
 interface Candidate { from?: string; root: string }
-// What the reader found (stack/mcp/data-root.js dataRootOf) and the stamp's data lines: the members the move reads.
+// What the reader found (stack/mcp/data-root.mts dataRootOf) and the stamp's data lines: the members the move reads.
 interface RootInfo { sources?: string[]; candidates?: Candidate[]; recorded?: { pending?: { from: string }[] } }
 interface Step { entry: string; how: How; tracked: boolean }
 interface SourcePlan { root: string; steps: Step[]; kept: string[] }

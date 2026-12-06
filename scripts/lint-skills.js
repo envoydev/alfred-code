@@ -3275,7 +3275,7 @@ const RETIRED_AWARENESS_FILES = [
     [/(?<![\w-])architecture\/ORIENTATION(?![\w-])/g, '`awareness/ARCHITECTURE-ORIENTATION-AWARENESS`'],
     [/(?<![\w-])alfred-architecture\.md/g, '`alfred-awareness.md`'],
 ].map(([re, use]) => [re, use, 'file']);
-const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.js$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
+const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.mts$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
     '^stack/skills/capture-awareness/scripts/awareness-state(-command\\.mts|\\.js)$', '^scripts/scan-evidence\\.js$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
 const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.js$/;
 const RETIRED_QUALITY_WORDS = /older copy|renamed|retired|\blayout\b|legacy/i;

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import dataRoot from '../stack/mcp/data-root.js';
+import * as dataRoot from '../stack/mcp/data-root.mts';
 import docsModule from './install/docs.js';
 import { ownNotice, trackedNotice } from './install/agent-folders/constants.mts';
 import { apply } from './install/agent-folders/effects.mts';

@@ -629,7 +629,7 @@ function runLogMode(logFile: string): void
 // stack's docs is offered - every other leftover root moves unasked, and a clash is the installer's to name.
 // The data root this run reads, through the one reader: `.alfred`, or an older install's folder until the update moves it.
 // The docs-move ask plans against that folder, where the docs sit now, and names `.alfred/docs`, where the run lands them.
-const dataRootNow = (root: string, stampFile?: string) => (require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js')).dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
+const dataRootNow = (root: string, stampFile?: string) => (require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
 
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {
@@ -642,7 +642,7 @@ function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir:
         stamped: fs.existsSync(stampFile) || stampLib.legacyUnstamped(root), to: `${dataRootNow(root, stampFile)}/docs`, ledgered,
     });
     if (p.state === 'move' && p.handSet)
-        return `docs-move: offer ${p.from} -> ${(require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js')).DATA_ROOT_DEFAULT}/docs\tmoves=${p.moves.join(',')}\tstack=${p.tracked.length + p.untracked.length}\town=${p.left.length ? p.left.join(',') : 'none'}`;
+        return `docs-move: offer ${p.from} -> ${(require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).DATA_ROOT_DEFAULT}/docs\tmoves=${p.moves.join(',')}\tstack=${p.tracked.length + p.untracked.length}\town=${p.left.length ? p.left.join(',') : 'none'}`;
     if (p.state === 'move') return 'docs-move: none (the stack\'s own root - it moves unasked)';
     if (p.state === 'clash') return `docs-move: none (${p.why} - the update names the clash)`;
     return `docs-move: none (${p.state === 'none' && !p.keys.length ? 'no leftover ALFRED_CODE_DOCS_PATH' : p.why})`;

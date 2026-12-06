@@ -1,4 +1,4 @@
-// The named values of the keyed settings rows (install/settings-keys.js): one key of an object the stack fills, ledgered a row a key.
+// The named values of the keyed settings rows (install/settings-keys.mts): one key of an object the stack fills, ledgered a row a key.
 
 // The objects whose keys the stack writes, by the path in the settings file.
 export const OBJECT_PATH = Object.freeze({ skillOverrides: 'skillOverrides' });

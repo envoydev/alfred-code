@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import dataRootModule from '../stack/mcp/data-root.js';
+import * as dataRootModule from '../stack/mcp/data-root.mts';
 import * as fixed from './install/fixed-root.mts';
 import * as stampModule from './install/stamp-command.mts';
 

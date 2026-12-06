@@ -27,7 +27,7 @@ test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force:
 const stampOf = (version: string): string => `sha: ${'a'.repeat(40)}\nversion: ${version}\npicked-skills: demo\npicked-agents: \nlibrary-skills: demo=aa\nlibrary-agents: \n`;
 
 // The repo files the hook loads from a plugin root: stamp.js and brand.mts, and everything they require at load, followed
-// across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.js at load). The pinned
+// across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.mts at load). The pinned
 // test below walks the eager requires, so a missing file is never the six silent no-ops it was - develop went red on
 // exactly this in 2.1.6, an eager `../../` require the old `./`-only pin never saw.
 const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/stamp-command.mts', 'scripts/install/brand.mts', 'scripts/install/json-file.mts', 'stack/hooks/json-file.mts', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];

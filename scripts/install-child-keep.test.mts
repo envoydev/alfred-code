@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import childKeepModule from './install/child-keep.js';
+import * as childKeepModule from './install/child-keep.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
 
 interface KeepRewrite

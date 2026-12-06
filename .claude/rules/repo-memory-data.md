@@ -1,7 +1,7 @@
 ---
 paths:
   - "stack/hooks/handoff.js"
-  - "stack/mcp/data-root.js"
+  - "stack/mcp/data-root.mts"
   - "scripts/install/data-root*"
   - "scripts/install/docs.js"
 ---
@@ -40,12 +40,12 @@ The stores and what each holds, where the docs root and the data root live, and 
   is always `<data root>/docs` (the user's ruling of 2026-10-20): `ALFRED_CODE_DOCS_PATH` is retired - no run writes it,
   every reader still reads a leftover one first for the 2.x line, and every code home of the fallback spells
   `<data root>/docs` (`scripts/docs-root-default.test.mts` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
-  by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.js dataIgnoreText`, `alfred-code.js ignoreStep`), and an update removes the
+  by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.mts dataIgnoreText`, `alfred-code.js ignoreStep`), and an update removes the
   docs root's own file and the nested ones earlier releases wrote (`history/`, the run book's `project-capabilities/`, the
   project memory folder) while each holds exactly the stack's text (`docs.pruneNestedIgnores`). A docs root OUTSIDE the data root, or under a data root whose file is
   the project's own, keeps its own (`docs.ensureDocsIgnore`, never under `.claude/`). `local` keeps the whole docs root out of
   git, `git` commits it but for the run book's old `credentials.local.env`, the awareness inventory and the hooks' pre-2.8.0
-  state homes, which a session started before the update still writes and an unanswered hand-set root keeps (`data-root.js
+  state homes, which a session started before the update still writes and an unanswered hand-set root keeps (`data-root.mts
   DOCS_STATE_IGNORE`; the temp-project matrix of 2026-10-21 found them visible to git once dropped). The hooks' machine state and ledgers left the docs root in 2.8.0 (`stack/hooks/layout.mts`):
   `<data root>/state/` (approvals, session scratch, history) and `<data root>/statistics/` (block, tool-usage and docs ledgers,
   the usage audit's reports and raw transcript copies), both under the data root's `/*`, so never committed whatever the
@@ -85,19 +85,19 @@ The stores and what each holds, where the docs root and the data root live, and 
   file; the env reader `layout.mts dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
   `ALFRED_CODE_DATA_PATH` (a test harness's scratch) and reads every relative value as `.alfred`. The INSTALLER
   SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.js`, `init-plan.js`,
-  `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.js dataRootOf({ projectDir, stampFile })`:
+  `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.mts dataRootOf({ projectDir, stampFile })`:
   it reads no env and finds a folder an EARLIER release left elsewhere - named by the key in either settings file or
   the stamp's `data-root:` line, and holding a stack entry (`ROOT_ENTRIES`) - so the mover can bring it in (THE MOVE
   below). The root holds the docs (`<root>/docs`), the hooks' state and ledgers (`<root>/state`, `<root>/statistics`,
   `stack/hooks/layout.mts`), the stack's variables (`<root>/.variables`, 3.0.0: every catalog `ALFRED_CODE_*` key but
   the guard key `HOOKS_OFF`, which stays in the settings files; written by the installer and
   `scripts/variables.js set`, ledgered as `.variables` rows; tracked by git at project and user scope, whose
-  `<root>/.gitignore` carries `!/.variables` - D6, `data-root.js dataIgnoreText` - and kept out at local scope; the
+  `<root>/.gitignore` carries `!/.variables` - D6, `data-root.mts dataIgnoreText` - and kept out at local scope; the
   hooks' loader `layout.variablesOf` reads it) and the project's sensitive data (`<root>/.secrets`, a dotenv the user fills by hand -
   2026-10-13; every install writes it absent-only with one comment line and no key, only where git keeps it out,
-  `data-root.js ensureSensitiveFile`; the secret guard keeps its values out of the chat, and `Read(.secrets)` and
+  `data-root.mts ensureSensitiveFile`; the secret guard keeps its values out of the chat, and `Read(.secrets)` and
   `Read(.sensitive-data)` are in the shipped deny, a bare name matching at any depth per code.claude.com/docs/en/permissions).
-  THE RENAME (item 3, 2026-10-25): its name was `.sensitive-data`, and 2.x reads both, `.secrets` first (`data-root.js
+  THE RENAME (item 3, 2026-10-25): its name was `.sensitive-data`, and 2.x reads both, `.secrets` first (`data-root.mts
   SECRET_FILES` / `findSecretsFile`, pinned as `secret-file-names`). Two phases, so a session opened before the update
   never loses the store mid-run: the first run beside an old file writes `secrets: dual <by>` into the stamp (`by` the
   session id, else `run-<installed-ms>`, kept as first written) and no `.secrets`; a later run whose session is not `by`
@@ -106,14 +106,14 @@ The stores and what each holds, where the docs root and the data root live, and 
   an unignored target keeps the old file and says so with `!!`. A fresh install writes `.secrets` and the line at once.
   The way back after a release is a forward fix, never a revert: a reader of the old name alone leaves `.secrets` unguarded. What an older
   release's servers left there - the navigation index, browser profiles holding session cookies, a project memory
-  database - is no longer the stack's: never moved or deleted, kept out of git by the root's `/*`. `stack/mcp/data-root.js`
+  database - is no longer the stack's: never moved or deleted, kept out of git by the root's `/*`. `stack/mcp/data-root.mts`
   is the one home of every place, read by the installer, init's plan and the preflight. `<root>/.gitignore` is `/*` plus
-  `!/.gitignore` and, under `git` versioning, `!/docs/` with the docs' machine-state lines (`data-root.js
+  `!/.gitignore` and, under `git` versioning, `!/docs/` with the docs' machine-state lines (`data-root.mts
   dataIgnoreText`, header-marked, a project's own text kept): a bare `*` would make `git check-ignore` answer yes for the
   docs and the versioning seed would read every fresh project as `local` (a `preferences/` domain holding only the git
   doc the install seeds casts no vote either - `docs.docsVersioningSeed`), and the file re-includes itself so it is
   committed and a teammate's clone has it - except at `local` scope with nothing under it committed (workspace stage 1,
-  2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`data-root.js
+  2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`data-root.mts
   CLAUDE_IGNORE`, `agent-folders/effects.js apply`: never over a file of the user's, never where git tracks a file
   under `.claude`, ledgered as the `managed-files` row `.gitignore`, taken back at another scope and by uninstall) and
   the stack's own line leaves `.git/info/exclude` (`git-hygiene.js rewriteOwnLine`, `drop`). WORKSPACE VERSIONING
@@ -232,7 +232,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   credential appears there only as WHERE it lives - an env var, a vault item, or a key in the
   project's `<data root>/.secrets` (the capture writes its keys empty only when the file is absent) - never
   as a value. The capture's own `credentials.local.env` before 2026-10-13 is moved into that store by every install
-  run (`data-root.js adoptCredentials`, the user's call: one credential home, by update) - the values read and written
+  run (`data-root.mts adoptCredentials`, the user's call: one credential home, by update) - the values read and written
   by the installer, never printed, the run book's line re-pointed; a key the store holds with another value, a store
   git would commit (`git check-ignore`) or one that is not a file moves nothing and is said every run until fixed. The findings (`quality/ARCHITECTURE-ASSESSMENT.md`, `quality/CODE-ASSESSMENT.md`, owned by the
   two `*-quality` captures) are the opposite of durable - recomputed fresh every run, so

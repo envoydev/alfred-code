@@ -115,11 +115,11 @@
       "sites": [
         {
           "file": "scripts/install/copy.js",
-          "marker": "return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.js').dataRootOf({ projectDir: projectRoot }).root}/docs`;"
+          "marker": "return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.mts').dataRootOf({ projectDir: projectRoot }).root}/docs`;"
         },
         {
           "file": "scripts/stamp-docs-root-command.mts",
-          "marker": "return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.js').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;"
+          "marker": "return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.mts').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;"
         },
         {
           "file": "stack/hooks/guard-unapproved-dispatch-command.mts",
@@ -6550,7 +6550,7 @@
       ]
     },
     "env-reader": {
-      "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the three engines (docs.js, memory.js, history.js) and data-root.js (read by the installer and plugin-root scripts) ship without the prelude beside them on at least one route, so each carries its own byte-identical inline copy instead of a require. A change to the reader is five edits, not one.",
+      "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the three engines (docs.js, memory.js, history.js) and data-root.mts (read by the installer and plugin-root scripts) ship without the prelude beside them on at least one route, so each carries its own byte-identical inline copy instead of a require. A change to the reader is five edits, not one.",
       "owner": {
         "file": "stack/hooks/hook-prelude.mts",
         "marker": "function envOf(env: Record<string, unknown>, suffix: string): unknown\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
@@ -6565,8 +6565,8 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/mcp/data-root.js",
-          "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
+          "file": "stack/mcp/data-root.mts",
+          "marker": "function envOf(env: NodeJS.ProcessEnv, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
           "file": "stack/hooks/layout.mts",
@@ -8539,10 +8539,10 @@
       ]
     },
     "secret-file-names": {
-      "_note": "The project secret store has two names (item 3, 2026-10-25): .secrets from this release, .sensitive-data until every install has moved. data-root.js owns the list (the installer, init plan and preflight read it); the secret guard ships apart from stack/mcp on the copy route, so it carries the same line inline. A third name, or a change of order (.secrets is found first), is two edits.",
+      "_note": "The project secret store has two names (item 3, 2026-10-25): .secrets from this release, .sensitive-data until every install has moved. data-root.mts owns the list (the installer, init plan and preflight read it); the secret guard ships apart from stack/mcp on the copy route, so it carries the same line inline. A third name, or a change of order (.secrets is found first), is two edits.",
       "owner": {
-        "file": "stack/mcp/data-root.js",
-        "marker": "const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);"
+        "file": "stack/mcp/data-root.mts",
+        "marker": "export const SECRET_FILES: readonly [string, string] = Object.freeze(['.secrets', '.sensitive-data']);"
       },
       "sites": [
         {
@@ -8556,10 +8556,10 @@
       ]
     },
     "data-path-setting": {
-      "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.js's settingFrom, copied byte for byte into the hooks' layout.js for the workspace chain (release 2), which cannot require stack/mcp/.",
+      "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied byte for byte into the hooks' layout.js for the workspace chain (release 2), which cannot require stack/mcp/.",
       "owner": {
-        "file": "stack/mcp/data-root.js",
-        "marker": "function settingFrom({ env, projectDir, suffix })\n{\n    /** @param {NodeJS.ProcessEnv} e */\n    const read = (e) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
+        "file": "stack/mcp/data-root.mts",
+        "marker": "export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
       },
       "sites": [
         {

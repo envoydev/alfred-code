@@ -11,7 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import dataRoot from '../stack/mcp/data-root.js';
+import * as dataRoot from '../stack/mcp/data-root.mts';
 import * as secretChain from '../stack/hooks/secret-chain.mts';
 import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
 import { putWorkspace } from './workspace-fixture.mts';
@@ -272,16 +272,16 @@ test(`session start and --with-sensitive: a relative key names no store, and a l
     assert.strictEqual(wrapped(wt, node('out', 'API_TOKEN')).stdout.trim(), 'API_TOKEN=<API_TOKEN>');
 });
 
-// The installer reads the store through data-root.js (the old credentials' clash check), the guard through its own parser
+// The installer reads the store through data-root.mts (the old credentials' clash check), the guard through its own parser
 // and the workspace chain through secret-chain.mts (the hooks ship apart from stack/mcp on the copy route): one fixture,
 // one answer.
-test(`sensitive data: the guard, secret-chain.mts and data-root.js read one store the same way - BOM, CRLF, export, quotes, comments, = in a value [${FILE}]`, () =>
+test(`sensitive data: the guard, secret-chain.mts and data-root.mts read one store the same way - BOM, CRLF, export, quotes, comments, = in a value [${FILE}]`, () =>
 {
     const text = '\uFEFF# comment\r\nexport A_ONE="quoted value"\r\nB_TWO=\'single\'\r\n  C_THREE = spaced  \r\nD_URL=postgres://u:p@h/db?x=1\r\nE_EMPTY=\r\n;not a key\r\n';
     const { dir, file } = project('twin', { text, file: FILE });
     const read = dataRoot.storeValues(fs.readFileSync(file));
     assert.deepStrictEqual(read, { A_ONE: 'quoted value', B_TWO: 'single', C_THREE: 'spaced', D_URL: 'postgres://u:p@h/db?x=1', E_EMPTY: '' });
-    assert.deepStrictEqual(secretChain.readStore(file), read, 'secret-chain.mts reads the store as data-root.js does');
+    assert.deepStrictEqual(secretChain.readStore(file), read, 'secret-chain.mts reads the store as data-root.mts does');
     const r = wrapped(dir, node('hex', ...Object.keys(read)));
     const guard = Object.fromEntries(r.stdout.trim().split(/\r?\n/).map((l) => l.split('=')).map(([k, hex]) =>
     {

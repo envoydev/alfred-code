@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import * as seedSandbox from './seed-sandbox.mts';
-import dataRoot from '../stack/mcp/data-root.js';
+import * as dataRoot from '../stack/mcp/data-root.mts';
 import { OWN_COMMENT } from './git-hygiene-command.mts';
 
 // seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.

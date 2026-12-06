@@ -19,7 +19,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const dataRootMod = require('../../stack/mcp/data-root.js');
+const dataRootMod = require('../../stack/mcp/data-root.mts');
 const workspaceFile = require('../../stack/hooks/workspace-file.mts');
 const { inheritKept } = require('../workspace-include/keep.mts');
 const brand = require('./brand.mts');
@@ -27,7 +27,7 @@ const { readJson, parseJson, formatOf, stringifyLike } = require('./json-file.mt
 const { sleepMs, takeLock } = require('./file-lock.mts');
 const runtime = require('./runtime.mts');
 const stamp = require('./stamp-command.mts');
-const { chainModes, modeCarryOf, carryModes } = require('./workspace-modes.js');
+const { chainModes, modeCarryOf, carryModes } = require('./workspace-modes.mts');
 
 const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, isIgnoreName, emptyRecord, readRecord, viewOf, renderRecord } = workspaceFile;
 
@@ -60,7 +60,7 @@ const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, i
 /** @typedef {{ linked: boolean, ignored: string[], copies: string[], seeds: string[], hooksOffDrop: string[], memberEnv: Record<string, string> }} EnvPlan */
 /** @typedef {string[] & { ignored?: string | null, cut?: string[] }} Ancestors - stamped folders above a project, nearest first */
 /** @typedef {{ on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean }} Prepared - what `prepare` reads of the workspace */
-/** @typedef {{ projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.js').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
+/** @typedef {{ projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
 
 // ------------------------------------------------------------------ the mutators, on a record (workspace-file.mts emptyRecord's shape)
 
@@ -1904,7 +1904,7 @@ function workspaceStep(ctx)
     const want = uniqSorted([...excludeGlobs(chainExcludes(ancestors, ctx.projectRoot, w.ignores), process.platform), ...hidden.ruleGlobs]);
     const prior = ((ctx.ledger && ctx.ledger.settings) || {})['settings.local.json'] || {};
     const { syncMembers, MEMBER_PATH } = require('./settings.js');
-    const { carriedRows } = require('./settings-keys.js');
+    const { carriedRows } = require('./settings-keys.mts');
     // A standalone project - nothing stamped above, nothing recorded - leaves settings.local.json alone.
     /** @param {string} arrayPath */
     const recorded = (arrayPath) => Object.keys(prior).some((row) => { const m = MEMBER_PATH.exec(row); return m && m[1] === arrayPath; });

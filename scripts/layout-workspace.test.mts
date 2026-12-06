@@ -684,7 +684,7 @@ test('A7d: settingFrom takes no key', () =>
 {
     const params = (rel: string) => (/function settingFrom\(\{([^}]*)\}/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', rel), 'utf8')) || [])[1];
     const hooks = params('stack/hooks/layout.mts');
-    const mcpCopy = params('stack/mcp/data-root.js');
+    const mcpCopy = params('stack/mcp/data-root.mts');
     assert.ok(hooks, 'layout.mts settingFrom not found');
     assert.strictEqual(hooks, mcpCopy, 'the two copies take different parameters');
     assert.doesNotMatch(hooks, /\bkey\b/, hooks);

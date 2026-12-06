@@ -29,7 +29,7 @@ const { createSource, compareVersions } = require('./source.mts');
 const { loadManifest, stackNames, stackOwnName } = require('./manifest.mts');
 const selection = require('./selection.js');
 const plugins = require('./plugins.js');
-const dataRoot = require('../../stack/mcp/data-root.js');
+const dataRoot = require('../../stack/mcp/data-root.mts');
 const mcp = require('./mcp.js');
 const copy = require('./copy.js');
 const settings = require('./settings.js');
@@ -57,7 +57,7 @@ const { holdLines, holdsRename } = require('./old-name-hold/references.mts');
 const { installedPaths } = require('./old-name-hold/installed.mts');
 const { MAX_SCAN_FILES } = require('./old-name-hold/constants.mts');
 const workspace = require('./workspace.js');
-const childKeep = require('./child-keep.js');
+const childKeep = require('./child-keep.mts');
 const childHide = require('./child-hide.js');
 const { takeLock, sleepMs } = require('./file-lock.mts');
 const links = require('./links.js');
@@ -100,7 +100,7 @@ const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset A
 // code.claude.com/docs/en/permissions: 'Read(.env)' and 'Read(**/.env)' are equivalent) and reaches the Read tool, Grep and
 // Glob best-effort, and the Bash file commands Claude Code recognizes (cat, head, tail, sed, tee) - never a command that
 // reads a file without naming it, so guard-secret-value.js stays the shell's gate. `.secrets` is the project's own store
-// under the data root (stack/mcp/data-root.js), `.sensitive-data` its name before item 3 - both denied until 3.0, since an
+// under the data root (stack/mcp/data-root.mts), `.sensitive-data` its name before item 3 - both denied until 3.0, since an
 // install keeps the old name until its second update. RETIRED_DENY are the four ACCOUNT-settings entries releases up to
 // 0.2.62 wrote; they are dropped on every run, by exact string.
 const SECRET_DENY = ['Read(.env)', 'Read(.env.*)', 'Read(*.pem)', 'Read(*.pfx)', 'Read(*.p12)', 'Read(*.key)', 'Read(.secrets)', 'Read(.sensitive-data)'];
@@ -226,7 +226,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
         }
     }
     const mcpFile = path.join(projectRoot, '.mcp.json');
-    // THE DATA ROOT (stack/mcp/data-root.js): the one folder this run lays the project's data under - the docs, the hooks'
+    // THE DATA ROOT (stack/mcp/data-root.mts): the one folder this run lays the project's data under - the docs, the hooks'
     // state and statistics, the project's sensitive data.
     // It is always `.alfred` (2026-11-11): the reader only finds a folder an earlier release left elsewhere, which the run
     // moves once (fixed-root.mts). `recorded` is the stamp's own data lines.
@@ -1081,7 +1081,7 @@ function runLayers(ctx)
     mcp.keepMcpOrder({ mcpFile: ctx.mcpFile, before: mcpBefore });
 }
 
-// The run book's old credentials file goes into the project's sensitive data (data-root.js adoptCredentials): one line,
+// The run book's old credentials file goes into the project's sensitive data (data-root.mts adoptCredentials): one line,
 // keys by name and never a value; a clash or a store git would commit moves nothing and is said every run until fixed.
 // Two docs roots are looked in: this run's (settings.json's at project scope, R98) and the one a session reads, where
 // settings.local.json wins - a capture writes the run book under the latter.
@@ -1235,7 +1235,7 @@ function variablesStep(ctx)
 let layoutModule = null;
 const layout = () => (layoutModule ??= require('../../stack/hooks/layout.mts'));
 
-// The project's sensitive data exists from the first install on (data-root.js ensureSensitiveFile): one comment line,
+// The project's sensitive data exists from the first install on (data-root.mts ensureSensitiveFile): one comment line,
 // written only where git keeps it out; a store git would commit is said, never made.
 function sensitiveFile(ctx, root)
 {

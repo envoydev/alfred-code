@@ -181,7 +181,7 @@ function resolveDocsRoot(projectRoot, scope)
     const env = readBackSettings(claudeDir, at === 'local' ? 'local' : 'project').env;
     const view = /** @type {Record<string, string | undefined>} */ (env && typeof env === 'object' ? env : {});
     // The data root is `.alfred`, or the folder an earlier release left elsewhere until an update moves it (the reader).
-    return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.js').dataRootOf({ projectDir: projectRoot }).root}/docs`;
+    return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.mts').dataRootOf({ projectDir: projectRoot }).root}/docs`;
 }
 
 // The docs versioning DECLARED for this project - 'git', 'local', or null when the key is absent or holds anything else

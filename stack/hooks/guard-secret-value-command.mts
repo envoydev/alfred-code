@@ -335,7 +335,7 @@ const NPMRC_FILE = /(?:^|[\\/])\.npmrc$/i;
 const NAMES_A_KEY = /(?:^|[._-])(?:signing|public|pub)[_-]?key$|publickeytoken$/i;
 const KEY_STORE = 'key store';
 // The project's secret store has two names (item 3, 2026-10-25): `.secrets` from this release, `.sensitive-data` until
-// every install has moved (stack/mcp/data-root.js, pinned as secret-file-names). `.sensitive-data` is the store by its
+// every install has moved (stack/mcp/data-root.mts, pinned as secret-file-names). `.sensitive-data` is the store by its
 // name alone; `.secrets` only directly under the data root (isDataRootSecrets), since a project keeps a `.secrets` of
 // its own too - the file nektos/act reads.
 const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);

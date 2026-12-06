@@ -62,7 +62,7 @@ export function resolveDocsRoot(claudeDir: string): string
 {
     let env: Record<string, string | undefined> = {};
     try { env = parseJson(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')).env || {}; } catch { /* no value here */ }
-    return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.js').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;
+    return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.mts').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;
 }
 
 // R87 / R89: which settings a PROJECT run reads and writes, by the install's scope (the stamp's
@@ -107,7 +107,7 @@ function unreadable(file: string): string | null
 // never answers for the committed one (C7). The process env is not read: a session carries settings.local.json's values.
 function decided(root: string, scope: string)
 {
-    const dataRoot = (require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js')).dataRootOf({ projectDir: path.resolve(root) }).root;
+    const dataRoot = (require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).dataRootOf({ projectDir: path.resolve(root) }).root;
     return envOf(layout.variablesOf(root, { env: {}, layers: scope === 'local' ? 'files' : 'team', dataRoot }).values, 'DOCS_VERSIONING');
 }
 

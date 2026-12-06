@@ -1,5 +1,3 @@
-// @ts-check
-'use strict';
 // THE PROJECT DATA ROOT - one folder, always `.alfred`, for what the stack keeps for a project: the docs, the hooks'
 // state and statistics (stack/hooks/layout.mts) and the project's sensitive data. The ONE home of where each lives, read by
 // the installer, init's plan, the preflight and the hooks, so none can disagree.
@@ -12,39 +10,38 @@
 // with the one-time move, into a root whose .gitignore is written first. The stack ships no MCP server since 2.10.1, so
 // no server's data is moved: what an older release's navigation index, browser profiles or memory database left under
 // an older folder stays there, kept out of git by that folder's own .gitignore, which the move copies and leaves.
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 
-/** The error a failed fs call throws: it carries a `code`. @param {unknown} err @returns {NodeJS.ErrnoException} */
-const errnoOf = (err) => /** @type {NodeJS.ErrnoException} */ (err);
+const require = createRequire(import.meta.url);
 
-const DATA_ROOT_DEFAULT = '.alfred';
+/** The error a failed fs call throws: it carries a `code`. */
+const errnoOf = (err: unknown): NodeJS.ErrnoException => (err as NodeJS.ErrnoException);
+
+export const DATA_ROOT_DEFAULT = '.alfred';
 // The four browser engines an older release ran one server each for (`<engine>-control`) - read back from an old
 // install's stamp and registrations, never written.
-const ENGINES = ['chrome', 'msedge', 'firefox', 'webkit'];
-/** @param {string} engine @returns {string} */
-const engineServer = (engine) => `${engine}-control`;
-const ENGINE_SERVER = new RegExp(`^(${ENGINES.join('|')})-control$`);
-/** @param {unknown} name @returns {string | undefined} */
-const engineOfServer = (name) => (ENGINE_SERVER.exec(String(name)) || [])[1];
+export const ENGINES = ['chrome', 'msedge', 'firefox', 'webkit'];
+export const engineServer = (engine: string): string => `${engine}-control`;
+export const ENGINE_SERVER = new RegExp(`^(${ENGINES.join('|')})-control$`);
+export const engineOfServer = (name: unknown): string | undefined => (ENGINE_SERVER.exec(String(name)) || [])[1];
 // The project's own secret store, a dotenv the user fills by hand (the user's ruling of 2026-10-13): every value in it is
 // a credential to stack/hooks/guard-secret-value.js. Named `.secrets` from item 3 (2026-10-25); `.sensitive-data`, its
 // first name, is read until every install has moved, and while a file of either name is there nothing writes the other.
 // SENSITIVE_FILE stays an alias of the new name for the 2.x line. The guard carries the list inline (secret-file-names
 // in meta/shared-rules.json).
-/** @type {readonly [string, string]} */
-const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);
-const [SECRETS_FILE, LEGACY_SECRETS_FILE] = SECRET_FILES;
-const SENSITIVE_FILE = SECRETS_FILE;
+export const SECRET_FILES: readonly [string, string] = Object.freeze(['.secrets', '.sensitive-data']);
+export const [SECRETS_FILE, LEGACY_SECRETS_FILE] = SECRET_FILES;
+export const SENSITIVE_FILE = SECRETS_FILE;
 
 // ------------------------------------------------------------------ the setting
 
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This file is read where hook-prelude.mts is not beside it
 // (the installer, a plugin-root script), so its own copy of envOf is inline - pinned with the hooks' copy as env-reader
 // (meta/shared-rules.json).
-/** @param {NodeJS.ProcessEnv} env @param {string} suffix @returns {string | undefined} */
-function envOf(env, suffix)
+function envOf(env: NodeJS.ProcessEnv, suffix: string): string | undefined
 {
     const value = env[`ALFRED_CODE_${suffix}`];
     return value === '' ? undefined : value;
@@ -52,11 +49,9 @@ function envOf(env, suffix)
 
 // One ALFRED_CODE_<suffix> setting as a script outside a session sees it: the shell env, then this machine's file before
 // the shared one, the way Claude Code layers them - the files are read here, since no session hands their env over. '' when none of them names it.
-/** @param {{ env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }} options @returns {string} */
-function settingFrom({ env, projectDir, suffix })
+export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEnv, projectDir?: string | undefined, suffix: string }): string
 {
-    /** @param {NodeJS.ProcessEnv} e */
-    const read = (e) => envOf(e, suffix);
+    const read = (e: NodeJS.ProcessEnv) => envOf(e, suffix);
     const own = String(read(env) || '').trim();
     if (own || !projectDir) return own;
     const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -79,8 +74,7 @@ function settingFrom({ env, projectDir, suffix })
 // { ok, value } for a usable root, { ok: false, why } otherwise. Forward slashes, no leading './', no
 // trailing '/'. No space: serena hands its home to cmd.exe unquoted on Windows, where a space cuts it.
 // No '$': serena reads the folder key through its own `$placeholder` substitution.
-/** @param {unknown} raw @returns {{ ok: true, value: string, why?: undefined } | { ok: false, why: string, value?: undefined }} */
-function checkDataPath(raw)
+export function checkDataPath(raw: unknown): { ok: true, value: string, why?: undefined } | { ok: false, why: string, value?: undefined }
 {
     const value = String(raw ?? '').trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '');
     if (!value) return { ok: false, why: 'the data root is empty' };
@@ -97,10 +91,9 @@ function checkDataPath(raw)
 // THE FIXED ROOT (2026-11-11): the data root is always `.alfred`. What follows finds a folder an EARLIER release left
 // elsewhere, so the installer can move it (scripts/install/fixed-root.mts) - until the support floor takes both out.
 // The top-level entries the stack owns in a data root, by name; anything else in such a folder is the project's own.
-const ROOT_ENTRIES = Object.freeze(['docs', '.variables', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);
+export const ROOT_ENTRIES = Object.freeze(['docs', '.variables', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);
 // The names in `dir` the stack owns: ROOT_ENTRIES, plus a `.gitignore` carrying the stack's header. [] for no folder.
-/** @param {string} dir @returns {string[]} */
-function stackEntries(dir)
+export function stackEntries(dir: string): string[]
 {
     let names;
     try { names = fs.readdirSync(dir); } catch { return []; }
@@ -111,36 +104,30 @@ function stackEntries(dir)
     });
 }
 // The stamp's `data-root:` value when it is a usable root, else ''.
-/** @param {unknown} stampText @returns {string} */
-function readRootLine(stampText)
+export function readRootLine(stampText: unknown): string
 {
     const raw = (/^data-root: *(\S+) *$/m.exec(String(stampText || '')) || [])[1] || '';
     return checkDataPath(raw).ok ? raw : '';
 }
 // Two root names are one folder when both exist and resolve to the same place, else when they spell the same - without
 // case where the disk has none (the rule layout.mts uses for its chain keys).
-/** @param {string} projectDir @param {string} a @param {string} b @returns {boolean} */
-function sameRoot(projectDir, a, b)
+export function sameRoot(projectDir: string, a: string, b: string): boolean
 {
-    /** @param {string} r */
-    const abs = (r) => path.join(projectDir, ...r.split('/'));
+    const abs = (r: string) => path.join(projectDir, ...r.split('/'));
     try { return fs.realpathSync.native(abs(a)) === fs.realpathSync.native(abs(b)); } catch { /* one of them is absent */ }
-    /** @param {string} v */
-    const fold = (v) => (process.platform === 'win32' || process.platform === 'darwin' ? v.toLowerCase() : v);
+    const fold = (v: string) => (process.platform === 'win32' || process.platform === 'darwin' ? v.toLowerCase() : v);
     return fold(a) === fold(b);
 }
 // { root, sources, refused, candidates } for a project. `candidates` is every usable name, in order - the key in
 // settings.local.json, the key in settings.json, the stamp's line - as { root, from }; a name checkDataPath refuses goes
 // to `refused` ({ raw, file, why }). `sources` is each distinct candidate that is not `.alfred` and whose folder holds
 // an entry the stack owns (its ignore file counts only alone); `root` is the first of them, else `.alfred`. No shell env, no account file, nothing written.
-/** @typedef {{ root: string, sources: string[], refused: { raw: string, file: string, why: string }[], candidates: { root: string, from: string }[] }} DataRootInfo */
-/** @param {{ projectDir?: string | undefined, stampFile?: string | undefined, env?: unknown }} [options] @returns {DataRootInfo} */
-function dataRootOf({ projectDir, stampFile } = {})
+type DataRootInfo = { root: string, sources: string[], refused: { raw: string, file: string, why: string }[], candidates: { root: string, from: string }[] };
+export function dataRootOf({ projectDir, stampFile }: { projectDir?: string | undefined, stampFile?: string | undefined, env?: unknown } = {}): DataRootInfo
 {
-    /** @type {DataRootInfo} */
-    const out = { root: DATA_ROOT_DEFAULT, sources: [], refused: [], candidates: [] };
+    const out: DataRootInfo = { root: DATA_ROOT_DEFAULT, sources: [], refused: [], candidates: [] };
     if (!projectDir) return out;
-    const { readJson } = require('../../scripts/install/json-file.mts');
+    const { readJson } = require('../../scripts/install/json-file.mts') as typeof import('../../scripts/install/json-file.mts');
     const named = [];
     for (const file of ['settings.local.json', 'settings.json'])
     {
@@ -168,20 +155,18 @@ function dataRootOf({ projectDir, stampFile } = {})
 
 // Where a class of the stack's data lives under a root: only `sensitive` (the secrets FILE, which the one-time move
 // takes along) since 2.10.1 - null for any other class. `name` is the store's name where one was found (findSecretsFile).
-/** @param {string} cls @param {string} [root] @param {string} [name] @returns {string | null} */
-function targetOf(cls, root = DATA_ROOT_DEFAULT, name = SECRETS_FILE)
+export function targetOf(cls: string, root: string = DATA_ROOT_DEFAULT, name: string = SECRETS_FILE): string | null
 {
     return cls === 'sensitive' ? `${root}/${name}` : null;
 }
 // The store under a root, `.secrets` before `.sensitive-data`: { rel, name }, or null when neither is a regular file - a
 // folder or a link under the name is no store.
-/** @param {string} projectDir @param {string} [root] @returns {{ rel: string, name: string } | null} */
-function findSecretsFile(projectDir, root = DATA_ROOT_DEFAULT)
+export function findSecretsFile(projectDir: string, root: string = DATA_ROOT_DEFAULT): { rel: string, name: string } | null
 {
     for (const name of SECRET_FILES)
     {
         // targetOf answers null only for a class other than 'sensitive'.
-        const rel = /** @type {string} */ (targetOf('sensitive', relOf(root), name));
+        const rel = targetOf('sensitive', relOf(root), name) as string;
         if (isFile(path.join(projectDir, ...rel.split('/')))) return { rel, name };
     }
     return null;
@@ -199,12 +184,12 @@ function findSecretsFile(projectDir, root = DATA_ROOT_DEFAULT)
 // `local`. The file re-includes ITSELF, so it is committed and a teammate's clone has it. The header line marks it as the stack's: any other text is the project's own and is left alone. One home,
 // read by the installer (docs.ensureDataIgnore) and by the sensitive-data move (ensureRootIgnore).
 // A docs root OUTSIDE this root keeps its own file (docs.ensureDocsIgnore) - no file of the stack's reaches it.
-const DATA_IGNORE_HEAD = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local';
+export const DATA_IGNORE_HEAD = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local';
 // `.claude/.gitignore` of a local install (the installer's `agent-folders/effects.js apply`): the whole folder stays out of git, this file too.
-const CLAUDE_IGNORE = '# alfred-code: a local install - nothing under .claude is committed from this checkout\n*\n';
+export const CLAUDE_IGNORE = '# alfred-code: a local install - nothing under .claude is committed from this checkout\n*\n';
 // The same file, and a `.cursor` twin, for a project whose docs versioning is `local` (the workspace-versioning plan, D5): nothing under the folder is committed from this project.
-const CLAUDE_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .claude is committed from this project\n*\n';
-const CURSOR_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .cursor is committed from this project\n*\n';
+export const CLAUDE_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .claude is committed from this project\n*\n';
+export const CURSOR_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .cursor is committed from this project\n*\n';
 // What stays machine-local under the docs root, relative to it: never committed, whatever the versioning. The hooks' state
 // left in 2.8.0 for the data root's state/ and statistics/ (docs.migrateLayout), but its old homes stay listed for the 2.x
 // line: a session started before the update writes them again, and a hand-set root keeps them until its move is answered
@@ -212,7 +197,7 @@ const CURSOR_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing unde
 // The two personal preferences docs are one user's answer style and code taste, never the team's (audit 2026-10-21 Q-1, the
 // user's standing ruling to take the Recommended option); the preferences hook reads a linked worktree's from the main
 // checkout. `.branches/` holds the overlays of `local` alone; a linked child's `git` text ignores it too (dataIgnoreText), so a leftover overlay is never committed, and `local` keeps the root out.
-const DOCS_STATE_IGNORE = [
+export const DOCS_STATE_IGNORE = [
     "# the hooks' state before 2.8.0, which a session started before the update still writes",
     '/flow/', '/hook-blocks/', '/history/*.json', '/tools-usage/', '/docs-log.jsonl', '/usage-report/**/*.jsonl',
     "# the run book's credentials file before 2026-10-13, which an older capture still writes",
@@ -224,10 +209,8 @@ const DOCS_STATE_IGNORE = [
     "# the user's own awareness notes",
     '/awareness/USER-AWARENESS.md',
 ];
-/** @param {unknown} v @returns {string} */
-const relOf = (v) => String(v || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
-/** @param {{ root: string, docsPath: string }} paths @returns {string} */
-function docsInsideRoot({ root, docsPath })
+const relOf = (v: unknown): string => String(v || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+export function docsInsideRoot({ root, docsPath }: { root: string, docsPath: string }): string
 {
     const rel = path.posix.relative(relOf(root), relOf(docsPath));
     return rel && !rel.startsWith('..') && !path.posix.isAbsolute(rel) ? rel : '';
@@ -236,8 +219,7 @@ function docsInsideRoot({ root, docsPath })
 // settings, so the team shares `.variables` too. A local install, and the hooks' own write (no scope), keep it out.
 // A local install whose folder holds nothing committed re-includes nothing, the file itself neither: git lists no `.alfred/`.
 // `linkedChild` (a child project of a workspace that shares its docs) adds the branch overlays' folder to the git shape: they are this machine's.
-/** @param {{ root: string, docsPath: string, mode: string, scope?: string | undefined, linkedChild?: boolean }} options @returns {string} */
-function dataIgnoreText({ root, docsPath, mode, scope, linkedChild = false })
+export function dataIgnoreText({ root, docsPath, mode, scope, linkedChild = false }: { root: string, docsPath: string, mode: string, scope?: string | undefined, linkedChild?: boolean }): string
 {
     const rel = docsInsideRoot({ root, docsPath });
     const kept = `!/.gitignore\n${scope === 'project' || scope === 'user' ? '!/.variables\n' : ''}`;
@@ -253,8 +235,7 @@ function dataIgnoreText({ root, docsPath, mode, scope, linkedChild = false })
 // with the docs root and versioning the settings name - else `<root>/docs`, what every install writes, and the committed
 // shape.
 // 'written' | 'present'.
-/** @param {{ projectDir: string, root: string, env?: NodeJS.ProcessEnv }} options @returns {'written' | 'present'} */
-function ensureRootIgnore({ projectDir, root, env = process.env })
+export function ensureRootIgnore({ projectDir, root, env = process.env }: { projectDir: string, root: string, env?: NodeJS.ProcessEnv }): 'written' | 'present'
 {
     const base = path.join(projectDir, ...String(root).split('/'));
     const file = path.join(base, '.gitignore');
@@ -262,7 +243,7 @@ function ensureRootIgnore({ projectDir, root, env = process.env })
     const docsPath = settingFrom({ env, projectDir, suffix: 'DOCS_PATH' }) || `${root}/docs`;
     // The docs mode is one of the stack's variables (D4): the hooks' loader reads it, the project's .variables first.
     let mode = '';
-    try { mode = String(require(path.join(__dirname, '..', 'hooks', 'layout.mts')).variablesOf(projectDir, { env }).values.ALFRED_CODE_DOCS_VERSIONING || '').trim().toLowerCase(); }
+    try { mode = String((require(path.join(import.meta.dirname, '..', 'hooks', 'layout.mts')) as typeof import('../hooks/layout.mts')).variablesOf(projectDir, { env }).values.ALFRED_CODE_DOCS_VERSIONING || '').trim().toLowerCase(); }
     catch { /* no loader beside it: the committed shape */ }
     fs.mkdirSync(base, { recursive: true });
     // `wx`: another run at the same moment may have written it - its file stands.
@@ -275,13 +256,12 @@ function ensureRootIgnore({ projectDir, root, env = process.env })
 // CREATE_ALWAYS, which Windows refuses (EPERM) on a hidden file unless the open asks for the attribute
 // too - measured on a file carrying 'H', whose write failed. An existing file is then opened in place, truncated and
 // rewritten, which keeps its attributes. Any other error is the caller's.
-/** @param {string} file @param {string} text @returns {void} */
-function writeText(file, text)
+export function writeText(file: string, text: string): void
 {
     try { fs.writeFileSync(file, text); return; }
     catch (err)
     {
-        if (!(/** @type {(string | undefined)[]} */ (['EPERM', 'EACCES'])).includes(errnoOf(err).code) || !fs.existsSync(file)) throw err;
+        if (!((['EPERM', 'EACCES'] as (string | undefined)[])).includes(errnoOf(err).code) || !fs.existsSync(file)) throw err;
     }
     const fd = fs.openSync(file, 'r+');
     try
@@ -294,21 +274,17 @@ function writeText(file, text)
 
 // ------------------------------------------------------------------ moving
 
-/** @param {string} p @returns {boolean} */
-const isDir = (p) => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } };
-/** @param {string} p @returns {boolean} */
-const isFile = (p) => { try { return fs.lstatSync(p).isFile(); } catch { return false; } };
+const isDir = (p: string): boolean => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } };
+const isFile = (p: string): boolean => { try { return fs.lstatSync(p).isFile(); } catch { return false; } };
 // A folder holding nothing but a `.gitignore` holds no data: the installer's ignore files land before a
 // launcher moves the data in, and must never read as the data already being there.
-/** @param {string} p @returns {boolean} */
-const isEmptyDir = (p) => { try { return fs.readdirSync(p).every((n) => n === '.gitignore'); } catch { return false; } };
+const isEmptyDir = (p: string): boolean => { try { return fs.readdirSync(p).every((n) => n === '.gitignore'); } catch { return false; } };
 
 // One folder, one rename: 'moved', 'absent' (nothing there, or a link or file that is not ours to move),
 // 'conflict' (the target already holds data - neither side is touched) or 'failed' (the rename refused:
 // EBUSY / EPERM on Windows for a folder a process holds, EXDEV across filesystems).
 // `file`: the entry is one file (the .sensitive-data store) - any file already at the target is a conflict.
-/** @param {string} from @param {string} to @param {{ file?: boolean }} [options] @returns {{ state: 'absent' | 'conflict' | 'moved' | 'failed', why?: string }} */
-function moveEntry(from, to, { file = false } = {})
+export function moveEntry(from: string, to: string, { file = false }: { file?: boolean } = {}): { state: 'absent' | 'conflict' | 'moved' | 'failed', why?: string }
 {
     if (file ? !isFile(from) : !isDir(from)) return { state: 'absent' };
     if (fs.existsSync(to))
@@ -331,37 +307,31 @@ function moveEntry(from, to, { file = false } = {})
 // the copy route); a test holds the two to the same fixture.
 const SENSITIVE_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 // Notepad's 'Unicode' is UTF-16 LE with a BOM; anything else reads as UTF-8, its BOM dropped.
-/** @param {Buffer} buf @returns {boolean} */
-const isUtf16 = (buf) => buf[0] === 0xff && buf[1] === 0xfe;
-/** @param {Buffer} buf @returns {string} */
-const dotenvText = (buf) => (isUtf16(buf) ? buf.subarray(2).toString('utf16le') : buf.toString('utf8').replace(/^\uFEFF/, ''));
+const isUtf16 = (buf: Buffer): boolean => buf[0] === 0xff && buf[1] === 0xfe;
+const dotenvText = (buf: Buffer): string => (isUtf16(buf) ? buf.subarray(2).toString('utf16le') : buf.toString('utf8').replace(/^\uFEFF/, ''));
 // Every KEY=value line: { key, value (unquoted), line (as written) }; a later line for a key wins, as dotenv reads it.
-/** @typedef {{ key: string, value: string, line: string }} DotenvPair */
-/** @param {string} text @returns {DotenvPair[]} */
-function dotenvPairs(text)
+type DotenvPair = { key: string, value: string, line: string };
+function dotenvPairs(text: string): DotenvPair[]
 {
-    /** @type {DotenvPair[]} */
-    const out = [];
+    const out: DotenvPair[] = [];
     for (const line of text.split(/\r?\n/))
     {
         if (/^\s*#/.test(line)) continue;
-        const m = /** @type {[string, string, string] | null} */ (line.match(SENSITIVE_LINE));
+        const m = line.match(SENSITIVE_LINE) as [string, string, string] | null;
         if (m) out.push({ key: m[1], value: m[2].trim().replace(/^(["'])(.*)\1$/, '$2'), line: line.trim() });
     }
     return out;
 }
 // A store's bytes as { KEY: value } - the clash check below, and the tests that hold this reader to the guard's.
-/** @param {Buffer} buf @returns {Record<string, string>} */
-const storeValues = (buf) => Object.fromEntries(dotenvPairs(dotenvText(buf)).map((p) => [p.key, p.value]));
+export const storeValues = (buf: Buffer): Record<string, string> => Object.fromEntries(dotenvPairs(dotenvText(buf)).map((p) => [p.key, p.value]));
 
 // The project's sensitive data exists from the first install on (the user's ruling of 2026-10-13), so a person finds
 // it where every rule points before anything needs a value. One comment line, no key: the secret guard's start line
 // stays silent on it, and a run book capture's keys are a `KEY=` line it hands the user. Written only when absent and
 // only where git keeps it out (or there is no repository) - a store git would commit is said, never made.
 // 'written' | 'present' | 'exposed' | 'blocked' (a folder or link under the name).
-const SENSITIVE_DEFAULT = "# alfred-code: this project's sensitive data - KEY=value, one per line; gitignored, and its values never reach the chat\n";
-/** @param {{ projectDir: string, root?: string, check?: (projectDir: string, rel: string) => boolean | null }} options @returns {'written' | 'present' | 'exposed' | 'blocked'} */
-function ensureSensitiveFile({ projectDir, root = DATA_ROOT_DEFAULT, check = gitIgnores })
+export const SENSITIVE_DEFAULT = "# alfred-code: this project's sensitive data - KEY=value, one per line; gitignored, and its values never reach the chat\n";
+export function ensureSensitiveFile({ projectDir, root = DATA_ROOT_DEFAULT, check = gitIgnores }: { projectDir: string, root?: string, check?: (projectDir: string, rel: string) => boolean | null }): 'written' | 'present' | 'exposed' | 'blocked'
 {
     if (findSecretsFile(projectDir, root)) return 'present';
     const file = path.join(projectDir, ...String(root).split('/'), SECRETS_FILE);
@@ -382,13 +352,11 @@ function ensureSensitiveFile({ projectDir, root = DATA_ROOT_DEFAULT, check = git
 // stays: a capture of the other stack may write the file again.
 // { state: 'absent' | 'moved' | 'empty' | 'clash' | 'exposed' | 'blocked' | 'failed', from, to, keys, added, repointed, why }.
 const OLD_CREDENTIALS = 'credentials.local.env';
-/** @param {{ projectDir: string, root?: string, docsPath?: string, check?: (projectDir: string, rel: string) => boolean | null }} options @returns {{ state: 'absent' | 'moved' | 'empty' | 'clash' | 'exposed' | 'blocked' | 'failed', from?: string, to?: string, keys?: string[], added?: string[], repointed?: number, why?: string }} */
-function adoptCredentials({ projectDir, root = DATA_ROOT_DEFAULT, docsPath = `${DATA_ROOT_DEFAULT}/docs`, check = gitIgnores })
+export function adoptCredentials({ projectDir, root = DATA_ROOT_DEFAULT, docsPath = `${DATA_ROOT_DEFAULT}/docs`, check = gitIgnores }: { projectDir: string, root?: string, docsPath?: string, check?: (projectDir: string, rel: string) => boolean | null }): { state: 'absent' | 'moved' | 'empty' | 'clash' | 'exposed' | 'blocked' | 'failed', from?: string, to?: string, keys?: string[], added?: string[], repointed?: number, why?: string }
 {
     const folder = path.resolve(projectDir, String(docsPath), 'project-capabilities');   // a docs root the user set may be absolute
     const fromAbs = path.join(folder, OLD_CREDENTIALS);
-    /** @param {string} p */
-    const rel = (p) => path.relative(projectDir, p).split(path.sep).join('/');
+    const rel = (p: string) => path.relative(projectDir, p).split(path.sep).join('/');
     const toAbs = path.join(projectDir, ...root.split('/'), (findSecretsFile(projectDir, root) || { name: SECRETS_FILE }).name);
     const at = { from: rel(fromAbs), to: rel(toAbs) };
     if (!isFile(fromAbs)) return { state: 'absent', ...at };
@@ -398,13 +366,12 @@ function adoptCredentials({ projectDir, root = DATA_ROOT_DEFAULT, docsPath = `${
     const last = new Map(pairs.map((p) => [p.key, p]));
     if (!last.size) return { state: 'empty', ...at };
     if (fs.existsSync(toAbs) && !isFile(toAbs)) return { state: 'blocked', ...at, why: `${at.to} is not a file` };
-    /** @type {Buffer | null} */
-    let buf = null;
+    let buf: Buffer | null = null;
     try { buf = isFile(toAbs) ? fs.readFileSync(toAbs) : null; }
     catch (err) { return { state: 'failed', ...at, why: errnoOf(err).code || errnoOf(err).message }; }
     const have = buf ? storeValues(buf) : {};
     const keys = [...last.keys()];
-    const clash = keys.filter((k) => Object.hasOwn(have, k) && have[k] !== /** @type {DotenvPair} */ (last.get(k)).value);
+    const clash = keys.filter((k) => Object.hasOwn(have, k) && have[k] !== (last.get(k) as DotenvPair).value);
     if (clash.length) return { state: 'clash', ...at, keys: clash };
     try { ensureRootIgnore({ projectDir, root }); }
     catch (err) { return { state: 'failed', ...at, why: `${root}/.gitignore: ${errnoOf(err).code || errnoOf(err).message}` }; }
@@ -414,7 +381,7 @@ function adoptCredentials({ projectDir, root = DATA_ROOT_DEFAULT, docsPath = `${
     {
         if (added.length)
         {
-            const lines = [`# from ${at.from}, moved by the alfred-code installer`, ...added.map((k) => /** @type {DotenvPair} */ (last.get(k)).line)].join('\n') + '\n';
+            const lines = [`# from ${at.from}, moved by the alfred-code installer`, ...added.map((k) => (last.get(k) as DotenvPair).line)].join('\n') + '\n';
             if (!buf) fs.writeFileSync(toAbs, lines, { mode: 0o600 });
             else if (isUtf16(buf))
             {
@@ -452,13 +419,11 @@ function adoptCredentials({ projectDir, root = DATA_ROOT_DEFAULT, docsPath = `${
 // keeps the new name out (or there is no repository) and nothing sits under it; a store under both names is the user's
 // to merge. [{ root, state: 'renamed' | 'both' | 'exposed' | 'blocked' | 'none' }] - 'failed' too, with `why`, when the
 // rename itself refused.
-/** @param {{ projectDir: string, roots: string[], check?: (projectDir: string, rel: string) => boolean | null }} options @returns {{ root: string, state: 'renamed' | 'both' | 'exposed' | 'blocked' | 'none' | 'failed', why?: string }[]} */
-function renameSecrets({ projectDir, roots, check = gitIgnores })
+export function renameSecrets({ projectDir, roots, check = gitIgnores }: { projectDir: string, roots: string[], check?: (projectDir: string, rel: string) => boolean | null }): { root: string, state: 'renamed' | 'both' | 'exposed' | 'blocked' | 'none' | 'failed', why?: string }[]
 {
     return roots.map((root) =>
     {
-        /** @param {string} name */
-        const at = (name) => path.join(projectDir, ...String(root).split('/'), name);
+        const at = (name: string) => path.join(projectDir, ...String(root).split('/'), name);
         if (!isFile(at(LEGACY_SECRETS_FILE))) return { root, state: 'none' };
         let taken = true;
         try { fs.lstatSync(at(SECRETS_FILE)); } catch { taken = false; }
@@ -471,10 +436,9 @@ function renameSecrets({ projectDir, roots, check = gitIgnores })
 // The run book names the store by its path: once `<root>/.secrets` is the store and no `<root>/.sensitive-data` is left,
 // each `<root>/.sensitive-data` in the run book homes under the docs root (adoptCredentials' list) becomes
 // `<root>/.secrets` - only the root's own path, never one inside a longer path. Returns how many it re-pointed.
-const RUN_BOOKS = ['awareness/RUN-AND-DEBUG-AWARENESS.md', 'awareness/PROJECT-AWARENESS.md', 'project-awareness/PROJECT-AWARENESS.md',
+export const RUN_BOOKS = ['awareness/RUN-AND-DEBUG-AWARENESS.md', 'awareness/PROJECT-AWARENESS.md', 'project-awareness/PROJECT-AWARENESS.md',
     'project-capabilities/PROJECT-CAPABILITIES.md'];
-/** @param {{ projectDir: string, docsPath: string, root?: string }} options @returns {number} */
-function repointRunBooks({ projectDir, docsPath, root = DATA_ROOT_DEFAULT })
+export function repointRunBooks({ projectDir, docsPath, root = DATA_ROOT_DEFAULT }: { projectDir: string, docsPath: string, root?: string }): number
 {
     const base = path.join(projectDir, ...relOf(root).split('/'));
     if (!isFile(path.join(base, SECRETS_FILE)) || isFile(path.join(base, LEGACY_SECRETS_FILE))) return 0;
@@ -493,10 +457,9 @@ function repointRunBooks({ projectDir, docsPath, root = DATA_ROOT_DEFAULT })
     return n;
 }
 // git's answer for a path: true ignored, false not ignored (or tracked), null no repository / no git.
-/** @param {string} projectDir @param {string} rel @returns {boolean | null} */
-function gitIgnores(projectDir, rel)
+export function gitIgnores(projectDir: string, rel: string): boolean | null
 {
-    const r = require('node:child_process').spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: projectDir, stdio: 'ignore', timeout: 10000 });
+    const r = (require('node:child_process') as typeof import('node:child_process')).spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: projectDir, stdio: 'ignore', timeout: 10000 });
     return r.status === 0 ? true : r.status === 1 ? false : null;
 }
 
@@ -505,23 +468,14 @@ function gitIgnores(projectDir, rel)
 // `data-pending: sensitive <from> -> <to>` - a sensitive-data move an earlier run could not make, retried by the next. Read
 // back strictly: two relative paths that stay inside the project. A line an older release recorded for a server's data
 // (serena, memory, an engine) is no move any more and is not read.
-/** @param {unknown} text @returns {{ cls: string, from: string, to: string }[]} */
-function readPending(text)
+export function readPending(text: unknown): { cls: string, from: string, to: string }[]
 {
-    /** @type {{ cls: string, from: string, to: string }[]} */
-    const out = [];
+    const out: { cls: string, from: string, to: string }[] = [];
     for (const m of String(text || '').matchAll(/^data-pending: *(\S+) +(\S+) +-> +(\S+) *$/gm))
     {
-        const [, cls, from, to] = /** @type {[string, string, string, string]} */ (/** @type {unknown} */ (m));
+        const [, cls, from, to] = m as unknown as [string, string, string, string];
         if (cls !== 'sensitive' || !checkDataPath(from).ok || !checkDataPath(to).ok) continue;
         out.push({ cls, from, to });
     }
     return out;
 }
-
-module.exports = {
-    DATA_ROOT_DEFAULT, SENSITIVE_FILE, SECRETS_FILE, LEGACY_SECRETS_FILE, SECRET_FILES, findSecretsFile, renameSecrets, repointRunBooks, RUN_BOOKS, adoptCredentials, ENGINES, engineServer, engineOfServer, ENGINE_SERVER, settingFrom,
-    checkDataPath, dataRootOf, ROOT_ENTRIES, stackEntries, readRootLine, sameRoot, gitIgnores, targetOf,
-    DATA_IGNORE_HEAD, CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE, DOCS_STATE_IGNORE, docsInsideRoot, dataIgnoreText, ensureRootIgnore, SENSITIVE_DEFAULT, ensureSensitiveFile, storeValues,
-    writeText, moveEntry, readPending,
-};

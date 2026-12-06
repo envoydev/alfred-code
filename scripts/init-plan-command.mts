@@ -316,7 +316,7 @@ export function leftovers(cwd: string = process.cwd()): string
     const top = r && r.status === 0 ? String(r.stdout || '').trim() : '';
     const projectRoot = top || cwd;
     if ((require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).stampFiles({ projectRoot }).read) return 'none';
-    const root = (require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js')).dataRootOf({ projectDir: projectRoot }).root;
+    const root = (require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).dataRootOf({ projectDir: projectRoot }).root;
     let names: string[] = [];
     try { names = fs.readdirSync(path.join(projectRoot, ...root.split('/'))).sort(); } catch { /* no data root */ }
     return names.length ? `${root}/ (${names.join(', ')})` : 'none';

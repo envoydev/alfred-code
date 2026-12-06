@@ -1,4 +1,4 @@
-// The keyed rows of a settings file (install/settings-keys.js): the stack's keys of `skillOverrides`, ledgered one row a key.
+// The keyed rows of a settings file (install/settings-keys.mts): the stack's keys of `skillOverrides`, ledgered one row a key.
 // Real files in a temp folder; no installer run.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import keysModule from './install/settings-keys.js';
+import * as keysModule from './install/settings-keys.mts';
 import settingsModule from './install/settings.js';
 import * as stamp from './install/stamp-command.mts';
 import { createReport } from './install/report.mts';
