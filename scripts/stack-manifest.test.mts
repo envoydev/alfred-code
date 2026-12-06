@@ -73,7 +73,7 @@ test('stack-manifest: a parked row keeps its note, and the parked plugins are ex
 {
     const m: ManifestFile = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
     const parked = m.plugins.filter((r) => r.active === false);
-    const { CORE_DEP_PLUGINS } = require('./install/plugins.js') as { CORE_DEP_PLUGINS: string[] };
+    const { CORE_DEP_PLUGINS } = require('./install/plugins-command.mts') as { CORE_DEP_PLUGINS: string[] };
     assert.deepStrictEqual(parked.map((r) => r.id).sort(), [...CORE_DEP_PLUGINS].sort(),
         'a parked plugin row is a companion the seed installs on every run - an optional pick is an ordinary row');
     for (const row of parked)

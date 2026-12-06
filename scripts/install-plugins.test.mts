@@ -93,7 +93,7 @@ const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
     return step;
 };
 
-const P = require('./install/plugins.js') as PluginsApi;
+const P = require('./install/plugins-command.mts') as PluginsApi;
 
 // The hook name a manifest catalog row spells (`name.js::...`), without its extension.
 const hookNameOf = (row: string): string => (row.split('::')[0] ?? '').replace(/\.js$/, '');

@@ -14,7 +14,7 @@ const { exitUnderFloor } = require('./install/node-floor.js');
 if (require.main === module) exitUnderFloor(process.versions.node);
 const fs = require('fs');
 const path = require('path');
-const { USER_OFF_WINS } = require('./install/plugins.js');
+const { USER_OFF_WINS } = require('./install/plugins-command.mts');
 const { parseJson } = require('./install/json-file.mts');
 const { probeTsServer } = require('./ts-server/effects.mts');
 const { IGNORED_IN_FLAG } = require('./redundant-ignored/constants.mts');

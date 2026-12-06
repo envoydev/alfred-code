@@ -88,7 +88,7 @@ function catalogs()
 // by skill x', which reads like something the user still has to pick.
 function dependencyPlugins()
 {
-    const { CORE_DEP_PLUGINS } = require('./install/plugins.js');
+    const { CORE_DEP_PLUGINS } = require('./install/plugins-command.mts');
     return CORE_DEP_PLUGINS.map((spec) => spec.split('@')[0]).sort();
 }
 

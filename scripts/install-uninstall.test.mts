@@ -220,7 +220,7 @@ test('removePlugins: the stack\'s rows at project or local scope are uninstalled
 // core, the folded hooks entry and every retired plugin; anything else under the key is foreign.
 test('removePlugins: a foreign entry under the stack key stays installed; foreignEntries names the stack\'s own from the snapshot', () =>
 {
-    const plugins = require('./install/plugins.js') as typeof import('./install/plugins.js');
+    const plugins = require('./install/plugins-command.mts') as typeof import('./install/plugins-command.mts');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-'));
     try
     {

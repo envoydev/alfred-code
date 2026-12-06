@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { isolateHookSuite } from './hook-test-env.mts';
-import plugins from './install/plugins.js';
+import * as plugins from './install/plugins-command.mts';
 import lintSkills from './lint-skills.js';
 import stackSelect from './stack-select.js';
 
@@ -1176,7 +1176,7 @@ test('update: the kept and unreadable lines reach both update bodies; the local 
     const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     interface PluginRow { name: string; marketplace: string; version: string; scope: string; enabled: boolean }
     interface MoveLocalRowsArgs { plugins: string[]; rows: PluginRow[]; scope: string; cli: () => boolean; log: (message: string) => void }
-    const P = require('./install/plugins.js') as { moveLocalRows: (args: MoveLocalRowsArgs) => unknown };
+    const P = require('./install/plugins-command.mts') as { moveLocalRows: (args: MoveLocalRowsArgs) => unknown };
     const account = (work: string, text: string) => { fs.mkdirSync(path.join(work, 'acct'), { recursive: true }); fs.writeFileSync(path.join(work, 'acct', '.claude.json'), text); };
     const stale = seedRun('install', 'skill markdown-style\nrule markdown-docs\n', {
         env: COPY_ENV, args: ['--scope', 'user'],

@@ -41,7 +41,7 @@ const { pluginsFor, readSelection, parseSelectionText, itemsOf } = require('./se
 const { placement, formerCore, formerSeats, descriptionChars, CORE } = require('./plugin-placement.js');
 const { loadManifest } = require('./install/manifest.mts');
 const { hookDisabled } = require('../stack/hooks/hook-prelude.mts');
-const { committedRoutesAt, ledgerEnvOf, corePluginOn } = require('./install/plugins.js');
+const { committedRoutesAt, ledgerEnvOf, corePluginOn } = require('./install/plugins-command.mts');
 const { BRAND, stampFile: stampIn } = require('./install/brand.mts');
 const { validItemName } = require('./install/stamp-command.mts');
 
@@ -49,7 +49,7 @@ const REPO = path.resolve(__dirname, '..');
 
 /** @typedef {ReturnType<typeof placement>} Place */
 /** @typedef {import('./plugin-placement.js').PluginItems} PluginItems */
-/** @typedef {import('./install/plugins.js').RouteFlags} Routes */
+/** @typedef {import('./install/plugins-command.mts').RouteFlags} Routes */
 /** @typedef {'skill' | 'agent' | 'rule' | 'hook'} Kind */
 /** @typedef {'skills' | 'agents'} ItemKind */
 /** @typedef {{ skills?: string[] | undefined, agents?: string[] | undefined }} Copied */

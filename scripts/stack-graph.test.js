@@ -139,7 +139,7 @@ test('the root-cause loop keeps the step numbers its seats cite', () => {
 // the core plugin' instead of 'required by skill x' - which reads like a pick.
 // 2.2.0: none - claude-hud became an optional pick (the user's ruling of 2026-10-06).
 test('the catalog names the plugins every install carries beside the core - none since 2.2.0 - and superpowers is not one', () => {
-    const { CORE_DEP_PLUGINS } = require('./install/plugins.js');
+    const { CORE_DEP_PLUGINS } = require('./install/plugins-command.mts');
     assert.ok(Array.isArray(graph.catalog.dependencyPlugins), 'catalog.dependencyPlugins is generated');
     assert.deepStrictEqual(graph.catalog.dependencyPlugins, CORE_DEP_PLUGINS.map((s) => s.split('@')[0]).sort());
     assert.deepStrictEqual(graph.catalog.dependencyPlugins, []);

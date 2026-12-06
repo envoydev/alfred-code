@@ -439,7 +439,7 @@ function libraryCopies(claudeDir: string)
 // the one the installed core lives under - a 1.x install keeps its old key.
 function readListing(root: string, marketplace: string | undefined)
 {
-    const { parsePluginList } = require('./install/plugins.js') as PluginsModule;
+    const { parsePluginList } = require('./install/plugins-command.mts') as PluginsModule;
     const file = arg('--listing');
     let text: string | null = null;
     if (file) { try { text = fs.readFileSync(file, 'utf8'); } catch { text = null; } }
@@ -764,7 +764,7 @@ function main(): void
     // `.claude/`: the --settings file's own folder when one is named (a 1.x global install's is there).
     const settingsArg = arg('--settings');
     const routeDir = settingsArg ? path.dirname(path.resolve(settingsArg)) : accountDir ? path.resolve('.claude') : claudeDir;
-    const pluginsLib = require('./install/plugins.js') as PluginsModule;
+    const pluginsLib = require('./install/plugins-command.mts') as PluginsModule;
     // The stamp's ledger says which local route value the stack wrote (plugins.js, the skills key's read-back step 3);
     // it is read only where the stamp sits beside the folder the routes come from.
     const routes = pluginsLib.committedRoutesAt({

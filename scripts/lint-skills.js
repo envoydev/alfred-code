@@ -2890,7 +2890,7 @@ function lintCoreDependencies(manifestFile, seedList)
     if (!Array.isArray(rows) || !rows.length) return ['meta/stack-manifest.json has no plugins[] - the core would silently lose its cross-marketplace companion.'];
 
     // Empty since 2.2.0: claude-hud became an optional pick (the user's ruling of 2026-10-06), so both lists are empty.
-    const want = (seedList || require('./install/plugins.js').CORE_DEP_PLUGINS).map((n) => n.split('@')[0]).sort();
+    const want = (seedList || require('./install/plugins-command.mts').CORE_DEP_PLUGINS).map((n) => n.split('@')[0]).sort();
 
     const parked = rows.filter((r) => r.active === false).map((r) => r.id.split('@')[0]).sort();
     if (want.join(',') !== parked.join(','))

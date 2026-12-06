@@ -29,13 +29,13 @@ const path = require('node:path');
 const { readInstalled, stampCarried, splitPick, homeOf, stackSeat } = require('../derive-state.js');
 const { hookDisabled, envOf } = require('../../stack/hooks/hook-prelude.mts');
 const { BRAND, rowOn } = require('./brand.mts');
-const { USER_OFF_WINS, corePluginOn, rowsOn } = require('./plugins.js');
+const { USER_OFF_WINS, corePluginOn, rowsOn } = require('./plugins-command.mts');
 const { stackNames } = require('./manifest.mts');
 
-/** @typedef {import('./plugins.js').RouteFlags} Routes */
+/** @typedef {import('./plugins-command.mts').RouteFlags} Routes */
 /** @typedef {{ name: string, marketplace?: string, version?: string, scope?: string, enabled?: boolean }} PluginRow - a row of `claude plugin list --json`, as brand.mts rowOn reads it */
-/** @typedef {import('./plugins.js').IsOn} IsOn */
-/** @typedef {import('./plugins.js').Logger} Logger */
+/** @typedef {import('./plugins-command.mts').IsOn} IsOn */
+/** @typedef {import('./plugins-command.mts').Logger} Logger */
 /** @typedef {import('../stack-select.js').Layer} Layer */
 /** @typedef {import('../stack-select.js').Picks} Lists - a list of entries per layer, any layer may be absent */
 /** @typedef {{ [L in Layer]: string[] }} FullLists */
@@ -1038,7 +1038,7 @@ function planInventory({ lists, listing = [], answered, pluginCatalog = [], left
 function itemScopes(listing = [])
 {
     const { SCOPED_ITEMS } = require('./args.mts');
-    const { scopeRank } = require('./plugins.js');
+    const { scopeRank } = require('./plugins-command.mts');
     /** @param {string | undefined} scope @returns {string} */
     const label = (scope) => (scope === 'user' ? 'global' : scope === 'local' || scope === 'managed' ? scope : 'project');
     /** @param {string | undefined} scope @returns {number} */

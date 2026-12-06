@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import { cleanExport } from './clean-export.mts';
-import plugins from './install/plugins.js';
+import * as plugins from './install/plugins-command.mts';
 import * as stamp from './install/stamp-command.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
