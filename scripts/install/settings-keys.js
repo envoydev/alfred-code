@@ -13,7 +13,7 @@ const { KEY_PATH } = require('./settings-keys-constants.mts');
 
 /** @typedef {(line: string) => void} Log */
 /** @typedef {Record<string, string>} Rows - ledger rows, `<object>{<hash of the key>}` at the hash of the value */
-/** @typedef {Record<string, Record<string, unknown>>} Settings - the parsed settings file, read here only at the objects it keys */
+/** @typedef {Record<string, unknown>} Settings - the parsed settings file, read here only at the objects it keys */
 /** @typedef {{ remove: (objectPath: string, key: string) => void }} Report */
 /** @typedef {RegExpExecArray & [string, string, string]} RowParts - a ledger row KEY_PATH matches */
 

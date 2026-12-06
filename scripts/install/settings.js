@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // THE SETTINGS.JSON WRITER - the env block, the hook wirings, the secret deny-list and the MCP
 // pre-approval list, all of it idempotent because it runs on install AND update.
@@ -34,11 +35,38 @@ const settingsKeys = require('./settings-keys.js');
 const shellGuards = require('../../stack/hooks/shell-guards.js');
 const fileGuards = require('../../stack/hooks/file-guards-command.mts');
 const historySession = require('../../stack/hooks/history-session-command.mts');
+/** @typedef {(line: string) => void} Log */
+/** @typedef {Record<string, unknown>} Env - an `env` block, or the values of a .variables file */
+/** @typedef {{ type?: string, command?: string, timeout?: number, async?: boolean | undefined, onFailure?: string | undefined, [key: string]: unknown }} HookCommand */
+/** @typedef {{ matcher?: string, hooks?: HookCommand[], [key: string]: unknown }} HookGroup */
+/** @typedef {{ deny?: string[], [key: string]: unknown }} Permissions */
+/** @typedef {{ env?: Env, hooks?: Record<string, HookGroup[]>, permissions?: Permissions, attribution?: Record<string, unknown>, worktree?: Record<string, unknown>, modelSettings?: Record<string, Record<string, unknown>>, skillOverrides?: Record<string, unknown>, deniedMcpServers?: unknown[], autoMemoryEnabled?: unknown, [key: string]: unknown }} Settings - a parsed settings file */
+/** @typedef {{ data: Settings, existed: boolean, text: string | null }} SettingsRead */
+/** @typedef {string | { file?: string, matcher?: string, args?: string }} HookSpecRow - `file::matcher::args`, or its parts */
+/** @typedef {{ command: string, legacy: string, older: string[] }} HookCommandText */
+/** @typedef {HookCommandText & { matcher: string }} HookWire - a hook spec as wireHooks reads it */
+/** @typedef {Record<string, string>} Rows - ledger rows, a key at the hash of its value */
+/** @typedef {{ file: string, entry: string }} DenyRow */
+/** @typedef {{ file: string, hook?: string, id: string }} HookRow */
+/** @typedef {{ env?: Record<string, Rows> | undefined, deny?: DenyRow[] | undefined, hooks?: HookRow[] | undefined, settings?: Record<string, Rows> | undefined }} LedgerRows - what the stamp records of the settings files */
+/** @typedef {{ remove(objectPath: string, key: unknown): void }} Report */
+/** @typedef {{ key: string, default?: unknown, written?: boolean, seed?: boolean, former_defaults?: unknown[] }} CatalogRow */
+/** @typedef {{ renames?: [string, string][], retired?: [string, string | null | undefined][], reseed?: [string, string, string][], offWith?: [string, string[], unknown[], string][], folds?: [string, string, string, string][] }} Migrations */
+/** @typedef {{ skills?: Record<string, string>, topics?: Record<string, string>, parts?: Record<string, string[]>, hooks?: Record<string, string>, agents?: Record<string, string> }} Renamed */
+/** @typedef {{ value?: string | null, why?: string, seed?: string | null, noRepo?: boolean, firm?: boolean, chain?: string | undefined }} Decision - a flag's answer, or the docs-versioning decision */
+/** @typedef {{ remove?: boolean, keep?: boolean, why?: string }} DocsPathStep */
+/** @typedef {{ values: Env, ignored?: string[] }} Chain */
+/** @typedef {{ into: Env, lab: string, mine: boolean }} Landing */
+/** @typedef {{ memberEnv?: Env, copies?: string[], seeds?: string[], hooksOffDrop?: string[], ignored?: string[], linked?: boolean }} ChildEnv - workspace.js envPlan's answer for a joined child */
+/** @typedef {LedgerRows & { prior?: LedgerRows | null | undefined, shippedDeny?: string[] | undefined, releaseHooks?: HookSpecRow[] | undefined }} WriteLedger */
+/** @typedef {{ file: string, env: Record<string, Rows>, deny: DenyRow[], hooks: HookRow[], settings: Record<string, Rows> }} Managed - the rows a write leaves for the ledger */
+/** @typedef {{ file: string, hookSpecs?: HookSpecRow[], retiredHooks?: string[], denySpecs?: string[], retiredDeny?: string[], seatNames?: string[], mcpOff?: string[], dropEmptyApprovals?: boolean, catalog?: CatalogRow[], migrations?: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean, inheritedEnv?: Env | null | undefined, renamed?: Renamed | null | undefined, inheritedOverrides?: Record<string, unknown> | null | undefined, sharedFile?: string | null | undefined, attribution?: { inherited?: Record<string, unknown> | undefined } | null | undefined, worktreeBase?: { inherited?: unknown } | null | undefined, compactWindows?: unknown, ledger?: WriteLedger, variablesFile?: string | null | undefined, childEnv?: ChildEnv | null | undefined, keepOwn?: boolean, carried?: Env | undefined, routeKey?: string | null | undefined, log?: Log, note?: Log, report?: Report | null | undefined }} WriteOptions */
 // The settings files this process wrote, by resolved path: the end-of-run check of an emptied .claude/settings.json asks
 // whether this run changed the file (`dropEmptySharedSettings`).
 const WRITTEN = new Set();
 // Each installer run starts with an empty record: a second run in the same process is not the first one's writes.
 const beginRun = () => WRITTEN.clear();
+/** @param {string} file @param {string} text @returns {void} */
 function putFile(file, text)
 {
     fs.writeFileSync(file, text);
@@ -47,6 +75,7 @@ function putFile(file, text)
 
 // Both dispatchers fold their guards' rows into one row each (R11 for the shell tools, 2.1.5 M3 for the file tools).
 // The turn check's Stop row rides history-session's Stop process too (the user's ruling of 2026-10-16).
+/** @param {HookSpecRow[]} rows @param {{ listGuards?: boolean }} [opts] @returns {HookSpecRow[]} */
 const foldDispatchers = (rows, opts) => historySession.wiringRows(fileGuards.wiringRows(shellGuards.wiringRows(rows, opts), opts));
 
 // A hook's run is mostly its node spawn (audit 2026-10-14, cold p50 of 10 runs: a bare `node -e 0` 23.8ms, a single hook
@@ -63,14 +92,17 @@ const HOOK_TIMEOUT = 10;
 // history-session's Stop carries the turn check (history-session.js wiringRows), so it takes the check's 60s.
 const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
-const timeoutFor = (file, event) => (HOOK_TIMEOUTS[file] || {})[event] || HOOK_TIMEOUT;
+/** @param {string} file @param {string} event @returns {number} */
+const timeoutFor = (file, event) => (/** @type {Record<string, Record<string, number> | undefined>} */ (HOOK_TIMEOUTS)[file] || {})[event] || HOOK_TIMEOUT;
 // A hook whose only work is a side effect runs with `async: true`: the call never waits on its node spawn, and an async
 // hook can neither block nor decide ('Async hooks can't block or control Claude's behavior', code.claude.com/docs/en/hooks,
 // 'Run hooks in the background'). Keyed by file and EVENT, `*` for every event: the tool-usage log (23.9ms on every tool
 // call, audit 2026-10-08 row 28). The stop contract's PostToolUse / PostToolUseFailure probe rode here until the deep
 // hooks review 2026-10-16 dropped it (27,380 runs for 250 rows nobody read). The plugin entry's generator reads the same
 // table.
+/** @type {Record<string, string | string[]>} */
 const ASYNC_HOOKS = { 'instrument-tool-usage.js': '*' };
+/** @param {string} file @param {string} event @returns {boolean} */
 const asyncFor = (file, event) => { const on = ASYNC_HOOKS[file]; return on === '*' || (Array.isArray(on) && on.includes(event)); };
 // A hook that FAILS - cannot start, times out, exits other than 0 / 2, prints invalid output - lets the call through by
 // default; `onFailure: "block"` blocks it instead, as an exit 2 would (code.claude.com/docs/en/hooks, 'Block the action
@@ -82,31 +114,41 @@ const asyncFor = (file, event) => { const on = ASYNC_HOOKS[file]; return on === 
 // key: its hook entry is a non-strict zod object (2.1.100 and 2.1.294 bundles read 2026-10-14), so nothing is rejected.
 // The secret guard's own PreToolUse row - a filesystem server's read of a file (audit 2026-10-30 HK-26) - is the same
 // read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3).
+/** @type {Record<string, string[]>} */
 const BLOCK_ON_FAILURE = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'] };
+/** @param {string} file @param {string} event @returns {'block' | undefined} */
 const onFailureFor = (file, event) => ((BLOCK_ON_FAILURE[file] || []).includes(event) ? 'block' : undefined);
+/** @param {string} command @param {number} timeout @param {string} file @param {string} event @returns {HookCommand} */
 const hookEntry = (command, timeout, file, event) => ({ type: 'command', command, timeout, ...(asyncFor(file, event) ? { async: true } : {}),
     ...(onFailureFor(file, event) ? { onFailure: onFailureFor(file, event) } : {}) });
 // The `attribution` keys the seed writes when absent (code.claude.com settings reference).
+/** @type {[string, string | boolean][]} */
 const ATTRIBUTION_OFF = [['commit', ''], ['pr', ''], ['sessionUrl', false]];
 
+/** @param {string} id @returns {string} */
 const compactAt = (id) => `modelSettings.${id}.autoCompactWindow`;
 // A seeded setting's dotted path (`attribution.commit`, `modelSettings.<id>.autoCompactWindow`): the object holding its last
 // key, or null when a step on the way is missing or not an object.
+/** @param {Record<string, unknown>} data @param {string} at @returns {{ holder: Record<string, unknown>, key: string } | null} */
 function settingAt(data, at)
 {
     const parts = at.split('.');
-    let holder = data;
+    let holder = /** @type {Record<string, unknown> | null} */ (data);
     for (const part of parts.slice(0, -1)) holder = holder && typeof holder === 'object' && !Array.isArray(holder)
-        && holder[part] && typeof holder[part] === 'object' && !Array.isArray(holder[part]) ? holder[part] : null;
-    return holder ? { holder, key: parts[parts.length - 1] } : null;
+        && holder[part] && typeof holder[part] === 'object' && !Array.isArray(holder[part]) ? /** @type {Record<string, unknown>} */ (holder[part]) : null;
+    return holder ? { holder, key: /** @type {string} */ (parts[parts.length - 1]) } : null;
 }
 // Drops a seeded setting, then every object it leaves empty on the way up.
+/** @param {Record<string, unknown>} data @param {string} at @returns {void} */
 function dropSetting(data, at)
 {
     const parts = at.split('.');
-    const chain = [data];
+    const chain = /** @type {Record<string, unknown>[]} */ ([data]);
+    // @ts-expect-error - chain and parts are indexed inside their lengths, and settingAt's walk made each step an object
     for (const part of parts.slice(0, -1)) chain.push(chain[chain.length - 1][part]);
+    // @ts-expect-error - same as above
     delete chain[chain.length - 1][parts[parts.length - 1]];
+    // @ts-expect-error - same as above
     for (let i = parts.length - 2; i >= 0 && !Object.keys(chain[i + 1]).length; i--) delete chain[i][parts[i]];
 }
 
@@ -114,11 +156,14 @@ function dropSetting(data, at)
 // `permissions.additionalDirectories` and `disabledMcpjsonServers` - one ledger row per MEMBER, keyed by the member's
 // own hash, so each is taken back alone and a member the user put there (no row) is never claimed or removed.
 const MEMBER_PATH = /^(claudeMdExcludes|permissions\.additionalDirectories|permissions\.deny|disabledMcpjsonServers)\[([0-9a-f]{64})\]$/;
+/** @param {string} arrayPath @param {unknown} value @returns {string} */
 const memberRow = (arrayPath, value) => `${arrayPath}[${valueHash(value)}]`;
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isPlainObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 // The array at a dotted path, the object holding it, and its last key; the holder is null when a step on the way
 // is not an object.
+/** @param {Record<string, unknown>} data @param {string} arrayPath @param {{ make?: boolean }} [options] @returns {{ holder: null, key?: undefined, list?: undefined } | { holder: Record<string, unknown>, key: string, list: unknown[] | null }} */
 function arrayAt(data, arrayPath, { make = false } = {})
 {
     const parts = arrayPath.split('.');
@@ -126,24 +171,29 @@ function arrayAt(data, arrayPath, { make = false } = {})
     for (const part of parts.slice(0, -1))
     {
         if (!isPlainObj(holder[part])) { if (!make || Object.hasOwn(holder, part)) return { holder: null }; holder[part] = {}; }
-        holder = holder[part];
+        holder = /** @type {Record<string, unknown>} */ (holder[part]);
     }
-    const key = parts[parts.length - 1];
+    const key = /** @type {string} */ (parts[parts.length - 1]);
     return { holder, key, list: Array.isArray(holder[key]) ? holder[key] : null };
 }
 
+/** @param {Record<string, unknown>} data @param {string} arrayPath @returns {void} */
 function dropEmptyArray(data, arrayPath)
 {
-    const parts = arrayPath.split('.');
+    const parts = /** @type {[string, ...string[]]} */ (arrayPath.split('.'));
     const at = arrayAt(data, arrayPath);
     if (!at.holder || !at.list || at.list.length) return;
     delete at.holder[at.key];
-    if (parts.length === 2 && isPlainObj(data[parts[0]]) && !Object.keys(data[parts[0]]).length) delete data[parts[0]];
+    if (parts.length === 2 && isPlainObj(data[parts[0]]) && !Object.keys(/** @type {Record<string, unknown>} */ (data[parts[0]])).length) delete data[parts[0]];
 }
 
 // Brings the stack's members of one array to `want`: a member it wants and does not see is added and ledgered; a prior
 // row it no longer wants takes its member out (by hash); a row whose member is gone just leaves. The file is written
 // only when something changed, in the shape every settings write here uses.
+/**
+ * @param {{ file: string, arrayPath: string, want: unknown[], prior?: Rows | null | undefined, log?: Log | undefined, note?: Log | undefined, report?: Report | null | undefined }} options
+ * @returns {{ rows: Rows, changed: boolean, created: boolean, refused?: boolean }}
+ */
 function syncMembers({ file, arrayPath, want, prior = {}, log = () => {}, note = () => {}, report = null })
 {
     const mine = Object.fromEntries(Object.entries(prior || {}).filter(([row]) => { const m = MEMBER_PATH.exec(row); return m && m[1] === arrayPath; }));
@@ -151,13 +201,14 @@ function syncMembers({ file, arrayPath, want, prior = {}, log = () => {}, note =
     let existed;
     let fileText;
     try { ({ data, existed, text: fileText } = readSettings(file)); }
-    catch (err) { note(`${err.message} - its ${arrayPath} rows are kept as recorded`); return { rows: mine, changed: false, created: false, refused: true }; }
+    catch (err) { note(`${/** @type {Error} */ (err).message} - its ${arrayPath} rows are kept as recorded`); return { rows: mine, changed: false, created: false, refused: true }; }
     const at = arrayAt(data, arrayPath, { make: true });
     if (!at.holder) { note(`${path.basename(file)}: ${arrayPath} is not under an object - left as it is`); return { rows: mine, changed: false, created: false, refused: true }; }
     // A value at the key that is not a list is the user's, never replaced by the stack's list (R070).
     if (!at.list && Object.hasOwn(at.holder, at.key)) { note(`${path.basename(file)}: ${arrayPath} is not a list - left as it is`); return { rows: mine, changed: false, created: false, refused: true }; }
     const list = at.list ? [...at.list] : [];
     const wantHash = new Map(want.map((v) => [valueHash(v), v]));
+    /** @type {Rows} */
     const rows = {};
     let changed = false;
     for (const [row, hash] of Object.entries(mine))
@@ -189,21 +240,29 @@ function syncMembers({ file, arrayPath, want, prior = {}, log = () => {}, note =
 
 // The member rows a run's ledger keeps: the workspace step's own rows for settings.local.json when it ran, and
 // otherwise each prior row whose member is still in its file - every one, in a file that cannot be read.
+/**
+ * @param {{ claudeDir: string, priorSettings?: Record<string, Rows> | null | undefined, workspaceRows?: Rows | null | undefined }} options
+ * @returns {Record<string, Rows>}
+ */
 function carryMemberRows({ claudeDir, priorSettings = {}, workspaceRows })
 {
+    /** @type {Record<string, Rows>} */
     const out = {};
     for (const [name, keys] of Object.entries(priorSettings || {}))
     {
         if (name === 'settings.local.json' && workspaceRows) continue;
         const members = Object.entries(keys || {}).filter(([row]) => MEMBER_PATH.test(row) || settingsKeys.KEY_PATH.test(row));
         if (!members.length) continue;
+        /** @type {Settings} */
         let data;
         try { ({ data } = readSettings(path.join(claudeDir, name))); }
         catch { out[name] = Object.fromEntries(members); continue; }
         const kept = members.filter(([row, hash]) =>
         {
             if (settingsKeys.KEY_PATH.test(row)) return settingsKeys.stateOfRow(data, row, hash) === 'ours';
+            // @ts-expect-error - a row that reached here matched MEMBER_PATH (a KEY_PATH row returned above), so exec() matches and has its group
             const at = arrayAt(data, MEMBER_PATH.exec(row)[1]);
+            // @ts-expect-error - Boolean(at.list) is the guard; the call below is skipped for a null list
             return Boolean(at.list) && at.list.some((m) => typeof m === 'string' && valueHash(m) === hash);
         });
         if (kept.length) out[name] = Object.fromEntries(kept);
@@ -214,33 +273,36 @@ function carryMemberRows({ claudeDir, priorSettings = {}, workspaceRows })
 
 const HOOKS_DIR_MARK = '/.claude/hooks/';
 
+/** @param {string} file @returns {SettingsRead} */
 function readSettings(file)
 {
     if (!fs.existsSync(file)) return { data: {}, existed: false, text: null };
     // Re-verify 3 S9: a file that cannot be read is named by its read error, never as bad JSON.
     let raw;
     try { raw = fs.readFileSync(file, 'utf8'); }
-    catch (err) { const e = new Error(`${path.basename(file)} could not be read (${err.code || err.message}) - left untouched; fix it and re-run`); e.leaveAlone = true; throw e; }
+    catch (err) { const e = /** @type {Error & { leaveAlone?: boolean }} */ (new Error(`${path.basename(file)} could not be read (${/** @type {NodeJS.ErrnoException} */ (err).code || /** @type {Error} */ (err).message}) - left untouched; fix it and re-run`)); e.leaveAlone = true; throw e; }
     // An empty file holds nothing to lose: no settings yet, as docs.js reads it too (release matrix 2026-10-20).
     if (!raw.trim()) return { data: {}, existed: true, text: raw };
     let parsed;
     try { parsed = parseJson(raw); }
-    catch (err) { const e = new Error(`${path.basename(file)} is not valid JSON (${err.message}) - left untouched; fix it and re-run`); e.leaveAlone = true; throw e; }
+    catch (err) { const e = /** @type {Error & { leaveAlone?: boolean }} */ (new Error(`${path.basename(file)} is not valid JSON (${/** @type {Error} */ (err).message}) - left untouched; fix it and re-run`)); e.leaveAlone = true; throw e; }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-    { const e = new Error(`${path.basename(file)} top level is not an object - left untouched`); e.leaveAlone = true; throw e; }
+    { const e = /** @type {Error & { leaveAlone?: boolean }} */ (new Error(`${path.basename(file)} top level is not an object - left untouched`)); e.leaveAlone = true; throw e; }
     // A hooks block Claude Code cannot read is the user's to fix, like bad JSON: the writer would throw half-way through it
     // (a null entry, an event that is no list - the 2026-10-16 matrix), or wire nothing beside a list and say nothing.
     const where = hooksShapeError(parsed.hooks);
     if (where)
-    { const e = new Error(`${path.basename(file)} hooks block is not the shape Claude Code reads (${where}) - left untouched; fix it and re-run`); e.leaveAlone = true; throw e; }
+    { const e = /** @type {Error & { leaveAlone?: boolean }} */ (new Error(`${path.basename(file)} hooks block is not the shape Claude Code reads (${where}) - left untouched; fix it and re-run`)); e.leaveAlone = true; throw e; }
     return { data: parsed, existed: true, text: raw };
 }
 
 // Where a settings file's `hooks` value leaves the event -> [{ matcher?, hooks: [{ ... }] }] shape, or '' when it keeps it.
 // An absent or null block is no block; a group without its `hooks` key is read as an empty one.
+/** @param {unknown} hooks @returns {string} */
 function hooksShapeError(hooks)
 {
     if (hooks === undefined || hooks === null) return '';
+    /** @param {unknown} v @returns {boolean} */
     const plainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
     if (!plainObject(hooks)) return 'hooks is not an object';
     for (const [event, groups] of Object.entries(hooks))
@@ -251,7 +313,7 @@ function hooksShapeError(hooks)
             if (!plainObject(group)) return `hooks.${event}[${i}] is not an object`;
             if (group.hooks === undefined) continue;
             if (!Array.isArray(group.hooks)) return `hooks.${event}[${i}].hooks is not a list`;
-            const j = group.hooks.findIndex((h) => !plainObject(h));
+            const j = group.hooks.findIndex((/** @type {unknown} */ h) => !plainObject(h));
             if (j >= 0) return `hooks.${event}[${i}].hooks[${j}] is not an object`;
         }
     }
@@ -261,6 +323,7 @@ function hooksShapeError(hooks)
 // A hook spec is `file::matcher::args`. A matcher starting with '@' wires a non-PreToolUse
 // lifecycle event (`@Stop`), optionally with its own matcher key (`@SessionStart:compact`) - some
 // events key on one, and without it the entry fires on every session start.
+/** @param {string} file @param {string} [args] @returns {HookCommandText} */
 function hookCommand(file, args)
 {
     const tail = args ? ` ${args}` : '';
@@ -279,8 +342,11 @@ function hookCommand(file, args)
     return { command: quoted, legacy, older: [] };
 }
 
+/** @param {string} command @returns {string} */
+// @ts-expect-error - includes() found the mark, so pop() and the first piece exist; a cast on each would hide the same fact
 const fileOf = (command) => (command.includes(HOOKS_DIR_MARK) ? command.split(HOOKS_DIR_MARK).pop().split('"')[0] : '');
 
+/** @param {Settings} data @param {HookWire[]} specs @param {Iterable<string>} retiredHooks @returns {boolean} */
 function wireHooks(data, specs, retiredHooks)
 {
     let changed = false;
@@ -292,6 +358,7 @@ function wireHooks(data, specs, retiredHooks)
         for (const [, entries] of every())
             for (const entry of entries)
                 for (const h of entry.hooks || [])
+                    // @ts-expect-error - a hand-written hook may hold no command; includes(undefined) is false, so nothing changes for it, and a guard would restructure the loop
                     if (h.command === legacy || older.includes(h.command)) { h.command = command; changed = true; }
 
     // Backfill the timeout onto entries an earlier install wrote bare - they carry the 600s default.
@@ -300,12 +367,16 @@ function wireHooks(data, specs, retiredHooks)
         for (const entry of entries)
             for (const h of entry.hooks || [])
             {
+                // @ts-expect-error - ours holds strings only, so a true ours.has(h.command) means a string; a guard would restructure the loop
                 if (ours.has(h.command) && h.timeout !== timeoutFor(fileOf(h.command), event)) { h.timeout = timeoutFor(fileOf(h.command), event); changed = true; }
                 // ...and the async flag onto a side-effect hook an earlier install wired blocking.
+                // @ts-expect-error - same as the line above
                 if (ours.has(h.command) && asyncFor(fileOf(h.command), event) && h.async !== true) { h.async = true; changed = true; }
                 // ...and the block-on-failure flag onto a dispatcher an earlier install wired without it - and off an entry of
                 // ours the table no longer names, so dropping a row is a rollback on this route too (HK-21).
+                // @ts-expect-error - same as above
                 if (ours.has(h.command) && onFailureFor(fileOf(h.command), event) && h.onFailure !== onFailureFor(fileOf(h.command), event)) { h.onFailure = onFailureFor(fileOf(h.command), event); changed = true; }
+                // @ts-expect-error - same as above
                 else if (ours.has(h.command) && !onFailureFor(fileOf(h.command), event) && h.onFailure === 'block') { delete h.onFailure; changed = true; }
             }
 
@@ -315,10 +386,10 @@ function wireHooks(data, specs, retiredHooks)
     // A guard a dispatcher runs is ours too: its own shell- or file-tool row, which an older install wired,
     // goes now that the dispatcher judges for it.
     for (const s of specs)
-        for (const [self, all] of [[shellGuards.SELF, shellGuards.GUARDS], [fileGuards.SELF, fileGuards.NAMES]])
+        for (const [self, all] of /** @type {[string, string[]][]} */ ([[shellGuards.SELF, shellGuards.GUARDS], [fileGuards.SELF, fileGuards.NAMES]]))
             if (fileOf(s.command) === `${self}.js`)
             {
-                const named = s.command.split('"').pop().trim().split(/\s+/).filter(Boolean);
+                const named = /** @type {string} */ (s.command.split('"').pop()).trim().split(/\s+/).filter(Boolean);
                 for (const g of named.length ? named : all) ourFiles.add(`${g}.js`);
             }
     const pairs = new Set(specs.filter((s) => !s.matcher.startsWith('@')).map((s) => `${s.matcher}\u0000${s.command}`));
@@ -329,6 +400,7 @@ function wireHooks(data, specs, retiredHooks)
         {
             const file = fileOf(h.command || '');
             if (file && ourFiles.has(file) && !pairs.has(`${entry.matcher || ''}\u0000${h.command}`))
+            // @ts-expect-error - the loop runs over [...(entry.hooks || [])], so entry.hooks is set whenever h exists
             { entry.hooks.splice(entry.hooks.indexOf(h), 1); changed = true; }
         }
         if (!(entry.hooks || []).length) { pre.splice(pre.indexOf(entry), 1); changed = true; }
@@ -344,6 +416,7 @@ function wireHooks(data, specs, retiredHooks)
             for (const h of [...(entry.hooks || [])])
             {
                 const file = fileOf(h.command || '');
+                // @ts-expect-error - the loop runs over [...(entry.hooks || [])], so entry.hooks is set whenever h exists
                 if (file && retired.has(file)) { entry.hooks.splice(entry.hooks.indexOf(h), 1); changed = true; }
             }
             if (!(entry.hooks || []).length) { entries.splice(entries.indexOf(entry), 1); changed = true; }
@@ -355,11 +428,12 @@ function wireHooks(data, specs, retiredHooks)
     {
         if (matcher.startsWith('@'))
         {
-            const [event, eventMatcher = ''] = matcher.slice(1).split(':');
+            const [event = '', eventMatcher = ''] = matcher.slice(1).split(':');
             const list = (data.hooks ??= {})[event] ??= [];
             const already = list.some((e) => (e.matcher || '') === eventMatcher
                 && (e.hooks || []).some((h) => h.command === command));
             if (already) continue;
+            /** @type {HookGroup} */
             const entry = { hooks: [hookEntry(command, timeoutFor(fileOf(command), event), fileOf(command), event)] };
             if (eventMatcher) entry.matcher = eventMatcher;
             list.push(entry);
@@ -380,11 +454,13 @@ function wireHooks(data, specs, retiredHooks)
 }
 
 // Steps 1 and 1b of the env pass, in place: the value moves to the new key, then the old key goes.
+/** @param {Env} env @param {Migrations} migrations @param {Log} log @param {string} [label] @returns {boolean} */
 function renameEnv(env, migrations, log, label = 'settings.json')
 {
     let changed = false;
     // The log names what happened to the old key: its value moved, or it went because the new key
     // already holds one (which wins) or it held nothing to move.
+    /** @param {string} oldKey @param {string} newKey @returns {void} */
     const move = (oldKey, newKey) =>
     {
         let what = `renamed to ${newKey}`;
@@ -401,6 +477,7 @@ function renameEnv(env, migrations, log, label = 'settings.json')
 }
 
 // The env keys the stack owns - what R99 reads from and writes to settings.local.json.
+/** @param {string} key @returns {boolean} */
 const isStackKey = (key) => key.startsWith('ALFRED_CODE_');
 // The key `--seats-route` writes (alfred-code.js, plugins.js pluginRoutes reads it).
 const ROUTE_KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
@@ -409,6 +486,7 @@ const ROUTE_KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 // install ledger whether the stack wrote that value there; with none given (no ledger) the value match alone decides.
 // `labelOf(key)` names the file a line is said of - the one the value lands in (a moved key's is .variables, applyEnv's
 // seedAt); the ledger is still asked by `label`, the file the pass reads.
+/** @param {Env} env @param {Migrations} migrations @param {Log} log @param {string} label @param {(key: string) => boolean} [only] @param {((label: string, key: string, value: unknown) => boolean) | null} [stackWrote] @param {(key: string) => string} [labelOf] @returns {boolean} */
 function retireAndReseed(env, migrations, log, label, only = () => true, stackWrote = null, labelOf = () => label)
 {
     let changed = false;
@@ -432,6 +510,7 @@ function retireAndReseed(env, migrations, log, label, only = () => true, stackWr
 // Step 2b, before the reseed sees an old seed: a key that follows others to off (`off_settings_env` - the DEFAULT, once the
 // three window tiers are all `0`, item 12 of 2026-10-21) takes their off value while it is a stack seed the stack wrote, or
 // absent where `absentOk` says nothing else holds it. A value the user typed stays.
+/** @param {Env} env @param {Migrations} migrations @param {Log} log @param {string} label @param {{ only?: (key: string) => boolean, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null, absentOk?: (key: string) => boolean, labelOf?: (key: string) => string }} [options] @returns {boolean} */
 function offWithTiers(env, migrations, log, label, { only = () => true, stackWrote = null, absentOk = () => false, labelOf = () => label } = {})
 {
     let changed = false;
@@ -451,13 +530,16 @@ function offWithTiers(env, migrations, log, label, { only = () => true, stackWro
 // seven switches into ALFRED_CODE_HOOKS_OFF as `<hook>:<part>` or a hook name). At its off value it becomes the entry, at
 // any other it was the seed's 'on' and just goes. The csv is made where it is missing, from `baseCsv` (the value beneath an
 // overlay) when given; `alsoInto` is an overlay csv that shadows this file's, which must carry the entry too.
+/** @param {string} entry @returns {string} */
 const csvEntryKey = (entry) => { const at = entry.indexOf(':'); const hook = (at > 0 ? entry.slice(0, at) : entry).trim().toLowerCase().replace(/\.js$/, ''); return at > 0 ? `${hook}:${entry.slice(at + 1).trim().toLowerCase()}` : hook; };
+/** @param {unknown} csv @param {string} entry @returns {unknown} */
 function addCsvEntry(csv, entry)
 {
     const items = String(csv || '').split(',').map((x) => x.trim()).filter(Boolean);
     if (items.some((x) => csvEntryKey(x) === csvEntryKey(entry))) return csv;
     return [...items, entry].join(',');
 }
+/** @param {Env} env @param {Migrations} migrations @param {Log} log @param {string} label @param {{ baseCsv?: unknown, alsoInto?: Env | null, alsoLabel?: string }} [options] @returns {boolean} */
 function foldEnv(env, migrations, log, label, { baseCsv = null, alsoInto = null, alsoLabel = '' } = {})
 {
     let changed = false;
@@ -500,6 +582,7 @@ function foldEnv(env, migrations, log, label, { baseCsv = null, alsoInto = null,
 // file a seed is said to land in (writeSettings moves the stack's variables into .variables).
 // A hook a release renamed (manifest `renamed.hooks`) stays off under its new name: an off-list entry naming the old
 // hook or part is re-spelled in place. True when the list changed.
+/** @param {Env} env @param {Record<string, string>} renamedHooks @param {Log} log @param {string} label @returns {boolean} */
 function respellHooksOff(env, renamedHooks, log, label)
 {
     const was = env.ALFRED_CODE_HOOKS_OFF;
@@ -511,10 +594,16 @@ function respellHooksOff(env, renamedHooks, log, label)
     return true;
 }
 
+/**
+ * @param {Env} env
+ * @param {{ catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }} options
+ * @returns {boolean}
+ */
 function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, hooksOff, hooksAnswered, renamedHooks = {},
     inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null })
 {
     // Where a seed is said to land: a moved key goes to .variables (writeSettings' split), the rest to this file.
+    /** @param {string} key @returns {string} */
     const seedAt = (key) => (seedLabel ? seedLabel(key) : label);
     let changed = renameEnv(env, migrations, log, label);
     const beneath = inherited && typeof inherited === 'object' && !Array.isArray(inherited) ? { ...inherited } : {};
@@ -527,11 +616,14 @@ function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoComp
         offWithTiers(held, migrations, log, overlayLabel, { only: isStackKey, stackWrote });
         retireAndReseed(held, migrations, log, overlayLabel, isStackKey, stackWrote);
     }
-    const heldHere = (key) => Boolean(held) && isStackKey(key) && key in held;
+    /** @param {string} key @returns {boolean} */
+    const heldHere = (key) => held !== null && isStackKey(key) && key in held;
+    /** @param {string} key @returns {boolean} */
     const present = (key) => key in env || key in beneath;
     // Where a decision about `key` lands: the overlay when it holds the key, else this file.
     // A decision's line names the file the value lands in: a moved key's is .variables (seedLabel), as its seed line says.
-    const at = (key) => (heldHere(key) ? { into: held, lab: overlayLabel, mine: false } : { into: env, lab: seedAt(key), mine: true });
+    /** @param {string} key @returns {Landing} */
+    const at = (key) => (heldHere(key) ? { into: /** @type {Env} */ (held), lab: overlayLabel, mine: false } : { into: env, lab: seedAt(key), mine: true });
 
     if (foldEnv(env, migrations, log, label, { alsoInto: held, alsoLabel: overlayLabel })) changed = true;
     // A line names the file the value lands in (seedAt): a moved key's is .variables, the settings file only reads it.
@@ -542,7 +634,7 @@ function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoComp
     // <data root>/docs. A key the docs step cleared (the docs moved, or nothing was left to move) goes from this file and
     // the overlay; a clash keeps it (`keep`, which the ledger pass honours too).
     if (docsPath && docsPath.remove)
-        for (const [into, lab, mine] of [[env, label, true], ...(held ? [[held, overlayLabel, false]] : [])])
+        for (const [into, lab, mine] of /** @type {[Env, string, boolean][]} */ ([[env, label, true], ...(held ? [[held, overlayLabel, false]] : [])]))
         {
             if (!Object.hasOwn(into, 'ALFRED_CODE_DOCS_PATH')) continue;
             log(`  ${lab} env: ALFRED_CODE_DOCS_PATH '${into.ALFRED_CODE_DOCS_PATH}' removed (${docsPath.why})`);
@@ -553,6 +645,7 @@ function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoComp
     // F10 (the 2026-10-28 workspace run): a linked child (`chain`, the members' values) given the value the workspace
     // already hands it writes nothing - an own copy would freeze it against a later change at the root. A key no member
     // sets is handed the catalog default, which the hooks read then; an `ignore env` key is the child's own (seeded below).
+    /** @param {string} key @param {string} flag @param {string} value @returns {boolean} */
     const fromChain = (key, flag, value) =>
     {
         if (!chain || (chain.ignored || []).includes(key)) return false;
@@ -651,7 +744,7 @@ function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoComp
     {
         // A hook a release renamed (manifest `renamed.hooks`) stays off under its new name: the stored list is re-spelled
         // in each file that holds it, or the prelude no longer matches it and the hook the user switched off runs again.
-        for (const [into, lab, mine] of [[env, label, true], ...(held ? [[held, overlayLabel, false]] : [])])
+        for (const [into, lab, mine] of /** @type {[Env, string, boolean][]} */ ([[env, label, true], ...(held ? [[held, overlayLabel, false]] : [])]))
             if (respellHooksOff(into, renamedHooks, log, lab) && mine) changed = true;
         if (!present('ALFRED_CODE_HOOKS_OFF'))
         {
@@ -670,12 +763,17 @@ function applyEnv(env, { catalog, migrations, docsVersioning, docsPath, autoComp
 // switch off all of them. The value crosses only when every part has a spelling present in `o` and every present
 // spelling holds the same value; `olds` are the present spellings, removed either way. Only a spelling with a topic row
 // is a part's old name: one with none is an older name of the merged skill itself and keeps the plain re-key.
-const mergedNames = (renamed) => new Set(Object.keys((renamed && renamed.topics) || {}).map((old) => ((renamed && renamed.skills) || {})[old]).filter(Boolean));
+/** @param {Renamed | null | undefined} renamed @returns {Set<string>} */
+const mergedNames = (renamed) => new Set(/** @type {string[]} */ (Object.keys((renamed && renamed.topics) || {}).map((old) => ((renamed && renamed.skills) || {})[old]).filter(Boolean)));
 // The parts an old name had, by topic row - and the merged skill's own list (`umbrellaParts`), which may name more.
+/** @param {string} newName @param {Renamed | null | undefined} renamed @returns {Set<string>} */
 const topicParts = (newName, renamed) => new Set(Object.entries((renamed && renamed.topics) || {}).filter(([old]) => ((renamed && renamed.skills) || {})[old] === newName).map(([, part]) => part));
+/** @param {string} newName @param {Renamed | null | undefined} renamed @returns {Set<string>} */
 const partsOf = (newName, renamed) => { const listed = renamed && renamed.parts && renamed.parts[newName]; return Array.isArray(listed) ? new Set(listed) : topicParts(newName, renamed); };
 // A part no old name had: no set of old values can ever cover it, so nothing carries.
+/** @param {string} newName @param {Renamed | null | undefined} renamed @returns {boolean} */
 const noPartSwitch = (newName, renamed) => { const had = topicParts(newName, renamed); return [...partsOf(newName, renamed)].some((part) => !had.has(part)); };
+/** @param {Record<string, unknown>} o @param {string} newName @param {Renamed | null | undefined} renamed @returns {{ carry: boolean, value?: unknown, olds: string[] }} */
 function mergedOverride(o, newName, renamed)
 {
     const skills = (renamed && renamed.skills) || {};
@@ -683,22 +781,27 @@ function mergedOverride(o, newName, renamed)
     const olds = Object.keys(skills).filter((old) => skills[old] === newName && Object.hasOwn(topics, old) && Object.hasOwn(o, old));
     const parts = partsOf(newName, renamed);
     const present = new Set(olds.map((old) => topics[old]));
-    const same = olds.every((old) => isDeepStrictEqual(o[old], o[olds[0]]));
+    const same = olds.every((old) => isDeepStrictEqual(o[old], o[/** @type {string} */ (olds[0])]));
     const carry = olds.length > 0 && same && [...parts].every((part) => present.has(part));
-    return carry ? { carry, value: o[olds[0]], olds } : { carry, olds };
+    return carry ? { carry, value: o[/** @type {string} */ (olds[0])], olds } : { carry, olds };
 }
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+/** @param {string} newName @param {Renamed | null | undefined} renamed @returns {string} */
 const partsWord = (newName, renamed) =>
 {
     const n = partsOf(newName, renamed).size;
     return NUMBER_WORDS[n] || String(n);
 };
+/** @param {unknown} v @returns {string | undefined} */
 const quoted = (v) => (typeof v === 'string' ? `'${v}'` : JSON.stringify(v));
 // An older plain spelling of `to` that `o` holds - the plain-spelling loop's own condition, so a merge line names the value
 // that loop is about to set instead of 'unset' (the 3.5.0 review, M1).
+/** @param {Record<string, unknown>} o @param {string} to @param {Renamed | null | undefined} renamed @returns {string | undefined} */
 const plainSpelling = (o, to, renamed) => Object.keys((renamed && renamed.skills) || {})
+    // @ts-expect-error - the keys come from renamed.skills, so a call of this callback means renamed and renamed.skills are set
     .find((from) => renamed.skills[from] === to && !Object.hasOwn((renamed && renamed.topics) || {}, from) && Object.hasOwn(o, from));
 
+/** @param {Settings} data @param {Renamed | null | undefined} renamed @param {Log} log @param {string} label @returns {boolean} */
 function rekeyOverrides(data, renamed, log, label)
 {
     const o = data && data.skillOverrides;
@@ -745,10 +848,13 @@ function rekeyOverrides(data, renamed, log, label)
 // since it was written is the user's - kept, said once, and out of the ledger from then on. With no
 // ledger to read (a stamp from before R10) the stack's own shipped values are the evidence: a stack
 // key at a value the stack shipped, a secret or seat deny, a wiring exactly as the release writes it.
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
 const plain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+/** @param {string} event @param {string} matcher @param {string} command @returns {string} */
 const wiringId = (event, matcher, command) => valueHash(`${event}\u0000${matcher}\u0000${command}`);
 
 // Every command wiring in a hooks block, with its identity: event, matcher and command, never the timeout.
+/** @param {unknown} hooks @returns {{ event: string, hook: string, id: string }[]} */
 function wiringsOf(hooks)
 {
     const out = [];
@@ -762,22 +868,28 @@ function wiringsOf(hooks)
 
 // The wirings a RELEASE writes, from its catalog specs (`file::matcher::args`) - the identity set an
 // earlier run's wiring is checked against.
+/** @param {HookSpecRow[] | null | undefined} specs @returns {Set<string>} */
 function releaseWirings(specs)
 {
     return new Set((specs || []).map((row) =>
     {
-        const [file, matcher = '', args = ''] = String(row.file ?? row).split('::');
+        // @ts-expect-error - a row may be the `file::matcher::args` string, which holds no `file`; the read is undefined and `?? row` takes the string
+        const [file = '', matcher = '', args = ''] = String(row.file ?? row).split('::');
+        // @ts-expect-error - same as above
         const m = row.matcher ?? matcher;
+        // @ts-expect-error - same as above
         const { command } = hookCommand(row.file ?? file, row.args ?? args);
         if (!m.startsWith('@')) return wiringId('PreToolUse', m, command);
-        const [event, eventMatcher = ''] = m.slice(1).split(':');
+        const [event = '', eventMatcher = ''] = m.slice(1).split(':');
         return wiringId(event, eventMatcher, command);
     }));
 }
 
 // Remove the wirings whose identity is in `ids`, emptied entries and events with them.
+/** @param {Settings} data @param {Set<string>} ids @returns {{ event: string, hook: string }[]} */
 function unwireIds(data, ids)
 {
+    /** @type {{ event: string, hook: string }[]} */
     const gone = [];
     if (!ids.size || !plain(data.hooks)) return gone;
     for (const [event, entries] of Object.entries(data.hooks))
@@ -800,6 +912,7 @@ function unwireIds(data, ids)
 }
 
 // The key a rename carried THIS key's value from this run, or null - ownership travels with the value.
+/** @param {string} key @param {unknown} value @param {Env} before @param {Migrations} migrations @returns {string | null} */
 function renamedFrom(key, value, before, migrations)
 {
     if (key in before) return null;
@@ -810,6 +923,10 @@ function renamedFrom(key, value, before, migrations)
 // The env half, for one file: the drop, then the managed map. `release` is every key the catalog ships;
 // `seedsOf(key)` what the stack ever seeded it with (the fallback's evidence); `written` the keys this
 // run overwrites by contract, with the value it wrote.
+/**
+ * @param {{ name: string, env: Env, before: Env, prior: Rows | null, release: Set<string>, seedsOf: (key: string) => string[], written: Env, kept?: string[], migrations: Migrations, log: Log }} options
+ * @returns {{ managed: Rows, changed: boolean }}
+ */
 function ledgerEnv({ name, env, before, prior, release, seedsOf, written, kept = [], migrations, log })
 {
     let changed = false;
@@ -822,11 +939,13 @@ function ledgerEnv({ name, env, before, prior, release, seedsOf, written, kept =
             { delete env[key]; changed = true; log(`  ${name} env: ${key} removed - the stack wrote it and this release no longer does`); }
             else log(`  ${name} env: ${key} kept - changed since the stack wrote it, so it is yours (${String(env[key]).length} chars)`);
         }
+    /** @type {Rows} */
     const managed = {};
     for (const key of Object.keys(env).filter(isStackKey))
     {
         // A retired key the docs step kept (a clash, a hand-set root) carries its ledger row as recorded: no claim, no
         // ownership line - the docs step said why it stays, and the row still tells the next run whether the stack wrote it.
+        // @ts-expect-error - Object.hasOwn(prior, key) holds, so prior[key] is a string
         if (kept.includes(key)) { if (prior && Object.hasOwn(prior, key)) managed[key] = prior[key]; continue; }
         const v = env[key];
         const hash = valueHash(v);
@@ -842,14 +961,17 @@ function ledgerEnv({ name, env, before, prior, release, seedsOf, written, kept =
 }
 
 // The seat an `Agent(<core>:<seat>)` deny row names, else undefined.
+/** @param {unknown} entry @returns {string | undefined} */
 const seatOfDenyRow = (entry) => (new RegExp(`^Agent\\(${BRAND.core}:([A-Za-z0-9_-]+)\\)$`).exec(String(entry)) || [])[1];
 // Takes out of `permissions.deny`, in place, each `Agent(<core>:<seat>)` row whose seat is one of `seatNames`, said in one
 // line per file. Any other row - another plugin's, a seat this release never shipped, a rule of the user's - is left as it is.
 // `tidy`: a list or a `permissions` object this left empty goes too (the team's settings.json, where the stack made it).
+/** @param {unknown} permissions @param {string[]} seatNames @param {string} label @param {Log} log @param {{ tidy?: boolean, report?: Report | null }} [options] @returns {boolean} */
 function removeSeatDenies(permissions, seatNames, label, log, { tidy = false, report = null } = {})
 {
     if (!plain(permissions) || !Array.isArray(permissions.deny) || !seatNames.length) return false;
-    const names = new Set(seatNames);
+    const names = /** @type {Set<string | undefined>} */ (new Set(seatNames));
+    /** @type {unknown[]} */
     const gone = [];
     for (let i = permissions.deny.length - 1; i >= 0; i--)
         if (names.has(seatOfDenyRow(permissions.deny[i]))) gone.unshift(...permissions.deny.splice(i, 1));
@@ -860,6 +982,7 @@ function removeSeatDenies(permissions, seatNames, label, log, { tidy = false, re
     return true;
 }
 
+/** @param {WriteOptions} opts @returns {{ written: boolean, refused: boolean, managed?: Managed, variablesMoved?: string[] }} */
 function writeSettings(opts)
 {
     const {
@@ -877,12 +1000,14 @@ function writeSettings(opts)
     const seatRows = [...new Set([...seatNames, ...Object.keys((renamed && renamed.agents) || {})])];
     // M6: every log line names the file this run writes - settings.local.json at local scope.
     const label = path.basename(file);
+    /** @type {Settings} */
     let data;
     let fileText;
     try { ({ data, text: fileText } = readSettings(file)); }
-    catch (err) { note(err.message); return { written: false, refused: true }; }
+    catch (err) { note(/** @type {Error} */ (err).message); return { written: false, refused: true }; }
     // The mode block (modes.mts): the user's typed modes, out of every pass below and back in place before the write. A value
     // still at the stack's own ledger row that B1's reseed list corrects is corrected in place (a 2.12 seed of SCORER 0).
+    /** @type {Rows} */
     const modeRows = (prior && prior.env && prior.env[label]) || {};
     const putModesBack = require('./modes.mts').setAside(data, label, (key, from, value) =>
     {
@@ -900,13 +1025,16 @@ function writeSettings(opts)
     const { VARIABLE_KEYS, MODE_KEYS, MEMBER_NEVER: NEVER_CHAINED } = require('../../stack/hooks/layout.js');
     const MOVED = new Set(VARIABLE_KEYS);
     const renameFrom = new Set((migrations.renames || []).filter(([, to]) => MOVED.has(to)).map(([from]) => from));
+    /** @param {string} key @returns {boolean} */
     const movable = (key) => MOVED.has(key) || renameFrom.has(key);
     // A key retired whatever its value is read from .variables too, so the retire pass drops it and the move writes the line
     // out (complexity stage 1 B9: ALFRED_CODE_FORGE_WATCH, seeded there since 3.0.0).
     const retiredAny = new Set((migrations.retired || []).filter(([, onlyWhen]) => onlyWhen == null).map(([key]) => key));
     const settingsEnvBefore = data.env === undefined ? null : JSON.stringify(data.env);
     const settingsHad = new Set(plain(data.env) ? Object.keys(data.env).filter(movable) : []);
+    /** @param {string} key @returns {string[]} */
     const reseeds = (key) => (migrations.reseed || []).filter(([k]) => k === key).flatMap(([, bad, to]) => [bad, to]);
+    /** @param {string} key @returns {string[]} */
     const seedsOf = (key) => [...catalog.filter((r) => r.key === key && !r.written && r.seed !== false)
         .flatMap((r) => [String(r.default), ...(r.former_defaults || []).map(String)]), ...reseeds(key),
     ...(key === 'ALFRED_CODE_DOCS_VERSIONING' && docsVersioning && docsVersioning.seed ? [docsVersioning.seed] : [])];
@@ -914,15 +1042,21 @@ function writeSettings(opts)
     // the env pass as its overlay and goes back in place below, never ledgered and never moved. A seed still at the row the
     // stack ledgered here (a .variables the run could not use) is the stack's own and moves - final review finding 2. A key
     // the move carried is not: its row was settings.json's until this run, and the value this file holds is the user's.
+    /** @type {Rows} */
     const hereRows = (prior && prior.env && prior.env[label]) || {};
+    /** @param {string} k @returns {boolean} */
+    // @ts-expect-error - settingsHad holds a key only when data.env was an object, and stackSeed runs on those keys alone
     const stackSeed = (k) => !Object.hasOwn(carried || {}, k) && hereRows[k] === valueHash(data.env[k]) && seedsOf(k).includes(String(data.env[k]));
     const mine = [...settingsHad].filter((k) => !stackSeed(k));
+    // @ts-expect-error - mine is empty unless data.env was an object
     const own = keepOwn && vars && mine.length ? Object.fromEntries(mine.map((k) => [k, data.env[k]])) : null;
+    // @ts-expect-error - own is null unless data.env was an object, so the loop runs over no keys then
     for (const key of own ? mine : []) delete data.env[key];
+    /** @type {Env} */
     const fileValues = {};
     if (vars && (data.env === undefined || plain(data.env)))
     {
-        for (const [key, value] of Object.entries(vars.read(variablesFile).values)) if (movable(key) || retiredAny.has(key)) fileValues[key] = value;
+        for (const [key, value] of Object.entries(vars.read(/** @type {string} */ (variablesFile)).values)) if (movable(key) || retiredAny.has(key)) fileValues[key] = value;
         // The loader's order (D4): settings.local.json over .variables - so a local-scope run's own file keeps a value
         // typed there, and the move carries the value every reader already saw.
         if (Object.keys(fileValues).length) data.env = { ...fileValues, ...(data.env || {}) };
@@ -930,6 +1064,8 @@ function writeSettings(opts)
     // The env rows the move took out of settings.json (moveToLocal), under the file's own and .variables' values - but not a
     // row whose name, or the name a rename gives it, settings.json still holds: that value is the user's and applies.
     const renameTo = new Map((migrations.renames || []).map(([from, to]) => [from, to]));
+    /** @param {string} key @returns {string} */
+    // @ts-expect-error - renameTo.has(k) held, so get(k) is a string
     const renamedTo = (key) => { let k = key; for (let i = 0; i < 8 && renameTo.has(k); i++) k = renameTo.get(k); return k; };
     const typed = plain(inheritedEnv) ? inheritedEnv : {};
     const take = { ...carried };
@@ -965,7 +1101,9 @@ function writeSettings(opts)
     const wired = foldDispatchers(hookSpecs, { listGuards: true });
     const specs = wired.map((row) =>
     {
-        const [fileName, matcher, args = ''] = String(row.file ?? row).split('::').concat(['', '']);
+        // @ts-expect-error - a row may be the `file::matcher::args` string, which holds no `file`; the read is undefined and `?? row` takes the string
+        const [fileName = '', matcher = '', args = ''] = String(row.file ?? row).split('::').concat(['', '']);
+        // @ts-expect-error - same as above
         return { matcher: row.matcher ?? matcher, ...hookCommand(row.file ?? fileName, row.args ?? args) };
     }).filter((s) => s.matcher);
 
@@ -994,6 +1132,7 @@ function writeSettings(opts)
     // passed): a leftover entry names a server that no longer exists - dead config that reads like a working knob.
     // A list this run empties goes; the user's own entries stay. disabledMcpjsonServers the same: an engine left off was
     // registered AND named there. The stale-row pass runs it over settings.json too.
+    /** @param {Settings} obj @param {string} lab @returns {boolean} */
     const approvals = (obj, lab) =>
     {
         let touched = false;
@@ -1049,6 +1188,7 @@ function writeSettings(opts)
     const overlay = own;
     // The ledger row of a key in a file - under the name it had before this run's renames, when it was renamed. A file the
     // ledger holds no env for (no stamp, or one from before the ledger) leaves the reseed to the value match, as it was.
+    /** @param {string} fileLabel @param {string} key @param {unknown} value @returns {boolean} */
     const stackWrote = (fileLabel, key, value) =>
     {
         const held = prior && prior.env ? prior.env : {};
@@ -1060,6 +1200,7 @@ function writeSettings(opts)
         return names.some((n) => rows[n] === valueHash(value));
     };
     // A mode is never seeded into the file it is typed in: with no .variables to take a seed, the mode keys get none here.
+    /** @type {((key: string) => boolean) | null} */
     const childSeeds = childEnv ? (key) => !MOVED.has(key) || NEVER_CHAINED.has(key) || (childEnv.ignored || []).includes(key) : null;
     const noModeSeed = label === 'settings.local.json' && !vars;
     if (applyEnv((data.env ??= {}), { catalog, migrations, docsVersioning, docsPath, autoCompact, memory, hooksOff, hooksAnswered,
@@ -1074,26 +1215,33 @@ function writeSettings(opts)
         changed = true;
     }
     // D5: a decision for a key settings.local.json holds lands there, where it takes effect over .variables - said so.
+    /** @type {Set<string>} */
     const overrides = new Set();
+    /** @param {string} key @returns {void} */
     const overridden = (key) => { if (!overrides.has(key)) { overrides.add(key); log(`  variables: ${key} set in .claude/settings.local.json (it overrides .variables here)`); } };
     if (vars && overlay)
-        for (const [key, flag] of [['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', memory], ['ALFRED_CODE_DOCS_VERSIONING', docsVersioning]])
+        for (const [key, flag] of /** @type {[string, Decision | null | undefined][]} */ ([['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', memory], ['ALFRED_CODE_DOCS_VERSIONING', docsVersioning]]))
             if (flag && flag.value && Object.hasOwn(overlay, key)) overridden(key);
     // The auto-compact window per model: since mode commands v2 the windows are writeModes's alone (modes.mts refresh, after
     // this pass, from the mode file's ALFRED_CODE_AUTO_COMPACT). This pass only takes back a row an earlier release seeded and
     // ledgered here while it still holds that value; one the user changed is theirs and stays.
+    /** @type {Rows | null} */
     const acwPrior = prior && prior.settings ? prior.settings[label] || {} : null;
     if (compactWindows && plain(data.modelSettings) && acwPrior)
     {
+        /** @param {string} id @returns {boolean} */
         const held = (id) =>
         {
+            // @ts-expect-error - held runs over the keys of data.modelSettings, which is an object here
             const entry = data.modelSettings[id];
             return plain(entry) && Object.hasOwn(entry, 'autoCompactWindow') && acwPrior[compactAt(id)] === valueHash(JSON.stringify(entry.autoCompactWindow));
         };
         const gone = Object.keys(data.modelSettings).filter(held);
         for (const id of gone)
         {
+            // @ts-expect-error - gone holds keys of data.modelSettings that held an object
             delete data.modelSettings[id].autoCompactWindow;
+            // @ts-expect-error - same as above
             if (!Object.keys(data.modelSettings[id]).length) delete data.modelSettings[id];
         }
         if (!Object.keys(data.modelSettings).length) delete data.modelSettings;
@@ -1104,10 +1252,12 @@ function writeSettings(opts)
     // works against the mode. The env as this run leaves it, the way the window pass reads it, the override first (Ruling 13).
     let memOwned = false;
     {
+        /** @type {Rows | null} */
         const memPrior = prior && prior.settings ? prior.settings[label] || {} : null;
         const env = { ...memberEnv, ...(plain(inheritedEnv) ? inheritedEnv : {}), ...(plain(data.env) ? data.env : {}), ...(overlay || {}) };
         const custom = env.ALFRED_CODE_MEMORY === 'custom';
         const has = Object.hasOwn(data, 'autoMemoryEnabled');
+        // @ts-expect-error - Boolean(memPrior) is the guard
         const ours = has && Boolean(memPrior) && memPrior.autoMemoryEnabled === valueHash(JSON.stringify(data.autoMemoryEnabled));
         // A value of the user's own is named on the run that answers the question or drops the stack's row, not on every run.
         const say = Boolean(memory && memory.value) || Boolean(memPrior && Object.hasOwn(memPrior, 'autoMemoryEnabled'));
@@ -1134,7 +1284,9 @@ function writeSettings(opts)
     // The route key has no catalog row: it joins the release's keys here, so the ledger pass never prunes it.
     const releaseEnv = new Set([...catalog.map((r) => r.key), ROUTE_KEY]);
     const writtenNow = routeKey ? { [ROUTE_KEY]: routeKey } : {};
+    /** @param {string} name @returns {Rows | null} */
     const priorEnv = (name) => (prior && prior.env ? prior.env[name] || {} : null);
+    /** @type {Record<string, Rows>} */
     const managedEnv = {};
     const kept = docsPath && docsPath.keep ? ['ALFRED_CODE_DOCS_PATH'] : [];
     // The moved keys' rows sit under .variables since the move: read with this file's, written back there below.
@@ -1146,9 +1298,10 @@ function writeSettings(opts)
     // What a failed .variables write keeps in this file: the stack's rows it held, and the rows the move carried out of
     // settings.json - those are in no other file now (final review finding 1).
     const heldKeys = new Set([...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)).concat(Object.keys(take).filter(movable)).map(renamedTo));
-    const moved = vars ? moveVariables({ vars, file: variablesFile, env: data.env, fileValues, MOVED, catalog, managedEnv, label, log,
+    const moved = vars ? moveVariables({ vars, file: /** @type {string} */ (variablesFile), env: /** @type {Env} */ (data.env), fileValues, MOVED, catalog, managedEnv, label, log,
         heldKeys, wait: keepOwn }) : [];
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.
+    // @ts-expect-error - own is set only with settingsEnvBefore and data.env as objects
     const placed = own ? Object.keys(JSON.parse(settingsEnvBefore)).filter((k) => k in own || k in data.env) : [];
     if (own) data.env = { ...Object.fromEntries(placed.map((k) => [k])), ...data.env, ...own };
     if (vars)
@@ -1157,11 +1310,15 @@ function writeSettings(opts)
         if ((data.env === undefined ? null : JSON.stringify(data.env)) !== settingsEnvBefore) changed = true;
     }
     const priorDeny = prior && prior.deny ? prior.deny : null;
+    /** @param {string} entry @returns {boolean} */
     const ownDeny = (entry) => denySpecs.includes(entry) || Boolean(stackSeat(entry));
     // Only an entry some release shipped: the stamp is project text, never a deny rule of the user's.
+    /** @param {DenyRow} x @returns {boolean} */
+    // @ts-expect-error - shippedGone runs only where deny is a list (the loop below needs deny)
     const shippedGone = (x) => x.file === label && !ownDeny(x.entry) && deny.includes(x.entry) && (ledger.shippedDeny || []).includes(x.entry);
     for (const d of deny && priorDeny ? priorDeny.filter(shippedGone) : [])
     {
+        // @ts-expect-error - priorDeny.filter(shippedGone) runs only where deny is a list
         deny.splice(deny.indexOf(d.entry), 1);
         changed = true;
         log(`  ${label}: deny ${d.entry} removed - the stack wrote it and this release no longer does`);
@@ -1186,12 +1343,16 @@ function writeSettings(opts)
     const managedHooks = wiringsOf(data.hooks).filter((w) => w.hook && (!wiredBefore.has(w.id)
         || (priorHooks ? priorHooks.some((h) => h.id === w.id) : release.has(w.id)))).map((w) => ({ file: label, hook: w.hook, id: w.id }));
     // The attribution keys: seeded this run, or listed at the value written (no ledger: at the seed value).
+    /** @type {Rows | null} */
     const priorSettings = prior && prior.settings ? prior.settings[label] || {} : null;
+    /** @type {Rows} */
     const managedAttr = {};
     for (const [key, value] of plain(data.attribution) ? ATTRIBUTION_OFF : [])
     {
+        // @ts-expect-error - the loop runs only where plain(data.attribution) held
         if (!Object.hasOwn(data.attribution, key)) continue;
         const at = `attribution.${key}`;
+        // @ts-expect-error - same as above
         const json = JSON.stringify(data.attribution[key]);
         if (!attrBefore.includes(key) || (priorSettings ? priorSettings[at] === valueHash(json) : json === JSON.stringify(value))) managedAttr[at] = valueHash(json);
     }
@@ -1253,7 +1414,7 @@ function writeSettings(opts)
         let shared = null;
         let sharedText = null;
         try { ({ data: shared, text: sharedText } = readSettings(sharedFile)); }
-        catch (err) { note(`${err.message} - its stale stack rows are not removed this run`); }
+        catch (err) { note(`${/** @type {Error} */ (err).message} - its stale stack rows are not removed this run`); }
         if (shared)
         {
             const sharedName = path.basename(sharedFile);
@@ -1278,6 +1439,7 @@ function writeSettings(opts)
                 delete shared.env.ALFRED_CODE_DOCS_PATH;
             }
             if (keepOwn) approvals(shared, sharedName);
+            // @ts-expect-error - removeSeatDenies answers true only for an object, so shared.permissions is set
             if (keepOwn && removeSeatDenies(shared.permissions, seatRows, sharedName, log, { tidy: true, report }) && !Object.keys(shared.permissions).length) delete shared.permissions;
             if (JSON.stringify(shared) !== before)
             {
@@ -1304,12 +1466,19 @@ function writeSettings(opts)
 // under .variables. A value .variables cannot hold (it spans lines) or that reads back otherwise stays in the settings
 // file, out of .variables (where it would win, D4 step 3), and so does every key when the file cannot be written; one
 // `!!` line names them. Returns the keys that left `env`.
+/**
+ * @param {{ vars: typeof import('./variables.js'), file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean }} options
+ * @returns {string[]}
+ */
 function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false })
 {
     const layout = require('../../stack/hooks/layout.js');
+    /** @type {Record<string, string>} */
     const want = {};
     for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
+    // @ts-expect-error - key comes from Object.keys(want), so want[key] is a string
     const unfit = Object.keys(want).filter((key) => /[\r\n]/.test(want[key]));
+    /** @type {Record<string, string | null>} */
     const updates = {};
     for (const key of Object.keys(fileValues)) if (!Object.hasOwn(want, key)) updates[key] = null;
     for (const key of unfit) if (Object.hasOwn(fileValues, key)) updates[key] = null;
@@ -1334,6 +1503,7 @@ function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv
         log(`  !! variables: ${rel} is not writable - the keys are kept in ${label}; run the update again`);
         return [];
     }
+    /** @type {Record<string, string>} */
     const back = (layout.readDotenv(file) || {}).values || {};
     const off = Object.keys(want).filter((key) => !unfit.includes(key) && back[key] !== want[key]);
     if (off.length) vars.write(file, Object.fromEntries(off.map((key) => [key, null])), { order });
@@ -1346,6 +1516,7 @@ function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv
     for (const key of moved)
     {
         delete env[key];
+        // @ts-expect-error - Object.hasOwn(rows, key) holds, and managedEnv['.variables'] was set just above
         if (Object.hasOwn(rows, key)) { managedEnv['.variables'][key] = rows[key]; delete rows[key]; }
     }
     return moved;
@@ -1358,19 +1529,27 @@ function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv
 // evaluated'). `add` and `lift` are names; only an entry naming exactly `{ serverName: <name> }` is lifted, so a
 // row of the user's own shape stays. `why` is the lift's reason in its line. Returns `{ added, lifted }` as written, or null
 // when the file could not be read or its list is not a list (said once, nothing changed).
+/**
+ * @param {{ file: string, add?: string[], lift?: string[], why?: string, log?: Log, note?: Log }} options
+ * @returns {{ added: string[], lifted: string[] } | null}
+ */
 function applyMcpDeny({ file, add = [], lift = [], why = 'picked again', log = () => {}, note = () => {} })
 {
     if (!add.length && !lift.length) return { added: [], lifted: [] };
     const label = path.basename(file);
+    /** @type {Settings} */
     let data;
     let fileText;
     try { ({ data, text: fileText } = readSettings(file)); }
-    catch (err) { note(`${err.message} - no deniedMcpServers entry was written there`); return null; }
+    catch (err) { note(`${/** @type {Error} */ (err).message} - no deniedMcpServers entry was written there`); return null; }
     const had = data.deniedMcpServers;
     if (had !== undefined && !Array.isArray(had)) { note(`${label}: deniedMcpServers is not a list - left as it is, and no MCP server is switched off through it`); return null; }
     const list = had || [];
+    /** @param {unknown} row @param {string} name @returns {boolean} */
     const ours = (row, name) => plain(row) && Object.keys(row).length === 1 && row.serverName === name;
+    /** @type {string[]} */
     const added = [];
+    /** @type {string[]} */
     const lifted = [];
     for (const name of lift)
     {
@@ -1400,13 +1579,15 @@ function applyMcpDeny({ file, add = [], lift = [], why = 'picked again', log = (
 // machine-personal, so they go to settings.local.json; every other scope keeps the shared file. Every
 // write site names this helper instead of its own ternary, so the three call sites (writeSettings'
 // own target, the memory import gate/switch-off, the --installed-only read-back) cannot drift apart.
+/** @param {string} claudeDir @param {string} scope @returns {string} */
 const settingsTarget = (claudeDir, scope) => path.join(claudeDir, scope === 'local' ? 'settings.local.json' : 'settings.json');
 
 // '' when the stack may write the local settings file, else why not: a read error or a folder there, a parse or shape error,
 // a file the repository owns, a file or nearest folder the run cannot write (Ruling 3).
+/** @param {string} file @returns {string} */
 function localUnusable(file)
 {
-    try { readSettings(file); } catch (e) { return /could not be read/.test(e.message) ? 'not writable' : 'not valid JSON'; }
+    try { readSettings(file); } catch (e) { return /could not be read/.test(/** @type {Error} */ (e).message) ? 'not writable' : 'not valid JSON'; }
     if (require('./variables.js').tracked(file)) return 'tracked by git - git rm --cached it';
     let at = file;
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
@@ -1415,6 +1596,7 @@ function localUnusable(file)
 
 // The settings files here that exist but do not parse - readBackSettings reads each as {} without a word, so a plan-out
 // built on it would look like a set with nothing in it.
+/** @param {string} claudeDir @returns {string[]} */
 function unreadableSettings(claudeDir)
 {
     return ['settings.json', 'settings.local.json'].filter((name) =>
@@ -1433,14 +1615,18 @@ function unreadableSettings(claudeDir)
 // `permissions.allow` / `ask` / `additionalDirectories`, `enabledPlugins`, `hooks` included - so this is NOT the view
 // Claude Code resolves, which combines every list across files: a caller that reads more than `env` and `deny` needs
 // its own merge.
+/** @param {string} claudeDir @param {string} scope @returns {Settings} */
 function readBackSettings(claudeDir, scope)
 {
-    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+    /** @param {unknown} v @returns {Record<string, unknown>} */
+    const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? /** @type {Record<string, unknown>} */ (v) : {});
+    /** @param {string} name @returns {Record<string, unknown>} */
     const read = (name) => { try { return obj(parseJson(fs.readFileSync(path.join(claudeDir, name), 'utf8'))); } catch { return {}; } };
     if (scope !== 'local') return read('settings.json');
     const shared = read('settings.json');
     const local = read('settings.local.json');
-    const deny = (s) => (Array.isArray(obj(s.permissions).deny) ? obj(s.permissions).deny : []);
+    /** @param {Record<string, unknown>} s @returns {string[]} */
+    const deny = (s) => (Array.isArray(obj(s.permissions).deny) ? /** @type {string[]} */ (obj(s.permissions).deny) : []);
     return {
         ...shared, ...local,
         env: { ...obj(shared.env), ...obj(local.env) },
@@ -1450,8 +1636,10 @@ function readBackSettings(claudeDir, scope)
 
 // M1 (Task 22 fix round 1): the deny entries only settings.json holds - at local scope, what the read
 // sees that this run never writes.
+/** @param {string} claudeDir @returns {string[]} */
 function sharedOnlyDeny(claudeDir)
 {
+    /** @param {string} name @returns {string[]} */
     const deny = (name) => { try { const d = parseJson(fs.readFileSync(path.join(claudeDir, name), 'utf8')); return Array.isArray(d.permissions.deny) ? d.permissions.deny : []; } catch { return []; } };
     const personal = new Set(deny('settings.local.json'));
     return deny('settings.json').filter((d) => !personal.has(d));
@@ -1466,33 +1654,48 @@ function sharedOnlyDeny(claudeDir)
 // `.variables` from here on. `renames` reads an older release's spelling as its new name. A file that cannot be read moves
 // nothing.
 const ENV_PREFIX = 'ALFRED_CODE_';
+/**
+ * @param {{ claudeDir: string, seeds?: Record<string, unknown>, renames?: [string, string][], ledgerEnv?: Rows | null, variablesFile?: string | null, ledgerVariables?: Rows | null, log?: Log, note?: Log }} options
+ * @returns {{ moved: boolean, refused?: boolean }}
+ */
 function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recorded = null, variablesFile = null, ledgerVariables = null,
     log = () => {}, note = () => {} })
 {
     const localFile = path.join(claudeDir, 'settings.local.json');
     if (!fs.existsSync(localFile)) return { moved: false };
+    /** @type {Settings} */
     let local;
     let localText;
     try { ({ data: local, text: localText } = readSettings(localFile)); }
-    catch (err) { note(`scope move: ${err.message} - the stack's local entries stay where they are`); return { moved: false, refused: true }; }
+    catch (err) { note(`scope move: ${/** @type {Error} */ (err).message} - the stack's local entries stay where they are`); return { moved: false, refused: true }; }
+    /** @param {unknown} v @returns {unknown} */
     const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    /** @param {string} m @returns {void} */
     const say = (m) => log(`  settings.local.json: ${m}`);
     const renameTo = new Map(renames);
+    /** @param {string} key @returns {string} */
+    // @ts-expect-error - renameTo.has(k) held, so get(k) is a string
     const now = (key) => { let k = key; for (let i = 0; i < 8 && renameTo.has(k); i++) k = renameTo.get(k); return k; };
+    /** @param {string} key @returns {boolean} */
     const isVar = (key) => require('../../stack/hooks/layout.js').VARIABLE_KEYS.includes(now(key));
-    const seeded = (key, v) => Object.hasOwn(seeds, now(key)) && [].concat(seeds[now(key)]).includes(v);
+    /** @param {string} key @param {unknown} v @returns {boolean} */
+    const seeded = (key, v) => Object.hasOwn(seeds, now(key)) && /** @type {unknown[]} */ ([]).concat(seeds[now(key)]).includes(v);
     let changed = false;
+    /** @type {string[]} */
     const lifted = [];
     const vars = variablesFile ? require('./variables.js') : null;
+    // @ts-expect-error - vars is set only with variablesFile, which is then a string
     for (const [key, v] of Object.entries(vars && fs.existsSync(variablesFile) ? vars.read(variablesFile).values : {}))
     {
         if (!key.startsWith(ENV_PREFIX) || !isVar(key)) continue;
         if (seeded(key, v) && (!ledgerVariables || ledgerVariables[key] === valueHash(v))) continue;
         if (!isObj(local.env)) local.env = {};
+        // @ts-expect-error - the line above made local.env an object when it was none
         if (!Object.hasOwn(local.env, key)) local.env[key] = v;
         lifted.push(key);
         changed = true;
     }
+    // @ts-expect-error - lifted fills only while vars is set, and vars is set only with variablesFile
     if (lifted.length) say(`${lifted.join(', ')} moved here from ${path.basename(path.dirname(variablesFile))}/.variables - git tracks that file from here on, and a value of yours stays this machine's own`);
     const env = isObj(local.env) ? local.env : null;
     // C18 (R98): the seeds leave as ONE line - a count and the keys - not a line per key.
@@ -1500,7 +1703,9 @@ function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recor
     for (const key of Object.keys(env || {}).filter((k) => k.startsWith(ENV_PREFIX) && isVar(k) && !lifted.includes(k)))
     {
         // R10: a stale seed is one the stack WROTE here (the ledger, exact - a seed value the user typed is theirs).
+        // @ts-expect-error - the keys come from Object.keys(env || {}), so env is an object inside the loop
         if (seeded(key, env[key]) && (!recorded || recorded[key] === valueHash(env[key]))) { seedsGone.push(key); delete env[key]; changed = true; }
+        // @ts-expect-error - same as above
         else say(`${key} stays here (your value, ${String(env[key]).length} chars) - it applies over .variables, and later runs leave it here`);
     }
     if (env && !Object.keys(env).length) delete local.env;
@@ -1511,6 +1716,7 @@ function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recor
     putFile(localFile, stringifyLike(local, formatOf(localText)));
     if (lifted.length)
     {
+        // @ts-expect-error - lifted fills only while vars is set, and vars is set only with variablesFile
         const done = vars.write(variablesFile, Object.fromEntries(lifted.map((key) => [key, null])));
         if (done.why) say(`!! ${lifted.join(', ')} still in .variables too (${done.why}) - settings.local.json reads over it; run the update again`);
     }
@@ -1520,12 +1726,14 @@ function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recor
 // The same for `<data root>/.variables`, where the stack's variables sit since 3.0.0 (workspace roles and variables, D5):
 // each ledgered row at its recorded value goes, a changed one is the user's and stays; a file left empty goes. At local
 // scope a file git tracks is the team's and is never written.
+/** @param {{ file: string | null | undefined, rows: Rows, scope: string, log: Log, note: Log }} options @returns {void} */
 function removeManagedVariables({ file, rows, scope, log, note })
 {
     if (!file || !Object.keys(rows).length || !fs.existsSync(file)) return;
     const vars = require('./variables.js');
     if (scope === 'local' && vars.tracked(file)) return;
     const held = vars.read(file).values;
+    /** @type {Record<string, null>} */
     const drop = {};
     for (const [key, hash] of Object.entries(rows))
     {
@@ -1546,13 +1754,20 @@ function removeManagedVariables({ file, rows, scope, log, note })
 // it names nothing in is never tidied or deleted (review finding 12), and one that cannot be read is
 // left exactly as it is.
 // `only` (mode v2 stage 2's move, moveToLocal): that one file, never deleted or tidied, no summary line; returns the rows removed.
+/**
+ * @param {{ claudeDir: string, ledger?: LedgerRows, shippedDeny?: string[], mcpRemoved?: string[], scope?: string, variablesFile?: string | null, only?: string | null, skip?: string[], log?: Log, note?: Log }} options
+ * @returns {number}
+ */
 function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = [], mcpRemoved = [], scope = 'project', variablesFile = null, only = null, skip = [],
     log = () => {}, note = () => {} })
 {
     // Review finding 8: at user scope the core's user-scope row is printed, never removed, so it stays
     // loaded here - a seat denied and the hooks named off keep what the user switched off off.
+    /** @param {string} key @returns {boolean} */
     const offState = (key) => scope === 'user' && (key === 'ALFRED_CODE_HOOKS_OFF' || Boolean(stackSeat(key)));
+    /** @type {string[]} */
     const keptOff = []; let removed = 0;
+    /** @param {string} name @param {string} at @param {string} [len] @returns {void} */
     const stays = (name, at, len) => log(only ? `  ${name}: ${at} stays - changed since the stack wrote it`
         : `  ${name}${at.startsWith('env.') ? ` env: ${at.slice(4)}` : `: ${at}`} kept - changed since the stack wrote it, so it is yours${len ?? ''}`);
     // `skip`: file names this call never opens (remove-nested's guard blocked them).
@@ -1568,10 +1783,11 @@ function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = [], mcpRe
         const attr = ((ledger.settings || {})[name]) || {};
         // Review finding 12: a file the ledger names nothing in was never the stack's to tidy or delete.
         const named = !only && (Object.keys(keys).length > 0 || denies.length > 0 || ids.size > 0 || Object.keys(attr).length > 0);
+        /** @type {Settings} */
         let data;
         let fileText;
         try { ({ data, text: fileText } = readSettings(file)); }
-        catch (err) { note(`${err.message} - nothing of the stack's was removed from it`); continue; }
+        catch (err) { note(`${/** @type {Error} */ (err).message} - nothing of the stack's was removed from it`); continue; }
         let changed = false;
         if (plain(data.env))
         {
@@ -1612,10 +1828,13 @@ function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = [], mcpRe
             const member = MEMBER_PATH.exec(at);
             if (member)
             {
+                // @ts-expect-error - the pattern has a group, so member[1] is set once exec() matched
                 const arr = arrayAt(data, member[1]);
                 const i = arr.list ? arr.list.findIndex((m) => typeof m === 'string' && valueHash(m) === hash) : -1;
                 if (i < 0) continue;
+                // @ts-expect-error - i >= 0 came from findIndex over arr.list, so the list is set
                 arr.list.splice(i, 1);
+                // @ts-expect-error - same as the group above
                 dropEmptyArray(data, member[1]);
                 changed = true;
                 removed += 1;
@@ -1641,7 +1860,7 @@ function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = [], mcpRe
         }
         // An empty list or map sets nothing: the stack creates enabledMcpjsonServers on every write, and
         // the plugin CLI leaves enabledPlugins as {} once the stack's rows are uninstalled.
-        for (const [key, empty] of named ? [['enabledMcpjsonServers', (v) => Array.isArray(v) && !v.length], ['enabledPlugins', (v) => plain(v) && !Object.keys(v).length]] : [])
+        for (const [key, empty] of /** @type {[string, (v: unknown) => boolean][]} */ (named ? [['enabledMcpjsonServers', (v) => Array.isArray(v) && !v.length], ['enabledPlugins', (v) => plain(v) && !Object.keys(v).length]] : []))
             if (Object.hasOwn(data, key) && empty(data[key])) { delete data[key]; changed = true; }
         if (!changed) continue;
         if (named && !Object.keys(data).length) { fs.rmSync(file, { force: true }); log(`  ${name} removed - it held nothing but the stack's entries`); }
@@ -1657,6 +1876,7 @@ function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = [], mcpRe
 // fresh install never writes. Once the run's settings work is done it goes, when it parses to an object with no keys and this
 // run changed it or git does not track it; a tracked `{}` this run left alone is the team's and stays, named. A file that does
 // not parse, or holds a key, is never touched, and one that cannot be removed is named through `note`. Returns whether it was removed.
+/** @param {{ file: string, tracked: (file: string) => boolean, log?: Log, note?: Log }} options @returns {boolean} */
 function dropEmptySharedSettings({ file, tracked, log = () => {}, note = () => {} })
 {
     let data;
@@ -1669,7 +1889,7 @@ function dropEmptySharedSettings({ file, tracked, log = () => {}, note = () => {
         return false;
     }
     try { fs.rmSync(file); }
-    catch (err) { note(`${path.basename(file)} holds nothing but could not be removed (${err.code || err.message}) - remove it by hand`); return false; }
+    catch (err) { note(`${path.basename(file)} holds nothing but could not be removed (${/** @type {NodeJS.ErrnoException} */ (err).code || /** @type {Error} */ (err).message}) - remove it by hand`); return false; }
     log(`  ${path.basename(file)} removed - it held nothing`);
     return true;
 }
@@ -1677,6 +1897,10 @@ function dropEmptySharedSettings({ file, tracked, log = () => {}, note = () => {
 // Mode v2 stage 2 (2.2): the rows the last run ledgered in settings.json leave it once, before the pass writes them to the
 // local file. An env key still at its hash comes back for the pass; a changed row stays the user's; ALFRED_CODE_DOCS_PATH stays,
 // its readers read the shared file (Ruling 7). The ledger loses every other settings.json row; a file that cannot be read keeps all.
+/**
+ * @param {{ claudeDir: string, ledger: LedgerRows, shippedDeny?: string[], log?: Log, note?: Log }} options
+ * @returns {Env}
+ */
 function moveToLocal({ claudeDir, ledger, shippedDeny = [], log = () => {}, note = () => {} })
 {
     const S = 'settings.json', DOCS = 'ALFRED_CODE_DOCS_PATH';
@@ -1685,10 +1909,12 @@ function moveToLocal({ claudeDir, ledger, shippedDeny = [], log = () => {}, note
         settings: { [S]: (ledger.settings || {})[S] || {} } };
     if (!Object.keys(env).length && !slice.deny.length && !slice.hooks.length && !Object.keys(slice.settings[S]).length) return {};
     let have;
-    try { have = Object(readSettings(path.join(claudeDir, S)).data.env); } catch (err) { note(`${err.message} - its rows move once it is fixed`); return {}; }
+    try { have = Object(readSettings(path.join(claudeDir, S)).data.env); } catch (err) { note(`${/** @type {Error} */ (err).message} - its rows move once it is fixed`); return {}; }
     const carried = Object.fromEntries(Object.keys(env).filter((k) => Object.hasOwn(have, k) && valueHash(have[k]) === env[k]).map((k) => [k, have[k]]));
     const n = removeManagedSettings({ claudeDir, ledger: slice, shippedDeny, only: S, log: (m) => m.includes(': the stack\'s env keys') || log(m), note });
+    // @ts-expect-error - docsRow is dropped again just after when it is unset; ledger.env is set here (the slice above read it)
     ledger.env = { ...ledger.env, [S]: { [DOCS]: docsRow } }; if (!docsRow) delete ledger.env[S];
+    // @ts-expect-error - ledger.env was set on the line above
     ledger.env['settings.local.json'] = { ...Object.fromEntries(Object.keys(carried).map((k) => [k, env[k]])), ...ledger.env['settings.local.json'] };
     [ledger.deny, ledger.hooks] = [(ledger.deny || []).filter((d) => d.file !== S), (ledger.hooks || []).filter((h) => h.file !== S)];
     if (ledger.settings) delete ledger.settings[S];

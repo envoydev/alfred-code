@@ -406,10 +406,12 @@ for (const [label, listFails] of [['a readable listing', false], ['a failing cla
             inspect: (repo) => ({ shared: fs.readFileSync(sharedFile(repo), 'utf8'), env: readBackSettings(path.join(repo, '.claude'), 'local').env }),
         });
         assert.match(outAt(outs, 1), /action: update \[scope=local,/, outAt(outs, 1));
-        const hidden = Object.entries(CUSTOM).filter(([k, v]) => result.env[k] !== v).map(([k, v]) => `${k}: '${v}' -> '${result.env[k]}'`);
+        const resultEnv = result.env;
+        assert.ok(resultEnv !== undefined);
+        const hidden = Object.entries(CUSTOM).filter(([k, v]) => resultEnv[k] !== v).map(([k, v]) => `${k}: '${v}' -> '${resultEnv[k]}'`);
         assert.deepStrictEqual(hidden, [], `N6: a local default hid the settings.json value: ${hidden.join('; ')}`);
-        assert.deepStrictEqual(String(result.env.ALFRED_CODE_HOOKS_OFF || '').split(',').filter(Boolean).sort(), [...OFF].sort(),
-            `N6: the hooks switched off in settings.json came back on: '${result.env.ALFRED_CODE_HOOKS_OFF}'`);
+        assert.deepStrictEqual(String(resultEnv.ALFRED_CODE_HOOKS_OFF || '').split(',').filter(Boolean).sort(), [...OFF].sort(),
+            `N6: the hooks switched off in settings.json came back on: '${resultEnv.ALFRED_CODE_HOOKS_OFF}'`);
         assert.deepStrictEqual(JSON.parse(result.shared), { ...OWN_SHARED, env: { ...OWN_SHARED.env, ...CUSTOM } },
             `settings.json keeps only what is not the stack's at its hash - the user's own and changed values:\n${result.shared}\nbefore:\n${sharedBefore}`);
     });

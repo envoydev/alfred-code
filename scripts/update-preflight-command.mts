@@ -99,13 +99,7 @@ import { isCore, rowOn, marketKey, stampFile as stampIn } from './install/brand.
 const require = createRequire(import.meta.url);
 const { parseJson } = jsonFile;
 
-interface HookGroup { hooks?: { command?: string; args?: string[] }[] }
-interface Settings
-{
-    env?: Record<string, string>;
-    permissions?: { deny?: string[] };
-    hooks?: Record<string, HookGroup[]>;
-}
+type Settings = import('./install/settings.js').Settings;
 interface Detect
 {
     file_exists?: string;
@@ -343,7 +337,7 @@ function changedHere(compareLines: string[], { claudeDir, stampFile, settings, r
     if (compareLines.some((line) => TRUNCATED_LINE_RE.test(line))) return NOT_COUNTED_LINE;
     const seen = changedItems(compareLines);
     const s: Settings = settings && typeof settings === 'object' ? settings : {};
-    const env: Record<string, string> = s.env && typeof s.env === 'object' ? s.env : {};
+    const env: Record<string, unknown> = s.env && typeof s.env === 'object' ? s.env : {};
     const { stackSeat } = require('./derive-state.js') as DeriveStateModule;
     const denied = new Set((s.permissions && Array.isArray(s.permissions.deny) ? s.permissions.deny : []).map(stackSeat).filter(Boolean));
     const stamp = require('./install/stamp.js') as StampModule;

@@ -321,7 +321,10 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
     assert.strictEqual(onFailureFor('guard-secret-value.js', 'PreToolUse'), 'block');
     for (const [file, event] of [['guard-stop-contract.js', 'Stop'], ['instrument-tool-usage.js', 'PreToolUse'], ['shell-guards.js', 'PostToolUse'], ['file-guards.js', 'PostToolUse'],
         ['guard-secret-value.js', 'PostToolUse'], ['guard-secret-value.js', 'PostToolUseFailure'], ['guard-secret-value.js', 'SessionStart']])
+    {
+        assert.ok(file !== undefined && event !== undefined);
         assert.strictEqual(onFailureFor(file, event), undefined, `${file} ${event}`);
+    }
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-entry-onfailure-'));
     try {
         const file = path.join(dir, '.claude', 'settings.json');
