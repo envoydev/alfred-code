@@ -846,7 +846,7 @@ function removeNestedVerb(out: Out)
     const nested = nestedMod();
     const checked = nested.check({ root, rel, exec });
     if (checked.why) throw bad(checked.why);
-    const { SHIPPED_DENY } = require('./install/alfred-code.js') as typeof import('./install/alfred-code.js');
+    const { SHIPPED_DENY } = require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts');
     const code = nested.removeNested({ ...checked, sourceDir: path.join(import.meta.dirname, '..'), shippedDeny: SHIPPED_DENY, out });
     if (code) throw new Exit(code, '');
 }
@@ -881,7 +881,7 @@ export function main(): number
     }
     // workspace.json: each project an older release would now misread, the records this verb converted - against the
     // snapshot the CLI runs from.
-    const { releaseVersion } = require('./install/alfred-code.js') as typeof import('./install/alfred-code.js');
+    const { releaseVersion } = require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts');
     const { compareVersions } = require('./install/source.mts') as typeof import('./install/source.mts');
     for (const line of ws.olderProjectLines({ conversions: ws.takeConversions(), release: releaseVersion(path.join(import.meta.dirname, '..')), compare: compareVersions, env })) out(line);
     return code;

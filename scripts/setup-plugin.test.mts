@@ -716,7 +716,7 @@ test('every command gate and the router stop in a worktree of an installed check
     assert.match(flat(validate), /Every installer call below carries its scope inline: its own call `node "\$TMP\/repo\/scripts\/install\/stamp\.js" scope \.`\s+runs first, and the word it prints is written as the `--scope` value/);
     assert.ok(!/grep -m1 '\^scope:'/.test(validate), 'no grep of one stamp name');
     // The installer refuses the same tree, so a gate skipped by hand cannot restart the loop either.
-    assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'alfred-code.js'), 'utf8'), /this is a git worktree of \$\{worktreeOf\}, which holds the install - run the installer from there/);
+    assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'alfred-code-command.mts'), 'utf8'), /this is a git worktree of \$\{worktreeOf\}, which holds the install - run the installer from there/);
 });
 
 // Task 18b fix round 2. N5: 'Installed' no longer counts a worktree's main checkout - that tree prints

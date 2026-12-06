@@ -247,7 +247,7 @@ test('agent-models: an entry keyed with the plugin prefix applies under the bare
 
 test('the copy route ships agent-models.mts beside the copied hooks', () =>
 {
-    assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('agent-models.mts'));
+    assert.ok((require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts')).HOOK_MODULES.includes('agent-models.mts'));
 });
 
 // ---- seats at dispatch (Task 2): the dispatch guard spawned on real payloads in a temp project ----

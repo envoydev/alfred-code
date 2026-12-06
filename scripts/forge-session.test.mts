@@ -273,7 +273,7 @@ test('init reads the profile and its ask condition from one call', () => {
 });
 
 test('--forge-cli installs the forge CLI with Homebrew, or names how', () => {
-  const { forgeCliStep } = require(path.join(import.meta.dirname, 'install', 'alfred-code.js')) as typeof import('./install/alfred-code.js');
+  const { forgeCliStep } = require(path.join(import.meta.dirname, 'install', 'alfred-code-command.mts')) as typeof import('./install/alfred-code-command.mts');
   const run = (dir: string, { flag = true, platform = 'darwin', brew = true, fail = false, extraEnv = {} }: RunOptions = {}) => {
     const calls: string[][] = [], logs: string[] = [], notes: string[] = [];
     const ctx = { args: { forgeCli: flag }, projectRoot: dir, env: { ...envFor(dir), ...extraEnv }, log: (s: string) => logs.push(s), note: (s: string) => notes.push(s),

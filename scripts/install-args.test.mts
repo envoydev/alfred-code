@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { parseArgs as parseArgsOf, type ParsedArgs } from './install/args.mts';
-import alfredCode from './install/alfred-code.js';
+import * as alfredCode from './install/alfred-code-command.mts';
 
 const require = createRequire(import.meta.url);
 interface Io { out: (text: string) => void; err: (text: string) => void; cwd: string }
@@ -243,7 +243,7 @@ test('install-entry: in a worktree of an installed checkout every action stops, 
     {
         let out = '';
         let err = '';
-        const code = (require('./install/alfred-code.js') as AlfredCode).main([...argv, '--source', ROOT], { HOME: '/nonexistent-home', CLAUDE_CONFIG_DIR: path.join(wt, '..', 'wt-acct') },
+        const code = (require('./install/alfred-code-command.mts') as AlfredCode).main([...argv, '--source', ROOT], { HOME: '/nonexistent-home', CLAUDE_CONFIG_DIR: path.join(wt, '..', 'wt-acct') },
             { out: (x: string) => { out += x; }, err: (x: string) => { err += x; }, cwd: wt });
         assert.strictEqual(code, 1, `${argv.join(' ')}: ${out.slice(-300)}`);
         assert.match(err, /^error: this is a git worktree of .+, which holds the install - run the installer from there$/m, `${argv.join(' ')}: ${err}`);

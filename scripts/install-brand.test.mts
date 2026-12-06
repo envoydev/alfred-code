@@ -131,7 +131,7 @@ test('the shell seed is refused with one line and exit 1', () =>
 // file and lines the D1 change itself sits in. Pin the header to what the code now does.
 test('the seed header comment describes the D1 refusal, not the retired R1 fallback', () =>
 {
-    const header = fs.readFileSync(SEED, 'utf8').split('\n', 20).join('\n');
+    const header = fs.readFileSync(path.join(import.meta.dirname, 'install', 'alfred-code-command.mts'), 'utf8').split('\n', 20).join('\n');
     assert.doesNotMatch(header, /stay reachable/, 'the header still claims the twins are reachable behind the flag');
     assert.doesNotMatch(header, /for one release \(R1\)/, 'the header still describes the retired R1 fallback window');
     assert.match(header, /removed in 2\.0\.0/, 'the header does not say the installers were removed');

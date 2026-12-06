@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import installer from './install/alfred-code.js';
+import * as installer from './install/alfred-code-command.mts';
 import nodeFloor from './install/node-floor.js';
 import { realLong } from './test-paths.mts';
 
@@ -124,5 +124,5 @@ test('the entry spawned on a Node on the floor loads past the floor module', () 
 {
     const { r, requests } = spawnEntry('', []);
     assert.ok(!r.stderr.includes('needs Node 26.13.1'), r.stderr);
-    assert.ok(requests.includes('./args.mts'), 'the installer layers load');
+    assert.ok(requests.includes('./alfred-code-command.mts'), 'the installer layers load');
 });

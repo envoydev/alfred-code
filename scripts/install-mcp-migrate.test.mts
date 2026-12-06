@@ -646,7 +646,7 @@ test('A6: the stamp writes, reads and drops the memory-lift line', () =>
 // E-batch mcp-A7c: the browser servers left in 2.10.1, and nothing outside the installer reads the list.
 test('A7c: BROWSER_TOOLS_OFF is not exported', () =>
 {
-    assert.strictEqual((require('./install/alfred-code.js') as { BROWSER_TOOLS_OFF?: unknown }).BROWSER_TOOLS_OFF, undefined);
+    assert.strictEqual((require('./install/alfred-code-command.mts') as { BROWSER_TOOLS_OFF?: unknown }).BROWSER_TOOLS_OFF, undefined);
 });
 
 // E-batch mcp-A7e: the env pass drops ALFRED_CODE_MEMORY_DB at every scope, but the scope move runs before it - and the move

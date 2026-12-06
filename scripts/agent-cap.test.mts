@@ -346,7 +346,7 @@ test('R086: a Subagent task in flight keeps its running file', () =>
 
 test('the copy route ships agent-cap.mts beside the copied hooks (AC16)', () =>
 {
-    assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('agent-cap.mts'));
+    assert.ok((require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts')).HOOK_MODULES.includes('agent-cap.mts'));
 });
 
 test('the count stays fast: 50 running files (S7)', () =>

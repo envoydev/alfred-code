@@ -90,7 +90,7 @@ if (shape === 'rules') swap('.claude/rules', '../../.claude/rules');
 if (shape === 'hooks') swap('.claude/hooks', '../../.claude/hooks');
 if (shape === 'settings') swap('.claude/settings.local.json', '../../.claude/settings.local.json');
 const lines = [];
-const code = nested.removeNested({ ...checked, sourceDir: ${JSON.stringify(SOURCE)}, shippedDeny: require(${JSON.stringify(path.join(REPO, 'scripts', 'install', 'alfred-code.js'))}).SHIPPED_DENY, out: (l) => lines.push(l) });
+const code = nested.removeNested({ ...checked, sourceDir: ${JSON.stringify(SOURCE)}, shippedDeny: require(${JSON.stringify(path.join(REPO, 'scripts', 'install', 'alfred-code-command.mts'))}).SHIPPED_DENY, out: (l) => lines.push(l) });
 console.log(JSON.stringify({ code, lines }));
 `;
 function race(shape: string, prepare: Prepare = () => {}): RaceResult

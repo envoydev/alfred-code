@@ -1359,7 +1359,7 @@ test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const copies = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
     // The installer's own list, so a module added there is never a stack hook here.
-    const MODULES = (require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES;
+    const MODULES = (require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts')).HOOK_MODULES;
     for (const f of ['mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts']) assert.ok(MODULES.includes(f) && fs.existsSync(path.join(ROOT, 'stack', 'hooks', f)), f);
     const read = (repo: string) => ({
         files: fs.readdirSync(path.join(repo, '.claude', 'hooks')),
@@ -1525,7 +1525,7 @@ test('seed plan: --print-plan over a project with cut plugins prints no removal 
 const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json', 'package.json'];
 function hooksRouteSandbox(prefix: string, selection = 'skill markdown-style\n')
 {
-    const { main } = require('./install/alfred-code.js') as { main(argv: string[], env: Record<string, string>, io: { out: (line: string) => unknown; err: () => unknown; cwd: string }): number };
+    const { main } = require('./install/alfred-code-command.mts') as { main(argv: string[], env: Record<string, string>, io: { out: (line: string) => unknown; err: () => unknown; cwd: string }): number };
     const work = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
     const repo = path.join(work, 'repo');
     fs.mkdirSync(repo);
@@ -1624,7 +1624,7 @@ test('seed: a copy-route None survives a plugin-route run that dies after the ma
     const s = hooksRouteSandbox('m9-', 'skill markdown-style\nhook none\n');
     const fullCopy = { ...s.env, ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
     const locked = (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS.map((h) => `${h}.js`);   // stage 4c: copied on every selection
-    const stackHooks = () => s.onDisk().filter((f) => !HOOK_ENGINES.includes(f) && !(require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes(f) && !locked.includes(f));
+    const stackHooks = () => s.onDisk().filter((f) => !HOOK_ENGINES.includes(f) && !(require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts')).HOOK_MODULES.includes(f) && !locked.includes(f));
     try
     {
         // Step 1: the full copy route with the user's None - the stamp says 'copy', no stack hook copied.

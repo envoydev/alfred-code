@@ -314,7 +314,7 @@
         },
         {
           "path": "scripts/install/alfred-code.js",
-          "reason": "the installer entry: setup-plugin/commands and references run `node \"$TMP/repo/scripts/install/alfred-code.js\"`, and it checks the Node floor before it requires any other module, for every action, so it stays JavaScript"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of alfred-code-command.mts"
         },
         {
           "path": "setup-plugin/hooks/library-stamp.js",

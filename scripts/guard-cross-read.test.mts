@@ -316,7 +316,7 @@ test('cross-read.mts: the pure parts of the read half', () => {
 });
 
 test('cross-read.mts ships with the copied hooks, and a guard beside no copy of it reads nothing', withFixture((fx) => {
-  assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('cross-read.mts'), 'the copy route carries it');
+  assert.ok((require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts')).HOOK_MODULES.includes('cross-read.mts'), 'the copy route carries it');
   const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
   const copy = path.join(fx.outer, 'hooks-copy');
   fs.mkdirSync(copy);

@@ -755,7 +755,7 @@ test('preferences: the shipped rule is the copy step\'s to render, so a docs-roo
     assert.strictEqual(respellDocsRoot({ projectRoot: root, from: '.claude/docs', to: '.alfred/docs' }), 0);
     assert.strictEqual(fs.readFileSync(rulePath, 'utf8'), 'The docs in `.claude/docs/preferences/` bind every session.\n');
     assert.ok(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack/rules/alfred-preferences.md'), 'utf8').includes('`__DOCS_ROOT__/preferences/`'), 'the source carries the placeholder');
-    assert.match(fs.readFileSync(path.join(import.meta.dirname, 'install/alfred-code.js'), 'utf8'), /const ROOTED_RULES = \[DOCS_ROOT_RULE, 'alfred-preferences'\];/, 'the copy step renders it');
+    assert.match(fs.readFileSync(path.join(import.meta.dirname, 'install/alfred-code-command.mts'), 'utf8'), /const ROOTED_RULES = \[DOCS_ROOT_RULE, 'alfred-preferences'\];/, 'the copy step renders it');
 });
 
 test('awareness: a docs-root move re-stamps the rule\'s import lines and the inventory doc, relative or absolute', () =>
