@@ -3870,7 +3870,7 @@
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
-          "file": "stack/hooks/guard-fresh-session-start.js",
+          "file": "stack/hooks/guard-fresh-session-start-command.mts",
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
@@ -7349,7 +7349,7 @@
     "auto-run-outward-series-ask": {
       "_note": "One ask covers a listed series of outward acts of one kind under auto-run (feat(auto-run) 758e29c2, 63b82c52): the hook's contract item (1) is the mechanism; the mode-auto-run skill and the mode command restate it because the skill runs alongside the contract and the command must hold where no hook runs. scripts/auto-mode.test.js pins the skill and the command.",
       "owner": {
-        "file": "stack/hooks/guard-fresh-session-start.js",
+        "file": "stack/hooks/guard-fresh-session-start-command.mts",
         "marker": "its question naming them 'outward acts' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed."
       },
       "sites": [
@@ -7366,7 +7366,7 @@
     "auto-run-security-ask-safe-option": {
       "_note": "A guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow (audit 2026-10-30 fix #6, SYS-01 of 2026-11-03): the hook's contract carries it, and mode-auto-run states it before its route. scripts/auto-mode.test.js:283-289 pins both.",
       "owner": {
-        "file": "stack/hooks/guard-fresh-session-start.js",
+        "file": "stack/hooks/guard-fresh-session-start-command.mts",
         "marker": "is never auto-run's to allow: take its safe option and list the act for the user in the close"
       },
       "sites": [
@@ -8064,7 +8064,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-fresh-session-start.js",
+          "file": "stack/hooks/guard-fresh-session-start-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

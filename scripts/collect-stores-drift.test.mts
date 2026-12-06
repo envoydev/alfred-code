@@ -257,9 +257,9 @@ function scan(roots: string[]): string[]
 
 // Prefixes built away from the helpers: each must still appear in its writer and have a row.
 const PINNED: Record<string, string> = {
-    'COMPACT-STATE-': 'guard-fresh-session-start.js',
-    'AUTO-TAKEN-': 'guard-fresh-session-start.js',
-    'AUTO-SAID-': 'guard-fresh-session-start.js',
+    'COMPACT-STATE-': 'guard-fresh-session-start-command.mts',
+    'AUTO-TAKEN-': 'guard-fresh-session-start-command.mts',
+    'AUTO-SAID-': 'guard-fresh-session-start-command.mts',
     'turn-check-': 'check-turn-build-command.mts',
     'AGENT-CAP-': 'agent-cap.mts',
     'review-snapshot-': 'hook-prelude.mts',

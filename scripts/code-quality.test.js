@@ -406,7 +406,7 @@ test('the loop runs the capture each round and routes its findings by tier', () 
 // The fresh-session guard's roster, read the way lint 29 reads it.
 function orchestration()
 {
-    const m = /^const ORCHESTRATION = \/(.*)\/([a-z]*);$/m.exec(read('stack/hooks/guard-fresh-session-start.js'));
+    const m = /^const ORCHESTRATION = \/(.*)\/([a-z]*);$/m.exec(read('stack/hooks/guard-fresh-session-start-command.mts'));
     assert.ok(m, 'the hook carries its ORCHESTRATION line');
     return new RegExp(/** @type {string} */ (m[1]), m[2]);
 }

@@ -26,7 +26,7 @@ test('no Cyrillic word in a shipped file', () =>
 
 test('an auto-run contract tells the run to write its asks in English, the language the hook reads', () =>
 {
-    const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start.js'), 'utf8');
+    const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start-command.mts'), 'utf8');
     assert.match(hook, /write every AskUserQuestion's questions and labels in English while auto-run is on/);
     const rule = fs.readFileSync(path.join(ROOT, 'stack', 'rules', 'alfred-interaction.md'), 'utf8');
     assert.match(rule, /the AskUserQuestion labels a hook reads - a commit or push consent, an ask under auto-run/);

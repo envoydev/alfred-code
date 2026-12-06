@@ -67,7 +67,7 @@ test('one skill, five parts: the model may load it, and the fresh-session guard 
     const text = body();
     for (const part of PARTS)
         assert.ok(text.includes(`- ${part}: read \`references/${part}.md\` and follow it.`), `SKILL.md sends the ${part} part to its reference`);
-    const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start.js'), 'utf8');
+    const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start-command.mts'), 'utf8');
     const src = groupAt(/^const ORCHESTRATION = \/(.*)\/;$/m.exec(hook) ?? []);
     assert.ok(new RegExp(src).test(SKILL), 'guard-fresh-session-start.js ORCHESTRATION matches the capture');
 });

@@ -64,7 +64,7 @@ const carry = (ctx: number) => ({ cache_read_input_tokens: ctx });
 type Route = [string, Record<string, unknown>, Env];
 const HOOK_ROUTES = {
   'guard-stop-contract (turn end)': (tp: string, env: Env): Route => ['guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, env],
-  'guard-fresh-session-start (run gate)': (tp: string, env: Env): Route => ['guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'task-verify-code' }, transcript_path: tp }, env],
+  'guard-fresh-session-start (run gate)': (tp: string, env: Env): Route => ['guard-fresh-session-start-command.mts', { tool_name: 'Skill', tool_input: { skill: 'task-verify-code' }, transcript_path: tp }, env],
 };
 function run([hook, payload, env]: Route) {
   return verdictOf(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env }));

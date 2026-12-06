@@ -69,7 +69,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-catastrophic-rm-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-config-protection-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-cross-project-write-command.mts': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-fresh-session-start.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-fresh-session-start-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-protected-force-push-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-read-whole-file-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { [MARKER.blockCall]: 1 },

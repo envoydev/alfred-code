@@ -47,7 +47,7 @@ const ALLOWED: Record<string, string> = {
     // modeCommand's envIs is envOf(process.env, k) - the hook's env, which applyVariables fills; the file is scanned since
     // the standing contract names .claude/settings.local.json (stage 3's final review, finding 7)
     ...Object.fromEntries(['AUTO_COMPACT', 'CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K', 'CONTEXT_WINDOW_DEFAULT']
-        .map((k) => [`stack/hooks/guard-fresh-session-start.js:${k}`, 'modeCommand\'s envIs reads envOf(process.env, k), which applyVariables fills'])),
+        .map((k) => [`stack/hooks/guard-fresh-session-start-command.mts:${k}`, 'modeCommand\'s envIs reads envOf(process.env, k), which applyVariables fills'])),
     'stack/hooks/hook-prelude.mts:SCORING': 'switchOn reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude.mts:SCORING_LEVEL': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude.mts:SCORING_OUTPUTS': 'reads the hook\'s env, which applyVariables fills',

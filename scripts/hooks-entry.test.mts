@@ -242,7 +242,7 @@ test('the slash route is UserPromptExpansion, its matcher naming every orchestra
     const slashMatcher = slash[0]?.matcher;
     assert.ok(slashMatcher !== undefined, 'the slash wiring carries a matcher');
     const matches = (name: string): boolean => new RegExp(slashMatcher).test(name);
-    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), 'utf8');
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-fresh-session-start-command.mts'), 'utf8');
     // UserPromptSubmit carries ONLY the auto-mode end (2026-10-14) and the idle-gap route (audit 2026-10-10 C09): the
     // branch ends a session's own auto-mode or offers on a gap, and exits, so the slash offer never runs on an ordinary prompt.
     const submit = (block.UserPromptSubmit || []).filter((b) => b.hooks.some((h) => launchLine(h).includes(file)));

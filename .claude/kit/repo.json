@@ -390,7 +390,7 @@
         },
         {
           "path": "stack/hooks/guard-fresh-session-start.js",
-          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: keeps its code whole as checked CommonJS, its Node floor check first - (c) compiled from its own source on every call by stack/hooks/shell-guards.js runGuard (line 199; GUARDS at shell-guards.js:51 and file-guards.js:28, nested runs at shell-guards.js:942)"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-fresh-session-start-command.mts"
         },
         {
           "path": "stack/hooks/guard-config-protection.js",

@@ -1413,7 +1413,7 @@ test('update step 0: the tier hint is a stop the Never list agrees with, and the
     assert.match(zero, /the measuring is the hook's, never yours/);
     assert.match(zero, /Without it, step 0 does not exist: never measure, never mention it/);
     // the note step 0 keys on is the hook's own text
-    const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start.js'), 'utf8');
+    const hook = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start-command.mts'), 'utf8');
     const quoted = zero.match(/says '([^']+)'/);
     assert.ok(quoted && hook.includes(quoted[1] ?? ''), `step 0 quotes '${quoted && quoted[1]}', which the hook's note must carry`);
 });
