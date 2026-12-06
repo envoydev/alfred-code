@@ -309,11 +309,11 @@ const NG_RED_RE = /(?:^|\n)Error: /;
 const SKIPPED_RE = /(?:^|\n)\s*(?:ℹ|#)\s*(?:skipped|skip)\s+[1-9]|\b[1-9]\d*\s+(?:skipped|pending)\b|\bSkipped:\s*[1-9]/;
 const SKIP_MARKER_RE = /\b(?:it|test|describe|context)\.skip\s*\(|\bx(?:it|test|describe)\s*\(|\bSkip\s*=\s*["']|@pytest\.mark\.skip|\bt\.skip\s*\(|\[Ignore\b|@Disabled\b|\{\s*skip\s*:\s*true/;
 
-// The fresh-session arithmetic lives in fresh-session.js beside this hook, shared with
+// The fresh-session arithmetic lives in fresh-session.mts beside this hook, shared with
 // guard-fresh-session-start.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
 let fresh;
-try { fresh = require(require('path').join(__dirname, 'fresh-session.js')); } catch {
+try { fresh = require(require('path').join(__dirname, 'fresh-session.mts')); } catch {
   fresh = {
     use() {}, freshAt: (k, d) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
     sessionModelId: () => null, tableWindow: () => null, recordSessionModel: () => false, knownWindow: () => null,
@@ -327,7 +327,7 @@ const { ctxThreshold, coldFloor } = fresh;
 const COMPACT_WHY = (() => { try { const pre = require('./hook-prelude.mts'); return pre.COMPACT_SAID[pre.compactCause(payload)] || ''; } catch { return fresh.COMPACT_INSTEAD ? 'ALFRED_CODE_AUTO_COMPACT=1' : ''; } })();
 const COMPACT_INSTEAD = Boolean(COMPACT_WHY);
 const FRESH_OFF = fresh.FRESH_OFF || COMPACT_INSTEAD;
-// The cache-aware verdict on one route (fresh-session.js freshVerdict): its probe row goes to the ledger once per
+// The cache-aware verdict on one route (fresh-session.mts freshVerdict): its probe row goes to the ledger once per
 // session, route and answer, so a suppressed offer is counted beside a made one.
 function paysAt(route, ctx) {
   const v = fresh.freshVerdict(ctx);
@@ -340,7 +340,7 @@ function paysAt(route, ctx) {
 // audited collection's cache-read was paid under the 1M window's own trigger, and the flows' stop
 // contracts already say 'spans hours, or resumes after an idle gap' - as prose, which slipped in 3
 // of 3 bundles that tested it. Hours, not tokens, and `0` switches this route off. Since the idle
-// offer's wait follows the prompt cache (usage audit 2026-11-03 U16, fresh-session.js idleWait), the
+// offer's wait follows the prompt cache (usage audit 2026-11-03 U16, fresh-session.mts idleWait), the
 // knob's default is 'follow the cache' - and this route keeps its own 2h then: it judges how long the
 // SESSION has been open as well as its longest gap, and a 5m cache life would put the note on nearly
 // every ask. An explicit hour count still sets both routes.
@@ -1544,7 +1544,7 @@ function askRefusedThisTurn() {
   }
 }
 
-// Did an AskUserQuestion THIS turn put the fresh-session choice, and get answered? One home, fresh-session.js, shared
+// Did an AskUserQuestion THIS turn put the fresh-session choice, and get answered? One home, fresh-session.mts, shared
 // with guard-fresh-session-start.js (audit 2026-10-08: the phase Skill call after an answered stop ask was denied with
 // the same question). The stand-in of an install without the engine answers no.
 function freshAskAnsweredThisTurn() {
@@ -3218,7 +3218,7 @@ if (payload.hook_event_name === 'Stop') {
     return u ? (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0) : 0;
   })();
   const _trigger = ctxThreshold();
-  // the trigger and what lowered it, in the banner's own words (fresh-session.js triggerText, 2026-11-10); an engine
+  // the trigger and what lowered it, in the banner's own words (fresh-session.mts triggerText, 2026-11-10); an engine
   // older than the hook has no triggerText and the bare number stands
   const _triggerSaid = (() => { try { return fresh.triggerText(fresh.ctxThresholdWhy()) || `${Math.round(_trigger / 1000)}k`; } catch { return `${Math.round(_trigger / 1000)}k`; } })();
   const freshLine = COMPACT_INSTEAD
@@ -3293,7 +3293,7 @@ function markCycleOffered() {
   } catch { /* never let state break the gate */ }
 }
 function blockStateFile() {
-  // the engine names it (fresh-session.js stopOfferFile), so the tick hold reads the same record
+  // the engine names it (fresh-session.mts stopOfferFile), so the tick hold reads the same record
   if (typeof fresh.stopOfferFile === 'function') return fresh.stopOfferFile(payload);
   const os = require('os');
   const key = String(payload.transcript_path || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);

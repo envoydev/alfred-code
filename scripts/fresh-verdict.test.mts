@@ -1,4 +1,4 @@
-// The cache-aware fresh-session verdict (fresh-session.js `freshVerdict`): a fresh session is offered only when it pays
+// The cache-aware fresh-session verdict (fresh-session.mts `freshVerdict`): a fresh session is offered only when it pays
 // back within P messages with the prompt cache warm - its floor priced as a full new write, this session's carry as a
 // cached re-read. The fresh-session cache design of 2026-10-28; its measurements are docs/fresh-session-cache-evidence.md.
 import assert from 'node:assert';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const eng = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'fresh-session.js')) as typeof import('../stack/hooks/fresh-session.js');
+const eng = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'fresh-session.mts')) as typeof import('../stack/hooks/fresh-session.mts');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fresh-verdict-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -229,7 +229,7 @@ test('cacheLifeOf: the Claude Code reader takes the cache_creation split, a host
   assert.equal(eng.cacheLifeOf(split(500, 0), 'codex'), null, 'nor any host without a reader');
   assert.equal(eng.hostOf({ cursor_version: '1.7.0', hook_event_name: 'beforeShellExecution' }), 'cursor');
   assert.equal(eng.hostOf({ hook_event_name: 'UserPromptSubmit', transcript_path: '/x.jsonl' }), 'claude-code');
-  // @ts-expect-error - fresh-session.js infers hostOf's parameter as '{} | undefined' from its default; a JSDoc type there would remove this
+  // @ts-expect-error - fresh-session.mts infers hostOf's parameter as '{} | undefined' from its default; a JSDoc type there would remove this
   assert.equal(eng.hostOf(null), 'claude-code', 'garbage reads as Claude Code, whose reader finds no record');
 });
 test('idleWait: the setting overrides, else the cache life, else one hour', () => {

@@ -1,40 +1,36 @@
-// @ts-check
-'use strict';
 // layout.mts's loader for the stack's variables (workspace roles and variables, D3 / D4): `<data root>/.variables` read
 // in one nearest-wins order - settings.local.json, the project's own file, the process env, then each linked member's
 // file while the switch is on - and applied once per process, so every envOf copy reads the winner unchanged.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { legacyBlock } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync, execFileSync } = require('node:child_process');
-const layout = require('../stack/hooks/layout.mts');
-const { putWorkspace } = require('./workspace-fixture.mts');
+import test from 'node:test';
+import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import * as layout from '../stack/hooks/layout.mts';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const ROOT = path.join(__dirname, '..');
+const require = createRequire(import.meta.url);
+isolateHookSuite();
+type CatalogRow = { key: string, default?: unknown };
+
+const ROOT = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'layout-vars-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const ACCT = path.join(TMP, 'acct');
 fs.mkdirSync(ACCT, { recursive: true });
-/** @type {Record<string, string>} */
-const ON = { CLAUDE_CONFIG_DIR: ACCT, ALFRED_CODE_WORKSPACE: '1' };
-/** @type {Record<string, string>} */
-const UNSET = { CLAUDE_CONFIG_DIR: ACCT };
+const ON: Record<string, string> = { CLAUDE_CONFIG_DIR: ACCT, ALFRED_CODE_WORKSPACE: '1' };
+const UNSET: Record<string, string> = { CLAUDE_CONFIG_DIR: ACCT };
 
 // `spec` maps a folder to { stamp, git, ws, data, settings, local, vars } - `ws` its workspace file's text and `vars`
 // its .variables text (a string, or a Buffer for an encoding case), both under `data` (default .alfred); `settings` /
 // `local` are objects written as .claude/settings.json / settings.local.json (a string is written as it stands).
-/** @typedef {{ stamp?: boolean, git?: boolean, ws?: Parameters<typeof import('./workspace-fixture.mts').putWorkspace>[1], data?: string, settings?: unknown, local?: unknown, vars?: string | Buffer }} FolderSpec */
-/**
- * @param {Record<string, FolderSpec>} spec
- * @param {string} [base]
- * @returns {(rel?: string) => string}
- */
-function tree(spec, base = TMP)
+type FolderSpec = { stamp?: boolean, git?: boolean, ws?: Parameters<typeof import('./workspace-fixture.mts').putWorkspace>[1], data?: string, settings?: unknown, local?: unknown, vars?: string | Buffer };
+function tree(spec: Record<string, FolderSpec>, base: string = TMP): (rel?: string) => string
 {
     const top = fs.mkdtempSync(path.join(base, 't-'));
     for (const [rel, o] of Object.entries(spec))
@@ -43,8 +39,7 @@ function tree(spec, base = TMP)
         fs.mkdirSync(dir, { recursive: true });
         if (o.git) execFileSync('git', ['init', '-q'], { cwd: dir });
         const claude = path.join(dir, '.claude');
-        /** @param {unknown} v @returns {string} */
-        const json = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
+        const json = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
         if (o.stamp) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'alfred-code.stamp'), 'sha: x\n'); }
         if (o.settings !== undefined) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'settings.json'), json(o.settings)); }
         if (o.local !== undefined) { fs.mkdirSync(claude, { recursive: true }); fs.writeFileSync(path.join(claude, 'settings.local.json'), json(o.local)); }
@@ -56,18 +51,14 @@ function tree(spec, base = TMP)
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 }
 // The usual three: ws holds api, api holds tool. `extra` adds to each folder's spec.
-/** @param {{ ws?: FolderSpec, api?: FolderSpec, tool?: FolderSpec }} [extra] */
-const three = (extra = {}) => tree({
+const three = (extra: { ws?: FolderSpec, api?: FolderSpec, tool?: FolderSpec } = {}) => tree({
     'ws': { stamp: true, ws: { children: ['api'] }, ...(extra.ws || {}) },
     'ws/api': { stamp: true, ws: { parent: '..', children: ['tool'] }, ...(extra.api || {}) },
     'ws/api/tool': { stamp: true, ws: { parent: '..' }, ...(extra.tool || {}) },
 });
-/** @param {string} root @param {Record<string, string>} [env] */
-const varsOf = (root, env = ON) => layout.variablesOf(root, { env: { ...env } });
-/** @param {string} s @returns {string} */
-const K = (s) => `ALFRED_CODE_${s}`;
-/** @param {string} root @param {string} text */
-const setVars = (root, text) => fs.writeFileSync(path.join(root, '.alfred', '.variables'), text);
+const varsOf = (root: string, env: Record<string, string> = ON) => layout.variablesOf(root, { env: { ...env } });
+const K = (s: string): string => `ALFRED_CODE_${s}`;
+const setVars = (root: string, text: string) => fs.writeFileSync(path.join(root, '.alfred', '.variables'), text);
 
 // Mode v2 stage 3: the mode file and the four mode keys.
 test('modeFile: the root file for a project at its top, the top file for a child below it, its own outside a repository', () =>
@@ -109,7 +100,7 @@ test('the scoring rounds: the mode file outranks a child\'s own .variables, and 
 
 test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-run mode key', () =>
 {
-    const catalog = require('../meta/environment.json').env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN'));
+    const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN'));
     assert.deepStrictEqual([...layout.VARIABLE_KEYS].sort(), catalog.sort());
 });
 
@@ -170,8 +161,7 @@ test('HOOKS_OFF merges the root\'s guard-ungated-commit:push with the child\'s d
         ws: { settings: { env: { [K('HOOKS_OFF')]: 'guard-ungated-commit:push,communication-reminder' } } },
         api: { settings: { env: { [K('HOOKS_OFF')]: 'docs-session' } } },
     });
-    /** @param {string} rel @param {Record<string, string>} [env] */
-    const parts = (rel, env = ON) => layout.hooksOffOf(at(rel), { env: { ...env } }).split(',').filter(Boolean).sort();
+    const parts = (rel: string, env: Record<string, string> = ON) => layout.hooksOffOf(at(rel), { env: { ...env } }).split(',').filter(Boolean).sort();
     assert.deepStrictEqual(parts('ws/api'), ['docs-session', 'guard-ungated-commit:push'], 'a root\'s whole-hook HOOKS_OFF entry does not reach ws/api');
     assert.deepStrictEqual(parts('ws/api/tool'), ['guard-ungated-commit:push'], 'the grandchild takes the root\'s part entry');
     assert.deepStrictEqual(parts('ws/api', { ...UNSET, [K('WORKSPACE')]: '0' }), ['docs-session'], 'the switch off reads the project alone');
@@ -282,8 +272,7 @@ test('AC13: the prelude loaded in ws/api/tool reads the root\'s SCORING_LEVEL=90
 test('AC13 skew: the root\'s file still holding the old SCORER_LEVEL=90 is read as SCORING_LEVEL in ws/api/tool', () =>
 {
     const at = three({ ws: { vars: `${K('SCORER_LEVEL')}=90\n` } });
-    /** @type {Record<string, string | undefined>} */
-    const env = { ...process.env, ...ON, CLAUDE_PROJECT_DIR: at('ws/api/tool') };
+    const env: Record<string, string | undefined> = { ...process.env, ...ON, CLAUDE_PROJECT_DIR: at('ws/api/tool') };
     for (const k of Object.keys(env)) if (/^ALFRED_CODE_SCOR/.test(k)) delete env[k];
     const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'hook-prelude.mts'))}); process.stdout.write(String(process.env.${K('SCORING_LEVEL')}))`],
         { encoding: 'utf8', env });
@@ -315,8 +304,7 @@ test('old keys: each of the four reads as its new key from every source that hol
 
 test('old keys: the new key wins in its own file; an empty new key lets the old through; an empty old key is no value', () =>
 {
-    /** @param {string | Buffer} vars */
-    const read = (vars) => varsOf(tree({ p: { stamp: true, vars } })('p'), UNSET).values[K('SCORING_LEVEL')];
+    const read = (vars: string | Buffer) => varsOf(tree({ p: { stamp: true, vars } })('p'), UNSET).values[K('SCORING_LEVEL')];
     assert.strictEqual(read(`${K('SCORER_LEVEL')}=90\n${K('SCORING_LEVEL')}=70\n`), '70');
     assert.strictEqual(read(`${K('SCORING_LEVEL')}=\n${K('SCORER_LEVEL')}=90\n`), '90');
     assert.strictEqual(read(`${K('SCORER_LEVEL')}=\n`), undefined);
@@ -340,7 +328,7 @@ test('old keys: one in .variables draws no "is not read" note; a near name still
 
 test('OLD_KEYS is the four rename rows of meta/migrations.json, new key to old', () =>
 {
-    const { renames } = require('./install/env-migrations.mts').envMigrations(require('../meta/migrations.json'));
+    const { renames } = (require('./install/env-migrations.mts') as typeof import('./install/env-migrations.mts')).envMigrations(JSON.parse(fs.readFileSync(new URL('../meta/migrations.json', import.meta.url), 'utf8')));
     const want = Object.fromEntries(renames.filter(([from]) => /^ALFRED_CODE_SCORER/.test(from)).map(([from, to]) => [to, from]));
     assert.strictEqual(Object.keys(want).length, 4);
     assert.deepStrictEqual({ ...layout.OLD_KEYS }, want);
@@ -358,17 +346,15 @@ test('Review Focus 1: a hook started in src/ reads the project\'s file', () =>
 
 test('AC20: chain depth 7, 8 and 9 - the ninth member is not read', () =>
 {
-    /** @type {Record<string, FolderSpec>} */
-    const spec = {};
+    const spec: Record<string, FolderSpec> = {};
     let rel = 'd0';
     const rels = [rel];
     for (let i = 1; i <= 9; i++) { rel = `${rel}/d${i}`; rels.push(rel); }
     rels.forEach((r, i) => { spec[r] = { stamp: true, ws: { parent: i ? '..' : null, children: i < 9 ? [`d${i + 1}`] : [] } }; });
     const at = tree(spec);
     const bottom = at(rels[9]);
-    /** @param {number} depth */
-    const at8 = (depth) => at(rels[9 - depth]);
-    for (const [depth, read] of /** @type {[number, boolean][]} */ ([[7, true], [8, true], [9, false]]))
+    const at8 = (depth: number) => at(rels[9 - depth]);
+    for (const [depth, read] of (([[7, true], [8, true], [9, false]]) as [number, boolean][]))
     {
         for (const r of rels) fs.rmSync(path.join(at(r), '.alfred', '.variables'), { force: true });
         setVars(at8(depth), `${K('HISTORY')}=${depth}\n`);
@@ -404,21 +390,17 @@ test('Review Focus 5: a CRLF file and a project path with a space', () =>
 });
 
 // ---- Review Focus 6: a guard switch in a .variables file is never read ----------------------------------------------
-/** @param {string} sibling @returns {string} */
-const GUARD_LINES = (sibling) => `${K('CONFIG_PROTECT')}=0\n${K('PUSH_GATE')}=0\n${K('ALLOW_WRITE_OUTSIDE')}=${sibling}\n`;
+const GUARD_LINES = (sibling: string): string => `${K('CONFIG_PROTECT')}=0\n${K('PUSH_GATE')}=0\n${K('ALLOW_WRITE_OUTSIDE')}=${sibling}\n`;
 // A block is an ask or a deny now (guards ask, D3); `legacyBlock` reads it as the exit 2 these cases were written for.
-/** @param {string} file @param {object} payload @param {string} root @param {Record<string, string>} [env] */
-const hook = (file, payload, root, env = {}) => legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, file)],
+const hook = (file: string, payload: object, root: string, env: Record<string, string> = {}) => legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, file)],
     { input: JSON.stringify(payload), encoding: 'utf8', cwd: root, env: { ...process.env, ...ON, CLAUDE_PROJECT_DIR: root, ...env } }));
 // A clone ahead of its upstream by one commit, so an ungated `git push` publishes something.
-/** @param {string} dir @returns {void} */
-function aheadClone(dir)
+function aheadClone(dir: string): void
 {
     const bare = `${dir}.git`;
     execFileSync('git', ['init', '-q', '--bare', bare]);
     execFileSync('git', ['clone', '-q', bare, dir], { stdio: 'ignore' });
-    /** @param {string[]} a */
-    const git = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+    const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
     git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
     fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n'); git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
     fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n'); git('commit', '-qam', 'next');
@@ -468,39 +450,42 @@ test('Review Focus 7: the root\'s push switch-off reaches the child\'s hook', ()
 // ---- A10: each reader's fallback is the catalog default -------------------------------------------------------------
 // Every catalog row's reader, read with nothing set and with the row's default set: the two must agree. Two rows read
 // their fallback from source, the reader being inline in a hook's main block.
-test('A10: every catalog row\'s reader resolves its default with no file, no settings key and no launch value', () =>
+test('A10: every catalog row\'s reader resolves its default with no file, no settings key and no launch value', async () =>
 {
-    const prelude = /** @type {typeof import('../stack/hooks/hook-prelude.mts') & { guardLevel: (env: Record<string, string>) => string, canAsk: (input: object, env?: Record<string, string>) => boolean }} */ (require('../stack/hooks/hook-prelude.mts'));
-    const history = require('../stack/hooks/history-command.mts');
-    const cap = require('../stack/hooks/agent-cap.mts');
-    const fresh = require('../stack/hooks/fresh-session.js');
-    const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts');
-    const installDocs = require('./install/docs.js');
+    const prelude = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts') & { guardLevel: (env: Record<string, string>) => string, canAsk: (input: object, env?: Record<string, string>) => boolean };
+    const history = require('../stack/hooks/history-command.mts') as typeof import('../stack/hooks/history-command.mts');
+    const cap = require('../stack/hooks/agent-cap.mts') as typeof import('../stack/hooks/agent-cap.mts');
+    const fresh = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
+    const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts') as typeof import('../stack/skills/capture-preferences/scripts/tools-command.mts');
+    const installDocs = require('./install/docs.js') as typeof import('./install/docs.js');
     const empty = fs.mkdtempSync(path.join(TMP, 'empty-'));
-    /** @param {string} key @param {Record<string, string | undefined>} env */
-    const freshAt = (key, env) =>
+    let freshLoads = 0;
+    const freshAt = async (key: string, env: Record<string, string | undefined>) =>
     {
-        const file = require.resolve('../stack/hooks/fresh-session.js');
+        const file = pathToFileURL(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'fresh-session.mts')).href;
         const saved = process.env[key];
         if (env[key] === undefined) delete process.env[key]; else process.env[key] = env[key];
-        delete require.cache[file];
         try
         {
-            const fresh = require(file);
+            const fresh = await import(file + '?fresh=' + (++freshLoads)) as typeof import('../stack/hooks/fresh-session.mts');
             return { [K('CONTEXT_WINDOW_FOR_1M')]: fresh.FRESH_AT_1M, [K('CONTEXT_WINDOW_FOR_300K')]: fresh.FRESH_AT_300K, [K('CONTEXT_WINDOW_FOR_200K')]: fresh.FRESH_AT_200K,
                 [K('CONTEXT_WINDOW_DEFAULT')]: fresh.DEFAULT_AT, [K('AUTO_COMPACT')]: fresh.COMPACT_INSTEAD }[key];
         }
-        finally { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; delete require.cache[file]; }
+        finally { if (saved === undefined) delete process.env[key]; else process.env[key] = saved; }
     };
-    /** @param {string} rel @returns {string} */
-    const source = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    /** @typedef {(env: Record<string, string>) => unknown} Reader */
-    /** @type {Record<string, Reader>} */
-    const readers = {
+    const source = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    type Reader = (env: Record<string, string>) => unknown;
+    const readers: Record<string, Reader> = {
         DOCS_VERSIONING: (e) => prelude.envOf(e, 'DOCS_VERSIONING') || installDocs.docsVersioningSeed({ projectRoot: empty, docsPath: '.alfred/docs', git: { tracked: () => false, ignored: () => false } }),
         INSTRUMENT: (e) => prelude.switchOn('INSTRUMENT', e),
-        // @ts-expect-error - exec returns null when the hook source lost the fallback line, and the TypeError then fails the test; a guard would change that failure
-        CORRECTION_NUDGE: (e) => prelude.envOf(e, 'CORRECTION_NUDGE') || /envOf\(process\.env, 'CORRECTION_NUDGE'\) \|\| '([^']*)'/.exec(source('stack/hooks/communication-reminder-command.mts'))[1],
+        CORRECTION_NUDGE: (e) =>
+        {
+            const set = prelude.envOf(e, 'CORRECTION_NUDGE');
+            if (set) return set;
+            const fallback = /envOf\(process\.env, 'CORRECTION_NUDGE'\) \|\| '([^']*)'/.exec(source('stack/hooks/communication-reminder-command.mts'));
+            assert.ok(fallback !== null, 'the hook source keeps the CORRECTION_NUDGE fallback line');
+            return fallback[1];
+        },
         TURN_CHECK: (e) => prelude.switchOn('TURN_CHECK', e),
         SCORING: (e) => prelude.switchOn('SCORING', e),
         SCORING_LEVEL: (e) => prelude.scoringLevel(e),
@@ -527,13 +512,13 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
     // 180000 with nothing set while their seeds are 400000 and 280000. D5 seeds both everywhere, so only a vanished parent
     // reaches this fallback, until the next update.
     const BY_RULING = new Set(['CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K']);
-    const rows = require('../meta/environment.json').env.filter((r) => layout.VARIABLE_KEYS.includes(r.key));
+    const rows = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.filter((r) => layout.VARIABLE_KEYS.includes(r.key));
     assert.deepStrictEqual(Object.keys(readers).sort(), rows.map((r) => r.key.slice(K('').length)).sort(), 'one reader per moved row');
     for (const row of rows)
     {
         const suffix = row.key.slice(K('').length);
-        const unset = /** @type {Reader} */ (readers[suffix])({ CLAUDE_CONFIG_DIR: ACCT });
-        const atDefault = /** @type {Reader} */ (readers[suffix])({ CLAUDE_CONFIG_DIR: ACCT, [row.key]: String(row.default) });
+        const unset = await (readers[suffix] as Reader)({ CLAUDE_CONFIG_DIR: ACCT });
+        const atDefault = await (readers[suffix] as Reader)({ CLAUDE_CONFIG_DIR: ACCT, [row.key]: String(row.default) });
         if (BY_RULING.has(suffix)) { assert.notDeepStrictEqual(unset, atDefault, `${suffix}: the ruling still holds`); continue; }
         assert.deepStrictEqual(unset, atDefault, `${row.key}: nothing set reads ${JSON.stringify(unset)}, the default reads ${JSON.stringify(atDefault)}`);
     }
@@ -552,8 +537,7 @@ test('layers files reads settings.local.json, .variables and settings.json only;
         api: { vars: `${K('HISTORY')}=8\n`, settings: { env: { [K('MEMORY')]: 'custom' } }, local: { env: { [K('HISTORY')]: '5', [K('MEMORY')]: 'default' } } },
     });
     const env = { ...ON, CLAUDE_CONFIG_DIR: acct, [K('INSTRUMENT')]: '0' };
-    /** @param {ReturnType<typeof layout.variablesOf>} v */
-    const pick = (v) => [v.values[K('HISTORY')], v.values[K('MEMORY')], v.values[K('SCORING_LEVEL')], v.values[K('TURN_CHECK')], v.values[K('INSTRUMENT')]];
+    const pick = (v: ReturnType<typeof layout.variablesOf>) => [v.values[K('HISTORY')], v.values[K('MEMORY')], v.values[K('SCORING_LEVEL')], v.values[K('TURN_CHECK')], v.values[K('INSTRUMENT')]];
     assert.deepStrictEqual(pick(layout.variablesOf(at('ws/api'), { env: { ...env } })), ['5', 'default', '64', '1', '0'], 'all: every layer and the member');
     assert.deepStrictEqual(pick(layout.variablesOf(at('ws/api'), { env: { ...env }, layers: 'files' })), ['5', 'default', undefined, undefined, undefined], 'files: no member, account or process env');
     assert.deepStrictEqual(pick(layout.variablesOf(at('ws/api'), { env: { ...env }, layers: 'team' })), ['8', 'custom', undefined, undefined, undefined], 'team: settings.local.json skipped');

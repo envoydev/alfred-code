@@ -56,12 +56,12 @@ const ALLOWED: Record<string, string> = {
     'stack/hooks/check-turn-build-command.mts:TURN_CHECK': 'switchOn reads the process env, which applyVariables fills',
     'stack/hooks/session-status.mts:env-lookup': 'envOf reads the env it is handed - the hook\'s own env, which applyVariables fills (the fallback spells ALFRED_CODE_<suffix> on that same env); the settings files readerOn reads give enabledPlugins only, never a moved key',
     'stack/hooks/session-status.mts:HISTORY': 'the plan lookup reads the env it is handed - the hook\'s env, which applyVariables fills',
-    'stack/hooks/fresh-session.js:CONTEXT_WINDOW_DEFAULT': 'freshAt reads the process env, which applyVariables fills',
-    'stack/hooks/fresh-session.js:CONTEXT_WINDOW_FOR_1M': 'freshAt reads the process env, which applyVariables fills',
-    'stack/hooks/fresh-session.js:CONTEXT_WINDOW_FOR_300K': 'freshAt reads the process env, which applyVariables fills',
-    'stack/hooks/fresh-session.js:CONTEXT_WINDOW_FOR_200K': 'freshAt reads the process env, which applyVariables fills',
-    'stack/hooks/fresh-session.js:FRESH_SESSION_PAYBACK': 'paybackOf reads the env it is handed - the process env applyVariables fills',
-    'stack/hooks/fresh-session.js:FRESH_SESSION_AFTER_HOURS': 'afterHoursOf reads the env it is handed - the process env applyVariables fills',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_DEFAULT': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_FOR_1M': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_FOR_300K': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_FOR_200K': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:FRESH_SESSION_PAYBACK': 'paybackOf reads the env it is handed - the process env applyVariables fills',
+    'stack/hooks/fresh-session.mts:FRESH_SESSION_AFTER_HOURS': 'afterHoursOf reads the env it is handed - the process env applyVariables fills',
 };
 
 // A file that names a settings file in a string literal or calls a settings reader.

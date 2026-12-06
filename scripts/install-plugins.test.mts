@@ -1348,7 +1348,7 @@ test('seed update --installed-only: an unwired stack hook under a stamp with no 
     assert.deepStrictEqual(result.onDisk, shipped.filter((h) => h !== 'communication-reminder').map((h) => `${h}.js`).sort(), 'every hook but the one named off copied and on');
 });
 
-// Re-review N1: the copy route's own modules (hook-prelude.mts, fresh-session.js, shell-writes.js, hidden-chars.mts, shell-guards.js) are no catalog hook,
+// Re-review N1: the copy route's own modules (hook-prelude.mts, fresh-session.mts, shell-writes.js, hidden-chars.mts, shell-guards.js) are no catalog hook,
 // so a plugin-route stint that pruned only the catalog left them behind - and the next copy-route run
 // read that leftover prelude as the copy route's own None, switching every hook off. The plugin route
 // removes them with the hooks, so copy -> plugin -> copy comes back with the plugin route's answer.
@@ -1491,7 +1491,7 @@ test('seed update --installed-only: a plugin-route project with a leftover prelu
         fs.mkdirSync(path.join(claude, 'rules'), { recursive: true });
         fs.mkdirSync(path.join(claude, 'hooks'), { recursive: true });
         fs.writeFileSync(path.join(claude, 'rules', 'alfred-interaction.md'), 'x\n');
-        for (const f of ['hook-prelude.mts', 'fresh-session.js', 'docs.js', 'memory.js']) fs.writeFileSync(path.join(claude, 'hooks', f), '// x\n');
+        for (const f of ['hook-prelude.mts', 'fresh-session.mts', 'docs.js', 'memory.js']) fs.writeFileSync(path.join(claude, 'hooks', f), '// x\n');
         fs.writeFileSync(path.join(claude, 'alfred-code.stamp'), `version: 1.3.0\nsha: 0000000\nshipped-hooks: ${shipped.join(',')}\n`);
         fs.writeFileSync(path.join(claude, 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_HOOKS_OFF: off } }, null, 2));
     };

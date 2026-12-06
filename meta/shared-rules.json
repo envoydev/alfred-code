@@ -4151,7 +4151,7 @@
     "where-to-run-ask-threshold": {
       "_note": "The guided commands' step-0 'where to run it' ask is THRESHOLDED, not unconditional: it fires only past the same trigger guard-fresh-session-start.js uses (the resolved window's own tier trigger - ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, default 400000, _FOR_300K, default 280000, or _FOR_200K, default 180000; the window is the model's own capacity and takes the largest tier it reaches, and a session with no tier - an unlisted model, a window under 200k, a tier left unset - takes ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, default 180000, as the trigger itself), or when that hook has already injected it. Below the trigger, or with no readable context figure at all, the run starts silently - measured: the unconditional prose form fired on the FIRST message of a brand-new session, twice in one run, with no number behind it. The hook owns the trigger; each command body restates it so the walk and the gate can never sit on different numbers. update.md carries no copy: its step 0 acts on the hook note alone and never measures (audit 2026-10-11, session bca100bd: a prose-measured step 0 narrated its own skip), and setup-plugin.test.mts holds the note text it quotes to the hook.",
       "owner": {
-        "file": "stack/hooks/fresh-session.js",
+        "file": "stack/hooks/fresh-session.mts",
         "marker": "The trigger is an ABSOLUTE token count per WINDOW TIER"
       },
       "sites": [
@@ -4199,9 +4199,9 @@
       ]
     },
     "fresh-session-trigger-tiers": {
-      "_note": "The three fresh-session trigger figures, wherever an artifact states them in prose. The engine comment block (stack/hooks/fresh-session.js, shared by both fresh-session hooks) is canonical (the code enforces the numbers); the skills that quote them to the model are pinned copies, because a copy naming only two tiers ships a stale rule into every project that reads it - measured: two of them said '150,000 on a 200k window, 400,000 above it' and omitted the DEFAULT tier entirely, which is the one that covers a window the gate cannot read (since 2026-10-21 ALFRED_CODE_CONTEXT_WINDOW_DEFAULT itself, a trigger, seeded 180000 - the user's ruling; the 300K tier through a 300k default window before). A number change re-syncs every copy. The capabilities usage policy states no number since the 2026-09-29 audit (I24): it is stamped into a generated rule only a re-run refreshes, and an ALFRED_CODE_CONTEXT_WINDOW_FOR_* override made its figures wrong, so it names 'the window trigger' instead.",
+      "_note": "The three fresh-session trigger figures, wherever an artifact states them in prose. The engine comment block (stack/hooks/fresh-session.mts, shared by both fresh-session hooks) is canonical (the code enforces the numbers); the skills that quote them to the model are pinned copies, because a copy naming only two tiers ships a stale rule into every project that reads it - measured: two of them said '150,000 on a 200k window, 400,000 above it' and omitted the DEFAULT tier entirely, which is the one that covers a window the gate cannot read (since 2026-10-21 ALFRED_CODE_CONTEXT_WINDOW_DEFAULT itself, a trigger, seeded 180000 - the user's ruling; the 300K tier through a 300k default window before). A number change re-syncs every copy. The capabilities usage policy states no number since the 2026-09-29 audit (I24): it is stamped into a generated rule only a re-run refreshes, and an ALFRED_CODE_CONTEXT_WINDOW_FOR_* override made its figures wrong, so it names 'the window trigger' instead.",
       "owner": {
-        "file": "stack/hooks/fresh-session.js",
+        "file": "stack/hooks/fresh-session.mts",
         "marker": "the trigger on a 300K window, 300,000 up to 1M (seeded 280,000)"
       },
       "sites": [

@@ -1213,7 +1213,7 @@ export function harnessPrompt(prompt: unknown): boolean
 // prompt cache expires (`idleCompaction`, on by default), once its context is at or over CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS
 // (code.claude.com/docs/en/env-vars: default 200000, a value under 100000 raised to it, one that is no positive whole
 // number ignored). Its boundary says only `trigger: auto`; the `system` / `informational` row after it ('Compacted while
-// idle, ...') is written after the compact start's hooks run, so a hook judges by the timing and fresh-session.js's settle
+// idle, ...') is written after the compact start's hooks run, so a hook judges by the timing and fresh-session.mts's settle
 // pass confirms from the notice. Such a compaction is no context limit, so it lowers no fresh-session trigger. The notice
 // has two spellings: the terminal's, and VS Code's and the desktop app's ('Compacted using a summary written while you were
 // away', code.claude.com/docs/en/settings-reference, 'Idle compaction in VS Code and the desktop app').

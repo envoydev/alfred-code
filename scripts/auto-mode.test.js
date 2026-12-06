@@ -1422,7 +1422,7 @@ test('auto-mode dispatch: the run\'s stamp approves its implementer seats past 8
 const CATALOG = require('../meta/environment.json').env;
 const MODELS = { 'claude-opus-5-5': 1000000, 'claude-haiku-4-5': 200000, 'claude-x-500k': 500000 };
 
-const fresh = require('../stack/hooks/fresh-session.js');
+const fresh = require('../stack/hooks/fresh-session.mts');
 test('auto-mode window: each model compacts at its window tier\'s fresh-session trigger (the engine\'s seeds)', () =>
 {
     assert.deepStrictEqual(fresh.compactWindowSeeds(MODELS, WINDOW_SEEDS), { 'claude-opus-5-5': 400000, 'claude-haiku-4-5': 180000, 'claude-x-500k': 280000 }, 'the seeded triggers');
@@ -1548,7 +1548,7 @@ test('compact instead: ALFRED_CODE_AUTO_COMPACT is never seeded, --auto-compact 
 });
 
 // ---------------------------------------------------------------------------------------------
-// compact instead: the hooks (fresh-session.js COMPACT_INSTEAD)
+// compact instead: the hooks (fresh-session.mts COMPACT_INSTEAD)
 // ---------------------------------------------------------------------------------------------
 test('compact instead: no fresh-session offer at Stop, at a run\'s start or after a compaction; the run is told once', () =>
 {

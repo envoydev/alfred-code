@@ -1,5 +1,5 @@
 // The mode file (layout.modeFile): its trust test and its one writer (mode commands v2, stage 3). It requires the layout and
-// JSON readers alone, never the prelude, which requires it - fresh-session.js, which loads the prelude, is required in the call.
+// JSON readers alone, never the prelude, which requires it - fresh-session.mts, which loads the prelude, is required in the call.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -69,7 +69,7 @@ function compactStep(data: Settings, file: string, updates: Updates, env: Env, o
     'the account settings.json']]) as [string, string][]).map(([dir, name]) => (([readObj(path.join(dir, 'settings.json')), name]) as [unknown, string]));
   const top = (([[data, '.claude/settings.local.json'], ...others]) as [unknown, string][]).find(([o]) => plain(o) && o.autoCompactWindow !== undefined);
   if (top) return void out.left.push(`window for every model left to ${top[1]}`);
-  const seeds = (require('./fresh-session.js') as typeof import('./fresh-session.js')).compactWindowSeeds(models, env);
+  const seeds = (require('./fresh-session.mts') as typeof import('./fresh-session.mts')).compactWindowSeeds(models, env);
   for (const id of Object.keys(models)) {
     const named = others.find(([o]) => windowOf(o, id) !== undefined);
     if (named) { out.left.push(`window for ${id} left to ${named[1]}`); continue; }

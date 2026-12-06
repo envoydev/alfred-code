@@ -30,9 +30,9 @@ test('no shipped file carries D8 text', () => {
 });
 
 test('the engine exports no seat facts', () => {
-    const eng = require(path.join(HOOKS, 'fresh-session.js')) as typeof import('../stack/hooks/fresh-session.js');
+    const eng = require(path.join(HOOKS, 'fresh-session.mts')) as typeof import('../stack/hooks/fresh-session.mts');
     for (const name of ['modelFamily', 'priceMultiple', 'seatsFacts', 'MODEL_TIER', 'SEAT_IDS', 'SEAT_PRICE'])
-        assert.ok(!(name in eng), `fresh-session.js exports ${name}`);
+        assert.ok(!(name in eng), `fresh-session.mts exports ${name}`);
 });
 
 // The hook harness, as seats-line.test.js ran it before the revert.
@@ -92,10 +92,10 @@ test('Skill calls to task-design and habits-execution-strategy on opus print no 
 });
 
 // The D8 review of the revert (Important): D8 had given the engine stand-in `autoCompactWindow`, which the banner calls, so a
-// hook that runs before fresh-session.js lands (an update's skew window) kept its banner; the revert must not lose it.
-test('a hook without fresh-session.js still prints the banner on a typed flow command', () => {
+// hook that runs before fresh-session.mts lands (an update's skew window) kept its banner; the revert must not lose it.
+test('a hook without fresh-session.mts still prints the banner on a typed flow command', () => {
     const dir = fs.mkdtempSync(path.join(TMP, 'hooks-'));
-    for (const f of fs.readdirSync(HOOKS)) if (f !== 'fresh-session.js') { try { fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f)); } catch { /* a folder */ } }
+    for (const f of fs.readdirSync(HOOKS)) if (f !== 'fresh-session.mts') { try { fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f)); } catch { /* a folder */ } }
     const p = project();
     const r = typed(p, 'no-engine', 'task-solve', transcript('claude-opus-5-5'), dir);
     assert.strictEqual(r.status, 0, r.stderr);

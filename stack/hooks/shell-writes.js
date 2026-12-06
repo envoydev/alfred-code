@@ -1,7 +1,7 @@
 // shell-writes.js - what a shell command WRITES, read from its literal text. Shared by
 // guard-cross-project-write.js (which judges where each target lands) and guard-stop-contract.js's
 // done gate (which counts a target inside the project as a source edit). A module, copied beside the
-// hooks on the copy route and never wired (the fresh-session.js pattern): both hooks require it
+// hooks on the copy route and never wired (the fresh-session.mts pattern): both hooks require it
 // through __dirname, so the plugin cache and a copied install find it the same way.
 // It only PARSES - it never resolves a path against a root or decides anything. The targets come
 // back in the order the command runs them.

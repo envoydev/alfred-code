@@ -4664,7 +4664,7 @@ test('guard-ungated-commit: a STAGED-SCAN-ALLOW receipt opens nothing, and dontA
 const FRESH_FNS = ['freshAt', 'tableWindow', 'coldFloor', 'worthResuming', 'ctxThreshold', 'sessionModelId', 'freshVerdict'];
 
 test('fresh-session engine: the arithmetic both fresh-session hooks share lives in ONE file', () => {
-  const eng = require(path.join(HOOKS, 'fresh-session.js'));
+  const eng = require(path.join(HOOKS, 'fresh-session.mts'));
   for (const fn of FRESH_FNS) assert.equal(typeof eng[fn], 'function', `the engine exports ${fn}`);
   for (const h of ['guard-stop-contract.js', 'guard-fresh-session-start.js']) {
     const src = fs.readFileSync(path.join(HOOKS, h), 'utf8');
@@ -4677,7 +4677,7 @@ test('fresh-session engine: the arithmetic both fresh-session hooks share lives 
 
 // The floor is the session's FIRST main-session reply wherever it sits in the first 8MB: a head of attachment rows, a
 // sidechain or a <synthetic> row before it, or a line cut by a read chunk never hides it or stands in for it.
-const floorEng = () => require(path.join(HOOKS, 'fresh-session.js'));
+const floorEng = () => require(path.join(HOOKS, 'fresh-session.mts'));
 const floorOf = (file) => { const eng = floorEng(); eng.use({ transcript_path: file }); return eng.coldFloor(); };
 const firstReply = () => assistantRow('r1', 'hi', { cache_creation_input_tokens: 79000 });
 const writeLines = (name, lines) => { const p = path.join(TMP, `${name}.jsonl`); fs.writeFileSync(p, lines.join('\n') + '\n'); return p; };
@@ -5029,7 +5029,7 @@ test('S3 + S1: a stamp after a timed-out ask is denied once; the unapproved deni
 // Audit 2026-10-20 (hooks minor list) + ruling S3: `askAnsweredSince` counts an ask's OWN tool_result - never the answer
 // wording inside a file a Read printed - and never an ask the idle timeout closed.
 test('askAnsweredSince: only an ask\'s own answer counts - not a printed file, not an idle timeout', () => {
-  const eng = require(path.join(HOOKS, 'fresh-session.js'));
+  const eng = require(path.join(HOOKS, 'fresh-session.mts'));
   const tp = path.join(TMP, `answered-since-${process.pid}.jsonl`);
   const at = (rows) => { fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n'); eng.use({ transcript_path: tp }); return eng.askAnsweredSince(0); };
   const res = (content, extra = {}) => ({ type: 'user', ...extra, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content }] } });

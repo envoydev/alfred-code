@@ -49,7 +49,7 @@
 const fs = require('fs');
 const nodePath = require('path');
 /** @typedef {typeof import('./layout.mts')} Layout */
-/** @typedef {typeof import('./fresh-session.js')} Fresh */
+/** @typedef {typeof import('./fresh-session.mts')} Fresh */
 /** @typedef {import('./mode-settings.mts').WriteResult} WriteResult */
 /** @typedef {{ old_string?: string | undefined, new_string?: string | undefined, replace_all?: boolean | undefined }} PlanEdit */
 /** @typedef {PlanEdit & { command?: string | undefined, file_path?: string | undefined, content?: string | undefined, edits?: (PlanEdit | null)[] | undefined, skill?: string | undefined, name?: string | undefined, args?: string | undefined, subagent_type?: string | undefined, prompt?: string | undefined }} ToolInput */
@@ -287,14 +287,14 @@ function compactHoldFile() {
 // that route reads the gap since the last reply at a TYPED prompt, and here the gap sat inside the ask (posted 01:09,
 // answered 05:57); the first call after it re-cached ~170k and 52 messages ran at 198-244k. So a changing call whose
 // newest answered AskUserQuestion waited the idle wait or more leaves the idle route's hold, once per ask (a marker naming
-// its tool_use id). The wait is the cache life the ask's own reply wrote (fresh-session.js idleWait, usage audit 2026-11-03
+// its tool_use id). The wait is the cache life the ask's own reply wrote (fresh-session.mts idleWait, usage audit 2026-11-03
 // U16 - 5m, 1h, else one hour), unless `ALFRED_CODE_FRESH_SESSION_AFTER_HOURS` names an hour count. A fresh-session ask
 // is the choice itself, never a new slow ask (review fix pass, run B, M4: with the 5-minute wait, a 'Continue here' given
 // after the wait re-armed the hold it had just answered, and the next change was denied at once). The common case pays
 // one 256KB tail read and a substring test; the engine loads only once an answered ask is found.
 /** @returns {Fresh | null} */
 function engineOf() {
-  try { return require(nodePath.join(__dirname, 'fresh-session.js')); } catch { return null; }   // no engine beside this hook: every offer is off anyway
+  try { return require(nodePath.join(__dirname, 'fresh-session.mts')); } catch { return null; }   // no engine beside this hook: every offer is off anyway
 }
 /** @param {Usage | null} usage */
 function idleWaitOf(usage) {
@@ -407,12 +407,12 @@ const TICK = IS_HOLD_CALL && !IS_SKILL_CALL
 if (IS_HOLD_CALL && !IS_SKILL_CALL && !ASK_GAP && !TICK && !fs.existsSync(compactHoldFile())) process.exit(0);
 if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmit', 'SessionStart', 'PreCompact', 'PostModelSwitch'].includes(EVENT)) process.exit(0);
 
-// The fresh-session arithmetic lives in fresh-session.js beside this hook, shared with
+// The fresh-session arithmetic lives in fresh-session.mts beside this hook, shared with
 // guard-stop-contract.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
 /** @type {Fresh} */
 let fresh;
-try { fresh = require(require('path').join(__dirname, 'fresh-session.js')); } catch {
+try { fresh = require(require('path').join(__dirname, 'fresh-session.mts')); } catch {
   // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
   fresh = /** @type {Fresh} */ (/** @type {unknown} */ ({
     use() {}, freshAt: (/** @type {unknown} */ k, /** @type {unknown} */ d) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
@@ -424,7 +424,7 @@ try { fresh = require(require('path').join(__dirname, 'fresh-session.js')); } ca
 }
 fresh.use(payload);
 // THE SESSION'S MODEL (the user's ruling, 2026-10-21): every SessionStart saves the `model` it carries and a /model switch
-// the `to_model`, so the window is the model's own capacity from the first prompt on (fresh-session.js readModelId). Only
+// the `to_model`, so the window is the model's own capacity from the first prompt on (fresh-session.mts readModelId). Only
 // the compaction start goes on from here.
 // A seat's own compaction runs the SessionStart hooks inside the seat, its agent_id on the payload (loading audit
 // 2026-10-21 G3, 77 of 77 compacted seats in transcripts): the model, the snapshot pointer, the hold and the offer are
@@ -449,7 +449,7 @@ const COMPACT_WHY = (() => {
 })();
 const COMPACT_INSTEAD = Boolean(COMPACT_WHY);
 const FRESH_OFF = fresh.FRESH_OFF || COMPACT_INSTEAD;
-// The cache-aware verdict on one route (fresh-session.js freshVerdict): its probe row goes to the ledger once per
+// The cache-aware verdict on one route (fresh-session.mts freshVerdict): its probe row goes to the ledger once per
 // session, route and answer, so a suppressed offer is counted beside a made one.
 /** @param {string} route @param {number} ctx */
 function paysAt(route, ctx) {
@@ -458,7 +458,7 @@ function paysAt(route, ctx) {
   if (row) ledgerRow(row);
   return !!v.pays;
 }
-// The idle compaction's line (fresh-session.js idleCompaction): no full context caused it, so nothing is offered. Claude
+// The idle compaction's line (fresh-session.mts idleCompaction): no full context caused it, so nothing is offered. Claude
 // Code compacts an idle conversation only while it is on the one-hour cache (code.claude.com/docs/en/prompt-caching,
 // 'Compacting the conversation'), so this line and the idle-gap offer's one-hour wait (U16) meet the same gap: the
 // compaction comes first, and the offer reads no context past it.
@@ -655,7 +655,7 @@ function compactHold() {
 }
 // THE RE-OFFER STEP on both idle routes (review fix pass, run B, M4): the newest fresh-session ask answered in any turn -
 // 'Continue here' included - is the last offer, so neither the prompt route nor the ask route speaks again until the
-// carry has grown fresh-session.js REOFFER_GROWTH past that ask's carry, as the Stop and tick routes wait. With the
+// carry has grown fresh-session.mts REOFFER_GROWTH past that ask's carry, as the Stop and tick routes wait. With the
 // 5-minute wait (U16) every gap of 5 minutes on a paying carry re-offered, a decline just made included.
 /** @param {number} ctx */
 function grownSinceAnswer(ctx) {
@@ -808,7 +808,7 @@ if (IS_HOLD_CALL && !IS_SKILL_CALL) {
 // note, and that resume asked nothing. So the prompt that ENDS an idle gap past the wait since the last reply injects the
 // offer, once per gap, when a resume pays back with the cache warm (the engine's verdict) and the carry has grown the
 // re-offer step past the newest answered fresh-session ask (grownSinceAnswer, M4) - this message re-writes the
-// context either way, so the choice is priced as from now. The wait is the cache life that last reply wrote (fresh-session.js
+// context either way, so the choice is priced as from now. The wait is the cache life that last reply wrote (fresh-session.mts
 // idleWait, usage audit 2026-11-03 U16: 5m or 1h, else one hour), unless `ALFRED_CODE_FRESH_SESSION_AFTER_HOURS` names
 // an hour count (`0` off) - the knob seeded 2 waited past the cache on every route. A harness notice is no return, a seat
 // has no user, and nobody at the terminal gets one row instead. Claude Code's idle compaction (the one-hour cache only,
@@ -1330,10 +1330,10 @@ function activeFlow() {
 }
 const REATTACH_CHARS = 18000;
 const REATTACH_LATER = 5;
-// The context this compaction happened at, kept per project for the fresh-session trigger (fresh-session.js
+// The context this compaction happened at, kept per project for the fresh-session trigger (fresh-session.mts
 // observedCompaction - audit 2026-10-10 C08). PreCompact carries no token count (code.claude.com/docs/en/hooks), so it
 // records the last real model call's context; the compact start below adds the boundary row's own `preTokens`. A HELD
-// point (fresh-session.js idleCompaction: a 50-minute gap, perhaps Claude Code's idle compaction) counts toward no trigger
+// point (fresh-session.mts idleCompaction: a 50-minute gap, perhaps Claude Code's idle compaction) counts toward no trigger
 // until the settle pass reads its transcript.
 /** @param {number} tokens @param {boolean} held */
 function recordCompaction(tokens, held) {
@@ -1653,7 +1653,7 @@ const auto = EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
 const BANNER_RE = AUTO_SKILL_RE;   // every family a banner opens can run in auto-run (capture joined 2026-10-17, mode 2026-10-27)
 const BANNER_HEAD = 'Open your reply to this command with these two lines, exactly as written, and never repeat them in a later reply:';
 const tokens = (/** @type {number} */ n) => (n >= 1000000 && n % 1000000 === 0 ? `${n / 1000000}M` : `${Math.round(n / 1000)}k`);
-// A configured auto-compact window this project's own compactions show was not honoured (fresh-session.js
+// A configured auto-compact window this project's own compactions show was not honoured (fresh-session.mts
 // compactWindowIgnored - audit 2026-10-20 C10): said ONCE per session, wherever the session first meets it (a compaction
 // start or a banner), naming the documented route that applies a window to the running session. No cause is claimed.
 function acwIgnoredNote() {
@@ -1719,7 +1719,7 @@ function modeBanner(autoOn) {
     : `**Auto-run: OFF** for ${name} - each question waits for your answer.`
       + (autoRefused ? ` (auto-run did NOT start: ${autoRefused}.)` : '');
   const at = ctxThreshold();
-  // what lowered the trigger, said beside it (fresh-session.js triggerReason, 2026-11-10); none from an older engine
+  // what lowered the trigger, said beside it (fresh-session.mts triggerReason, 2026-11-10); none from an older engine
   const why = (() => { try { const r = fresh.triggerReason(fresh.ctxThresholdWhy()); return r ? `${r}; ` : ''; } catch { return ''; } })();
   const ctxLine = autoOn
     ? `**Context:** no fresh-session hand-off - the session auto-compacts ${where} and the run goes on from the summary and its state files.`
@@ -1833,7 +1833,7 @@ if (EVENT === 'SessionStart') {
   if (String(payload.source || '') !== 'compact') process.exit(0);
   const pointer = compactPointer();
   const boundary = boundaryPreTokens();
-  // The boundary row's own measurement of where the harness compacted (fresh-session.js observedCompaction) - held, and
+  // The boundary row's own measurement of where the harness compacted (fresh-session.mts observedCompaction) - held, and
   // no fresh session offered, when it is Claude Code's idle compaction, which no full context caused.
   const verdict = boundary && boundary.trigger === 'auto' ? idleVerdict({ atBoundary: true }) : { idle: false, held: false };
   const idle = verdict.idle;
@@ -1853,7 +1853,7 @@ if (EVENT === 'SessionStart') {
     'from the code (measured: a resume grepped the tree and read a 10k-char source range before ' +
     'opening the plan whose header already named the ranges).' + (pointer ? ` ${pointer}` : '');
   if (FRESH_OFF || quiet || manual || idle) {
-    // Compacting IS this project's answer to a full context (fresh-session.js COMPACT_INSTEAD): the summary's own
+    // Compacting IS this project's answer to a full context (fresh-session.mts COMPACT_INSTEAD): the summary's own
     // 'continue' line stands, and the two notes after it still apply.
     const text = withNote(idle ? `${IDLE_NOTE} ${after}` : manual ? after : COMPACT_INSTEAD ? `${COMPACT_NOTE} Continue the work from the summary. ${after}` : pointer);
     if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }));

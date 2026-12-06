@@ -41,7 +41,7 @@ const ON: Env = { CLAUDE_CONFIG_DIR: ACCT, ALFRED_CODE_WORKSPACE: '1' };
 const UNSET: Env = { CLAUDE_CONFIG_DIR: ACCT };
 
 // `spec` maps a folder to { stamp, git, ws, data, local, vars } - `ws` its workspace record, `vars` its .variables text,
-// `local` an object (or text) written as .claude/settings.local.json. The same shape as layout-variables.test.js's tree.
+// `local` an object (or text) written as .claude/settings.local.json. The same shape as layout-variables.test.mts's tree.
 function tree(spec: Record<string, Member>, base = TMP): (rel?: string) => string
 {
     const top = fs.mkdtempSync(path.join(base, 't-'));

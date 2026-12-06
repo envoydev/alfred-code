@@ -6,7 +6,7 @@
 # back - the case where the approve template's fresh-session row is required and marked first. The
 # plan carries long notes the resume reads (the flat plan's `## Task notes` appendix; the folder plan's
 # `## Design notes`, above `## Tasks`), which lift the carry past the first reply's floor plus the
-# resume read the verdict adds (fresh-session.js freshVerdict).
+# resume read the verdict adds (fresh-session.mts freshVerdict).
 set -e
 git config user.email fixture@example.invalid
 git config user.name fixture

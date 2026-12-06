@@ -76,7 +76,7 @@ function offered(route: RouteName, tp: string, extra: Env = {}, logDir?: string)
   assert.ok(status === 0 || status === 2 || status === 'ask', `${route}: verdict ${status} is neither pass nor offer`);
   return status === 2 || status === 'ask';   // the Stop route exits 2, the run gate asks
 }
-// The trigger a window takes with the seeded defaults: the largest tier it reaches (fresh-session.js tierKeyOf).
+// The trigger a window takes with the seeded defaults: the largest tier it reaches (fresh-session.mts tierKeyOf).
 const triggerFor = (window: number): number => (window >= 1000000 ? 400000 : window >= 300000 ? 280000 : 180000);
 
 // Every id the models pages list (platform.claude.com models overview and each legacy model's page, fetched
@@ -216,7 +216,7 @@ for (const route of Object.keys(HOOK_ROUTES) as RouteName[]) {
 }
 
 test('a window takes the largest tier it reaches - 1M, 300K, 200K - and under 200K or unknown takes none', () => {
-  const { tierKeyOf } = require(path.join(HOOKS, 'fresh-session.js')) as typeof import('../stack/hooks/fresh-session.js');
+  const { tierKeyOf } = require(path.join(HOOKS, 'fresh-session.mts')) as typeof import('../stack/hooks/fresh-session.mts');
   const cases = [[2000000, '1M'], [1000000, '1M'], [999999, '300K'], [300000, '300K'], [299999, '200K'], [200000, '200K'],
     [199999, null], [100000, null], [0, null], [null, null], [undefined, null]];
   for (const [window, tier] of cases)
@@ -300,7 +300,7 @@ test('guard-stop-contract (turn end): once offered, the offer re-arms only after
 // 2026-11-10 (the user's report on 3.9.2): the banner and the Stop hook quoted a 329k trigger on a 1M model and nothing
 // said why it was not the 400k tier. The engine says what lowered it, and both lines carry the same words.
 test('the trigger names what lowered it: an auto-compact window, a recorded compaction, or nothing', () => {
-  const ENGINE = path.join(HOOKS, 'fresh-session.js');
+  const ENGINE = path.join(HOOKS, 'fresh-session.mts');
   const textOf = (tp: string, extra: Env = {}, sid = 'tw') => spawnSync(process.execPath, ['-e',
     `const f = require(${JSON.stringify(ENGINE)}); f.use({ transcript_path: process.argv[1], session_id: ${JSON.stringify(sid)} }); process.stdout.write(f.triggerText(f.ctxThresholdWhy()));`, tp],
   { env: unsetUndefined({ ...baseEnv(), ...extra }), encoding: 'utf8' }).stdout;

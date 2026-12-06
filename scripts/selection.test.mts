@@ -121,7 +121,7 @@ test('environment catalog: every row is askable, seeded and shaped', () =>
             assert.strictEqual(row.validate.off, '0', `${row.key} documents 0 as its off switch`);
             if (row.validate.follow)
             {
-                const eng = require('../stack/hooks/fresh-session.js') as typeof import('../stack/hooks/fresh-session.js');
+                const eng = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
                 assert.strictEqual(row.validate.follow, eng.AFTER_HOURS_FOLLOW, `${row.key} follows the word the engine spells`);
                 assert.strictEqual(eng.afterHoursOf({ [row.key]: row.validate.follow }), null, `${row.key}: the follow word reads as no hour count`);
             }

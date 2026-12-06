@@ -579,7 +579,7 @@ function guardLevelNow(prelude: ModesPrelude, flags: ModeFlags | null, root: str
 }
 // ' (at 400k)' when a settings file names this session's model's compaction window (the engine's own reader), else ''.
 function compactAt(): string {
-  try { const fresh = require('./fresh-session.js') as Fresh; fresh.use(payload); const n = fresh.autoCompactWindow();
+  try { const fresh = require('./fresh-session.mts') as Fresh; fresh.use(payload); const n = fresh.autoCompactWindow();
     return n ? ` (at ${Math.round(n / 1000)}k)` : ''; } catch { return ''; }
 }
 // The modes for this payload, once: `prompt` is the typed text (null on the compaction route - no typed line, no stack,

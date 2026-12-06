@@ -140,7 +140,7 @@ export const SWEEP_ROOT_MIN_AGE_MS = 25 * 3600 * 1000;
 const ROOT_FORM_LINE = '/.claude/session-inspector/status/';
 
 // The engines, each loaded on first use: an unchanged prompt pays one small file read, never fresh-session's load.
-const ENGINE_FILES: Record<EngineName, string> = { fresh: './fresh-session.js', prelude: './hook-prelude.mts', history: './history.js', layout: './layout.mts', planStatus: './plan-status.js' };
+const ENGINE_FILES: Record<EngineName, string> = { fresh: './fresh-session.mts', prelude: './hook-prelude.mts', history: './history.js', layout: './layout.mts', planStatus: './plan-status.js' };
 const loaded: { [N in EngineName]?: Engines[N] | null } = {};
 const engine = <N extends EngineName>(name: N): Engines[N] | null =>
 {

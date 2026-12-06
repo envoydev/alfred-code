@@ -1309,7 +1309,8 @@
       "agent-cap.js",
       "layout.js",
       "mode-settings.js",
-      "hook-prelude.js"
+      "hook-prelude.js",
+      "fresh-session.js"
     ],
     "mcps": [
       "angular-cli",

@@ -3,7 +3,7 @@
 // SUMMARY's bundle list. Audit 2026-10-11 SD12, session ae38c08f: a 12-bundle single-turn run on a 1M window crossed the
 // 400k trigger after bundle 4 and peaked at 719.5k (48.15M of 68.6M cache-read at or above 400k) with no Stop and no
 // compaction to offer a fresh session; and SUMMARY.md was written after 8 bundles and after 12, not after each.
-// Every case runs on every OS: the inputs are files, the engine is the stack's own fresh-session.js.
+// Every case runs on every OS: the inputs are files, the engine is the stack's own fresh-session.mts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

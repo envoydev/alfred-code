@@ -141,7 +141,7 @@
         "The guard-block ledger is <data root>/statistics/hook-blocks/<session>.jsonl under each audited project's generated-docs root, one row per block (timestamp, hook, event, tool, reason); node scripts/analyze-usage.js <corpus> --hook-blocks <dir> reads the per-hook block rate with its denominator.",
         "The ten `Bash|PowerShell|Monitor` PreToolUse guards listed at the top of shell-guards.js are wired as ONE shell-guards.js hook that runs each guard in-process, and the seven file-tool guards in file-guards.js the same way; each guard keeps its own gates and ledger row, and a throwing guard fails open alone.",
         "Every hook is wired in exec form: node with ${CLAUDE_PLUGIN_ROOT}/<file> as its first argument, with no shell and no quoting.",
-        "Shared hook code has one home each in stack/hooks: hook-prelude.mts holds the gates (the csv opt-out, the hook_profile userConfig, the stand-down beside a still-wired copied twin, a repo never set up, a Cursor host), fresh-session.js the fresh-session arithmetic, shell-writes.js the shell-write parse, hidden-chars.mts the hidden-character class; a hook requires them from its own directory and never inlines them.",
+        "Shared hook code has one home each in stack/hooks: hook-prelude.mts holds the gates (the csv opt-out, the hook_profile userConfig, the stand-down beside a still-wired copied twin, a repo never set up, a Cursor host), fresh-session.mts the fresh-session arithmetic, shell-writes.js the shell-write parse, hidden-chars.mts the hidden-character class; a hook requires them from its own directory and never inlines them.",
         "A regex several hooks still carry inline (the Git Bash mount path) is pinned as a shared rule with marker-pinned copies in meta/shared-rules.json.",
         "A user-facing gate ends in ONE AskUserQuestion whose answer is honoured through a session-own, expiring receipt under <data root>/state/.",
         "The stack installs to Windows, so a guard's tests replay its failure shape on the PowerShell route too.",
@@ -589,10 +589,6 @@
           "reason": "(c) require.cache at scripts/code-quality.test.js:234 - the row 'require.cache' has no ES module form"
         },
         {
-          "path": "scripts/compact-state.test.js",
-          "reason": "(c) require.cache at scripts/compact-state.test.js:463 - the row 'require.cache' has no ES module form"
-        },
-        {
           "path": "scripts/docs-engine.test.js",
           "reason": "(c) require.cache at scripts/docs-engine.test.js:83 - the row 'require.cache' has no ES module form"
         },
@@ -669,20 +665,12 @@
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
         {
-          "path": "scripts/layout-variables.test.js",
-          "reason": "(c) require.cache at scripts/layout-variables.test.js:462 - the row 'require.cache' has no ES module form"
-        },
-        {
           "path": "scripts/plugin-placement.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
         {
           "path": "scripts/redundant-ignored/effects.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "stack/hooks/fresh-session.js",
-          "reason": "(c) re-evaluated through require.cache by scripts/compact-state.test.js:463, scripts/layout-variables.test.js:462 and scripts/hook-inprocess.js:24 - an ES module loaded by require() is evaluated once whatever require.cache holds (probed on Node 26.13.1)"
         },
         {
           "path": "stack/hooks/shell-writes.js",

@@ -78,7 +78,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   its auto-continue timeout itself - `afkTimeoutMs` on the result, 'No response after <N>s - the user may be away from
   keyboard' in the text the model reads, partial picks after it (the 2.1.304 bundle;
   code.claude.com/docs/en/tools-reference, 'Question auto-continue timeout'). `askTimedOut` reads either, and every
-  answer reader (`fresh-session.js` `answeredBlock` / `askAnsweredSince`, the stop contract's anchored answer
+  answer reader (`fresh-session.mts` `answeredBlock` / `askAnsweredSince`, the stop contract's anchored answer
   wording) counts no timed-out ask; the answer hook writes the session's `askTimeoutMarker` and the dispatch guard reads it.
   `unattended(input)` says nobody is at the terminal - `ALFRED_CODE_UNATTENDED=1`; a live AUTO waiver of this session once the user's newest typed prompt is `AWAY_AFTER_MS` (10 minutes) old or the transcript shows none (`userAway`, card item 11, 2026-11-23: auto-run alone read a present user as away and dropped the done-close hold 28 s after a typed prompt)
   (`<data root>/state/approvals/APPROVAL` opening `AUTO`, under 8h and not older than the transcript - the dispatch guard's
@@ -186,10 +186,10 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   `harnessPrompt`, HK14 - is no input. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it
   compacted at 76k of a 100k window; a /clear keeps the launch's window - 2026-11-19, a session cleared 21 s after the mode was saved compacted at 967.6k of 1M; re-measured the same day on 2.1.328 with a 100k window saved mid-session: the /clear-started session reached 193k with no compaction, the next launch compacted at 73.8k), so the mode block's writer sets it per model where the checkout compacts instead
-  (`ALFRED_CODE_AUTO_COMPACT=1`; `mode-settings.mts writeModes`, `fresh-session.js compactWindowSeeds`, `repo-installer.md`). **Compact instead** (the user's
+  (`ALFRED_CODE_AUTO_COMPACT=1`; `mode-settings.mts writeModes`, `fresh-session.mts compactWindowSeeds`, `repo-installer.md`). **Compact instead** (the user's
   ruling, 2026-10-14; a cause per call since the mode commands of 2026-11-12): a session compacts instead of offering a
   fresh one for one of three causes, read per call by `hook-prelude.mts compactCause` in this order - `project`
-  (`ALFRED_CODE_AUTO_COMPACT=1`, still `fresh-session.js` `COMPACT_INSTEAD` for the engine's own readers), `auto-run`
+  (`ALFRED_CODE_AUTO_COMPACT=1`, still `fresh-session.mts` `COMPACT_INSTEAD` for the engine's own readers), `auto-run`
   (the standing variable or this session's live stamp) and `mode` (the prompt's own typed `auto-compact on`, read
   before the file, since its writer runs beside its readers; the command writes the mode block with one `compact-flag`
   row, and `off` under a live auto-run is answered `[mode] auto-compact stays ON: auto-run is on`). Each hook computes `COMPACT_INSTEAD` and
@@ -219,7 +219,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   (`expansionOut`), so each of those keeps its shape; a seat, the Skill route and nobody at the terminal get none - judged
   without the session's own AUTO stamp, which is the auto-mode the banner reports (`auto-mode.test.js`, 'mode banner').
   The fresh-session arithmetic (trigger per window tier, window lookup, cold floor) lives in one
-  engine, `fresh-session.js`, which the stop contract and the fresh-session start hook require from their
+  engine, `fresh-session.mts`, which the stop contract and the fresh-session start hook require from their
   own directory; a hook that runs before it lands keeps every offer off. `shell-writes.js` parses a
   shell command's writes for the cross-project guard and the done gate, after blanking heredoc bodies
   and comments (an apostrophe in a comment flipped every quoted span after it, and the source-protocol
@@ -1351,7 +1351,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     (idle)` and the compact start's line (no fresh session, no hold); the HOLD - the 50-minute gap alone, since
     PreCompact's count runs 1-5k under the boundary's `preTokens`, or an unknown gap: a last reply with no time, no
     reply at all, or a boundary with no time (R133; never CALLED idle, so `trigger: auto` stays) - marks the point `held`, which counts toward no
-    trigger until `fresh-session.js settleCompactPoints` reads its transcript: once per process, one binary-searched
+    trigger until `fresh-session.mts settleCompactPoints` reads its transcript: once per process, one binary-searched
     window per run of points under 15 min apart (never the whole file - real ones reach 214 MB; 32 MB a window, 64 MB a
     pass, the rest waiting for the next; a later window reads only the room the pass has left and, cut by it, decides
     nothing - R130; a transcript that cannot be read, a directory among them, skips its run and the next settles - R131;
@@ -1368,7 +1368,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     inside it (90% of it). The offer fires only
     when a fresh session pays back with the cache warm (THE VERDICT below),
     re-arms at 1.5x growth - counted from its own block or the newest fresh-session ask answered in ANY turn, at that
-    ask's carry (`fresh-session.js` `freshAskAnsweredCtx`; audit 2026-10-11 SD11, 7f8803eb) - and never mid-response. THE
+    ask's carry (`fresh-session.mts` `freshAskAnsweredCtx`; audit 2026-10-11 SD11, 7f8803eb) - and never mid-response. THE
     POST-CYCLE RE-OFFER (usage audit 2026-11-03 U13: a decline made while a plan cycle closed held the next scope at the
     full carry): after a plan's `Completed:` stamp with a typed turn after it (`flowState`), a clean close under the step
     re-offers ONCE per stamp - unless a fresh-session ask was answered after that typed turn (`freshAskAnswered`, the
@@ -1379,7 +1379,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     seeded `cache` the note keeps 2h, `CLOCK_HOURS`, since it judges the session's span too). The offer waits
     while work this session launched is still out (it said 'the work in this turn is finished' 3s after a verifier left).
     THE VERDICT (the cache-aware design of 2026-10-28; the user's report of offers near 100k with the prompt cache warm):
-    every route that offers, recommends, holds for or demands a fresh session asks `fresh-session.js` `freshVerdict(ctx)`
+    every route that offers, recommends, holds for or demands a fresh session asks `fresh-session.mts` `freshVerdict(ctx)`
     (`worthResuming` returns its `pays`; the 40% rule, `MIN_RECOVERABLE_SHARE`, is retired). The floor F is the
     session's first main-session assistant row with a usage (`coldFloor`: forward in 512KB chunks to 8MB, a row that
     straddles a chunk read whole, never a sidechain or `<synthetic>` row - the old single 512KB read found none in 93 of
@@ -1473,7 +1473,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     TYPED a run (one that made two tool calls - a one-turn model-gate refusal is no run, audit 2026-10-20 C13) - a Skill call is a phase of a run in flight, and harness-written user rows are no turn. The size offer
     stands until an ask is answered after it (its file records the transcript size; a retry with no ask between was a
     soft gate), and a Skill call whose turn already ANSWERED an ask carrying the fresh-session choice (task-solve's stop
-    asks) is not offered again - `freshAskAnsweredThisTurn`, one home in `fresh-session.js`, the stop contract's too. The
+    asks) is not offered again - `freshAskAnsweredThisTurn`, one home in `fresh-session.mts`, the stop contract's too. The
     same Skill route holds a GATED solve-task cycle's stops once per step call (audit 2026-10-10 C19): where spec-check
     printed `path: gated`, `task-verify-plan` waits for an answered ask or typed prompt after `task-design` wrote the plan,
     and `task-implement` for one after `task-verify-plan` - the whole transcript read in 4MB chunks on those two calls; a
@@ -1512,7 +1512,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     idle or not (audit 2026-10-20 C12: a read-only `cat COMPACT-STATE` was the first post-compaction call and forced an
     ask); a changing call after an `AskUserQuestion` whose answer came past the idle wait arms the idle hold
     once per ask (C49: an ask answered next morning never reached the prompt-route offer) - never one that puts the
-    fresh-session choice itself (`fresh-session.js isFreshAsk`, the `FRESH_ASK_RE` test every answered-choice reader
+    fresh-session choice itself (`fresh-session.mts isFreshAsk`, the `FRESH_ASK_RE` test every answered-choice reader
     makes). The ask route's hold records the ask it answered, and a prompt the user TYPED after that answer releases it
     (`typed-after-answer`, usage audit 2026-11-03 U15-1: the user is back, and the prompt route judges that prompt's own
     gap); a harness prompt and a `Stop hook feedback:` row are nobody typing. Both idle routes keep the RE-OFFER STEP the Stop and tick routes keep (`grownSinceAnswer`): no offer and no
@@ -1521,7 +1521,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     5-minute wait a 'Continue here' given after the wait read as a new slow ask, armed the hold again and denied the
     next change at once, and every 5-minute gap on a paying carry re-offered the choice just declined. THE IDLE WAIT (usage audit
     2026-11-03 U16: the seeded 2h waited past the cache on every route, so the gap's first message had paid the cold
-    re-write long before the offer) follows the prompt cache: `fresh-session.js idleWait(usage)` takes the life the
+    re-write long before the offer) follows the prompt cache: `fresh-session.mts idleWait(usage)` takes the life the
     reply before the gap wrote - the last reply on the prompt route, the ask's own on the ask route - through a HOST
     ADAPTER, `cacheLifeOf` (Claude Code's reader takes `message.usage.cache_creation`: `ephemeral_1h_input_tokens` is
     1h, `ephemeral_5m_input_tokens` 5m; Cursor and Codex keep no such record, so no reader); both zero or absent, or a
@@ -1540,7 +1540,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     marked `tick` (with the plan path, the carry and the task) unless: no card is left open or the edit writes
     `Completed:` (the finish step and the Stop's close are next); a card IN_PROGRESS before is still open after and has
     no `needs:` line (a seat is building it - a parked card is no flight); the offers are off; the carry is at or under
-    the trigger; it has not grown by `fresh-session.js REOFFER_GROWTH` (1.5, shared with the Stop branch and the idle routes) since the
+    the trigger; it has not grown by `fresh-session.mts REOFFER_GROWTH` (1.5, shared with the Stop branch and the idle routes) since the
     newest offer of any route - the Stop's blocked carry (`stopOfferCtx`, the file the Stop branch writes), the newest
     answered fresh-session ask, the tick's own last arm (`guard-fresh-tick-*`); or a resume does not pay (route `tick`).
     Nobody at the terminal (a live AUTO waiver included) writes an `unattended` `tick-offer` row instead; a standing hold

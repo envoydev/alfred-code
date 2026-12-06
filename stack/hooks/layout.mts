@@ -450,7 +450,7 @@ export function workspaceChain(projectRoot: string, { env = process.env, maxDept
 // process env once, so every envOf copy reads it unchanged.
 
 // The catalog keys a `.variables` line may set: meta/environment.json's rows but the hook switch-offs (D7: they stay in
-// the settings Claude Code protects). Inline because meta/ never ships into a project; layout-variables.test.js holds
+// the settings Claude Code protects). Inline because meta/ never ships into a project; layout-variables.test.mts holds
 // it to the catalog.
 export const VARIABLE_KEYS = Object.freeze([
     'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_INSTRUMENT', 'ALFRED_CODE_CORRECTION_NUDGE', 'ALFRED_CODE_TURN_CHECK',

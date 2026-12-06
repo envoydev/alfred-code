@@ -196,27 +196,27 @@ export const UNEXERCISED: Record<string, string> = {
   'guard-stop-contract.js::SubagentStop':
     'the field-report stop happened on another machine; 0 of 126 local subagent stops held; the gate fires in guard-hooks.test.js',
   // Wired 2026-09-23 (improvement plan 2.2). The route writes a snapshot file and prints nothing, so a
-  // replay has no verdict and no injection to count; what it writes is pinned in compact-state.test.js.
+  // replay has no verdict and no injection to count; what it writes is pinned in compact-state.test.mts.
   'guard-fresh-session-start.js::PreCompact':
-    'writes COMPACT-STATE and prints nothing - no verdict to replay; the snapshot is pinned in compact-state.test.js',
+    'writes COMPACT-STATE and prints nothing - no verdict to replay; the snapshot is pinned in compact-state.test.mts',
   // Wired 2026-10-21. A /model switch saves `to_model` for the window the next offer reads; transcripts hold no such
   // event, and the hook prints nothing - the record is pinned in context-window.test.mts.
   'guard-fresh-session-start.js::PostModelSwitch':
     'saves the switched model id and prints nothing - no verdict to replay; the record is pinned in context-window.test.mts',
   // Wired 2026-10-10 (audit C09). The idle-gap offer reads the clock against the transcript's last reply, so a replay on
-  // a later day would read every prompt as idle; it is pinned in compact-state.test.js.
+  // a later day would read every prompt as idle; it is pinned in compact-state.test.mts.
   'guard-fresh-session-start.js::UserPromptSubmit':
-    'judged against the wall clock, so a later replay reads every prompt as idle; the offer is pinned in compact-state.test.js',
+    'judged against the wall clock, so a later replay reads every prompt as idle; the offer is pinned in compact-state.test.mts',
   // Wired 2026-10-10 (audit C15 / C07). The replay builds a PostToolUse payload for shell calls only; the typed-answer
   // probe is pinned in communication-reminder.test.mts.
   'communication-reminder.js::PostToolUse':
     'the replay builds PostToolUse payloads for shell calls only; the typed-answer probe is pinned in communication-reminder.test.mts',
 };
 // Wired 2026-10-10 (audit C09): the post-compaction hold denies only after a compact start wrote its marker, which a
-// per-call replay never runs; the hold is pinned in compact-state.test.js.
+// per-call replay never runs; the hold is pinned in compact-state.test.mts.
 for (const tool of HOLD_TOOLS) {
   UNEXERCISED[`guard-fresh-session-start.js::PreToolUse:${tool}`] =
-    'the hold needs the marker a SessionStart compact writes, which a per-call replay never runs; pinned in compact-state.test.js';
+    'the hold needs the marker a SessionStart compact writes, which a per-call replay never runs; pinned in compact-state.test.mts';
 }
 
 // The data-class guard's routes (the data-class spec; docs/data-class-guard-evidence.md measured 0 asks over 3,111 local Reads and

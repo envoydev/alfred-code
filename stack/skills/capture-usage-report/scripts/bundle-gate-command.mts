@@ -8,7 +8,7 @@
 // The batch closes at 12 bundles, the bound, OR at the first bundle boundary whose context is past this install's
 // fresh-session trigger, or would be after one more bundle at this run's largest growth between boundaries (its own
 // earlier readings in the transcript, `largestGrowth`). The trigger and the context come from the stack's own fresh-session engine
-// (`stack/hooks/fresh-session.js` beside this snapshot), so the gate reads what the Stop offer reads: the same window
+// (`stack/hooks/fresh-session.mts` beside this snapshot), so the gate reads what the Stop offer reads: the same window
 // table, the same per-tier variables, the same `ctx > trigger`. The live transcript is `--transcript`, else the file
 // named by CLAUDE_CODE_SESSION_ID (set in every tool shell) under the account's projects folder.
 // Why: a 12-bundle single-turn run on a 1M window crossed the 400k trigger after bundle 4 and ran on to 719.5k - no
@@ -124,8 +124,8 @@ export function gateLine(done: number, transcript: string | null): string
     if (done >= BOUND) return `BUNDLE-GATE: CLOSE - ${done} of ${BOUND} bundles, the batch bound - close the run: name every session left and the invocation that resumes it`;
     const boundOnly = (why: string): string => `BUNDLE-GATE: next - ${why}, so only the ${BOUND}-bundle bound applies; ${tail}`;
     if (!transcript) return boundOnly("this session's transcript was not found (no --transcript, no CLAUDE_CODE_SESSION_ID match)");
-    let engine: typeof import('../../../hooks/fresh-session.js');
-    try { engine = require(path.join(import.meta.dirname, '..', '..', '..', 'hooks', 'fresh-session.js')) as typeof import('../../../hooks/fresh-session.js'); }
+    let engine: typeof import('../../../hooks/fresh-session.mts');
+    try { engine = require(path.join(import.meta.dirname, '..', '..', '..', 'hooks', 'fresh-session.mts')) as typeof import('../../../hooks/fresh-session.mts'); }
     catch { return boundOnly('the fresh-session engine was not found (run this script from the snapshot)'); }
     engine.use({ transcript_path: transcript, cwd: process.cwd() });
     const at = engine.ctxThreshold();
