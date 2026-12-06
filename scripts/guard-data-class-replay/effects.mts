@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import judges from '../../stack/hooks/guard-data-class.js';
+import * as judges from '../../stack/hooks/guard-data-class-command.mts';
 import {
   DEFAULT_ROOT_PARTS, DEFAULT_SAMPLE_LIMIT, TRANSCRIPT_EXT, TOOL_USE_MARK, GIT_TIMEOUT_MS, GIT_MAX_BUFFER, GIT_STATUS,
   GIT_SAFE_ARGS, TOOL, QUERY_GROUP, FOUND_STATE, SAMPLE_KIND,

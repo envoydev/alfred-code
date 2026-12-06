@@ -29,7 +29,7 @@ interface Judges
   judgeCall: (ctx: JudgeContext) => { mode: string } | null;
   sessionStore: (file: string, stores: { configDir: string; root: string; dataRoot: string }) => boolean;
 }
-const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class.js')) as Judges;
+const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class-command.mts')) as Judges;
 const { piiCounts, dumpVerdict, documentVerdict, codeLines, globMatch, pathState, parseSensitivePaths, relativizeTokens, judgeCall } = judges;
 
 const lines = (values: string[]): string => values.join('\n');

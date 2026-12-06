@@ -1,4 +1,4 @@
-import judges from '../../stack/hooks/guard-data-class.js';
+import * as judges from '../../stack/hooks/guard-data-class-command.mts';
 import { TRACKED_BRANCHES } from './constants.mts';
 
 interface Verdict { branch: string; [key: string]: unknown }

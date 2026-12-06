@@ -39,7 +39,7 @@ interface Judges
     denyText: (route: string, path: string, detail: string) => string;
     PUBLIC_NAMES: string[];
 }
-const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class.js')) as Judges;
+const judges = require(path.join('..', 'stack', 'hooks', 'guard-data-class-command.mts')) as Judges;
 const {
   piiCounts, parseSensitivePaths, globMatch, pathState, dumpVerdict, documentVerdict, serverOf, judgedTexts,
   tokensOf, pathCandidates, nameCandidates, trackedArgv, pathsArgv, namesArgv, pathsFound, namesFound,
