@@ -588,6 +588,15 @@ test('guard-ungated-commit: a commit naming paths is scanned for what git commit
   assert.match(gateFull(dir, 'git commit -m x').stderr, /c\.js:1/, 'a plain commit takes the index');
 });
 
+// 2026-12-07: the debugger check listed ts, tsx, js, jsx, mjs and cjs but not mts or cts.
+test('guard-ungated-commit: a debugger statement in a staged .mts or .cts file is named', () => {
+  const { dir, git, write } = scanRepo();
+  write('d.mts', 'debugger;\n'); write('e.cts', 'debugger;\n'); git('add', 'd.mts', 'e.cts');
+  const r = gateFull(dir, 'git commit -m x');
+  assert.match(r.stderr, /d\.mts:1 - a debugger statement/, 'a .mts file');
+  assert.match(r.stderr, /e\.cts:1 - a debugger statement/, 'a .cts file');
+});
+
 test('guard-ungated-commit: a chained add of a quoted name, a spaced name and a non-ASCII name are scanned', () => {
   // The chained add was split on whitespace before unquoting, and git's `+++ b/my file.js<TAB>` header
   // kept its TAB, so the extension tests missed and a STAGED-SCAN-ALLOW line never matched.

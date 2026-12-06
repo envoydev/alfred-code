@@ -123,6 +123,19 @@ test('guard-read-whole-file: shell sweeps and unbounded prints are dumps', () =>
 });
 
 // 2.1.6 audit (guards:F10): a glob operand is a sweep of many files, not a path that failed to resolve.
+// 2026-12-07: GATED_EXT listed ts, tsx, js, jsx, mjs and cjs but not mts or cts, so a whole-file dump of a TypeScript ES
+// module or CommonJS module passed unsized - found when this repo's own code became .mts.
+test('guard-read-whole-file: a .mts or .cts source is gated like .ts', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'mts-'));
+  for (const ext of ['mts', 'cts', 'MTS']) {
+    const big = path.join(dir, `big.${ext}`);
+    fs.copyFileSync(BIG, big);
+    assert.equal(bash('guard-read-whole-file.js', `head -n 100000 ${big}`), 'ask', `head -n <huge> of a .${ext}`);
+    assert.equal(bash('guard-read-whole-file.js', `head -40 ${big}`), 0, `a bounded head of a .${ext} stays silent`);
+  }
+  assert.equal(bash('guard-read-whole-file.js', `for f in ${dir}/*.mts; do cat "$f"; done`), 'ask', 'a loop over a .mts glob is a sweep');
+});
+
 test('guard-read-whole-file: cat of a source glob is denied as a sweep, not as an unsizable path', () => {
   const r = runIn('guard-read-whole-file.js', { tool_name: 'Bash', tool_input: { command: 'cat sub/*.cs' } });
   assert.equal(r.status, 'ask');

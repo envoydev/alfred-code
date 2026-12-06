@@ -138,18 +138,18 @@ function blockCall(input: Payload, cls: string, text: string, route?: unknown) {
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
-const GATED_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|cs|go|razor|cshtml|xaml|html)$/i; // any case: `BIG.TS` read whole passed
+const GATED_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)$/i; // any case: `BIG.TS` read whole passed
 // The image formats the Read tool renders for the model (the vision page's supported formats), judged by pixels, not bytes.
 const RENDERED_IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
 // Same extensions, unanchored - a sweep command names its files inside a glob or a loop body,
 // never as the string's own tail, so the anchored form above can never match a command line.
-const GATED_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|cs|go|razor|cshtml|xaml|html)\b/i;
+const GATED_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)\b/i;
 // The SWEEP branch adds `md`. A loop over every SKILL.md in an install is the single most measured
 // dump shape in the collection - 84.1KB from 35 files in one call, 120KB from 46 in another, and
 // the only thing that stopped either was the harness's own persisted-output cap. Markdown is not
 // symbol-navigable, so the single-file size check below deliberately still ignores it: one named
 // `.md` file is a fine read, thirty-five of them in a loop is not.
-const SWEEP_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|cs|go|razor|cshtml|xaml|html|md)\b/i;
+const SWEEP_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html|md)\b/i;
 // Small files are cheap to read whole. 200, not 100: measured across four real
 // sessions (315 blocks), ~71% of blocks hit 100-200-line files where the forced
 // navigation-server detour costs about what the whole-file read would - the guard only pays above 200.

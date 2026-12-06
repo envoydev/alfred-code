@@ -2031,7 +2031,7 @@ function lineFinding(file: string, text: string, lineNo: number) {
   if (/\.(md|mdx|txt|rst)$/i.test(file)) return '';
   // A comment-only line spells a pattern without running it; each shape below is a STATEMENT, not a call or a string.
   if (/^\s*(\/\/|\/\*|\*|#)/.test(text)) return '';
-  if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(file) && /(?:^|[;{}]|\)|\belse\b)\s*debugger\s*;?\s*\}?\s*$/.test(text)) return 'a debugger statement';
+  if (/\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(file) && /(?:^|[;{}]|\)|\belse\b)\s*debugger\s*;?\s*\}?\s*$/.test(text)) return 'a debugger statement';
   if (/\.cs$/.test(file) && /\bDebugger\.(Break|Launch)\s*\(/.test(text)) return 'Debugger.Break / Launch';
   if (TEST_FILE.test(file) && /(?:^|[;{])\s*(?:(?:fdescribe|fit)\s*\(|(?:test\.)?(?:describe|it|test)\.only\s*\()/.test(text)) return 'a focused test';
   return '';
