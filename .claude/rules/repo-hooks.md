@@ -220,7 +220,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   without the session's own AUTO stamp, which is the auto-mode the banner reports (`auto-mode.test.js`, 'mode banner').
   The fresh-session arithmetic (trigger per window tier, window lookup, cold floor) lives in one
   engine, `fresh-session.mts`, which the stop contract and the fresh-session start hook require from their
-  own directory; a hook that runs before it lands keeps every offer off. `shell-writes.js` parses a
+  own directory; a hook that runs before it lands keeps every offer off. `shell-writes.mts` parses a
   shell command's writes for the cross-project guard and the done gate, after blanking heredoc bodies
   and comments (an apostrophe in a comment flipped every quoted span after it, and the source-protocol
   snippet read as a redirect to `/@`); a write verb counts only at a command position and within its own line (2.1.6 H1:
@@ -341,7 +341,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   marker counts per file. A variable set to 2 by another route (a ternary, a call, another function) is out of its reach. The run-dir gate (`setup-plugin/hooks/run-dir-gate.js`, its deny of another session's run dir) is on the same footing: its `emit` (`scripts/run-dir-gate/effects.mts`) hands the deny to `askOrBlock`, and the sweep reads that folder too. The rm guard's prompt names the recursive delete first when the command holds one beside a discard or a marketplace removal. Four chat-yes openers left with it (the receipts, the typed paths and the discard pick, each named where its guard is described). Known limits:
   a nested seat may lose its parent link. Not measured live: the prompt in an interactive
   session, a hook `ask` under `bypassPermissions`, and how a subagent's prompt surfaces.
-  A MISSING HELPER never blocks (the user's ruling, 2026-11-19, on the hooks audit's Q6): without `shell-writes.js` the
+  A MISSING HELPER never blocks (the user's ruling, 2026-11-19, on the hooks audit's Q6): without `shell-writes.mts` the
   rm, force-push and commit guards and the secret guard's shell route read the raw words one segment at a time
   (`askUnread`, one copy per guard, held identical by `guard-seam.test.mts`), and only a command that can break something
   it cannot undo goes to the user's prompt (`permissionDecision: 'ask'`) with the harm named and an honest
@@ -431,7 +431,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   named, and the read, rm and commit guards ran that repository's own `core.fsmonitor` program (replayed). Every git a hook
   spawns goes through `hook-prelude.mts gitSafe(argv, opts)` - `-c core.fsmonitor=false` and `GIT_OPTIONAL_LOCKS=0` - or,
   in the engines copied without the prelude (`docs.js`, `history.js`, `memory.js`) and `check-turn-build.js` /
-  `shell-writes.js`, spells the same two inline; the rm, force-push and commit guards keep an inline twin for a missing
+  `shell-writes.mts`, spells the same two inline; the rm, force-push and commit guards keep an inline twin for a missing
   prelude, and a sweep in `hook-prelude.test.mts` fails a git spawn that does neither. Known ceiling: a repository-local
   `filter.*.clean` still runs inside a status refresh (the secret guard's probe alone checks for one).
   NO WINDOW PER CHILD (the user's report of 2026-11-15: console windows opening and closing on Windows): a child started
@@ -470,10 +470,10 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   no typed row turning auto-run off follows them (E1-1: a later typed match makes it live again) (125ms on 200MB;
   memoised per stamp mtime and transcript size).
   - `guard-protected-force-push.js` - blocks force-push to protected branches. It reads the command through
-    `shell-writes.js`'s `gitText` (below), so a push counts past a wrapper (`timeout 60`, `env A=1`, `nohup`), in an
+    `shell-writes.mts`'s `gitText` (below), so a push counts past a wrapper (`timeout 60`, `env A=1`, `nohup`), in an
     `if` / `for` body, `bash -c '...'`, a heredoc or here-string into a shell, `eval`, a script file and a git alias
     (`alias.pf = push --force`), each from the directory a leading `cd` moved it to; a computed name (`bash -c "$(...)"`,
-    `source <(...)`, a loop variable) is out of model (2.1.6 seam review M3). It loads `shell-writes.js` inside a try and
+    `source <(...)`, a loop variable) is out of model (2.1.6 seam review M3). It loads `shell-writes.mts` inside a try and
     passes the call when the file is absent (the parity test's copy set), as the rm and commit guards do. An option's
     value is never a refspec (`-o ci.skip`, `--repo x`), a `-d` inside a short cluster deletes (`-ud`), and a wildcard
     destination forced or under `--prune` is the `--all` case (audit 2026-10-08). The remote's DEFAULT branch is protected
@@ -488,7 +488,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     `orderOf`, so a carried script's calls run where their carrier stands).
   - `guard-catastrophic-rm.js` (PreToolUse, the shell route) - a recursive `rm` of an unrecoverable target (a bare `.git` included, a `$VAR/.git` path not; and a
     literal `find <target> -delete` / `-exec rm` with no filter test before the action in its `-o` branch, or a piped `Get-ChildItem <target> | Remove-Item`
-    with `-Recurse` on either side - 2.1.5 M1; read past any wrapper of shell-writes.js's list, an `if` / `do` body, a subshell
+    with `-Recurse` on either side - 2.1.5 M1; read past any wrapper of shell-writes.mts's list, an `if` / `do` body, a subshell
     or group (`(cd d && rm -rf x)`, `{ ...; }`, `! rm`, whose parens `groupsAsCuts` reads as cuts), `bash -c`,
     a heredoc into a shell and `eval`; `xargs rm` fed a listing and `find -exec sh -c` stay out of model), and
     EVERY git call in the command, read from its argv by `gitText` (the same wrappers, bodies, scripts and aliases as the
@@ -635,7 +635,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     2026-10-20 H7: a `find <dirs> -name <one literal name> -exec cat` (or `| xargs cat`) is a sweep of whatever files that
     name matches - a bounded walk from the find's start points (`NAMED_FIND_CAP`, 20,000 entries) sizes each match, and
     one over THRESHOLD lines (a gated extension) or BIG_BYTES (any other) blocks as `named-find-dump`; a name with a glob
-    character stays the sweep rule's. Audit 2026-10-30 HK-19: `wholeFiles` reads `shell-writes.js` `PRINT_VERBS`, so
+    character stays the sweep rule's. Audit 2026-10-30 HK-19: `wholeFiles` reads `shell-writes.mts` `PRINT_VERBS`, so
     `shuf` and the table's other verbs are sized like `cat`; `git show <rev>:<path>` / `:<path>` is sized from the blob
     (`cat-file`, no filter), and a diff naming paths sizes each file it ADDS (a print of a copy's destination was sized
     as its source until complexity stage 1 A5). RU-03: the two Angular rows of the convention notice cover every glob of
@@ -704,7 +704,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     the third so `base64 .env && make` is told the encoder rule, and a print that is NOT ALONE (a `PRINT_VERBS` entry
     naming one beside another file operand, or with a step after its pipeline in the same list: `cat .env && npm
     test`). A step before the read, a filter piped after it and a wrapper (`sudo cat .env`) change nothing. The words
-    are `shell-writes.js commandWords` entries read once (`shellEntries`, no script file read) - the command's own
+    are `shell-writes.mts commandWords` entries read once (`shellEntries`, no script file read) - the command's own
     and those of each inline script a SHELL carries (`carriedScripts`, one level: `bash -c`, a heredoc or
     here-string into a shell, `eval`, behind a wrapper; a runtime's `node -e` is never read); `namedBy` resolves
     each entry's own argv words, an option's `=value` side, a `rev:path` word's path (`git show HEAD:.env`), the
@@ -733,7 +733,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     note line naming the count and `--presence`. The values are read AFTER the run (`collectValues`) from four sources:
     (1) the existing files the command's text names - `pathFragments`, the raw text split on blanks, quotes and
     `=:;|&<>(),`, at most 200 fragments, an observation of names and never a parse - tried at the cwd, the project, each
-    directory the command names and each directory a `cd` / `pushd` of it leaves (`shell-writes.js anchorAt`): every
+    directory the command names and each directory a `cd` / `pushd` of it leaves (`shell-writes.mts anchorAt`): every
     value of a dotenv or a store, every string under an `env` or `headers` object of `.mcp.json`, `.claude/settings*.json`
     and the account `settings.json`, and any other file's credential verdicts (`valuesOf`, the redacted view's judgement
     with a recording mask; a file `secretIn` calls no credential file gives nothing); (2) `WELL_KNOWN` - the home
@@ -1088,7 +1088,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     slice that crosses it. The session is gated by the start sha history-session.js pins in
     `<data root>/state/history/<session>.json` at the first SessionStart (kept across a resume or compaction): a new session
     begins a new change, and with no record the bar is the whole tree; a start the session rewrote (amended, rebased) is
-    read from where it meets HEAD. The git calls are read by shell-writes.js's walker (`gitCalls`), as are the
+    read from where it meets HEAD. The git calls are read by shell-writes.mts's walker (`gitCalls`), as are the
     git aliases and carried scripts (`expandGitAliases`, `carriedScripts`, above): each alias is expanded in place and each carried script, its own aliases expanded, joins
     the command after a newline; an alias still standing after 5 steps, a lookup git cannot answer, an xargs-fed
     subcommand, or text past the scan budget that names git gates the call as a commit, unread, and as a push (any
@@ -1097,7 +1097,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     readers left in complexity stage 1, B8: 0 fires in 442 sessions). Every check reads
     git however it is spelled (`/usr/bin/git`, `\git`, `--git-dir <d>`, `--work-tree <d>`), and behind a runner no
     list names (`xcrun`, `arch -arm64`, `bundle exec`, `op run --`, `flock`): a bare `git` word after a head that does
-    more than print, read or edit data is the call (`DATA_HEADS` in shell-writes.js, so `echo` / `grep` / `ls` stay text;
+    more than print, read or edit data is the call (`DATA_HEADS` in shell-writes.mts, so `echo` / `grep` / `ls` stay text;
     re-verify 4 R4-M2). Consent is read per clause
     and per gate (re-verify 2 R2-M3): a commit verb consents to the COMMIT-GATE and a publish verb (push, merge, release,
     open the PR) to the PUSH-GATE; a negation before or after the verb ('don't push', 'no need to commit', 'commit is
@@ -1594,7 +1594,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   after a plugin the account's `installed_plugins.json` lists passes (claude-hud's `plugins/claude-hud/`; never the
   core's name, never one Claude Code keeps there - `cache`, `marketplaces`, `store`, `synced`, `repos`, `.trash`); paths compared as REAL paths in their on-disk
     letter case (the native realpath, and on win32 a case-folded compare as well - M9); a Git Bash mount path (`/c/...`,
-    `/cygdrive/c/...`) is translated first (`shell-writes.js` `nativePath`, the one home every path-resolving guard
+    `/cygdrive/c/...`) is translated first (`shell-writes.mts` `nativePath`, the one home every path-resolving guard
     requires - 2.1.5 M8). A write past the boundary asks the user, every time
     (no `CROSS-WRITE-ALLOW` receipt is read since 2026-11-25); `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` opens a second
     tree permanently. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
@@ -1683,7 +1683,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     `cp -t .claude <f>`, `cd .claude && cp <f> .`, `mv <f> .claude`, `rsync <dir>/ .claude/`, `ln -sf <f> .claude/`,
     `tar -C .claude -xf x.tar` and `jq ... f | sponge f` passed): every watched path a copy, move, link, install, rsync,
     `Copy-Item`, extract, download or `move_file` would land is judged on what lands there - a folder destination takes the
-    source's last name (`shell-writes.js copyPlan` / `psCopyPlan`: `-t`, `-T`, `--parents`, rsync's trailing slash and
+    source's last name (`shell-writes.mts copyPlan` / `psCopyPlan`: `-t`, `-T`, `--parents`, rsync's trailing slash and
     cp's `/.` laying down contents, a last-name glob expanded, `ln -s` read from the link's folder), a recursive copy or
     move by the file at the same place under its source, an extract by the archive's own entry (tar plain or gzipped and
     zip, read in the hook - `--strip-components`, `-P`, unzip's `-j`; `tarPlan` / `unzipPlan`, and `scanShell`'s `landing`
@@ -1852,7 +1852,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     that doc once, `docAdopted`, so a hand-added entry outside its kinds survives the next merge - R082; the hook reads
     `Scope:` through the script's own `scopeOf`, one reader since review 2026-10-23, so the two cannot drift); a glob aimed at the wrong EXISTING folder no script can
     judge, so `preferences.js reach` shows what each `Scope:` takes (count, file types, three paths - the capture reports
-    it; the capture asks the user to confirm each new glob's reach) and `lint` and every update name a `Check:` that measures files its `Scope:` does not reach (`reachIn`, `docs.mismatchLines` through the capture's `scopeMismatches`) - and the FIRST git write (`shell-writes.js` `gitMutates`, plus a branch, tag or worktree branch made by
+    it; the capture asks the user to confirm each new glob's reach) and `lint` and every update name a `Check:` that measures files its `Scope:` does not reach (`reachIn`, `docs.mismatchLines` through the capture's `scopeMismatches`) - and the FIRST git write (`shell-writes.mts` `gitMutates`, plus a branch, tag or worktree branch made by
     name, `gh pr merge` / `create`, `gh release create` / `edit` / `delete`, and text naming git that `gitText` could not read; a `git apply` without `--index` / `--cached` / `--3way` writes only the tree and draws no hold - U19a)
     until `GIT-PREFERENCES.md` was, read live with its `<!-- locked: <key> -->` entries first as the SEED states them (an
     edited copy is named, never handed over as locked). The denial HANDS THE DOCS OVER, so a retry is all it costs; both

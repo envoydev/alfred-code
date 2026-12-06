@@ -14,7 +14,7 @@ import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
 isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-// The shell-writes.js and hook-prelude.mts loads stay at the places that read them.
+// The shell-writes.mts and hook-prelude.mts loads stay at the places that read them.
 const require = createRequire(import.meta.url);
 interface ShellWrites { WRAPPERS: Set<string>; RUN_TOOLS: Set<string> }
 interface HookPrelude { SCAN_LIMITS: { gitJudged: number } }
@@ -61,9 +61,9 @@ test('seam M1: a heredoc into cat is still data for both guards', () => {
 });
 
 // ---- M2: one wrapper list for the guards - a wrapper the cross-project guard sees through is seen through here too ----
-// Every wrapper shell-writes.js knows is walked past by both guards: the list is read from the module, so a wrapper added
+// Every wrapper shell-writes.mts knows is walked past by both guards: the list is read from the module, so a wrapper added
 // there without the guards seeing it goes red here. `eval` and `coproc` run their words as text, not as a prefix.
-const sw = require(path.join(HOOKS, 'shell-writes.js')) as ShellWrites;
+const sw = require(path.join(HOOKS, 'shell-writes.mts')) as ShellWrites;
 const WRAP_ARGS: Record<string, string> = { timeout: '30', gtimeout: '30', env: 'A=1', nice: '-n 5', ionice: '-c 3', stdbuf: '-oL', caffeinate: '-i' };
 const WRAP = [...sw.WRAPPERS].filter((w) => !['eval', 'coproc'].includes(w)).map((w) => (WRAP_ARGS[w] ? `${w} ${WRAP_ARGS[w]}` : w))
   .concat([...sw.RUN_TOOLS].map((t) => `${t} run`));
@@ -258,15 +258,15 @@ const bare = (missing: string[]) => {
   for (const f of fs.readdirSync(HOOKS)) if (f.endsWith('.json')) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   return dir;
 };
-const NO_SHELL = bare(['shell-writes.js']);
+const NO_SHELL = bare(['shell-writes.mts']);
 const CRASH = /Cannot find module|TypeError|ReferenceError|SyntaxError/;
 const rawCall = (dir: string, hook: string, command: string, { env = {}, transcript }: { env?: Record<string, string>; transcript?: string } = {}) => spawnSync(process.execPath, [path.join(dir, hook)], {
   input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'seam', cwd: ROOT, transcript_path: transcript }),
   encoding: 'utf8', cwd: ROOT, env: { ...process.env, ...env },
 });
 const askOf = (r: { stdout: string }): { permissionDecision?: string; permissionDecisionReason: string } | null => { try { return JSON.parse(r.stdout).hookSpecificOutput; } catch { return null; } };
-test('seam: without shell-writes.js a safe command runs unasked and a harmful one asks, naming the harm', () => {
-  const REPAIR = /shell-writes\.js is missing beside guard-[\w-]+\.js, so this guard read the text only; \/alfred-code:update repairs the install\.\)$/;
+test('seam: without shell-writes.mts a safe command runs unasked and a harmful one asks, naming the harm', () => {
+  const REPAIR = /shell-writes\.mts is missing beside guard-[\w-]+\.js, so this guard read the text only; \/alfred-code:update repairs the install\.\)$/;
   const WIPE = /recursively deletes the root, the home dir, the current or parent dir or everything in it.*Recommended: deny\./;
   const DROP = /drops uncommitted changes or a stash for good\. Recommended: approve if git status and git stash list show nothing you want to keep, else deny\./;
   const SHARED = /force-pushes or deletes a shared branch \(main, master, develop\).*Recommended: deny, unless you meant to rewrite it\./;
@@ -322,7 +322,7 @@ test('seam: without shell-writes.js a safe command runs unasked and a harmful on
   }
 });
 
-test('seam: without shell-writes.js a lone print of .env runs unasked where the masker covers it, a piped one asks', () => {
+test('seam: without shell-writes.mts a lone print of .env runs unasked where the masker covers it, a piped one asks', () => {
   const transcript = path.join(TMP, 'masked.jsonl');
   fs.writeFileSync(transcript, '{"type":"user","version":"9.9.9"}\n');
   for (const c of ['cat .env', 'grep KEY .env']) {
@@ -335,13 +335,13 @@ test('seam: without shell-writes.js a lone print of .env runs unasked where the 
   assert.match(piped.permissionDecisionReason, /prints a secret file into another command, and the masker covers only a print that stands alone/);
 });
 
-test('seam: without shell-writes.js the commit guard asks nothing on a merge once its publish half is switched off', () => {
+test('seam: without shell-writes.mts the commit guard asks nothing on a merge once its publish half is switched off', () => {
   const r = rawCall(NO_SHELL, 'guard-ungated-commit.js', 'gh pr merge 3', { env: { ALFRED_CODE_HOOKS_OFF: 'guard-ungated-commit:push' } });
   assert.strictEqual(r.status, 0);
   assert.strictEqual(askOf(r), null);
 });
 
-test('seam: without shell-writes.js the dispatcher passes an ask through, every reason named, and a safe command unasked', () => {
+test('seam: without shell-writes.mts the dispatcher passes an ask through, every reason named, and a safe command unasked', () => {
   const both = rawCall(NO_SHELL, 'shell-guards.js', 'git push -f origin main && rm -rf ~');
   assert.strictEqual(both.status, 0, both.stderr.slice(0, 160));
   const a = askOf(both);
@@ -356,7 +356,7 @@ test('seam: without shell-writes.js the dispatcher passes an ask through, every 
 test('seam: the missing-helper reader is one text in each guard that carries it', () => {
   const block = (file: string) => {
     const text = fs.readFileSync(path.join(HOOKS, file), 'utf8');
-    const from = text.indexOf('// A missing shell-writes.js (only on a broken install)');
+    const from = text.indexOf('// A missing shell-writes.mts (only on a broken install)');
     const to = text.indexOf('\n};\n', text.indexOf('const gitVerb', from));
     assert.ok(from >= 0 && to > from, `${file} carries the reader`);
     return text.slice(from, to);
@@ -364,7 +364,7 @@ test('seam: the missing-helper reader is one text in each guard that carries it'
   const [first, ...rest] = ['guard-catastrophic-rm.js', 'guard-protected-force-push.js', 'guard-ungated-commit.js'].map(block);
   for (const other of rest) assert.strictEqual(other, first, 'the copies are identical');
 });
-test('seam: without shell-writes.js the read guard keeps judging (degraded) and the secret guard keeps the Read and the literal check', () => {
+test('seam: without shell-writes.mts the read guard keeps judging (degraded) and the secret guard keeps the Read and the literal check', () => {
   const r = rawCall(NO_SHELL, 'guard-read-whole-file.js', READ_BODY);
   assert.strictEqual(verdictOf(r), 'ask', `the read guard still judges a plain read: ${r.stdout}${r.stderr}`);
   // the secret guard's core reads its words through the module: without it only a print of a secret file asks (above),

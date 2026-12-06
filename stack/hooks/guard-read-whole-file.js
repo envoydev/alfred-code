@@ -211,10 +211,10 @@ const expandWith = (assigns, s) => String(s).replace(/\$\{([A-Za-z_]\w*)\}|\$([A
 // which node on win32 resolves against the CURRENT drive instead - the same falsehood that made
 // the cross-project guard block a session's own temp cleanup. Translate before resolving; off
 // Windows the spelling is a real POSIX path and is never touched.
-// The translation is shell-writes.js's one home (2.1.5 M8); without the module a path is taken as written.
+// The translation is shell-writes.mts's one home (2.1.5 M8); without the module a path is taken as written.
 /** @type {(p: unknown) => string} */
 let nativePath = (p) => String(p);
-try { ({ nativePath } = require(pathMod.join(__dirname, 'shell-writes.js'))); } catch { /* an install without it */ }
+try { ({ nativePath } = require(pathMod.join(__dirname, 'shell-writes.mts'))); } catch { /* an install without it */ }
 // A git object a command prints whole (`git show HEAD:src/a.ts`, `:src/a.ts`), read once and sized as the file it is
 // (audit 2026-10-30 HK-19): its spelling is the key the size and line checks below look up before the disk.
 /** @type {Map<string, { lc: number, bytes: number }>} */
@@ -422,10 +422,10 @@ const input = payload.tool_input || {};
 // A heredoc body is DATA, not shell: a plan or checklist that merely DESCRIBES a dangerous command
 // is inert text, and matching it blocks a document write for its own prose (reproduced). Blank the
 // payload spans, keeping the character count so any index into the command still holds - with
-// shell-writes.js's blanker, which keeps each heredoc's FIRST line: `cat <<'EOF'; cat big.ts` runs its
+// shell-writes.mts's blanker, which keeps each heredoc's FIRST line: `cat <<'EOF'; cat big.ts` runs its
 // dump on that line, and blanking the whole match hid it (2.1.6 K1).
 /** @type {(c: string, known?: Heredoc[]) => string} */
-let blankHeredocs = (c) => c; // a copy that runs before shell-writes.js lands blanks nothing and judges every body as code
+let blankHeredocs = (c) => c; // a copy that runs before shell-writes.mts lands blanks nothing and judges every body as code
 /** @type {(c: string) => Heredoc[]} */
 let heredocsOf = () => [];
 /** @type {(c: string, h: Heredoc) => string} */
@@ -438,7 +438,7 @@ let heredocSubstitutions = () => [];
 let commandIndex = () => 0;
 /** @type {(t: string) => string} */
 let groupsAsCuts = (t) => t;
-try { ({ blankHeredocs, heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, commandIndex, groupsAsCuts } = require(pathMod.join(__dirname, 'shell-writes.js'))); } catch { /* an install without it */ }
+try { ({ blankHeredocs, heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, commandIndex, groupsAsCuts } = require(pathMod.join(__dirname, 'shell-writes.mts'))); } catch { /* an install without it */ }
 // A heredoc FED TO A SHELL is commands, the same as `sh -c '<script>'` (2.1.6): measured, `bash <<'EOF'` around a `cat`
 // of a 1,000-line file passed, its body blanked as data. That body comes back in place, its own heredocs blanked in turn
 // (and read back when a shell reads them), unless the shell's output is bounded by a filter or sent into a file.
@@ -787,7 +787,7 @@ function writeTargets(text) {
   // `perl -e` - never a redirect (audit 2026-10-10, session f10cb06a: the notice named typescript-conventions.md off one).
   /** @type {Array<[number, number]>} */
   let quoted = [];
-  try { quoted = require(pathMod.join(__dirname, 'shell-writes.js')).quotedSpans(text); } catch { quoted = []; }
+  try { quoted = require(pathMod.join(__dirname, 'shell-writes.mts')).quotedSpans(text); } catch { quoted = []; }
   /** @param {number} i */
   const inQuotes = (i) => quoted.some(([a, b]) => i >= a && i < b);
   // stdout into a path. A leading fd (`2>`, `&>`) and an fd target (`>&2`) are not a file write.
@@ -860,7 +860,7 @@ function announceRules(text, extra = [], cds = []) {
   const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
   const roots = root ? [...new Set([pathMod.resolve(root), real(pathMod.resolve(root))])] : [];
   // A target is resolved where the shell stands when it is written: after `cd /tmp && cat > x.ts` the write is in /tmp,
-  // never the project (audit 2026-10-10, session 49cb4b82). `cds` are shell-writes.js's, indexed into the same text.
+  // never the project (audit 2026-10-10, session 49cb4b82). `cds` are shell-writes.mts's, indexed into the same text.
   /** @param {number} at */
   const cdBefore = (at) => {
     let d = null;
@@ -1066,7 +1066,7 @@ function wholeFiles(seg, command, hseg = seg) {
   stages.push(seg.slice(from));
   for (const stage of stages) {
     const words = stage.match(/"[^"]*"|'[^']*'|\S+/g) || [];
-    const k = commandIndex(words); // past a body's keyword, a group's opener, assignments and shell-writes.js's one wrapper list (seam M2, delta 1); tidies `words` in place
+    const k = commandIndex(words); // past a body's keyword, a group's opener, assignments and shell-writes.mts's one wrapper list (seam M2, delta 1); tidies `words` in place
     const verb = unq(words[k] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
     /** @type {string[]} */
     const stdin = [];
@@ -1085,8 +1085,8 @@ function wholeFiles(seg, command, hseg = seg) {
     if (verb === 'cat' || verb === 'tee') { files(stdin); continue; }
     if (verb === 'done') { if (readLoopEchoes(command)) files(stdin); continue; }
     if (verb === 'git') { files(gitPrinted(args.map(unq))); continue; }
-    // the one print-verb table (shell-writes.js PRINT_VERBS, audit 2026-10-30 a0 / HK-19: `shuf big.ts` passed); the
-    // table below stays for a shell-writes.js older than it
+    // the one print-verb table (shell-writes.mts PRINT_VERBS, audit 2026-10-30 a0 / HK-19: `shuf big.ts` passed); the
+    // table below stays for a shell-writes.mts older than it
     const printed = verb !== 'cat' && shellWrites && typeof shellWrites.printedFiles === 'function' ? shellWrites.printedFiles(verb, args.map(unq)) : null;
     if (printed) { if (!printed.bounded) files([...printed.files, ...stdin]); continue; }
     if (Object.prototype.hasOwnProperty.call(SIMPLE, verb)) { files([...parse(args, SIMPLE[verb], /^--(?:tabs|width|lines|key|output|separator|suffix)$/).ops, ...stdin]); continue; }
@@ -1389,16 +1389,16 @@ function spanFiles(seg, fseg) {
 // prints every one it lists: the glob sweep spelled as a command.
 const SUBST_SWEEP = /\b(?:cat|nl|tac|bat)\s+(?:-\w+\s+)*["']?(?:\$\(|`)\s*(?:find|fd|ls|git\s+ls-files|rg\s+--files)\b[^)`]*[)`]/;
 // ---- Shell matcher: a whole-file dump via cat/sed is the Read block routed around ----
-// SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.js's one list,
+// SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.mts's one list,
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
 // string `command` - and blanks no quoted span in the loop test below.
 /** @type {ShellWrites | null} */
 let shellWrites = null;
-try { shellWrites = require(pathMod.join(__dirname, 'shell-writes.js')); } catch { shellWrites = null; }
+try { shellWrites = require(pathMod.join(__dirname, 'shell-writes.mts')); } catch { shellWrites = null; }
 if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.command === 'string') {
   // Runs FIRST and on EVERY Bash call, not just the dump verbs: a grep, a build and a test run all
   // name the files whose conventions the session needs, and none of them reaches the checks below.
-  // ... plus the write targets shell-writes.js reads, an interpreter script's own writes among them (`p = '<file>'` then
+  // ... plus the write targets shell-writes.mts reads, an interpreter script's own writes among them (`p = '<file>'` then
   // `open(p, 'w')` in a `python3 - <<'EOF'` splice - audit 2026-10-10, session 81264f0d: 14 such edits drew no notice).
   try {
     /** @type {Array<[string, number]>} */
@@ -1462,7 +1462,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // later statement was read as the loop's body. Measured twice at ~88k tokens a block - the
   // capabilities skill's own grep-only loop followed by `; cat .mcp.json` was denied as a sweep.
   // The LOOP (I4, 2.1.4 audit) is read on a copy of the command whose quoted spans are blanked at the same
-  // length (shell-writes.js's reader), so an index into the copy is an index into the command: a `cat` inside a
+  // length (shell-writes.mts's reader), so an index into the copy is an index into the command: a `cat` inside a
   // quoted string is text the loop carries (an `echo "{...cat .env...}"` payload was denied as a sweep, twice in
   // one audit), and a `done` inside one ends nothing. It is a sweep only when a `cat` in its body reads the
   // loop VARIABLE and a gated extension names what that variable walks - in the `in` list or in the operand

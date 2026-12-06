@@ -16,7 +16,7 @@ import { isolateHookSuite, legacyBlock, verdictOf } from './hook-test-env.mts';
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-// The shell-writes.js loads stay lazy, at the cases that read it.
+// The shell-writes.mts loads stay lazy, at the cases that read it.
 const require = createRequire(import.meta.url);
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
@@ -333,7 +333,7 @@ test('guard-cross-project-write: a PowerShell <# #> block comment ends at #>, an
   assert.equal(ps(`<# it's a note > ${target} #>\necho ok`), 0, 'a redirect INSIDE the block comment writes nothing');
   // Bash ANSI-C quoting: `$'it\'s # x'` is ONE quoted word, so the `#` in it starts no comment - the command
   // reaches the quote parse exactly as it did at base, nothing blanked.
-  const { scanShell } = require('../stack/hooks/shell-writes.js') as typeof import('../stack/hooks/shell-writes.js');
+  const { scanShell } = require('../stack/hooks/shell-writes.mts') as typeof import('../stack/hooks/shell-writes.mts');
   const ansi = `echo $'it\\'s # x' > ${target}`;
   assert.strictEqual(scanShell(ansi).command, ansi, 'an ANSI-C string blanks nothing');
 });
@@ -348,10 +348,10 @@ test('guard-read-whole-file: a shell write to any delivery surface devops-conven
     assert.doesNotMatch(announce(`printf x > ${target}`, sid()), /devops-conventions\.md/, target);
 });
 
-test('the Git Bash mount-path translation has ONE home, shell-writes.js, which every path-resolving guard requires (2.1.5 M8)', () => {
+test('the Git Bash mount-path translation has ONE home, shell-writes.mts, which every path-resolving guard requires (2.1.5 M8)', () => {
   // It was inlined in five guards and pinned as a shared rule on the premise that 'each hook is a standalone
-  // file with no shared module' - shell-writes.js, hook-prelude.mts and hidden-chars.mts are exactly such modules.
-  const sw = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
+  // file with no shared module' - shell-writes.mts, hook-prelude.mts and hidden-chars.mts are exactly such modules.
+  const sw = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/c/Users/a/x.ts', 'win32')), 'C:\\Users\\a\\x.ts', 'a drive mount');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/cygdrive/d/work', 'win32')), 'D:\\work', 'a Cygwin mount');
   assert.strictEqual(sw.nativePath('/c/Users/a', 'darwin'), '/c/Users/a', 'off Windows the spelling is a real POSIX path');
@@ -361,8 +361,8 @@ test('the Git Bash mount-path translation has ONE home, shell-writes.js, which e
     assert.doesNotMatch(src, /const MOUNT_RE =/, `${f} keeps no inline copy`);
     // Destructured straight from the require, or from the module it binds first (guard-secret-value since audit
     // 2026-10-30 T2 takes shellVars and printedFiles from the same require).
-    assert.match(src, /nativePath \} = (?:require\([^)]*shell-writes\.js'\)\)|shellWrites\))/, `${f} requires it`);
-    if (/nativePath \} = shellWrites\)/.test(src)) assert.match(src, /shellWrites = require\([^)]*shell-writes\.js'\)\)/, `${f} binds shellWrites to shell-writes.js`);
+    assert.match(src, /nativePath \} = (?:require\([^)]*shell-writes\.mts'\)\)|shellWrites\))/, `${f} requires it`);
+    if (/nativePath \} = shellWrites\)/.test(src)) assert.match(src, /shellWrites = require\([^)]*shell-writes\.mts'\)\)/, `${f} binds shellWrites to shell-writes.mts`);
   }
   const rules = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'shared-rules.json'), 'utf8'));
   assert.ok(!JSON.stringify(rules).includes('"gitbash-mount-path"'), 'the pin that held the copies together is retired');

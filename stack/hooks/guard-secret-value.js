@@ -40,7 +40,7 @@ const pathMod = require('path');
 /** @typedef {{ stdout: string, stderr: string, isImage?: unknown }} ToolResponse - the shape `shaped` below verifies before any read of it */
 /** @typedef {{ token: string, host: string, seconds: number, kind: string, key: string }} ShortLink */
 /** @typedef {{ branch?: unknown, kind?: unknown, [field: string]: unknown }} LedgerDetail */
-/** @typedef {ReturnType<typeof import('./shell-writes.js').parseShell> & { cds: Array<{ index: number }> }} ParsedShell */
+/** @typedef {ReturnType<typeof import('./shell-writes.mts').parseShell> & { cds: Array<{ index: number }> }} ParsedShell */
 /**
  * @typedef {object} PreludeAsk - what hook-prelude.mts adds to its exports with Object.assign, which a type check does not read
  * @property {(payload: Payload, env: Env) => boolean} canAsk
@@ -994,15 +994,15 @@ function secretIn(file, window = null) {
 // Git Bash / MSYS spell a Windows path in POSIX mount form (`/c/Users/...`), which node on win32
 // resolves against the CURRENT drive instead. Translate before resolving; off Windows the spelling
 // is a real POSIX path and is never touched.
-// The translation is shell-writes.js's one home (2.1.5 M8); without the module a path is taken as written.
+// The translation is shell-writes.mts's one home (2.1.5 M8); without the module a path is taken as written.
 /** @type {(p: string) => string} */
 let nativePath = (p) => String(p);
 // homeDir: os.homedir() throws on Windows under an empty USERPROFILE, which crashed this guard at load (exit 1, open).
 const homeDir = () => { try { return os.homedir() || process.env.HOME || ''; } catch { return nativePath(process.env.HOME || ''); } };
 // The module itself too: its one variable reader (`shellVars`, audit 2026-10-30 a0) expands what KNOWN_VARS does not bind.
 // null while the module is absent: the shell route below reads `!shellWrites` before it uses any of it
-let shellWrites = /** @type {typeof import('./shell-writes.js')} */ (/** @type {unknown} */ (null));
-try { shellWrites = require(pathMod.join(__dirname, 'shell-writes.js')); ({ nativePath } = shellWrites); } catch { /* an install without it */ }
+let shellWrites = /** @type {typeof import('./shell-writes.mts')} */ (/** @type {unknown} */ (null));
+try { shellWrites = require(pathMod.join(__dirname, 'shell-writes.mts')); ({ nativePath } = shellWrites); } catch { /* an install without it */ }
 const HOME = homeDir();
 const accountDir = () => process.env.CLAUDE_CONFIG_DIR || pathMod.join(HOME, '.claude');
 // The variables a credential path is spelled with: `~`, $HOME, $USERPROFILE (the Windows spelling of the same
@@ -1065,7 +1065,7 @@ function expandPath(token) {
 }
 /** @type {Payload} */
 let payload; // set below; resolveFile reads its cwd
-// A `cd` earlier in the command moves the anchor for the words after it (namedBy, storeCarry: shell-writes.js anchorAt).
+// A `cd` earlier in the command moves the anchor for the words after it (namedBy, storeCarry: shell-writes.mts anchorAt).
 // The default anchors stay in the list - a cd this guard cannot follow leaves the judgement exactly where it was.
 /** @type {string | null} */
 let cwdAnchor = null;
@@ -2178,14 +2178,17 @@ function collectValues(p, every = true) {
     for (const { key, value, any } of valuesOf(file, { every: all })) add(key, value, source, file, all, any);
   };
   // 1. the files the command names, at the cwd, the project, each directory it names and each directory a cd leaves
-  let dirs = [cwd, project];
+  /** @type {(string | null)[]} */
+  const dirs = [cwd, project];
   try { const P = /** @type {ParsedShell} */ (shellWrites.parseShell(command)); dirs.push(...P.cds.map((c) => shellWrites.anchorAt(P.cds, c.index + 1, cwd))); } catch { /* no parse: the cwd and the project */ }
   const named = pathFragments(command).flatMap((f) => { try { return candidatePaths(f); } catch { return []; } });
   /** @param {string} d */
   const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
   for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < 16 && isDir(at)) dirs.push(at); }
-  dirs = [...new Set(dirs.filter(Boolean))];
-  for (const n of named) for (const d of pathMod.isAbsolute(n) ? [''] : dirs) take(pathMod.resolve(d, n), every, 'named');
+  /** @param {string | null} d @returns {d is string} */
+  const present = (d) => Boolean(d);
+  const dirList = [...new Set(dirs.filter(present))];
+  for (const n of named) for (const d of pathMod.isAbsolute(n) ? [''] : dirList) take(pathMod.resolve(d, n), every, 'named');
   // 2. the well-known files, 3. the stores and the key file, 4. credential-named variables
   /** @type {Record<string, string>} */
   const base = { home: HOME, config: accountDir(), project };
@@ -2316,12 +2319,12 @@ const presenceHint = (file) =>
   `Read it for PRESENCE: node "${__filename}" --presence "${file}" [KEY ...]  ->  KEY=set (N chars) | empty | absent.\n` +
   `Every value masked: node "${__filename}" --redacted "${file}". The user sets values by hand; a value a .mcp.json\n` +
   `expands (\`\${NAME}\`) belongs in the ACCOUNT settings file (~/.claude/settings.json), never a project one.\n` + runHint(file);
-// SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.js's one list,
+// SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.mts's one list,
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
 // string `command` - so a protective gate never goes quiet for want of a module.
 /** @type {(name?: unknown) => boolean} */
 let isShellTool = () => typeof input.command === 'string';
-try { ({ isShellTool } = require(pathMod.join(__dirname, 'shell-writes.js'))); } catch { /* see above */ }
+try { ({ isShellTool } = require(pathMod.join(__dirname, 'shell-writes.mts'))); } catch { /* see above */ }
 // SHORT-LIVED LINKS (hook-prelude.mts shortLivedLinks, the user's ruling 2026-10-14): a token in a link's query whose
 // link states an hour or less - a Jira media `?token=<JWT>`, an S3 presigned URL - is that link's own capability, and a
 // FETCH of it sends it only to the host that issued it. So a command whose every step naming such a token is a fetch OF
@@ -2399,7 +2402,7 @@ const ENGINE_NAMES = ['secrets-run', 'secret-chain'];
 const isEngine = (f) => ENGINE_NAMES.includes(baseOf(f).replace(/(-command)?\.(js|mts)$/i, ''));
 /** @param {string} f */
 const isStoreName = (f) => { const b = baseOf(f); return b === LEGACY_SECRETS_FILE || b === KEY_FILE || (b === SECRETS_FILE && isDataRootSecrets(f)); };
-// One command's words, read once by shell-writes.js's own readers: its command words in order, each with the text and
+// One command's words, read once by shell-writes.mts's own readers: its command words in order, each with the text and
 // parse it stands in (`sh`, where its redirects and cd anchors come from). A SHELL's inline script - `bash -c '...'`, a
 // heredoc or here-string into a shell, `eval`, behind any wrapper - is commands too (`carriedScripts`, one level; a
 // runtime's is not read). No script file is read. Without the module, or when the reader fails, nothing is named (the seam).
@@ -2558,7 +2561,7 @@ if (isShellTool(payload.tool_name)) {
       'Per alfred-security.md a secret never passes through a tool call or the chat: the user puts it\n' +
       'in the file by hand, or runs a copy-ready command in their own terminal (getpass, not an argument).\n');
   }
-  // Without shell-writes.js the reader names no store, `.env` or key file, so the raw words are read here: only a command
+  // Without shell-writes.mts the reader names no store, `.env` or key file, so the raw words are read here: only a command
   // that can leak a secret file's values the masker cannot cover asks - an encoder or comparison in the same pipeline
   // (its output is the values transformed), a send off the machine, or a print in the mode no masker covers (coreMode);
   // a copy, a move, a presence check or a template (`.env.example`) runs unasked (the user's ruling, 2026-11-19, on the
@@ -2595,7 +2598,7 @@ if (isShellTool(payload.tool_name)) {
     }
     if (leak) {
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask',
-        permissionDecisionReason: `${leak}. Recommended: deny; the guard's --presence reads the file without its values. (shell-writes.js is missing beside ${pathMod.basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
+        permissionDecisionReason: `${leak}. Recommended: deny; the guard's --presence reads the file without its values. (shell-writes.mts is missing beside ${pathMod.basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
     }
     process.exit(0);
   }

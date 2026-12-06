@@ -1102,7 +1102,7 @@ test('guard-ungated-commit: every spelling of an alias call is expanded (2.1.6 r
 
 // 2.1.6 re-verify 3 R3-M4: the git option regexes backtracked exponentially - `git` + 36 x ' -c' + '; git push' took 67s
 // through the hook and 24 x ' --git-dir' timed out, stalling every shell call. The options are walked word by word now
-// (shell-writes.js gitCalls), in the one call finder both guards read. The bound is a sanity check ten times the 1s the
+// (shell-writes.mts gitCalls), in the one call finder both guards read. The bound is a sanity check ten times the 1s the
 // review asked for, spawn included, so a loaded machine never flips it; the exponential form took minutes.
 test('guard-ungated-commit: a run of git options is walked, not matched - 40 x -c and 40 x --git-dir before a push gate, well inside a sanity bound (2.1.6 re-verify 3 R3-M4)', () => {
   const { dir } = aliasRepo({});
@@ -2307,7 +2307,7 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   const consent = gateWith(dir, 'git push', { transcript_path: consentTp });
   assert.equal(consent.status, 0, `the answered: consent reads every answer, a hook's too\n${consent.stderr}`);
   // a prelude older than this gate (no byUser) reads no answer as a person's - a gate with no prelude at all judges
-  // nothing, since shell-writes.js needs it (its stated fail-open)
+  // nothing, since shell-writes.mts needs it (its stated fail-open)
   const older = fs.mkdtempSync(path.join(TMP, 'older-prelude-'));
   fs.cpSync(HOOKS, older, { recursive: true });
   const preludeCopy = path.join(older, 'hook-prelude.mts');

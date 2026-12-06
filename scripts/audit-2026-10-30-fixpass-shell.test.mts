@@ -26,7 +26,7 @@ const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 const GUARD = path.join(HOOKS, 'guard-secret-value.js');
-const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
+const shell = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fixpass-shell-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
@@ -120,7 +120,7 @@ test('FB 2: every runner spelling is carried - a variable script, a node option 
 });
 
 // A copy of `events` that counts each element read: the expander's work on the assignments, a count of work, never time.
-function counted(events: unknown[]) {
+function counted<T>(events: T[]) {
   const box = { n: 0 };
   const proxy = new Proxy(events, { get(t, k, r) { if (typeof k === 'string' && /^\d+$/.test(k)) box.n++; return Reflect.get(t, k, r); } });
   return { proxy, box };

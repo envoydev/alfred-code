@@ -254,7 +254,7 @@ const SCRIPT_EXT_RE = /\.(?:bat|cmd|ps1|psm1|sh|bash)$/i;
 const DEPENDENCY_TREE_RE = /(?:^|[\/\\])(?:node_modules|vendor|\.venv|venv|\.nuget|__pycache__|\.git)(?:[\/\\]|$)/;
 const isBuildDirRead = (p) => BUILD_DIR_RE.test(p) && !(SCRIPT_EXT_RE.test(p) && !DEPENDENCY_TREE_RE.test(p));
 // The first file a dump verb names - the same read routed through the shell.
-// The shell route: Bash, PowerShell and Monitor (shell-writes.js SHELL_TOOLS - Monitor runs its command under Bash's rules; 2.1.5 final review R8).
+// The shell route: Bash, PowerShell and Monitor (shell-writes.mts SHELL_TOOLS - Monitor runs its command under Bash's rules; 2.1.5 final review R8).
 const isShellTool = (name) => name === 'Bash' || name === 'PowerShell' || name === 'Monitor';
 // A pipe's `| tail -40` or `| head -n +5` names no file: the option itself was taken as the path, and one compaction
 // re-read row printed '7 file(s)' for 1 (audit 2026-10-10, 516e653d: `-30`, `-20`, `-40` keyed as files). An option
@@ -3835,7 +3835,7 @@ const FIX_SHELL_WHAT_RE = /^(?:an in-place edit|an interpreter write|a shell red
 let shellWritesLib;
 function shellWrites() {
   if (shellWritesLib === undefined) {
-    try { shellWritesLib = require(path.join(__dirname, '..', 'stack', 'hooks', 'shell-writes.js')); } catch { shellWritesLib = null; }
+    try { shellWritesLib = require(path.join(__dirname, '..', 'stack', 'hooks', 'shell-writes.mts')); } catch { shellWritesLib = null; }
   }
   return shellWritesLib;
 }

@@ -54,7 +54,7 @@ interface Payload { tool_name?: string; tool_input?: Record<string, unknown> | n
 interface WiringRow { file?: unknown; matcher?: unknown; args?: unknown }
 interface LedgerFields { mode?: string; kind?: string; reason?: string; agent?: string | null; tool_use_id?: string | null; detail?: Record<string, unknown> }
 interface SeatWrite { what: string; matched: string }
-type ShellWrites = typeof import('./shell-writes.js');
+type ShellWrites = typeof import('./shell-writes.mts');
 type GitRead = NonNullable<ReturnType<ShellWrites['gitText']>>;
 interface Word { name: string; argv: string[] }
 interface Hso { permissionDecision?: string | undefined; permissionDecisionReason?: string | undefined; additionalContext?: string | undefined; updatedInput?: Record<string, unknown> | undefined; hookEventName?: string | undefined }
@@ -102,7 +102,7 @@ export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastro
 export const RUN_ORDER = [...GUARDS.filter((g) => PROTECTIVE.has(g)), ...GUARDS.filter((g) => !PROTECTIVE.has(g))];
 
 // ---- the wiring ---------------------------------------------------------------------------------
-// The manifest keeps one `<guard>.js::Bash|PowerShell|Monitor` row per guard (the shell route: shell-writes.js SHELL_TOOLS) - that is the catalog the walk
+// The manifest keeps one `<guard>.js::Bash|PowerShell|Monitor` row per guard (the shell route: shell-writes.mts SHELL_TOOLS) - that is the catalog the walk
 // selects from and the csv names. Both generators (the core entry's hooks block and the copy route's
 // settings.json) fold those rows into ONE dispatcher row, at the place of the first. The copy route
 // passes `listGuards`: a strict subset is named in the wiring's args, so a guard the selection left
@@ -580,7 +580,7 @@ function powershellWait(command: unknown): boolean
 // an analyzer, the integration reviewer, the security auditor, the evidence gatherer, an issue diagnoser - still carries
 // Bash, and a verifier's `git reset -q` unstaged a user's `git rm` (audit 2026-10-10). Keyed on the payload's
 // `agent_type`, bare or the house's own prefix (another plugin's seat of that name is not ours); implementers and
-// resolvers stay free. Each literal write target (shell-writes.js scanShell: a redirect, tee, cp / mv, rm, an in-place
+// resolvers stay free. Each literal write target (shell-writes.mts scanShell: a redirect, tee, cp / mv, rm, an in-place
 // edit, a PowerShell write cmdlet, a runtime's literal write) outside the OS temp dirs and `/dev`, and each git call that
 // moves the index, the working tree, a ref or a stash (gitMutates, plus the plumbing that does), is the seat's write.
 // A target the shell expands at run time (`> "$OUT"`, a computed interpreter path) cannot be judged and passes.
@@ -620,7 +620,7 @@ function readOnlySeatWrite(payload: Payload, command: string, cwd: string, sw: S
     // A git call in a repository of its own under the OS temp dir (a scratch clone, a temp export) is scratch: the
     // nearest `.git` is a directory there. A `.git` file - a worktree, a submodule - may share the project's refs, so it
     // is never scratch.
-    const ownScratchRepo = (d: string | undefined): boolean =>
+    const ownScratchRepo = (d: string | null | undefined): boolean =>
     {
         if (!d || !isScratch(d)) return false;
         for (let at = d; ; at = path.dirname(at))
@@ -669,7 +669,7 @@ export function ownChecks(stdin: Buffer): OwnChecks
     try { if (prelude && (prelude.standDown(SELF) || prelude.cursorStandDown(payload, import.meta.filename))) return out; }
     catch { /* gates unreadable: judged */ }
     let sw: ShellWrites;
-    try { sw = require('./shell-writes.js') as ShellWrites; }
+    try { sw = require('./shell-writes.mts') as ShellWrites; }
     catch { return out; }
     const root = process.env.CLAUDE_PROJECT_DIR || (typeof payload.cwd === 'string' && payload.cwd) || process.cwd();
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : root;
@@ -929,7 +929,7 @@ export function slowProbe(timings: Record<string, unknown>, totalMs: number): Le
 
 // ---- the sensitive runner's line (audit 2026-10-30 HK-01, the BLOCKER) ---------------------------------------------
 // `node <guard> --with-sensitive -- "<command line>"` runs its line through a shell with the store's values in its
-// environment, masking only those values' exact text in the output. shell-writes.js carries the line like `sh -c`, so
+// environment, masking only those values' exact text in the output. shell-writes.mts carries the line like `sh -c`, so
 // every guard reading through it judges the line already; the guards that keep a reader of their own - the secret guard
 // (`cat .env` raw: the masker knows only the store's values) and the read guard - judge each line here, as the command
 // it is. Their block, deny or rewrite of the line blocks the whole call: a rewrite cannot be spliced into the runner's
@@ -975,10 +975,10 @@ async function runnerResults(stdin: Buffer, guards: string[]): Promise<GuardResu
     const command = toolInput.command;
     if (!/with-sensitive/.test(command)) return [];
     let sw: ShellWrites;
-    try { sw = require('./shell-writes.js') as ShellWrites; }
+    try { sw = require('./shell-writes.mts') as ShellWrites; }
     catch { return []; }
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : (process.env.CLAUDE_PROJECT_DIR || process.cwd());
-    let lines: Array<{ text: string; cwd?: string }> & { unread?: boolean } = [];
+    let lines: ReturnType<ShellWrites['sensitiveRuns']> = [];
     try { lines = sw.sensitiveRuns(command, { cwd }); }
     catch { lines = []; }
     const out: GuardResult[] = [];

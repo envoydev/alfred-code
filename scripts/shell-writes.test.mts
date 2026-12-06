@@ -1,4 +1,4 @@
-// shell-writes.js is the parser every shell guard reads a command through - the cross-project guard, the commit guard,
+// shell-writes.mts is the parser every shell guard reads a command through - the cross-project guard, the commit guard,
 // the done gate. It reads script files from disk and expands git aliases, so the text it parses is as large as a
 // script a repo carries. 2.1.6 re-verify 3 (review-216-hooks.md): R3-M3 - the parsers grew quadratically on shapes real
 // scripts carry (a comment block, `$((y<<shift))`, an unterminated heredoc opener, nested `cd`, a run of redirects);
@@ -13,13 +13,14 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 isolateHookSuite();
 const require = createRequire(import.meta.url);
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
+const shell = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
 const prelude = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shell-writes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -152,11 +153,11 @@ test('the scan budget lives in hook-prelude.mts: characters scanned and depth, n
   assert.ok(r.unread.some((u: { path: string | null }) => u.path === path.join(dir, 'big.sh')), 'the script past the budget is unread');
 });
 
-test('the parsers are linear: no nested quantifier left in a regex shell-writes.js owns', () => {
+test('the parsers are linear: no nested quantifier left in a regex shell-writes.mts owns', () => {
   // star height over each regex LITERAL: a quantified group holding an unbounded quantifier is the shape that
   // backtracks (GIT_OPTS, CMD_POS). The literals come from a small tokenizer that skips comments and strings, so a slash
   // in prose or in '/' is never read as one; character classes and escapes are skipped inside each.
-  const src = fs.readFileSync(path.join(HOOKS, 'shell-writes.js'), 'utf8');
+  const src = fs.readFileSync(path.join(HOOKS, 'shell-writes.mts'), 'utf8');
   const literals = regexLiterals(src);
   assert.ok(literals.length > 40, `the tokenizer found the file's regexes (${literals.length})`);
   const nested = literals.filter((re) => starHeight(re) > 1).map((re) => re.slice(0, 80));
@@ -239,7 +240,7 @@ test('R4-m2: a 5MB script and a 7MB script are read, not unread', () => {
   for (const mb of [5, 7]) {
     const dir = scriptIn('big.sh', script(['echo N'], mb * 1024 * 1024));
     const r = shell.scanShell('bash big.sh', { cwd: dir });
-    if (r.unread.length) wrong.push(`${mb}MB: unread '${r.unread[0].why}'`);
+    if (r.unread.length) wrong.push(`${mb}MB: unread '${r.unread[0]?.why}'`);
   }
   assert.deepStrictEqual(wrong, []);
 });
@@ -698,7 +699,7 @@ test('audit 2026-10-30 a0: shellVars expands $NAME / ${NAME} / $HOME / $PWD / ~ 
 });
 
 test('audit 2026-10-30 a0: printedFiles - the ONE whole-file print verb table (HK-06, HK-19)', () => {
-  const pf = (cmd: string) => { const [verb, ...argv] = cmd.split(' '); const r = shell.printedFiles(verb, argv); return r && (r.bounded ? ['bounded', ...r.files] : r.files); };
+  const pf = (cmd: string) => { const [verb = '', ...argv] = cmd.split(' '); const r = shell.printedFiles(verb, argv); return r && (r.bounded ? ['bounded', ...r.files] : r.files); };
   for (const v of ['cat', 'tac', 'nl', 'rev', 'shuf', 'vis', 'sort', 'uniq', 'od', 'xxd', 'hexdump', 'base64', 'strings', 'paste', 'fold', 'fmt',
     'expand', 'unexpand', 'pr', 'column', 'zcat', 'gzcat', 'bzcat', 'xzcat', 'zstdcat'])
     assert.deepStrictEqual(pf(`${v} .env`), ['.env'], `${v} prints its operand whole`);
@@ -747,9 +748,9 @@ test('audit 2026-10-30 HK-01: the --with-sensitive runner is a carrier - its lin
 // written. The script reader dropped every backslash there and read a relative name inside the project (HK-14 passed).
 test('runtimeScripts: a double-quoted script keeps each backslash bash keeps, and loses each one bash undoes', () => {
   const [ps] = shell.runtimeScripts(`pwsh -Command "[IO.File]::WriteAllText('C:\\a\\sib\\f.txt', 'x')"`);
-  assert.strictEqual(ps.body, "[IO.File]::WriteAllText('C:\\a\\sib\\f.txt', 'x')", 'a backslash before a plain letter stays');
+  assert.strictEqual(ps?.body, "[IO.File]::WriteAllText('C:\\a\\sib\\f.txt', 'x')", 'a backslash before a plain letter stays');
   const [js] = shell.runtimeScripts('node -e "console.log(\\"a\\\\b\\$c\\")"');
-  assert.strictEqual(js.body, 'console.log("a\\b$c")', 'an escaped quote, backslash and dollar are undone');
+  assert.strictEqual(js?.body, 'console.log("a\\b$c")', 'an escaped quote, backslash and dollar are undone');
 });
 
 // E1-2c (inventory A): unlink, shred, trash and trash-put remove files like rm, so each operand is a write target;
@@ -1099,14 +1100,16 @@ test('review 15, 6: loop names cost the scan budget once', () => {
   assert.ok(shell.gitText(c, process.cwd()).calls.some((x) => x.sub === 'push'));
 });
 test('review 15, 7: a reader failure reaches every consumer as unread', () => {
-  const bad = { get cwd() { throw new RangeError('the reader broke'); } };
+  const bad = { get cwd(): string { throw new RangeError('the reader broke'); } };
   const out = shell.carriedScripts('bash -c "git push"', bad) as CarriedScripts;
   assert.ok(out.unread.length && out.unread.every((u) => u.force), 'the carried entry is forced');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r15-'));
-  const stub = path.join(dir, 'stub.js');
-  fs.writeFileSync(stub, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.js'))}); sw.gitText = (raw, cwd) => sw.failedRead(raw, cwd, new RangeError('x'));\n`);
+  const stub = path.join(dir, 'stub.mjs');
+  // an ES module's exports cannot be replaced from outside: a load hook appends the reassignment to the module's own source
+  const swapped = "\n;gitText = (raw, cwd) => failedRead(raw, cwd, new RangeError('x'));\n";
+  fs.writeFileSync(stub, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/stack/hooks/shell-writes.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(swapped)} } : r; } });\n`);
   // run in a project of its own, so a block row lands in the temp dir, never the checkout's ledger
-  const guard = (command: string) => verdictOf(spawnSync(process.execPath, ['-r', stub, path.join(HOOKS, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
+  const guard = (command: string) => verdictOf(spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, path.join(HOOKS, 'guard-protected-force-push.js')], { cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8' }));
   try {
     assert.strictEqual(guard('git push --force origin main'), 'ask', 'a failed read of a push blocks');
     assert.strictEqual(guard('npm test'), 0, 'a failed read naming no push passes');
@@ -1148,6 +1151,6 @@ test('review 16, 3: repeated same-name loops cost linear work', () => {
   assert.ok(g.calls.length <= 1000, `${g.calls.length} calls`);
 });
 test('stage 1 A4: the dead exports are gone', () => {
-  const sw = require('../stack/hooks/shell-writes.js') as typeof import('../stack/hooks/shell-writes.js');
+  const sw = require('../stack/hooks/shell-writes.mts') as typeof import('../stack/hooks/shell-writes.mts');
   assert.deepEqual(['anchorer', 'joinContinuations', 'RUNNER_FILE', 'COPY_VERBS'].filter((n) => n in sw), []);
 });

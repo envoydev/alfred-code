@@ -95,10 +95,10 @@ const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PA
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 
 // Git Bash / MSYS spell a Windows path in POSIX mount form; translate before any resolution.
-// The translation is shell-writes.js's one home (2.1.5 M8); without the module a path is taken as written.
+// The translation is shell-writes.mts's one home (2.1.5 M8); without the module a path is taken as written.
 /** @type {(p: unknown) => string} */
 let nativePath = (p) => String(p);
-try { ({ nativePath } = require(path.join(__dirname, 'shell-writes.js'))); } catch { /* an install without it */ }
+try { ({ nativePath } = require(path.join(__dirname, 'shell-writes.mts'))); } catch { /* an install without it */ }
 
 // A JSONC comment ends where the text says, never inside a string: a `"https://..."` value is no `//` comment.
 /** @param {string} s @returns {string} */
@@ -209,7 +209,7 @@ function appliedChange(ti, abs) {
 // The shell route's one reader (scanShell, carriedScripts, the copy plans); without it the shell route is not judged.
 /** @type {Shell} */
 let shell = /** @type {never} */ (null);
-try { shell = require(path.join(__dirname, 'shell-writes.js')); } catch { shell = /** @type {never} */ (null); }
+try { shell = require(path.join(__dirname, 'shell-writes.mts')); } catch { shell = /** @type {never} */ (null); }
 // The text every `s` script the command carries leaves of `before` ({ text, applied } - applied counts the scripts), or
 // null when one cannot be compiled. The guard switch-off half (SYS-01) reads an in-place edit so.
 /** @param {string} command @param {string} before @returns {{ text: string, applied: number } | null} */
@@ -847,7 +847,7 @@ function expandArchiveAsUnzip(argv) {
   return source ? [source] : [];
 }
 // `claude plugin disable|uninstall|remove` of the core, or `disable --all` (SYS-01b): read in the command and in every
-// script it carries (`bash -c '...'`), at a command position only (`shell-writes.js` `commandIndex`, past `sudo`, `env`
+// script it carries (`bash -c '...'`), at a command position only (`shell-writes.mts` `commandIndex`, past `sudo`, `env`
 // and the rest of the wrapper list; the binary by its path too), with heredoc bodies, comments and quoted text blanked
 // first - a commit message, a PR body or an `echo` naming the act is prose (the fresh review of 2026-11-03: a commit
 // message quoting the command asked). A later `claude plugin install|enable` of the core joined by `&&` alone, at the

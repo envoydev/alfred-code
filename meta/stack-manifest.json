@@ -1310,7 +1310,8 @@
       "layout.js",
       "mode-settings.js",
       "hook-prelude.js",
-      "fresh-session.js"
+      "fresh-session.js",
+      "shell-writes.js"
     ],
     "mcps": [
       "angular-cli",

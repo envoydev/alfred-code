@@ -7,7 +7,7 @@
 // prose the model can skip. Reads the tool-call JSON on stdin; exit 2 blocks
 // (stderr fed back to the model), exit 0 allows.
 //
-// Scope is deliberately narrow - it fires ~never in normal work. The command is read by shell-writes.js's
+// Scope is deliberately narrow - it fires ~never in normal work. The command is read by shell-writes.mts's
 // `gitText`, the one reader every git guard shares (2.1.6 seam review M3): a `git push` counts only as a COMMAND WORD
 // (`echo "git push --force"` is text), past any wrapper (`timeout 60`, `env A=1`, `nohup`, `sudo`, `xargs`), a `git -C dir`
 // or `-c k=v`, inside `if` / `for` bodies, `bash -c '...'`, a heredoc or here-string into a shell, `eval`, a script FILE a
@@ -100,8 +100,8 @@ if (require.main === module) {
 // (askUnread).
 /** @type {ShellWrites} */
 let shellWrites = /** @type {never} */ (null);
-try { shellWrites = /** @type {ShellWrites} */ (/** @type {unknown} */ (require('./shell-writes.js'))); } catch { /* askUnread, once the command is read */ }
-// A missing shell-writes.js (only on a broken install): this guard has no reader, so it reads the raw text alone. A
+try { shellWrites = /** @type {ShellWrites} */ (/** @type {unknown} */ (require('./shell-writes.mts'))); } catch { /* askUnread, once the command is read */ }
+// A missing shell-writes.mts (only on a broken install): this guard has no reader, so it reads the raw text alone. A
 // command that can break something it cannot undo goes to the user's permission prompt with that harm named and an
 // honest recommendation; every other command runs as before. Never a block, and never a prompt for a command that is
 // safe: the guard is there to help the task along, not to stall it (the user's ruling, 2026-11-19, on the hooks
@@ -112,7 +112,7 @@ function askUnread(command, judge)
     const harm = judge(command);
     if (!harm) process.exit(0);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask',
-        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.js is missing beside ${require('path').basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
+        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.mts is missing beside ${require('path').basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
     process.exit(0);
 }
 // One command's words per segment, read off the raw text: a split on && || ; & | and newlines, quotes dropped from a

@@ -891,7 +891,7 @@ test('hook-blocks: a root-cause probe is resolved against the transcript after t
 
 test('hook-blocks: a shell fix through Monitor is a fix, like one through Bash (2.1.5 final review R8)', () => {
   // The analyzer read the shell route as Bash|PowerShell while every shell guard reads Bash|PowerShell|Monitor
-  // (shell-writes.js SHELL_TOOLS) - a Monitor edit after a red run read as 'no fix after'.
+  // (shell-writes.mts SHELL_TOOLS) - a Monitor edit after a red run read as 'no fix after'.
   const dir = tmp();
   const red = { content: 'Exit code 1\nnot ok 1', is_error: true };
   const file = fixture(dir, [

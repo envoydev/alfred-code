@@ -33,7 +33,7 @@ const path = require('path');
 
 /** @typedef {typeof import('./docs.js')} Docs */
 /** @typedef {typeof import('./layout.mts')} Layout */
-/** @typedef {typeof import('./shell-writes.js')} ShellReader */
+/** @typedef {typeof import('./shell-writes.mts')} ShellReader */
 /** @typedef {import('child_process').ExecFileSyncOptionsWithBufferEncoding} GitOptions */
 /** @typedef {'block' | 'gate' | 'ask'} Part The switchable parts of this hook. */
 /** @typedef {{ old_string?: string | undefined, new_string?: string | undefined, oldText?: string | undefined, newText?: string | undefined }} ToolEdit */
@@ -468,7 +468,7 @@ const emit = (event, text) => {
   if (event === 'SessionStart') startNote = '';
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: body } }));
 };
-// SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.js's one list,
+// SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.mts's one list,
 // shipped beside this hook on both routes. Judging only `Bash` left the first-change gate open on every Windows
 // session and earned a doc read through PowerShell no consult credit; a copy that runs before the module lands
 // judges the file tools alone.
@@ -476,7 +476,7 @@ const emit = (event, text) => {
 let isShellTool = () => false;
 /** @type {ShellReader | null} */
 let shellReader = null;
-try { shellReader = require(path.join(__dirname, 'shell-writes.js')); ({ isShellTool } = /** @type {ShellReader} */ (shellReader)); } catch { /* see above */ }
+try { shellReader = require(path.join(__dirname, 'shell-writes.mts')); ({ isShellTool } = /** @type {ShellReader} */ (shellReader)); } catch { /* see above */ }
 // A navigation server's two edit tools (Serena's, I12): each changes a source file, named in `tool_input.relative_path`
 // (toolPaths reads it), so its first change is held like an Edit's. The stack ships no server (2026-10-24): the tools are
 // matched by name under whatever server the user registered.
@@ -1330,7 +1330,7 @@ function toolPaths(input, root) {
   return [...new Set(out.map((p) => toPosix(path.relative(root, path.resolve(root, p)))).filter((p) => p && !p.startsWith('..')))];
 }
 
-// The paths a shell command WRITES, not every path it mentions: shell-writes.js's own reading (redirects, tee, in-place
+// The paths a shell command WRITES, not every path it mentions: shell-writes.mts's own reading (redirects, tee, in-place
 // sed/perl, cp/mv, rm/mkdir/touch, an interpreter's script), so this hook and the guards never disagree on what a write is,
 // plus the writers only a source project cares about (a migration, a scaffold, a patch, dd). `grep -n X src/... 2>/dev/null`
 // writes nothing, and neither does `dotnet test tests/Api > run.log`. A write whose target cannot be named counts as a

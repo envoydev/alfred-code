@@ -507,7 +507,7 @@ function shortStepSince(from, payback = 0) {
   } catch { /* unreadable - not stated */ }
   return '';
 }
-// The hold waits for WORK: a shell command that writes nothing (no write target, no git write, by shell-writes.js's
+// The hold waits for WORK: a shell command that writes nothing (no write target, no git write, by shell-writes.mts's
 // reader) is the reading a question needs, so it passes and keeps the hold standing - on the idle route (audit 2026-10-11
 // SD11) and the compaction route alike (audit 2026-10-20 C12, add5a91e: the first call after a compaction, a read-only
 // `cat COMPACT-STATE; grep`, was denied before any post-compaction context could be read - the next call would have read
@@ -515,7 +515,7 @@ function shortStepSince(from, payback = 0) {
 /** @param {unknown} command */
 function writesNothing(command) {
   try {
-    const sw = require(nodePath.join(__dirname, 'shell-writes.js'));
+    const sw = require(nodePath.join(__dirname, 'shell-writes.mts'));
     const scan = sw.scanShell(String(command || ''));
     return !!String(command || '').trim() && !scan.targets.some((/** @type {{ raw?: unknown }} */ t) => t.raw !== '/dev/null') && !(scan.gitWrites && scan.gitWrites.length)
       && !(scan.unread && scan.unread.length);

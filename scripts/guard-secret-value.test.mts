@@ -1709,7 +1709,7 @@ test('swap 1 core: a rev:path word names its file like an option\'s =value side'
   statuses(['git show HEAD:.env'], {}, 0);
 });
 
-// A SHELL's inline script is shell words, and shell-writes.js already carries it (`carriedScripts`): on a host with no
+// A SHELL's inline script is shell words, and shell-writes.mts already carries it (`carriedScripts`): on a host with no
 // masker `bash -c 'cat .env'` is the same read as `cat .env`. A runtime's inline script stays unread (the test above).
 test('swap 1 core: a shell\'s inline script is read like the command - bash -c, a wrapper, a heredoc, a here-string, eval', () => {
   statuses(["bash -c 'cat .env'", "bash -lc 'cat config/creds.json'", "sudo bash -c 'cat .env'", "timeout 30 sh -c 'cat .env'", "bash <<'EOT'\ncat .env\nEOT", "bash <<< 'cat .env'",

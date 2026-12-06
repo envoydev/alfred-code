@@ -38,7 +38,7 @@
 // A block is one JSON verdict (ask or deny) on stdout, exit 0 - exit 2 only on a Cursor deny; no output = allow. Fail-open on anything unparseable, on a root
 // that cannot be resolved, and on a target that cannot be judged (an unexpanded variable, a
 // relative path after `cd -` or `cd $DIR`).
-// The command is read through shell-writes.js `scanShell`: a wrapper, `bash -c '...'`, `eval`, a heredoc into a shell, a
+// The command is read through shell-writes.mts `scanShell`: a wrapper, `bash -c '...'`, `eval`, a heredoc into a shell, a
 // script FILE a shell runs and a git alias are read as what they run, and what the reader cannot read is asked, never
 // passed (below). A target word is expanded by the module's one expander first (audit 2026-10-30 HK-13): `$HOME`,
 // `${HOME}`, `~`, `$USERPROFILE` / `$env:USERPROFILE`, `$PWD` after a followed cd, `$CLAUDE_PROJECT_DIR`, a name the
@@ -239,12 +239,12 @@ if (!root || !fs.existsSync(root)) process.exit(0); // no resolvable root - noth
 // the mis-resolve is pinned in this hook's tests through path.win32). Translate the mount form to
 // the drive form before ANY resolution. Off Windows that same spelling is a real POSIX path and is
 // never touched.
-// The translation is shell-writes.js's one home (2.1.5 M8); without the module a path is taken as written.
+// The translation is shell-writes.mts's one home (2.1.5 M8); without the module a path is taken as written.
 /** @type {(p: unknown) => string} */
 let nativePath = (p) => String(p);
 /** @type {((p: unknown, anchor?: string | null) => string) | null} */
 let resolveOn = null;
-try { ({ resolveOn, nativePath } = require(path.join(__dirname, 'shell-writes.js'))); } catch { /* an install without it */ }
+try { ({ resolveOn, nativePath } = require(path.join(__dirname, 'shell-writes.mts'))); } catch { /* an install without it */ }
 // The NATIVE realpath returns the on-disk letter case (and a Windows 8.3 short name in full); the JS one keeps
 // the case it is given, so `c:\...\proj\x.ts` against a root spelled `C:\...` read as outside (2.1.5 M9). A path
 // that does not exist yet has no on-disk case, so on win32 the compare below folds case as well.
@@ -266,7 +266,7 @@ const realExisting = new Map(); // a folder -> its real path, or null when it do
 function realish(p) {
   const key = String(p);
   if (realishSeen.has(key)) return /** @type {string} */ (realishSeen.get(key));
-  // `/` from a C: project is C:\, whatever drive this hook process started on (shell-writes.js resolveOn)
+  // `/` from a C: project is C:\, whatever drive this hook process started on (shell-writes.mts resolveOn)
   const abs = resolveOn ? resolveOn(p, ROOT) : path.resolve(nativePath(p));
   const chain = [abs]; // abs, its parent, ... up to the deepest folder the cache knows EXISTS, or the filesystem root
   /** @param {string} d */
@@ -1058,14 +1058,14 @@ if (FS_WRITE_TOOL.test(String(tool || ''))) {
   process.exit(0);
 }
 
-// What the command WRITES is parsed in shell-writes.js beside this hook - the heredoc blanking, the
+// What the command WRITES is parsed in shell-writes.mts beside this hook - the heredoc blanking, the
 // quoted spans, the write-shaped verbs and the interpreter scripts - shared with the done gate in
 // guard-stop-contract.js, which counts the same targets as source edits. It ships with this hook on
 // both routes; a copy that runs before it lands judges no shell command rather than crash.
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is that module's one list.
-/** @type {typeof import('./shell-writes.js')} */
+/** @type {typeof import('./shell-writes.mts')} */
 let shell;
-try { shell = require(path.join(__dirname, 'shell-writes.js')); } catch { process.exit(0); }
+try { shell = require(path.join(__dirname, 'shell-writes.mts')); } catch { process.exit(0); }
 if (!shell.isShellTool(tool)) process.exit(0);
 // PowerShell's path separator is the backslash and its escape the backtick (audit 2026-10-20, the hooks track's minor list:
 // `..\sib\x` named no parent on a POSIX host and passed) - read as `/`, as the config guard reads it.
@@ -1085,7 +1085,7 @@ const anchorAt = (index) => shell.anchorAt(scan.cds, index, SHELL_CWD, anchorNor
 // THE READ HALF on the shell route (the judging is cross-read.mts `shellReadHits`): the units are the command itself and each
 // script it carries - a heredoc or here-string into a shell, a `-c` string, a piped-in script, a script file - down to the
 // depth the shared reader scans (`SCAN_LIMITS.depth`, cross-read.mts `scriptUnits`: at most eight scripts, each once) - and the
-// bodies a runtime is handed. All come from the one scan above (shell-writes.js `scanShell`: `cmds`, `carried` with the
+// bodies a runtime is handed. All come from the one scan above (shell-writes.mts `scanShell`: `cmds`, `carried` with the
 // `carried` and `runtimes` of each, `runtimes`), so no script file is read, parsed or charged to the scan budget a second time.
 function shellReadHits() {
   // @ts-expect-error - crossRead is null only with the read half off (readHalfOff), so shellReadHits is never called
@@ -1247,12 +1247,12 @@ function readAsked(word, index) {
 function judgeDatabaseAndInterpreterCalls() {
   for (const cmd of scan.cmds || []) {
     for (let k = 0; k < cmd.cands.length; k++) {
-      const cand = cmd.cands[k];
+      const cand = /** @type {(typeof cmd.cands)[number]} */ (cmd.cands[k]);
       const next = cmd.cands[k + 1];
       const isSqlite = SQLITE_VERB.test(cand.name);
       if (!isSqlite && !INTERPRETER_VERB.test(cand.name)) continue;
       if (next && next.chain.includes(cand.name)) continue;
-      const index = cmd.words[cand.at].s;
+      const index = /** @type {{ s: number }} */ (cmd.words[cand.at]).s;
       const argv = argvOf(cmd, cand, next).filter((word) => !isVar(word));
       if (isSqlite) {
         const target = sqliteTarget(argv);

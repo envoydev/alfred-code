@@ -203,7 +203,7 @@ function argEntries(name: string, words: readonly ShellWord[], dequote: Dequote,
   return out;
 }
 
-// The words of a parsed shell command (shell-writes.js parseShell's `cmds`) that can name a path to read, in order, each
+// The words of a parsed shell command (shell-writes.mts parseShell's `cmds`) that can name a path to read, in order, each
 // { text, index, search, scanned }: the arguments of every command word - a wrapper's own options left out, so find's roots
 // count when it runs another command with `-exec` - an input redirect's target, a here-string's text and each absolute,
 // `~` or `$HOME` stretch inside a script word of a runtime or a database client's argument. `echo` and `printf` are

@@ -35,7 +35,7 @@
 // narrow. Ceiling: a filter under `!` (`! -name x`) is still read as narrowing, though it deletes all but x.
 // A PowerShell `Get-ChildItem <target> | Remove-Item` with `-Recurse` on either side is judged by the same target
 // set (the lister's path is the target, a `-Filter` / `-Include` / `-Exclude` narrows it).
-// The command is read by shell-writes.js's `gitText`, the one reader every git guard shares (2.1.6 seam review M3): a
+// The command is read by shell-writes.mts's `gitText`, the one reader every git guard shares (2.1.6 seam review M3): a
 // verb counts only as a COMMAND WORD, past a wrapper (`timeout 5`, `sudo`, `nohup`, `env A=1`), inside `if` / `for` bodies,
 // `bash -c '...'`, a heredoc or here-string into a shell, `eval`, a script FILE a shell runs and a git alias, each from the
 // directory a leading `cd` moved it to. Out of model (an honest mistake never writes these): a target a substitution
@@ -79,8 +79,8 @@ const path = require('path');
 /** @typedef {(argv: string[]) => string} GitRun */
 /** @typedef {(argv: string[], opts?: import('child_process').ExecFileSyncOptions) => [string, string[], import('child_process').ExecFileSyncOptions]} GitSafe */
 /** @typedef {{ STASH_ROW_RE: RegExp, TREE_ROW_RE: RegExp, discardCleared: (request: object) => unknown }} Consent */
-/** @typedef {{ sub?: string | null | undefined, argv?: string[] | undefined, at?: number | undefined }} GitCall */
-/** @typedef {Omit<NonNullable<ReturnType<typeof import('./shell-writes.js').gitText>>, 'calls' | 'callDir'> & { calls: GitCall[], callDir: (call: GitCall) => string }} GitRead */
+/** @typedef {import('./shell-writes.mts').GitCall} GitCall */
+/** @typedef {Omit<import('./shell-writes.mts').GitText, 'callDir'> & { callDir: (call: GitCall) => string }} GitRead */
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
@@ -109,11 +109,11 @@ const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs
 
 // The reader every git guard shares (heredoc bodies are data there, carried scripts are shell); never a second, weaker
 // reader here - without it the command is asked about below (askUnread).
-/** @type {typeof import('./shell-writes.js')} */
+/** @type {typeof import('./shell-writes.mts')} */
 // @ts-expect-error - null until the require below; a missing module reaches no reader, since main() asks (askUnread) before one runs
 let shellWrites = null;
-try { shellWrites = require('./shell-writes.js'); } catch { /* askUnread, once the command is read */ }
-// A missing shell-writes.js (only on a broken install): this guard has no reader, so it reads the raw text alone. A
+try { shellWrites = require('./shell-writes.mts'); } catch { /* askUnread, once the command is read */ }
+// A missing shell-writes.mts (only on a broken install): this guard has no reader, so it reads the raw text alone. A
 // command that can break something it cannot undo goes to the user's permission prompt with that harm named and an
 // honest recommendation; every other command runs as before. Never a block, and never a prompt for a command that is
 // safe: the guard is there to help the task along, not to stall it (the user's ruling, 2026-11-19, on the hooks
@@ -124,7 +124,7 @@ function askUnread(command, judge)
     const harm = judge(command);
     if (!harm) process.exit(0);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask',
-        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.js is missing beside ${require('path').basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
+        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.mts is missing beside ${require('path').basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
     process.exit(0);
 }
 // One command's words per segment, read off the raw text: a split on && || ; & | and newlines, quotes dropped from a
@@ -320,7 +320,7 @@ const wipes = (paths) => paths.some(isCatastrophic) || paths.filter(isTopLevelDi
 function commandOf(seg)
 {
     const tokens = seg.trim().split(/\s+/).filter(Boolean);
-    // past a body's keyword, a group's opener, assignments and shell-writes.js's one wrapper list (it tidies `tokens` in place)
+    // past a body's keyword, a group's opener, assignments and shell-writes.mts's one wrapper list (it tidies `tokens` in place)
     const i = shellWrites.commandIndex(tokens);
     return { cmd: tokens[i] || '', args: tokens.slice(i + 1) };
 }
@@ -447,7 +447,7 @@ function isCatastrophicRm(command)
     const parts = shellWrites.groupsAsCuts(command).split(/([;|&]{1,2}|\n)/); // a subshell or group's parens are cuts
     for (let k = 0; k < parts.length; k += 2)
     {
-        let { cmd, args } = commandOf(parts[k]);
+        let { cmd, args } = commandOf(/** @type {string} */ (parts[k]));
         let verb = cmd.toLowerCase();
         // `cmd /c <command>` (Git Bash spells it `//c`) runs its command: read it as a wrapper (audit 2026-10-20 H6:
         // `cmd /c rd /s /q C:\` passed). A quoted command line is read as the command.
@@ -477,7 +477,7 @@ function isCatastrophicRm(command)
         const paths = pathArgs(args);
         if (!paths.length && k >= 2 && parts[k - 1] === '|')
         {
-            const lister = commandOf(parts[k - 2]);
+            const lister = commandOf(/** @type {string} */ (parts[k - 2]));
             if (LISTERS.has(lister.cmd.toLowerCase()) && (hasRecursive(args) || hasRecursive(lister.args))
                 && !lister.args.some((a) => VALUE_PARAMS.test(a)))
             {
@@ -499,7 +499,7 @@ function isCatastrophicRm(command)
 // ---- the targets as the shell runs them (audit 2026-10-30 HK-08, HK-09, HK-10) ------------------------------------
 // The segment test above reads each target as written, against the payload's cwd: `cd .. && rm -rf proj` deleted the
 // project, `H=$HOME; rm -rf "$H"` and `rm -rf $(echo ~)` the home directory, and `rm -rf .git/*` the history, all passing.
-// Here each recursive rm's operand is read from the parsed command: expanded through shell-writes.js's one expander (a
+// Here each recursive rm's operand is read from the parsed command: expanded through shell-writes.mts's one expander (a
 // variable the command assigned, `$(echo <literal>)`, `$PWD`), resolved from where the shell stands after the command's
 // own `cd` / `pushd`, then judged as a path - the home directory, the project, the cwd or a folder holding one, or
 // anything at or under a repository's `.git` that is on disk (resolved, never the spelling: `my.git` and a missing repo
@@ -529,7 +529,7 @@ function underGit(abs)
     }
     return false;
 }
-/** @param {string} t @param {string | undefined} dir @returns {string | false} */
+/** @param {string} t @param {string | null | undefined} dir @returns {string | false} */
 function targetWipes(t, dir)
 {
     if (!t || /[$`]/.test(t)) return false;
@@ -552,10 +552,10 @@ function parsedWipe(read)
             let options = true;
             for (let i = 0; i < c.argv.length; i++)
             {
-                const w = c.argv[i];
+                const w = /** @type {string} */ (c.argv[i]);
                 if (options && w === '--') { options = false; continue; }
                 if (options && w.startsWith('-') && w !== '-') continue;
-                const at = c.args[i].s;
+                const at = /** @type {{ s: number }} */ (c.args[i]).s;
                 const hit = targetWipes(read.vars.expand(w, at), read.vars.pwdAt(at));
                 if (hit) return hit;
             }
@@ -575,7 +575,7 @@ function wipeTargetOf(parsed, command)
     const parts = shellWrites.groupsAsCuts(command).split(/([;|&]{1,2}|\n)/);
     for (let k = 0; k < parts.length; k += 2)
     {
-        const { cmd, args } = commandOf(parts[k]);
+        const { cmd, args } = commandOf(/** @type {string} */ (parts[k]));
         const verb = cmd.toLowerCase();
         if (verb === 'find' || cmd.endsWith('/find')) { const start = pathArgs(args)[0]; if (start) return start; continue; }
         if (!cmd || !(REMOVE_VERBS.has(verb) || cmd.endsWith('/rm'))) continue;
@@ -619,7 +619,7 @@ function submoduleRoute(target)
 // ---- a recursive delete through a runtime or another shell API (audit 2026-10-30 HK-11) ----------------------------
 // `python3 -c "shutil.rmtree(os.path.expanduser('~'))"`, `node -e "fs.rmSync(os.homedir(), {recursive: true})"`, perl's
 // `rmtree($ENV{HOME})`, ruby's `FileUtils.rm_rf(Dir.home)` and .NET's `[IO.Directory]::Delete($HOME, $true)` all passed:
-// the runtime's script is read here the way shell-writes.js reads a runtime's write (`runtimeScripts`, the one reader of
+// the runtime's script is read here the way shell-writes.mts reads a runtime's write (`runtimeScripts`, the one reader of
 // them). A delete call that recurses, whose target the script names as the home directory, the cwd, the filesystem root
 // or a literal path judged like an rm operand above, is the rm case. A target the script computes is not judged; a call
 // inside a string literal is text.
@@ -719,7 +719,7 @@ function runtimeWipe(rawCommand, read, payload, powershell)
 }
 
 // ---- git, read as git reads its argv -----------------------------------------------------------
-// (shell-writes.js `gitText` reads the words, the `-C` / `-c` options and the alias; a call's verb and argv come from it.)
+// (shell-writes.mts `gitText` reads the words, the `-C` / `-c` options and the alias; a call's verb and argv come from it.)
 
 // The verbs `gitPlan` can find a loss in - any other git call has nothing to lose and spawns nothing.
 const LOSS_VERBS = new Set(['checkout', 'restore', 'reset', 'switch', 'clean', 'stash']);
@@ -1098,8 +1098,7 @@ function main()
     // named no file and its discard passed): the text goes in with the two swapped, a translation and no second parser.
     const powershell = /powershell/i.test(String(payload.tool_name || ''));
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    /** @type {GitRead} */
-    const read = shellWrites.gitText(powershell ? rawCommand.replace(/\\/g, '\\\\').replace(/`([\s\S])/g, '\\$1') : rawCommand, path.resolve(payload.cwd || root));
+    const read = /** @type {GitRead} */ (shellWrites.gitText(powershell ? rawCommand.replace(/\\/g, '\\\\').replace(/`([\s\S])/g, '\\$1') : rawCommand, path.resolve(payload.cwd || root)));
     // The recursive-delete verdict of the same command as the block text, or null. The prompt is the user's basis for a Yes,
     // so a lesser harm (a one-file discard, a marketplace removal) never speaks alone for a command that also deletes
     // a catastrophic target (final review 2026-11-26): that sentence goes first and the others follow as 'And ...'.
@@ -1164,7 +1163,7 @@ function main()
     /** @param {GitCall} call @returns {string[]} */
     const argvOf = (call) => (call.argv || []).map((/** @type {string} */ a) => (!/\$/.test(a) || !read.literalAt ? a : a.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (/** @type {string} */ m, /** @type {string | undefined} */ br, /** @type {string | undefined} */ bare) =>
     {
-        const name = br || bare;
+        const name = /** @type {string} */ (br || bare);
         if (new RegExp(`\\bfor\\s+${name}\\b|\\bread\\b[^;&|\\n]*\\b${name}\\b|\\b${name}\\+=`).test(read.command)) return m;
         const v = read.literalAt(name, call.at);
         return v === null || v === '' ? m : v;

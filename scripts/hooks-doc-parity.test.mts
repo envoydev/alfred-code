@@ -12,14 +12,14 @@ const ROOT = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-// I1: the shell route is ONE list in shell-writes.js; the inline copies (four pinned, one unpinned) are gone.
-test('I1: every shell guard reads the shell route from shell-writes.js, and no hook keeps its own copy', () => {
-  const sw = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
+// I1: the shell route is ONE list in shell-writes.mts; the inline copies (four pinned, one unpinned) are gone.
+test('I1: every shell guard reads the shell route from shell-writes.mts, and no hook keeps its own copy', () => {
+  const sw = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
   assert.deepStrictEqual(sw.SHELL_TOOLS, ['Bash', 'PowerShell', 'Monitor']);
-  for (const f of fs.readdirSync(HOOKS).filter((n) => (n.endsWith('.js') || n.endsWith('.mts')) && n !== 'shell-writes.js'))
+  for (const f of fs.readdirSync(HOOKS).filter((n) => (n.endsWith('.js') || n.endsWith('.mts')) && n !== 'shell-writes.mts'))
     assert.doesNotMatch(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /const isShellTool = \(n\) =>/, `${f} keeps an inline shell-route copy`);
   for (const f of ['guard-cross-project-write.js', 'guard-config-protection.js', 'guard-read-whole-file.js', 'guard-secret-value.js', 'docs-session.js'])
-    assert.match(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /shell-writes\.js/, `${f} requires the shared module`);
+    assert.match(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /shell-writes\.mts/, `${f} requires the shared module`);
   assert.strictEqual((require(path.join(HOOKS, 'shell-guards-command.mts')) as typeof import('../stack/hooks/shell-guards-command.mts')).MATCHER, sw.SHELL_TOOLS.join('|'), 'the dispatcher matches the same list');
   const rules = JSON.parse(read('meta/shared-rules.json'));
   assert.ok(!('shell-tool-route' in (rules.rules || rules)), 'the pin on the inline copies is retired');

@@ -1348,7 +1348,7 @@ test('seed update --installed-only: an unwired stack hook under a stamp with no 
     assert.deepStrictEqual(result.onDisk, shipped.filter((h) => h !== 'communication-reminder').map((h) => `${h}.js`).sort(), 'every hook but the one named off copied and on');
 });
 
-// Re-review N1: the copy route's own modules (hook-prelude.mts, fresh-session.mts, shell-writes.js, hidden-chars.mts, shell-guards.js) are no catalog hook,
+// Re-review N1: the copy route's own modules (hook-prelude.mts, fresh-session.mts, shell-writes.mts, hidden-chars.mts, shell-guards.js) are no catalog hook,
 // so a plugin-route stint that pruned only the catalog left them behind - and the next copy-route run
 // read that leftover prelude as the copy route's own None, switching every hook off. The plugin route
 // removes them with the hooks, so copy -> plugin -> copy comes back with the plugin route's answer.

@@ -756,7 +756,7 @@ test('PF-4: with no seed beside the hook (a copy route without the skill), only 
     {
         const dir = path.join(p.root, '.claude', 'hooks');
         fs.mkdirSync(dir, { recursive: true });
-        for (const f of ['preferences-session.js', 'layout.mts', 'workspace-file.mts', 'shell-writes.js', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+        for (const f of ['preferences-session.js', 'layout.mts', 'workspace-file.mts', 'shell-writes.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
         const text = reason(p.hook(bash('git commit -m x', sid()), {}, path.join(dir, 'preferences-session.js')));
         const othersAt = text.indexOf('The other entries');
         assert.ok(othersAt > text.indexOf('Do NOT commit or push'), text);

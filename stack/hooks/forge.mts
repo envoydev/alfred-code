@@ -1,6 +1,6 @@
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 //
-// THE FORGE CLASSIFIER - a library, not a hook (like shell-writes.js). Any tool call is read as a forge CONCEPT by its
+// THE FORGE CLASSIFIER - a library, not a hook (like shell-writes.mts). Any tool call is read as a forge CONCEPT by its
 // WORDS: a CLI's argv (noun then verb, as `gh pr merge`, `glab mr merge`, `az repos pr update` and a CLI nobody listed all
 // spell it), an API call's method and path (`curl`, `<cli> api`, `az devops invoke`, Invoke-RestMethod, inline
 // interpreter code), and an MCP tool's name plus its operation selectors (`method`, `action`, a `true` flag such as
@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import type { Cmd, CommandWord, Parsed } from './shell-writes.mts';
 const require = createRequire(import.meta.url);
 
 // The shapes this file reads and builds. A forge result is what `classify` and the shell, API and MCP routes return.
@@ -76,10 +77,9 @@ interface Compiled
 }
 interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?: boolean; unread?: string }
 interface CurlConfig { words?: string[]; why?: string }
-interface HeredocRedir { op?: string; at: number; target?: { s?: number; e?: number } }
-interface ShellCmd { words?: { e: number }[]; redirs?: HeredocRedir[]; elem?: unknown; stage: number }
-interface ShellWord { name?: string; argv?: unknown[]; at: number; cmd?: ShellCmd }
-interface ShellRead { command: string; parsed?: { cmds?: ShellCmd[] } | null; callDir?: (word: { at: number }) => string | null | undefined }
+type ShellCmd = Cmd;
+type ShellWord = CommandWord;
+interface ShellRead { command: string; parsed?: Parsed | null; callDir?(word: { at: number }): string | null | undefined }
 type ShellResults = ForgeResult[] & { command?: string };
 interface Fed { cmd: ShellCmd; at: number; text: string }
 interface McpOptions { forgeServers?: string[] | undefined; cwd?: string | undefined }
@@ -567,8 +567,8 @@ function classifyCli(c: Compiled, name: string, argv: string[]): ForgeResult | n
   return result(concept, 'known', 'shell', `${label}${cls !== verb.cls ? ` (${cls} by its flags)` : ''}`, extra);
 }
 function classifyShell(c: Compiled, raw: unknown, cwd?: string, pre?: ShellRead | null): ShellResults {
-  let sw: typeof import('./shell-writes.js');
-  try { sw = require('./shell-writes.js') as typeof import('./shell-writes.js'); } catch { return []; }
+  let sw: typeof import('./shell-writes.mts');
+  try { sw = require('./shell-writes.mts') as typeof import('./shell-writes.mts'); } catch { return []; }
   let read: ShellRead | null | undefined = pre;
   if (!read) { try { read = sw.gitText(String(raw || ''), cwd || process.cwd()); } catch { return []; } }
   const shellRead: ShellRead = read;

@@ -19,7 +19,7 @@
 //   one - so a long session is asked once per real cost step, not once per question.
 //   It also carries the DONE-GATE PROBE, log-only: a close claiming the change done / fixed / passing /
 //   works / ready over a turn with a source edit (a file tool's, or a shell write read through
-//   shell-writes.js) writes one row per turn - `unrun` when the edit landed after the turn's last run
+//   shell-writes.mts) writes one row per turn - `unrun` when the edit landed after the turn's last run
 //   (`guard-stop-contract:done` in ALFRED_CODE_HOOKS_OFF off). And the RATIONALIZATION PROBE, log-only: a close dismissing a
 //   failure in a turn with a red run, a skipped test or an added skip marker writes one row per turn.
 // SubagentStop wiring: a subagent that closes on a wait nobody will end, with no background work of
@@ -2250,7 +2250,7 @@ if (payload.hook_event_name === 'SubagentStop') {
 // A source edit is a write that landed inside the project, outside `.claude/` and the docs root, on no
 // prose file and none of git's own (`.gitignore`, `.gitattributes`, `.git/`): a file tool's, or a shell
 // write (redirection, `tee`, in-place `sed`/`perl`, a copy or move destination, `rm`, an interpreter
-// script's literal path) read through shell-writes.js - under a Bash-first harness the shell IS the
+// script's literal path) read through shell-writes.mts - under a Bash-first harness the shell IS the
 // write route. What a rule-following close writes after its check is none either (C2): a path git
 // ignores (one `git check-ignore`, at a Stop that holds a claim over edits past the last run), and a
 // path this turn created and then deleted - the scratch the quality-gates baseline says to delete.
@@ -2330,11 +2330,11 @@ const NOT_A_RUN_RE = new RegExp('^(?:' + [
 const NOT_A_RUN_CMD_RE = /^(?:(?:npm|pnpm|yarn|bun)\s+(?:install|i|ci|add|remove|rm|uninstall|un|view|info|ls|list|outdated|why|config|init|link|login|whoami|pack|publish|version)|pip3?\s+(?:install|uninstall|list|show|freeze|download)|(?:python3?|py)\s+-m\s+pip|dotnet\s+(?:restore|add|new|tool|nuget|remove|list|sln)|(?:uv|poetry|pdm)\s+(?:add|remove|sync|lock|install|pip|show)|cargo\s+(?:add|remove|install|update|fetch)|go\s+(?:get|mod)|brew|apt(?:-get)?)(?=\s|$)/i;
 const RUN_WRAPPER_RE = /^(?:[A-Za-z_]\w*=\S*|time|timeout\s+\S+|command|exec|nice|sudo|env(?:\s+-u\s+\S+|\s+-\w+)*|npx(?:\s+-[-\w]+)*|bunx|(?:pnpm|yarn)\s+(?:exec|dlx)|(?:uv|poetry|pipenv|hatch|pdm|rye)\s+run|bundle\s+exec|xvfb-run|then|do|else|if|while|until|!)\s+/;
 let shellWrites = null;
-try { shellWrites = require(require('path').join(__dirname, 'shell-writes.js')); } catch { /* a copy that runs before it lands counts no shell edit */ }
+try { shellWrites = require(require('path').join(__dirname, 'shell-writes.mts')); } catch { /* a copy that runs before it lands counts no shell edit */ }
 // A shell call, as ordered steps: { index, run } for a segment that ran something, { index, file,
 // make, del, mkdir } for a written path, resolved from `root` through the call's own `cd`s - `make` a
 // whole-file write, `del` a removal (`rm`, a move's source), `mkdir` a directory made (no edit, only
-// what a later removal can undo). Without shell-writes.js beside the hook, the whole call is one run.
+// what a later removal can undo). Without shell-writes.mts beside the hook, the whole call is one run.
 function shellSteps(command, root) {
   const cmd = String(command || '');
   if (!shellWrites) return cmd.trim() ? [{ index: 0, run: cmd.trim().replace(/\s+/g, ' ').slice(0, 60) }] : [];

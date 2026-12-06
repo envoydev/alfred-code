@@ -95,7 +95,7 @@ const crypto = require('crypto');
 /** @typedef {{ stage: number, index: number, words?: { src: string, e: number }[], redirs?: { op: string, at: number, target?: { raw: string, e: number } | null }[] }} ShellCmd */
 /** @typedef {{ name: string, argv: string[], at: number, via?: string, cmd?: ShellCmd | null }} ShellWord */
 /** @typedef {typeof import('./layout.mts')} Layout */
-/** @typedef {typeof import('./shell-writes.js')} ShellReader */
+/** @typedef {typeof import('./shell-writes.mts')} ShellReader */
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
@@ -112,7 +112,7 @@ let layout = null;
 try { layout = require('./layout.mts'); } catch { /* an older copy route: the paths below are spelled inline */ }
 /** @type {ShellReader | null} */
 let shellReader = null;
-try { shellReader = require(path.join(__dirname, 'shell-writes.js')); } catch { /* no reader: the shell route judges nothing */ }
+try { shellReader = require(path.join(__dirname, 'shell-writes.mts')); } catch { /* no reader: the shell route judges nothing */ }
 /** @type {ForgeLib | null} */
 let forgeLib = null;
 // The tool order's start line (the capture-preferences tools area); null when the copy is not there.
@@ -994,14 +994,14 @@ function shellMarks(ctx, command, targets, cwd) {
 }
 // A branch made by name (`git branch x`) is a write; the listing forms read.
 const BRANCH_LIST = /^(?:-a|--all|-r|--remotes|-l|--list|-v|-vv|--verbose|--show-current|--contains(?:=.*)?|--no-contains(?:=.*)?|--merged(?:=.*)?|--no-merged(?:=.*)?|--points-at(?:=.*)?|--format(?:=.*)?|--sort(?:=.*)?|--column(?:=.*)?|--color(?:=.*)?|--no-color)$/;
-/** @param {string} command @param {string} cwd @param {{ dir?: string }} [at] @returns {boolean} */
+/** @param {string} command @param {string} cwd @param {{ dir?: string | null | undefined }} [at] @returns {boolean} */
 function gitWrites(command, cwd, at) {
   const reader = /** @type {ShellReader} */ (shellReader);
   const forge = /** @type {ForgeLib} */ (forgeLib);
   let read;
   try { read = reader.gitText(command, cwd); } catch { return false; }
   if (read.unreadAt >= 0) return true;   // text naming git the reader could not read: judged as a write, conservatively
-  for (const c of /** @type {{ sub?: string, opaque?: boolean, argv: string[] }[]} */ (/** @type {unknown} */ (read.calls || []))) {
+  for (const c of read.calls || []) {
     if (at) at.dir = read.callDir(c);   // stage 6: on a return below, the writing call's folder
     if (c.opaque) return true;
     if (!c.sub) continue;
@@ -1031,7 +1031,7 @@ function mcpGitWrite(input) {
 // read as the project's own files, and a 7.9k code-preferences hold landed on scratch work in three sessions). A relative
 // target after a `cd` the reader cannot follow is not judged - never guessed at the payload's cwd.
 // A shell word as a path: quotes off, a leading `~` expanded, a Git Bash mount spelling made native - the cross-project
-// guard's anchor normaliser. One function, so shell-writes.js's anchor cache (keyed on it) compiles once per command.
+// guard's anchor normaliser. One function, so shell-writes.mts's anchor cache (keyed on it) compiles once per command.
 /** @param {unknown} t @returns {string} */
 function shellNorm(t) {
   const reader = /** @type {ShellReader} */ (shellReader);

@@ -167,7 +167,7 @@ test('done gate: a read, a write, git or an install after the edit is no run', (
 });
 
 // I2: under a Bash-first harness the shell IS the write route, so a shell write to a source file is an
-// edit - read through the same detection the cross-project guard blocks with (shell-writes.js).
+// edit - read through the same detection the cross-project guard blocks with (shell-writes.mts).
 test('done gate: a shell write to a source file is an edit', () => {
     const root = project();
     const probe = (list: Step[], text?: string): Gated => gate(root, steps(root, [['prompt', `go ${JSON.stringify(list)}`], ...list]), text || 'Fixed.');

@@ -13,7 +13,7 @@ isolateHookSuite({ ownTmp: true });
 const require = createRequire(import.meta.url);
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const shell = require(path.join(HOOKS, 'shell-writes.js')) as typeof import('../stack/hooks/shell-writes.js');
+const shell = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-case-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 

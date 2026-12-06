@@ -222,7 +222,7 @@ test('guard-catastrophic-rm: a lesser harm never speaks alone for a command that
 
 test('guard-catastrophic-rm: a throw while naming the target still blocks, under the command opening (T7 review Minor 2)', () => {
   const preload = path.join(TMP, 'throw-on-naming.js');
-  fs.writeFileSync(preload, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.js'))});
+  fs.writeFileSync(preload, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.mts'))});
 const real = sw.groupsAsCuts;
 sw.groupsAsCuts = (...args) => { if (new Error().stack.includes('wipeTargetOf')) throw new Error('naming failed'); return real(...args); };\n`);
   const r = hookSpawn(['-r', preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
@@ -234,7 +234,7 @@ sw.groupsAsCuts = (...args) => { if (new Error().stack.includes('wipeTargetOf'))
 test('guard-catastrophic-rm: a throw while reading the rm half beside a discard still asks about the discard (final re-review)', () => {
   const dir = scratchRepo();
   const preload = path.join(TMP, 'throw-on-wipe.js');
-  fs.writeFileSync(preload, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.js'))});
+  fs.writeFileSync(preload, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.mts'))});
 const real = sw.blankHeredocs;
 sw.blankHeredocs = (...args) => { if (new Error().stack.includes('wipeReason')) throw new Error('wipe read failed'); return real(...args); };\n`);
   const r = hookSpawn(['-r', preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
@@ -3220,7 +3220,7 @@ test('every guard fails open on a JSON scalar or null payload', () => {
 // the project root nor the temp allowance. The three hooks that resolve a path now translate
 // the mount form first. The win32 half is pinned through path.win32 (a POSIX host cannot run
 // the branch); the POSIX half is pinned by running the hooks.
-// The rule's one home is shell-writes.js since 2.1.5 (M8); the hooks that resolve a path require it from there.
+// The rule's one home is shell-writes.mts since 2.1.5 (M8); the hooks that resolve a path require it from there.
 const MOUNT_SOURCES = ['guard-cross-project-write.js', 'guard-read-whole-file.js', 'guard-ungated-commit.js'];
 const mountRuleOf = (hook) => {
   const src = fs.readFileSync(path.join(HOOKS, hook), 'utf8');
@@ -3239,11 +3239,11 @@ test('mount paths: the shipped rule maps a Git Bash temp path into the Windows t
   // the defect, reproduced under win32 semantics: the raw mount form lands nowhere near Temp
   assert.equal(inside(w.resolve(raw), TEMP), false, 'raw mount form mis-resolves - this is the block');
 
-  const rule = mountRuleOf('shell-writes.js');
+  const rule = mountRuleOf('shell-writes.mts');
   const native = raw.replace(rule, (m, d) => `${d.toUpperCase()}:\\`);
   assert.equal(inside(w.resolve(native), TEMP), true, 'the translated form is inside temp');
   for (const hook of MOUNT_SOURCES)
-    assert.match(fs.readFileSync(path.join(HOOKS, hook), 'utf8'), /nativePath \} = require\([^)]*shell-writes\.js'\)\)/, `${hook} translates through shell-writes.js`);
+    assert.match(fs.readFileSync(path.join(HOOKS, hook), 'utf8'), /nativePath \} = require\([^)]*shell-writes\.mts'\)\)/, `${hook} translates through shell-writes.mts`);
   assert.equal(w.resolve('/cygdrive/d/work/repo'.replace(rule, (m, d) => `${d.toUpperCase()}:\\`)), 'D:\\work\\repo', 'cygdrive form too');
   assert.equal('/usr/local/lib'.replace(rule, 'X'), '/usr/local/lib', 'a multi-letter first segment is not a drive');
   assert.equal('/tmp/x'.replace(rule, 'X'), '/tmp/x', 'and neither is /tmp');
@@ -3254,7 +3254,7 @@ test('mount paths: the shipped rule maps a Git Bash temp path into the Windows t
 // plugins tree it takes. The first fix moved only the TARGET to the project's drive, and `> /dev/null` then missed the
 // `/dev` allowance, still on D: (four Windows tests). So every drive-less root in a run lands on the ONE anchor drive.
 test('drive-less roots: every rooted path with no drive lands on the project\'s one drive', () => {
-  const { resolveOn } = require(path.join(HOOKS, 'shell-writes.js'));
+  const { resolveOn } = require(path.join(HOOKS, 'shell-writes.mts'));
   const w = path.win32;
   const proj = 'C:\\Users\\u\\AppData\\Local\\Temp\\proj';
   const on = (p) => resolveOn(p, proj, w, 'win32');

@@ -82,7 +82,7 @@
 /** @typedef {{ bodyStart: number, bodyEnd: number, index: number, openEnd: number }} Heredoc */
 /** @typedef {{ command: string, parsed: Parsed | null, calls: Call[], regions: unknown[], unreadAt: number, callDir: (word: { at: number }) => string, orderOf: (a: number, b: number) => number }} GitRead */
 /**
- * What shell-writes.js hands over, as far as this guard reads it.
+ * What shell-writes.mts hands over, as far as this guard reads it.
  * @typedef {object} ShellWrites
  * @property {(raw: string, cwd: string) => GitRead} gitText
  * @property {(text: string) => Heredoc[]} heredocsOf
@@ -229,12 +229,12 @@ function blockCall(input, cls, text, route) {
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
-// shell-writes.js is the one home of reading a shell command (2.1.6 re-verify 3 R3-M3, R3-M4): its walker finds each git
+// shell-writes.mts is the one home of reading a shell command (2.1.6 re-verify 3 R3-M3, R3-M4): its walker finds each git
 // call as a COMMAND WORD - past assignments, keywords and wrappers - and walks the call's options word by word. The regex
 // family this guard kept here matched the options instead, and a run of them backtracked: `git` + 36 x ' -c' +
 // '; git push' took 67s. A `git` in another command's arguments (`echo git push`) is no call (R3-m7), and a heredoc
 // body or a quoted span is data, never a call. The guard ships beside the module.
-// A missing shell-writes.js (only on a broken install): this guard has no reader, so it reads the raw text alone. A
+// A missing shell-writes.mts (only on a broken install): this guard has no reader, so it reads the raw text alone. A
 // command that can break something it cannot undo goes to the user's permission prompt with that harm named and an
 // honest recommendation; every other command runs as before. Never a block, and never a prompt for a command that is
 // safe: the guard is there to help the task along, not to stall it (the user's ruling, 2026-11-19, on the hooks
@@ -245,7 +245,7 @@ function askUnread(command, judge)
     const harm = judge(command);
     if (!harm) process.exit(0);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask',
-        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.js is missing beside ${require('path').basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
+        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.mts is missing beside ${require('path').basename(__filename)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
     process.exit(0);
 }
 // One command's words per segment, read off the raw text: a split on && || ; & | and newlines, quotes dropped from a
@@ -285,14 +285,14 @@ const COMMIT_HARM = (c) =>
 };
 /** @type {((p: string) => string) | null} */
 let nativePath = null;
-try { ({ nativePath } = require(path.join(__dirname, 'shell-writes.js'))); } catch { /* asked about just below */ }
+try { ({ nativePath } = require(path.join(__dirname, 'shell-writes.mts'))); } catch { /* asked about just below */ }
 if (!nativePath) askUnread(String((payload.tool_input || {}).command || ''), COMMIT_HARM);
 /** @type {ShellWrites} */
-const sw = require(path.join(__dirname, 'shell-writes.js'));
+const sw = require(path.join(__dirname, 'shell-writes.mts'));
 // A git ALIAS runs another git command - or, with `!`, a shell command - and git resolves it before it runs: `git ci -m
 // x` with `alias.ci = commit` committed ungated on every tree (2.1.6 review T20). A script handed to a shell - `sh -c
 // '...'` (an alias's included), a literal piped to `sh`, a heredoc into it, `eval '...'`, a script FILE a shell runs -
-// runs as shell too (review re-verify N2 / N4, re-verify 2 R2-M5 / R2-m2). shell-writes.js is the one home of that reader
+// runs as shell too (review re-verify N2 / N4, re-verify 2 R2-M5 / R2-m2). shell-writes.mts is the one home of that reader
 // (`gitText`, shared with the force-push and rm guards, seam M3): aliases expanded, every carried script joined after a
 // newline, one scan budget (hook-prelude.mts) bounding the whole read. What it leaves unread gates as a commit and as a
 // push, never passes (re-verify 3 R3-m4; the push since the seventh fuzz pass): `unreadAt` names a call whose alias could not be read, and any text the budget or the
