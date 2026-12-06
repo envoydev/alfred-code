@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as agentModels from '../stack/hooks/agent-models.mts';
-import ws from './install/workspace.js';
+import * as ws from './install/workspace.mts';
 import * as stampModule from './install/stamp-command.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
 
@@ -402,7 +402,7 @@ function fakeSource(say = '', { hangIn = '' } = {})
     fs.writeFileSync(path.join(src, 'scripts', 'install', 'alfred-code.js'), [
         "const fs = require('node:fs');",
         "const path = require('node:path');",
-        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.js'))});`,
+        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.mts'))});`,
         'const a = process.argv.slice(2);',
         `fs.appendFileSync(${JSON.stringify(path.join(src, 'runs.log'))}, fs.realpathSync.native(process.cwd()) + ' ' + a.join(' ') + '\\n');`,
         "if (a.includes('--print-plan'))",

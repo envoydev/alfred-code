@@ -252,7 +252,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `workspace: role-ask <case> <rel>` for the walk to ask. The record is `<data root>/workspace.json`, read
   through `stack/hooks/workspace-file.mts` (`repo-memory-data.md`) - `parent` here and a `children` entry in the parent;
   a parent counts only while its `children` entry points back (hop
-  rule N1, `install/workspace.js chain`), and the walk stops at depth 8. The installer touches it at TWO points:
+  rule N1, `install/workspace.mts chain`), and the walk stops at depth 8. The installer touches it at TWO points:
   `workspace.prepare` before the run reads its own set (the parent's lines from `--parent-plan`, or from the parent's own
   `update --installed-only --print-plan`; any doubt - a failed or blind read-back, a plan from another folder - leaves
   `parentLines` null, so nothing inherited is added or dropped) with `envPlan` (`ctx.childEnv`) telling the settings

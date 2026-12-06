@@ -1,4 +1,4 @@
-// layout.mts's workspace readers - the hook-side twin of scripts/install/workspace.js chain() (release 2, T2). The hooks
+// layout.mts's workspace readers - the hook-side twin of scripts/install/workspace.mts chain() (release 2, T2). The hooks
 // cannot require the installer, so the twin reads the same files with fs and path alone; these tests hold the two equal.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import * as layoutModule from '../stack/hooks/layout.mts';
-import workspaceModule from './install/workspace.js';
+import * as workspaceModule from './install/workspace.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 
 type Env = Record<string, string | undefined>;

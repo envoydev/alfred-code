@@ -12,7 +12,7 @@ import { isolateHookSuite } from './hook-test-env.mts';
 import * as modesModule from './install/modes.mts';
 import * as settingsModule from './install/settings.mts';
 import * as stampModule from './install/stamp-command.mts';
-import wsModule from './install/workspace.js';
+import * as wsModule from './install/workspace.mts';
 import { realLong } from './test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 

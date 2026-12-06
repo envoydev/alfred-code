@@ -93,7 +93,7 @@ export function parse(argv: string[]): Args | null
 // chain's normalised value, where no firm answer of the project's own layout outranks it (rankVersioning's order).
 function inheritedVersioning(root: string, advice: Advice, env: NodeJS.ProcessEnv)
 {
-    const chain = normaliseValue((require('./install/workspace.js') as WorkspaceApi).chainValues(path.resolve(root), { env })[DOCS_VERSIONING_KEY]);
+    const chain = normaliseValue((require('./install/workspace.mts') as WorkspaceApi).chainValues(path.resolve(root), { env })[DOCS_VERSIONING_KEY]);
     return chainAnswers({ chain, advice } as Parameters<typeof chainAnswers>[0]);
 }
 

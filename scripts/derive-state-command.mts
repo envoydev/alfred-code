@@ -483,9 +483,9 @@ export function floor({ plugins = [], deny = [], skillsDir = null, agentsDir = n
 // F18: a child's preview over what it gets, not only what it picked - the parent plan's lines (less the child's ignores)
 // the selection lacks are added, so an inherited seat reads on and an inherited hook wired. A hook line added retires
 // the selection's `hook none`.
-export function inheritedSelection(selectionText: string, plan: import('./install/workspace.js').PlanOut, ignores: { category: string; name: string }[]): string
+export function inheritedSelection(selectionText: string, plan: import('./install/workspace.mts').PlanOut, ignores: { category: string; name: string }[]): string
 {
-    const ws = require('./install/workspace.js') as typeof import('./install/workspace.js');
+    const ws = require('./install/workspace.mts') as typeof import('./install/workspace.mts');
     const lines = selectionText.split('\n').map((l) => l.trim()).filter(Boolean);
     const have = new Set(lines);
     const added = ws.effectiveLists({ parentLines: ws.planLines(plan), ignores, own: [] }).filter((l) => !have.has(l));
@@ -546,7 +546,7 @@ function main(argv: string[]): number
     let selectionText: string | undefined;
     if (inheritedFile)
     {
-        let plan: import('./install/workspace.js').PlanOut;
+        let plan: import('./install/workspace.mts').PlanOut;
         try { plan = JSON.parse(fs.readFileSync(path.resolve(inheritedFile), 'utf8')); }
         catch (err) { console.error(`derive-state: --inherited ${inheritedFile} - ${(err as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'does not parse'}`); return 1; }
         let ignoreText = '';

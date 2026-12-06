@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as jsonFile from './install/json-file.mts';
 import * as settings from './install/settings.mts';
-import workspace from './install/workspace.js';
+import * as workspace from './install/workspace.mts';
 
 const { parseJson, formatOf, stringifyLike } = jsonFile;
 const { writeSettings } = settings;

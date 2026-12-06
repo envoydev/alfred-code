@@ -10,7 +10,7 @@ import test from 'node:test';
 import libraryLib from './install/library.js';
 import nativeRulesLib from './install/native-rules.js';
 import * as stampLib from './install/stamp-command.mts';
-import workspaceLib from './install/workspace.js';
+import * as workspaceLib from './install/workspace.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
 
@@ -1025,7 +1025,7 @@ test('addToStore: two adds of one item at once leave it once in the store and on
         fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
         fs.writeFileSync(stampOf(root), 'picked-skills: \nlibrary-skills: \n');
         const script = path.join(root, 'add.js');
-        fs.writeFileSync(script, `const ws = require(${JSON.stringify(createRequire(import.meta.url).resolve('./install/workspace.js'))});
+        fs.writeFileSync(script, `const ws = require(${JSON.stringify(createRequire(import.meta.url).resolve('./install/workspace.mts'))});
 const fs = require('node:fs'); const path = require('node:path');
 const copy = (dir) => { fs.mkdirSync(path.join(dir, 'npm')); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); fs.writeFileSync(path.join(dir, 'npm', 'SKILL.md'), process.argv[3]); };
 process.stdout.write(ws.addToStore({ root: process.argv[2], kind: 'skills', name: 'npm', copy }));\n`);

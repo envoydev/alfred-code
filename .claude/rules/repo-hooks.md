@@ -70,7 +70,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   hook's host traps live on - `partOff` reads the old name as that part, `hookDisabled` never as a whole hook, the settings
   writer re-spells a stored one, and `selection.mts` keeps it out of every hook name and selection line.
   3.11.0's scoring rename leaves six old-name readers, each marked `until 4.0.0` so 4.0.0 finds them with one grep
-  (the sixth, `scripts/install/workspace.js envPlan`, judges a 2.12 settings key under its new name before the rename pass):
+  (the sixth, `scripts/install/workspace.mts envPlan`, judges a 2.12 settings key under its new name before the rename pass):
   `layout.mts OLD_KEYS` (the four variables), the `guard-answer:scorer` / `guard-answer:scoring` (now `communication-reminder:scoring`) and `guard-stop-contract:scorer` rows of
   `HOOK_RENAMED`, `hook-prelude.mts SCORING_SKILLS` with `STACK_RE` (a copy, a typed stack and a run under the old skill
   name), the `SETTINGS_PATH` mark in `scripts/install/stamp.js`, and `alfred-code.js dropOldScoringState` (the dead

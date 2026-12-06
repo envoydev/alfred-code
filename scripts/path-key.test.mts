@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import * as layout from '../stack/hooks/layout.mts';
-import workspace from './install/workspace.js';
+import * as workspace from './install/workspace.mts';
 import * as plugins from './install/plugins-command.mts';
 import * as awareness from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
 import { realLong } from './test-paths.mts';

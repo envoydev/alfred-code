@@ -230,7 +230,7 @@ test('uninstall takes its own key out, keeps one the user changed, and removes t
 
 test('the root\'s refresh of a project below re-renders that project\'s ledger line with its key row as it was', () => inSandbox((root) =>
 {
-    const wsLib = require('./install/workspace.js') as WorkspaceRefreshApi;
+    const wsLib = require('./install/workspace.mts') as WorkspaceRefreshApi;
     const { putWorkspace } = require('./workspace-fixture.mts') as typeof import('./workspace-fixture.mts');
     const mid = path.join(root, 'mid');
     const row = rowOf('grand:npm');

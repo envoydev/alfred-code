@@ -623,10 +623,6 @@
         {
           "path": "scripts/install/versioning/effects.js",
           "reason": "(c) a test replaces its export effectiveVersioning (scripts/workspace-versioning.test.mts:573)"
-        },
-        {
-          "path": "scripts/install/workspace.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         }
       ]
     }

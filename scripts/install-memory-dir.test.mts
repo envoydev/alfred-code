@@ -114,7 +114,7 @@ test('docs: a second update changes nothing', POSIX_ONLY, () =>
 // its own row beside the workspace rows in the same file. The row's place in the stamp is fixed, so a re-run is byte-equal.
 test('docs: a joined child\'s second install leaves its stamp unchanged - the row keeps its place beside the workspace rows', POSIX_ONLY, () =>
 {
-    const ws = require('./install/workspace.js') as WorkspaceApi;
+    const ws = require('./install/workspace.mts') as WorkspaceApi;
     const r = seedRun(['install', 'install', 'install'], SEL, {
         args: [['--memory', 'docs'], [], []],
         cwds: ['repo', 'repo/api', 'repo/api'],

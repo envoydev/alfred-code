@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
-import wsLib from './install/workspace.js';
+import * as wsLib from './install/workspace.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 import { realLong } from './test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';

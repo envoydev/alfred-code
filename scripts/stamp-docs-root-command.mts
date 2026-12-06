@@ -276,7 +276,7 @@ export function seedVersioning(root: string): void
     }
     // Workspace versioning D10: a linked child whose workspace root answers the key inherits it, so no seed is written.
     // A firm answer of the child's own layout that differs from the chain's outranks it (chainAnswers), as in the walk's default.
-    const inherited = normaliseValue((require('./install/workspace.js') as Workspace).chainValues(root, { env: process.env })[VERSIONING_KEY]);
+    const inherited = normaliseValue((require('./install/workspace.mts') as Workspace).chainValues(root, { env: process.env })[VERSIONING_KEY]);
     const advice = inherited ? (require('./install/docs.js') as Docs).docsVersioningAdvice({ projectRoot: root, docsPath: docs, scope, child: true }) : undefined;
     const chain = chainAnswers({ ...(inherited ? { chain: inherited } : {}), ...(advice ? { advice } : {}) });
     if (chain)

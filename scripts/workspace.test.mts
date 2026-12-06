@@ -1,4 +1,4 @@
-// The workspace file (scripts/install/workspace.js, spec 2.1): a root's children list, a child's parent line and its
+// The workspace file (scripts/install/workspace.mts, spec 2.1): a root's children list, a child's parent line and its
 // ignores, one machine-local file per project under its data root, written under a lock so two sibling inits never
 // overwrite each other's `child` line.
 import test from 'node:test';
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as wfLib from '../stack/hooks/workspace-file.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
-import wsModule from './install/workspace.js';
+import * as wsModule from './install/workspace.mts';
 import * as stampLib from './install/stamp-command.mts';
 import library from './install/library.js';
 import * as runtime from './install/runtime.mts';
@@ -788,7 +788,7 @@ test('keepRules: the process environment is untouched', () =>
     fs.writeFileSync(path.join(at('top/ws'), '.alfred', '.variables'), 'ALFRED_CODE_SCORING=1\n');
     const script = path.join(at('top'), 'probe.js');
     fs.writeFileSync(script, [
-        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.js'))});`,
+        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.mts'))});`,
         'const before = JSON.stringify(process.env);',
         `const got = ws.keepRules(${JSON.stringify(at('top/ws/api'))}, { env: ${JSON.stringify(env0)} });`,
         'const after = JSON.stringify(process.env);',

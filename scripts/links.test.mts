@@ -207,7 +207,7 @@ test('links: a released child keeps an agent the stamp lists as a copy (Windows,
     fs.mkdirSync(at(kid, 'agents/x'), { recursive: true });
     fs.writeFileSync(at(kid, 'agents/x/x.md'), '# x\n');
     fs.writeFileSync(at(kid, 'alfred-code.stamp'), `links: agents/x=copy@${hashItem(at(kid, 'agents/x'))}\n`);
-    (require('./install/workspace.js') as typeof import('./install/workspace.js')).copyIn(kid);
+    (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).copyIn(kid);
     assert.strictEqual(fs.readFileSync(at(kid, 'agents/x/x.md'), 'utf8'), '# x\n');
     assert.strictEqual(fs.readFileSync(path.join(kid, '.alfred', 'stack', 'agents', 'x', 'x.md'), 'utf8'), '# x\n');
     assert.strictEqual(stamp.readLinks(at(kid, 'alfred-code.stamp')).length, 1);

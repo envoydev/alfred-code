@@ -6,6 +6,6 @@ const require = createRequire(import.meta.url);
 export function readIgnoresOf(projectDir: string | null | undefined)
 {
     if (!projectDir) return [];
-    try { return (require('../install/workspace.js') as typeof import('../install/workspace.js')).readWorkspace(projectDir, { env: process.env }).view.ignores; }
+    try { return (require('../install/workspace.mts') as typeof import('../install/workspace.mts')).readWorkspace(projectDir, { env: process.env }).view.ignores; }
     catch { return []; }
 }

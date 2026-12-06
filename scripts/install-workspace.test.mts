@@ -15,7 +15,7 @@ import * as rt from './install/runtime.mts';
 import * as selectionLib from './install/selection.mts';
 import * as stampModule from './install/stamp-command.mts';
 import variablesModule from './install/variables.js';
-import workspaceModule from './install/workspace.js';
+import * as workspaceModule from './install/workspace.mts';
 import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues } from './workspace-fixture.mts';
 

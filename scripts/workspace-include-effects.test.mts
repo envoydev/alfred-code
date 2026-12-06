@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import ws from './install/workspace.js';
+import * as ws from './install/workspace.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import { readAside } from './workspace-include/effects.mts';
 

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import ws from './install/workspace.js';
+import * as ws from './install/workspace.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import library from './install/library.js';
 

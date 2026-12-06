@@ -49,7 +49,7 @@ const { resolveDocsRoot } = require(path.join(REPO, 'scripts', 'install', 'copy.
 const { planHud, resolveConfigDir } = require(path.join(REPO, 'scripts', 'hud-statusline.js')) as typeof import('./hud-statusline.js');
 const autoUpdateLib = require(path.join(REPO, 'scripts', 'install', 'marketplace-autoupdate.js')) as typeof import('./install/marketplace-autoupdate.js');
 
-type Workspace = typeof import('./install/workspace.js');
+type Workspace = typeof import('./install/workspace.mts');
 const messageOf = (e: unknown): unknown => (e instanceof Error ? e.message : undefined);
 interface Inventory
 {
@@ -187,7 +187,7 @@ export function plan({ inv, root, platform = process.platform, env = process.env
     const off = new Set(inv.left_out || []);
     const docs = resolveDocsRoot(root).replace(/[\\/]+$/, '');
     const rel = (p: string): string => shownPath(root, p);
-    const ws = require('./install/workspace.js') as Workspace;
+    const ws = require('./install/workspace.mts') as Workspace;
     const bare = bareWorkspaceRoot(root, env, ws);
     const captures = CAPTURES.map(({ skill, topic, seat, output }) =>
     {
@@ -237,7 +237,7 @@ export function render({ machine, captures, instructionsBoth, autoUpdate }: Plan
     const lines = machine.map(({ what, state, detail }) => (state === 'present' ? `machine: ${what} - present` : `machine: ${what} - ${state}: ${detail}`));
     for (const { skill, topic, state, detail } of captures) lines.push(`capture: ${skill} ${topic} - ${state}: ${detail}`);
     if (autoUpdate) lines.push(autoUpdateLib.stateLine(autoUpdate));
-    const both = (require('./install/workspace.js') as Workspace).instructionsBothLine(instructionsBoth);
+    const both = (require('./install/workspace.mts') as Workspace).instructionsBothLine(instructionsBoth);
     if (both) lines.push(both);
     const count = (s: string): number => machine.filter((m) => m.state.startsWith(s)).length;
     lines.push(`init-plan: ${count('missing') + count('refresh')} to install, ${count('blocked')} blocked, ${captures.filter((c) => c.state === 'run').length} captures to run`);

@@ -7,7 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const ws = require('./workspace.js');
+const ws = require('./workspace.mts');
 const childKeep = require('./child-keep.mts');
 const selection = require('./selection.mts');
 const hide = require('../workspace-include/hide.mts');

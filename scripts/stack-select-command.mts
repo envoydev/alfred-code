@@ -754,7 +754,7 @@ function main(argv: string[])
     // naming why the set cannot be inherited (exit 1), so the parent-read step falls back before any table is drawn.
     if (has('--inherited-check'))
     {
-        const got = (require('./install/workspace.js') as typeof import('./install/workspace.js')).readPlan(arg('--inherited-check'));
+        const got = (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).readPlan(arg('--inherited-check'));
         console.log(got.plan ? 'inherited: ok' : `!! inherited: ${got.why} - no row is marked from root`);
         process.exit(got.plan ? 0 : 1);
     }
@@ -905,7 +905,7 @@ function main(argv: string[])
         // R066: a parent read-back whose run reported failures, unreadable files or a blind listing is no set to
         // inherit from (the installer's readPlan refuses it too) - one line on stderr, the table paste-clean.
         const inheritedRaw = readJson('--inherited', arg('--inherited'));
-        const doubt = inheritedRaw && typeof inheritedRaw === 'object' && !Array.isArray(inheritedRaw) ? (require('./install/workspace.js') as typeof import('./install/workspace.js')).planDoubt(inheritedRaw) : null;
+        const doubt = inheritedRaw && typeof inheritedRaw === 'object' && !Array.isArray(inheritedRaw) ? (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).planDoubt(inheritedRaw) : null;
         if (doubt && !inheritedNoted) { inheritedNoted = true; console.error(`!! inherited: ${doubt} - no row is marked from root`); }
         const inherited = doubt ? null : normalizeInventory(inheritedRaw);
         return { raw, recs, stacks, installed, orphans, evidence, inherited, always };

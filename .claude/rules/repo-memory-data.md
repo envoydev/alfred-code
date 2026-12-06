@@ -174,7 +174,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   `stack/hooks/workspace-file.mts`, an engine copied beside `layout.mts` (`readRecord` -> `state` ok | absent | garbage).
   The 2.11-3.9 line file `<data root>/workspace` (`parent ..`, `child api`; `parent none` reads as standalone) is read
   until the support floor - alone, or beside the JSON as a union - and the installer's next write of the record
-  converts it (`install/workspace.js writeWorkspace`, through `workspace.lock` beside it), naming each older-release
+  converts it (`install/workspace.mts writeWorkspace`, through `workspace.lock` beside it), naming each older-release
   member that still reads the old file. A garbage `workspace.json` is never written over: the installer refuses, and
   the session start says it once (`docs-session.js`). Both files move into `.alfred` with the
   rest of an older folder (`fixed-root.mts`). The hooks read a member's record under `<member>/.alfred` alone; the

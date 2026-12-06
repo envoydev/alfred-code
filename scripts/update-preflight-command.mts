@@ -472,7 +472,7 @@ function parentHeld(root: string, snapshot: string): Set<string>
     let w = null;
     try
     {
-        w = (require('./install/workspace.js') as WorkspaceModule).prepare({ projectRoot: root, env: process.env,
+        w = (require('./install/workspace.mts') as WorkspaceModule).prepare({ projectRoot: root, env: process.env,
             args: { action: 'update', parentPlan: arg('--parent-plan') || undefined }, sourceDir: snapshot });
     }
     catch { return new Set(); }
@@ -727,7 +727,7 @@ function main(): void
     if (process.argv.includes('--asks'))
     {
         if (accountDir) return;
-        const ws = require('./install/workspace.js') as WorkspaceModule;
+        const ws = require('./install/workspace.mts') as WorkspaceModule;
         const seeds = require('./install/seeds.js') as typeof import('./install/seeds.js');
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
         console.log(seeds.instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
@@ -813,7 +813,7 @@ function main(): void
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
         console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
         // D5 (workspace layering): a joined child with a CLAUDE.md on its path, asked once per account.
-        const ws = require('./install/workspace.js') as WorkspaceModule;
+        const ws = require('./install/workspace.mts') as WorkspaceModule;
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;

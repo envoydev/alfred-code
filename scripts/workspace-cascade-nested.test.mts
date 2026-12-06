@@ -34,7 +34,7 @@ function fakeSource()
     fs.writeFileSync(path.join(src, 'scripts', 'install', 'alfred-code.js'), [
         "const fs = require('node:fs');",
         "const path = require('node:path');",
-        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.js'))});`,
+        `const ws = require(${JSON.stringify(path.join(import.meta.dirname, 'install', 'workspace.mts'))});`,
         'const a = process.argv.slice(2);',
         `fs.appendFileSync(${JSON.stringify(path.join(src, 'runs.log'))}, fs.realpathSync.native(process.cwd()) + '\\n');`,
         "if (a.includes('--print-plan'))",

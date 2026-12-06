@@ -11,11 +11,11 @@ import * as select from '../workspace-include/select.mts';
 import * as stamp from './stamp-command.mts';
 
 const require = createRequire(import.meta.url);
-const ws = require('./workspace.js') as unknown as WorkspaceModule;
+const ws = require('./workspace.mts') as unknown as WorkspaceModule;
 
 type Env = NodeJS.ProcessEnv;
-type WorkspaceRead = ReturnType<typeof import('./workspace.js').readWorkspace>;
-type SubtreeRows = ReturnType<typeof import('./workspace.js').subtree>;
+type WorkspaceRead = ReturnType<typeof import('./workspace.mts').readWorkspace>;
+type SubtreeRows = ReturnType<typeof import('./workspace.mts').subtree>;
 type SettleInput = Parameters<typeof keep.settleKept>[0];
 type IgnoreEntry = { category: string, name: string };
 type Rewrite = { root: string, dataRoot?: string | undefined, keptFor: Record<string, string[]> };

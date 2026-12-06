@@ -1139,7 +1139,7 @@ test('R063: a declined release-added item the parent holds stays declined in a c
     const listing = path.join(install, 'listing.json');
     fs.writeFileSync(listing, JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true }]));
     const plan = path.join(parent, 'parent.json');
-    fs.writeFileSync(plan, JSON.stringify({ root: (require('./install/workspace.js') as typeof import('./install/workspace.js')).realKey(parent), failures: 0, skills: ['dotnet-web-backend'], agents: [], rules: [], hooks: [], mcps: [], plugins: [] }));
+    fs.writeFileSync(plan, JSON.stringify({ root: (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).realKey(parent), failures: 0, skills: ['dotnet-web-backend'], agents: [], rules: [], hooks: [], mcps: [], plugins: [] }));
     const rows = (extra = []) => run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile, '--listing', listing, '--parent-plan', plan, ...extra], env).out.split('\n').filter((l) => l.startsWith('new: '));
     const got = rows();
     assert.match(got.find((r) => r.startsWith('new: skill dotnet-web-backend')) || '', /^new: skill dotnet-web-backend\toffer\t-\ttake\tparent-held$/, got.join('\n'));

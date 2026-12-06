@@ -34,7 +34,7 @@ interface ExecFailure { stdout?: unknown; status?: number | null }
 interface CheckResult { out: string; code: number | null | undefined }
 const { hashItem } = require('./install/library.js') as LibraryApi;
 const stampLib = require('./install/stamp-command.mts') as StampApi;
-const workspace = require('./install/workspace.js') as WorkspaceApi;
+const workspace = require('./install/workspace.mts') as WorkspaceApi;
 const nativeRules = require('./install/native-rules.js') as NativeRulesApi;
 
 const REPO = path.join(import.meta.dirname, '..');

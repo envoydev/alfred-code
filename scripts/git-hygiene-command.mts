@@ -47,7 +47,7 @@ function localChild(projectRoot: string): boolean
 {
     const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     if (stamp.readStampScope(stamp.stampFiles({ projectRoot }).read) !== 'local') return false;
-    return Boolean((require('./install/workspace.js') as typeof import('./install/workspace.js')).readWorkspace(projectRoot).view.parent);
+    return Boolean((require('./install/workspace.mts') as typeof import('./install/workspace.mts')).readWorkspace(projectRoot).view.parent);
 }
 
 // { state: 'offer' | 'none', root, why, top? } - the decision, with no write.

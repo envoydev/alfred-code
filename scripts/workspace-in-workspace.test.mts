@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import workspace from './install/workspace.js';
+import * as workspace from './install/workspace.mts';
 
 const DATA_ROOT = '.alfred';
 const SKILL = 'csharp';

@@ -21,7 +21,7 @@ const plain = (o: unknown): o is Record<string, unknown> => o !== null && typeof
 // untracked file.
 export function chainModes(projectRoot: string, { env = process.env }: { env?: Env } = {}): Set<string>
 {
-    const { chain, readWorkspace, realOf } = require('./workspace.js') as typeof import('./workspace.js');
+    const { chain, readWorkspace, realOf } = require('./workspace.mts') as typeof import('./workspace.mts');
     const won: Set<string> = new Set();
     if (!layout.workspaceOn({ env, projectRoot })) return won;
     const modeKeys = new Set(layout.MODE_KEYS);

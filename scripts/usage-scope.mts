@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as layout from '../stack/hooks/layout.mts';
-import workspace from './install/workspace.js';
+import * as workspace from './install/workspace.mts';
 
 interface WalkRow { root: string; rel: string; parentRel: string | null; state: string }
 interface IgnoredBy { ignored?: boolean; root: string }

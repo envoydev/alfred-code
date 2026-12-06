@@ -1,5 +1,3 @@
-// @ts-check
-'use strict';
 // WORKSPACE LAYERING (spec docs: workspace layering design, section 2.1). A workspace ROOT folder holds an Alfred
 // install, and the child projects under it hold their own installs that inherit the root's set and can ignore parts
 // of it. Each project records its place in the tree in ONE machine-local record, `<data root>/workspace.json` (spec:
@@ -16,57 +14,66 @@
 // every read of it here asks nothing and names it once. Every write takes `<data root>/workspace.lock` (created with
 // `wx`, retried for 2 s, taken over when older than 30 s), reads, changes, writes a temp file and renames it into place -
 // so two sibling inits cannot overwrite each other's `children` entry.
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const dataRootMod = require('../../stack/mcp/data-root.mts');
-const workspaceFile = require('../../stack/hooks/workspace-file.mts');
-const { inheritKept } = require('../workspace-include/keep.mts');
-const brand = require('./brand.mts');
-const { readJson, parseJson, formatOf, stringifyLike } = require('./json-file.mts');
-const { sleepMs, takeLock } = require('./file-lock.mts');
-const runtime = require('./runtime.mts');
-const stamp = require('./stamp-command.mts');
-const { chainModes, modeCarryOf, carryModes } = require('./workspace-modes.mts');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import * as dataRootMod from '../../stack/mcp/data-root.mts';
+import * as workspaceFile from '../../stack/hooks/workspace-file.mts';
+import type { WorkspaceRecord, WorkspaceView, Role } from '../../stack/hooks/workspace-file.mts';
+import { inheritKept } from '../workspace-include/keep.mts';
+import * as brand from './brand.mts';
+import { readJson, parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { sleepMs, takeLock } from './file-lock.mts';
+import * as runtime from './runtime.mts';
+import * as stamp from './stamp-command.mts';
+import { chainModes, modeCarryOf, carryModes } from './workspace-modes.mts';
+
+const require = createRequire(import.meta.url);
 
 const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, isIgnoreName, emptyRecord, readRecord, viewOf, renderRecord } = workspaceFile;
 
-/** @typedef {(line: string) => void} Log */
-/** @typedef {NodeJS.ProcessEnv} Env */
-/** @typedef {typeof runtime.execCommand} Exec */
-/** @typedef {import('../../stack/hooks/workspace-file.mts').WorkspaceRecord} WorkspaceRecord */
-/** @typedef {import('../../stack/hooks/workspace-file.mts').WorkspaceView} WorkspaceView */
-/** @typedef {import('../../stack/hooks/workspace-file.mts').Role} Role */
-/** @typedef {{ category: string, name: string }} Ignore */
-/** @typedef {{ root: string, rel: string, dataRoot: string, view: WorkspaceView }} Member - one folder of a chain, nearest first */
-/** @typedef {{ root: string, dir: string, file: string, legacy: string, lock: string, why?: undefined }} LocatedOk */
-/** @typedef {LocatedOk | { why: string, root?: undefined, dir?: undefined, file?: undefined, legacy?: undefined, lock?: undefined }} Located - the record's places, or why a handed data root is refused */
-/** @typedef {{ state: 'ok', values: unknown[], data?: Record<string, unknown> | null | undefined, text?: string | undefined } | { state: 'unreadable', values?: undefined, data?: undefined, text?: undefined }} AccountSettings - what the account settings hold under either instruction id */
-/** @typedef {{ file: string, state: 'ok' | 'absent' | 'garbage', source: 'json' | 'both' | 'legacy' | null, singular: boolean, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: undefined } | { file: null, state: 'unreadable', source: null, singular?: undefined, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: string | undefined }} WorkspaceRead */
-/** @typedef {{ root: string, rel: string, depth: number, parentRel: string | null, state: 'ok' | 'gone' }} SubtreeRow */
-/** @typedef {{ projectRoot: string, env?: Env, log?: Log, warnUnignored?: (child: string, file: string) => void, maxDepth?: number, retryMs?: number, release?: string, compare?: (a: string, b: string) => number, aside?: Set<string> }} RefreshOptions */
-/** @typedef {{ projectRoot: string, env?: Env, configDir?: string | undefined, claudeBin?: string, rt?: typeof runtime, now?: () => Date, managedFile?: string }} CheckLoadsOptions */
-/** @typedef {{ scope: string, dataRoot?: string, before: unknown, after: unknown, value: string, source: string, seed: string, ownLine?: string | undefined, ledgerRow?: unknown, answered?: boolean | undefined, chain?: string | undefined, said?: string[], exec?: Exec }} NoticeOptions */
-/** @typedef {{ ok: true, view: WorkspaceView, wrote: boolean, changed: boolean, converted: boolean, why?: undefined } | { ok: false, why: string, view: WorkspaceView, wrote: false, changed: false, converted: false }} WriteResult */
-/** @typedef {{ dataRoot?: string | null | undefined, runRoot?: string | undefined, plural?: boolean, log?: Log, now?: () => number, sleep?: (ms: number) => unknown, retryMs?: number, staleMs?: number, env?: Env | undefined }} WriteOptions */
-/** @typedef {(record: WorkspaceRecord) => WorkspaceRecord | void} Mutate */
-/** @typedef {{ root: string, record: WorkspaceRecord, own: boolean, runRoot: string }} Conversion - a record this process converted */
-/** @typedef {{ root: string, rel: string }} Parent - a stamped folder above the project */
-/** @typedef {{ parent: null, ok: false, why?: undefined, by?: undefined } | { parent: Parent, ok: false, why: 'same-repo' | 'ignored' | 'not-a-checkout', by?: string } | { parent: Parent, ok: true, why?: undefined, by?: undefined }} JoinVerdict */
-/** @typedef {{ kind: 'unknown', asked: boolean } | { kind: 'child', rel: string, name: string | null, children: number, asked: boolean } | { kind: 'root', children: number, asked: boolean } | { kind: 'standalone', asked: boolean }} RoleAnswer */
-/** @typedef {{ case: string, rel: string | null, options: string[], answers: string[], why?: string }} RoleQuestion */
-/** @typedef {{ env: Record<string, Record<string, string>> }} LedgerEnv */
-/** @typedef {{ [key: string]: unknown, skills?: string[], agents?: string[], rules?: string[], hooks?: string[], mcps?: string[], plugins?: { name?: string, [key: string]: unknown }[], failures?: unknown, unreadable?: string[], blind?: boolean, root?: string }} PlanOut - a parent's `--plan-out` JSON */
-/** @typedef {{ linked: boolean, ignored: string[], copies: string[], seeds: string[], hooksOffDrop: string[], memberEnv: Record<string, string> }} EnvPlan */
-/** @typedef {string[] & { ignored?: string | null, cut?: string[] }} Ancestors - stamped folders above a project, nearest first */
-/** @typedef {{ on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean }} Prepared - what `prepare` reads of the workspace */
-/** @typedef {{ projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
+type Log = (line: string) => void;
+type Env = NodeJS.ProcessEnv;
+type Exec = typeof runtime.execCommand;
+type Ignore = { category: string, name: string };
+// one folder of a chain, nearest first
+type Member = { root: string, rel: string, dataRoot: string, view: WorkspaceView };
+type LocatedOk = { root: string, dir: string, file: string, legacy: string, lock: string, why?: undefined };
+// the record's places, or why a handed data root is refused
+type Located = LocatedOk | { why: string, root?: undefined, dir?: undefined, file?: undefined, legacy?: undefined, lock?: undefined };
+// what the account settings hold under either instruction id
+type AccountSettings = { state: 'ok', values: unknown[], data?: Record<string, unknown> | null | undefined, text?: string | undefined } | { state: 'unreadable', values?: undefined, data?: undefined, text?: undefined };
+type WorkspaceRead = { file: string, state: 'ok' | 'absent' | 'garbage', source: 'json' | 'both' | 'legacy' | null, singular: boolean, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: undefined } | { file: null, state: 'unreadable', source: null, singular?: undefined, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: string | undefined };
+type SubtreeRow = { root: string, rel: string, depth: number, parentRel: string | null, state: 'ok' | 'gone' };
+type RefreshOptions = { projectRoot: string, env?: Env, log?: Log, warnUnignored?: (child: string, file: string) => void, maxDepth?: number, retryMs?: number, release?: string, compare?: (a: string, b: string) => number, aside?: Set<string> };
+type CheckLoadsOptions = { projectRoot: string, env?: Env, configDir?: string | undefined, claudeBin?: string, rt?: typeof runtime, now?: () => Date, managedFile?: string };
+type NoticeOptions = { scope: string, dataRoot?: string, before: unknown, after: unknown, value: string, source: string, seed: string, ownLine?: string | undefined, ledgerRow?: unknown, answered?: boolean | undefined, chain?: string | undefined, said?: string[], exec?: Exec };
+type WriteResult = { ok: true, view: WorkspaceView, wrote: boolean, changed: boolean, converted: boolean, why?: undefined } | { ok: false, why: string, view: WorkspaceView, wrote: false, changed: false, converted: false };
+type WriteOptions = { dataRoot?: string | null | undefined, runRoot?: string | undefined, plural?: boolean, log?: Log, now?: () => number, sleep?: (ms: number) => unknown, retryMs?: number, staleMs?: number, env?: Env | undefined };
+type Mutate = (record: WorkspaceRecord) => WorkspaceRecord | void;
+// a record this process converted
+type Conversion = { root: string, record: WorkspaceRecord, own: boolean, runRoot: string };
+// a stamped folder above the project
+type Parent = { root: string, rel: string };
+type JoinVerdict = { parent: null, ok: false, why?: undefined, by?: undefined } | { parent: Parent, ok: false, why: 'same-repo' | 'ignored' | 'not-a-checkout', by?: string } | { parent: Parent, ok: true, why?: undefined, by?: undefined };
+type RoleAnswer = { kind: 'unknown', asked: boolean } | { kind: 'child', rel: string, name: string | null, children: number, asked: boolean } | { kind: 'root', children: number, asked: boolean } | { kind: 'standalone', asked: boolean };
+type RoleQuestion = { case: string, rel: string | null, options: string[], answers: string[], why?: string };
+type LedgerEnv = { env: Record<string, Record<string, string>> };
+// a parent's `--plan-out` JSON
+export type PlanOut = { [key: string]: unknown, skills?: string[], agents?: string[], rules?: string[], hooks?: string[], mcps?: string[], plugins?: { name?: string, [key: string]: unknown }[], failures?: unknown, unreadable?: string[], blind?: boolean, root?: string };
+type EnvPlan = { linked: boolean, ignored: string[], copies: string[], seeds: string[], hooksOffDrop: string[], memberEnv: Record<string, string> };
+// stamped folders above a project, nearest first
+type Ancestors = string[] & { ignored?: string | null, cut?: string[] };
+// what `prepare` reads of the workspace
+type Prepared = { on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean };
+// the installer run's context, as far as this file reads it
+type Ctx = { projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined };
 
 // ------------------------------------------------------------------ the mutators, on a record (workspace-file.mts emptyRecord's shape)
 
 // A parent excludes a role: setting one clears the other. `none` is the 2.11 spelling of role standalone.
-/** @param {WorkspaceRecord} record @param {string | null} rel @returns {WorkspaceRecord} */
-function setParent(record, rel)
+export function setParent(record: WorkspaceRecord, rel: string | null): WorkspaceRecord
 {
     if (rel === 'none') return setRole(record, 'standalone');
     if (rel !== null && !PARENT_RE.test(String(rel))) throw new Error(`workspace: parent ${rel} is not a run of .. segments`);
@@ -76,27 +83,24 @@ function setParent(record, rel)
 }
 
 // The answered role, or null to drop it; a role excludes a parent.
-/** @param {WorkspaceRecord} record @param {string | null} value @returns {WorkspaceRecord} */
-function setRole(record, value)
+export function setRole(record: WorkspaceRecord, value: string | null): WorkspaceRecord
 {
     if (value !== null && value !== 'root' && value !== 'standalone') throw new Error(`workspace: role ${value} is not root or standalone`);
-    record.role = /** @type {Role | null} */ (value);
+    record.role = (value as Role | null);
     record.parentNone = false;
     if (value !== null) record.parent = null;
     return record;
 }
 
 // The nearest stamped folder above at the last answer (`none` when there was none), or null to drop it.
-/** @param {WorkspaceRecord} record @param {string | null} rel @returns {WorkspaceRecord} */
-function setAbove(record, rel)
+export function setAbove(record: WorkspaceRecord, rel: string | null): WorkspaceRecord
 {
     if (rel !== null && rel !== 'none' && !PARENT_RE.test(String(rel))) throw new Error(`workspace: above ${rel} is not a run of .. segments or none`);
     record.above = rel;
     return record;
 }
 
-/** @param {WorkspaceRecord} record @param {string} rel @returns {WorkspaceRecord} */
-function addChild(record, rel)
+export function addChild(record: WorkspaceRecord, rel: string): WorkspaceRecord
 {
     if (!isChildPath(rel)) throw new Error(`workspace: child ${rel} is not a relative path inside the project`);
     if (!record.children.includes(rel)) record.children.push(rel);
@@ -105,8 +109,7 @@ function addChild(record, rel)
 
 // W3: a path below this root the workspace ignores - once, and no child line at or below it stays. `fold` (3.12): whether
 // the disk folds case (diskFolds), so a children entry in another case leaves with the mark there and only there.
-/** @param {WorkspaceRecord} record @param {string} rel @param {boolean} [fold] @returns {WorkspaceRecord} */
-function addIgnoredChild(record, rel, fold = false)
+export function addIgnoredChild(record: WorkspaceRecord, rel: string, fold: boolean = false): WorkspaceRecord
 {
     if (!isChildPath(rel)) throw new Error(`workspace: ignored child ${rel} is not a relative path inside the project`);
     if (!record.ignoredChildren.includes(rel)) record.ignoredChildren.push(rel);
@@ -116,8 +119,7 @@ function addIgnoredChild(record, rel, fold = false)
 
 // Whether the disk under `folder` folds case (3.12): the nearest existing folder on its path with a cased letter in its
 // name, read through its case-swapped spelling - the same file there means it folds. No such folder: the platform's rule.
-/** @param {string} folder @returns {boolean} */
-function diskFolds(folder)
+export function diskFolds(folder: string): boolean
 {
     let at = path.resolve(folder);
     for (;;)
@@ -140,15 +142,13 @@ function diskFolds(folder)
     }
 }
 
-/** @param {WorkspaceRecord} record @param {string} rel @returns {WorkspaceRecord} */
-function removeChild(record, rel)
+export function removeChild(record: WorkspaceRecord, rel: string): WorkspaceRecord
 {
     record.children = record.children.filter((c) => c !== rel);
     return record;
 }
 
-/** @param {WorkspaceRecord} record @param {string} category @param {string} name @returns {WorkspaceRecord} */
-function addIgnore(record, category, name)
+export function addIgnore(record: WorkspaceRecord, category: string, name: string): WorkspaceRecord
 {
     const fixed = (category === 'docs' || category === 'memory') && name === 'root';
     if (!fixed && !isIgnoreName(category, name)) throw new Error(`workspace: ignore ${category} ${name} is not a known category and name`);
@@ -157,8 +157,7 @@ function addIgnore(record, category, name)
     return record;
 }
 
-/** @param {WorkspaceRecord} record @param {string} category @param {string} name @returns {WorkspaceRecord} */
-function removeIgnore(record, category, name)
+export function removeIgnore(record: WorkspaceRecord, category: string, name: string): WorkspaceRecord
 {
     const list = (record.ignore[category] || []).filter((n) => n !== name);
     if (list.length) record.ignore[category] = list;
@@ -171,10 +170,9 @@ function removeIgnore(record, category, name)
 // ALFRED_CODE_WORKSPACE, a catalog row the installers never write. On by default since 3.0.0 (D9): only a `0` turns it
 // off. The hooks' loader decides it (layout.mts workspaceOn): a launch `0` freezes it, else
 // settings.local.json, the project's .variables, then the settings env over the launch env.
-/** @param {{ env?: Env, projectRoot: string }} options @returns {boolean} */
-function workspaceOn({ env = {}, projectRoot })
+export function workspaceOn({ env = {}, projectRoot }: { env?: Env, projectRoot: string }): boolean
 {
-    return require('../../stack/hooks/layout.mts').workspaceOn({ env, projectRoot });
+    return (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')).workspaceOn({ env, projectRoot });
 }
 
 // ------------------------------------------------------------------ the file
@@ -182,8 +180,7 @@ function workspaceOn({ env = {}, projectRoot })
 // { root, dir, file, legacy, lock } for the project's record - `file` workspace.json, `legacy` the old line file - or
 // { why } when a handed data root is refused. A handed `dataRoot` is the root the caller's reader already
 // found (an older install's folder, until its update moves it).
-/** @param {string} projectRoot @param {{ dataRoot?: string | null | undefined, env?: Env | undefined }} [options] @returns {Located} */
-function locate(projectRoot, { dataRoot } = {})
+export function locate(projectRoot: string, { dataRoot }: { dataRoot?: string | null | undefined, env?: Env | undefined } = {}): Located
 {
     let root;
     if (dataRoot !== undefined && dataRoot !== null && dataRoot !== '')
@@ -197,8 +194,7 @@ function locate(projectRoot, { dataRoot } = {})
     return { root, dir, file: path.join(dir, JSON_NAME), legacy: path.join(dir, LEGACY_NAME), lock: path.join(dir, LOCK_NAME) };
 }
 
-/** @param {string} projectRoot @param {{ dataRoot?: string | null | undefined, env?: Env | undefined }} [opts] @returns {string} */
-function workspacePath(projectRoot, opts = {})
+export function workspacePath(projectRoot: string, opts: { dataRoot?: string | null | undefined, env?: Env | undefined } = {}): string
 {
     const at = locate(projectRoot, opts);
     if (!at.file) throw new Error(`workspace: data root refused - ${at.why}`);
@@ -207,8 +203,7 @@ function workspacePath(projectRoot, opts = {})
 
 // { file, state, source, record, view, problems } - `state` is `ok`, `absent`, `garbage` (workspace.json is no JSON
 // object; its record reads empty) or `unreadable` (a refused data root, `why`); `file` the path the record was read from.
-/** @param {string} projectRoot @param {{ dataRoot?: string | null | undefined, env?: Env | undefined }} [opts] @returns {WorkspaceRead} */
-function readWorkspace(projectRoot, opts = {})
+export function readWorkspace(projectRoot: string, opts: { dataRoot?: string | null | undefined, env?: Env | undefined } = {}): WorkspaceRead
 {
     const at = locate(projectRoot, opts);
     if (!at.file) return { file: null, state: 'unreadable', source: null, record: emptyRecord(), view: viewOf(emptyRecord()), problems: [], why: at.why };
@@ -218,48 +213,39 @@ function readWorkspace(projectRoot, opts = {})
 
 // Whether the project is the top or a linked member of a workspace: the stamp records links into a chain (a link into the
 // project's own store is a local-scope install's, no workspace) or member picks, or its record names a parent or a child. A garbage or absent record names nothing.
-/** @param {{ projectRoot: string, stampFile?: string | null | undefined, dataRoot?: string | null | undefined }} options @returns {boolean} */
-function inWorkspace({ projectRoot, stampFile, dataRoot })
+export function inWorkspace({ projectRoot, stampFile, dataRoot }: { projectRoot: string, stampFile?: string | null | undefined, dataRoot?: string | null | undefined }): boolean
 {
-    if (stampFile && (require('./links.js').inherited(projectRoot, stamp.readLinks(stampFile)).length || (stamp.readMemberPicks(stampFile) || []).length)) return true;
+    if (stampFile && ((require('./links.js') as typeof import('./links.js')).inherited(projectRoot, stamp.readLinks(stampFile)).length || (stamp.readMemberPicks(stampFile) || []).length)) return true;
     const { view } = readWorkspace(projectRoot, { dataRoot });
     return Boolean(view.parent) || view.children.length > 0;
 }
 
 // The one line for a garbage record, `rel` the file's path from the folder the run reads from.
-/** @param {string} rel @returns {string} */
-const garbageLine = (rel) => `!! workspace: ${rel} is not valid JSON - fix it by hand; the workspace pass neither reads nor writes it until then`;
+export const garbageLine = (rel: string): string => `!! workspace: ${rel} is not valid JSON - fix it by hand; the workspace pass neither reads nor writes it until then`;
 // Named once per run, wherever it is met first.
 const garbageSaid = new Set();
-/** @param {string} file @param {string} from @param {Log} log @returns {void} */
-function sayGarbage(file, from, log)
+export function sayGarbage(file: string, from: string, log: Log): void
 {
     const key = realKey(file);
     if (garbageSaid.has(key)) return;
     garbageSaid.add(key);
     log(garbageLine(relPosix(realOf(from), realOf(file)) || path.basename(file)));
 }
-/** @param {string} line @returns {boolean} */
-const printLine = (line) => process.stdout.write(`${line}\n`);
+const printLine = (line: string): boolean => process.stdout.write(`${line}\n`);
 
 // The records this process converted, for olderProjectLines: { root, record, own, runRoot }.
-/** @type {Conversion[]} */
-let conversions = [];
-/** @returns {Conversion[]} */
-function takeConversions()
+let conversions: Conversion[] = [];
+export function takeConversions(): Conversion[]
 {
     const taken = conversions;
     conversions = [];
     return taken;
 }
 
-/** @param {unknown} v @returns {string} */
-const shownValue = (v) => (typeof v === 'string' ? `'${v}'` : JSON.stringify(v));
+const shownValue = (v: unknown): string => (typeof v === 'string' ? `'${v}'` : JSON.stringify(v));
 // The rendered object's value at an invalid entry's key (`parent`, `ignore.skill`).
-/** @param {unknown} object @param {string} key @returns {unknown} */
-const valueAt = (object, key) => key.split('.').reduce(/** @param {unknown} v @param {string} k @returns {unknown} */ (v, k) => (v && typeof v === 'object'
-    // @ts-expect-error - PLURAL[k] is undefined for a key with no plural, and that reads the key 'undefined' of the object; the types cannot say so without changing the lookup
-    ? (k in v ? /** @type {Record<string, unknown>} */ (v)[k] : /** @type {Record<string, unknown>} */ (v)[/** @type {Record<string, string>} */ (/** @type {unknown} */ (workspaceFile.PLURAL))[k]])
+const valueAt = (object: unknown, key: string): unknown => key.split('.').reduce((v: unknown, k: string): unknown => (v && typeof v === 'object'
+    ? (k in v ? (v as Record<string, unknown>)[k] : (v as Record<string, unknown>)[String((workspaceFile.PLURAL as Record<string, string | null | undefined>)[k])])
     : undefined), object);
 
 // Reads, changes and writes the project's record under its lock. `mutate(record)` changes the record in place (or
@@ -270,12 +256,10 @@ const valueAt = (object, key) => key.split('.').reduce(/** @param {unknown} v @p
 // garbage workspace.json is never written over (`why: 'garbage'`). `runRoot` is the run's own project (default
 // `projectRoot`): the log lines name paths from it, and a conversion of another project's record is named by
 // olderProjectLines.
-/** @param {string} projectRoot @param {Mutate} mutate @param {WriteOptions} [options] @returns {WriteResult} */
-function writeWorkspace(projectRoot, mutate, { dataRoot, runRoot, plural = false, log = () => {}, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000 } = {})
+export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, runRoot, plural = false, log = () => {}, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000 }: WriteOptions = {}): WriteResult
 {
     const empty = viewOf(emptyRecord());
-    /** @param {string} why @param {WorkspaceView} [view] @returns {WriteResult} */
-    const fail = (why, view = empty) => ({ ok: false, why, view, wrote: false, changed: false, converted: false });
+    const fail = (why: string, view: WorkspaceView = empty): WriteResult => ({ ok: false, why, view, wrote: false, changed: false, converted: false });
     const at = locate(projectRoot, { dataRoot });
     if (!at.file) return fail('unwritable');
     try { fs.mkdirSync(at.dir, { recursive: true }); }
@@ -338,36 +322,32 @@ function writeWorkspace(projectRoot, mutate, { dataRoot, runRoot, plural = false
 // The run's own record converted to workspace.json before the workspace pass reads it - whatever ALFRED_CODE_WORKSPACE
 // says: the conversion carries every value, so the switch's freeze still holds for the content. Writes nothing on a
 // converted project. { ok, why, converted }.
-/** @param {{ projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log }} options @returns {{ ok: boolean, why: string | undefined, converted: boolean }} */
-function convertOwn({ projectRoot, env = process.env, dataRoot, log = () => {} })
+export function convertOwn({ projectRoot, env = process.env, dataRoot, log = () => {} }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log }): { ok: boolean, why: string | undefined, converted: boolean }
 {
     const r = writeWorkspace(projectRoot, (record) => record, { env, dataRoot, runRoot: projectRoot, log });
     return { ok: r.ok, why: r.why, converted: Boolean(r.converted) };
 }
 
 // The first release that reads workspace.json - the version bump that ships it sets this (review I3, 2026-11-10).
-const JSON_SINCE = '3.10.0';
-const PLURAL_SINCE = '3.11.0';   // the first release that reads the plural ignore keys (workspace-file.mts PLURAL)
+export const JSON_SINCE = '3.10.0';
+export const PLURAL_SINCE = '3.11.0';   // the first release that reads the plural ignore keys (workspace-file.mts PLURAL)
 
 // After a conversion: each project whose older release would now misread - a child a converted record lists, the parent
 // a converted record names, and the owner of a converted record not this run's own - when its stamp names a release
 // before JSON_SINCE, on either route (its copied engines are its own). One `!!` line each, the run's own project never.
-/** @param {{ conversions?: Conversion[], release?: string, compare?: (a: string, b: string) => number, env?: Env }} options @returns {string[]} */
-function olderProjectLines({ conversions: list = [], release, compare, env = process.env })
+export function olderProjectLines({ conversions: list = [], release, compare, env = process.env }: { conversions?: Conversion[], release?: string, compare?: (a: string, b: string) => number, env?: Env }): string[]
 {
     if (!release || !compare) return [];
     // A member at JSON_SINCE or later reads workspace.json; a tree not yet at it (the unreleased one) compares with its own.
     const floor = compare(JSON_SINCE, release) > 0 ? release : JSON_SINCE;
     const out = [];
     const seen = new Set();
-    /** @param {string} dir @param {string} top @returns {boolean} */
-    const inside = (dir, top) => { const rel = path.relative(realKey(top), realKey(dir)); return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    const inside = (dir: string, top: string): boolean => { const rel = path.relative(realKey(top), realKey(dir)); return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel); };
     for (const c of list)
     {
         const runRoot = c.runRoot || c.root;
         seen.add(realKey(runRoot));
-        /** @type {[string, string][]} */
-        const candidates = [];
+        const candidates: [string, string][] = [];
         if (!c.own) candidates.push([c.root, inside(c.root, runRoot) ? 'child' : 'parent']);
         if (c.record.parent) candidates.push([path.resolve(c.root, ...c.record.parent.split('/')), 'parent']);
         for (const child of c.record.children) candidates.push([path.join(c.root, ...child.split('/')), 'child']);
@@ -388,8 +368,7 @@ function olderProjectLines({ conversions: list = [], release, compare, env = pro
 
 // ------------------------------------------------------------------ the tree
 
-/** @param {string} p @returns {string} */
-const realOf = (p) =>
+export const realOf = (p: string): string =>
 {
     try { return fs.realpathSync.native(p); }
     catch { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
@@ -397,19 +376,14 @@ const realOf = (p) =>
 // One spelling per folder: the hooks' tree key (layout.mts pathKey) - the real path, `/` separated, case-folded where the
 // filesystem folds case by default. One home, so the installer and the hooks never key a folder two ways. The path alone:
 // callers hand realKey to Array.map, whose index must never reach pathKey's platform.
-/** @param {string} p @returns {string} */
-const realKey = (p) => require('../../stack/hooks/layout.mts').pathKey(p);
-/** @param {string} from @param {string} to @returns {string} */
-const relPosix = (from, to) => path.relative(from, to).split(path.sep).join('/');
-/** @param {string} dir @returns {boolean} */
-const isStamped = (dir) => fs.existsSync(path.join(dir, '.claude', brand.BRAND.stamp));
-/** @param {string} dir @returns {boolean} */
-const isDir = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
+export const realKey = (p: string): string => (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')).pathKey(p);
+const relPosix = (from: string, to: string): string => path.relative(from, to).split(path.sep).join('/');
+const isStamped = (dir: string): boolean => fs.existsSync(path.join(dir, '.claude', brand.BRAND.stamp));
+const isDir = (dir: string): boolean => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
 
 // The nearest stamped folder above the project, as { root, rel } - never the account dir, whose `.claude/` may hold
 // a stamp of its own. Walked from the real path, so a link's spelling never picks another tree.
-/** @param {string} projectRoot @param {{ env?: Env }} [options] @returns {Parent | null} */
-function findParent(projectRoot, { env = process.env } = {})
+export function findParent(projectRoot: string, { env = process.env }: { env?: Env } = {}): Parent | null
 {
     const start = realOf(projectRoot);
     const accounts = new Set([realKey(stamp.accountDir(env)), realKey(path.join(os.homedir(), '.claude'))]);
@@ -422,37 +396,32 @@ function findParent(projectRoot, { env = process.env } = {})
 }
 
 // The real top level of the checkout holding `dir`, or null outside one.
-/** @param {string} dir @param {Exec} exec @returns {string | null} */
-function topOf(dir, exec)
+function topOf(dir: string, exec: Exec): string | null
 {
     try { return realKey(String(exec('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8', stdio: 'pipe' })).trim()); }
     catch { return null; }
 }
 
-/** @param {string} childRoot @param {string} parentRoot @param {{ exec?: Exec }} [options] @returns {boolean} */
-function sameRepo(childRoot, parentRoot, { exec = runtime.execCommand } = {})
+export function sameRepo(childRoot: string, parentRoot: string, { exec = runtime.execCommand }: { exec?: Exec } = {}): boolean
 {
     const child = topOf(childRoot, exec);
     return child !== null && child === topOf(parentRoot, exec);
 }
 
-/** @param {string} projectRoot @param {{ exec?: Exec }} [options] @returns {boolean} */
-const isCheckout = (projectRoot, { exec = runtime.execCommand } = {}) => topOf(projectRoot, exec) === realKey(projectRoot);
+export const isCheckout = (projectRoot: string, { exec = runtime.execCommand }: { exec?: Exec } = {}): boolean => topOf(projectRoot, exec) === realKey(projectRoot);
 
 // W3: the workspace above that ignores this folder - the holders, in order: the folder the record names as `parent` (or,
 // with none, as `above` - a released between-tree project's root) when it is a stamped strict ancestor, then the nearest. The first whose record reads and whose ignoredChildren
 // covers the folder answers { root, rel, ignored: true }, or { ..., ignored: false, why: 'same-repo' } for a folder of
 // its own repository; null when none does. A garbage holder answers nothing; git is asked only once a list covers it.
-/** @param {string} projectRoot @param {{ env?: Env, exec?: Exec }} [options] @returns {{ root: string, rel: string, ignored: boolean, why?: string } | null} */
-function ignoredBy(projectRoot, { env = process.env, exec = runtime.execCommand } = {})
+export function ignoredBy(projectRoot: string, { env = process.env, exec = runtime.execCommand }: { env?: Env, exec?: Exec } = {}): { root: string, rel: string, ignored: boolean, why?: string } | null
 {
     const start = realOf(projectRoot);
     const own = readWorkspace(start, { env });
     const word = own.state !== 'ok' ? null : own.view.parent || (own.view.above && own.view.above !== 'none' ? own.view.above : null);
     const named = word ? path.resolve(start, ...word.split('/')) : null;
     const nearest = findParent(start, { env });
-    /** @param {string} dir @returns {string | boolean} */
-    const up = (dir) => { const rel = path.relative(realKey(dir), realKey(start)); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+    const up = (dir: string): string | boolean => { const rel = path.relative(realKey(dir), realKey(start)); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
     const holders = [...(named && isStamped(named) && up(named) ? [named] : []), ...(nearest ? [nearest.root] : [])];
     for (const holder of new Set(holders.map((h) => realOf(h))))
     {
@@ -469,8 +438,7 @@ function ignoredBy(projectRoot, { env = process.env, exec = runtime.execCommand 
 // folding disk, a link); a folder of the root's repository, or a project that is no checkout under a root that is none
 // (both read the root's skills, agents and local settings, so nothing isolates it); a folder another stamped folder holds
 // (D20). A path with no folder yet is marked.
-/** @param {string} projectRoot @param {string} rel @param {{ env?: Env, exec?: Exec }} [options] @returns {string | null} */
-function markRefusal(projectRoot, rel, { env = process.env, exec = runtime.execCommand } = {})
+export function markRefusal(projectRoot: string, rel: string, { env = process.env, exec = runtime.execCommand }: { env?: Env, exec?: Exec } = {}): string | null
 {
     const root = realOf(projectRoot);
     const first = String(rel).split('/')[0];
@@ -497,8 +465,7 @@ function markRefusal(projectRoot, rel, { env = process.env, exec = runtime.execC
 // Whether this project may join the stamped folder above it: a project inside the parent's own repo is that repo's
 // folder, not a child, a folder the workspace ignores takes nothing from it (W3), and a plain folder has no install
 // record of its own to keep apart.
-/** @param {string} projectRoot @param {{ env?: Env, exec?: Exec }} [options] @returns {JoinVerdict} */
-function joinVerdict(projectRoot, { env = process.env, exec = runtime.execCommand } = {})
+export function joinVerdict(projectRoot: string, { env = process.env, exec = runtime.execCommand }: { env?: Env, exec?: Exec } = {}): JoinVerdict
 {
     const parent = findParent(projectRoot, { env });
     if (!parent) return { parent: null, ok: false };
@@ -515,8 +482,7 @@ function joinVerdict(projectRoot, { env = process.env, exec = runtime.execComman
 // standalone. `asked` is false while the file holds no role, parent or above line (status:
 // `standalone (no role recorded)` - never 'not asked', which elsewhere is a verdict to skip an ask: Sonnet skipped the
 // init role ask on it, F28 in the fix run).
-/** @param {string} projectRoot @param {{ env?: Env, log?: Log }} [options] @returns {RoleAnswer} */
-function roleOf(projectRoot, { env = process.env, log = printLine } = {})
+export function roleOf(projectRoot: string, { env = process.env, log = printLine }: { env?: Env, log?: Log } = {}): RoleAnswer
 {
     const read = readWorkspace(projectRoot, { env });
     // A garbage record is no role at all: nothing is derived from it, and it is named once.
@@ -533,16 +499,14 @@ function roleOf(projectRoot, { env = process.env, log = printLine } = {})
 }
 
 // The folder's own name for a printed rel: the basename of `rel` resolved against `root`, or null for the filesystem root.
-/** @param {string} root @param {string | null | undefined} rel @returns {string | null} */
-function nameOfRel(root, rel)
+export function nameOfRel(root: string, rel: string | null | undefined): string | null
 {
     if (!rel || rel === 'none') return null;
     return path.basename(path.resolve(root, ...String(rel).split('/'))) || null;
 }
 
 // `rel (name)` - a bare `..` says nothing to a person; machine-read lines and answer values keep the rel alone.
-/** @param {string} root @param {string | null | undefined} rel @returns {string} */
-function relName(root, rel)
+export function relName(root: string, rel: string | null | undefined): string
 {
     if (!rel) return '';
     const name = nameOfRel(root, rel);
@@ -550,17 +514,14 @@ function relName(root, rel)
 }
 
 // `..` -> `.. (<name>)` for a line a person reads; a rel that is no climb, or a name the folder does not have, stays as it is.
-/** @param {string} root @param {string | null | undefined} rel @returns {string} */
-function parentLabel(root, rel)
+export function parentLabel(root: string, rel: string | null | undefined): string
 {
     return /^\.\.(\/\.\.)*$/.test(String(rel)) ? relName(root, rel) : String(rel);
 }
 
-/** @param {number} n @returns {string} */
-const childCount = (n) => `${n} ${n === 1 ? 'child' : 'children'}`;
+const childCount = (n: number): string => `${n} ${n === 1 ? 'child' : 'children'}`;
 // status's words for a roleOf answer; null (the switch off) reads `workspace off`.
-/** @param {RoleAnswer | null} role @returns {string} */
-function roleText(role)
+export function roleText(role: RoleAnswer | null): string
 {
     if (!role) return 'workspace off';
     if (role.kind === 'unknown') return 'unknown - the workspace record is not valid JSON';
@@ -569,8 +530,7 @@ function roleText(role)
     return role.asked ? 'standalone' : 'standalone (no role recorded)';
 }
 
-/** @type {Record<'same-repo' | 'not-a-checkout' | 'ignored', (rel: string) => string>} */
-const WHY = {
+export const WHY: Record<'same-repo' | 'not-a-checkout' | 'ignored', (rel: string) => string> = {
     'same-repo': (rel) => `${rel} is the same git repository - this folder is part of it, not a project of its own`,
     'not-a-checkout': (rel) => `this folder is no git checkout of its own, so it keeps no install record apart from ${rel}`,
     ignored: (rel) => `${rel} ignores this folder - nothing of that workspace reaches it; taking this folder out of ignoredChildren in its workspace.json lifts it`,
@@ -581,8 +541,7 @@ const WHY = {
 // update asks only on a tree change: never answered with a joinable folder above, `above` naming another folder than
 // the nearest stamped one now, a child whose chain is empty, or a stamped folder between a child and its parent. A
 // folder above that cannot be joined asks nothing, and `above` stays until an answer rewrites it.
-/** @param {string} projectRoot @param {{ env?: Env, exec?: Exec, when?: string, log?: Log }} [options] @returns {RoleQuestion | null} */
-function roleAsk(projectRoot, { env = process.env, exec = runtime.execCommand, when = 'configure', log = printLine } = {})
+export function roleAsk(projectRoot: string, { env = process.env, exec = runtime.execCommand, when = 'configure', log = printLine }: { env?: Env, exec?: Exec, when?: string, log?: Log } = {}): RoleQuestion | null
 {
     if (!workspaceOn({ env, projectRoot })) return null;
     // A garbage record here, or in the parent it names, raises no ask: the line names the file, fixed by hand.
@@ -596,15 +555,13 @@ function roleAsk(projectRoot, { env = process.env, exec = runtime.execCommand, w
     }
     const v = joinVerdict(projectRoot, { env, exec });
     const near = v.parent;
-    /** @param {string} label @param {string} answer @returns {{ label: string, answer: string }} */
-    const opt = (label, answer) => ({ label, answer });
-    /** @param {string} kind @param {string | null} rel @param {{ label: string, answer: string }[]} opts @param {{ why?: string }} [extra] @returns {RoleQuestion} */
-    const out = (kind, rel, opts, extra = {}) => ({ case: kind, rel, options: opts.map((o) => o.label), answers: opts.map((o) => o.answer), ...extra });
+    const opt = (label: string, answer: string): { label: string, answer: string } => ({ label, answer });
+    const out = (kind: string, rel: string | null, opts: { label: string, answer: string }[], extra: { why?: string } = {}): RoleQuestion => ({ case: kind, rel, options: opts.map((o) => o.label), answers: opts.map((o) => o.answer), ...extra });
     const join = near && v.ok ? [opt(`Join ${relName(root, near.rel)}`, `join:${near.rel}`)] : [];
     if (when === 'init')
     {
         if (near && v.ok) return out('init-child', near.rel, [opt(`Child of ${relName(root, near.rel)} (Recommended)`, 'child'), opt('Standalone', 'standalone'), opt('Root', 'root')]);
-        if (near) return out('init-why', near.rel, [opt('Standalone (Recommended)', 'standalone'), opt('Root', 'root')], { why: WHY[/** @type {'same-repo' | 'ignored' | 'not-a-checkout'} */ (v.why)](parentLabel(root, v.by || near.rel)) });
+        if (near) return out('init-why', near.rel, [opt('Standalone (Recommended)', 'standalone'), opt('Root', 'root')], { why: WHY[(v.why as 'same-repo' | 'ignored' | 'not-a-checkout')](parentLabel(root, v.by || near.rel)) });
         return out('init-none', null, isCheckout(projectRoot, { exec })
             ? [opt('Standalone (Recommended)', 'standalone'), opt('Root', 'root')] : [opt('Root (Recommended)', 'root'), opt('Standalone', 'standalone')]);
     }
@@ -641,18 +598,15 @@ function roleAsk(projectRoot, { env = process.env, exec = runtime.execCommand, w
 // The join itself: the parent's `child` line first, then this project's `parent` line - so a reader never finds a parent
 // line whose parent does not list it; a role line goes, and `above` is written when the join is an answer to the role ask.
 // { ok, code, rel, lines } - code 3 when a file is locked, 1 when one could not be written.
-/** @param {string} projectRoot @param {{ env?: Env, exec?: Exec, dataRoot?: string | null | undefined, above?: boolean }} [options] @returns {{ ok: boolean, code: number, rel?: string, lines: string[] }} */
-function register(projectRoot, { env = process.env, exec = runtime.execCommand, dataRoot, above = false } = {})
+export function register(projectRoot: string, { env = process.env, exec = runtime.execCommand, dataRoot, above = false }: { env?: Env, exec?: Exec, dataRoot?: string | null | undefined, above?: boolean } = {}): { ok: boolean, code: number, rel?: string, lines: string[] }
 {
     const root = realOf(projectRoot);
     const v = joinVerdict(root, { env, exec });
     if (!v.parent) return { ok: false, code: 2, lines: [`!! workspace: no installed folder above ${root} - nothing to join`] };
     if (!v.ok) return { ok: false, code: 2, lines: [`!! workspace: ${v.parent.rel} cannot take this folder as a child (${v.why})`] };
     const childRel = relPosix(v.parent.root, root);
-    /** @type {string[]} */
-    const said = [];
-    /** @param {string} l */
-    const log = (l) => said.push(l);
+    const said: string[] = [];
+    const log = (l: string) => said.push(l);
     const up = writeWorkspace(v.parent.root, (m) => addChild(m, childRel), { runRoot: root, log });
     if (!up.ok && up.why === 'locked') return { ok: false, code: 3, lines: [...said, `!! workspace: the workspace file in ${v.parent.rel} is locked by another run - nothing was written; the join is offered again at the next update`] };
     if (!up.ok && up.why === 'garbage') return { ok: false, code: 1, lines: [...said, `!! workspace: the workspace record in ${v.parent.rel} is garbage (not valid JSON) - nothing was joined; fix it by hand, then join again`] };
@@ -670,32 +624,29 @@ function register(projectRoot, { env = process.env, exec = runtime.execCommand, 
 }
 
 // The stamp's managed-env line with `change(rows)` applied to its `.variables` rows - the rest of the stamp kept.
-/** @param {string} projectRoot @param {(rows: Record<string, string>) => Record<string, string>} change @returns {void} */
-function editVariablesLedger(projectRoot, change)
+function editVariablesLedger(projectRoot: string, change: (rows: Record<string, string>) => Record<string, string>): void
 {
     const file = stamp.stampFiles({ projectRoot }).read;
     if (!file) return;
     const ledger = stamp.readLedger(file) || stamp.emptyLedger();
     const env = { ...(ledger.env || {}) };
     env['.variables'] = change({ ...(env['.variables'] || {}) });
-    if (!Object.keys(/** @type {Record<string, string>} */ (env['.variables'])).length) delete env['.variables'];
-    stamp.markLine(file, 'managed-env', /** @type {string} */ (stamp.renderLedger({ env })[0]).slice('managed-env: '.length));
+    if (!Object.keys((env['.variables'] as Record<string, string>)).length) delete env['.variables'];
+    stamp.markLine(file, 'managed-env', (stamp.renderLedger({ env })[0] as string).slice('managed-env: '.length));
 }
 
 // A stack seed: the value still at its managed-env ledger hash AND the catalog default, or an old seed a reseed migration
 // moves (the update would reset it anyway - the scoring's 0 and empty list, B1 of the 2026-11-03 usage audit) - an
 // installer answer off the default (`--auto-compact on`, a walk's value) is ledgered the same way and is the project's own (D5).
-/** @type {Map<string, string[]> | null} */
-let catalogSeeds = null;
-/** @param {string} key @param {unknown} value @param {Record<string, string>} rows @param {string} [catalogKey] @returns {boolean} */
-function isSeed(key, value, rows, catalogKey = key)
+let catalogSeeds: Map<string, string[]> | null = null;
+function isSeed(key: string, value: unknown, rows: Record<string, string>, catalogKey: string = key): boolean
 {
     if (!catalogSeeds)
     {
-        const meta = path.join(__dirname, '..', '..', 'meta');
-        const reseed = require('./env-migrations.mts').envMigrations(JSON.parse(fs.readFileSync(path.join(meta, 'migrations.json'), 'utf8'))).reseed;
-        catalogSeeds = new Map(/** @type {{ env: { key: string, default?: unknown }[] }} */ (JSON.parse(fs.readFileSync(path.join(meta, 'environment.json'), 'utf8'))).env
-            .map(/** @returns {[string, string[]]} */ (r) => [r.key, [r.default ?? '', ...reseed.filter(([k]) => k === r.key).map(([, bad]) => bad)].map(String)]));
+        const meta = path.join(import.meta.dirname, '..', '..', 'meta');
+        const reseed = (require('./env-migrations.mts') as typeof import('./env-migrations.mts')).envMigrations(JSON.parse(fs.readFileSync(path.join(meta, 'migrations.json'), 'utf8'))).reseed;
+        catalogSeeds = new Map((JSON.parse(fs.readFileSync(path.join(meta, 'environment.json'), 'utf8')) as { env: { key: string, default?: unknown }[] }).env
+            .map((r): [string, string[]] => [r.key, [r.default ?? '', ...reseed.filter(([k]) => k === r.key).map(([, bad]) => bad)].map(String)]));
     }
     return Boolean(rows[key]) && rows[key] === stamp.valueHash(value) && (catalogSeeds.get(catalogKey) || []).includes(String(value));
 }
@@ -708,55 +659,48 @@ function isSeed(key, value, rows, catalogKey = key)
 // W1: every run that writes a joined child's `.variables` calls it too, with no `seeds`: a value equal to the chain's leaves.
 // The layers the loader reads after the own file and before the members (layout.mts ownLayers' order): the first holding a
 // value would answer once the own line left. Each is a [name, env object] pair; read through the loader's own `valueIn`.
-/** @param {string} projectRoot @param {Env} env @returns {[string, Record<string, unknown>][]} */
-function heldLayers(projectRoot, env)
+function heldLayers(projectRoot: string, env: Env): [string, Record<string, unknown>][]
 {
-    const layout = require('../../stack/hooks/layout.mts');
-    /** @param {string} f @returns {Record<string, unknown>} */
-    const envIn = (f) => { const e = (readJson(f) || {}).env; return e && typeof e === 'object' && !Array.isArray(e) ? e : {}; };
+    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
+    const envIn = (f: string): Record<string, unknown> => { const e = (readJson(f) || {}).env; return e && typeof e === 'object' && !Array.isArray(e) ? e : {}; };
     return [['settings.json', envIn(path.join(projectRoot, '.claude', 'settings.json'))], ['account settings',
         envIn(path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'))], ['the run\'s environment', layout.launchEnv(env)]];
 }
 
 // The first of those layers that holds `key`, as [name, value], else undefined. A settings file that cannot be read reads
 // as empty, as the loader reads it. The one read both the installer's ranking and the remover use.
-/** @param {string} projectRoot @param {string} key @param {{ env?: Env }} [options] @returns {[string, unknown] | undefined} */
-function layerHolding(projectRoot, key, { env = process.env } = {})
+export function layerHolding(projectRoot: string, key: string, { env = process.env }: { env?: Env } = {}): [string, unknown] | undefined
 {
-    const layout = require('../../stack/hooks/layout.mts');
-    return heldLayers(projectRoot, env).map(/** @returns {[string, unknown]} */ ([name, e]) => [name, layout.valueIn(e, key)]).find(([, v]) => v !== undefined);
+    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
+    return heldLayers(projectRoot, env).map(([name, e]): [string, unknown] => [name, layout.valueIn(e, key)]).find(([, v]) => v !== undefined);
 }
 
 // `write: false` (3.12 - a run that does not write a file git tracks, a local-scope one) removes nothing and names each
 // value that would leave in one line, so the team's file is never written from one machine.
-/** @param {string} projectRoot @param {{ env?: Env, log?: Log, seeds?: boolean, write?: boolean }} [options] @returns {{ dropped: string[], own: string[], kept?: string[] }} */
-function pruneChained(projectRoot, { env = process.env, log = () => {}, seeds = false, write = true } = {})
+export function pruneChained(projectRoot: string, { env = process.env, log = () => {}, seeds = false, write = true }: { env?: Env, log?: Log, seeds?: boolean, write?: boolean } = {}): { dropped: string[], own: string[], kept?: string[] }
 {
-    const variables = require('./variables.js');
-    const layout = require('../../stack/hooks/layout.mts');
+    const variables = require('./variables.js') as typeof import('./variables.js');
+    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const file = variables.fileOf(projectRoot, { env });
     const values = variables.read(file).values;
     const chained = chainValues(projectRoot, { env });
     // A mode key a member's mode file wins is one person's untracked choice: a line the child's user wrote for it is never pruned, so a later `off` at the root cannot change it.
     const modeWon = chainModes(projectRoot, { env });
     const stampFile = stamp.stampFiles({ projectRoot }).read;
-    const rows = ((stampFile && stamp.readLedger(stampFile)) || /** @type {LedgerEnv} */ ({ env: {} })).env?.['.variables'] || {};
-    /** @type {string[]} */
-    const dropped = [];
-    /** @type {string[]} */
-    const own = [];
+    const rows = ((stampFile && stamp.readLedger(stampFile)) || ({ env: {} } as LedgerEnv)).env?.['.variables'] || {};
+    const dropped: string[] = [];
+    const own: string[] = [];
     // A layer holding another value would answer once the own line left, so the line stays, named.
     // Each read through the loader's own `valueIn`, so a 3.10 name (layout.OLD_KEYS, until 4.0.0) answers as it does there -
     // the own file's included: with the line gone, its old name is what the loader reads next.
     const held = heldLayers(projectRoot, env);
-    /** @type {string[]} */
-    const stays = [];
+    const stays: string[] = [];
     for (const [key, value] of Object.entries(values))
     {
         if (!layout.VARIABLE_KEYS.includes(key)) continue;
         const rest = { ...values };
         delete rest[key];
-        const first = [/** @type {[string, Record<string, unknown>]} */ (['this file\'s 3.10 name', rest]), ...held].map(/** @returns {[string, unknown]} */ ([name, e]) => [name, layout.valueIn(e, key)]).find(([, v]) => v !== undefined);
+        const first = [(['this file\'s 3.10 name', rest] as [string, Record<string, unknown>]), ...held].map(([name, e]): [string, unknown] => [name, layout.valueIn(e, key)]).find(([, v]) => v !== undefined);
         // A stack seed leaves first: it is no one's choice, so a mode key a member's mode file wins is then inherited.
         if (layout.CHAIN_PRUNE_NEVER.has(key)) own.push(key);
         else if (seeds && !layout.MEMBER_NEVER.has(key) && isSeed(key, value, rows)) dropped.push(key);
@@ -771,9 +715,9 @@ function pruneChained(projectRoot, { env = process.env, log = () => {}, seeds = 
             + ` - git tracks it, so this run leaves the team's file as it is; a project-scope update removes them`);
         return { dropped: [], own, kept: dropped };
     }
-    const ledgerEnv = ((stampFile && stamp.readLedger(stampFile)) || /** @type {LedgerEnv} */ ({ env: {} })).env || {};
+    const ledgerEnv = ((stampFile && stamp.readLedger(stampFile)) || ({ env: {} } as LedgerEnv)).env || {};
     if (seeds && ['settings.json', 'settings.local.json'].some((f) => Object.keys(ledgerEnv[f] || {}).some((k) => layout.VARIABLE_KEYS.includes(k))))
-        stamp.markLine(/** @type {string} */ (stampFile), 'join-prune', 'settings');
+        stamp.markLine((stampFile as string), 'join-prune', 'settings');
     if (dropped.length)
     {
         const done = variables.write(file, Object.fromEntries(dropped.map((k) => [k, null])));
@@ -790,12 +734,11 @@ function pruneChained(projectRoot, { env = process.env, log = () => {}, seeds = 
 // answers it - the value at its ledger hash, no recorded answer, and either the seed rule's answer is not firm or the
 // chain holds the same value (versioning/rank.mts seedLeaves decides). `write: false` (a tracked file the run may not
 // write) names the line and removes nothing. Returns { dropped, kept }: `kept` is the value still in the file.
-/** @param {string} projectRoot @param {{ env?: Env, advice?: { firm?: boolean, noRepo?: boolean } | null, answeredEnv?: string[], log?: Log, write?: boolean }} [options] @returns {{ dropped: boolean, kept: string | null | undefined }} */
-function pruneVersioningSeed(projectRoot, { env = process.env, advice = null, answeredEnv = [], log = () => {}, write = true } = {})
+export function pruneVersioningSeed(projectRoot: string, { env = process.env, advice = null, answeredEnv = [], log = () => {}, write = true }: { env?: Env, advice?: { firm?: boolean, noRepo?: boolean } | null, answeredEnv?: string[], log?: Log, write?: boolean } = {}): { dropped: boolean, kept: string | null | undefined }
 {
-    const variables = require('./variables.js');
-    const { KEY } = require('./versioning/constants.mts');
-    const { seedLeaves, normaliseValue } = require('./versioning/rank.mts');
+    const variables = require('./variables.js') as typeof import('./variables.js');
+    const { KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
+    const { seedLeaves, normaliseValue } = require('./versioning/rank.mts') as typeof import('./versioning/rank.mts');
     const file = variables.fileOf(projectRoot, { env });
     const inFile = variables.read(file).values[KEY];
     if (inFile === undefined) return { dropped: false, kept: null };
@@ -804,7 +747,7 @@ function pruneVersioningSeed(projectRoot, { env = process.env, advice = null, an
     if (value === undefined) return { dropped: false, kept: inFile };
     const chain = normaliseValue(chainValues(projectRoot, { env })[KEY]);
     const stampFile = stamp.stampFiles({ projectRoot }).read;
-    const rows = ((stampFile && stamp.readLedger(stampFile)) || /** @type {LedgerEnv} */ ({ env: {} })).env?.['.variables'] || {};
+    const rows = ((stampFile && stamp.readLedger(stampFile)) || ({ env: {} } as LedgerEnv)).env?.['.variables'] || {};
     const held = layerHolding(projectRoot, KEY, { env });
     const input = { value, atLedgerHash: rows[KEY] === stamp.valueHash(value), answeredEnv, firm: Boolean(advice && advice.firm), chain, linked: chain !== undefined, noRepo: Boolean(advice && advice.noRepo) };
     const rel = path.relative(projectRoot, file).split(path.sep).join('/');
@@ -831,10 +774,9 @@ function pruneVersioningSeed(projectRoot, { env = process.env, advice = null, an
 // (the installer hands it in; none: the reader's). `before` / `after` are
 // the data root's `.gitignore` texts around the ignore step; `said` is the stamp's told-tracked record, and a line said now
 // adds its key to it (an array handed in is appended to), so the next run stays silent. Git is asked whether it tracks the file.
-/** @param {string} projectRoot @param {NoticeOptions} options @returns {string[]} */
-function versioningNotices(projectRoot, { scope, dataRoot = dataRootMod.dataRootOf({ projectDir: projectRoot }).root, before, after, value, source, seed, ownLine, ledgerRow, answered, chain: chained, said = [], exec = runtime.execCommand } = /** @type {NoticeOptions} */ ({}))
+export function versioningNotices(projectRoot: string, { scope, dataRoot = dataRootMod.dataRootOf({ projectDir: projectRoot }).root, before, after, value, source, seed, ownLine, ledgerRow, answered, chain: chained, said = [], exec = runtime.execCommand }: NoticeOptions = ({} as NoticeOptions)): string[]
 {
-    const { noticeRows } = require('./versioning/notices.mts');
+    const { noticeRows } = require('./versioning/notices.mts') as typeof import('./versioning/notices.mts');
     const file = `${dataRoot}/.gitignore`;
     let tracked = false;
     try { tracked = String(exec('git', ['ls-files', '--', file], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim() !== ''; }
@@ -846,12 +788,11 @@ function versioningNotices(projectRoot, { scope, dataRoot = dataRootMod.dataRoot
 
 // D7: the line for a child below this root whose data root `.gitignore` names another versioning than the child reads
 // (its own ranking, ledger and answers, from its own stamp), or null. Reads the head line only and writes nothing.
-/** @param {string} child @param {string} rel @param {Env} childEnv @returns {string | null} */
-function laggingLine(child, rel, childEnv)
+function laggingLine(child: string, rel: string, childEnv: Env): string | null
 {
-    const { effectiveVersioning } = require('./versioning/effects.js');
-    const { lagLine } = require('./versioning/notices.mts');
-    const copy = require('./copy.mts');
+    const { effectiveVersioning } = require('./versioning/effects.js') as typeof import('./versioning/effects.js');
+    const { lagLine } = require('./versioning/notices.mts') as typeof import('./versioning/notices.mts');
+    const copy = require('./copy.mts') as typeof import('./copy.mts');
     const dataRoot = dataRootMod.dataRootOf({ projectDir: child }).root;
     let text;
     try { text = fs.readFileSync(path.join(child, ...dataRoot.split('/'), '.gitignore'), 'utf8'); }
@@ -865,12 +806,11 @@ function laggingLine(child, rel, childEnv)
 // nothing changes - a member's seed (its value at the member's ledger hash) keeps a seed's ledger row here. With the
 // parent gone there is no chain to read: the keys the project does not hold read the stack's defaults now, named, and
 // the next update seeds them as a standalone's.
-/** @param {string} projectRoot @param {{ env?: Env, log?: Log, ignored?: string | null }} [options] @returns {{ written: string[], defaults: string[], carry?: ReturnType<typeof modeCarryOf>, why?: string }} */
-function keepOnLeave(projectRoot, { env = process.env, log = () => {}, ignored = null } = {})
+export function keepOnLeave(projectRoot: string, { env = process.env, log = () => {}, ignored = null }: { env?: Env, log?: Log, ignored?: string | null } = {}): { written: string[], defaults: string[], carry?: ReturnType<typeof modeCarryOf>, why?: string }
 {
-    const variables = require('./variables.js');
-    const layout = require('../../stack/hooks/layout.mts');
-    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts');
+    const variables = require('./variables.js') as typeof import('./variables.js');
+    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
+    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
     const root = realOf(projectRoot);
     const view = readWorkspace(root, { env }).view;
     const members = chain(root, { env }).members;
@@ -884,13 +824,10 @@ function keepOnLeave(projectRoot, { env = process.env, log = () => {}, ignored =
         return { written: [], defaults };
     }
     const { values, from, modeFrom } = layout.variablesOf(root, { env });
-    const byRel = /** @type {Map<string | undefined, Member>} */ (new Map(members.map((m) => [m.rel, m])));
-    /** @type {Record<string, string | null>} */
-    const updates = {};
-    /** @type {Record<string, string>} */
-    const seeds = {};
-    /** @type {Record<string, string | null>} */
-    const modeUpdates = {};
+    const byRel = (new Map(members.map((m) => [m.rel, m])) as Map<string | undefined, Member>);
+    const updates: Record<string, string | null> = {};
+    const seeds: Record<string, string> = {};
+    const modeUpdates: Record<string, string | null> = {};
     for (const key of layout.VARIABLE_KEYS)
     {
         const member = byRel.get(from[key]);
@@ -901,7 +838,7 @@ function keepOnLeave(projectRoot, { env = process.env, log = () => {}, ignored =
         if (key === VERSIONING_KEY && holdsStaleSeed(member, values[key])) continue;
         updates[key] = values[key];
         const memberStamp = stamp.stampFiles({ projectRoot: member.root }).read;
-        const rows = ((memberStamp && stamp.readLedger(memberStamp)) || /** @type {LedgerEnv} */ ({ env: {} })).env?.['.variables'] || {};
+        const rows = ((memberStamp && stamp.readLedger(memberStamp)) || ({ env: {} } as LedgerEnv)).env?.['.variables'] || {};
         if (rows[key] === stamp.valueHash(values[key])) seeds[key] = rows[key];
     }
     const written = Object.keys(updates);
@@ -918,13 +855,12 @@ function keepOnLeave(projectRoot, { env = process.env, log = () => {}, ignored =
 // W3 [F12]: before a project leaves, each rule the loader sends it from a member is copied into its own store (never over
 // a file there), hashed on its stamp's library-rules line and never a member-picks row. The loader is handed a stub prelude,
 // so the root's variables never reach this process (Review Focus 1). Returns the names copied.
-/** @param {string} child @param {{ env?: Env, log?: Log }} [options] @returns {string[]} */
-function keepRules(child, { env = process.env, log = () => {} } = {})
+export function keepRules(child: string, { env = process.env, log = () => {} }: { env?: Env, log?: Log } = {}): string[]
 {
     const real = realOf(child);
-    const sent = require('../../stack/hooks/rules-session-command.mts').rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
+    const sent = (require('../../stack/hooks/rules-session-command.mts') as typeof import('../../stack/hooks/rules-session-command.mts')).rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
     if (!sent.project || realKey(sent.project) !== realKey(real)) return [];
-    const store = require('./links.js').storeOf(real, 'rules');
+    const store = (require('./links.js') as typeof import('./links.js')).storeOf(real, 'rules');
     const copied = [];
     for (const rule of [...sent.always, ...sent.scoped].sort((a, b) => a.name.localeCompare(b.name)))
     {
@@ -939,10 +875,9 @@ function keepRules(child, { env = process.env, log = () => {} } = {})
 
 // Workspace stage 3: a child leaving its workspace keeps each item it linked from above - copied as it stands into its
 // own store and linked there - so its next session lists the same skills. Never on its own uninstall.
-/** @param {string} child @param {Log} [log] @returns {void} */
-function copyIn(child, log = () => {})
+export function copyIn(child: string, log: Log = () => {}): void
 {
-    const links = require('./links.js');
+    const links = require('./links.js') as typeof import('./links.js');
     const file = path.join(child, '.claude', brand.BRAND.stamp);
     const prior = stamp.readLinks(file);
     for (const e of prior)   // a copy entry too: its file goes into the child's store, or the sync below would drop it
@@ -954,24 +889,19 @@ function copyIn(child, log = () => {})
         fs.mkdirSync(path.dirname(own), { recursive: true });
         fs.cpSync(target, own, { recursive: true });
     }
-    const want = prior.map((e) => ({ kind: /** @type {string} */ (e.path.split('/')[0]), name: /** @type {string} */ (e.path.split('/')[1]).replace(/\.md$/, '') }));
+    const want = prior.map((e) => ({ kind: (e.path.split('/')[0] as string), name: (e.path.split('/')[1] as string).replace(/\.md$/, '') }));
     stamp.markLine(file, 'links', stamp.linksValue(links.syncLinks({ projectRoot: child, want, prior, log })) || null);
 }
 
 // One answer to the role ask: { ok, code, lines }. Every answer rewrites `above`, so the same tree is never asked twice.
-/** @param {string} projectRoot @param {string} answer @param {{ env?: Env, exec?: Exec, dataRoot?: string | null | undefined }} [options] @returns {{ ok: boolean, code: number, lines: string[] }} */
-function applyRole(projectRoot, answer, { env = process.env, exec = runtime.execCommand, dataRoot } = {})
+export function applyRole(projectRoot: string, answer: string, { env = process.env, exec = runtime.execCommand, dataRoot }: { env?: Env, exec?: Exec, dataRoot?: string | null | undefined } = {}): { ok: boolean, code: number, lines: string[] }
 {
     const root = realOf(projectRoot);
-    /** @type {string[]} */
-    const lines = [];
-    /** @param {string} l */
-    const log = (l) => lines.push(l);
-    /** @param {number} code @param {string} line */
-    const fail = (code, line) => ({ ok: false, code, lines: [...lines, line] });
+    const lines: string[] = [];
+    const log = (l: string) => lines.push(l);
+    const fail = (code: number, line: string) => ({ ok: false, code, lines: [...lines, line] });
     const nearRel = () => { const p = findParent(root, { env }); return p ? p.rel : 'none'; };
-    /** @param {Mutate} mutate */
-    const write = (mutate) =>
+    const write = (mutate: Mutate) =>
     {
         const r = writeWorkspace(root, mutate, { env, dataRoot, log });
         return r.ok ? null : fail(r.why === 'locked' ? 3 : 1, `!! workspace: this project's workspace file could not be written (${r.why})`);
@@ -980,8 +910,7 @@ function applyRole(projectRoot, answer, { env = process.env, exec = runtime.exec
     const role = roleOf(root, { env, log });
     // A garbage record here or in the parent: roleOf named it; an answer would rewrite links it cannot read.
     if (role.kind === 'unknown') return fail(1, '!! workspace: a workspace record this project reads is not valid JSON - nothing was changed; fix it by hand, then answer again');
-    /** @param {string} to */
-    const leave = (to) =>
+    const leave = (to: string) =>
     {
         const kept = keepOnLeave(root, { env, log });
         const r = leaveParent({ projectRoot: root, env, dataRoot, log });
@@ -990,8 +919,7 @@ function applyRole(projectRoot, answer, { env = process.env, exec = runtime.exec
         copyIn(root, log);   // only once the leave holds: a failed one keeps the child linked to its root
         return write((m) => setAbove(setRole(m, to), nearRel())) || { ok: true, code: 0, lines: [...lines, `role: ${to}`] };
     };
-    /** @param {string | null} rel */
-    const joinHere = (rel) =>
+    const joinHere = (rel: string | null) =>
     {
         const v = joinVerdict(root, { env, exec });
         if (!v.parent || !v.ok || (rel !== null && v.parent.rel !== rel)) return fail(2, `!! workspace: ${rel === null ? 'the folder above' : parentLabel(root, rel)} is not a folder this project can join${v.parent && !v.ok ? ` (${v.why})` : ''}`);
@@ -1033,25 +961,20 @@ function applyRole(projectRoot, answer, { env = process.env, exec = runtime.exec
 // holds a stamp and whose own file lists this folder as `child` (the N1 rule): project text alone can never pull an
 // unrelated folder - or its secrets - into the chain. The first refused hop ends it with one `!!` note, returned for
 // the caller to log (never through the installer's `note`, which counts a failure).
-/** @param {string} projectRoot @param {{ maxDepth?: number, ownDataRoot?: string | null | undefined, env?: Env }} [options] @returns {{ members: Member[], notes: string[], ignoredBy: string | null }} */
-function chain(projectRoot, { maxDepth = 8, ownDataRoot } = {})
+export function chain(projectRoot: string, { maxDepth = 8, ownDataRoot }: { maxDepth?: number, ownDataRoot?: string | null | undefined, env?: Env } = {}): { members: Member[], notes: string[], ignoredBy: string | null }
 {
     const start = realOf(projectRoot);
-    /** @type {Member[]} */
-    const members = [];
-    /** @type {string[]} */
-    const notes = [];
+    const members: Member[] = [];
+    const notes: string[] = [];
     const seen = new Set([realKey(start)]);
     let current = start;
     let read = readWorkspace(start, { dataRoot: ownDataRoot });
-    /** @type {string | null} */
-    let ignoredBy = null;
+    let ignoredBy: string | null = null;
     while (members.length < maxDepth && read.view.parent)
     {
         const value = read.view.parent;
         const where = read.file ? relPosix(start, read.file) : 'the workspace file';
-        /** @param {string} why */
-        const refuse = (why) => notes.push(`!! workspace: parent ${value} in ${where} ignored - ${why}`);
+        const refuse = (why: string) => notes.push(`!! workspace: parent ${value} in ${where} ignored - ${why}`);
         const parent = path.resolve(current, ...value.split('/'));
         const label = relPosix(start, parent) || '.';
         if (!isDir(parent)) { refuse(`${label} is missing`); break; }
@@ -1080,18 +1003,14 @@ function chain(projectRoot, { maxDepth = 8, ownDataRoot } = {})
 
 // The project and every descendant its `child` lines reach, pre-order. A child folder that is missing or holds no
 // stamp is `gone`, and nothing below it is read.
-/** @param {string} projectRoot @param {{ env?: Env, maxDepth?: number, log?: Log }} [options] @returns {SubtreeRow[]} */
-function subtree(projectRoot, { env = process.env, maxDepth = 8, log = printLine } = {})
+export function subtree(projectRoot: string, { env = process.env, maxDepth = 8, log = printLine }: { env?: Env, maxDepth?: number, log?: Log } = {}): SubtreeRow[]
 {
     const top = realOf(projectRoot);
-    /** @type {SubtreeRow[]} */
-    const rows = [{ root: top, rel: '.', depth: 0, parentRel: null, state: 'ok' }];
+    const rows: SubtreeRow[] = [{ root: top, rel: '.', depth: 0, parentRel: null, state: 'ok' }];
     const seen = new Set([realKey(top)]);
     // A garbage record is named, and nothing below it is read.
-    /** @param {string} dir @returns {WorkspaceView | null} */
-    const viewAt = (dir) => { const r = readWorkspace(dir); if (r.state !== 'garbage') return r.view; sayGarbage(r.file, top, log); return null; };
-    /** @param {string} dir @param {string} rel @param {number} depth @param {WorkspaceView | null} view @returns {void} */
-    const walk = (dir, rel, depth, view) =>
+    const viewAt = (dir: string): WorkspaceView | null => { const r = readWorkspace(dir); if (r.state !== 'garbage') return r.view; sayGarbage(r.file, top, log); return null; };
+    const walk = (dir: string, rel: string, depth: number, view: WorkspaceView | null): void =>
     {
         if (depth >= maxDepth || !view) return;
         for (const c of view.children)
@@ -1114,14 +1033,11 @@ const RESCAN_SKIP = new Set(['.git', 'node_modules', '.claude']);
 
 // The stamped projects at or below `folder` (3.12, ignore-child's closing lines), relative to `root`: a stamped folder ends
 // the walk down its branch; RESCAN_SKIP, no link followed, depth `maxDepth`.
-/** @param {string} root @param {string} folder @param {{ maxDepth?: number }} [options] @returns {string[]} */
-function stampedUnder(root, folder, { maxDepth = 5 } = {})
+export function stampedUnder(root: string, folder: string, { maxDepth = 5 }: { maxDepth?: number } = {}): string[]
 {
     if (isStamped(folder)) return [relPosix(realOf(root), realOf(folder))];
-    /** @type {string[]} */
-    const found = [];
-    /** @param {string} dir @param {number} depth @returns {void} */
-    const walk = (dir, depth) =>
+    const found: string[] = [];
+    const walk = (dir: string, depth: number): void =>
     {
         let entries;
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
@@ -1142,19 +1058,15 @@ function stampedUnder(root, folder, { maxDepth = 5 } = {})
 // file, no role or `above` recorded (an answer already given, a stay and a leave included), and a workspace switch that
 // is not 0 - projects installed before their root, joined as children. A stamped folder ends the walk down that branch:
 // what is below it is that project's.
-/** @param {string} projectRoot @param {{ maxDepth?: number, env?: Env, log?: Log }} [options] @returns {string[]} */
-function rescan(projectRoot, { maxDepth = 5, env = process.env, log = printLine } = {})
+export function rescan(projectRoot: string, { maxDepth = 5, env = process.env, log = printLine }: { maxDepth?: number, env?: Env, log?: Log } = {}): string[]
 {
     const top = realOf(projectRoot);
     const dataRoot = dataRootMod.dataRootOf({ projectDir: top }).root.split('/')[0];
-    /** @type {string[]} */
-    const found = [];
+    const found: string[] = [];
     // A project's own switch is read with the account alone, as `refreshBelow` reads a child's; a launch `0` still freezes it.
     const childEnv = { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, ...(env.ALFRED_CODE_WORKSPACE !== undefined ? { ALFRED_CODE_WORKSPACE: env.ALFRED_CODE_WORKSPACE } : {}) };
-    /** @param {string} child @returns {boolean} */
-    const switchOn = (child) => { try { return workspaceOn({ env: childEnv, projectRoot: child }); } catch { return false; } };
-    /** @param {string} dir @param {number} depth @returns {void} */
-    const walk = (dir, depth) =>
+    const switchOn = (child: string): boolean => { try { return workspaceOn({ env: childEnv, projectRoot: child }); } catch { return false; } };
+    const walk = (dir: string, depth: number): void =>
     {
         let entries;
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
@@ -1170,7 +1082,7 @@ function rescan(projectRoot, { maxDepth = 5, env = process.env, log = printLine 
                 const read = readWorkspace(child);
                 // a garbage record is no project to offer: named, and left to be fixed by hand
                 if (read.state === 'garbage') sayGarbage(read.file, top, log);
-                else if (!read.view.parent && !read.view.parentNone && !read.view.role && !read.view.above && switchOn(child) && !(ignoredBy(child, { env }) || /** @type {{ ignored?: boolean }} */ ({})).ignored) found.push(relPosix(top, child));
+                else if (!read.view.parent && !read.view.parentNone && !read.view.role && !read.view.above && switchOn(child) && !(ignoredBy(child, { env }) || ({} as { ignored?: boolean })).ignored) found.push(relPosix(top, child));
                 continue;
             }
             if (depth + 1 < maxDepth) walk(child, depth + 1);
@@ -1183,15 +1095,12 @@ function rescan(projectRoot, { maxDepth = 5, env = process.env, log = printLine 
 // The stamped folders below the project that are plain subfolders of its own git repository (rescan's walk, the same
 // skips): the install an older release or a copied folder left, which the repository's own install already reaches.
 // A stamped folder ends its branch. Sorted rel paths.
-/** @param {string} projectRoot @param {{ maxDepth?: number, env?: Env }} [options] @returns {string[]} */
-function nestedInstalls(projectRoot, { maxDepth = 5, env = process.env } = {})
+export function nestedInstalls(projectRoot: string, { maxDepth = 5, env = process.env }: { maxDepth?: number, env?: Env } = {}): string[]
 {
     const top = realOf(projectRoot);
     const dataRoot = dataRootMod.dataRootOf({ projectDir: top }).root.split('/')[0];
-    /** @type {string[]} */
-    const found = [];
-    /** @param {string} dir @param {number} depth @returns {void} */
-    const walk = (dir, depth) =>
+    const found: string[] = [];
+    const walk = (dir: string, depth: number): void =>
     {
         let entries;
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
@@ -1217,11 +1126,9 @@ function nestedInstalls(projectRoot, { maxDepth = 5, env = process.env } = {})
 // A child's set is its parent's minus what it ignores plus its own picks, as `<category> <name>` lines - the
 // spelling `--add` / `--drop` take, so a delta feeds the installer's own add and drop flow unchanged.
 const PLAN_KEYS = { skills: 'skill', agents: 'agent', rules: 'rule', hooks: 'hook', mcps: 'mcp' };
-/** @param {string[]} xs @returns {string[]} */
-const uniqSorted = (xs) => [...new Set(xs)].sort();
+const uniqSorted = (xs: string[]): string[] => [...new Set(xs)].sort();
 
-/** @param {PlanOut | null | undefined} plan @returns {string[]} */
-function planLines(plan)
+export function planLines(plan: PlanOut | null | undefined): string[]
 {
     const lines = [];
     for (const [key, line] of Object.entries(PLAN_KEYS))
@@ -1230,15 +1137,13 @@ function planLines(plan)
     return uniqSorted(lines);
 }
 
-/** @param {{ parentLines: string[], ignores?: Ignore[], own?: string[] }} options @returns {string[]} */
-function effectiveLists({ parentLines, ignores = [], own = [] })
+export function effectiveLists({ parentLines, ignores = [], own = [] }: { parentLines: string[], ignores?: Ignore[], own?: string[] }): string[]
 {
     const ignored = new Set(ignores.map((i) => `${i.category} ${i.name}`));
     return uniqSorted([...parentLines.filter((l) => !ignored.has(l)), ...own]);
 }
 
-/** @param {{ effective: string[], installed: string[] }} options @returns {{ add: string[], drop: string[] }} */
-function delta({ effective, installed })
+export function delta({ effective, installed }: { effective: string[], installed: string[] }): { add: string[], drop: string[] }
 {
     const want = new Set(effective);
     const have = new Set(installed);
@@ -1248,8 +1153,7 @@ function delta({ effective, installed })
 // The picks that are this child's own after a run - the stamp's `own-picks:` line, which tells an inherited item from
 // one the child chose. `null` means no line. A blind read-back (the plugin listing could not be read) sees only part
 // of the set, so the prior line is carried as it was.
-/** @param {{ prior: string[] | null | undefined, final: string[], parentLines?: string[] | null | undefined, added?: string[], blind?: boolean }} options @returns {string[] | null | undefined} */
-function ownPicksAfter({ prior, final, parentLines, added = [], blind = false })
+export function ownPicksAfter({ prior, final, parentLines, added = [], blind = false }: { prior: string[] | null | undefined, final: string[], parentLines?: string[] | null | undefined, added?: string[], blind?: boolean }): string[] | null | undefined
 {
     if (blind) return prior;
     const kept = new Set(final);
@@ -1261,17 +1165,15 @@ function ownPicksAfter({ prior, final, parentLines, added = [], blind = false })
 
 // ------------------------------------------------------------------ the env
 
-/** @param {unknown} v @returns {string[]} */
-const csv = (v) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const csv = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
 // A member outside any git repository whose value of the docs versioning key is still the stack's seed - at its ledger hash
 // and on no `answered-env:` line (workspace versioning A1). An older release seeded it there; the member's own update
 // removes it, and until then it is no chosen value to hand on.
-/** @param {{ root: string }} member @param {unknown} value @returns {boolean} */
-function holdsStaleSeed(member, value)
+function holdsStaleSeed(member: { root: string }, value: unknown): boolean
 {
-    const { KEY } = require('./versioning/constants.mts');
-    if (!require('./docs.js').outsideRepo(member.root)) return false;
+    const { KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
+    if (!(require('./docs.js') as typeof import('./docs.js')).outsideRepo(member.root)) return false;
     const file = stamp.stampFiles({ projectRoot: member.root }).read;
     if (!file) return false;
     const rows = (((stamp.readLedger(file) || {}).env || {})['.variables']) || {};
@@ -1283,13 +1185,11 @@ function holdsStaleSeed(member, value)
 // on like any other (workspace versioning D1) - only `ignore env` stops it, and no prune removes it from a child (D3). A
 // stale seed in a member outside any git repository (holdsStaleSeed) hands nothing on; `stale`, an array, collects that
 // member's `rel` for the run's one line.
-/** @param {string} projectRoot @param {{ env?: Env, stale?: string[] }} [options] @returns {Record<string, string>} */
-function chainValues(projectRoot, { env = process.env, stale } = {})
+export function chainValues(projectRoot: string, { env = process.env, stale }: { env?: Env, stale?: string[] } = {}): Record<string, string>
 {
-    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts');
-    const layout = require('../../stack/hooks/layout.mts');
-    /** @type {Record<string, string>} */
-    const out = {};
+    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
+    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
+    const out: Record<string, string> = {};
     if (!layout.workspaceOn({ env, projectRoot })) return out;
     // The installer's own chain: a member whose data an update has not moved yet is read where it sits.
     const { members } = chain(projectRoot);
@@ -1327,15 +1227,13 @@ function chainValues(projectRoot, { env = process.env, stale } = {})
 // reaches it. The stamp the run writes carries no such line, so it prunes once.
 // A project whose own file names a parent it cannot reach - the switch at 0 (frozen) or a link that does not hold - gets
 // the same plan with nothing to drop: a default seeded now would shadow the chain once it reads again.
-/** @param {Ctx} ctx @returns {EnvPlan | null} */
-function envPlan(ctx)
+export function envPlan(ctx: Ctx): EnvPlan | null
 {
     const w = ctx.workspace;
     if (!w || ctx.args.action === 'uninstall') return null;
     const linked = Boolean(w.on && w.members.length);
     const dataRoot = w.fileRoot ?? (ctx.dataInfo ? ctx.dataInfo.root : undefined);
-    /** @type {{ ignores?: Ignore[], parent?: string | null }} */
-    let view = { ignores: w.ignores };
+    let view: { ignores?: Ignore[], parent?: string | null } = { ignores: w.ignores };
     if (!linked)
     {
         const read = readWorkspace(ctx.projectRoot, { env: ctx.env, dataRoot });
@@ -1345,14 +1243,13 @@ function envPlan(ctx)
         view = read.view;
     }
     if (!linked && !(view && view.parent)) return null;
-    /** @type {EnvPlan} */
-    const plan = { linked, ignored: (view.ignores || []).filter((i) => i.category === 'env').map((i) => i.name), copies: [], seeds: [], hooksOffDrop: [], memberEnv: {} };
+    const plan: EnvPlan = { linked, ignored: (view.ignores || []).filter((i) => i.category === 'env').map((i) => i.name), copies: [], seeds: [], hooksOffDrop: [], memberEnv: {} };
     if (!linked) return plan;
     // D4 step 5 for the settings pass's own readers (the compaction windows, the memory switch): what the members hand it.
     plan.memberEnv = chainValues(ctx.projectRoot, { env: ctx.env });
     const read = stamp.stampFiles({ projectRoot: ctx.projectRoot }).read;
     const own = read ? stamp.readOwnEnv(read) : null;
-    const layout = require('../../stack/hooks/layout.mts');
+    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     // The stack's file at every scope since mode v2 stage 2 is settings.local.json; at project and user scope an older
     // install's rows still sit in settings.json until this run's settings pass carries them there, so both are judged.
     const files = ctx.args.scope === 'local' ? ['settings.local.json'] : ['settings.json', 'settings.local.json'];
@@ -1360,12 +1257,11 @@ function envPlan(ctx)
     {
         const data = readJson(path.join(ctx.claudeDir, file));
         const env = data && data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : {};
-        const rows = /** @type {Record<string, Record<string, string>>} */ ((ctx.ledger && ctx.ledger.env) || {})[file] || {};
+        const rows = (((ctx.ledger && ctx.ledger.env) || {}) as Record<string, Record<string, string>>)[file] || {};
         return Object.entries(env).map(([key, value]) => ({ key, value, rows }));
     });
     const env = Object.fromEntries(held.map(({ key, value }) => [key, value]));
-    /** @param {string[]} list @param {string} key */
-    const add = (list, key) => { if (!list.includes(key)) list.push(key); };
+    const add = (list: string[], key: string) => { if (!list.includes(key)) list.push(key); };
     // until 4.0.0: this runs before the settings pass renames the four scoring keys, so an old key is judged as its new
     // one (the catalog, the chain) on its own ledger row, and the plan names it as the file holds it, which the pass drops.
     const newOf = Object.fromEntries(Object.entries(layout.OLD_KEYS).map(([n, o]) => [o, n]));
@@ -1398,11 +1294,9 @@ function envPlan(ctx)
 // AGENTS.md into any project below it, so each one's Alfred files are excluded wherever a project sits under it.
 // W3: two own properties ride the array - `ignored`, the real path of the first folder on the way up (the project, then
 // each stamped one) a workspace ignores, else null, and `cut`, the stamped folders above that one ([] when none).
-/** @param {string} projectRoot @param {{ env?: Env, exec?: Exec, maxDepth?: number }} [options] @returns {Ancestors} */
-function stampedAncestors(projectRoot, { env = process.env, exec = runtime.execCommand, maxDepth = 8 } = {})
+export function stampedAncestors(projectRoot: string, { env = process.env, exec = runtime.execCommand, maxDepth = 8 }: { env?: Env, exec?: Exec, maxDepth?: number } = {}): Ancestors
 {
-    /** @type {Ancestors} */
-    const out = [];
+    const out: Ancestors = [];
     let at = projectRoot;
     while (out.length < maxDepth)
     {
@@ -1411,8 +1305,8 @@ function stampedAncestors(projectRoot, { env = process.env, exec = runtime.execC
         out.push(found.root);
         at = found.root;
     }
-    const i = [projectRoot, ...out].findIndex((dir) => (ignoredBy(dir, { env, exec }) || /** @type {{ ignored?: boolean }} */ ({})).ignored);
-    out.ignored = i < 0 ? null : realOf(/** @type {string} */ ([projectRoot, ...out][i]));
+    const i = [projectRoot, ...out].findIndex((dir) => (ignoredBy(dir, { env, exec }) || ({} as { ignored?: boolean })).ignored);
+    out.ignored = i < 0 ? null : realOf(([projectRoot, ...out][i] as string));
     out.cut = i < 0 ? [] : out.slice(i);
     return out;
 }
@@ -1420,20 +1314,18 @@ function stampedAncestors(projectRoot, { env = process.env, exec = runtime.execC
 // An ancestor's Alfred-managed files a child must not load a second time (absolute paths): its library rule copies,
 // the generated rules, and its seeded AGENTS.md while it still hashes to the seed - an edited one is the user's
 // instructions and stays. `ignore instructions <file>` adds one more of the ancestor's files.
-/** @param {string} ancestorRoot @param {{ childIgnores?: Ignore[], nearer?: string[] }} [options] @returns {string[]} */
-function ancestorExcludes(ancestorRoot, { childIgnores = [], nearer = [] } = {})
+export function ancestorExcludes(ancestorRoot: string, { childIgnores = [], nearer = [] }: { childIgnores?: Ignore[], nearer?: string[] } = {}): string[]
 {
-    const { GENERATED_FILES } = require('./selection.mts');
-    const seeds = require('./seeds.js');
-    const { hashItem } = require('./library.js');
+    const { GENERATED_FILES } = require('./selection.mts') as typeof import('./selection.mts');
+    const seeds = require('./seeds.js') as typeof import('./seeds.js');
+    const { hashItem } = require('./library.js') as typeof import('./library.js');
     const claudeDir = path.join(ancestorRoot, '.claude');
     const stampFile = path.join(claudeDir, brand.BRAND.stamp);
     const rulesDir = path.join(claudeDir, 'rules');
     const out = [];
     const library = stamp.readLibrary(stampFile);
     // A library rule only while it loads natively here and the child ignores it or a nearer member holds that name (4c).
-    /** @param {string} f @returns {boolean} */
-    const dropped = (f) => childIgnores.some((i) => i.category === 'rule' && `${i.name}.md` === f)
+    const dropped = (f: string): boolean => childIgnores.some((i) => i.category === 'rule' && `${i.name}.md` === f)
         || nearer.some((r) => ['.claude', '.alfred/stack'].some((d) => fs.existsSync(path.join(r, d, 'rules', f))));
     for (const f of Object.keys((library && library.rules) || {}).map((n) => `${n}.md`))
         if (fs.existsSync(path.join(rulesDir, f)) && dropped(f)) out.push(path.join(rulesDir, f));
@@ -1461,15 +1353,13 @@ function ancestorExcludes(ancestorRoot, { childIgnores = [], nearer = [] } = {})
 }
 // D16: an ignored project shuts out the whole instruction surface of each folder of the range - the six names whether
 // the file exists or not, the rules entry a folder (its trailing separator).
-const WIDE = ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', 'AGENTS.md', '.claude/AGENTS.md', '.claude/rules/'];
+export const WIDE = ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', 'AGENTS.md', '.claude/AGENTS.md', '.claude/rules/'];
 // D16's range, nearest first: from the parent of the ignored folder up to the topmost stamped ancestor, plain folders too.
-/** @param {Ancestors} ancestors @returns {string[]} */
-function wideRange(ancestors)
+export function wideRange(ancestors: Ancestors): string[]
 {
     if (!ancestors.ignored || !ancestors.length) return [];
-    const top = realKey(/** @type {string} */ (ancestors[ancestors.length - 1]));
-    /** @type {string[]} */
-    const out = [];
+    const top = realKey((ancestors[ancestors.length - 1] as string));
+    const out: string[] = [];
     for (let dir = path.dirname(ancestors.ignored); ; dir = path.dirname(dir))
     {
         out.push(dir);
@@ -1477,8 +1367,7 @@ function wideRange(ancestors)
     }
 }
 // F3's rows for each ancestor the project is not cut from, then D16's six names over the range.
-/** @param {Ancestors} ancestors @param {string} self @param {Ignore[]} childIgnores @returns {string[]} */
-function chainExcludes(ancestors, self, childIgnores)
+export function chainExcludes(ancestors: Ancestors, self: string, childIgnores: Ignore[]): string[]
 {
     const cut = ancestors.cut || [];
     const kept = ancestors.flatMap((root, i) => (cut.includes(root) ? [] : ancestorExcludes(root, { childIgnores, nearer: [self, ...ancestors.slice(0, i)] })));
@@ -1492,8 +1381,7 @@ const GLOB_META = new Set(['*', '?', '[', '{', '}', '(', ')']);
 // (docs/workspace-layering-evidence.md): a metacharacter as a one-character class (`[(]`), never a `\` escape, which
 // missed on brackets; and where the filesystem folds case, every cased letter as a class of both cases (`[aA]`, `[üÜ]`
 // too), since Windows matched the typed spelling case-sensitively. `]`, the space and `.` need nothing.
-/** @param {string[]} paths @param {NodeJS.Platform} [platform] @returns {string[]} */
-function excludeGlobs(paths, platform = process.platform)
+export function excludeGlobs(paths: string[], platform: NodeJS.Platform = process.platform): string[]
 {
     const folds = platform === 'win32' || platform === 'darwin';
     const out = [];
@@ -1520,32 +1408,25 @@ function excludeGlobs(paths, platform = process.platform)
 // Workspace stage 3: the `skill` and `agent` lines each joined member below `root` picked itself (its stamp's `own-picks`),
 // walked `maxDepth` folders deep - an `agent` line only from a member on the root's seats route (ruling 7). A member whose
 // stamp holds no such line adds nothing and is named; a stamped folder whose chain does not end at `root` is passed over.
-/** @param {string} root @param {{ seatsRoute?: string | null, maxDepth?: number }} [options] @returns {{ lines: string[], notes: string[] }} */
-function memberPicks(root, { seatsRoute = 'library', maxDepth = 8 } = {})
+export function memberPicks(root: string, { seatsRoute = 'library', maxDepth = 8 }: { seatsRoute?: string | null, maxDepth?: number } = {}): { lines: string[], notes: string[] }
 {
     // A `plugin` stamp (seats the core carried) reads as the `library` route it moves to on its next update.
-    /** @param {string | null | undefined} route */
-    const routeOf = (route) => (route === 'plugin' ? 'library' : route);
+    const routeOf = (route: string | null | undefined) => (route === 'plugin' ? 'library' : route);
     const top = realOf(root);
-    /** @type {Set<string>} */
-    const lines = new Set();
-    /** @type {string[]} */
-    const notes = [];
-    /** @param {string} dir @returns {void} */
-    const visit = (dir) =>
+    const lines: Set<string> = new Set();
+    const notes: string[] = [];
+    const visit = (dir: string): void =>
     {
         const members = chain(dir).members;
-        if (!members.length || realOf(/** @type {Member} */ (members[members.length - 1]).root) !== top) return;
+        if (!members.length || realOf((members[members.length - 1] as Member).root) !== top) return;
         const file = path.join(dir, '.claude', brand.BRAND.stamp);
         const picks = stamp.readOwnPicks(file);
         if (!picks) { notes.push(`member ${relPosix(top, dir)} not counted: its stamp holds no own-picks line`); return; }
         for (const l of picks) if (/^(skill|rule) /.test(l) || (l.startsWith('agent ') && routeOf(stamp.readSeatsRoute(file)) === routeOf(seatsRoute))) lines.add(l);
     };
-    /** @param {string} dir @param {number} depth @returns {void} */
-    const walk = (dir, depth) =>
+    const walk = (dir: string, depth: number): void =>
     {
-        /** @type {import('node:fs').Dirent[]} */
-        let entries = [];
+        let entries: import('node:fs').Dirent[] = [];
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* unreadable: nothing below */ }
         for (const d of entries.filter((e) => e.isDirectory() && !e.isSymbolicLink() && !RESCAN_SKIP.has(e.name)))
         {
@@ -1560,13 +1441,12 @@ function memberPicks(root, { seatsRoute = 'library', maxDepth = 8 } = {})
 // Workspace stage 3: a joined child's own pick, put into its top's store under the top's lock (`copy(dir)` writes it) and
 // recorded on the top's stamp - its library hash (the copy route: its managed-files row) and, unless the top picked it
 // itself, its member-picks entry. 'added' | 'present' | 'locked' | 'not-held' (the top's kind is not linkable).
-/** @param {{ root: string, kind: string, name: string, copy: (dir: string) => void, route?: string, from?: string, mine?: boolean, log?: Log }} options @returns {'added' | 'present' | 'locked' | 'not-held'} */
-function addToStore({ root, kind, name, copy, route = 'plugin', from = root, mine = false, log = () => {} })
+export function addToStore({ root, kind, name, copy, route = 'plugin', from = root, mine = false, log = () => {} }: { root: string, kind: string, name: string, copy: (dir: string) => void, route?: string, from?: string, mine?: boolean, log?: Log }): 'added' | 'present' | 'locked' | 'not-held'
 {
-    const links = require('./links.js');
+    const links = require('./links.js') as typeof import('./links.js');
     const home = kind === 'rules' ? { store: true, dir: links.storeOf(root, 'rules') } : links.homeOf(root, kind);   // a rule is never linked (4c)
     if (!home.store) return 'not-held';
-    const [rel, item, at] = [relPosix(from, root) || '.', path.join(home.dir, links.fileOf(kind, name)), /** @type {LocatedOk} */ (locate(root))];
+    const [rel, item, at] = [relPosix(from, root) || '.', path.join(home.dir, links.fileOf(kind, name)), (locate(root) as LocatedOk)];
     let held = false;
     try { fs.mkdirSync(at.dir, { recursive: true }); held = takeLock(at.lock, { now: Date.now, sleep: sleepMs, retryMs: 500, staleMs: 30000 }); }
     catch { held = false; }
@@ -1576,13 +1456,12 @@ function addToStore({ root, kind, name, copy, route = 'plugin', from = root, min
         const present = fs.existsSync(item);
         if (!present) { fs.mkdirSync(home.dir, { recursive: true }); copy(home.dir); log(`store: ${kind}/${name} added to ${rel}/.alfred/stack`); }
         const file = path.join(root, '.claude', brand.BRAND.stamp);
-        const hash = require('./library.js').hashItem(item);
-        /** @param {Record<string, string | null | undefined>} map */
-        const pairs = (map) => Object.entries(map).map(([n, h]) => `${n}=${h}`).join(',');
-        if (route === 'plugin' || kind === 'rules') stamp.markLine(file, `library-${kind}`, pairs({ .../** @type {Record<string, Record<string, string>> | null} */ (stamp.readLibrary(file))?.[kind], [name]: hash }));
+        const hash = (require('./library.js') as typeof import('./library.js')).hashItem(item);
+        const pairs = (map: Record<string, string | null | undefined>) => Object.entries(map).map(([n, h]) => `${n}=${h}`).join(',');
+        if (route === 'plugin' || kind === 'rules') stamp.markLine(file, `library-${kind}`, pairs({ ...(stamp.readLibrary(file) as Record<string, Record<string, string>> | null)?.[kind], [name]: hash }));
         else stamp.markLine(file, 'managed-files', pairs({ ...((stamp.readLedger(file) || {}).files || {}), [`${kind}/${kind === 'agents' ? `${name}.md` : links.fileOf(kind, name)}`]: hash }));
         const line = `${kind.slice(0, -1)} ${name}`;
-        const own = (/** @type {Record<string, string[] | undefined>} */ (stamp.readPicked(file) || {})[kind] || []).some((e) => e.split('@')[0] === name);
+        const own = (((stamp.readPicked(file) || {}) as Record<string, string[] | undefined>)[kind] || []).some((e) => e.split('@')[0] === name);
         if (!own && !mine) stamp.markLine(file, 'member-picks', [...new Set([...(stamp.readMemberPicks(file) || []), line])].map((l) => l.replace(' ', '/')).sort().join(','));
         return present ? 'present' : 'added';
     }
@@ -1601,25 +1480,24 @@ function addToStore({ root, kind, name, copy, route = 'plugin', from = root, min
 // row is ever on disk without its ledger row. Returns { refreshed, current, skipped } as relative posix paths.
 // Workspace stage 3: a moved member below `top` re-links what it links plus the top's own items of each linked kind, less
 // what it or a member between ignores, under its own lock. A child with no `links:` line is not moved yet: its update does it.
-/** @param {string} child @param {string} top @param {string} rel @param {Ignore[]} ignores @param {Log} log @param {{ aside?: boolean }} [options] @returns {void} */
-function relink(child, top, rel, ignores, log, { aside = false } = {})
+function relink(child: string, top: string, rel: string, ignores: Ignore[], log: Log, { aside = false }: { aside?: boolean } = {}): void
 {
-    const links = require('./links.js');
+    const links = require('./links.js') as typeof import('./links.js');
     const file = path.join(child, '.claude', brand.BRAND.stamp);
     const prior = stamp.readLinks(file);
     const { members } = chain(child);
-    if (!/^links:/m.test(readOr(file)) || !members.length || realOf(/** @type {Member} */ (members[members.length - 1]).root) !== top) return;
+    if (!/^links:/m.test(readOr(file)) || !members.length || realOf((members[members.length - 1] as Member).root) !== top) return;
     const topFile = path.join(top, '.claude', brand.BRAND.stamp);
     const held = new Set(stamp.readMemberPicks(topFile) || []);
     const off = new Set([...ignores, ...members.slice(0, -1).flatMap((m) => m.view.ignores || [])].map((i) => `${i.category} ${i.name}`));
-    const lib = /** @type {Record<string, Record<string, string> | undefined>} */ (stamp.readLibrary(topFile) || {});
+    const lib = ((stamp.readLibrary(topFile) || {}) as Record<string, Record<string, string> | undefined>);
     const rows = Object.keys((stamp.readLedger(topFile) || {}).files || {}).map((r) => r.split('/'));
-    const want = [...prior.map((e) => ({ kind: /** @type {string} */ (e.path.split('/')[0]), name: /** @type {string} */ (e.path.split('/')[1]).replace(/\.md$/, '') }))];
+    const want = [...prior.map((e) => ({ kind: (e.path.split('/')[0] as string), name: (e.path.split('/')[1] as string).replace(/\.md$/, '') }))];
     // A set-aside child gains no link: its want is its prior links, re-pointed or removed by the sync below.
     for (const kind of aside ? [] : links.KINDS.filter((k) => links.homeOf(child, k).store))
-        for (const name of [...Object.keys(lib[kind] || {}), ...rows.filter((r) => r[0] === kind).map((r) => /** @type {string} */ (r[1]).replace(/\.md$/, ''))])
+        for (const name of [...Object.keys(lib[kind] || {}), ...rows.filter((r) => r[0] === kind).map((r) => (r[1] as string).replace(/\.md$/, ''))])
             if (!held.has(`${kind.slice(0, -1)} ${name}`) && !off.has(`${kind.slice(0, -1)} ${name}`)) want.push({ kind, name });
-    const at = /** @type {LocatedOk} */ (locate(child));
+    const at = (locate(child) as LocatedOk);
     let got = false;
     try { got = takeLock(at.lock, { now: Date.now, sleep: sleepMs, retryMs: 500, staleMs: 30000 }); }
     catch { got = false; }
@@ -1629,16 +1507,13 @@ function relink(child, top, rel, ignores, log, { aside = false } = {})
     finally { try { fs.unlinkSync(at.lock); } catch { /* already gone */ } }
 }
 
-/** @param {RefreshOptions} options @returns {{ refreshed: string[], current: string[], skipped: string[] }} */
-function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnignored = () => {}, maxDepth = 5, retryMs = 500, release = '', compare, aside = new Set() } = /** @type {RefreshOptions} */ ({}))
+export function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnignored = () => {}, maxDepth = 5, retryMs = 500, release = '', compare, aside = new Set() }: RefreshOptions = ({} as RefreshOptions)): { refreshed: string[], current: string[], skipped: string[] }
 {
-    const { syncMembers, MEMBER_PATH } = require('./settings.mts');
+    const { syncMembers, MEMBER_PATH } = require('./settings.mts') as typeof import('./settings.mts');
     const top = realOf(projectRoot);
     const ownData = dataRootMod.dataRootOf({ projectDir: top }).root.split('/')[0];
-    /** @type {string[]} */
-    const below = [];
-    /** @param {string} dir @param {number} depth @returns {void} */
-    const walk = (dir, depth) =>
+    const below: string[] = [];
+    const walk = (dir: string, depth: number): void =>
     {
         let entries;
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
@@ -1654,24 +1529,21 @@ function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnig
     walk(top, 0);
     // An update (`release`) writes this project's ignore keys plural once - held while a project below runs a release that reads none.
     const own = release ? readWorkspace(top) : null;
-    const due = Boolean(own && own.singular && own.view.ignores.some((i) => /** @type {Record<string, string>} */ (/** @type {unknown} */ (workspaceFile.PLURAL))[i.category]));
-    const older = due && below.sort().map(/** @returns {[string, string]} */ (dir) => [dir, stamp.readVersion(path.join(dir, '.claude', brand.BRAND.stamp))]).find(([, v]) => v && /** @type {(a: string, b: string) => number} */ (compare)(v, /** @type {(a: string, b: string) => number} */ (compare)(PLURAL_SINCE, release) > 0 ? release : PLURAL_SINCE) < 0);
+    const due = Boolean(own && own.singular && own.view.ignores.some((i) => (workspaceFile.PLURAL as Record<string, string | null | undefined>)[i.category]));
+    const older = due && below.sort().map((dir): [string, string] => [dir, stamp.readVersion(path.join(dir, '.claude', brand.BRAND.stamp))]).find(([, v]) => v && (compare as (a: string, b: string) => number)(v, (compare as (a: string, b: string) => number)(PLURAL_SINCE, release) > 0 ? release : PLURAL_SINCE) < 0);
     if (older) log(`  workspace.json keeps its singular keys: ${relPosix(top, older[0])} is at ${older[1]}`);
     else if (due) writeWorkspace(top, (record) => record, { runRoot: top, plural: true, log });
     // A set-aside child (the caller's rels) only has its links re-pointed or removed.
     const asideFolded = new Set([...aside].map((rel) => workspaceFile.low(rel)));
-    /** @type {{ refreshed: string[], current: string[], skipped: string[] }} */
-    const out = { refreshed: [], current: [], skipped: [] };
+    const out: { refreshed: string[], current: string[], skipped: string[] } = { refreshed: [], current: [], skipped: [] };
     // A child's switch and its ancestors are read with the account alone: this run's launch values are not the child's.
     // A launch `0` still freezes the child's switch, as it would its own run.
     const childEnv = { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, ...(env.ALFRED_CODE_WORKSPACE !== undefined ? { ALFRED_CODE_WORKSPACE: env.ALFRED_CODE_WORKSPACE } : {}) };
-    /** @param {string} row @returns {boolean} */
-    const isExclude = (row) => { const m = MEMBER_PATH.exec(row); return m !== null && m[1] === 'claudeMdExcludes'; };
+    const isExclude = (row: string): boolean => { const m = MEMBER_PATH.exec(row); return m !== null && m[1] === 'claudeMdExcludes'; };
     for (const child of below.sort())
     {
         const rel = relPosix(top, child);
-        /** @param {string} why */
-        const skip = (why) => { out.skipped.push(rel); if (why) log(`  !! workspace: ${rel} ${why}`); };
+        const skip = (why: string) => { out.skipped.push(rel); if (why) log(`  !! workspace: ${rel} ${why}`); };
         let on = false;
         try { on = workspaceOn({ env: childEnv, projectRoot: child }); }
         catch { on = false; }
@@ -1693,7 +1565,7 @@ function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnig
             const ancestors = stampedAncestors(child, { env: childEnv });
             want = uniqSorted(excludeGlobs(chainExcludes(ancestors, child, ignores), process.platform));
         }
-        catch (e) { skip(`- its excludes could not be worked out (${/** @type {Error} */ (e).message}); left as it is`); continue; }
+        catch (e) { skip(`- its excludes could not be worked out (${(e as Error).message}); left as it is`); continue; }
         if (!want.length && !Object.keys(prior).some(isExclude)) { out.current.push(rel); log(`workspace: ${rel} - excludes current`); continue; }
         const at = locate(child);
         if (!at.file) { skip(`- its data root is refused (${at.why}); left as it is`); continue; }
@@ -1709,24 +1581,22 @@ function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnig
         {
             let before = null;
             try { before = fs.readFileSync(file); }
-            catch (e) { if (!e || /** @type {NodeJS.ErrnoException} */ (e).code !== 'ENOENT') { skip(`- its settings.local.json cannot be read (${e && /** @type {NodeJS.ErrnoException} */ (e).code}); left as it is`); continue; } }
-            /** @type {string[]} */
-            const notes = [];
+            catch (e) { if (!e || (e as NodeJS.ErrnoException).code !== 'ENOENT') { skip(`- its settings.local.json cannot be read (${e && (e as NodeJS.ErrnoException).code}); left as it is`); continue; } }
+            const notes: string[] = [];
             const r = syncMembers({ file, arrayPath: 'claudeMdExcludes', want, prior, log: () => {}, note: (m) => notes.push(m) });
             if (r.refused) { skip(`- ${notes[0] || 'its settings.local.json cannot be read'}`); continue; }
             const mine = Object.fromEntries(Object.entries(prior).filter(([row]) => isExclude(row)));
             const same = Object.keys(mine).length === Object.keys(r.rows).length && Object.entries(r.rows).every(([row, h]) => mine[row] === h);
             if (!r.changed && same) { out.current.push(rel); log(`workspace: ${rel} - excludes current`); continue; }
             const local = { ...Object.fromEntries(Object.entries(prior).filter(([row]) => !isExclude(row))), ...r.rows };
-            /** @type {Record<string, Record<string, string>>} */
-            const next = { ...settingsMap, 'settings.local.json': local };
+            const next: Record<string, Record<string, string>> = { ...settingsMap, 'settings.local.json': local };
             if (!Object.keys(local).length) delete next['settings.local.json'];
             try { stamp.markLine(stampFile, 'managed-settings', stamp.settingsLine(next)); }
             catch (e)
             {
                 try { if (before === null) fs.rmSync(file, { force: true }); else fs.writeFileSync(file, before); }
                 catch { /* named below either way */ }
-                skip(`- its stamp could not be written (${e && /** @type {NodeJS.ErrnoException} */ (e).code}); its settings.local.json is as it was`);
+                skip(`- its stamp could not be written (${e && (e as NodeJS.ErrnoException).code}); its settings.local.json is as it was`);
                 continue;
             }
             if (r.created) warnUnignored(child, file);
@@ -1739,7 +1609,7 @@ function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnig
     for (const rel of [...out.refreshed, ...out.current].sort())
     {
         try { const lag = laggingLine(path.join(top, ...rel.split('/')), rel, childEnv); if (lag) log(lag); }
-        catch (e) { log(`  !! workspace: ${rel} - its versioning could not be read (${/** @type {Error} */ (e).message}); no lag line`); }
+        catch (e) { log(`  !! workspace: ${rel} - its versioning could not be read (${(e as Error).message}); no lag line`); }
     }
     return out;
 }
@@ -1748,8 +1618,7 @@ function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnig
 
 // Why a parent's plan cannot be inherited from - its run reported failures, could not read a file, or could not read its
 // plugin listing - or null when it can. stack-select's --inherited reads the same three (R066).
-/** @param {PlanOut} plan @returns {string | null} */
-function planDoubt(plan)
+export function planDoubt(plan: PlanOut): string | null
 {
     if (Number(plan.failures) > 0) return `the plan's run reported ${plan.failures} failure(s)`;
     if (Array.isArray(plan.unreadable) && plan.unreadable.length) return `the plan's run could not read ${plan.unreadable.join(' and ')}`;
@@ -1758,23 +1627,20 @@ function planDoubt(plan)
 }
 
 // The parent's plan-out as JSON, or { why } - absent, unparseable, or one whose run could not see the parent's set.
-/** @param {string | null | undefined} file @returns {{ why: string, plan?: undefined } | { plan: PlanOut, why?: undefined }} */
-function readPlan(file)
+export function readPlan(file: string | null | undefined): { why: string, plan?: undefined } | { plan: PlanOut, why?: undefined }
 {
     let plan;
-    try { plan = JSON.parse(fs.readFileSync(/** @type {string} */ (file), 'utf8')); }
-    catch (e) { return { why: /** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' ? 'no plan was written' : 'the plan does not parse' }; }
+    try { plan = JSON.parse(fs.readFileSync((file as string), 'utf8')); }
+    catch (e) { return { why: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'no plan was written' : 'the plan does not parse' }; }
     if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return { why: 'the plan does not parse' };
     const doubt = planDoubt(plan);
     return doubt ? { why: doubt } : { plan };
 }
 
 // The env a project's settings apply: settings.local.json over settings.json.
-/** @param {string} root @returns {Record<string, unknown>} */
-function settingsEnv(root)
+function settingsEnv(root: string): Record<string, unknown>
 {
-    /** @param {string} name */
-    const envIn = (name) => { const data = readJson(path.join(root, '.claude', name)); return data && data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : {}; };
+    const envIn = (name: string) => { const data = readJson(path.join(root, '.claude', name)); return data && data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : {}; };
     return { ...envIn('settings.json'), ...envIn('settings.local.json') };
 }
 
@@ -1782,12 +1648,10 @@ function settingsEnv(root)
 // project's ignores and own lines, and the parent's lines - read from `--parent-plan`, or from the parent's own
 // `update --installed-only --print-plan` (never inside a plan run, which reads nothing it would not print).
 // `parentLines` stays null whenever the parent's set cannot be trusted, so nothing inherited is added or dropped.
-/** @param {{ projectRoot: string, env?: Env, args: { action?: string, printPlan?: boolean, parentPlan?: string }, sourceDir: string, rt?: typeof runtime, log?: Log, note?: Log, tmpDir?: string, dataRoot?: string | null | undefined, manifest?: { renamed?: Parameters<typeof inheritKept>[2], retired?: Parameters<typeof inheritKept>[3] } }} options @returns {Prepared} */
-function prepare({ projectRoot, env = process.env, args, sourceDir, rt = runtime, log = () => {}, note = () => {}, tmpDir = os.tmpdir(), dataRoot: ownDataRoot, manifest = { renamed: {}, retired: {} } })
+export function prepare({ projectRoot, env = process.env, args, sourceDir, rt = runtime, log = () => {}, note = () => {}, tmpDir = os.tmpdir(), dataRoot: ownDataRoot, manifest = { renamed: {}, retired: {} } }: { projectRoot: string, env?: Env, args: { action?: string, printPlan?: boolean, parentPlan?: string }, sourceDir: string, rt?: typeof runtime, log?: Log, note?: Log, tmpDir?: string, dataRoot?: string | null | undefined, manifest?: { renamed?: Parameters<typeof inheritKept>[2], retired?: Parameters<typeof inheritKept>[3] } }): Prepared
 {
     const read = stamp.stampFiles({ projectRoot }).read;
-    /** @type {Prepared} */
-    const base = { on: true, parent: null, members: [], ignores: [], parentLines: null, ownPrior: read ? stamp.readOwnPicks(read) : null };
+    const base: Prepared = { on: true, parent: null, members: [], ignores: [], parentLines: null, ownPrior: read ? stamp.readOwnPicks(read) : null };
     if (args.action === 'uninstall' || !workspaceOn({ env, projectRoot })) return { ...base, on: false };
     let own = readWorkspace(projectRoot, { env, dataRoot: ownDataRoot });
     // The run's own record is garbage: the workspace part is frozen, as at the switch's 0 - no members, nothing inherited
@@ -1796,7 +1660,7 @@ function prepare({ projectRoot, env = process.env, args, sourceDir, rt = runtime
     // W3: a folder the workspace ignores, still holding a parent, its own-picks or a link from above, releases itself first;
     // a release that cannot finish freezes the workspace part of this run (Review Focus 4), and the next run retries.
     const by = args.printPlan ? null : ignoredBy(projectRoot, { env });
-    if (by && by.ignored && (own.view.parent || base.ownPrior !== null || (read && require('./links.js').inherited(projectRoot, stamp.readLinks(read)).length)))
+    if (by && by.ignored && (own.view.parent || base.ownPrior !== null || (read && (require('./links.js') as typeof import('./links.js')).inherited(projectRoot, stamp.readLinks(read)).length)))
     {
         if (!releaseChildren({ projectRoot: by.root, only: projectRoot, keepRules: true, env, log, note }).length) return { ...base, on: false };
         own = readWorkspace(projectRoot, { env, dataRoot: ownDataRoot });
@@ -1806,17 +1670,15 @@ function prepare({ projectRoot, env = process.env, args, sourceDir, rt = runtime
     for (const problem of own.problems) log(`  !! workspace: ${where}: ${problem}`);
     const { members, notes } = chain(projectRoot, { env, ownDataRoot });
     for (const n of notes) log(`  ${n}`);
-    /** @type {Prepared} */
-    const at = { ...base, members, ignores: own.view.ignores, fileRoot: ownDataRoot };
+    const at: Prepared = { ...base, members, ignores: own.view.ignores, fileRoot: ownDataRoot };
     if (!members.length)
     {
         if (args.parentPlan) log('  !! workspace: --parent-plan ignored - this project is not a joined child');
         return at;
     }
-    const parent = /** @type {Member} */ (members[0]);
+    const parent = (members[0] as Member);
     at.parent = parent;
-    /** @param {string} why */
-    const failed = (why) => { note(`workspace: the read-back of ${parent.rel} failed (${why}) - nothing inherited is added or dropped this run`); return at; };
+    const failed = (why: string) => { note(`workspace: the read-back of ${parent.rel} failed (${why}) - nothing inherited is added or dropped this run`); return at; };
     let got;
     if (args.parentPlan)
     {
@@ -1850,16 +1712,12 @@ function prepare({ projectRoot, env = process.env, args, sourceDir, rt = runtime
 // A child's own word on what it inherits, kept in its workspace file so the next run's delta keeps it: a --drop of a
 // line the parent holds becomes an `ignore` line, an --add of an ignored line lifts it (configure writes them first;
 // validate and a hand-run update never did). Returns the ignores this run reads.
-/** @param {{ projectRoot: string, env?: Env, dataRoot?: string | null | undefined, parentLines: string[], ignores?: Ignore[], drops?: string[], adds?: string[], log?: Log }} options @returns {Ignore[]} */
-function recordWord({ projectRoot, env = process.env, dataRoot, parentLines, ignores = [], drops = [], adds = [], log = () => {} })
+export function recordWord({ projectRoot, env = process.env, dataRoot, parentLines, ignores = [], drops = [], adds = [], log = () => {} }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, parentLines: string[], ignores?: Ignore[], drops?: string[], adds?: string[], log?: Log }): Ignore[]
 {
-    /** @param {Ignore} i */
-    const lineOf = (i) => `${i.category} ${i.name}`;
+    const lineOf = (i: Ignore) => `${i.category} ${i.name}`;
     const has = new Set(ignores.map(lineOf));
-    /** @param {string} l @returns {Ignore} */
-    const split = (l) => { const [category, name] = String(l).split(' '); return { category: /** @type {string} */ (category), name: /** @type {string} */ (name) }; };
-    /** @param {string} l */
-    const known = (l) => { const { category, name } = split(l); return ['skill', 'agent', 'rule', 'hook', 'plugin'].includes(category) && isIgnoreName(category, name); };
+    const split = (l: string): Ignore => { const [category, name] = String(l).split(' '); return { category: (category as string), name: (name as string) }; };
+    const known = (l: string) => { const { category, name } = split(l); return ['skill', 'agent', 'rule', 'hook', 'plugin'].includes(category) && isIgnoreName(category, name); };
     const ignore = uniqSorted(drops.filter((l) => known(l) && parentLines.includes(l) && !has.has(l)));
     const lift = uniqSorted(adds.filter((l) => has.has(l)));
     if (!ignore.length && !lift.length) return ignores;
@@ -1880,10 +1738,9 @@ function recordWord({ projectRoot, env = process.env, dataRoot, parentLines, ign
 }
 
 // The run's set as `<category> <name>` lines, from the lists it installs.
-/** @param {Record<string, string[] | undefined>} lists @returns {string[]} */
-function listLines(lists)
+export function listLines(lists: Record<string, string[] | undefined>): string[]
 {
-    const { CATEGORY } = require('./selection.mts');
+    const { CATEGORY } = require('./selection.mts') as typeof import('./selection.mts');
     return uniqSorted(Object.entries(CATEGORY).flatMap(([key, c]) => (lists[key] || []).map((e) => `${c.line} ${c.name(e)}`)));
 }
 
@@ -1891,26 +1748,23 @@ function listLines(lists)
 // writes a `child` line into a parent - the back-reference is the consent record. Frozen, it touches nothing: the
 // member rows still present are carried by the ledger, and so are the own lines. Returns { created } - true when the
 // excludes made settings.local.json, which the caller names when git does not ignore it.
-/** @param {Ctx} ctx @returns {{ created: boolean }} */
-function workspaceStep(ctx)
+export function workspaceStep(ctx: Ctx): { created: boolean }
 {
-    const w = /** @type {Prepared} */ (ctx.workspace || { on: false, members: [], ownPrior: null });
+    const w = ((ctx.workspace || { on: false, members: [], ownPrior: null }) as Prepared);
     ctx.ownPicks = w.ownPrior;
     if (!w.on) { mcpHint(ctx); return { created: false }; }
     const ancestors = stampedAncestors(ctx.projectRoot, { env: ctx.env });
     // What this root hides of its children's here: the globs of the rules it keeps for a set-aside child. The skill keys are synced at the end of the run (child-hide.js syncSkillKeys).
-    const hidden = require('./child-hide.js').wantedRules(ctx);
+    const hidden = (require('./child-hide.js') as typeof import('./child-hide.js')).wantedRules(ctx);
     for (const { name, rel } of hidden.stays) ctx.log(`  workspace: rule ${name} stays loading here - ${rel} keeps it and shares this repository's settings`);
     const want = uniqSorted([...excludeGlobs(chainExcludes(ancestors, ctx.projectRoot, w.ignores), process.platform), ...hidden.ruleGlobs]);
     const prior = ((ctx.ledger && ctx.ledger.settings) || {})['settings.local.json'] || {};
-    const { syncMembers, MEMBER_PATH } = require('./settings.mts');
-    const { carriedRows } = require('./settings-keys.mts');
+    const { syncMembers, MEMBER_PATH } = require('./settings.mts') as typeof import('./settings.mts');
+    const { carriedRows } = require('./settings-keys.mts') as typeof import('./settings-keys.mts');
     // A standalone project - nothing stamped above, nothing recorded - leaves settings.local.json alone.
-    /** @param {string} arrayPath */
-    const recorded = (arrayPath) => Object.keys(prior).some((row) => { const m = MEMBER_PATH.exec(row); return m && m[1] === arrayPath; });
+    const recorded = (arrayPath: string) => Object.keys(prior).some((row) => { const m = MEMBER_PATH.exec(row); return m && m[1] === arrayPath; });
     // An unusable local file (installHooksAndRules' localBad) gets no row; carryMemberRows keeps what the ledger named.
-    /** @param {string} arrayPath @param {string[]} list */
-    const sync = (arrayPath, list) => (!ctx.localBad && (list.length || recorded(arrayPath))
+    const sync = (arrayPath: string, list: string[]) => (!ctx.localBad && (list.length || recorded(arrayPath))
         ? syncMembers({ file: path.join(ctx.claudeDir, 'settings.local.json'), arrayPath, want: uniqSorted(list), prior, log: ctx.log, note: ctx.note, report: ctx.report })
         : { rows: {}, created: false });
     const r = sync('claudeMdExcludes', want);
@@ -1936,8 +1790,7 @@ function workspaceStep(ctx)
 
 // The rule that stops Claude's own edit tools under `p` - permissions docs, 'Read and Edit': `//` is the filesystem root,
 // and Windows paths match in POSIX form, `C:\x` as `/c/x`.
-/** @param {string} p @param {NodeJS.Platform} [platform] @returns {string} */
-function editDenyRule(p, platform = process.platform)
+export function editDenyRule(p: string, platform: NodeJS.Platform = process.platform): string
 {
     let posix = String(p).replace(/[\\/]+$/, '');
     if (platform === 'win32') posix = posix.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`);
@@ -1949,17 +1802,14 @@ function editDenyRule(p, platform = process.platform)
 // (R0); every member's memory folder is denied, but one this project shares (its own memory). A deny beats every allow,
 // so no folder holding this project, its docs root or its own memory is listed: the write guard alone keeps the rest
 // of such a folder (its memory branch).
-/** @param {Ctx} ctx @param {Prepared} w @returns {{ dirs: string[], deny: string[] }} */
-function ancestorAccess(ctx, w)
+export function ancestorAccess(ctx: Ctx, w: Prepared): { dirs: string[], deny: string[] }
 {
-    const layout = require('../../stack/hooks/layout.mts');
-    /** @param {Ignore[] | undefined} ignores */
-    const docsRootIgnored = (ignores) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
+    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
+    const docsRootIgnored = (ignores: Ignore[] | undefined) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
     const ownMemory = layout.memoryDirsOf(ctx.projectRoot, { env: ctx.env });
     const own = new Set(ownMemory.map(realKey));
     const mine = [ctx.projectRoot, layout.docsRootOf(ctx.projectRoot, { env: ctx.env }), ...ownMemory].map(realKey);
-    /** @param {string} dir */
-    const holdsMine = (dir) => { const key = realKey(dir); return mine.some((k) => k === key || k.startsWith(key.endsWith('/') ? key : `${key}/`)); };
+    const holdsMine = (dir: string) => { const key = realKey(dir); return mine.some((k) => k === key || k.startsWith(key.endsWith('/') ? key : `${key}/`)); };
     const dirs = [];
     const memory = [];
     let dropped = docsRootIgnored(w.ignores);
@@ -1975,19 +1825,16 @@ function ancestorAccess(ctx, w)
 
 // ------------------------------------------------------------------ D8, a linked member's local MCP registrations
 
-/** @param {Ignore[] | null | undefined} ignores @returns {string[]} */
-const ignoredMcp = (ignores) => (ignores || []).filter((i) => i.category === 'mcp').map((i) => i.name);
+const ignoredMcp = (ignores: Ignore[] | null | undefined): string[] => (ignores || []).filter((i) => i.category === 'mcp').map((i) => i.name);
 // The `ignore mcp` names some ancestor's .mcp.json registers, then (D16) every server of a .mcp.json in the range that
 // `self`'s own .mcp.json does not declare.
-/** @param {Ancestors} ancestors @param {Ignore[]} ignores @param {string | null | undefined} self @returns {string[]} */
-function mcpJsonIgnores(ancestors, ignores, self)
+export function mcpJsonIgnores(ancestors: Ancestors, ignores: Ignore[], self: string | null | undefined): string[]
 {
     const names = ignoredMcp(ignores);
     const range = wideRange(ancestors);
     if (!names.length && !range.length) return [];
-    const mcp = require('./mcp.mts');
-    /** @param {string} root */
-    const servers = (root) => mcp.registrationsAt({ scope: 'project', mcpFile: path.join(root, '.mcp.json'), projectRoot: root }).servers;
+    const mcp = require('./mcp.mts') as typeof import('./mcp.mts');
+    const servers = (root: string) => mcp.registrationsAt({ scope: 'project', mcpFile: path.join(root, '.mcp.json'), projectRoot: root }).servers;
     const held = ancestors.map(servers);
     const out = names.filter((n) => held.some((s) => Object.hasOwn(s, n)));
     const own = range.length && self ? servers(self) : {};
@@ -1996,19 +1843,16 @@ function mcpJsonIgnores(ancestors, ignores, self)
 }
 
 // A folder's account-file key, compared case-folded with `\` as `/` (A8: Windows keeps the case typed at `cd`).
-/** @param {string} p @returns {string} */
-const foldKey = (p) => String(p).replace(/\\/g, '/').replace(/(.)\/+$/, '$1').toLowerCase();
+const foldKey = (p: string): string => String(p).replace(/\\/g, '/').replace(/(.)\/+$/, '$1').toLowerCase();
 // The account file's local-scope registrations for `root`: { state, servers, keys, user } - state 'ok', 'unreadable' (the
 // file cannot be read, parsed or is no object), 'ambiguous' (two or more `projects` keys name the folder) or 'nokey' (none
 // does, or there is no file); `user` is the top-level (user-scope) list. Read only, through json-file.js.
-/** @param {{ accountFile: string, root: string }} options @returns {{ state: string, servers: Record<string, unknown>, keys: string[], user: Record<string, unknown> }} */
-function localRegistrations({ accountFile, root })
+function localRegistrations({ accountFile, root }: { accountFile: string, root: string }): { state: string, servers: Record<string, unknown>, keys: string[], user: Record<string, unknown> }
 {
-    /** @param {string} state @param {string[]} [keys] @param {Record<string, unknown>} [user] */
-    const none = (state, keys = [], user = {}) => ({ state, servers: {}, keys, user });
+    const none = (state: string, keys: string[] = [], user: Record<string, unknown> = {}) => ({ state, servers: {}, keys, user });
     let text;
     try { text = fs.readFileSync(accountFile, 'utf8'); }
-    catch (e) { return none(/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' ? 'nokey' : 'unreadable'); }
+    catch (e) { return none((e as NodeJS.ErrnoException).code === 'ENOENT' ? 'nokey' : 'unreadable'); }
     let data;
     try { data = parseJson(text); }
     catch { return none('unreadable'); }
@@ -2019,20 +1863,18 @@ function localRegistrations({ accountFile, root })
     const keys = Object.keys(projects).filter((k) => want.has(foldKey(k)) || want.has(foldKey(realOf(k))));
     if (keys.length > 1) return none('ambiguous', keys, user);
     if (!keys.length) return none('nokey', keys, user);
-    const held = projects[/** @type {string} */ (keys[0])];
+    const held = projects[(keys[0] as string)];
     return { state: 'ok', servers: isObj(held) && isObj(held.mcpServers) ? held.mcpServers : {}, keys, user };
 }
-/** @param {{ accountFile: string, parentRoot: string }} options */
-const parentRegistrations = ({ accountFile, parentRoot }) => localRegistrations({ accountFile, root: parentRoot });
+export const parentRegistrations = ({ accountFile, parentRoot }: { accountFile: string, parentRoot: string }) => localRegistrations({ accountFile, root: parentRoot });
 
 // Since 2.10.1 the stack writes no MCP registration, so a child is told about a linked member's local-scope server it
 // cannot see and is never given a copy (spec D8): one line per server, names only - never the entry's JSON or a value.
 // A8, probed 2026-10-27 on Claude Code 2.1.311 with no model call: `claude mcp list` in a child under an ancestor's
 // .mcp.json server never approved there lists it 'Pending approval', so sharing through the root's .mcp.json is
 // approved once in each folder. `approval` is that verdict, a parameter so a test can pin the line both ways.
-const APPROVE_ONCE = true;
-/** @param {string} name @param {string} rel @param {{ approval?: boolean | undefined }} [options] @returns {string} */
-function hintLine(name, rel, { approval = APPROVE_ONCE } = {})
+export const APPROVE_ONCE = true;
+export function hintLine(name: string, rel: string, { approval = APPROVE_ONCE }: { approval?: boolean | undefined } = {}): string
 {
     const n = stamp.validServerName(name) ? name : JSON.stringify(name);
     return `mcp ${n}: registered for ${rel} only (local scope) - not seen here. Share it: claude mcp add-json -s user, or the root's .mcp.json${approval ? ' - approve it once in this folder' : ''}; or copy it here: claude mcp get ${n} in ${rel}, then claude mcp add-json -s local ${n}`;
@@ -2042,15 +1884,14 @@ function hintLine(name, rel, { approval = APPROVE_ONCE } = {})
 // .mcp.json here or in a folder above (which reaches this project natively, probe P2) and not under `ignore mcp` -
 // the nearest member naming it wins. An unreadable account file, or two keys for this project or a member, is one
 // `!!` line; a member with no key registers nothing locally, so it says nothing. Read only.
-/** @param {string} projectRoot @param {{ env?: Env, accountFile?: string | undefined, approval?: boolean | undefined }} [options] @returns {string[]} */
-function hintLines(projectRoot, { env = process.env, accountFile = accountPaths(env).accountFile, approval } = {})
+export function hintLines(projectRoot: string, { env = process.env, accountFile = accountPaths(env).accountFile, approval }: { env?: Env, accountFile?: string | undefined, approval?: boolean | undefined } = {}): string[]
 {
     const linked = chain(projectRoot, { env });
     if (!linked.members.length) return [];
     const here = localRegistrations({ accountFile, root: projectRoot });
     if (here.state === 'unreadable') return [`!! workspace: ${accountFile} could not be read - no MCP hint for the linked folders`];
     if (here.state === 'ambiguous') return [`!! workspace: ${accountFile} holds ${here.keys.length} entries for this project (${here.keys.join(', ')}) - no MCP hint for it`];
-    const mcp = require('./mcp.mts');
+    const mcp = require('./mcp.mts') as typeof import('./mcp.mts');
     const seen = new Set([...Object.keys(here.servers), ...Object.keys(here.user), ...ignoredMcp(readWorkspace(projectRoot, { env }).view.ignores)]);
     for (let dir = realOf(projectRoot); ; dir = path.dirname(dir))
     {
@@ -2072,14 +1913,12 @@ function hintLines(projectRoot, { env = process.env, accountFile = accountPaths(
     return lines;
 }
 
-/** @param {string[]} names @returns {string} */
-const keptCopiesLine = (names) => `workspace: the MCP registrations an earlier release copied here (${names.join(', ')}) are kept as yours - nothing records them now; claude mcp remove <name> -s local takes one out`;
+export const keptCopiesLine = (names: string[]): string => `workspace: the MCP registrations an earlier release copied here (${names.join(', ')}) are kept as yours - nothing records them now; claude mcp remove <name> -s local takes one out`;
 
 // An earlier release's D2 copies: the stamp's `workspace-mcp` rows and `state/workspace-mcp.json` go, the registrations
 // stay as the user's, named in one line. Never a registration or the account file. Runs after the hint, which skips a
 // server registered here, so a copy is never hinted.
-/** @param {Ctx} ctx @returns {{ rows: number, stateRemoved: boolean }} */
-function retireMcpCopies(ctx)
+export function retireMcpCopies(ctx: Ctx): { rows: number, stateRemoved: boolean }
 {
     const names = Object.keys(((ctx.ledger && ctx.ledger.workspaceMcp) || {}).local || {}).sort();
     const stateFile = path.join(ctx.projectRoot, ctx.dataInfo.root, 'state', 'workspace-mcp.json');
@@ -2092,8 +1931,7 @@ function retireMcpCopies(ctx)
 
 // After the excludes, in a child: the hint, then the older copies' record goes. Off, it is frozen: the rows stay as
 // recorded and nothing is printed.
-/** @param {Ctx} ctx @returns {void} */
-function mcpHint(ctx)
+export function mcpHint(ctx: Ctx): void
 {
     const w = ctx.workspace || { on: false, members: [] };
     const prior = ((ctx.ledger && ctx.ledger.workspaceMcp) || {}).local || {};
@@ -2108,31 +1946,26 @@ function mcpHint(ctx)
 // A CLAUDE.md on a child's path silences every AGENTS.md below it; Claude Code loads both only where the account says
 // so. The key lives in the ACCOUNT settings.json (configDir), the project list in the account file (accountFile) - two
 // paths that differ while CLAUDE_CONFIG_DIR is unset, so every function takes the pair.
-const INSTRUCTION_KEY = 'pluginConfigs.cc-plugin-agents-md@builtin.options.instructionFiles';
-/** @type {[string, string]} */
-const INSTRUCTION_IDS = ['cc-plugin-agents-md@builtin', 'agents-md@builtin'];   // the second is the id before 2.1.285, read only
+export const INSTRUCTION_KEY = 'pluginConfigs.cc-plugin-agents-md@builtin.options.instructionFiles';
+const INSTRUCTION_IDS: [string, string] = ['cc-plugin-agents-md@builtin', 'agents-md@builtin'];   // the second is the id before 2.1.285, read only
 const INSTRUCTION_VALUE = 'claude-md-and-agents-md';
 
-/** @param {Env} [env] @returns {{ configDir: string, accountFile: string }} */
-function accountPaths(env = process.env)
+export function accountPaths(env: Env = process.env): { configDir: string, accountFile: string }
 {
     const home = os.homedir();
     return { configDir: env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), accountFile: path.join(env.CLAUDE_CONFIG_DIR || home, '.claude.json') };
 }
 
 // Workspace stage 4c: what keeps a rule from being sent here, one `rules:` line each - for the install run and status.
-/** @param {{ projectRoot: string, env?: Env }} options @returns {string[]} */
-function ruleNotes({ projectRoot, env = process.env })
+export function ruleNotes({ projectRoot, env = process.env }: { projectRoot: string, env?: Env }): string[]
 {
-    const loader = require('../../stack/hooks/rules-session-command.mts');
+    const loader = require('../../stack/hooks/rules-session-command.mts') as typeof import('../../stack/hooks/rules-session-command.mts');
     const r = loader.rulesFor(projectRoot, env);
     const out = [...r.notes, ...loader.parts(r.always, { limit: 1 }).unsent.map((u) => `not sent - ${u}`)];
-    /** @type {[string, true?][]} */
-    const files = [['.claude/settings.json'], ['.claude/settings.local.json'], [path.join(accountPaths(env).configDir, 'settings.json'), true]];
-    /** @param {string} f */
-    const jsonOf = (f) => { try { return parseJson(fs.readFileSync(f, 'utf8')) || {}; } catch { return {}; } };
+    const files: [string, true?][] = [['.claude/settings.json'], ['.claude/settings.local.json'], [path.join(accountPaths(env).configDir, 'settings.json'), true]];
+    const jsonOf = (f: string) => { try { return parseJson(fs.readFileSync(f, 'utf8')) || {}; } catch { return {}; } };
     const read = files.map(([f, abs]) => [f, jsonOf(abs ? f : path.join(projectRoot, f))]);
-    const lay = require('../../stack/hooks/layout.mts');
+    const lay = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const offList = [env.ALFRED_CODE_HOOKS_OFF, lay.hooksOffOf(projectRoot, { env }), ...read.map(([, d]) => d.env?.ALFRED_CODE_HOOKS_OFF)];
     if (offList.join(',').split(',').some((h) => /^rules-session(\.js)?$/i.test(h.trim())))
         out.push('rules-session is named in the off-list - it carries the project\'s rules and still runs; leave a rule out with ignore rule');
@@ -2142,8 +1975,7 @@ function ruleNotes({ projectRoot, env = process.env })
 
 // The first CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md in the project or a folder above it - the account dir's
 // own CLAUDE.md is the user's memory, not a project file.
-/** @param {string} projectRoot @param {{ env?: Env }} [options] @returns {string | null} */
-function claudeMdAbove(projectRoot, { env = process.env } = {})
+export function claudeMdAbove(projectRoot: string, { env = process.env }: { env?: Env } = {}): string | null
 {
     const account = realKey(accountPaths(env).configDir);
     let dir = realOf(projectRoot);
@@ -2162,19 +1994,17 @@ function claudeMdAbove(projectRoot, { env = process.env } = {})
 }
 
 // The stamps of the projects the account file lists under `projects`, `except` left out - never a disk scan.
-/** @param {{ accountFile: string, except?: string }} [options] @returns {{ state: 'ok' | 'unreadable', stamps: string[] }} */
-function accountStamps({ accountFile, except } = /** @type {{ accountFile: string, except?: string }} */ ({}))
+export function accountStamps({ accountFile, except }: { accountFile: string, except?: string } = ({} as { accountFile: string, except?: string })): { state: 'ok' | 'unreadable', stamps: string[] }
 {
     let text;
     try { text = fs.readFileSync(accountFile, 'utf8'); }
-    catch (e) { return /** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' ? { state: 'ok', stamps: [] } : { state: 'unreadable', stamps: [] }; }
+    catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'ok', stamps: [] } : { state: 'unreadable', stamps: [] }; }
     let data;
     try { data = parseJson(text); }
     catch { return { state: 'unreadable', stamps: [] }; }
     const projects = data && typeof data.projects === 'object' && data.projects && !Array.isArray(data.projects) ? Object.keys(data.projects) : [];
     const skip = except ? realKey(except) : null;
-    /** @type {string[]} */
-    const stamps = [];
+    const stamps: string[] = [];
     for (const root of projects)
     {
         if (skip && realKey(root) === skip) continue;
@@ -2184,16 +2014,14 @@ function accountStamps({ accountFile, except } = /** @type {{ accountFile: strin
     return { state: 'ok', stamps };
 }
 
-/** @param {string} file @returns {boolean} */
-const declinedIn = (file) => stamp.readInstructionsBoth(file) === 'declined';
+const declinedIn = (file: string): boolean => stamp.readInstructionsBoth(file) === 'declined';
 
 // What the account settings hold under either id: { state: 'ok', value } or { state: 'unreadable' }.
-/** @param {string} configDir @returns {AccountSettings} */
-function accountValue(configDir)
+function accountValue(configDir: string): AccountSettings
 {
     let text;
     try { text = fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8'); }
-    catch (e) { return /** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' ? { state: 'ok', values: [] } : { state: 'unreadable' }; }
+    catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'ok', values: [] } : { state: 'unreadable' }; }
     let data;
     try { data = parseJson(text); }
     catch { return { state: 'unreadable' }; }
@@ -2203,8 +2031,7 @@ function accountValue(configDir)
 
 // ask | set | declined | not-needed | standalone | unreadable - asked only in a joined child with a CLAUDE.md on its
 // path, while neither the account's key nor any decline on the account answers it.
-/** @param {{ projectRoot: string, env?: Env, configDir: string, accountFile: string }} options @returns {string} */
-function instructionsBothState({ projectRoot, env = process.env, configDir, accountFile })
+export function instructionsBothState({ projectRoot, env = process.env, configDir, accountFile }: { projectRoot: string, env?: Env, configDir: string, accountFile: string }): string
 {
     // The kill switch freezes the workspace and asks nothing (AC16): no account key is offered either.
     if (!workspaceOn({ env, projectRoot })) return 'off';
@@ -2221,8 +2048,7 @@ function instructionsBothState({ projectRoot, env = process.env, configDir, acco
 }
 
 // The line init-plan and update-preflight print for a state, or null when it asks nothing and has nothing to say.
-/** @param {string} state @returns {string | null} */
-function instructionsBothLine(state)
+export function instructionsBothLine(state: string): string | null
 {
     if (state === 'ask') return 'instructions-both: ask';
     if (state === 'unreadable') return "instructions-both: not asked - the account's settings.json or .claude.json could not be read";
@@ -2232,8 +2058,7 @@ function instructionsBothLine(state)
 // The file a write through `file` lands on: `file` itself, or the end of its chain of links, each link read from its own
 // folder's REAL place as the OS reads it (a relative `..` under a linked folder) - a dangling end included, which the
 // write then makes. A loop throws ELOOP before anything is written.
-/** @param {string} file @returns {string} */
-function linkTarget(file)
+function linkTarget(file: string): string
 {
     let at = file;
     for (let hop = 0; hop < 40; hop++)
@@ -2251,8 +2076,7 @@ function linkTarget(file)
 // link at the account settings.json became a plain file): the temp file and the rename go to the link's real file, in
 // that file's own folder. Every writer here is an account settings.json writer - D5's apply and remove, and the
 // auto-update answer (marketplace-autoupdate.js).
-/** @param {string} file @param {string} text @param {unknown} data @returns {void} */
-function writeLike(file, text, data)
+export function writeLike(file: string, text: string, data: unknown): void
 {
     const body = stringifyLike(data, formatOf(text));
     const target = linkTarget(file);
@@ -2261,13 +2085,11 @@ function writeLike(file, text, data)
     catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { /* nothing to clean */ } throw e; }
 }
 
-/** @param {unknown} v @returns {v is Record<string, unknown>} */
-const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 // D5's yes: the key under the current id. A value the user set under either id is kept, a file that does not parse
 // is refused - each named in `why`.
-/** @param {{ configDir: string }} options @returns {{ written: boolean, why?: string, hash?: string }} */
-function applyAccountInstructions({ configDir })
+export function applyAccountInstructions({ configDir }: { configDir: string }): { written: boolean, why?: string, hash?: string }
 {
     const file = path.join(configDir, 'settings.json');
     const held = accountValue(configDir);
@@ -2277,18 +2099,17 @@ function applyAccountInstructions({ configDir })
     if (held.values.length) return { written: false, why: `the account holds instructionFiles: ${held.values[0]} - the user's value is kept` };
     const data = held.data === undefined ? {} : held.data;
     if (!isObj(data) || (data.pluginConfigs !== undefined && !isObj(data.pluginConfigs))) return { written: false, why: `${file}: pluginConfigs is not an object - left as it is` };
-    const configs = /** @type {Record<string, unknown>} */ (data.pluginConfigs ??= {});
-    const entry = /** @type {Record<string, unknown>} */ (configs[INSTRUCTION_IDS[0]] ??= {});
+    const configs = ((data.pluginConfigs ??= {}) as Record<string, unknown>);
+    const entry = ((configs[INSTRUCTION_IDS[0]] ??= {}) as Record<string, unknown>);
     if (!isObj(entry) || (entry.options !== undefined && !isObj(entry.options))) return { written: false, why: `${file}: ${INSTRUCTION_IDS[0]} is not an object - left as it is` };
-    /** @type {Record<string, unknown>} */ (entry.options ??= {}).instructionFiles = INSTRUCTION_VALUE;
+    ((entry.options ??= {}) as Record<string, unknown>).instructionFiles = INSTRUCTION_VALUE;
     try { fs.mkdirSync(configDir, { recursive: true }); writeLike(file, held.text === undefined ? '{}' : held.text, data); }
-    catch (e) { return { written: false, why: `${file} could not be written (${/** @type {NodeJS.ErrnoException} */ (e).code || /** @type {Error} */ (e).message})` }; }
+    catch (e) { return { written: false, why: `${file} could not be written (${(e as NodeJS.ErrnoException).code || (e as Error).message})` }; }
     return { written: true, hash };
 }
 
 // Uninstall's half: the key goes only while it still hashes to what the apply wrote; the containers it emptied go too.
-/** @param {{ configDir: string, hash: string | undefined }} options @returns {{ removed: boolean, why?: string }} */
-function removeAccountInstructions({ configDir, hash })
+export function removeAccountInstructions({ configDir, hash }: { configDir: string, hash: string | undefined }): { removed: boolean, why?: string }
 {
     const file = path.join(configDir, 'settings.json');
     const held = accountValue(configDir);
@@ -2298,26 +2119,24 @@ function removeAccountInstructions({ configDir, hash })
     if (!options || !Object.hasOwn(options, 'instructionFiles')) return { removed: false, why: 'absent' };
     if (stamp.valueHash(JSON.stringify(options.instructionFiles)) !== hash) return { removed: false, why: 'changed since it was written - kept as the user\'s' };
     delete options.instructionFiles;
-    if (!Object.keys(options).length) delete /** @type {Record<string, unknown>} */ (entry).options;
-    if (!Object.keys(/** @type {Record<string, unknown>} */ (entry)).length) delete /** @type {Record<string, unknown>} */ (/** @type {Record<string, unknown>} */ (/** @type {Record<string, unknown>} */ (held.data).pluginConfigs))[INSTRUCTION_IDS[0]];
-    if (!Object.keys(/** @type {Record<string, unknown>} */ (/** @type {Record<string, unknown>} */ (held.data).pluginConfigs)).length) delete /** @type {Record<string, unknown>} */ (held.data).pluginConfigs;
-    try { writeLike(file, /** @type {string} */ (held.text), held.data); }
-    catch (e) { return { removed: false, why: `${file} could not be written (${/** @type {NodeJS.ErrnoException} */ (e).code || /** @type {Error} */ (e).message})` }; }
+    if (!Object.keys(options).length) delete (entry as Record<string, unknown>).options;
+    if (!Object.keys((entry as Record<string, unknown>)).length) delete (((held.data as Record<string, unknown>).pluginConfigs as Record<string, unknown>) as Record<string, unknown>)[INSTRUCTION_IDS[0]];
+    if (!Object.keys(((held.data as Record<string, unknown>).pluginConfigs as Record<string, unknown>)).length) delete (held.data as Record<string, unknown>).pluginConfigs;
+    try { writeLike(file, (held.text as string), held.data); }
+    catch (e) { return { removed: false, why: `${file} could not be written (${(e as NodeJS.ErrnoException).code || (e as Error).message})` }; }
     return { removed: true };
 }
 
 // Whether this project's uninstall is the last on the account to record the key: `others` are the listed stamps that
 // still carry a managed-account row. An unreadable account file is never 'last'.
-/** @param {{ accountFile: string, projectRoot: string }} options @returns {{ last: boolean, others: string[], state: string }} */
-function lastHolder({ accountFile, projectRoot })
+export function lastHolder({ accountFile, projectRoot }: { accountFile: string, projectRoot: string }): { last: boolean, others: string[], state: string }
 {
     const listed = accountStamps({ accountFile, except: projectRoot });
     if (listed.state === 'unreadable') return { last: false, others: [], state: 'unreadable' };
     const others = listed.stamps.filter((f) => /^managed-account:[ \t]*\S/m.test(readOr(f)));
     return { last: !others.length, others, state: 'ok' };
 }
-/** @param {string} file @returns {string} */
-const readOr = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+const readOr = (file: string): string => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 
 // ------------------------------------------------------------------ uninstall (spec 2.6)
 
@@ -2328,14 +2147,11 @@ const readOr = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch {
 // W3: `only` (one project's path) releases that project alone, whichever parent its record names, from its own run - the
 // holder's record untouched, its record written before its links move (a lock held there leaves every link as it was);
 // `keepRules` first copies the rules the loader sent it into its own store.
-/** @param {{ projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log, note?: Log, only?: string | null, keepRules?: boolean }} options @returns {string[]} */
-function releaseChildren({ projectRoot, env = process.env, dataRoot, log = () => {}, note = () => {}, only = null, keepRules: keep = false })
+export function releaseChildren({ projectRoot, env = process.env, dataRoot, log = () => {}, note = () => {}, only = null, keepRules: keep = false }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log, note?: Log, only?: string | null, keepRules?: boolean }): string[]
 {
     const root = realOf(projectRoot);
-    /** @type {string[]} */
-    const released = [];
-    /** @type {string[]} */
-    const stale = [];
+    const released: string[] = [];
+    const stale: string[] = [];
     // Under `only` the note is read inside that project's own update, so it names the retry.
     const again = only ? 'the next update retries' : 'run uninstall again';
     for (const rel of only ? [relPosix(root, realOf(only))] : readWorkspace(root, { env, dataRoot }).view.children)
@@ -2345,14 +2161,12 @@ function releaseChildren({ projectRoot, env = process.env, dataRoot, log = () =>
         if (only && isDir(child) && !isStamped(child) && readWorkspace(child).view.parent)
             log(`workspace: ${rel} is ignored by this workspace and its record still names a parent - this first install leaves the workspace part as it is; the next update releases it`);
         if (!isDir(child) || !isStamped(child)) continue;
-        /** @param {WorkspaceRecord} record */
-        const points = (record) => { const v = record.parent; return v && realKey(path.resolve(child, ...v.split('/'))) === realKey(root); };
+        const points = (record: WorkspaceRecord) => { const v = record.parent; return v && realKey(path.resolve(child, ...v.split('/'))) === realKey(root); };
         // A child that names another parent is that parent's: its line here is stale, and it is left as it is.
         const held = readWorkspace(child);
         if (!only && !points(held.record)) { stale.push(rel); continue; }
         const childEnv = { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR };
-        /** @type {Log} */
-        const say = only ? log : (l) => log(l.replace(/^workspace: /, `workspace: ${rel}: `));
+        const say: Log = only ? log : (l) => log(l.replace(/^workspace: /, `workspace: ${rel}: `));
         const kept = keepOnLeave(child, { env: childEnv, log: say, ignored: only ? relPosix(child, root) : null });
         if (kept.why) { note(`workspace: ${rel} could not be released (${kept.why}) - ${again}`); continue; }
         if (keep) keepRules(child, { env: childEnv, log: say });
@@ -2362,8 +2176,7 @@ function releaseChildren({ projectRoot, env = process.env, dataRoot, log = () =>
         const past = near && realKey(near.root) !== realKey(root) ? relPosix(child, root) : null;
         const unparent = () => writeWorkspace(child, (m) => (only ? setAbove(setParent(m, null), past ?? m.above) : points(m) ? setParent(m, null) : m),
             { runRoot: root, log });
-        /** @type {{ ok: boolean, why?: string | undefined }} */
-        let r = only ? unparent() : { ok: true };
+        let r: { ok: boolean, why?: string | undefined } = only ? unparent() : { ok: true };
         if (!r.ok) { note(`workspace: ${rel} could not be released (${r.why}) - ${again}`); continue; }
         copyIn(child, (l) => log(`workspace: ${rel}: ${l.trim()}`));
         if (!only) r = unparent();
@@ -2382,15 +2195,13 @@ function releaseChildren({ projectRoot, env = process.env, dataRoot, log = () =>
 
 // A child's uninstall, and the CLI's unregister: the parent's `child` line first, then this project's `parent` line.
 // { left } or { left: false, why, line } - `why` is writeWorkspace's, `line` the sentence that names it.
-/** @param {{ projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log, note?: Log }} options @returns {{ left: boolean, why?: string | undefined, line?: string | undefined }} */
-function leaveParent({ projectRoot, env = process.env, dataRoot, log = () => {}, note = () => {} })
+export function leaveParent({ projectRoot, env = process.env, dataRoot, log = () => {}, note = () => {} }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log, note?: Log }): { left: boolean, why?: string | undefined, line?: string | undefined }
 {
     const root = realOf(projectRoot);
     const own = readWorkspace(root, { env, dataRoot });
     if (!own.view.parent) return { left: false };
     const parent = path.resolve(root, ...own.view.parent.split('/'));
-    /** @param {string} why @param {string} line */
-    const failed = (why, line) => { note(line); return { left: false, why, line }; };
+    const failed = (why: string, line: string) => { note(line); return { left: false, why, line }; };
     if (isDir(parent))
     {
         const childRel = relPosix(realOf(parent), root);
@@ -2408,16 +2219,13 @@ function leaveParent({ projectRoot, env = process.env, dataRoot, log = () => {},
 // this project's own (and then nothing more is read), the parent's its record names, each listed child's that is a
 // stamped folder. Run past one, releaseChildren would file a garbage child as stale, and leaveParent would fail on a
 // garbage parent after the files were already removed.
-/** @param {{ projectRoot: string, env?: Env, dataRoot?: string | null | undefined }} options @returns {string[]} */
-function garbageOnLeave({ projectRoot, env = process.env, dataRoot })
+export function garbageOnLeave({ projectRoot, env = process.env, dataRoot }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined }): string[]
 {
     const root = realOf(projectRoot);
     const own = readWorkspace(root, { env, dataRoot });
     if (own.state === 'garbage') return [relPosix(root, own.file)];
-    /** @type {string[]} */
-    const out = [];
-    /** @param {string} dir */
-    const check = (dir) => { const r = readWorkspace(dir); if (r.state === 'garbage') out.push(relPosix(root, r.file)); };
+    const out: string[] = [];
+    const check = (dir: string) => { const r = readWorkspace(dir); if (r.state === 'garbage') out.push(relPosix(root, r.file)); };
     if (own.view.parent)
     {
         const parent = path.resolve(root, ...own.view.parent.split('/'));
@@ -2438,8 +2246,7 @@ function garbageOnLeave({ projectRoot, env = process.env, dataRoot })
 // /Library/Application Support/ClaudeCode/, Linux and WSL /etc/claude-code/, Windows C:\Program Files\ClaudeCode\ - the
 // legacy C:\ProgramData path is not read). An MDM profile, an HKLM value or a server-managed policy is no file here; an
 // auth key one of them sets is the residual the no-credentials line still catches.
-/** @param {NodeJS.Platform} [platform] @param {Env} [env] @returns {string} */
-function managedSettingsFile(platform = process.platform, env = process.env)
+export function managedSettingsFile(platform: NodeJS.Platform = process.platform, env: Env = process.env): string
 {
     if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
     if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
@@ -2460,8 +2267,7 @@ const AGENTS_FOUND = /\(cc-plugin-agents-md\): AGENTS\.md, \.claude[\\/]AGENTS\.
 
 // Every AGENTS.md and .claude/AGENTS.md on disk in the project's folder and each folder above it, the filesystem root
 // left out - the folders the built-in plugin scans (2.1.310 logged 9 of them for a project 10 folders deep).
-/** @param {string} root @returns {string[]} */
-function agentsOnDisk(root)
+function agentsOnDisk(root: string): string[]
 {
     const out = [];
     for (let dir = root; path.dirname(dir) !== dir; dir = path.dirname(dir))
@@ -2477,12 +2283,10 @@ function agentsOnDisk(root)
 }
 
 // The first settings layer the probe reads that could authenticate before a line is checked, as '<file> sets <key>'.
-/** @param {string} projectRoot @param {string} managedFile @returns {string | null} */
-function authLayer(projectRoot, managedFile)
+function authLayer(projectRoot: string, managedFile: string): string | null
 {
     const dropIns = path.join(path.dirname(managedFile), 'managed-settings.d');
-    /** @type {string[]} */
-    let drops = [];
+    let drops: string[] = [];
     try { drops = fs.readdirSync(dropIns).filter((n) => n.endsWith('.json')).sort().map((n) => path.join(dropIns, n)); }
     catch { /* no drop-in folder */ }
     const files = [path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops];
@@ -2499,8 +2303,7 @@ function authLayer(projectRoot, managedFile)
     return null;
 }
 
-/** @param {Env} env @param {string} name @returns {string | undefined} */
-const pickEnv = (env, name) =>
+const pickEnv = (env: Env, name: string): string | undefined =>
 {
     const key = process.platform === 'win32' ? Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase()) : name;
     return key !== undefined ? env[key] : undefined;
@@ -2508,12 +2311,10 @@ const pickEnv = (env, name) =>
 
 // One logged-out `claude -p hi` in the project: every loaded file an ancestor's excludes cover, and every ancestor seed
 // AGENTS.md the built-in plugin's debug line names, is a miss. Never inside a session - it costs one CLI start.
-/** @param {CheckLoadsOptions} options @returns {{ state: string, misses: string[], why?: string }} */
-function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'claude', rt = runtime, now = () => new Date(), managedFile = managedSettingsFile() } = /** @type {CheckLoadsOptions} */ ({}))
+export function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'claude', rt = runtime, now = () => new Date(), managedFile = managedSettingsFile() }: CheckLoadsOptions = ({} as CheckLoadsOptions)): { state: string, misses: string[], why?: string }
 {
     const root = realOf(projectRoot);
-    /** @param {{ state: string, misses: string[], why?: string }} result */
-    const finish = (result) =>
+    const finish = (result: { state: string, misses: string[], why?: string }) =>
     {
         const file = readWorkspace(root, { env }).file;
         if (file)
@@ -2543,8 +2344,7 @@ function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'cl
         // One file per event: two hooks appending to one file at once both failed on Windows (the probes).
         const hook = path.join(tmp, 'hook.js');
         fs.writeFileSync(hook, `let s = '';\nprocess.stdin.on('data', (d) => { s += d; }).on('end', () => require('node:fs').writeFileSync(require('node:path').join(${JSON.stringify(events)}, \`\${Date.now()}-\${process.pid}-\${Math.random().toString(36).slice(2)}.json\`), s));\n`);
-        /** @type {Record<string, unknown>} */
-        const settings = { hooks: { InstructionsLoaded: [{ hooks: [{ type: 'command', command: `"${process.execPath}" "${hook}"` }] }] } };
+        const settings: Record<string, unknown> = { hooks: { InstructionsLoaded: [{ hooks: [{ type: 'command', command: `"${process.execPath}" "${hook}"` }] }] } };
         // The account's AGENTS.md setting, that key alone: the probe loads AGENTS.md the way the user's sessions do.
         const held = accountValue(configDir || accountPaths(env).configDir);
         const entry = held.data && isObj(held.data.pluginConfigs) ? held.data.pluginConfigs[INSTRUCTION_IDS[0]] : undefined;
@@ -2552,8 +2352,7 @@ function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'cl
         const settingsFile = path.join(tmp, 'hooks.json');
         fs.writeFileSync(settingsFile, JSON.stringify(settings));
         const log = path.join(tmp, 'run.log');
-        /** @type {Record<string, string>} */
-        const probeEnv = { CLAUDE_CONFIG_DIR: path.join(tmp, 'acct'), HOME: home, USERPROFILE: home };
+        const probeEnv: Record<string, string> = { CLAUDE_CONFIG_DIR: path.join(tmp, 'acct'), HOME: home, USERPROFILE: home };
         for (const name of PROBE_ENV) { const v = pickEnv(env, name); if (v !== undefined) probeEnv[name] = v; }
         const r = rt.spawnCommand(claudeBin, ['-p', 'hi', '--debug', '--debug-file', log, '--settings', settingsFile], { cwd: root, env: probeEnv, encoding: 'utf8', stdio: 'pipe', timeout: 90000 });
         let text;
@@ -2567,7 +2366,7 @@ function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'cl
             catch { /* a half-written event file names nothing */ }
         }
         let listed = false;
-        for (const m of text.matchAll(AGENTS_LOADED)) { listed = true; loaded.push(.../** @type {string} */ (m[1]).split(/, (?=[\\/]|[A-Za-z]:[\\/])/)); }
+        for (const m of text.matchAll(AGENTS_LOADED)) { listed = true; loaded.push(...(m[1] as string).split(/, (?=[\\/]|[A-Za-z]:[\\/])/)); }
         const found = listed || !settings.pluginConfigs ? null : AGENTS_FOUND.exec(text);
         if (found)
         {
@@ -2579,24 +2378,11 @@ function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'cl
             if (Number(found[1]) > onDisk.length - shut.length) loaded.push(...shut);
         }
         // An excluded path itself, by its own spelling; a file below an excluded folder, by the file's.
-        /** @param {string} p */
-        const missOf = (p) => { const k = realKey(p); return excluded.get(k) || ([...excluded.keys()].some((e) => k.startsWith(`${e}/`)) ? realOf(p) : null); };
-        const misses = /** @type {string[]} */ ([...new Set(loaded.map(missOf).filter(Boolean))]);
+        const missOf = (p: string) => { const k = realKey(p); return excluded.get(k) || ([...excluded.keys()].some((e) => k.startsWith(`${e}/`)) ? realOf(p) : null); };
+        const misses = ([...new Set(loaded.map(missOf).filter(Boolean))] as string[]);
         return finish({ state: misses.length ? 'misses' : 'clean', misses });
     }
     finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = {
-    ruleNotes, keepRules,
-    editDenyRule, ancestorAccess,
-    CATEGORIES, emptyRecord, workspaceOn, realOf,
-    setParent, setRole, setAbove, addChild, addIgnoredChild, diskFolds, stampedUnder, removeChild, addIgnore, removeIgnore,
-    workspacePath, readWorkspace, inWorkspace, writeWorkspace, garbageLine, sayGarbage, convertOwn, takeConversions, olderProjectLines, JSON_SINCE, PLURAL_SINCE,
-    nameOfRel, relName, parentLabel, realKey, findParent, sameRepo, isCheckout, ignoredBy, markRefusal, joinVerdict, WHY, roleOf, roleText, roleAsk, register, applyRole, pruneChained, pruneVersioningSeed, versioningNotices, layerHolding, keepOnLeave, carryModes, chain, subtree, rescan, nestedInstalls,
-    planLines, effectiveLists, delta, ownPicksAfter, chainValues, chainModes, envPlan, stampedAncestors, ancestorExcludes, chainExcludes, wideRange, WIDE, mcpJsonIgnores, excludeGlobs, refreshBelow, memberPicks, locate, addToStore, copyIn,
-    readPlan, planDoubt, prepare, recordWord, listLines, workspaceStep, parentRegistrations, mcpHint, hintLine, hintLines,
-    retireMcpCopies, keptCopiesLine, APPROVE_ONCE,
-    INSTRUCTION_KEY, accountPaths, claudeMdAbove, accountStamps, instructionsBothState, instructionsBothLine, applyAccountInstructions, removeAccountInstructions, lastHolder,
-    releaseChildren, leaveParent, garbageOnLeave, managedSettingsFile, checkLoads, writeLike,
-};
+export { CATEGORIES, emptyRecord, chainModes, carryModes };

@@ -8,7 +8,7 @@ const { rankVersioning, seedLeaves, normaliseValue } = require('./rank.mts');
 const copy = require('../copy.mts');
 const docs = require('../docs.js');
 const stamp = require('../stamp-command.mts');
-const workspace = require('../workspace.js');
+const workspace = require('../workspace.mts');
 
 // The chain's value for the key, undefined when the workspace is off, unreadable or holds none. `stale` (an array) collects
 // the members whose stale seed handed nothing on (workspace.chainValues).

@@ -27,7 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as brand from './brand.mts';
 import * as jsonFile from './json-file.mts';
-import type workspaceModule from './workspace.js';
+import type * as workspaceModule from './workspace.mts';
 
 const require = createRequire(import.meta.url);
 const { parseJson } = jsonFile;
@@ -88,7 +88,7 @@ function managedFiles(managedFile: string): string[]
 
 function defaultManagedFile(env: NodeJS.ProcessEnv): string
 {
-    return (require('./workspace.js') as typeof workspaceModule).managedSettingsFile(process.platform, env);
+    return (require('./workspace.mts') as typeof workspaceModule).managedSettingsFile(process.platform, env);
 }
 
 // Every settings layer, highest precedence first: managed, this project's local and shared files, the account's.
@@ -197,7 +197,7 @@ export function stateLine(s: AutoUpdateState): string
 function writeLike(file: string, text: string, data: Json): void
 {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    (require('./workspace.js') as typeof workspaceModule).writeLike(file, text, data);
+    (require('./workspace.mts') as typeof workspaceModule).writeLike(file, text, data);
 }
 
 // The answer: `autoUpdate` = value on the stack's entry in the account settings.json, and nothing else.

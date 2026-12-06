@@ -22,7 +22,7 @@ import linksModule from './links.js';
 import * as mcpModule from './mcp.mts';
 import * as settingsModule from './settings.mts';
 import * as stampModule from './stamp-command.mts';
-import workspaceModule from './workspace.js';
+import * as workspaceModule from './workspace.mts';
 import { ENUMS } from './args.mts';
 import * as guarding from './nested-guard.mts';
 import { OUTSIDE_WHY } from './nested-constants.mts';

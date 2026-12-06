@@ -310,13 +310,13 @@ test('a seed another layer answers stays the child\'s own, in the ranking and in
     fs.writeFileSync(path.join(at.child, '.claude', 'settings.json'), JSON.stringify({ env: { [KEY]: 'local' } }));
     const got = rank(at, { ledgerRows, answeredEnv: [] });
     assert.deepStrictEqual([got.value, got.source], ['git', 'own'], 'the ranking keeps the line the loader reads first');
-    const kept = (require('./install/workspace.js') as WorkspaceApi).pruneVersioningSeed(at.child, { env: ON, advice: { firm: false }, answeredEnv: [], log: () => {} });
+    const kept = (require('./install/workspace.mts') as WorkspaceApi).pruneVersioningSeed(at.child, { env: ON, advice: { firm: false }, answeredEnv: [], log: () => {} });
     assert.deepStrictEqual([kept.dropped, kept.kept], [false, 'git']);
 });
 
 test('layerHolding names the first layer between .variables and the members that holds the key', () =>
 {
-    const ws = require('./install/workspace.js') as WorkspaceApi;
+    const ws = require('./install/workspace.mts') as WorkspaceApi;
     const at = joined();
     const acct = path.join(TMP, 'acct');
     fs.mkdirSync(acct, { recursive: true });
@@ -367,7 +367,7 @@ test('a failed advice read says no docs versioning is seeded this run and that t
 // P7 (parked fixes): the remover reads the line as the ranking does, so `Local` over a `local` ledger row is the seed in both.
 test('the remover and the ranking agree on a seed typed with another case', () =>
 {
-    const ws = require('./install/workspace.js') as WorkspaceApi;
+    const ws = require('./install/workspace.mts') as WorkspaceApi;
     const stamp = `sha: x\nmanaged-env: .variables:${KEY}=${stampLib.valueHash('local')}\n`;
     const at = joined({ root: `${KEY}=git\n`, child: `${KEY}=Local\n`, childStamp: stamp });
     assert.strictEqual(rank(at, { advice: undefined }).source, 'chain', 'the ranking takes the line for the seed');

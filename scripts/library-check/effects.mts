@@ -7,7 +7,7 @@ import linksLib from '../install/links.js';
 import nativeRulesLib from '../install/native-rules.js';
 import { CANARY_RULE } from '../install/native-rules-constants.mts';
 import * as settingsLib from '../install/settings.mts';
-import workspaceLib from '../install/workspace.js';
+import * as workspaceLib from '../install/workspace.mts';
 import * as stampModule from '../install/stamp-command.mts';
 import * as selection from '../install/selection.mts';
 import { loadManifest } from '../install/manifest.mts';

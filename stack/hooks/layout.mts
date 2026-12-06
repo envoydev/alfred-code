@@ -300,7 +300,7 @@ export function projectRootOf(start: string | undefined, { home = (require('os')
 }
 
 // ---- the workspace chain (workspace layering, release 2) -------------------------------------------------------------
-// The hook-side twin of scripts/install/workspace.js chain(): the hooks cannot require the installer, so the same files
+// The hook-side twin of scripts/install/workspace.mts chain(): the hooks cannot require the installer, so the same files
 // are read here with Node's own modules alone. scripts/layout-workspace.test.mts holds the two equal on every tree, and
 // the reader below is a byte-for-byte copy of stack/mcp/data-root.mts's (data-path-setting in meta/shared-rules.json).
 
@@ -363,7 +363,7 @@ const wsIsDir = (dir: string): boolean => { try { return fs.statSync(dir).isDire
 // The switch, ALFRED_CODE_WORKSPACE: on by default since 3.0.0, off only at `0` - a launch `0` freezes it, else the
 // loader's steps 2 to 4 (settings.local.json, the project's .variables, the settings env over the launch env), so a file
 // `0` beats a launch `1`; never a member's file.
-// install/workspace.js workspaceOn calls this one.
+// install/workspace.mts workspaceOn calls this one.
 export function workspaceOn({ env = {}, projectRoot }: { env?: Env | undefined, projectRoot: string }): boolean
 {
     if (String(env.ALFRED_CODE_WORKSPACE) === '0') return false;
@@ -758,7 +758,7 @@ export function applyVariables(projectRoot: string, env: Env = process.env): str
 }
 
 // ---- release 3: an ancestor's memory folder and docs root, fs/path only ----------------------------------------------
-// The managed settings file per OS - a twin of scripts/install/workspace.js managedSettingsFile, which no hook requires.
+// The managed settings file per OS - a twin of scripts/install/workspace.mts managedSettingsFile, which no hook requires.
 export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string
 {
     if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';

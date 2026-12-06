@@ -566,7 +566,7 @@ function isWorkspaceRoot(root)
 {
     try
     {
-        const { view } = require('./install/workspace.js').readWorkspace(root, { env: process.env });
+        const { view } = require('./install/workspace.mts').readWorkspace(root, { env: process.env });
         return view.role === 'root' || (view.children || []).length > 0;
     }
     catch { return false; }
@@ -607,7 +607,7 @@ function main(argv)
     {
         const value = arg(childValues.FLAG_CHILDREN);
         if (!value) { console.error(`usage: scan-evidence.js ${childValues.FLAG_CHILDREN} <csv|${childValues.NONE}> --root <project> --catalog <evidence.json>`); process.exit(2); }
-        plan = children.planChildren(value, require('./install/workspace.js').subtree(root, { log: (line) => console.error(line) }));
+        plan = children.planChildren(value, require('./install/workspace.mts').subtree(root, { log: (line) => console.error(line) }));
     }
     const own = scan(root, catalog, nested, { exclude: plan ? plan.rootExclude : [] });
     /** @type {{ found: unknown, judgment?: unknown }} */

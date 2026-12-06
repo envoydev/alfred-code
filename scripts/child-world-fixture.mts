@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { seedRun } from './seed-sandbox.mts';
-import wsLib from './install/workspace.js';
+import * as wsLib from './install/workspace.mts';
 import * as rt from './install/runtime.mts';
 
 // One step of `runSteps`.

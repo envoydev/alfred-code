@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import wsModule from './install/workspace.js';
+import * as wsModule from './install/workspace.mts';
 import * as stampModule from './install/stamp-command.mts';
 import { STATE, ROW_GONE } from './workspace-include/constants.mts';
 import * as rt from './install/runtime.mts';

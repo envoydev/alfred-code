@@ -7,7 +7,7 @@ import test from 'node:test';
 import libraryLib from './install/library.js';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
-import wsLib from './install/workspace.js';
+import * as wsLib from './install/workspace.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
 // install/stamp.js and install/library.js have inferred types that do not hold here: the members this file uses.

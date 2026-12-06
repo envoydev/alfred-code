@@ -11,14 +11,14 @@ import test from 'node:test';
 import libraryLib from './install/library.js';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
-import wsLib from './install/workspace.js';
+import * as wsLib from './install/workspace.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 const { hashItem } = libraryLib;
 
 // A settings file and the stamp helpers this file reads; the workspace library's `writeWorkspace` takes no `env` option, which the
-// planted records pass and the library ignores. install/stamp.js and install/workspace.js have inferred types that do not hold here.
+// planted records pass and the library ignores. install/stamp.js and install/workspace.mts have inferred types that do not hold here.
 interface LocalSettings { permissions?: { deny?: string[] }; claudeMdExcludes?: string[]; left_out?: string[]; [key: string]: unknown }
 // What a step of the shared world reads back: each level's tree, deny rows and excludes.
 interface Snap { root: string; child: string; rootDeny: string[]; childDeny: string[]; childExcludes: string[] }

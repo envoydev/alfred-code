@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import * as layoutModule from '../stack/hooks/layout.mts';
-import workspaceModule from './install/workspace.js';
+import * as workspaceModule from './install/workspace.mts';
 import * as stampModule from './install/stamp-command.mts';
 import variablesModule from './install/variables.js';
 import * as selection from './install/selection.mts';

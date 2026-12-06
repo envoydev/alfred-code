@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { STEP_MS, takeLock } from './install/file-lock.mts';
-import ws from './install/workspace.js';
+import * as ws from './install/workspace.mts';
 import { readWorkspaceRecord } from './workspace-fixture.mts';
 import variables from './install/variables.js';
 
