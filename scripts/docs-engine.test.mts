@@ -1,16 +1,18 @@
-// @ts-check
-// scripts/docs-engine.test.js - the architecture docs engine, driven through its CLI in throwaway git repos.
-'use strict';
-const test = require('node:test');
+// scripts/docs-engine.test.mts - the architecture docs engine, driven through its CLI in throwaway git repos.
+import test, { mock } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { isolateHookSuite, foreignWords } from './hook-test-env.mts';
+import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { repo, section, HOOKS } = require('./docs-fixture.mts');
-/** @typedef {import('./docs-fixture.mts').Repo} Repo */
+isolateHookSuite();
+type Engine = typeof import('../stack/hooks/docs-command.mts');
+// A value the test needs to exist: the assert is the existence check, and it narrows the type.
+function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
 
 const PATTERNS = section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') + '\n'
   + section('users', 'src/Api/Users/**', 'Users are soft-deleted, never removed.');
@@ -51,8 +53,7 @@ test('where names the narrowest covering section and never offers history', () =
 // A narrow section says what this file is; an area-wide one says what every change in that area must satisfy. Three
 // narrow neighbours used to fill the answer on their own, so the area-wide section was unreachable at the gate.
 test('where keeps the last slot for the area-wide section when narrow ones would fill it', () => {
-  /** @type {Record<string, string>} */
-  const files = { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' };
+  const files: Record<string, string> = { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' };
   for (let i = 0; i < 60; i++) files[`src/Api/Misc/M${i}.cs`] = 'class M {}\n';
   const r = repo({
     files,
@@ -80,10 +81,9 @@ test('the docs root follows ALFRED_CODE_DOCS_PATH', () => {
 
 // Every printed path goes through one helper. On Windows path.relative answers with '\', and the Windows run
 // printed 'docs\architecture\references\patterns.md' - a path no covers glob, watch root or ref ever matches.
-test('a printed doc path is project-relative and /-separated on Windows too, and a posix backslash stays a name', () => {
-  const enginePath = require.resolve('../stack/hooks/docs.js');
-  const { shownFrom } = require(enginePath);
-  delete require.cache[enginePath]; // pure helper: no ROOT of this process is kept around for a later require
+test('a printed doc path is project-relative and /-separated on Windows too, and a posix backslash stays a name', async () => {
+  const enginePath = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-command.mts');
+  const { shownFrom }: Engine = await import(pathToFileURL(enginePath).href + '?fresh=' + (++engineLoads)); // pure helper: a fresh load keeps no ROOT of this process around
   assert.strictEqual(shownFrom('C:\\proj', 'C:\\proj\\docs\\architecture\\references\\patterns.md', path.win32), 'docs/architecture/references/patterns.md');
   assert.strictEqual(shownFrom('C:\\proj', 'C:/proj/.claude/docs/.branches/feat-x', path.win32), '.claude/docs/.branches/feat-x');
   assert.strictEqual(shownFrom('/proj', '/proj/docs/odd\\name.md', path.posix), 'docs/odd\\name.md');
@@ -97,13 +97,7 @@ test('an unknown file or section answers with what exists, exit 0', () => {
   } finally { r.rm(); }
 });
 
-/**
- * @param {string} heading
- * @param {string} id
- * @param {string} body
- * @returns {string}
- */
-const setText = (heading, id, body) => `## ${heading}\n<!-- id: ${id} -->\n<!-- covers: src/Api/Orders/** -->\n${body}\n`;
+const setText = (heading: string, id: string, body: string): string => `## ${heading}\n<!-- id: ${id} -->\n<!-- covers: src/Api/Orders/** -->\n${body}\n`;
 
 test('overlay mode: a feature branch writes its own version and mainline keeps its text', () => {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
@@ -315,20 +309,18 @@ test('git versioning: the 30-day sweep stands down instead of deleting what a pr
 
 // Every message names the key that ACTUALLY answered, read from one ordered list, so a twin that reads another
 // spelling diverges on that list alone instead of on five sentences - and no message can name a key nobody set.
-test('the mode messages name the env key that declared the mode, never a hardcoded one', () => {
+test('the mode messages name the env key that declared the mode, never a hardcoded one', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
-  const enginePath = require.resolve('../stack/hooks/docs.js');
+  const enginePath = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-command.mts');
   const saved = { ...process.env };
   try {
     Object.assign(process.env, { CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: '' });
-    delete require.cache[enginePath];
-    const docs = require(enginePath);
+    const docs: Engine = await import(pathToFileURL(enginePath).href + '?fresh=' + (++engineLoads));
     docs.VERSIONING_KEYS.unshift('DOCS_VERSIONING_OTHER_SPELLING');
     process.env.DOCS_VERSIONING_OTHER_SPELLING = 'git';
-    assert.match(docs.versioningMismatch(), /^Versioning mismatch: DOCS_VERSIONING_OTHER_SPELLING declares 'git', but \.claude\/docs is not tracked by git/);
+    assert.match(must(docs.versioningMismatch()), /^Versioning mismatch: DOCS_VERSIONING_OTHER_SPELLING declares 'git', but \.claude\/docs is not tracked by git/);
     assert.match(docs.status().mode, /^git \(declared by DOCS_VERSIONING_OTHER_SPELLING - /);
   } finally {
-    delete require.cache[enginePath];
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
     r.rm();
@@ -336,28 +328,25 @@ test('the mode messages name the env key that declared the mode, never a hardcod
 });
 
 // B-M6: a declared mode is READ, never inferred over.
-test('the docs-versioning key declares the mode, and an empty one leaves it inferred', () => {
+test('the docs-versioning key declares the mode, and an empty one leaves it inferred', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
-  const enginePath = require.resolve('../stack/hooks/docs.js');
+  const enginePath = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-command.mts');
   const saved = { ...process.env };
   const KEY = 'ALFRED_CODE_DOCS_VERSIONING';
-  /** @param {Record<string, string>} env */
-  const under = (env) => {
+  const under = async (env: Record<string, string>) => {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved, { CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', [KEY]: '' }, env);
-    delete require.cache[enginePath];
-    const docs = require(enginePath);
+    const docs: Engine = await import(pathToFileURL(enginePath).href + '?fresh=' + (++engineLoads));
     return { mode: docs.docsMode(), status: docs.status().mode };
   };
   try {
-    const inferred = under({}).mode;
+    const inferred = (await under({})).mode;
     const other = inferred === 'git' ? 'local' : 'git';
-    const declared = under({ [KEY]: other });
+    const declared = await under({ [KEY]: other });
     assert.strictEqual(declared.mode, other, 'the declared mode is read, not inferred over');
     assert.match(declared.status, new RegExp(`^${other === 'git' ? 'git' : 'overlay'} \\(declared by ${KEY} - `));
-    assert.strictEqual(under({ [KEY]: '' }).mode, inferred, 'an empty key declares nothing');
+    assert.strictEqual((await under({ [KEY]: '' })).mode, inferred, 'an empty key declares nothing');
   } finally {
-    delete require.cache[enginePath];
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
     r.rm();
@@ -377,8 +366,7 @@ test('a section new on a branch is written with an empty base and read as added'
 
 test('mainline edits to other lines reach the branch through a clean three-way merge', () => {
   // Changes three unchanged lines apart: git merge-file treats touching hunks as a conflict, so the test keeps a gap.
-  /** @param {string} first @param {string} last */
-  const body = (first, last) => `${first}\nLine two.\nLine three.\nLine four.\n${last}`;
+  const body = (first: string, last: string) => `${first}\nLine two.\nLine three.\nLine four.\n${last}`;
   const r = repo({ docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', body('Line one.', 'Line five.')) } });
   try {
     r.git('switch', '-qc', 'feat/x');
@@ -463,20 +451,14 @@ test('set refuses: detached HEAD, empty text, no section id, unknown file', () =
   } finally { r.rm(); }
 });
 
-/**
- * @param {Repo} r
- * @param {string} name
- * @param {string} text
- */
-function branchWithDecision(r, name, text) {
+function branchWithDecision(r: Repo, name: string, text: string) {
   r.git('switch', '-qc', name);
   r.write('src/Api/Orders/Refund.cs', `class Refund { /* ${name} */ }\n`);
   r.git('add', '-A'); r.git('commit', '-qm', `work on ${name}`);
   assert.strictEqual(r.cli(['set', 'patterns#orders'], text).status, 0);
   r.git('switch', '-q', 'develop');
 }
-/** @param {string} body */
-const ORDERS = (body) => `## orders\n<!-- id: orders -->\n<!-- covers: src/Api/Orders/** -->\n${body}\n`;
+const ORDERS = (body: string) => `## orders\n<!-- id: orders -->\n<!-- covers: src/Api/Orders/** -->\n${body}\n`;
 
 test('a merge commit is detected and promoted; the overlay goes; promoted.jsonl records it', () => {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
@@ -940,8 +922,7 @@ test('prune without a branch drops only overlays of deleted branches idle for 30
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     const old = new Date(Date.now() - 40 * 86400000).toISOString();
-    /** @param {string} rel */
-    const backdate = (rel) => {
+    const backdate = (rel: string) => {
       const meta = JSON.parse(r.read(rel));
       meta.updated = old;
       r.write(rel, `${JSON.stringify(meta, null, 2)}\n`);
@@ -987,16 +968,15 @@ test('status: mode, branch, overrides and conflicts; a shallow clone skips promo
     assert.ok(r.exists('.claude/docs/architecture/BRANCH-DELTA.md'));
     r.git('switch', '-q', 'develop');
     const clone = `${r.root}-shallow`;
-    require('node:child_process').spawnSync('git', ['clone', '-q', '--depth', '1', `file://${r.root}`, clone]);
-    const s = require('node:child_process').spawnSync(process.execPath, [require('./docs-fixture.mts').HOOKS + '/docs.js', 'promote', '--merged'], { cwd: clone, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: clone, ALFRED_CODE_DOCS_PATH: '.claude/docs' } });
+    spawnSync('git', ['clone', '-q', '--depth', '1', `file://${r.root}`, clone]);
+    const s = spawnSync(process.execPath, [HOOKS + '/docs.js', 'promote', '--merged'], { cwd: clone, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: clone, ALFRED_CODE_DOCS_PATH: '.claude/docs' } });
     assert.match(s.stdout, /shallow clone: merged branches cannot be detected/);
     fs.rmSync(clone, { recursive: true, force: true });
   } finally { r.rm(); }
 });
 
 test('lint: duplicate id, missing id, conflict markers, size at 6000 passes and 6001 fails', () => {
-  /** @param {number} n */
-  const body = (n) => 'x'.repeat(n);
+  const body = (n: number) => 'x'.repeat(n);
   const head = '## big\n<!-- id: big -->\n';
   const r = repo({ docs: {
     'references/a.md': `${head}${body(6000 - head.length)}\n\n## dup\n<!-- id: same -->\nOne.\n\n## dup two\n<!-- id: same -->\nTwo.\n\n## no id here\nText.\n`,
@@ -1096,52 +1076,50 @@ test('watch: globs and new module folders map to their sections; missing or malf
   } finally { r.rm(); }
 });
 
-// changedSince/snapshot carry no CLI verb of their own, so this drives the engine as a module: require
-// stack/hooks/docs.js directly with CLAUDE_PROJECT_DIR pointed at the throwaway repo. The module is cached by
-// resolved path, so the cache entry is cleared before and after - each test that does this gets a fresh ROOT.
-const ENGINE_PATH = require.resolve(path.join(require('./docs-fixture.mts').HOOKS, 'docs.js'));
-/** @param {string} root */
-function requireEngine(root) {
-  delete require.cache[ENGINE_PATH];
+// changedSince/snapshot carry no CLI verb of their own, so this drives the engine as a module: import
+// stack/hooks/docs-command.mts directly with CLAUDE_PROJECT_DIR pointed at the throwaway repo. The module is cached by
+// URL, so each load carries its own query - each test that does this gets a fresh ROOT.
+const ENGINE_PATH = path.join(HOOKS, 'docs-command.mts');
+let engineLoads = 0;
+async function requireEngine(root: string): Promise<Engine> {
   process.env.CLAUDE_PROJECT_DIR = root;
   process.env.ALFRED_CODE_DOCS_PATH = '.claude/docs';
-  return require(ENGINE_PATH);
+  return await import(pathToFileURL(ENGINE_PATH).href + '?fresh=' + (++engineLoads));
 }
 
 // Audit 2026-10-08 row 21: SessionStart ran the whole lint for these two checks, and lint re-parsed every doc per watch id
 // (94ms small, 2,301ms at 100 docs / 300 ids - a trend that crosses the 10s timeout). integrity() is the two checks
 // alone, in lint's own words, one read per file.
-test('integrity names the conflict markers and duplicate ids lint names, reading each doc file once', () => {
+test('integrity names the conflict markers and duplicate ids lint names, reading each doc file once', async () => {
   const r = repo({ docs: {
     'references/a.md': '## one\n<!-- id: same -->\nOne.\n\n## two\n<!-- id: same -->\nTwo.\n',
     'references/c.md': '## merged\n<!-- id: merged -->\n<<<<<<< mainline\nx\n=======\ny\n>>>>>>> feat\n',
     'references/patterns.md': PATTERNS,
   } });
-  const real = fs.readFileSync;
   try {
-    const docs = requireEngine(r.root);
-    const reads = new Map();
-    // @ts-expect-error - fs.readFileSync is overloaded, so a one-signature stub is not assignable; a spy that wraps it through a helper would remove it
-    fs.readFileSync = function (p, ...rest) { if (/\.md$/.test(String(p))) reads.set(String(p), (reads.get(String(p)) || 0) + 1); return real.call(this, p, ...rest); };
+    const docs = await requireEngine(r.root);
+    const reads = new Map<string, number>();
+    const readFile = mock.method(fs, 'readFileSync');
     let got;
-    try { got = docs.integrity(); } finally { fs.readFileSync = real; }
-    const fromLint = docs.lint().problems.filter((/** @type {string} */ p) => /^(merge conflict markers|duplicate id)/.test(p));
+    try { got = docs.integrity(); } finally { readFile.mock.restore(); }
+    for (const call of readFile.mock.calls) { const file = String(call.arguments[0]); if (/\.md$/.test(file)) reads.set(file, (reads.get(file) || 0) + 1); }
+    const fromLint = docs.lint().problems.filter((p: string) => /^(merge conflict markers|duplicate id)/.test(p));
     assert.strictEqual(got.length, 2, got.join('\n'));
     assert.deepStrictEqual([...got].sort(), [...fromLint].sort());
     assert.ok(reads.size >= 3 && [...reads.values()].every((n) => n === 1), JSON.stringify([...reads]));
-  } finally { fs.readFileSync = real; delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('a folder is a domain only when it holds a watch.json', () => {
+test('a folder is a domain only when it holds a watch.json', async () => {
   const r = repo();
   try {
     r.write('.claude/docs/architecture/watch.json', '{}');
     r.write('.claude/docs/code-style/watch.json', '{}');
     r.write('.claude/docs/quality/ARCHITECTURE-ASSESSMENT.md', '# x');
     r.write('.claude/docs/.branches/watch.json', '{}');
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.deepEqual(docs.domains(), ['architecture', 'code-style']);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // Two domains, each holding its own root doc - the shared setup for parseRef's bare, qualified and
@@ -1155,30 +1133,30 @@ function twoDomainFixture() {
   return r;
 }
 
-test('a bare ref resolves while exactly one domain holds that file', () => {
+test('a bare ref resolves while exactly one domain holds that file', async () => {
   const r = twoDomainFixture();
   try {
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.deepEqual(docs.parseRef('ARCHITECTURE#orders'), { domain: 'architecture', file: 'ARCHITECTURE.md', id: 'ARCHITECTURE#orders' });
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('a qualified ref always resolves', () => {
+test('a qualified ref always resolves', async () => {
   const r = twoDomainFixture();
   try {
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.equal(docs.parseRef('code-style/CODE-STYLE#csharp').domain, 'code-style');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('an ambiguous bare ref throws naming every candidate', () => {
+test('an ambiguous bare ref throws naming every candidate', async () => {
   const r = twoDomainFixture();
   try {
     r.write('.claude/docs/code-style/ARCHITECTURE.md', '## x\n<!-- id: ARCHITECTURE#x -->\n');
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.throws(() => docs.parseRef('ARCHITECTURE#x'),
       /ARCHITECTURE#x is in architecture and code-style - name one/);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // Round 2 (review findings 1, 2, 3, 6): a domain's own references/ subfolder must never be mistaken for
@@ -1186,45 +1164,45 @@ test('an ambiguous bare ref throws naming every candidate', () => {
 // compose a path, and the promise has to hold for refs this repo actually ships - not just hand-picked
 // shapes.
 
-test('a bare ref carrying a subfolder resolves by which domain holds it, not by treating the subfolder as a domain', () => {
+test('a bare ref carrying a subfolder resolves by which domain holds it, not by treating the subfolder as a domain', async () => {
   const r = twoDomainFixture();
   try {
     r.write('.claude/docs/architecture/references/patterns.md', PATTERNS);
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.deepEqual(docs.parseRef('references/patterns#orders'),
       { domain: 'architecture', file: 'references/patterns.md', id: 'references/patterns#orders' });
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('a domain-qualified ref keeps its subfolder instead of folding it into the domain name', () => {
+test('a domain-qualified ref keeps its subfolder instead of folding it into the domain name', async () => {
   const r = twoDomainFixture();
   try {
     r.write('.claude/docs/architecture/references/patterns.md', PATTERNS);
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.deepEqual(docs.parseRef('architecture/references/patterns#orders'),
       { domain: 'architecture', file: 'references/patterns.md', id: 'references/patterns#orders' });
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('a mistyped or unknown leading segment throws instead of composing a path into a folder that is not a domain', () => {
+test('a mistyped or unknown leading segment throws instead of composing a path into a folder that is not a domain', async () => {
   const r = twoDomainFixture();
   try {
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.throws(() => docs.parseRef('architcture/ARCHITECTURE#orders'),
       /no domain or subfolder resolves architcture\/ARCHITECTURE#orders/);
     // Audit 2026-10-20 C27: the hint named the refused spelling again ('as <domain>/architcture/...'); it names the forms.
     assert.throws(() => docs.parseRef('architcture/ARCHITECTURE#orders'),
-      (/** @type {Error} */ e) => /`docs\.js files` lists, as <file>#<id> or <domain>\/<file>#<id> \(domains: architecture, code-style\)/.test(e.message) && !/<domain>\/architcture/.test(e.message));
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+      (e: Error) => /`docs\.js files` lists, as <file>#<id> or <domain>\/<file>#<id> \(domains: architecture, code-style\)/.test(e.message) && !/<domain>\/architcture/.test(e.message));
+  } finally { r.rm(); }
 });
 
 // Audit 2026-10-20 C27 (sessions ce3fd60a, add5a91e): a filesystem path under the docs root - what a seat brief or a
 // file listing spells - was refused, 5 of 6 seats' first call. The root is stripped, so the path resolves as its ref.
-test('a docs-root-prefixed path resolves like its section ref, relative, ./ and absolute', () => {
+test('a docs-root-prefixed path resolves like its section ref, relative, ./ and absolute', async () => {
   const r = twoDomainFixture();
   try {
     r.write('.claude/docs/architecture/references/patterns.md', PATTERNS);
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const want = docs.parseRef('architecture/references/patterns.md#orders');
     for (const ref of ['.claude/docs/architecture/references/patterns.md#orders', './.claude/docs/architecture/references/patterns.md#orders', `${r.root}/.claude/docs/architecture/references/patterns.md#orders`])
       assert.deepEqual(docs.parseRef(ref), want, ref);
@@ -1233,14 +1211,13 @@ test('a docs-root-prefixed path resolves like its section ref, relative, ./ and 
     assert.match(r.cli(['toc', '.claude/docs/architecture/ARCHITECTURE.md']).stdout, /ARCHITECTURE#orders/);
     assert.match(r.cli(['show', '.claude/docs/architecture/nope.md#x']).stdout, /no such doc file/, 'a path to no file is still refused');
     assert.match(r.cli(['show', '.claude/docsx/architecture/ARCHITECTURE.md#orders']).stdout, /no domain or subfolder resolves/, 'a near spelling of the root is no root');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // Audit 2026-10-20 C27 (add5a91e, ce3fd60a): Known ceilings is a row register the capture must carry row for row, so
 // its cap row could never be closed; any other section over the cap still fails.
 test('lint: the map\'s Known ceilings over the cap is a note; another oversized section is still a problem', () => {
-  /** @param {string} id */
-  const big = (id) => `## ${id.replace(/-/g, ' ')}\n<!-- id: ${id} -->\n<!-- covers: src/** -->\n${'| a | b | c |\n'.repeat(500)}`;
+  const big = (id: string) => `## ${id.replace(/-/g, ' ')}\n<!-- id: ${id} -->\n<!-- covers: src/** -->\n${'| a | b | c |\n'.repeat(500)}`;
   const r = repo({ docs: { 'ARCHITECTURE.md': `${section('orders', 'src/**', 'Orders rule.')}\n${big('known-ceilings')}`, 'references/patterns.md': big('known-ceilings') } });
   try {
     const out = r.cli(['lint', 'architecture']);
@@ -1317,8 +1294,8 @@ test('ceilings: marked Known-ceilings rows are listed and --prune moves them to 
 // Found by the C27 temp-project matrix (2026-10-20): in a repo with no commit yet the branch read null, and a `set`
 // wrote `.branches/null`, an overlay no reader serves. HEAD names the unborn branch; a mainline one writes in place.
 test('set: a repo with no commit yet writes for its named branch, never .branches/null', () => {
-  for (const [name, inPlace] of /** @type {[string, boolean][]} */ ([['main', true], ['feature', false]])) {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'docs-unborn-')));
+  for (const [name, inPlace] of ([['main', true], ['feature', false]] as [string, boolean][])) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'docs-unborn-')));
     try {
       spawnSync('git', ['init', '-q', '-b', name], { cwd: root });
       fs.mkdirSync(path.join(root, '.claude/docs/architecture'), { recursive: true });
@@ -1337,8 +1314,7 @@ test('set: a repo with no commit yet writes for its named branch, never .branche
 // Audit 2026-10-20 C27 (29e4002f): a capture rewrote reference files without covers lines and closed on a note.
 test('lint: a capture-stamped file of this write pass with no covers is a problem; an untouched or unstamped one a note', () => {
   const STAMP = '`Captured: develop@ad485db0, 2026-10-13`\n\n';
-  /** @param {string} id */
-  const bare = (id) => `## ${id}\n<!-- id: ${id} -->\nText.\n`;
+  const bare = (id: string) => `## ${id}\n<!-- id: ${id} -->\nText.\n`;
   const r = repo({ docs: {
     'ARCHITECTURE.md': `${STAMP}${section('orders', 'src/**', 'Orders rule.')}`,
     'references/rewritten.md': `${STAMP}${bare('a')}`,
@@ -1355,13 +1331,13 @@ test('lint: a capture-stamped file of this write pass with no covers is a proble
   } finally { r.rm(); }
 });
 
-test('an empty ref or one ending in a slash is refused rather than composed into a file named .md', () => {
+test('an empty ref or one ending in a slash is refused rather than composed into a file named .md', async () => {
   const r = twoDomainFixture();
   try {
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.throws(() => docs.parseRef(''), /not a section ref/);
     assert.throws(() => docs.parseRef('architecture/'), /not a section ref/);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // The compatibility proof itself: a bare id straight out of a shipped watch.json's sections array
@@ -1370,13 +1346,13 @@ test('an empty ref or one ending in a slash is refused rather than composed into
 // equivalent way to write the same ref (stack/hooks/docs-session.js:220) - both must resolve to the one
 // file that actually holds the section, architecture/references/patterns.md, not to a nonexistent
 // architecture/patterns.md.
-test('a real watch.json sections entry and the references/ spelling both resolve to the file that holds them', () => {
+test('a real watch.json sections entry and the references/ spelling both resolve to the file that holds them', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.write('.claude/docs/architecture/watch.json', JSON.stringify({
       watch: [{ kind: 'root', globs: ['src/**'], sections: ['patterns#orders'] }],
     }));
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const bare = docs.parseRef('patterns#orders');
     assert.strictEqual(bare.domain, 'architecture');
     assert.strictEqual(bare.file, 'references/patterns.md');
@@ -1386,7 +1362,7 @@ test('a real watch.json sections entry and the references/ spelling both resolve
     assert.strictEqual(withFolder.domain, 'architecture');
     assert.strictEqual(withFolder.file, 'references/patterns.md');
     assert.ok(fs.existsSync(path.join(r.root, '.claude', 'docs', 'architecture', withFolder.file)));
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // Fix round 2 (task-3-fix-review.md, finding 1): docs-session.js:221 tells users three spellings
@@ -1394,15 +1370,15 @@ test('a real watch.json sections entry and the references/ spelling both resolve
 // 'patterns.md#orders'. findFile used to carry its own explicit basename tier that stripped '.md';
 // parseRef's merged search compares a fileKey against relKey/key, both already extension-stripped, so
 // a literal '.md' fileKey matched neither once findFile started delegating to it.
-test('the "<file>.md#<id>" spelling stays resolvable through parseRef and every reader, extension and all', () => {
+test('the "<file>.md#<id>" spelling stays resolvable through parseRef and every reader, extension and all', async () => {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const withExt = docs.parseRef('patterns.md#orders');
     assert.strictEqual(withExt.domain, 'architecture');
     assert.strictEqual(withExt.file, 'references/patterns.md');
     assert.match(r.cli(['show', 'patterns.md#orders']).stdout, /ledgered before the payment call/, 'show resolves the .md spelling too');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 test('a second domain becomes readable by show without a watch.json in every old fixture', () => {
@@ -1439,11 +1415,11 @@ test('a cross-domain filename collision refuses the write instead of picking the
   } finally { r.rm(); }
 });
 
-test('a watch-less architecture/ gives the same domain and file from every entry point', () => {
+test('a watch-less architecture/ gives the same domain and file from every entry point', async () => {
   // repo() never writes a watch.json unless a test does - this one deliberately never does.
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
   try {
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.deepEqual(docs.domains(), ['architecture'], 'architecture counts without a watch.json of its own');
     const bare = docs.parseRef('patterns#orders');
     const qualified = docs.parseRef('architecture/references/patterns#orders');
@@ -1451,7 +1427,7 @@ test('a watch-less architecture/ gives the same domain and file from every entry
     assert.strictEqual(bare.file, 'references/patterns.md');
     assert.strictEqual(qualified.domain, 'architecture', 'the qualified spelling must not throw on the very installs that exist today');
     assert.strictEqual(qualified.file, 'references/patterns.md');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 test('a not-found ref names domain-qualified candidates in the Known list, not the same bare name twice', () => {
@@ -1468,29 +1444,29 @@ test('a not-found ref names domain-qualified candidates in the Known list, not t
 
 // Memory P3 (Risk 5): Claude Code's own memory sits at <docs root>/memory under docs mode - never a domain, so no watch,
 // lint or overlay reads its lessons as docs.
-test('domains: memory/ is never a domain, even with a watch.json planted in it', () => {
+test('domains: memory/ is never a domain, even with a watch.json planted in it', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.write('.claude/docs/memory/watch.json', '{}');
     r.write('.claude/docs/memory/MEMORY.md', '# Memory\n- [a lesson](feedback.md)\n');
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.ok(!docs.domains().includes('memory'), docs.domains().join(', '));
-    assert.match(docs.lint('memory').problems[0], /^no domain 'memory'/);
-    assert.deepStrictEqual(docs.watchMerge('memory', [], { kinds: ['src/'] }), { error: 'not a domain name: "memory"' });
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+    assert.match(must(docs.lint('memory').problems[0]), /^no domain 'memory'/);
+    assert.deepStrictEqual(docs.watchMerge('memory', '[]', { kinds: ['src/'] }), { error: 'not a domain name: "memory"' });
+  } finally { r.rm(); }
 });
 
-test('resetDomains clears the cache a fixture needs to see a domain added after the module was required', () => {
+test('resetDomains clears the cache a fixture needs to see a domain added after the module was required', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.write('.claude/docs/architecture/watch.json', '{}');
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.deepEqual(docs.domains(), ['architecture']);
     r.write('.claude/docs/code-style/watch.json', '{}');
     assert.deepEqual(docs.domains(), ['architecture'], 'still cached, stale on purpose');
     docs.resetDomains();
     assert.deepEqual(docs.domains(), ['architecture', 'code-style'], 'fresh after the reset');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // Task 3: the overlay carries the domain. A domain-qualified `set` used to be unreachable (findFile has no
@@ -1547,14 +1523,7 @@ test('promote folds two domains independently and removes the whole branch overl
 // A hand-written overlay skips set(), so it must also hand-write the BASE.json set() would have written -
 // mergedBranches() reads it to know the branch exists and what its tip was, regardless of the overlay's
 // own shape underneath.
-/**
- * @param {Repo} r
- * @param {string} dir
- * @param {string} branch
- * @param {string} base
- * @param {string} head
- */
-function writeBaseMeta(r, dir, branch, base, head) {
+function writeBaseMeta(r: Repo, dir: string, branch: string, base: string, head: string) {
   r.write(`${dir}/BASE.json`, `${JSON.stringify({ branch, base, head, files: {}, updated: new Date().toISOString() }, null, 2)}\n`);
 }
 
@@ -1716,46 +1685,45 @@ test('a bare ref that resolves by relKey in one domain and by basename in anothe
   } finally { r.rm(); }
 });
 
-test('changedSince reports both sides of a staged rename', () => {
+test('changedSince reports both sides of a staged rename', async () => {
   const r = repo({ files: { 'src/Api/Old.cs': 'class Old {}\n' } });
   try {
-    const engine = requireEngine(r.root);
-    const snap = engine.snapshot();
+    const engine = await requireEngine(r.root);
+    const snap = must(engine.snapshot());
     r.git('mv', 'src/Api/Old.cs', 'src/Api/New.cs');
     const changed = engine.changedSince(snap);
     assert.ok(changed.files.includes('src/Api/Old.cs'), `expected Old.cs in ${JSON.stringify(changed.files)}`);
     assert.ok(changed.files.includes('src/Api/New.cs'), `expected New.cs in ${JSON.stringify(changed.files)}`);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // The engine's git() had no maxBuffer, so past 1MB of stdout ls-files threw ENOBUFS, snapshot() recorded no folders
 // and changedSince() called every parent of every changed file a newly created module.
-test('a tree whose ls-files output passes 1MB still snapshots its folders', () => {
+test('a tree whose ls-files output passes 1MB still snapshots its folders', async () => {
   // Over 1MB of ls-files output (7,000 lines of ~166 bytes) with every path inside Windows' 260-character limit: a
   // 200-character name under the runner's temp dir passed it, and git refused to index the file there.
-  /** @type {Record<string, string>} */
-  const files = {};
+  const files: Record<string, string> = {};
   const pad = 'x'.repeat(150);
   for (let i = 0; i < 7000; i++) files[`src/Api/${pad}${i}.cs`] = 'c\n';
   const r = repo({ files });
   try {
-    const engine = requireEngine(r.root);
-    const snap = engine.snapshot();
+    const engine = await requireEngine(r.root);
+    const snap = must(engine.snapshot());
     assert.ok(snap.dirs.includes('src/Api'), `folders recorded: ${JSON.stringify(snap.dirs)}`);
     r.write(`src/Api/${pad}0.cs`, 'changed\n');
     assert.deepStrictEqual(engine.changedSince(snap).dirs, [], 'an existing folder is not a new module');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('a non-ASCII path reads as written in the snapshot, never octal-escaped', () => {
+test('a non-ASCII path reads as written in the snapshot, never octal-escaped', async () => {
   const r = repo({ files: { 'src/Ünï/a.cs': 'class A {}\n' } });
   try {
     r.write('src/Café.cs', 'class C {}\n');
-    const engine = requireEngine(r.root);
-    const snap = engine.snapshot();
+    const engine = await requireEngine(r.root);
+    const snap = must(engine.snapshot());
     assert.ok(snap.dirs.includes('src/Ünï'), `folders: ${JSON.stringify(snap.dirs)}`);
     assert.ok(Object.keys(snap.dirty).includes('src/Café.cs'), `dirty: ${JSON.stringify(Object.keys(snap.dirty))}`);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 test('a ~~~ fence and a four-backtick fence hide the headings inside them', () => {
@@ -1822,7 +1790,7 @@ test('lint accepts a watch entry naming a protected section, and still fails one
 // Task 4: each domain's watch.json is read on its own - loadWatch/watchHits no longer read one
 // docs-root-wide file.
 
-test('two domains each watch their own globs; a changed file hits only its own domain, and hits carry the domain', () => {
+test('two domains each watch their own globs; a changed file hits only its own domain, and hits carry the domain', async () => {
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n', 'style/Linter.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.write('.claude/docs/architecture/watch.json', JSON.stringify({
@@ -1835,58 +1803,55 @@ test('two domains each watch their own globs; a changed file hits only its own d
     const text = r.cli(['watch', 'src/Api/Program.cs', 'style/Linter.cs']).stdout;
     assert.match(text, /composition root: src\/Api\/Program\.cs -> patterns#orders/);
     assert.match(text, /linter: style\/Linter\.cs -> CODE-STYLE#csharp/);
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const hits = docs.watchHits(['src/Api/Program.cs', 'style/Linter.cs']);
-    assert.strictEqual(hits.find((/** @type {{ kind: string }} */ h) => h.kind === 'composition root').domain, 'architecture');
-    assert.strictEqual(hits.find((/** @type {{ kind: string }} */ h) => h.kind === 'linter').domain, 'code-style');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+    assert.strictEqual(must(hits.find((h: { kind: string }) => h.kind === 'composition root')).domain, 'architecture');
+    assert.strictEqual(must(hits.find((h: { kind: string }) => h.kind === 'linter')).domain, 'code-style');
+  } finally { r.rm(); }
 });
 
-test('an empty watch.json is a domain that watches nothing; a malformed watch.json in one domain does not break its neighbour', () => {
+test('an empty watch.json is a domain that watches nothing; a malformed watch.json in one domain does not break its neighbour', async () => {
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.write('.claude/docs/architecture/watch.json', JSON.stringify({
       watch: [{ kind: 'composition root', globs: ['src/*/Program.cs'], sections: ['patterns#orders'] }],
     }));
     r.write('.claude/docs/related-projects/watch.json', '{}');
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const hits = docs.watchHits(['src/Api/Program.cs']);
-    assert.deepEqual(hits.filter((/** @type {{ domain: string }} */ h) => h.domain === 'related-projects'), [], 'an empty watch.json watches nothing');
-    assert.strictEqual(hits.find((/** @type {{ domain: string }} */ h) => h.domain === 'architecture').sections[0], 'patterns#orders', 'its neighbour still hits normally');
+    assert.deepEqual(hits.filter((h: { domain: string }) => h.domain === 'related-projects'), [], 'an empty watch.json watches nothing');
+    assert.strictEqual(must(hits.find((h: { domain: string }) => h.domain === 'architecture')).sections[0], 'patterns#orders', 'its neighbour still hits normally');
 
     r.write('.claude/docs/related-projects/watch.json', '{ not json');
     // watchOf is cached per domain (finding 4 of the fix round) - resetDomains is the same escape hatch
     // that already clears DOMAINS_CACHE for a fixture that changes the docs root after require().
     docs.resetDomains();
     const stillHits = docs.watchHits(['src/Api/Program.cs']);
-    assert.strictEqual(stillHits.find((/** @type {{ domain: string }} */ h) => h.domain === 'architecture').sections[0], 'patterns#orders', 'a malformed watch.json beside it does not break architecture');
+    assert.strictEqual(must(stillHits.find((h: { domain: string }) => h.domain === 'architecture')).sections[0], 'patterns#orders', 'a malformed watch.json beside it does not break architecture');
     const problems = docs.lint().problems;
     assert.match(problems.join('\n'), /related-projects\/watch\.json is not valid JSON/);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('watchOf is cached per domain: once warm, a repeated parseRef call reads no watch.json again', () => {
+test('watchOf is cached per domain: once warm, a repeated parseRef call reads no watch.json again', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.write('.claude/docs/architecture/watch.json', '{}');
     r.write('.claude/docs/code-style/watch.json', '{}');
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     docs.parseRef('patterns#orders'); // warm the cache: domainFiles -> notOwnedOf -> watchOf, per domain
-    const before = fs.readFileSync;
-    let calls = 0;
-    // @ts-expect-error - fs.readFileSync is overloaded, so a one-signature stub is not assignable; a spy that wraps it through a helper would remove it
-    fs.readFileSync = (...a) => { if (String(a[0]).endsWith('watch.json')) calls++; return before(...a); };
+    const warm = mock.method(fs, 'readFileSync');
     try {
       for (let i = 0; i < 5; i++) docs.parseRef('patterns#orders');
-    } finally { fs.readFileSync = before; }
+    } finally { warm.mock.restore(); }
+    const calls = warm.mock.calls.filter((call) => String(call.arguments[0]).endsWith('watch.json')).length;
     assert.strictEqual(calls, 0, `expected no watch.json reads once warm (measured pre-cache: 5 reads per parseRef call), got ${calls}`);
     docs.resetDomains();
-    let after = 0;
-    // @ts-expect-error - fs.readFileSync is overloaded, so a one-signature stub is not assignable; a spy that wraps it through a helper would remove it
-    fs.readFileSync = (...a) => { if (String(a[0]).endsWith('watch.json')) after++; return before(...a); };
-    try { docs.parseRef('patterns#orders'); } finally { fs.readFileSync = before; }
+    const cleared = mock.method(fs, 'readFileSync');
+    try { docs.parseRef('patterns#orders'); } finally { cleared.mock.restore(); }
+    const after = cleared.mock.calls.filter((call) => String(call.arguments[0]).endsWith('watch.json')).length;
     assert.ok(after > 0, 'resetDomains clears the watch cache too, or a fixture that rewrites watch.json after require() would go stale');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 test('lint resolves a domain-qualified sections entry through parseRef, not a bare-id set membership check', () => {
@@ -1908,7 +1873,7 @@ test('lint resolves a domain-qualified sections entry through parseRef, not a ba
   } finally { r.rm(); }
 });
 
-test('set refuses a file the domain declares notOwned, naming the file and not the id', () => {
+test('set refuses a file the domain declares notOwned, naming the file and not the id', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS, 'NOTES.md': '## Notes\n<!-- id: notes -->\nEditorial notes.\n' } });
   try {
     r.write('.claude/docs/architecture/watch.json', JSON.stringify({ notOwned: ['NOTES.md'] }));
@@ -1917,9 +1882,9 @@ test('set refuses a file the domain declares notOwned, naming the file and not t
     assert.match(out.stdout, /NOTES\.md is maintained by another skill - this engine does not write it/);
     assert.doesNotMatch(r.read('.claude/docs/architecture/NOTES.md'), /rewritten by the engine/, 'nothing was written');
     // notOwned also keeps the file out of the corpus entirely - never sectioned, never a lint target.
-    const docs = requireEngine(r.root);
-    assert.ok(!docs.docFiles().some((/** @type {string} */ f) => f.endsWith('NOTES.md')), 'a notOwned file is not in the domain\'s own files');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+    const docs = await requireEngine(r.root);
+    assert.ok(!docs.docFiles().some((f: string) => f.endsWith('NOTES.md')), 'a notOwned file is not in the domain\'s own files');
+  } finally { r.rm(); }
 });
 
 test('ORIENTATION.md stays refused under the same notOwned mechanism, with no notOwned entry declared', () => {
@@ -1956,31 +1921,31 @@ test('a domain-qualified sections entry never resolves through a same-basename f
 
 // Same fixture, read through the module directly: proves show and askRef now agree (the review's other
 // proof - hash disagreeing with show for the same ref).
-test('askRef and show agree on a domain-qualified ref, even when another domain shares its basename', () => {
+test('askRef and show agree on a domain-qualified ref, even when another domain shares its basename', async () => {
   const r = repo({ docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') } });
   try {
     r.write('.claude/docs/code-style/watch.json', '{}');
     r.write('.claude/docs/code-style/references/patterns.md', section('users', 'src/Api/Users/**', 'Users are soft-deleted, never removed.'));
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.strictEqual(docs.askRef('architecture/references/patterns#users'), null, 'architecture does not have this section - askRef must not borrow code-style\'s');
     assert.match(docs.show('code-style/references/patterns#users'), /soft-deleted/, 'it still resolves on the domain that actually owns it');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // A section served from a BRANCH OVERLAY has s.from pointing at the overlay file, not the mainline file -
 // the reviewer's own one-clause suggestion (`x.from === file`) would silently stop askRef from resolving
 // any overridden section. Proves the fix taken here (`x.file`, which parse() sets once to the mainline
 // file and sections() never reassigns) still resolves one.
-test('askRef still resolves a section overridden on a branch (from is the overlay path, file is not)', () => {
+test('askRef still resolves a section overridden on a branch (from is the overlay path, file is not)', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.git('switch', '-qc', 'feat/x');
     assert.strictEqual(r.cli(['set', 'patterns#orders'], '## orders\n<!-- id: orders -->\nRefunds are ledgered at midnight.\n').status, 0);
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const ref = docs.askRef('architecture/references/patterns#orders');
     assert.ok(ref, 'an overridden section must still resolve, not just a mainline one');
     assert.match(ref.first, /ledgered at midnight/, 'and it reads the branch override, not the mainline text under it');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // Finding 2 (MEDIUM): declaring notOwned on a file that already carries a branch overlay orphans that
@@ -2086,7 +2051,7 @@ test('a catch-all notOwned glob never claims a file that does not exist - the ba
 // so the caching two rounds of review paid for stays paid for): a mutation attempt now throws instead of
 // silently landing, and every field watchOf exposes (sourceRoots, watch - and its nested globs/sections -
 // newModule, notOwned) is covered by the same recursive freeze, not just notOwned.
-test('watchOf and unowned hand back frozen structures: a caller cannot push, sort or splice into the cache', () => {
+test('watchOf and unowned hand back frozen structures: a caller cannot push, sort or splice into the cache', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
   try {
     r.write('.claude/docs/architecture/watch.json', JSON.stringify({
@@ -2094,7 +2059,7 @@ test('watchOf and unowned hand back frozen structures: a caller cannot push, sor
       watch: [{ kind: 'composition root', globs: ['src/*/Program.cs'], sections: ['patterns#orders'] }],
       notOwned: ['ZZZ.md', 'NOTES.md'],
     }));
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const notOwned = docs.unowned('architecture');
     assert.deepEqual(notOwned, ['ZZZ.md', 'NOTES.md']);
     assert.throws(() => notOwned.push('EVIL.md'), TypeError, 'unowned() must not hand back a growable array');
@@ -2102,24 +2067,24 @@ test('watchOf and unowned hand back frozen structures: a caller cannot push, sor
     assert.throws(() => notOwned.splice(0, 1), TypeError);
 
     const w = docs.watchOf('architecture');
-    assert.throws(() => w.watch.push({ kind: 'evil', globs: ['*'], sections: ['x'] }), TypeError, "watchOf's other fields are exposed the same way - not gold-plated, actually reachable through loadWatch");
-    assert.throws(() => w.watch[0].globs.push('**'), TypeError, 'a nested array reachable through the cached object is frozen too');
+    assert.throws(() => w.watch.push({ kind: 'evil', globs: ['*'], sections: ['x'], domain: 'architecture' }), TypeError, "watchOf's other fields are exposed the same way - not gold-plated, actually reachable through loadWatch");
+    assert.throws(() => must(w.watch[0]).globs.push('**'), TypeError, 'a nested array reachable through the cached object is frozen too');
     assert.throws(() => w.sourceRoots.push('evil'), TypeError);
 
     // The cache is provably unaffected by every attempt above: the next read is byte-for-byte what the first was.
     assert.deepEqual(docs.unowned('architecture'), ['ZZZ.md', 'NOTES.md'], 'a mutation attempt on one read must not reach the next');
-    assert.deepEqual(docs.watchOf('architecture').watch[0].globs, ['src/*/Program.cs']);
+    assert.deepEqual(must(docs.watchOf('architecture').watch[0]).globs, ['src/*/Program.cs']);
     assert.deepEqual(docs.watchOf('architecture').sourceRoots, ['src']);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // --- Task 6b: a protected file can still be QUOTED, read-only, for the warning docs-session.js builds ---
 
-test('protectedRef quotes a section of a file its own domain declares notOwned, and set against it is still refused', () => {
+test('protectedRef quotes a section of a file its own domain declares notOwned, and set against it is still refused', async () => {
   const r = repo({ docs: { 'NOTES.md': section('note', '', 'A person wrote this decision by hand.') } });
   try {
     r.write('.claude/docs/architecture/watch.json', JSON.stringify({ notOwned: ['NOTES.md'] }));
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     const ref = docs.protectedRef('architecture', 'NOTES#note');
     assert.ok(ref, 'a protected file must still resolve through the read-only route');
     assert.strictEqual(ref.heading, 'note');
@@ -2127,44 +2092,43 @@ test('protectedRef quotes a section of a file its own domain declares notOwned, 
     assert.strictEqual(ref.file, '.claude/docs/architecture/NOTES.md');
     // Still excluded from domainFiles - the read route is separate from the mechanism the write refusal
     // depends on, not a widening of it.
-    assert.ok(!docs.docFiles().some((/** @type {string} */ f) => f.endsWith('NOTES.md')), 'a notOwned file stays out of domainFiles');
+    assert.ok(!docs.docFiles().some((f: string) => f.endsWith('NOTES.md')), 'a notOwned file stays out of domainFiles');
     const out = r.cli(['set', 'architecture/NOTES#note'], 'rewritten by the engine\n');
     assert.strictEqual(out.status, 1, out.stdout);
     assert.match(out.stdout, /NOTES\.md is maintained by another skill - this engine does not write it/);
     assert.doesNotMatch(r.read('.claude/docs/architecture/NOTES.md'), /rewritten by the engine/, 'still nothing written');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('protectedRef never resolves a different domain\'s file, protected or not, and a wrongly-domain-qualified ref finds nothing', () => {
+test('protectedRef never resolves a different domain\'s file, protected or not, and a wrongly-domain-qualified ref finds nothing', async () => {
   const r = repo();
   try {
     r.write('.claude/docs/alpha/watch.json', JSON.stringify({ notOwned: ['NOTES.md'] }));
     r.write('.claude/docs/alpha/NOTES.md', section('note', '', 'Alpha decision text.'));
     r.write('.claude/docs/beta/watch.json', '{}');
     r.write('.claude/docs/beta/NOTES.md', section('note', '', 'Beta text.'));
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.strictEqual(docs.protectedRef('beta', 'NOTES#note'), null, 'beta does not declare NOTES.md notOwned - nothing to warn about under beta');
     assert.strictEqual(docs.protectedRef('beta', 'alpha/NOTES#note'), null, 'a ref qualified for a domain other than the one asked never resolves');
     const ref = docs.protectedRef('alpha', 'NOTES#note');
-    assert.match(ref.first, /Alpha decision text/, 'only alpha\'s own copy resolves when alpha is asked');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+    assert.match(must(ref).first, /Alpha decision text/, 'only alpha\'s own copy resolves when alpha is asked');
+  } finally { r.rm(); }
 });
 
 // --- the seams the final whole-branch review found ---
 
 // One `git hash-object` per dirty file is one PROCESS per file. Stop runs changedSince at the end of every turn
 // until a watch entry hits, so this is the per-turn floor of a session whose tree is dirty.
-test('a dirty tree costs one batched hash, never one git process per file', () => {
-  /** @type {Record<string, string>} */
-  const files = {};
+test('a dirty tree costs one batched hash, never one git process per file', async () => {
+  const files: Record<string, string> = {};
   for (let i = 0; i < 200; i++) files[`src/Api/T${i}.cs`] = `class T${i} {}\n`;
   const r = repo({ files, docs: { 'references/patterns.md': PATTERNS } });
   try {
-    const engine = requireEngine(r.root);
+    const engine = await requireEngine(r.root);
     for (let i = 0; i < 200; i++) r.write(`src/Api/T${i}.cs`, `class T${i} { int x; }\n`);
     for (let i = 0; i < 200; i++) r.write(`src/Api/U${i}.cs`, `class U${i} {}\n`);
     const t0 = Date.now();
-    const snap = engine.snapshot();
+    const snap = must(engine.snapshot());
     r.write('src/Api/T0.cs', 'class T0 { int y; }\n');
     const changed = engine.changedSince(snap);
     const ms = Date.now() - t0;
@@ -2172,13 +2136,13 @@ test('a dirty tree costs one batched hash, never one git process per file', () =
     assert.ok(changed.files.includes('src/Api/T0.cs'), `expected T0.cs among ${changed.files.length} changed files`);
     assert.ok(!changed.files.includes('src/Api/T1.cs'), 'a file that did not move is not reported');
     assert.ok(ms < 2500, `400 dirty files took ${ms}ms - one git hash-object per file (measured 6.4s at 400, 13.2s at 800, past the wired 10s hook timeout, which kills the end-of-session ask)`);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
-test('the batched hash answers exactly what one hash-object per file answers', () => {
+test('the batched hash answers exactly what one hash-object per file answers', async () => {
   const r = repo({ files: { 'src/Api/Kept.cs': 'class Kept {}\n', 'src/Api/Gone.cs': 'class Gone {}\n' } });
   try {
-    const engine = requireEngine(r.root);
+    const engine = await requireEngine(r.root);
     r.write('src/Api/New.cs', 'class New {}\n');
     fs.rmSync(path.join(r.root, 'src', 'Api', 'Gone.cs'));
     const paths = ['src/Api/Kept.cs', 'src/Api/New.cs', 'src/Api/Gone.cs', 'src/Api/Kept.cs'];
@@ -2186,7 +2150,7 @@ test('the batched hash answers exactly what one hash-object per file answers', (
     for (const p of paths) assert.strictEqual(batched.get(p), engine.blobOf(p), `${p} hashes the same either way`);
     assert.strictEqual(batched.get('src/Api/Gone.cs'), '-', 'a path that is gone never reaches git');
     assert.strictEqual(batched.size, 3, 'a repeated path is hashed once');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // Two sessions starting on mainline at the same moment each read the doc file before either writes: one
@@ -2355,12 +2319,11 @@ test('a section deleted under a waiting agent refuses too, and an empty hash is 
 // ADR numbering and the decision-log index (plan 4.13): `adr new '<title>'` allocates the next number under the docs
 // root's decisions/, writes the record's skeleton and rewrites DECISIONS.md's index table from the record files.
 const DEC = '.claude/docs/decisions';
-/** @param {string} num @param {string} title @param {string} status */
-const adrRecord = (num, title, status) => `# ADR-${num}: ${title}\n\n## Status\n${status}\n\n## Context\nForces.\n`;
+const adrRecord = (num: string, title: string, status: string) => `# ADR-${num}: ${title}\n\n## Status\n${status}\n\n## Context\nForces.\n`;
 const INDEX_HEAD = '| ADR | Title | Status |\n|---|---|---|\n';
 
 test('adr new: an absent or empty decisions folder starts at 0001, writes the index and protects the records', () => {
-  for (const setup of [() => {}, (/** @type {{ root: string }} */ r) => fs.mkdirSync(path.join(r.root, DEC), { recursive: true })]) {
+  for (const setup of [() => {}, (r: { root: string }) => fs.mkdirSync(path.join(r.root, DEC), { recursive: true })]) {
     const r = repo({ docs: {} });
     try {
       setup(r);
@@ -2433,7 +2396,7 @@ test('adr new: a title that needs a slug keeps its words in the record and the i
     assert.ok(r.exists(`${DEC}/0001-cache-redis-sessions-carts-v2.md`), out.stdout);
     assert.match(r.read(`${DEC}/0001-cache-redis-sessions-carts-v2.md`), /^# ADR-0001: Cache: Redis \| "sessions" & carts \(v2\)!\n/);
     assert.match(r.read(`${DEC}/DECISIONS.md`), /\| Cache: Redis \\\| "sessions" & carts \(v2\)! \| Proposed \|/, 'a pipe in the title cannot split the row');
-    assert.strictEqual(r.cli(['adr', 'new', require('./hook-test-env.mts').foreignWords(2, 41)]).status, 0);   // non-English, generated from code points
+    assert.strictEqual(r.cli(['adr', 'new', foreignWords(2, 41)]).status, 0);   // non-English, generated from code points
     assert.ok(r.exists(`${DEC}/0002-decision.md`), 'a title with nothing to slug still gets a file name');
     const bare = r.cli(['adr', 'new', '   ']);
     assert.strictEqual(bare.status, 1);
@@ -2443,8 +2406,7 @@ test('adr new: a title that needs a slug keeps its words in the record and the i
 });
 
 test('adr new: a malformed index is left intact and reported, and the number is still taken', () => {
-  /** @type {[string, string, RegExp][]} */
-  const cases = [
+  const cases: [string, string, RegExp][] = [
     ['no rule row under the header', '| ADR | Title | Status |\n| [0001](0001-a.md) | A | Accepted |\n', /is not a \|---\|---\|---\| rule/],
     ['a row with the wrong cell count', `${INDEX_HEAD}| [0001](0001-a.md) | A |\n`, /2 cells, the index has 3/],
     ['a row naming no record', `${INDEX_HEAD}| [0001](0001-a.md) | A | Accepted |\n| [0009](0009-gone.md) | Gone | Accepted |\n`, /names 0009-gone\.md, which is not a record/],
@@ -2470,7 +2432,7 @@ test('adr new: a malformed index is left intact and reported, and the number is 
 // A provisional ORIENTATION.md (plan 4.12) is the first-look scan's output, not a capture: every reader treats it as
 // stale by definition. Written here by the scan itself, so the marker the scan prints and the one the engine keys on
 // cannot drift apart unnoticed.
-const SCAN = path.join(__dirname, 'scan-evidence.js');
+const SCAN = path.join(import.meta.dirname, 'scan-evidence.js');
 test('a provisional ORIENTATION.md is stale by definition: status, stale and lint say so', () => {
   const r = repo({ files: { 'src/Api/Api.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n', 'src/Api/Program.cs': 'app.Run();\n' } });
   try {
@@ -2517,15 +2479,14 @@ test('every git child process a hook or engine starts carries a timeout (2.1.5 M
 // 2.8.0 /capture-preferences: preferences/ is a docs domain with sections and no watched globs - a preference does not
 // drift with the code, so a code change never asks whether it still holds. Its docs open with `Updated: <date>`, not a
 // `Captured:` stamp: they record the user's words, not the code.
-test('a preferences/ folder with watch.json {} is a domain; docs.js show CODE-PREFERENCES#c3 prints the section; status reports no stale stamp for it', () => {
+test('a preferences/ folder with watch.json {} is a domain; docs.js show CODE-PREFERENCES#c3 prints the section; status reports no stale stamp for it', async () => {
   const r = repo({ files: { 'src/a.cs': 'static class A {}\n' } });
   try {
     r.write('.claude/docs/preferences/watch.json', '{}');
     r.write('.claude/docs/preferences/CODE-PREFERENCES.md', '# Code preferences\n\nUpdated: 2026-10-20\n\n'
       + '## C3 - No static classes\n<!-- id: c3 -->\n- Rule: model behaviour as instances behind an interface.\n- Scope: src/**/*.cs\n\n'
       + '## C4 - No regions\n<!-- id: c4 -->\n- Rule: no #region blocks.\n');
-    assert.ok(requireEngine(r.root).domains().includes('preferences'), 'the folder is a domain');
-    delete require.cache[ENGINE_PATH];
+    assert.ok((await requireEngine(r.root)).domains().includes('preferences'), 'the folder is a domain');
     const shown = r.cli(['show', 'CODE-PREFERENCES#c3']);
     assert.strictEqual(shown.status, 0, shown.stderr);
     assert.match(shown.stdout, /model behaviour as instances behind an interface/);
@@ -2536,22 +2497,14 @@ test('a preferences/ folder with watch.json {} is a domain; docs.js show CODE-PR
     assert.match(st.stdout, /^outgrown sections: 0$/m, 'no section of a preference doc goes stale with the code');
     const lint = r.cli(['lint']);
     assert.doesNotMatch(lint.stdout + lint.stderr, /CODE-PREFERENCES/, 'the Updated: line is no missing stamp');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // The docs-watch-every-domain spec (2026-10-27): quality/ becomes a RECOMPUTED domain - watched, so a close asks for
 // its sections, but written in place, never voting on versioning, and never taking a durable section's slot.
-/**
- * @param {boolean | string} recomputed
- * @param {Record<string, unknown>} [extra]
- */
-const QUALITY = (recomputed, extra = {}) => JSON.stringify({ recomputed, notOwned: ['CODE-ASSESSMENT.md', 'references/**'], watch: [{ kind: 'weakness: x', globs: ['src/Api/Orders/**'], sections: ['ARCHITECTURE-ASSESSMENT#x'] }], ...extra }, null, 2);
+const QUALITY = (recomputed: boolean | string, extra: Record<string, unknown> = {}) => JSON.stringify({ recomputed, notOwned: ['CODE-ASSESSMENT.md', 'references/**'], watch: [{ kind: 'weakness: x', globs: ['src/Api/Orders/**'], sections: ['ARCHITECTURE-ASSESSMENT#x'] }], ...extra }, null, 2);
 const ASSESSMENT = '# Architecture assessment\n\n' + section('x', 'src/Api/Orders/**', 'Refunds bypass the ledger.');
-/**
- * @param {boolean | string} recomputed
- * @param {{ files?: Record<string, string>, docs?: Record<string, string>, assessment?: string }} [opts]
- */
-function qualityRepo(recomputed, opts = {}) {
+function qualityRepo(recomputed: boolean | string, opts: { files?: Record<string, string>, docs?: Record<string, string>, assessment?: string } = {}) {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n', ...(opts.files || {}) }, docs: opts.docs || { 'references/patterns.md': PATTERNS } });
   r.write('.claude/docs/quality/watch.json', typeof recomputed === 'string' && recomputed.startsWith('{') ? recomputed : QUALITY(recomputed));
   r.write('.claude/docs/quality/ARCHITECTURE-ASSESSMENT.md', opts.assessment || ASSESSMENT);
@@ -2583,13 +2536,13 @@ test('recomputed must be a boolean (AC3)', () => {
   } finally { r.rm(); }
 });
 
-test('malformed recomputed domain: watch as an object is a lint problem, domains() does not throw', () => {
+test('malformed recomputed domain: watch as an object is a lint problem, domains() does not throw', async () => {
   const r = qualityRepo(JSON.stringify({ recomputed: true, watch: {} }));
   try {
     assert.match(r.cli(['lint', 'quality']).stdout, /quality\/watch\.json watch must be a list/);
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.ok(docs.domains().includes('quality'));
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 test('notOwned spares CODE-ASSESSMENT and references (AC5)', () => {
@@ -2603,30 +2556,28 @@ test('notOwned spares CODE-ASSESSMENT and references (AC5)', () => {
   } finally { r.rm(); }
 });
 
-test('sourceRoots unchanged by a recomputed domain (AC7)', () => {
+test('sourceRoots unchanged by a recomputed domain (AC7)', async () => {
   const r = repo({ files: { 'app/a.cs': 'class A {}\n' } });
   try {
     r.write('.claude/docs/architecture/watch.json', JSON.stringify({ sourceRoots: ['app'] }));
-    const before = requireEngine(r.root).loadWatch().sourceRoots;
-    delete require.cache[ENGINE_PATH];
+    const before = (await requireEngine(r.root)).loadWatch().sourceRoots;
     r.write('.claude/docs/quality/watch.json', QUALITY(true));
-    assert.deepStrictEqual(requireEngine(r.root).loadWatch().sourceRoots, before);
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+    assert.deepStrictEqual((await requireEngine(r.root)).loadWatch().sourceRoots, before);
+  } finally { r.rm(); }
 });
 
-test('a recomputed domain casts no versioning vote: a committed quality/ beside an untracked architecture/ is local', () => {
+test('a recomputed domain casts no versioning vote: a committed quality/ beside an untracked architecture/ is local', async () => {
   const r = qualityRepo(true);
   try {
     r.git('add', '-f', '.claude/docs/quality');
     r.git('commit', '-qm', 'quality');
-    const docs = requireEngine(r.root);
+    const docs = await requireEngine(r.root);
     assert.strictEqual(docs.docsMode(), 'local');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 test('where puts the durable section first (AC12)', () => {
-  /** @type {Record<string, string>} */
-  const files = {};
+  const files: Record<string, string> = {};
   for (let i = 0; i < 60; i++) files[`src/Api/Misc/M${i}.cs`] = 'class M {}\n';
   const r = qualityRepo(true, {
     files,
@@ -2640,25 +2591,23 @@ test('where puts the durable section first (AC12)', () => {
   } finally { r.rm(); }
 });
 
-test('namingSections keeps before it caps', () => {
+test('namingSections keeps before it caps', async () => {
   const r = qualityRepo(true, {
     docs: { 'ARCHITECTURE.md': section('map', '', `The entry point is src/a.cs, ${'and it wires every module. '.repeat(20)}`) },
     assessment: '# Architecture assessment\n\n' + ['w1', 'w2', 'w3'].map((id) => section(id, '', 'src/a.cs is too big.')).join('\n'),
   });
   try {
-    const docs = requireEngine(r.root);
-    assert.deepStrictEqual(docs.namingSections(['src/a.cs'], 3, (/** @type {{ domain: string }} */ s) => s.domain !== 'quality').map((/** @type {{ id: string }} */ s) => s.id), ['ARCHITECTURE#map']);
+    const docs = await requireEngine(r.root);
+    assert.deepStrictEqual(docs.namingSections(['src/a.cs'], 3, (s: { domain: string }) => s.domain !== 'quality').map((s: { id: string }) => s.id), ['ARCHITECTURE#map']);
     assert.strictEqual(docs.namingSections(['src/a.cs'], 3).length, 3, 'no keep: today\'s answer');
-  } finally { delete require.cache[ENGINE_PATH]; r.rm(); }
+  } finally { r.rm(); }
 });
 
 // U36 (usage audit 2026-11-03): a capture written before the code it describes existed carries no covers line, so nothing
 // ever outgrew it. Once a commit since its stamp adds a file outside the data root, stale lists it.
 test('U36: a section that covered no code is outgrown once files are added', () => {
-  /** @template T @param {string} iso @param {() => T} fn @returns {T} */
-  const at = (iso, fn) => { process.env.GIT_COMMITTER_DATE = iso; process.env.GIT_AUTHOR_DATE = iso; try { return fn(); } finally { delete process.env.GIT_COMMITTER_DATE; delete process.env.GIT_AUTHOR_DATE; } };
-  /** @param {string} id @param {string} sha */
-  const bare = (id, sha) => `## ${id}\n<!-- id: ${id} -->\n<!-- captured: ${sha} -->\nNo code yet.\n`;
+  const at = <T,>(iso: string, fn: () => T): T => { process.env.GIT_COMMITTER_DATE = iso; process.env.GIT_AUTHOR_DATE = iso; try { return fn(); } finally { delete process.env.GIT_COMMITTER_DATE; delete process.env.GIT_AUTHOR_DATE; } };
+  const bare = (id: string, sha: string) => `## ${id}\n<!-- id: ${id} -->\n<!-- captured: ${sha} -->\nNo code yet.\n`;
   const r = repo({ files: { 'README.md': 'x\n' } });
   try {
     const s0 = r.git('rev-parse', '--short', 'HEAD');
@@ -2691,8 +2640,7 @@ test('U36: a section that covered no code is outgrown once files are added', () 
 // E-batch M8: in an active repo every added file listed every coverless section - a near-permanent SessionStart line. U36's
 // claim is folders arriving, so only an added file whose TOP-LEVEL folder the stamp's tree lacked counts.
 test('M8: a coverless section is outgrown by a new top-level folder, never by files added to folders it already had', () => {
-  /** @param {string} id @param {string} sha */
-  const bare = (id, sha) => `## ${id}\n<!-- id: ${id} -->\n<!-- captured: ${sha} -->\nNo covers.\n`;
+  const bare = (id: string, sha: string) => `## ${id}\n<!-- id: ${id} -->\n<!-- captured: ${sha} -->\nNo covers.\n`;
   const r = repo({ files: { 'README.md': 'x\n', 'src/a.ts': 'export {};\n' } });
   try {
     const s0 = r.git('rev-parse', '--short', 'HEAD');
@@ -2707,8 +2655,7 @@ test('outgrown skips a recomputed domain', () => {
   const r = repo({ files: { 'src/a.cs': 'class A {}\n' } });
   try {
     const head = r.git('rev-parse', '--short', 'HEAD');
-    /** @param {string} id */
-    const stamped = (id) => `## ${id}\n<!-- id: ${id} -->\n<!-- covers: src/a.cs -->\n<!-- captured: ${head} -->\nText.\n`;
+    const stamped = (id: string) => `## ${id}\n<!-- id: ${id} -->\n<!-- covers: src/a.cs -->\n<!-- captured: ${head} -->\nText.\n`;
     r.write('.claude/docs/architecture/ARCHITECTURE.md', `# Map\n\n${stamped('map')}`);
     r.write('.claude/docs/quality/watch.json', QUALITY(true));
     r.write('.claude/docs/quality/ARCHITECTURE-ASSESSMENT.md', `# Architecture assessment\n\n${stamped('weak')}`);
@@ -2719,10 +2666,8 @@ test('outgrown skips a recomputed domain', () => {
 });
 
 const AW = '.claude/docs/awareness/watch.json';
-/** @param {string} kind @param {string[]} sections @param {string[]} [globs] */
-const entry = (kind, sections, globs = ['src/**']) => ({ kind, globs, sections });
-/** @param {Repo} r @param {string} domain @param {string[]} flags @param {string | unknown[]} entries */
-const merge = (r, domain, flags, entries) => r.cli(['watch-merge', domain, ...flags], typeof entries === 'string' ? entries : JSON.stringify(entries));
+const entry = (kind: string, sections: string[], globs: string[] = ['src/**']) => ({ kind, globs, sections });
+const merge = (r: Repo, domain: string, flags: string[], entries: string | unknown[]) => r.cli(['watch-merge', domain, ...flags], typeof entries === 'string' ? entries : JSON.stringify(entries));
 
 test('watch-merge replaces only its scope, keeps a hand-added entry and unknown keys, prints its counts (AC15)', () => {
   const r = repo();
@@ -2736,7 +2681,7 @@ test('watch-merge replaces only its scope, keeps a hand-added entry and unknown 
     assert.strictEqual(out.status, 0, out.stdout + out.stderr);
     assert.strictEqual(out.stdout.trim(), 'watch-merge awareness: kept 2, replaced 1 with 1');
     const j = JSON.parse(r.read(AW));
-    assert.deepStrictEqual(j.watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['seam with a', 'run book: test', 'hand-added'], 'spliced where the replaced one stood');
+    assert.deepStrictEqual(j.watch.map((e: { kind: string }) => e.kind), ['seam with a', 'run book: test', 'hand-added'], 'spliced where the replaced one stood');
     assert.deepStrictEqual([j.sourceRoots, j.extra], [['src'], { keep: true }]);
     assert.ok(r.read(AW).startsWith('{\n  "'), 'two-space indentation');
   } finally { r.rm(); }
@@ -2747,12 +2692,12 @@ test('watch-merge refuses an out-of-scope entry, unparseable stdin, an unparseab
   try {
     const text = JSON.stringify({ watch: [entry('run book: build', ['PROJECT-AWARENESS#build'])] });
     r.write(AW, text);
-    for (const [flags, input] of /** @type {[string[], string | unknown[]][]} */ ([
+    for (const [flags, input] of ([
       [['--kinds', 'run book: '], [entry('other', ['PROJECT-AWARENESS#x'])]],
       [['--kinds', 'run book: '], 'not json'],
       [['--kinds', 'run book: '], '{"kind":"run book: x"}'],
       [[], [entry('run book: x', ['PROJECT-AWARENESS#x'])]],
-    ])) {
+    ] as [string[], string | unknown[]][])) {
       const out = merge(r, 'awareness', flags, input);
       assert.strictEqual(out.status, 1, `${flags} ${input}: ${out.stdout}`);
       assert.strictEqual(r.read(AW), text);
@@ -2768,9 +2713,9 @@ test('watch-merge per sibling: --kind keeps the other sibling, an empty array dr
   try {
     r.write(AW, JSON.stringify({ watch: [entry('seam with a', ['RELATED-PROJECTS-AWARENESS#a']), entry('seam with b', ['RELATED-PROJECTS-AWARENESS#b'])] }));
     assert.strictEqual(merge(r, 'awareness', ['--kind', 'seam with a'], [entry('seam with a', ['RELATED-PROJECTS-AWARENESS#a'], ['api/**'])]).status, 0);
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string, globs: string[] }} */ e) => [e.kind, e.globs[0]]), [['seam with a', 'api/**'], ['seam with b', 'src/**']]);
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e: { kind: string, globs: string[] }) => [e.kind, e.globs[0]]), [['seam with a', 'api/**'], ['seam with b', 'src/**']]);
     assert.strictEqual(merge(r, 'awareness', ['--kind', 'seam with b'], []).stdout.trim(), 'watch-merge awareness: kept 1, replaced 1 with 0');
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['seam with a']);
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e: { kind: string }) => e.kind), ['seam with a']);
   } finally { r.rm(); }
 });
 
@@ -2783,7 +2728,7 @@ test('watch-merge --doc takes in an older free-text entry and keeps one naming a
     ] }));
     const out = merge(r, 'awareness', ['--kinds', 'run book: ', '--doc', 'PROJECT-AWARENESS'], [entry('run book: build and test commands', ['PROJECT-AWARENESS#build'])]);
     assert.strictEqual(out.stdout.trim(), 'watch-merge awareness: kept 1, replaced 1 with 1');
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['run book: build and test commands', 'mixed']);
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e: { kind: string }) => e.kind), ['run book: build and test commands', 'mixed']);
   } finally { r.rm(); }
 });
 
@@ -2794,12 +2739,12 @@ test('R082: a hand-added entry naming only the run book doc survives a second --
     const flags = ['--kinds', 'run book: ', '--doc', 'RUN-AND-DEBUG-AWARENESS'];
     const book = [entry('run book: build', ['RUN-AND-DEBUG-AWARENESS#build'])];
     assert.strictEqual(merge(r, 'awareness', flags, book).status, 0);
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['run book: build'], 'the first merge adopts the old capture\'s entry');
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e: { kind: string }) => e.kind), ['run book: build'], 'the first merge adopts the old capture\'s entry');
     const j = JSON.parse(r.read(AW));
     j.watch.push(entry('my check', ['RUN-AND-DEBUG-AWARENESS#debug']));
     r.write(AW, JSON.stringify(j, null, 2) + '\n');
     assert.strictEqual(merge(r, 'awareness', flags, book).status, 0);
-    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((/** @type {{ kind: string }} */ e) => e.kind), ['run book: build', 'my check'], 'the hand-added entry survives the second');
+    assert.deepStrictEqual(JSON.parse(r.read(AW)).watch.map((e: { kind: string }) => e.kind), ['run book: build', 'my check'], 'the hand-added entry survives the second');
   } finally { r.rm(); }
 });
 
@@ -2872,13 +2817,12 @@ const moved = () => {
   return r;
 };
 
-test('mapDomain in its six states', () => {
+test('mapDomain in its six states', async () => {
   const r = repo();
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'map-domain-'));
   try {
-    const docs = requireEngine(r.root);
-    /** @type {[string[], string][]} */
-    const states = [
+    const docs = await requireEngine(r.root);
+    const states: [string[], string][] = [
       [['architecture/ARCHITECTURE.md'], 'architecture'],
       [['architecture/ORIENTATION.md'], 'architecture'],
       [['awareness/ARCHITECTURE-AWARENESS.md'], 'awareness'],
@@ -2894,7 +2838,7 @@ test('mapDomain in its six states', () => {
     });
     assert.deepStrictEqual(docs.mapNames('architecture'), { map: 'ARCHITECTURE.md', block: 'ORIENTATION.md' });
     assert.deepStrictEqual(docs.mapNames('awareness'), { map: 'ARCHITECTURE-AWARENESS.md', block: 'ARCHITECTURE-ORIENTATION-AWARENESS.md' });
-  } finally { delete require.cache[ENGINE_PATH]; fs.rmSync(base, { recursive: true, force: true }); r.rm(); }
+  } finally { fs.rmSync(base, { recursive: true, force: true }); r.rm(); }
 });
 
 test('the moved layout is sectioned and read', () => {
@@ -2947,13 +2891,12 @@ test('a ref both homes hold is refused with both named', () => {
   } finally { r.rm(); }
 });
 
-test('isMapFile and the part filter', () => {
+test('isMapFile and the part filter', async () => {
   const r = moved();
-  try {
+  {
     r.write('.claude/docs/architecture/references/old.md', section('x', 'src/**', 'x'));
-    const docs = requireEngine(r.root);
-    /** @param {string} d @param {string} rel */
-    const at = (d, rel) => path.join(r.root, '.claude/docs', d, rel);
+    const docs = await requireEngine(r.root);
+    const at = (d: string, rel: string) => path.join(r.root, '.claude/docs', d, rel);
     for (const d of ['awareness', 'architecture']) {
       for (const rel of ['ARCHITECTURE.md', 'ARCHITECTURE-AWARENESS.md', 'ORIENTATION.md', 'ARCHITECTURE-ORIENTATION-AWARENESS.md', 'BRANCH-DELTA.md', 'references/x.md', 'history/x.md']) {
         assert.ok(docs.isMapFile(at(d, rel)), `${d}/${rel} is the map's`);
@@ -2962,7 +2905,7 @@ test('isMapFile and the part filter', () => {
     for (const rel of ['RUN-AND-DEBUG-AWARENESS.md', 'RELATED-PROJECTS-AWARENESS.md', 'AGENTS-AWARENESS.md', 'PROJECT-INFO-AWARENESS.md']) {
       assert.ok(!docs.isMapFile(at('awareness', rel)), `${rel} is not the map's`);
     }
-  } finally { delete require.cache[ENGINE_PATH]; }
+  }
   try {
     const big = 'x'.repeat(6100);
     r.write(`${AWD}/ARCHITECTURE-AWARENESS.md`, `${MAP}\n${section('huge', 'src/**', big)}`);

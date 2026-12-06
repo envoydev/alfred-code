@@ -384,7 +384,7 @@ export function ensureQualityNotOwned({ projectRoot, docsPath, log = () => {} }:
         log(`  !! docs migration (quality): ${file} could not be read - ${QUALITY_NOT_OWNED} is not added to its notOwned list; fix the file, then re-run /alfred-code:update`);
         return 'unreadable';
     }
-    if ((require('../../stack/hooks/docs.js') as typeof import('../../stack/hooks/docs.js')).matches(listed, QUALITY_NOT_OWNED)) return 'present';
+    if ((require('../../stack/hooks/docs-command.mts') as typeof import('../../stack/hooks/docs-command.mts')).matches(listed, QUALITY_NOT_OWNED)) return 'present';
     data.notOwned = [...listed, QUALITY_NOT_OWNED];
     fs.writeFileSync(file, stringifyLike(data, formatOf(text)));
     log(`  docs migration (quality): ${QUALITY_NOT_OWNED} added to quality/watch.json's notOwned list`);

@@ -172,9 +172,10 @@ test('a status object from an older engine still produces the start block', () =
   const r = repo({ docs: { 'references/patterns.md': PATTERNS, 'ORIENTATION.md': ORIENT } });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-skew-'));
   try {
-    const engine = fs.readFileSync(path.join(HOOKS, 'docs.js'), 'utf8');
+    const engine = fs.readFileSync(path.join(HOOKS, 'docs-command.mts'), 'utf8');
     assert.match(engine, /\n {4}stranded,\n/, 'the field this skew drops');
-    fs.writeFileSync(path.join(dir, 'docs.js'), engine.replace(/\n {4}stranded,\n/, '\n'));
+    fs.writeFileSync(path.join(dir, 'docs-command.mts'), engine.replace(/\n {4}stranded,\n/, '\n'));
+    fs.copyFileSync(path.join(HOOKS, 'docs.js'), path.join(dir, 'docs.js'));
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(dir, 'docs-session.js'));
     fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(dir, 'docs-session-command.mts'));
     const out = spawnSync(process.execPath, [path.join(dir, 'docs-session.js')], {
@@ -267,7 +268,7 @@ test('a syntax error in a PRESENT engine surfaces on stderr, never swallowed as 
   try {
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
     fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(lone, 'docs-session-command.mts'));
-    fs.writeFileSync(path.join(lone, 'docs.js'), 'const x = ;\n');
+    fs.writeFileSync(path.join(lone, 'docs-command.mts'), 'const x = ;\n');
     const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
       env: { ...process.env, CLAUDE_PROJECT_DIR: r.root },
@@ -2505,10 +2506,19 @@ test('the SessionStart lists are cut at six names with a count', () => {
   const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
   for (const f of ['docs-session.js', 'docs-session-command.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(hooks, f), path.join(dir, f));
   const nine = (p: string) => Array.from({ length: 9 }, (_, i) => `${p}${i + 1}`);
-  fs.writeFileSync(path.join(dir, 'docs.js'), `const nine = ${nine.toString()};
-module.exports = { DOCS_ROOT: require('path').join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'docs'), BLOCK_FILE: '/nonexistent-orientation', domains: () => ['architecture'], snapshot: () => ({}), refreshBaseMeta() {}, autoPromote: () => [], docFiles: () => [],
-  status: () => ({ mainline: true, conflicts: nine('c#'), deletedUnmerged: nine('del-'), liveOnMainline: nine('live-'), overrides: [], stranded: [] }),
-  orientationState: () => null, integrity: () => [], loadWatch: () => ({ watch: [], newModule: [], sourceRoots: ['src'] }) };`);
+  fs.writeFileSync(path.join(dir, 'docs-command.mts'), `import { join } from 'node:path';
+const nine = ${nine.toString()};
+export const DOCS_ROOT = join(process.env.CLAUDE_PROJECT_DIR, '.alfred', 'docs');
+export const BLOCK_FILE = '/nonexistent-orientation';
+export const domains = () => ['architecture'];
+export const snapshot = () => ({});
+export function refreshBaseMeta() {}
+export const autoPromote = () => [];
+export const docFiles = () => [];
+export const status = () => ({ mainline: true, conflicts: nine('c#'), deletedUnmerged: nine('del-'), liveOnMainline: nine('live-'), overrides: [], stranded: [] });
+export const orientationState = () => null;
+export const integrity = () => [];
+export const loadWatch = () => ({ watch: [], newModule: [], sourceRoots: ['src'] });`);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-root-'));
   try {
     const r = spawnSync(process.execPath, [path.join(dir, 'docs-session.js')], { input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid(), cwd: root }),

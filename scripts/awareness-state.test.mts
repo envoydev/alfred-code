@@ -40,7 +40,7 @@ function repo({ engine = true }: { engine?: boolean } = {})
     put(root, 'README.md', '# x\n');
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'code');
-    if (engine) for (const f of ['docs.js', 'layout.mts', 'workspace-file.mts']) put(root, `.claude/hooks/${f}`, fs.readFileSync(path.join(HOOKS, f), 'utf8'));
+    if (engine) for (const f of ['docs.js', 'docs-command.mts', 'layout.mts', 'workspace-file.mts']) put(root, `.claude/hooks/${f}`, fs.readFileSync(path.join(HOOKS, f), 'utf8'));
     put(root, `${AW}/watch.json`, '{}');
     return root;
 }

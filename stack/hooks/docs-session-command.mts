@@ -20,12 +20,12 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./docs-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-type Docs = typeof import('./docs.js');
+type Docs = typeof import('./docs-command.mts');
 type Layout = typeof import('./layout.mts');
 type ShellReader = typeof import('./shell-writes.mts');
 type GitOptions = import('child_process').ExecFileSyncOptionsWithBufferEncoding;
@@ -617,7 +617,9 @@ function sessionStart(input: HookInput, root: string, docs: Docs, state: State) 
   emit('SessionStart', [...lines, ...(extra.length ? ['', ...extra] : [])].join('\n'));
 }
 
-function main() {
+// Each bind imports the engine afresh (a query-suffixed URL), so it evaluates against the new CLAUDE_PROJECT_DIR.
+let docsLoads = 0;
+async function main(): Promise<void> {
   const input = asFileTool(readInput());
   const event = input.hook_event_name;
   if (!event) return;
@@ -651,10 +653,10 @@ function main() {
     if (member) undo = layout.enterMember(member.root);
     try { if (member && (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).hookDisabled('docs-session')) return (undo as () => void)(); } catch {}
   }
-  const bind = (m: { root: string, key: string } | null): Docs => {
+  const bind = async (m: { root: string, key: string } | null): Promise<Docs> => {
     root = m ? m.root : start; MEMBER = m ? m.key : ''; HOME = m ? start : null; MEMBER_REL = m ? rel : '';
     if (!m) { OWNER = null; PATH_LINE = ''; }
-    process.env.CLAUDE_PROJECT_DIR = root; delete require.cache[require.resolve('./docs.js')]; return budgeted(require('./docs.js') as Docs);
+    process.env.CLAUDE_PROJECT_DIR = root; return budgeted(await import(pathToFileURL(path.join(import.meta.dirname, 'docs-command.mts')).href + '?root=' + (++docsLoads)));
   };
   // On the PLUGIN route this hook runs from the marketplace clone, where docs.js and
   // history.js are both tracked - so a never-set-up project under a user-scope core never reaches
@@ -664,8 +666,8 @@ function main() {
   // like every other fail-open path here; a syntax error or any other load failure in a PRESENT
   // engine is a genuine bug and must surface on stderr, not be swallowed.
   let docs;
-  try { docs = member ? bind(member) : budgeted(require('./docs.js') as Docs); if (member && !durableOf(docs).length) { (undo as () => void)(); docs = bind(null); } }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND' && /docs\.js/.test((e as Error).message)) return; throw e; }
+  try { docs = member ? await bind(member) : budgeted(await import(pathToFileURL(path.join(import.meta.dirname, 'docs-command.mts')).href)); if (member && !durableOf(docs).length) { (undo as () => void)(); docs = await bind(null); } }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ERR_MODULE_NOT_FOUND' && /docs-command\.mts/.test((e as Error).message)) return; throw e; }
   if (MEMBER && input.tool_name !== HANDBACK_TOOL && !docsOff('block')) ENTRY = entryOf(input, root, docs);
   // before the domain gate: a first capture writes architecture/ before any domain exists
   if (event === 'PreToolUse' && seatHold(input, root, docs)) return;
@@ -2254,7 +2256,8 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
 
 // The run starts after module evaluation, so a later require of this file never meets a main still running. shell-guards
 // awaits `ran` when it runs this guard in-process.
-export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(() => {
-  try { main(); entryTail(); if (startNote) { const note = startNote; startNote = ''; emit('SessionStart', note); } slowRow(); }
+async function runMain(): Promise<void> {
+  try { await main(); entryTail(); if (startNote) { const note = startNote; startNote = ''; emit('SessionStart', note); } slowRow(); }
   catch (error) { process.stderr.write(`docs-session: ${(error as Error).message}\n`); }
-}) : undefined;
+}
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(runMain) : undefined;

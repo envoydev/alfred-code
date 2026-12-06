@@ -322,7 +322,7 @@ test('D6: an assessment with no quality/watch.json is named once per run, and no
 // The way back (the docs-watch design, Rollout; AC19): a code revert alone would leave a recomputed quality/watch.json
 // for an engine that reads it as an ordinary domain, so the migration deletes it - but only beside an engine with no
 // refRecomputed, which makes it dormant in the release that ships it.
-const ENGINE_TEXT = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs.js'), 'utf8');
+const ENGINE_TEXT = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-command.mts'), 'utf8');
 const OLD_ENGINE = "'use strict';\n// an engine from before recomputed domains\nfunction watchOfUncached() { return {}; }\n";
 const RECOMPUTED = '{\n  "recomputed": true,\n  "notOwned": ["CODE-ASSESSMENT.md", "references/**"],\n  "watch": []\n}\n';
 const qualityOf = (root: string) => path.join(root, '.claude/docs/quality');

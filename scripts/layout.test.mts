@@ -171,7 +171,7 @@ test('runBookKey in its five states', () =>
         assert.strictEqual(layout.runBookKey(dir), want, `with ${files.join(' + ') || 'neither'}`);
         fs.rmSync(dir, { recursive: true, force: true });
     }
-    const docsPath = createRequire(import.meta.url).resolve(path.join(path.dirname(LAYOUT), 'docs.js'));
+    const docsPath = createRequire(import.meta.url).resolve(path.join(path.dirname(LAYOUT), 'docs-command.mts'));
     assert.ok(!createRequire(import.meta.url).cache[docsPath], 'layout.mts answers without loading the docs engine');
 });
 

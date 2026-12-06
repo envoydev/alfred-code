@@ -78,7 +78,7 @@ test('every wired hook carries the gate block, and the engines do not', () => {
         assert.ok(text.includes(`standDown('${hook}')`) || text.includes(`standDown('${hook}',`), `${hook} must name ITSELF in standDown`);
         assert.ok(text.includes('require.main === module') || /\bif \(IS_MAIN\)|= IS_MAIN \? Promise\.resolve\(\)\.then\(main\) : undefined;/.test(text), `${hook}'s gate must not fire when required by a test`);
     }
-    for (const engine of ['docs.js', 'history.js', 'layout.mts', 'handoff.js'])
+    for (const engine of ['docs.js', 'docs-command.mts', 'history.js', 'layout.mts', 'handoff.js'])
         assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, engine), 'utf8').includes('STACK HOOK GATES'),
             `${engine} is an engine, never wired, so it carries no gate`);
 });

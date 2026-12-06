@@ -438,7 +438,7 @@
         },
         {
           "path": "stack/hooks/docs.js",
-          "reason": "a user's Node starts it by path - the installer copies it into .claude/hooks and skill and seat bodies run `node .claude/hooks/docs.js`: keeps its code whole as checked CommonJS, its Node floor check first - (c) re-evaluated through require.cache by stack/hooks/docs-session.js:570 (at run time), scripts/docs-engine.test.js:83, scripts/code-quality.test.js:234 and scripts/hook-inprocess.js:24"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of docs-command.mts"
         },
         {
           "path": "stack/hooks/history.js",
@@ -579,14 +579,6 @@
         {
           "path": "stack/skills/task-solve-cross/scripts/spec-check.js",
           "reason": "a user's Node starts it by path - the task-solve-cross skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
-        },
-        {
-          "path": "scripts/code-quality.test.js",
-          "reason": "(c) require.cache at scripts/code-quality.test.js:234 - the row 'require.cache' has no ES module form"
-        },
-        {
-          "path": "scripts/docs-engine.test.js",
-          "reason": "(c) require.cache at scripts/docs-engine.test.js:83 - the row 'require.cache' has no ES module form"
         },
         {
           "path": "scripts/install/seeds.js",

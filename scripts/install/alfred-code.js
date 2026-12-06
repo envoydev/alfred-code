@@ -135,7 +135,7 @@ const RETIRED_DENY = [
 // skill and seat bodies run `node .claude/hooks/docs.js`, and the history start block
 // points at `node .claude/hooks/history.js rulings`; the plan skills write a plan folder's status.json through
 // `node .claude/hooks/plan-status.js` (PF1).
-const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json'];
+const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json'];
 // I12: the serena context the full copy route copied into the project's .claude up to 2.10.0 - no run copies it now,
 // so the ledger prunes an unchanged copy (pruneDroppedCopies).
 const NAV_CONTEXT = 'navigation-context.yml';
@@ -963,7 +963,7 @@ function runLayers(ctx)
         // The engine this run copies (HOOK_ENGINES, from the snapshot - never this installer's own tree, which --source can
         // differ from): its text decides whether the docs-watch way back runs (docs.revertRecomputed). No text, no run.
         let engineText = null;
-        try { engineText = fs.readFileSync(path.join(ctx.source.dir, 'stack', 'hooks', 'docs.js'), 'utf8'); }
+        try { engineText = fs.readFileSync(path.join(ctx.source.dir, 'stack', 'hooks', 'docs-command.mts'), 'utf8'); }
         catch { /* an unreadable engine keeps the way back dormant */ }
         docs.migrateDocsDomains({ projectRoot: ctx.projectRoot, docsPath, rules: selection.generatedRules(ctx.projectRoot), instructions: selection.instructionFiles(ctx.projectRoot), engineText, log: ctx.log });
         // After the .gitignore names the new folder, so a raw transcript copy never lands unignored.

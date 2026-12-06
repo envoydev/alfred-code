@@ -130,7 +130,7 @@
           "marker": "envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`"
         },
         {
-          "file": "stack/hooks/docs.js",
+          "file": "stack/hooks/docs-command.mts",
           "marker": "envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`"
         },
         {
@@ -6557,8 +6557,8 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/docs.js",
-          "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
+          "file": "stack/hooks/docs-command.mts",
+          "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
           "file": "stack/hooks/history-command.mts",
@@ -7091,8 +7091,8 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/docs.js",
-          "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
+          "file": "stack/hooks/docs-command.mts",
+          "marker": "function blockingStdio(streams: (NodeJS.WriteStream & { _handle?: { setBlocking?: (blocking: boolean) => void } })[] = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
         },
         {
           "file": "stack/hooks/secrets-run-command.mts",
@@ -8044,8 +8044,8 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/docs.js",
-          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+          "file": "stack/hooks/docs-command.mts",
+          "marker": "const dataRoot = (env: Record<string, string | undefined> = process.env): string => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
           "file": "stack/hooks/communication-reminder-command.mts",

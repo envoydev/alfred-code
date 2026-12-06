@@ -455,7 +455,7 @@ test('the architecture part names where its orientation block and watch entries 
     assert.match(shapes, /### The orientation block Written to `<docs-path>\/awareness\/ARCHITECTURE-ORIENTATION-AWARENESS\.md` - the only path the docs hook pushes/);
     assert.match(shapes, /### watch\.json The map's entries live in the awareness domain's one `<docs-path>\/awareness\/watch\.json`/);
     // The paths the skill names are the ones the engine reads: the awareness domain, the legacy home only while it alone holds the map.
-    const engine = read('stack/hooks/docs.js');
+    const engine = read('stack/hooks/docs-command.mts');
     assert.match(engine, /const DOCS = path\.join\(DOCS_ROOT, mapDomain\(\)\);/);
     assert.match(engine, /return holds\('architecture'\) && !holds\('awareness'\) \? 'architecture' : 'awareness';/);
     assert.match(engine, /const BLOCK_FILE = path\.join\(DOCS, mapNames\(mapDomain\(\)\)\.block\);/);

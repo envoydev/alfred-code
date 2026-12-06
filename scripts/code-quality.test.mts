@@ -1,52 +1,47 @@
-// @ts-check
-'use strict';
 // Task 23: the code-quality capture and its seat mirror the architecture-quality pair, judged against
 // the rules the quality loop already carries - the numbered prompts under <docs-path>/quality/loops/, the
 // convention rules and the recorded code style. The quality loop takes the architecture loop's shape
 // (analyze -> fix by tier -> loop), and an existing loops/ folder keeps working both ways: as the
 // capture's rule source, and through the numbered-prompt run kept as the STAGED mode.
-const test = require('node:test');
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
+import { readClaudeDocs } from './claude-docs.mts';
+import { placement, CORE } from './plugin-placement.mts';
+const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
-const { verdictResult } = require('./hook-test-env.mts');
+isolateHookSuite();
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
-const assert = require('node:assert');
-const { readClaudeDocs } = require('./claude-docs.mts');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { placement, CORE } = require('./plugin-placement.mts');
 
-/** @typedef {{ name: string, model: string, description: string, tools: string, disallowedTools: string } & Record<string, string>} Frontmatter */
-/** @typedef {{ skills: string[], agents: string[] }} Placed */
-/** @typedef {{ library: Placed, plugins: Record<string, Placed> }} Placement */
+export type Frontmatter = { name: string, model: string, description: string, tools: string, disallowedTools: string } & Record<string, string>;
+export type Placed = { skills: string[], agents: string[] };
+export type Placement = { library: Placed, plugins: Record<string, Placed> };
 
-const ROOT = path.join(__dirname, '..');
-/** @param {string} rel */
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-/** @param {string} rel */
-const exists = (rel) => fs.existsSync(path.join(ROOT, rel));
-/** @param {string} s */
-const squash = (s) => s.replace(/\s+/g, ' ');
-/**
- * @param {string} text
- * @returns {Frontmatter}
- */
-const frontmatter = (text) =>
+const ROOT = path.join(import.meta.dirname, '..');
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const exists = (rel: string) => fs.existsSync(path.join(ROOT, rel));
+const squash = (s: string) => s.replace(/\s+/g, ' ');
+const frontmatter = (text: string): Frontmatter =>
 {
     const block = /^---\n([\s\S]*?)\n---\n/.exec(text);
     assert.ok(block, 'a frontmatter block');
-    const keys = /** @type {Frontmatter} */ ({});
-    for (const line of /** @type {string} */ (block[1]).split('\n'))
+    const keys = ({} as Frontmatter);
+    for (const line of (block[1] as string).split('\n'))
     {
         const m = /^([a-z-]+):\s*(.*)$/.exec(line);
-        if (m) keys[/** @type {string} */ (m[1])] = /** @type {string} */ (m[2]).replace(/^"(.*)"$/, '$1');
+        if (m) keys[(m[1] as string)] = (m[2] as string).replace(/^"(.*)"$/, '$1');
     }
     return keys;
 };
-/** @param {string} text */
-const body = (text) => text.replace(/^---\n[\s\S]*?\n---\n/, '');
+const body = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n/, '');
+
+let engineLoads = 0;
 
 // 2026-10-29: the capture is capture-quality's code-quality part - a reference beside the router skill.
 const ROUTER = 'stack/skills/capture-quality';
@@ -69,19 +64,14 @@ function seededLoops()
 }
 
 // The shipped command, run as written - the text a session copies is the thing under test.
-/** @param {string} text */
-const bashBlocks = (text) => [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => /** @type {string} */ (m[1]));
-/**
- * @param {string} script
- * @param {string} cwd
- */
-const runBash = (script, cwd) => spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
+const bashBlocks = (text: string) => [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => (m[1] as string));
+const runBash = (script: string, cwd: string) => spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
 
 test('the capture and its seat are copies, placed by the rule that places the architecture-quality pair', () =>
 {
     // Every skill and every seat is a project copy; the core carries neither.
-    const p = /** @type {Placement} */ (placement());
-    const core = /** @type {Placed} */ (p.plugins[CORE]);
+    const p = (placement() as Placement);
+    const core = (p.plugins[CORE] as Placed);
     for (const s of ['capture-quality', 'loop-architecture-quality', 'loop-code-quality'])
     {
         assert.ok(p.library.skills.includes(s), `${s} is a project copy`);
@@ -99,8 +89,8 @@ test('the capture and its seat are copies, placed by the rule that places the ar
     assert.ok(recs.always.agents.includes('code-quality-analyzer'), 'the capture seeds the seat it fans out');
 
     const manifest = JSON.parse(read('meta/stack-manifest.json'));
-    assert.ok(manifest.skills.some((/** @type {{ name: string, note: string }} */ s) => s.name === 'capture-quality' && /CODE-ASSESSMENT\.md/.test(s.note)), 'manifest skill row');
-    assert.ok(manifest.agents.some((/** @type {{ file: string, note: string }} */ a) => a.file === 'code-quality-analyzer.md' && /read-only/.test(a.note)), 'manifest agent row');
+    assert.ok(manifest.skills.some((s: { name: string, note: string }) => s.name === 'capture-quality' && /CODE-ASSESSMENT\.md/.test(s.note)), 'manifest skill row');
+    assert.ok(manifest.agents.some((a: { file: string, note: string }) => a.file === 'code-quality-analyzer.md' && /read-only/.test(a.note)), 'manifest agent row');
 
     const graph = JSON.parse(read('meta/stack-graph.json'));
     assert.ok(graph.skills['capture-quality'], 'graph skill node');
@@ -114,7 +104,7 @@ test('the capture and its seat are copies, placed by the rule that places the ar
     // generated usage policy lists it with the orchestration skills, marked as the by-design exception.
     const inventory = read('stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const set = /const MODEL_INVOCABLE_BY_DESIGN = new Set\(\[([^\]]*)\]\)/.exec(inventory);
-    assert.ok(set && /** @type {string} */ (set[1]).includes("'capture-quality'"), 'the capture is model-invocable by design');
+    assert.ok(set && (set[1] as string).includes("'capture-quality'"), 'the capture is model-invocable by design');
 });
 
 test('the seat is a read-only sonnet support seat whose findings each name a file:line and a rule', () =>
@@ -125,7 +115,8 @@ test('the seat is a read-only sonnet support seat whose findings each name a fil
     assert.strictEqual(fm.model, 'sonnet', 'pinned like the other support seats');
     assert.match(fm.description, /^Use /);
     // what the seat holds as Claude Code resolves it: a whole-server grant minus its removals (scripts/seat-tools.mts)
-    const tools = [...require('./seat-tools.mts').effectiveTools(fm.tools, fm.disallowedTools)];
+    const seatTools = require('./seat-tools.mts') as typeof import('./seat-tools.mts');
+    const tools = [...seatTools.effectiveTools(fm.tools, fm.disallowedTools)];
     for (const banned of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task'])
         assert.ok(!tools.includes(banned), `a read-only seat carries no ${banned}`);
     // built-in tools only since 2026-10-24: the LSP and grep locate, Bash reads git
@@ -238,25 +229,24 @@ test('the doc shape ties every finding to file:line and to the rule it breaks, o
     assert.match(entry[0], /\*\*Remediation\*\* - /);
 });
 
-test('a quality/ folder with no watch.json is no docs domain - the engine never sections or versions it', () =>
+test('a quality/ folder with no watch.json is no docs domain - the engine never sections or versions it', async () =>
 {
-    const { repo, HOOKS } = require('./docs-fixture.mts');
+    const { repo, HOOKS } = require('./docs-fixture.mts') as typeof import('./docs-fixture.mts');
     const r = repo();
-    const ENGINE = require.resolve(path.join(HOOKS, 'docs.js'));
+    const ENGINE = path.join(HOOKS, 'docs-command.mts');
     const saved = { dir: process.env.CLAUDE_PROJECT_DIR, docs: process.env.ALFRED_CODE_DOCS_PATH };
     try
     {
         r.write('.claude/docs/architecture/watch.json', '{}');
         r.write('.claude/docs/quality/ARCHITECTURE-ASSESSMENT.md', '# x');
         r.write('.claude/docs/quality/CODE-ASSESSMENT.md', '# x');
-        delete require.cache[ENGINE];
         process.env.CLAUDE_PROJECT_DIR = r.root;
         process.env.ALFRED_CODE_DOCS_PATH = '.claude/docs';
-        assert.deepStrictEqual(require(ENGINE).domains(), ['architecture']);
+        const docs: typeof import('../stack/hooks/docs-command.mts') = await import(pathToFileURL(ENGINE).href + '?fresh=' + (++engineLoads));
+        assert.deepStrictEqual(docs.domains(), ['architecture']);
     }
     finally
     {
-        delete require.cache[ENGINE];
         if (saved.dir === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = saved.dir;
         if (saved.docs === undefined) delete process.env.ALFRED_CODE_DOCS_PATH; else process.env.ALFRED_CODE_DOCS_PATH = saved.docs;
         r.rm();
@@ -322,7 +312,7 @@ test('the numbered-prompt run stays reachable as the STAGED mode, over the same 
     const f = seededLoops();
     try
     {
-        const out = runBash(/** @type {string} */ (cmd[1]).replace('<LOOP_DIR>', f.loops), f.dir);
+        const out = runBash((cmd[1] as string).replace('<LOOP_DIR>', f.loops), f.dir);
         assert.strictEqual(out.status, 0, out.stderr);
         assert.deepStrictEqual(out.stdout.split('\n').filter((l) => /^\d+\./.test(l)),
             ['0.fix-discipline.md', '1.structure.md', '2.code-quality.md', '3.naming.md', '4.logging.md', '5.comments.md', '10.security.md']);
@@ -353,8 +343,7 @@ test('the loop runs the capture each round and routes its findings by tier', () 
     const raw = body(text);
     const region = raw.slice(raw.indexOf('\n- **small**'), raw.indexOf('### 3. LOOP or STOP'));
     const bullets = region.split(/\n- (?=\*\*)/).filter((x) => x.trim());
-    /** @param {string} name */
-    const tier = (name) =>
+    const tier = (name: string) =>
     {
         const t = bullets.find((x) => x.startsWith(`**${name}**`));
         assert.ok(t, `the ${name} tier has its own bullet`);
@@ -408,7 +397,7 @@ function orchestration()
 {
     const m = /^const ORCHESTRATION = \/(.*)\/([a-z]*);$/m.exec(read('stack/hooks/guard-fresh-session-start-command.mts'));
     assert.ok(m, 'the hook carries its ORCHESTRATION line');
-    return new RegExp(/** @type {string} */ (m[1]), m[2]);
+    return new RegExp((m[1] as string), m[2]);
 }
 
 test('every skill the inventory calls orchestration is on the fresh-session guard\'s roster', () =>
@@ -416,7 +405,7 @@ test('every skill the inventory calls orchestration is on the fresh-session guar
     const inventory = read('stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const set = /const MODEL_INVOCABLE_BY_DESIGN = new Set\(\[([^\]]*)\]\)/.exec(inventory);
     assert.ok(set, 'the inventory names its model-invocable orchestration skills');
-    const names = [.../** @type {string} */ (set[1]).matchAll(/'([^']+)'/g)].map((x) => /** @type {string} */ (x[1]));
+    const names = [...(set[1] as string).matchAll(/'([^']+)'/g)].map((x) => (x[1] as string));
     assert.ok(names.includes('capture-quality'));
     const roster = orchestration();
     for (const name of names)
@@ -431,37 +420,25 @@ test('a code-quality capture started past the fresh-session trigger is offered a
         const env = { ...process.env };
         for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
         env.ALFRED_CODE_GUARD_LEVEL = 'high'; // guard prompt classes (2026-12-03): the fresh-session block is a route block, a deny at the default level; 'high' keeps the ask this case reads
-        for (const [k, dir] of /** @type {[string, string][]} */ ([['CLAUDE_CONFIG_DIR', 'acct'], ['CLAUDE_PROJECT_DIR', 'root'], ['ALFRED_CODE_HOOK_LOG_DIR', 'log']]))
+        for (const [k, dir] of ([['CLAUDE_CONFIG_DIR', 'acct'], ['CLAUDE_PROJECT_DIR', 'root'], ['ALFRED_CODE_HOOK_LOG_DIR', 'log']] as [string, string][]))
         {
             env[k] = path.join(tmp, dir);
             fs.mkdirSync(env[k]);
         }
         // 450k proves the 1M tier and sits past its 400k trigger; 50k is under every trigger.
-        /**
-         * @param {string} name
-         * @param {number} ctx
-         */
-        const transcript = (name, ctx) =>
+        const transcript = (name: string, ctx: number) =>
         {
             const p = path.join(tmp, `${name}.jsonl`);
-            /**
-             * @param {string} id
-             * @param {Record<string, number>} usage
-             */
-            const row = (id, usage) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text: 'ok' }], usage } });
+            const row = (id: string, usage: Record<string, number>) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text: 'ok' }], usage } });
             fs.writeFileSync(p, [row(`${name}-floor`, { cache_creation_input_tokens: 20000 }), row(name, { cache_read_input_tokens: ctx })].map((r) => JSON.stringify(r)).join('\n') + '\n');
             return p;
         };
-        /**
-         * @param {string} skill
-         * @param {string} tp
-         */
-        const call = (skill, tp) => verdictResult(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start.js')],
+        const call = (skill: string, tp: string) => verdictResult(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-fresh-session-start.js')],
             { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill }, transcript_path: tp }), encoding: 'utf8', env }));
         const hot = call('alfred-code:capture-quality', transcript('hot-code', 450000));
         assert.strictEqual(hot.status, 'ask', 'blocked past the trigger');
-        assert.match(/** @type {string} */ (hot.stderr), /^Blocked: alfred-code:capture-quality/);
-        assert.match(squash(/** @type {string} */ (hot.stderr)), /ONE AskUserQuestion: start it in a fresh session \(recommended/);
+        assert.match((hot.stderr as string), /^Blocked: alfred-code:capture-quality/);
+        assert.match(squash(hot.stderr as string), /ONE AskUserQuestion: start it in a fresh session \(recommended/);
         assert.strictEqual(call('capture-quality', transcript('hot-bare', 450000)).status, 'ask', 'the bare name too');
         assert.strictEqual(call('alfred-code:capture-quality', transcript('cold', 50000)).status, 0, 'under the trigger it runs');
     }
@@ -482,8 +459,7 @@ test('the CLAUDE.md seat counts match the agents on disk', () =>
 test('the shared-rules registry pins the new homes of the loop and capture rules', () =>
 {
     const rules = JSON.parse(read('meta/shared-rules.json')).rules;
-    /** @param {string} id */
-    const sites = (id) => [rules[id].owner, ...(rules[id].sites || [])].map((x) => x.file);
+    const sites = (id: string) => [rules[id].owner, ...(rules[id].sites || [])].map((x) => x.file);
     for (const id of ['findings-gate-four-questions', 'finding-count-is-output'])
         assert.ok(sites(id).includes(CAPTURE), `${id} pins the capture`);
     for (const id of ['loop-round-receipt', 'small-tier-dispatch-consent', 'loop-close-commit-ask', 'mode-ask-at-start', 'fresh-session-at-boundaries'])
@@ -499,11 +475,10 @@ test('the shared-rules registry pins the new homes of the loop and capture rules
 // recomputing it. Both captures write the whole file every run whatever the brief, and both loops hand them no status.
 test('the two quality captures write the whole file whatever the brief, and the loops hand them no findings status', () =>
 {
-    /** @param {string} t */
-    const flat = (t) => t.replace(/\s+/g, ' ');
+    const flat = (t: string) => t.replace(/\s+/g, ' ');
     for (const cap of [ARCH_CAPTURE, CAPTURE])
     {
-        const step5 = /** @type {string} */ (/** @type {string} */ (flat(read(cap)).split('### 5. WRITE')[1]).split('### 6.')[0]);
+        const step5 = ((flat(read(cap)).split('### 5. WRITE')[1] as string).split('### 6.')[0] as string);
         assert.match(step5, /one Write of the whole file - (?:never a per-claim edit stream: )?no Edit, no `sed`, no patch of the old text, the spill pass included/, cap);
         assert.match(step5, /A calling flow's brief that names what shipped or what remains is context for the (?:REPORT|report), never the scope: a 'reconcile' run still/, cap);
         assert.doesNotMatch(step5, /one batched edit pass/, `${cap}: a recomputed doc has no edit pass`);
