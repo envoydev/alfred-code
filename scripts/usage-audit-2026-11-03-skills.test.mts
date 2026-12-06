@@ -1,6 +1,6 @@
 // The usage audit of 2026-11-03 (21 sessions on 2.9.0, two consuming projects) - the flow skills' half. Each block
 // names its finding id, so an edit that brings the defect back goes red here. The analyzer's U02 is pinned in
-// analyze-usage.test.js.
+// analyze-usage.test.mts.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';

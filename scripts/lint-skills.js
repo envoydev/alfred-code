@@ -3132,7 +3132,7 @@ function lintOldLocations(files)
 // it lowers the pin. `node scripts/lint-skills.js --print-realpath-pins` prints the table from the tree.
 const REALPATH_TEST_FILE = /\.test\.[cm]?[jt]s$/;
 const REALPATH_PINS = {
-    'scripts/analyze-usage.test.js': 1,
+    'scripts/analyze-usage.test.mts': 1,
     'scripts/audit-2026-10-30-fixpass-gaps.test.mts': 2,
     'scripts/audit-2026-10-30-fixpass-receipts.test.mts': 2,
     'scripts/audit-2026-10-30-fixpass-shell.test.mts': 2,

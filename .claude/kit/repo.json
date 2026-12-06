@@ -462,7 +462,7 @@
         },
         {
           "path": "scripts/analyze-usage.js",
-          "reason": "a user's Node starts it by path - setup-plugin/commands/status.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of analyze-usage-command.mts"
         },
         {
           "path": "scripts/audit-install.js",

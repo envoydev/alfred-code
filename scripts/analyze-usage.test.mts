@@ -1,24 +1,34 @@
-'use strict';
-
-// analyze-usage.test.js - the analyzer's accounting invariants against a synthetic
+// analyze-usage.test.mts - the analyzer's accounting invariants against a synthetic
 // transcript: per-message usage dedup (fold-max), tool-result volume, per-skill
 // attribution incl. cache-read, --from/--to windowing, and flag-before-target parsing.
 
-const { test } = require('node:test');
-const assert = require('node:assert');
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import type { Fixture } from './collect-fixture.mts';
+import type { Tree, TreeSpec } from './usage-fixture.mts';
+import { hookJoinStats, sessionsOf, startFolderOf } from './analyze-usage-command.mts';
+import * as usageFx from './usage-fixture.mts';
+import { usageScope } from './usage-scope.mts';
 
-const SCRIPT = path.join(__dirname, 'analyze-usage.js');
+const require = createRequire(import.meta.url);
 
-const line = (o) => JSON.stringify(o) + '\n';
-const usage = (input, cc, cr, out) => ({
+const defined = <T,>(value: T | undefined): T => { assert.ok(value !== undefined, 'the value is missing'); return value; };
+interface Store { id: string; status: string; rows?: number; files?: number; why?: string }
+
+const SCRIPT = path.join(import.meta.dirname, 'analyze-usage.js');
+
+const line = (o: unknown) => JSON.stringify(o) + '\n';
+const usage = (input: number, cc: number, cr: number, out: number) => ({
   input_tokens: input, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: out,
 });
 
-function writeFixture(dir) {
+function writeFixture(dir: string) {
   const file = path.join(dir, 'session.jsonl');
   fs.writeFileSync(file,
     // msg m1, duplicated line with identical usage - must count ONCE
@@ -33,7 +43,7 @@ function writeFixture(dir) {
   return file;
 }
 
-function run(args) {
+function run(args: string[]) {
   return JSON.parse(execFileSync('node', [SCRIPT, ...args, '--json'], { encoding: 'utf8' }));
 }
 
@@ -122,16 +132,16 @@ test('a flag value before the target is not mistaken for the target', () => {
 // --- the audit's analyzer defects: each test pins a number a shipped report got wrong ---
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-')); }
-function fixture(dir, records) {
+function fixture(dir: string, records: object[]) {
   const file = path.join(dir, 'session.jsonl');
   fs.writeFileSync(file, records.map(line).join(''));
   return file;
 }
-const bash = (id, command) => ({
+const bash = (id: string, command: string) => ({
   type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z',
   message: { id: `m-${id}`, model: 'claude-sonnet-5', usage: usage(1, 0, 10, 1), content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] },
 });
-const result = (id, extra) => ({
+const result = (id: string, extra?: object) => ({
   type: 'user', timestamp: '2026-07-15T07:00:01.000Z',
   message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', ...(extra || {}) }] },
 });
@@ -172,7 +182,7 @@ test('generated-docs touches: a Windows Write target matches the docs prefix', (
   // `docsPrefixes` is spelled with forward slashes; a Windows run writes `C:\\...\\.claude\\docs\\`,
   // so every doc a Windows session wrote scored 0 writes (measured: five Write calls, three docs).
   const dir = tmp();
-  const w = (id, file_path) => ({
+  const w = (id: string, file_path: string) => ({
     type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z',
     message: { id: `m-${id}`, model: 'claude-sonnet-5', usage: usage(1, 0, 10, 1), content: [{ type: 'tool_use', id, name: 'Write', input: { file_path, content: 'x' } }] },
   });
@@ -250,7 +260,7 @@ test('doc touches: assignments and globs open no row, rm clears, a heredoc menti
 
 test('peak and floor context, and one row per compaction with its dropped tokens', () => {
   const dir = tmp();
-  const msg = (id, ts, cr) => ({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage: usage(0, 0, cr, 1), content: [] } });
+  const msg = (id: string, ts: string, cr: number) => ({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage: usage(0, 0, cr, 1), content: [] } });
   const file = fixture(dir, [
     msg('a1', '2026-07-15T07:00:00.000Z', 60000),
     msg('a2', '2026-07-15T07:10:00.000Z', 390000),
@@ -314,9 +324,9 @@ test('an attachment and a post-compaction cache-write both reach the spike accum
     { type: 'assistant', timestamp: '2026-07-15T07:10:00.000Z', message: { id: 'a3', model: 'claude-sonnet-5', usage: usage(0, 40000, 0, 1), content: [] } },
   ]);
   const { main } = run([file]);
-  const att = main.spikes.find((sp) => sp.ts === '2026-07-15T07:01:00.000Z');
+  const att = main.spikes.find((sp: { ts: string }) => sp.ts === '2026-07-15T07:01:00.000Z');
   assert.ok(att && /attachment:edited_text_file/.test(att.causes || ''), 'the largest spike printed as (prompt/attachment only)');
-  const cw = main.spikes.find((sp) => sp.kind === 'cache-write');
+  const cw = main.spikes.find((sp: { kind: string }) => sp.kind === 'cache-write');
   assert.ok(cw && cw.delta === 40000, 'a post-compaction re-cache is a cost class of its own');
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -349,8 +359,8 @@ test('--hook-blocks reaches --json and the markdown report, with the false-posit
 test('harness denials never count as stack hook blocks, and stay visible as their own number', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
     const file = path.join(dir, 'session.jsonl');
-    const call = (id, name) => ({ type: 'tool_use', id, name, input: {} });
-    const result = (id, content, extra = {}) => line({
+    const call = (id: string, name: string) => ({ type: 'tool_use', id, name, input: {} });
+    const result = (id: string, content: string, extra = {}) => line({
         type: 'user', timestamp: '2026-07-15T07:00:01.000Z', ...extra,
         message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content }] },
     });
@@ -381,8 +391,8 @@ test('harness denials never count as stack hook blocks, and stay visible as thei
 test('an MCP error body that says Blocked is no guard block; a guard denial of an MCP call still is', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
     const file = path.join(dir, 'session.jsonl');
-    const call = (id, name) => ({ type: 'tool_use', id, name, input: {} });
-    const result = (id, content) => line({ type: 'user', timestamp: '2026-07-15T07:00:01.000Z',
+    const call = (id: string, name: string) => ({ type: 'tool_use', id, name, input: {} });
+    const result = (id: string, content: string) => line({ type: 'user', timestamp: '2026-07-15T07:00:01.000Z',
         message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content }] } });
     fs.writeFileSync(file,
         line({ type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z', message: { id: 'm1', model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5),
@@ -403,10 +413,9 @@ test('an MCP error body that says Blocked is no guard block; a guard denial of a
 // lines in the audit corpus's shipped reports read '0% of tool calls are inside the ledger window'
 // while the true coverage of those same sessions ran 8/8, 10/10, 25/25, 50/51, 65/66. Nothing could
 // pin it because the function was unreachable - hence the export.
-const { hookJoinStats } = require('./analyze-usage.js');
 
 test('hook-ledger join: coverage is computed on parsed epochs, and the latency budget is the measured one', () => {
-    const at = (ms) => new Date(Date.parse('2026-07-15T07:00:00.000Z') + ms).toISOString();
+    const at = (ms: number) => new Date(Date.parse('2026-07-15T07:00:00.000Z') + ms).toISOString();
     // 8 calls, all inside the ledger's own span; the last one lands 400ms after the final ledger
     // row - inside the measured hook latency (183-497ms), so it is coverage, not a tail.
     const main = {
@@ -415,6 +424,7 @@ test('hook-ledger join: coverage is computed on parsed epochs, and the latency b
     };
     const hookLog = { rows: 8, firstTs: at(0), lastTs: at(6000) };
     const j = hookJoinStats(main, [], hookLog, { Read: { calls: 8, resultChars: 0, errors: 0, hookBlocks: 0 } });
+    assert.ok(j.coverage !== null);
     assert.strictEqual(j.coverage.inWin, 8, 'every in-window call counts - this was 0 for every session');
     assert.strictEqual(j.coverage.callPct, 100);
     assert.strictEqual(j.coverage.tailCalls, 0, 'a call inside the latency budget is not a tail');
@@ -423,6 +433,7 @@ test('hook-ledger join: coverage is computed on parsed epochs, and the latency b
     // A call well past the budget IS a tail, and must still be reported as one.
     const late = { ...main, toolCallTs: [...main.toolCallTs, at(20000)], lastTs: at(20000) };
     const j2 = hookJoinStats(late, [], hookLog, { Read: { calls: 9, resultChars: 0, errors: 0, hookBlocks: 0 } });
+    assert.ok(j2.coverage !== null);
     assert.strictEqual(j2.coverage.tailCalls, 1, 'a genuinely late call is a tail');
     assert.strictEqual(j2.coverage.inWin, 8);
 });
@@ -434,7 +445,7 @@ test('hook-block ledger: a directory is narrowed to the analyzed session, never 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
     const blocks = path.join(dir, 'hook-blocks');
     fs.mkdirSync(blocks);
-    const row = (hook) => JSON.stringify({ ts: '2026-07-15T07:00:00.000Z', hook, event: 'PreToolUse', tool: 'Read', reason: 'Blocked: x' }) + '\n';
+    const row = (hook: string) => JSON.stringify({ ts: '2026-07-15T07:00:00.000Z', hook, event: 'PreToolUse', tool: 'Read', reason: 'Blocked: x' }) + '\n';
     fs.writeFileSync(path.join(blocks, 'mine.jsonl'), row('guard-read-whole-file.js'));
     fs.writeFileSync(path.join(blocks, 'someone-else.jsonl'), row('guard-secret-value.js').repeat(9));
     const file = path.join(dir, 'mine.jsonl');
@@ -476,7 +487,7 @@ test('generated docs: both routes honour --docs-root, and a Windows path is not 
 test('user prompts: every harness-injected wrapper is excluded, not just the ones first thought of', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
     const file = path.join(dir, 'session.jsonl');
-    const userText = (txt, ts, uuid) => line({ type: 'user', uuid, timestamp: ts, message: { content: [{ type: 'text', text: txt }] } });
+    const userText = (txt: string, ts: string, uuid: string) => line({ type: 'user', uuid, timestamp: ts, message: { content: [{ type: 'text', text: txt }] } });
     fs.writeFileSync(file,
         line({ type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z', message: { id: 'm1', model: 'claude-sonnet-5', usage: usage(1, 0, 10, 1), stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } }) +
         userText('<local-command-caveat>the command output is shown below</local-command-caveat>', '2026-07-15T07:00:01.000Z', 'u1') +
@@ -495,7 +506,7 @@ test('report joins: a folded companion, an unattributed denial, the biggest resu
     const blocks = path.join(dir, 'hook-blocks');
     fs.mkdirSync(blocks);
     const file = path.join(dir, 'sess.jsonl');
-    const at = (i) => `2026-07-15T07:${String(i).padStart(2, '0')}:00.000Z`;
+    const at = (i: number) => `2026-07-15T07:${String(i).padStart(2, '0')}:00.000Z`;
     let body = '';
     // two Skill calls in one turn: the second reads as an in-protocol companion load
     body += line({ type: 'assistant', timestamp: at(1), message: { id: 'm1', model: 'claude-opus-5', usage: usage(1, 0, 900, 20), content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-solve' } }] } });
@@ -538,7 +549,7 @@ test('report joins: a folded companion, an unattributed denial, the biggest resu
 test('the window tier names its source, and an abandoned session says so', () => {
     const dir = tmp();
     const file = path.join(dir, 'sess.jsonl');
-    const at = (i) => `2026-07-16T09:${String(i).padStart(2, '0')}:00.000Z`;
+    const at = (i: number) => `2026-07-16T09:${String(i).padStart(2, '0')}:00.000Z`;
     let body = '';
     // the session's own reminder carries the suffix; cost-state's billing key does NOT
     body += line({ type: 'user', timestamp: at(1), message: { role: 'user', content: 'You are powered by the model named Opus 5. The exact model ID is claude-opus-5[1m].' } });
@@ -564,7 +575,7 @@ test('the window tier names its source, and an abandoned session says so', () =>
 test('C41: after a mid-session /model the assistant messages name the model, not the stale reminder', () => {
     const dir = tmp();
     const file = path.join(dir, 'sess.jsonl');
-    const at = (i) => `2026-07-16T09:${String(i).padStart(2, '0')}:00.000Z`;
+    const at = (i: number) => `2026-07-16T09:${String(i).padStart(2, '0')}:00.000Z`;
     let body = line({ type: 'user', timestamp: at(1), message: { role: 'user', content: 'You are powered by the model named Sonnet 5. The exact model ID is claude-sonnet-5.' } });
     body += line({ type: 'user', timestamp: at(2), message: { role: 'user', content: '<local-command-stdout>Set model to Opus 5</local-command-stdout>' } });
     for (let i = 0; i < 3; i++) {
@@ -581,9 +592,9 @@ test('C41: after a mid-session /model the assistant messages name the model, not
 
 // Audit 2026-10-20 C41 (685c2f93): a shell / CI linter and a shell syntax pass are checks.
 test('C41: shellcheck, actionlint, hadolint, yamllint, markdownlint and bash -n score as lint; a script run does not', () => {
-    const { classifyChecks } = require('./analyze-usage.js');
-    const { maskQuotedShell } = require("./analyze-usage.js");
-    const kinds = (cmd) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds.map((k) => k.kind);
+    const { classifyChecks } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
+    const { maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
+    const kinds = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds.map((k) => k.kind);
     for (const cmd of ['shellcheck deploy.sh', 'actionlint', 'hadolint Dockerfile', 'yamllint .github', 'npx markdownlint-cli2 "**/*.md"', 'bash -n deploy.sh', 'sh -n x.sh']) {
         assert.match(JSON.stringify(kinds(cmd)), /lint/, cmd + ' is a lint');
     }
@@ -601,7 +612,7 @@ test('C41: shellcheck, actionlint, hadolint, yamllint, markdownlint and bash -n 
 // proof is the MESSAGE - the parent's own transcript holding that assistant message id.
 const OWN_SID = '22222222-2222-4222-8222-222222222222';
 const PARENT_SID = '11111111-1111-4111-8111-111111111111';
-function forkFixture(dir, { parentRows, ownRows, parentFile = true }) {
+function forkFixture(dir: string, { parentRows, ownRows, parentFile = true }: { parentRows: object[]; ownRows: object[]; parentFile?: boolean }) {
   const file = path.join(dir, OWN_SID + '.jsonl');
   fs.writeFileSync(file, ownRows.map(line).join(''));
   if (parentFile) fs.writeFileSync(path.join(dir, PARENT_SID + '.jsonl'), parentRows.map(line).join(''));
@@ -758,13 +769,13 @@ test('hook-blocks: every log-only row (any mode) is counted apart from the block
 
 // The done gate and the root-cause trigger are LOG-ONLY probes (2026-09-25): guard-stop-contract.js
 // writes where each skill was needed, and the analyzer counts what the session did about it.
-const tool = (id, name, input, ts) => ({
+const tool = (id: string, name: string, input: object, ts?: string) => ({
   type: 'assistant', timestamp: ts || '2026-07-15T07:00:00.000Z',
   message: { id: `m-${id}`, model: 'claude-sonnet-5', usage: usage(1, 0, 10, 1), content: [{ type: 'tool_use', id, name, input }] },
 });
-const doneRow = (detail) => line({ ts: '2026-07-15T07:00:05.000Z', hook: 'guard-stop-contract.js', event: 'Stop', tool: '', mode: 'probe', kind: 'done-gate',
+const doneRow = (detail: object) => line({ ts: '2026-07-15T07:00:05.000Z', hook: 'guard-stop-contract.js', event: 'Stop', tool: '', mode: 'probe', kind: 'done-gate',
   reason: 'probe: a done claim - logged, not held', detail: { claim: 'Fixed', file: 'src/a.js', run: null, skill: false, tests: 'declared', rule: null, outcome: 'unrun', ...detail } });
-const redRow = (id, extra) => line({ ts: '2026-07-15T07:00:01.000Z', hook: 'guard-stop-contract.js', event: 'PostToolUseFailure', tool: 'Bash', mode: 'probe', kind: 'root-cause',
+const redRow = (id: string, extra?: object) => line({ ts: '2026-07-15T07:00:01.000Z', hook: 'guard-stop-contract.js', event: 'PostToolUseFailure', tool: 'Bash', mode: 'probe', kind: 'root-cause',
   reason: 'probe: a red npm test run - logged, nothing injected', detail: { run: 'npm test', key: 'npm test', tool_use_id: id, agent: null, agent_type: null, ...(extra || {}) } });
 
 // R3 (ECC comparison): communication-reminder.js writes one `kind: correction` probe row per correction
@@ -774,7 +785,7 @@ test('hook-blocks: correction probe rows are counted, split by whether the save 
   const file = fixture(dir, [bash('t1', 'echo'), result('t1')]);
   const blocks = path.join(dir, 'hook-blocks');
   fs.mkdirSync(blocks);
-  const corr = (injected, marker) => line({ ts: '2026-07-15T07:00:03.000Z', hook: 'communication-reminder.js', event: 'UserPromptSubmit', tool: '', mode: 'probe', kind: 'correction',
+  const corr = (injected: boolean, marker: string) => line({ ts: '2026-07-15T07:00:03.000Z', hook: 'communication-reminder.js', event: 'UserPromptSubmit', tool: '', mode: 'probe', kind: 'correction',
     injected, reason: 'probe: a correction turn - logged, nothing injected', detail: { marker, chars: 20 } });
   fs.writeFileSync(path.join(blocks, 'session.jsonl'), [corr(false, 'no'), corr(false, 'I meant'), corr(true, 'shorter')].join(''));
   const { hookBlocks } = run([file, '--hook-blocks', blocks]);
@@ -795,7 +806,7 @@ test('hook-blocks: correction probe rows written under the old hook names still 
   const file = fixture(dir, [bash('t1', 'echo'), result('t1')]);
   const blocks = path.join(dir, 'hook-blocks');
   fs.mkdirSync(blocks);
-  const corr = (hook, injected) => line({ ts: '2026-07-15T07:00:03.000Z', hook, event: 'UserPromptSubmit', tool: '', mode: 'probe', kind: 'correction',
+  const corr = (hook: string, injected: boolean) => line({ ts: '2026-07-15T07:00:03.000Z', hook, event: 'UserPromptSubmit', tool: '', mode: 'probe', kind: 'correction',
     injected, reason: 'probe: a correction turn - logged, nothing injected', detail: { marker: 'no', chars: 20 } });
   fs.writeFileSync(path.join(blocks, 'session.jsonl'), [corr('communication-reminder.js', false), corr('guard-answer.js', true), corr('guard-answer-length.js', false)].join(''));
   const { hookBlocks } = run([file, '--hook-blocks', blocks]);
@@ -809,7 +820,7 @@ test('hook-blocks: rationalization probe rows split by the evidence and by the k
   const file = fixture(dir, [bash('t1', 'echo'), result('t1')]);
   const blocks = path.join(dir, 'hook-blocks');
   fs.mkdirSync(blocks);
-  const rat = (phrase, evidence) => line({ ts: '2026-07-15T07:00:04.000Z', hook: 'guard-stop-contract.js', event: 'Stop', tool: '', mode: 'probe', kind: 'rationalization',
+  const rat = (phrase: string, evidence: string) => line({ ts: '2026-07-15T07:00:04.000Z', hook: 'guard-stop-contract.js', event: 'Stop', tool: '', mode: 'probe', kind: 'rationalization',
     reason: 'probe: a dismissal after a red run - logged, not held', detail: { phrase, evidence, red: evidence === 'red' ? ['npm test'] : [], skipped: [], skipEdit: evidence === 'skip-edit' } });
   fs.writeFileSync(path.join(blocks, 'session.jsonl'), [
     rat('unrelated to my change', 'red'), rat('pre-existing failure', 'red'), rat('is flaky', 'skipped'),
@@ -863,7 +874,7 @@ test('hook-blocks: a root-cause probe is resolved against the transcript after t
   ]);
   const sub = path.join(dir, 'session', 'subagents');
   fs.mkdirSync(sub, { recursive: true });
-  const agent = (name, records) => fs.writeFileSync(path.join(sub, `agent-${name}.jsonl`), records.map(line).join(''));
+  const agent = (name: string, records: object[]) => fs.writeFileSync(path.join(sub, `agent-${name}.jsonl`), records.map(line).join(''));
   // a shell fix with no load: missed
   agent('a1', [tool('s1', 'Bash', { command: 'npm test' }), result('s1', red), tool('s2', 'Bash', { command: "sed -i 's/x/y/' src/b.js" }), result('s2')]);
   // a prose edit and a read, then nothing: no fix followed
@@ -910,7 +921,7 @@ test('hook-blocks: a fix is judged against the session\'s own cwd - inside it co
   const dir = tmp();
   const red = { content: 'Exit code 1', is_error: true };
   const proj = path.join('/private/tmp', 'proj-under-tmp');
-  const at = (r) => ({ ...r, cwd: proj });
+  const at = (r: object) => ({ ...r, cwd: proj });
   const file = fixture(dir, [
     at(tool('a1', 'Bash', { command: 'npm test' })), at(result('a1', red)),
     at(tool('a2', 'Write', { file_path: path.join(os.homedir(), 'elsewhere', 'probe.js'), content: '1' })), at(result('a2')),
@@ -947,7 +958,7 @@ test('hook-blocks: a shell write outside the cwd through a cd or a variable, a d
   const dir = tmp();
   const red = { content: 'Exit code 1', is_error: true };
   const proj = path.join(os.homedir(), 'proj-x');
-  const at = (r) => ({ ...r, cwd: proj });
+  const at = (r: object) => ({ ...r, cwd: proj });
   const file = fixture(dir, [
     at(tool('c1', 'Bash', { command: 'npm test' })), at(result('c1', red)),
     at(tool('c2', 'Bash', { command: "cd /tmp/x && cat > p.js <<'EOF'\n1\nEOF" })), at(result('c2')),
@@ -966,7 +977,8 @@ test('hook-blocks: directory mode sums the probe rows of each session it reads, 
   const dir = tmp();
   const blocks = path.join(dir, 'hook-blocks');
   fs.mkdirSync(blocks);
-  for (const [sid, rows] of [['s-one', [doneRow({}), doneRow({ outcome: 'ran' })]], ['s-two', [doneRow({ tests: 'none-found' })]]]) {
+  const sessionLedgers: [string, string[]][] = [['s-one', [doneRow({}), doneRow({ outcome: 'ran' })]], ['s-two', [doneRow({ tests: 'none-found' })]]];
+  for (const [sid, rows] of sessionLedgers) {
     fs.writeFileSync(path.join(dir, `${sid}.jsonl`), [bash('t1', 'echo'), result('t1')].map(line).join(''));
     fs.writeFileSync(path.join(blocks, `${sid}.jsonl`), rows.join(''));
   }
@@ -981,7 +993,7 @@ test('hook-blocks: directory mode sums the probe rows of each session it reads, 
 
 // R5: the Stop build check ships off and turns on 'after a measured week' - the done-gate probe is that
 // measurement. Past 3 unexcused unrun claims in the newest 10 sessions, validate and status paste ONE row.
-function turnCheckCorpus(counts, opts = {}) {
+function turnCheckCorpus(counts: string[][], opts: { docsPath?: string; where?: (i: number) => string; settings?: string } = {}) {
   const dir = tmp();
   const sessions = path.join(dir, 'projects');
   const root = path.join(dir, 'proj');
@@ -1005,8 +1017,8 @@ function turnCheckCorpus(counts, opts = {}) {
   if (opts.settings !== undefined) fs.writeFileSync(path.join(root, '.claude', 'settings.json'), opts.settings);
   return { sessions, root, blocks };
 }
-const turnCheck = (c, extra = [], extraEnv = {}) => {
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(c.root, 'no-account') };
+const turnCheck = (c: { root: string; sessions: string }, extra: string[] = [], extraEnv: Record<string, string> = {}) => {
+  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(c.root, 'no-account') };
   delete env.ALFRED_CODE_TURN_CHECK; delete env.ALFRED_CODE_DOCS_PATH; delete env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE;
   Object.assign(env, extraEnv);
   const args = [SCRIPT, c.sessions, '--turn-check-advice', c.root, ...extra];
@@ -1038,7 +1050,7 @@ test('turn-check advice: exactly 3 prints the one row; 4 prints it too', () => {
 });
 
 test('turn-check advice: only the newest 10 sessions count - an 11th, older one is outside the window', () => {
-  const counts = Array.from({ length: 11 }, () => []);
+  const counts = Array.from({ length: 11 }, (): string[] => []);
   counts[0] = [doneRow({}), doneRow({})];
   counts[10] = [doneRow({}), doneRow({})];
   const { json, text } = turnCheck(turnCheckCorpus(counts));
@@ -1107,7 +1119,7 @@ test('turn-check advice: the strict hook profile gets no row, from the hook env 
 // Bash spells '-c-Users-...' while Claude Code names the folder from the NATIVE path ('C--Users-...'). The
 // analyzer derives it itself, from its own cwd, when no folder is passed.
 test('sessionsDirOf: the transcripts folder Claude Code names from a native path, a Windows one included', () => {
-  const { sessionsDirOf } = require('./analyze-usage.js');
+  const { sessionsDirOf } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   assert.strictEqual(sessionsDirOf('C:\\Users\\me\\my repo', '/acct'), path.join('/acct', 'projects', 'C--Users-me-my-repo'));
   assert.strictEqual(sessionsDirOf('/Users/me/my.repo', '/acct'), path.join('/acct', 'projects', '-Users-me-my-repo'));
 });
@@ -1118,7 +1130,7 @@ test('turn-check advice: with no folder passed, the project\'s own transcripts f
   const own = path.join(account, 'projects', fs.realpathSync(c.root).replace(/[^a-zA-Z0-9]/g, '-'));
   fs.mkdirSync(path.dirname(own), { recursive: true });
   fs.renameSync(c.sessions, own);
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: account };
+  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: account };
   delete env.ALFRED_CODE_TURN_CHECK; delete env.ALFRED_CODE_DOCS_PATH; delete env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE; delete env.CLAUDE_CODE_SESSION_ID;
   const text = execFileSync('node', [SCRIPT, '--turn-check-advice', '.'], { encoding: 'utf8', env, cwd: c.root });
   assert.match(text, /^turn-check: advise - 3 done claims/);
@@ -1137,12 +1149,12 @@ test('turn-check advice: the ledger is found under the project\'s own docs root,
 // Each row is a measured practice with a denominator; these pin the classifiers on synthetic
 // transcripts so a regex drift cannot silently move a rate the observation week is read from.
 
-const scAsst = (id, ts, u, content, extra = {}) => line({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage: u, content, ...extra } });
-const scHuman = (ts, text) => line({ type: 'user', timestamp: ts, message: { content: text } });
-const toolRes = (ts, id, text, isError) => line({ type: 'user', timestamp: ts, message: { content: [{ type: 'tool_result', tool_use_id: id, content: text, ...(isError ? { is_error: true } : {}) }] } });
-const scBash = (id, cmd) => ({ type: 'tool_use', id, name: 'Bash', input: { command: cmd } });
-const scRead = (id, file) => ({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
-const scT = (n) => `2026-07-15T07:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
+const scAsst = (id: string, ts: string, u: object, content: object[], extra = {}) => line({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage: u, content, ...extra } });
+const scHuman = (ts: string, text: string) => line({ type: 'user', timestamp: ts, message: { content: text } });
+const toolRes = (ts: string, id: string, text: string, isError?: boolean) => line({ type: 'user', timestamp: ts, message: { content: [{ type: 'tool_result', tool_use_id: id, content: text, ...(isError ? { is_error: true } : {}) }] } });
+const scBash = (id: string, cmd: string) => ({ type: 'tool_use', id, name: 'Bash', input: { command: cmd } });
+const scRead = (id: string, file: string) => ({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
+const scT = (n: number) => `2026-07-15T07:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
 
 test("scorecard: a cache miss uses Claude Code's own rule, and the first request after a compaction is an expected rebuild", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
@@ -1214,8 +1226,8 @@ test('scorecard: test runs split scoped from whole-suite, and a commit is checke
 // Usage audit 2026-11-03 U02: a consuming project ran its own suites as `node <suite>.test.cjs` (66 runs), and with no
 // arm for them the scorecard read 0 test runs and 7 backed green claims as unverified.
 test('U02: node <suite>.test.[cm]?js and node --test forms score as test runs; a plain script or a syntax check does not', () => {
-  const { classifyChecks, maskQuotedShell } = require('./analyze-usage.js');
-  const checks = (cmd) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds;
+  const { classifyChecks, maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
+  const checks = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds;
   for (const cmd of ['node mobile.test.cjs', 'PAGE=stage-ui node mobile.test.cjs', 'timeout 300 node tests/guide-access.test.cjs 2>&1 | tail -5',
     'cd tests && node ./typing.test.mjs', 'node --unhandled-rejections=strict scripts/a.test.js', 'node --test-concurrency=1 --test scripts/a.test.js']) {
     assert.deepStrictEqual(checks(cmd), [{ kind: 'test', scoped: true }], cmd);
@@ -1232,8 +1244,8 @@ test('U02: node <suite>.test.[cm]?js and node --test forms score as test runs; a
 // Audit 2026-11-03 m1: a node flag whose value is the next word (`-r ts-node/register`) ended the flag run, so the suite
 // file after it read as the flag's value and the run as no test.
 test('m1: a node flag taking the next word', () => {
-  const { classifyChecks, maskQuotedShell } = require('./analyze-usage.js');
-  const checks = (cmd) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds;
+  const { classifyChecks, maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
+  const checks = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds;
   for (const cmd of ['node -r ts-node/register a.test.js', 'node --env-file .env a.test.js', 'node --import tsx a.test.js', 'node --require ./setup.js --test scripts/a.test.js']) {
     assert.deepStrictEqual(checks(cmd), [{ kind: 'test', scoped: true }], cmd);
   }
@@ -1244,8 +1256,8 @@ test('m1: a node flag taking the next word', () => {
 
 // Usage audit 2026-11-03 U02 (second half): a suite run as a loop over test files, `node "$f"`, or over ssh read as none.
 test('U02: a loop over test files, node "$f", and ssh', () => {
-  const { classifyChecks, maskQuotedShell } = require('./analyze-usage.js');
-  const tests = (cmd) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds.filter((k) => k.kind === 'test');
+  const { classifyChecks, maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
+  const tests = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds.filter((k) => k.kind === 'test');
   for (const cmd of ['for f in scripts/*.test.cjs; do node "$f"; done', 'for t in a.test.js b.test.mjs; do node $t || exit 1; done',
     'for f in tests/*.test.cjs\ndo\n  node "${f}"\ndone', "ssh host 'npm test'", 'ssh -p 2222 ci@box "cd app && npm test"']) {
     assert.strictEqual(tests(cmd).length, 1, cmd);
@@ -1273,7 +1285,7 @@ test('U02: a loop over test files, node "$f", and ssh', () => {
 // a commit whose receipt quoted the checks that ran read as unchecked.
 test('U03: unheld stops need an open flow; a probe receipt counts as checked', () => {
   const dir = tmp();
-  const endTurn = (id, n, text) => scAsst(id, scT(n), usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const endTurn = (id: string, n: number, text: string) => scAsst(id, scT(n), usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   const free = path.join(dir, 'free.jsonl');
   fs.writeFileSync(free, scHuman(scT(0), 'what is in the readme?') + endTurn('a1', 1, 'It describes the install.') + scHuman(scT(2), 'and the license?'));
   assert.deepStrictEqual(run([free]).main.unheldStopCandidates, [], 'no flow open: no candidate');
@@ -1283,9 +1295,9 @@ test('U03: unheld stops need an open flow; a probe receipt counts as checked', (
   body += scAsst('b2', scT(3), usage(1, 0, 100, 5), [{ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: '/p/docs/work/plans/x.md', old_string: 'Approved: yes', new_string: 'Approved: yes\nCompleted: 2026-11-03' } }]);
   body += toolRes(scT(4), 'e1', 'ok') + endTurn('b3', 5, 'Stamped.') + scHuman(scT(6), 'thanks, now the readme');
   fs.writeFileSync(flow, body);
-  assert.deepStrictEqual(run([flow]).main.unheldStopCandidates.map((c) => c.stopTs), [scT(1)], 'inside the flow only, closed by its Completed: stamp');
+  assert.deepStrictEqual(run([flow]).main.unheldStopCandidates.map((c: { stopTs: string }) => c.stopTs), [scT(1)], 'inside the flow only, closed by its Completed: stamp');
   const commit = path.join(dir, 'commit.jsonl');
-  const receipt = (probe) => `node "$R" commit --verified 'the diff' --authorized 'commit it' --probe '${probe}' --format none --findings none && git commit -qm x`;
+  const receipt = (probe: string) => `node "$R" commit --verified 'the diff' --authorized 'commit it' --probe '${probe}' --format none --findings none && git commit -qm x`;
   body = scHuman(scT(0), 'commit it');
   body += scAsst('c1', scT(1), usage(1, 0, 100, 5), [scBash('k1', receipt('npm test - 12 passed'))]) + toolRes(scT(2), 'k1', 'ok');
   body += scAsst('c2', scT(3), usage(1, 0, 100, 5), [scBash('k2', receipt('NOT RUN - no suite'))]) + toolRes(scT(4), 'k2', 'ok');
@@ -1301,8 +1313,8 @@ test('U03: unheld stops need an open flow; a probe receipt counts as checked', (
 // PF1 (plan 2, Task 6): a plan folder's flow closes on the engine's `complete ok` line in its call's result.
 test('PF1: unheld stops close on the plan script\'s complete line, never on a refused complete', () => {
   const dir = tmp();
-  const endTurn = (id, n, text) => scAsst(id, scT(n), usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
-  const flowWith = (out) => {
+  const endTurn = (id: string, n: number, text: string) => scAsst(id, scT(n), usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const flowWith = (out: string) => {
     let body = scHuman(scT(0), '<command-name>/task-solve</command-name>\n<command-args>fix the parser</command-args>');
     body += scAsst('p1', scT(1), usage(1, 0, 100, 5), [scBash('pc1', "node .claude/hooks/plan-status.js complete --plan csv <<'EOF'\nsuite: npm test - ok\nEOF")]) + toolRes(scT(2), 'pc1', out);
     body += endTurn('p2', 3, 'Closed.') + scHuman(scT(4), 'thanks, now the readme');
@@ -1313,7 +1325,7 @@ test('PF1: unheld stops close on the plan script\'s complete line, never on a re
   assert.deepStrictEqual(run([closed]).main.unheldStopCandidates, [], 'the flow is closed by the script');
   const refused = path.join(dir, 'refused.jsonl');
   fs.writeFileSync(refused, flowWith('plan-status: complete refused: task 2 is in_progress'));
-  assert.deepStrictEqual(run([refused]).main.unheldStopCandidates.map((c) => c.stopTs), [scT(3)], 'a refused complete closes nothing');
+  assert.deepStrictEqual(run([refused]).main.unheldStopCandidates.map((c: { stopTs: string }) => c.stopTs), [scT(3)], 'a refused complete closes nothing');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -1335,7 +1347,7 @@ test('U02: a green claim after a node <suite>.test.cjs run in the same turn is b
 test('scorecard: a green claim with no check in its turn is listed, a checked or negated one is not; long answers and correction streaks count as the hook would', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
   const file = path.join(dir, 'session.jsonl');
-  const endTurn = (id, ts, text) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   let body = '';
   body += scHuman(scT(0), 'do it');
   body += endTurn('m1', scT(1), 'Done. All tests pass now.');                       // no check this turn: UNVERIFIED
@@ -1370,7 +1382,7 @@ test('scorecard: a green claim with no check in its turn is listed, a checked or
 // correction any more; a correction after a short answer now counts.
 test('scorecard: corrections are the hook\'s marker test, not a short turn after a long answer', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id, ts, text) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   let a = scHuman(scT(0), 'write it') + endTurn('a1', scT(1), 'prose '.repeat(280)) + scHuman(scT(2), 'how much time is left?');
   a += endTurn('a2', scT(3), 'About ten minutes.') + scHuman(scT(4), 'I meant the CI pipeline');
   a += endTurn('a3', scT(5), 'Switched to the CI pipeline.') + scHuman(scT(6), 'Are you still running?') + endTurn('a4', scT(7), 'No.');
@@ -1387,7 +1399,7 @@ test('scorecard: corrections are the hook\'s marker test, not a short turn after
 // and the hook's probe rate judge a request like 'check how it should be wired' the same way - no correction.
 test('scorecard: a weak "it should" inside a wh-clause is no correction; standing alone it still is', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id, ts, text) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   const prompts = ['check how it should be wired', 'find out which branch this should go to', 'it should be the staging branch', 'Check the log. It should be empty'];
   let a = scHuman(scT(0), 'start') + endTurn('a0', scT(1), 'Ready.');
   prompts.forEach((p, i) => { a += scHuman(scT(2 + 2 * i), p) + endTurn(`a${i + 1}`, scT(3 + 2 * i), 'Done.'); });
@@ -1400,8 +1412,8 @@ test('scorecard: a weak "it should" inside a wh-clause is no correction; standin
 
 test('scorecard: a correction is saved when a memory store follows within three replies, and unsaved otherwise', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id, ts, text) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
-  const store = (id, ts, name = 'mcp__plugin_alfred-memory_alfred-memory__memory_store') => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `t${id}`, name, input: { content: 'a lesson' } }]) + toolRes(ts, `t${id}`, 'stored'); // mcp-fixture
+  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const store = (id: string, ts: string, name = 'mcp__plugin_alfred-memory_alfred-memory__memory_store') => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `t${id}`, name, input: { content: 'a lesson' } }]) + toolRes(ts, `t${id}`, 'stored'); // mcp-fixture
   const long = 'prose '.repeat(280);
   // Transcript A, hand-counted: correction 1 saved in the first reply; correction 2 saved in the
   // THIRD reply (still inside the window); correction 3 never saved over three replies.
@@ -1436,7 +1448,7 @@ test('scorecard: a correction is saved when a memory store follows within three 
   assert.match(md, /corrections saved to memory.*2 of 3 correction\(s\) saved within 3 replies; 1 unsaved \(33%\)/);
   // Over the run: the rollup carries each session's pair and the total the S2.2 threshold reads.
   const roll = run([dir]);
-  const bySession = Object.fromEntries(roll.sessions.map((x) => [x.session, x.corrections]));
+  const bySession = Object.fromEntries(roll.sessions.map((x: { session: string; corrections: unknown }) => [x.session, x.corrections]));
   assert.deepStrictEqual(bySession, { a: { saved: 2, total: 3 }, b: { saved: 1, total: 2 } });
   assert.deepStrictEqual(roll.corrections, { saved: 3, total: 5 });
   const rtxt = execFileSync('node', [SCRIPT, dir], { encoding: 'utf8' });
@@ -1449,10 +1461,10 @@ test('scorecard: a correction is saved when a memory store follows within three 
 
 test('scorecard: a correction typed into an ask waits on a save like a typed prompt; an offered label never does (audit 2026-10-10 C15, 4f1c2ebb)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id, ts, text) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
-  const store = (id, ts) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `t${id}`, name: 'mcp__plugin_alfred-memory_alfred-memory__memory_store', input: { content: 'a lesson' } }]) + toolRes(ts, `t${id}`, 'stored'); // mcp-fixture
+  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const store = (id: string, ts: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `t${id}`, name: 'mcp__plugin_alfred-memory_alfred-memory__memory_store', input: { content: 'a lesson' } }]) + toolRes(ts, `t${id}`, 'stored'); // mcp-fixture
   const questions = [{ question: 'Ship it?', header: 'Ship', multiSelect: false, options: [{ label: 'Ship (Recommended)', description: 'a' }, { label: 'Hold', description: 'b' }] }];
-  const ask = (id, ts, answer, structured) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `q${id}`, name: 'AskUserQuestion', input: { questions } }])
+  const ask = (id: string, ts: string, answer: string, structured?: boolean) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `q${id}`, name: 'AskUserQuestion', input: { questions } }])
     + line({ type: 'user', timestamp: ts, message: { content: [{ type: 'tool_result', tool_use_id: `q${id}`, content: `User has answered your questions: "Ship it?"="${answer}". You can now continue.` }] },
       ...(structured ? { toolUseResult: { questions, answers: { 'Ship it?': answer } } } : {}) });
   // a: typed correction (text form), saved next reply; a typed correction (structured form), never saved; an offered label.
@@ -1495,7 +1507,7 @@ test('scorecard: dispatch overhead flags a seat whose input was mostly its own f
 test('scorecard: final answers over the 900-char answer budget are counted as the rule counts prose, beside the 1,800 count', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
   const file = path.join(dir, 'session.jsonl');
-  const endTurn = (id, ts, text) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   const exempt = '\n```\n' + 'x'.repeat(3000) + '\n```\n| a | b |\n|---|---|\n| ' + 'y'.repeat(2000) + ' |\n';
   let body = '';
   body += scHuman(scT(0), 'one');
@@ -1541,9 +1553,9 @@ test('scorecard: the markdown skeleton carries the scorecard table and the effic
 // A synthetic install: two skills reached three different ways, one never; an agent whose
 // frontmatter PRELOADS a skill; an always-on rule, a path-scoped rule with a glob the session
 // matches, one named only by the shell-route notice, and one nothing touches.
-function writeInventory(root) {
+function writeInventory(root: string) {
   const claude = path.join(root, '.claude');
-  const mk = (p) => fs.mkdirSync(p, { recursive: true });
+  const mk = (p: string) => fs.mkdirSync(p, { recursive: true });
   mk(path.join(claude, 'skills'));
   mk(path.join(claude, 'agents'));
   mk(path.join(claude, 'rules'));
@@ -1564,13 +1576,13 @@ function writeInventory(root) {
   return { claude, pluginsFile };
 }
 
-const invAsst = (id, ts, content) => ({
+const invAsst = (id: string, ts: string, content: object[]) => ({
   type: 'assistant', timestamp: ts,
   message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, 10, 1), content },
 });
-const use = (id, name, input) => ({ type: 'tool_use', id, name, input });
+const use = (id: string, name: string, input: object) => ({ type: 'tool_use', id, name, input });
 
-function writeInventoryTranscript(dir, root, name) {
+function writeInventoryTranscript(dir: string, root: string, name: string) {
   const file = path.join(dir, name);
   fs.writeFileSync(file, [
     // the transcript's own cwd - the machine that ran it. Present so the resolution is exercised.
@@ -1601,7 +1613,8 @@ function writeInventoryTranscript(dir, root, name) {
   return file;
 }
 
-const invRow = (rows, name) => rows.find((r) => r.name === name);
+interface InvRow { name: string; how: string[]; used: string; source: string; firstUse: string | null; sessionsUsed: number; installedIn: number; ofSessions: number }
+const invRow = (rows: InvRow[], name: string): InvRow | undefined => rows.find((r) => r.name === name);
 
 test('inventory vs use: every layer scores what was used, HOW it was observed, and what never was', () => {
   const dir = tmp();
@@ -1611,38 +1624,38 @@ test('inventory vs use: every layer scores what was used, HOW it was observed, a
   const { inventory } = run([file, '--inventory', claude, '--plugins', pluginsFile]);
 
   // --- skills: three routes in, three different columns
-  assert.deepStrictEqual(invRow(inventory.skills, 'alpha-skill').how, ['Skill call x1'], 'the Skill tool');
-  assert.strictEqual(invRow(inventory.skills, 'alpha-skill').firstUse, '2026-07-15T07:00:10.000Z');
-  assert.deepStrictEqual(invRow(inventory.skills, 'beta-skill').how, ['slash command x1'], 'the slash route emits no Skill event');
-  assert.deepStrictEqual(invRow(inventory.skills, 'gamma-skill').how, ['preloaded via demo-implementer x1'],
+  assert.deepStrictEqual(defined(invRow(inventory.skills, 'alpha-skill')).how, ['Skill call x1'], 'the Skill tool');
+  assert.strictEqual(defined(invRow(inventory.skills, 'alpha-skill')).firstUse, '2026-07-15T07:00:10.000Z');
+  assert.deepStrictEqual(defined(invRow(inventory.skills, 'beta-skill')).how, ['slash command x1'], 'the slash route emits no Skill event');
+  assert.deepStrictEqual(defined(invRow(inventory.skills, 'gamma-skill')).how, ['preloaded via demo-implementer x1'],
     "a seat's frontmatter preload is paid for in full and shows zero calls - its own column, never the caller's");
-  assert.strictEqual(invRow(inventory.skills, 'delta-skill').used, 'no');
+  assert.strictEqual(defined(invRow(inventory.skills, 'delta-skill')).used, 'no');
   assert.strictEqual(invRow(inventory.skills, 'model'), undefined, '/model is the harness, not a skill');
-  assert.strictEqual(invRow(inventory.skills, 'demo-plugin:helper').source, 'observed', 'a plugin skill is used but not in the project inventory');
-  assert.deepStrictEqual(invRow(inventory.skills, 'demo-plugin:preloaded-helper').how, ['preloaded via demo-implementer x1']);
+  assert.strictEqual(defined(invRow(inventory.skills, 'demo-plugin:helper')).source, 'observed', 'a plugin skill is used but not in the project inventory');
+  assert.deepStrictEqual(defined(invRow(inventory.skills, 'demo-plugin:preloaded-helper')).how, ['preloaded via demo-implementer x1']);
 
   // --- agents
-  assert.deepStrictEqual(invRow(inventory.agents, 'demo-implementer').how, ['dispatched x1']);
-  assert.strictEqual(invRow(inventory.agents, 'unused-agent').used, 'no');
+  assert.deepStrictEqual(defined(invRow(inventory.agents, 'demo-implementer')).how, ['dispatched x1']);
+  assert.strictEqual(defined(invRow(inventory.agents, 'unused-agent')).used, 'no');
 
   // --- rules: always-on is not a question a transcript can answer; the rest have two direct
   // records and a glob proxy under them
-  assert.strictEqual(invRow(inventory.rules, 'baseline-demo.md').used, 'not observable');
-  assert.deepStrictEqual(invRow(inventory.rules, 'demo-conventions.md').how.sort(),
+  assert.strictEqual(defined(invRow(inventory.rules, 'baseline-demo.md')).used, 'not observable');
+  assert.deepStrictEqual(defined(invRow(inventory.rules, 'demo-conventions.md')).how.sort(),
     ['attached (transcript record) x1', 'glob proxy x1'], 'the attach record AND the proxy, never one instead of the other');
-  assert.deepStrictEqual(invRow(inventory.rules, 'shell-only-conventions.md').how, ['shell-route notice x1'],
+  assert.deepStrictEqual(defined(invRow(inventory.rules, 'shell-only-conventions.md')).how, ['shell-route notice x1'],
     'the shell route attaches no rule, so the guard notice is the only record there is');
-  assert.strictEqual(invRow(inventory.rules, 'other-conventions.md').used, 'no');
+  assert.strictEqual(defined(invRow(inventory.rules, 'other-conventions.md')).used, 'no');
 
   // --- plugins: a namespace, an LSP call, and one that ships only hooks and left no hook row
-  assert.deepStrictEqual(invRow(inventory.plugins, 'demo-plugin').how.sort(), ['namespaced skill/command x1', 'preloaded skill x1'],
+  assert.deepStrictEqual(defined(invRow(inventory.plugins, 'demo-plugin')).how.sort(), ['namespaced skill/command x1', 'preloaded skill x1'],
     "a plugin skill named in a seat's preload list is that plugin's body entering the seat, on its own evidence line");
-  assert.deepStrictEqual(invRow(inventory.plugins, 'typescript-lsp').how, ['LSP call x1']);
-  assert.strictEqual(invRow(inventory.plugins, 'hooks-only-plugin').used, 'no');
+  assert.deepStrictEqual(defined(invRow(inventory.plugins, 'typescript-lsp')).how, ['LSP call x1']);
+  assert.strictEqual(defined(invRow(inventory.plugins, 'hooks-only-plugin')).used, 'no');
 
   // --- MCP
-  assert.deepStrictEqual(invRow(inventory.mcps, 'alfred-navigation').how, ['calls x1']);
-  assert.strictEqual(invRow(inventory.mcps, 'alfred-documentation').used, 'no');
+  assert.deepStrictEqual(defined(invRow(inventory.mcps, 'alfred-navigation')).how, ['calls x1']);
+  assert.strictEqual(defined(invRow(inventory.mcps, 'alfred-documentation')).used, 'no');
   assert.match(inventory.source.skills_agents_rules, /^project /);
   assert.strictEqual(inventory.source.sessions, 1);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -1660,10 +1673,10 @@ test('inventory vs use: the corpus answer is used in N of M sessions, and the ne
     line(invAsst('n1', '2026-07-16T07:00:00.000Z', [use('u1', 'Read', { file_path: `${root}/README.txt` })])));
   const { inventory } = run([sessions, '--inventory', claude, '--plugins', pluginsFile]);
   assert.strictEqual(inventory.source.sessions, 2);
-  assert.strictEqual(invRow(inventory.skills, 'alpha-skill').sessionsUsed, 1, 'used in 1 of 2');
-  assert.strictEqual(invRow(inventory.skills, 'alpha-skill').ofSessions, 2);
-  assert.strictEqual(invRow(inventory.skills, 'delta-skill').used, 'no', 'never used across the corpus');
-  assert.strictEqual(invRow(inventory.rules, 'other-conventions.md').used, 'no');
+  assert.strictEqual(defined(invRow(inventory.skills, 'alpha-skill')).sessionsUsed, 1, 'used in 1 of 2');
+  assert.strictEqual(defined(invRow(inventory.skills, 'alpha-skill')).ofSessions, 2);
+  assert.strictEqual(defined(invRow(inventory.skills, 'delta-skill')).used, 'no', 'never used across the corpus');
+  assert.strictEqual(defined(invRow(inventory.rules, 'other-conventions.md')).used, 'no');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -1696,7 +1709,7 @@ test('inventory vs use: the block renders in the text report, the skeleton and t
 });
 
 test('inventory vs use: the glob subset covers **, *, ? and brace groups, and nothing else', () => {
-  const { globToRe, parseFrontmatter } = require('./analyze-usage.js');
+  const { globToRe, parseFrontmatter } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   assert.ok(globToRe('**/*.cs').test('C:/Projects/app/src/Foo.cs'));
   assert.ok(globToRe('**/*.cs').test('Foo.cs'), 'a bare relative path still matches');
   assert.ok(!globToRe('**/*.cs').test('/app/src/Foo.csproj'));
@@ -1719,11 +1732,11 @@ test('inventory vs use: a nested corpus is walked recursively, per project, and 
   // Two projects, two different installs - the point of resolving the inventory per session.
   const dir = tmp();
   const corpus = path.join(dir, 'corpus');
-  const mkSkill = (claude, name) => {
+  const mkSkill = (claude: string, name: string) => {
     fs.mkdirSync(path.join(claude, 'skills', name), { recursive: true });
     fs.writeFileSync(path.join(claude, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: "fixture"\n---\n\nbody\n`);
   };
-  const project = (name, skills) => {
+  const project = (name: string, skills: string[]) => {
     const root = path.join(dir, name);
     const claude = path.join(root, '.claude');
     for (const s of skills) mkSkill(claude, s);
@@ -1734,7 +1747,7 @@ test('inventory vs use: a nested corpus is walked recursively, per project, and 
   const rootA = project('project-a', ['shared-skill', 'solo-skill']);
   const rootB = project('project-b', ['shared-skill']);
 
-  const bundle = (proj, sid, root, records) => {
+  const bundle = (proj: string, sid: string, root: string, records: object[]) => {
     const d = path.join(corpus, proj, sid);
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, `${sid}.jsonl`), records.map(line).join(''));
@@ -1765,7 +1778,7 @@ test('inventory vs use: a nested corpus is walked recursively, per project, and 
   fs.writeFileSync(pluginsFile, JSON.stringify({ version: 2, plugins: {} }));
   const out = run([corpus, '--plugins', pluginsFile]);
 
-  assert.deepStrictEqual(out.sessions.map((x) => x.session).sort(),
+  assert.deepStrictEqual(out.sessions.map((x: { session: string }) => x.session).sort(),
     ['aaaaaaaa-1111-1111-1111-111111111111', 'bbbbbbbb-2222-2222-2222-222222222222'],
     'two sessions found two folders deep, and no ledger or seat transcript among them');
   assert.strictEqual(out.sessions.length, 2, 'and no third row for either seat transcript');
@@ -1774,10 +1787,10 @@ test('inventory vs use: a nested corpus is walked recursively, per project, and 
   assert.strictEqual(inv.source.sessions, 2);
   assert.strictEqual(inv.source.inventories, 2, 'two cwds resolved two project inventories, not one');
 
-  const shared = invRow(inv.skills, 'shared-skill');
+  const shared = defined(invRow(inv.skills, 'shared-skill'));
   assert.strictEqual(shared.installedIn, 2, 'installed in 2 of 2 sessions');
   assert.strictEqual(shared.sessionsUsed, 1, '... and used in 1');
-  const solo = invRow(inv.skills, 'solo-skill');
+  const solo = defined(invRow(inv.skills, 'solo-skill'));
   assert.strictEqual(solo.used, 'no');
   assert.strictEqual(solo.installedIn, 1, 'installed in one project only - the unused line must say so');
   assert.strictEqual(invRow(inv.skills, 'absent-skill'), undefined, 'a name nothing installed is not a non-use finding');
@@ -1792,8 +1805,8 @@ test('inventory vs use: a nested corpus is walked recursively, per project, and 
 
 // --- family A of the 2026-09-22 audit remediation: one test per fixed cluster ---
 
-const cli = (args) => {
-  const { spawnSync } = require('node:child_process');
+const cli = (args: string[]) => {
+  const { spawnSync } = require('node:child_process') as typeof import('node:child_process');
   const r = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 };
@@ -1811,7 +1824,7 @@ test('tool arguments are masked by credential SHAPE before any renderer prints t
     { type: 'user', timestamp: '2026-07-15T07:00:03.000Z', message: { content: [{ type: 'tool_result', tool_use_id: 'b1', content: 'y'.repeat(600) }] } },
   ]);
   const { main } = run([file]);
-  const labels = main.topResults.map((r) => r.label).join(' | ');
+  const labels = main.topResults.map((r: { label: string }) => r.label).join(' | ');
   assert.ok(!labels.includes(token), 'the GitHub token is not in the dump');
   assert.ok(!labels.includes(gitlab), 'and neither is the GitLab one');
   assert.match(labels, /<redacted credential \(\d+ chars\)>/, 'the row still says a credential was the argument');
@@ -1847,7 +1860,7 @@ test("a removal's own ls/test tail is not a tool error", () => {
   const { main } = run([file]);
   assert.strictEqual(main.toolCalls.Bash.errors, 1, 'only the unrelated ls is an error');
   assert.strictEqual(main.toolCalls.Bash.rmVerifyTails, 1, '... the verification tail is counted as what it is');
-  assert.strictEqual(main.topResults.filter((r) => r.error).length, 1, 'and the results list agrees');
+  assert.strictEqual(main.topResults.filter((r: { error?: boolean }) => r.error).length, 1, 'and the results list agrees');
   const txt = execFileSync('node', [SCRIPT, file], { encoding: 'utf8' });
   assert.match(txt, /1 shell call\(s\) ended on an ls\/test verifying an rm/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -1871,7 +1884,7 @@ test('a test runner counts anywhere in the segment, and a config FILE name does 
 
 test('a carried skill stamp ends at the next human turn that does not continue the run', () => {
   const dir = tmp();
-  const asst = (id, ts, skill) => ({ type: 'assistant', timestamp: ts, ...(skill ? { attributionSkill: skill } : {}), message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5), content: [] } });
+  const asst = (id: string, ts: string, skill?: string | null) => ({ type: 'assistant', timestamp: ts, ...(skill ? { attributionSkill: skill } : {}), message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5), content: [] } });
   const file = fixture(dir, [
     asst('m1', '2026-07-15T07:00:00.000Z', 'demo-skill'),
     // 'continue' keeps the run going - the stamp survives it
@@ -1908,11 +1921,11 @@ test("inventory: the session's own roster wins, and a stamp that postdates the s
     line({ type: 'user', timestamp: '2026-07-15T07:00:11.000Z', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } }),
   ].join(''));
   const { inventory } = run([file]);
-  const names = inventory.skills.map((r) => r.name).sort();
+  const names = inventory.skills.map((r: { name: string }) => r.name).sort();
   assert.deepStrictEqual(names, ['other-roster-skill', 'roster-skill'], "the session's own roster is the installed set");
   assert.strictEqual(invRow(inventory.skills, 'installed-later'), undefined, 'a skill installed after the session is not reported as unused by it');
-  assert.strictEqual(invRow(inventory.skills, 'roster-skill').used, 'yes');
-  assert.strictEqual(invRow(inventory.agents, 'roster-agent').used, 'no');
+  assert.strictEqual(defined(invRow(inventory.skills, 'roster-skill')).used, 'yes');
+  assert.strictEqual(defined(invRow(inventory.agents, 'roster-agent')).used, 'no');
   assert.match(inventory.source.skills_agents_rules, /from the session's own roster/);
   assert.match(inventory.vintage.inventoryWhy, /INSTALLED 2026-08-01T00:00:00Z .*AFTER this session/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -1982,7 +1995,7 @@ test('--check-report prints one row per judgment number that cites no machine ro
   assert.strictEqual(res.status, 1, 'a report with unsourced numbers fails the check');
   assert.match(res.out, /Waste analysis.*4\b/, 'the re-read count is in no table');
   assert.match(res.out, /12\.5k/, '... and neither is the token claim');
-  assert.ok(!/8\.0k/.test(res.out.split('unsourced')[0].replace(/12\.5k/g, '')), 'a number the Tokens table prints is not flagged');
+  assert.ok(!/8\.0k/.test(defined(res.out.split('unsourced')[0]).replace(/12\.5k/g, '')), 'a number the Tokens table prints is not flagged');
   assert.match(res.out, /L9999 - the transcript has 100 rows/, 'a locator past the end of the transcript is not a citation');
   assert.ok(!res.out.includes('L42'), 'a resolvable locator settles its line');
 
@@ -2033,7 +2046,7 @@ test('a slash run of a manual-only skill is a skill run, its body taken from the
   fs.writeFileSync(path.join(root, '.claude', 'skills', 'manual-skill', 'SKILL.md'),
     '---\nname: manual-skill\ndescription: "fixture"\ndisable-model-invocation: true\n---\n\n# Manual\n\nstep one\n');
   const file = path.join(dir, 'session.jsonl');
-  const slash = (ts, name) => line({ type: 'user', timestamp: ts, cwd: root, parentUuid: `p-${ts}`, origin: { kind: 'human' },
+  const slash = (ts: string, name: string) => line({ type: 'user', timestamp: ts, cwd: root, parentUuid: `p-${ts}`, origin: { kind: 'human' },
     message: { role: 'user', content: `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>` } });
   fs.writeFileSync(file, [
     line({ type: 'attachment', timestamp: '2026-07-15T07:00:00.000Z', cwd: root, attachment: { type: 'skill_listing', isInitial: true, skillCount: 1, names: ['roster-skill'], content: '- roster-skill: fixture\n' } }),
@@ -2111,9 +2124,9 @@ test('a token past the label cut is still masked - the mask runs before the slic
 // opening a command segment) sits in the 3 tool calls before it, or in the same call. A symbol step
 // in that window wins over a grep. Whole-file denials come from the block ledger when it is passed,
 // else from the transcript's own hook bracket.
-const SERENA = (tool) => `mcp__plugin_alfred-navigation_alfred-navigation__${tool}`; // mcp-fixture
-const navCall = (id, name, input = {}) => ({ type: 'tool_use', id, name, input });
-function navTranscript(file, calls, results = {}) {
+const SERENA = (tool: string) => `mcp__plugin_alfred-navigation_alfred-navigation__${tool}`; // mcp-fixture
+const navCall = (id: string, name: string, input = {}) => ({ type: 'tool_use', id, name, input });
+function navTranscript(file: string, calls: { id: string }[], results: Record<string, { text: string; error?: boolean }> = {}) {
   let body = '';
   calls.forEach((c, n) => {
     body += scAsst(`m-${c.id}`, scT(2 * n), usage(1, 0, 100, 5), [c]);
@@ -2240,17 +2253,17 @@ test('navigation C: main and seat windows are counted apart and summed, a symbol
 // ---------- dollars: a dated list-price table, a cost per session and per seat ----------
 
 test('price table: every row is complete, sourced and dated, and the page\'s stated multipliers hold', () => {
-  const t = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'model-prices.json'), 'utf8'));
+  const t = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'model-prices.json'), 'utf8'));
   assert.match(t.source, /^https:\/\/platform\.claude\.com\/docs\//);
   assert.match(t.fetched, /^\d{4}-\d{2}-\d{2}$/);
-  const ids = t.models.map((m) => m.id);
+  const ids = t.models.map((m: { id: string }) => m.id);
   assert.strictEqual(new Set(ids).size, ids.length, 'one row per model id');
   // The page states the cache columns as multipliers of the base input price: 1.25x for a
   // 5-minute write, 2x for a 1-hour write, 0.1x for a hit except the two it names. A refresh that
   // mistypes one column breaks here, not in a report.
-  const hit = { 'claude-fable-5-2': 0.025, 'claude-mythos-5-2': 0.025, 'claude-fable-5-1': 0.025, 'claude-mythos-5-1': 0.025,
+  const hit: Record<string, number> = { 'claude-fable-5-2': 0.025, 'claude-mythos-5-2': 0.025, 'claude-fable-5-1': 0.025, 'claude-mythos-5-1': 0.025,
     'claude-opus-5-5': 0.05, 'claude-sonnet-5-5': 0.05 };
-  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   for (const m of t.models) {
     // the pre-4 generation is named version first (claude-3-5-haiku-20241022, per the deprecations page)
     assert.match(m.id, /^claude-(?:[a-z]+-\d+(?:-\d+)?|\d+-\d+-[a-z]+)$/, `${m.id}: a dateless API id`);
@@ -2269,7 +2282,7 @@ test('price table: every row is complete, sourced and dated, and the page\'s sta
   // 2.1.6 K3: every model the stack itself knows a context window for is priced - the shipped
   // model-windows.json is the stack's other model list, and a model on it with no row here reported every
   // one of its messages unpriced (claude-sonnet-5-5, on the page since 2026-09-28, had none).
-  const windows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'stack', 'hooks', 'model-windows.json'), 'utf8')).models;
+  const windows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'model-windows.json'), 'utf8')).models;
   for (const id of Object.keys(windows)) assert.ok(ids.includes(id), `${id}: in model-windows.json, so it needs a price row`);
   // ... and the reverse: a priced model with no window row takes the 1M default, above a 200k window's real edge.
   for (const id of ids) assert.ok(id in windows, `${id}: priced, so it needs a model-windows.json row`);
@@ -2279,7 +2292,7 @@ test('price table: every row is complete, sourced and dated, and the page\'s sta
 
 // A synthetic table with round prices, so every dollar below is counted by hand and stays true
 // whatever the real table says after its next refresh.
-function writePrices(dir) {
+function writePrices(dir: string) {
   const f = path.join(dir, 'prices.json');
   fs.writeFileSync(f, JSON.stringify({ source: 'https://example.test/pricing', fetched: '2026-01-01', models: [
     { id: 'claude-test-a', input: 1, cache_write_5m: 1.25, cache_write_1h: 2, cache_read: 0.1, output: 5, fast: { input: 2, output: 10 } },
@@ -2287,8 +2300,8 @@ function writePrices(dir) {
   ] }));
   return f;
 }
-const costUsage = (i, cc, cr, out, split, extra = {}) => ({ ...usage(i, cc, cr, out), ...(split ? { cache_creation: { ephemeral_5m_input_tokens: split[0], ephemeral_1h_input_tokens: split[1] } } : {}), ...extra });
-const costAsst = (id, ts, model, u) => line({ type: 'assistant', timestamp: ts, message: { id, model, usage: u, content: [] } });
+const costUsage = (i: number, cc: number, cr: number, out: number, split?: number[] | null, extra = {}) => ({ ...usage(i, cc, cr, out), ...(split ? { cache_creation: { ephemeral_5m_input_tokens: split[0], ephemeral_1h_input_tokens: split[1] } } : {}), ...extra });
+const costAsst = (id: string, ts: string, model: string, u: object) => line({ type: 'assistant', timestamp: ts, message: { id, model, usage: u, content: [] } });
 
 test('cost: a row priced by prompt length bills a message past its threshold at the long rates, input, reads and writes counted', () => {
   // claude-test-l: 1 / 1.25 / 2 / 0.1 / 5 up to 1000 prompt tokens, x5 past it.
@@ -2336,7 +2349,7 @@ test('cost: priced once per message from the folded usage, split by cache TTL, f
   fs.writeFileSync(path.join(sub, 'agent-s2.jsonl'), costAsst('s2', scT(7), 'claude-test-b', costUsage(0, 0, 0, 1000, [0, 0])));
   fs.writeFileSync(path.join(sub, 'agent-s2.meta.json'), JSON.stringify({ agentType: 'evidence-gatherer' }));
   const prices = writePrices(dir);
-  const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
+  const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
   const out = run([file, '--prices', prices]);
   assert.strictEqual(out.main.total.output, 3010, 'the streamed rows fold to their last snapshot, never a per-row sum');
   assert.strictEqual(out.main.total.cacheRead, 150000);
@@ -2344,7 +2357,7 @@ test('cost: priced once per message from the folded usage, split by cache TTL, f
   assert.deepStrictEqual(out.main.cost.unpriced, { 'claude-mystery-9': 1 });
   assert.strictEqual(out.main.cost.noSplitMsgs, 1);
   assert.strictEqual(out.main.cost.fastMsgs, 1);
-  near(out.agents.find((a) => a.id === 's1').stats.cost.usd, 0.016, 'seat s1');
+  near(out.agents.find((a: { id: string }) => a.id === 's1').stats.cost.usd, 0.016, 'seat s1');
   near(out.cost.usd, 0.11675, 'session');
   near(out.cost.subagents, 0.066, 'seats');
   near(out.cost.byType['evidence-gatherer'], 0.05, 'seat type');
@@ -2369,13 +2382,13 @@ test('cost: a copied fork prefix is the parent\'s bill, a rollup carries a cost 
     parentRows: [{ ...parentRow, sessionId: PARENT_SID, session_id: PARENT_SID }],
     ownRows: [{ ...parentRow, sessionId: OWN_SID, session_id: PARENT_SID }, { ...ownRow, sessionId: OWN_SID, session_id: OWN_SID }],
   });
-  const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
+  const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
   const out = run([file, '--prices', prices]);
   near(out.main.cost.usd, 0.0005, 'own');
   near(out.main.cost.prefixUsd, 0.000505, 'prefix');
   // rollup: one cost per session, the fork's own and the parent's own - the prefix is never billed twice
   const roll = run([dir, '--prices', prices]);
-  const bySid = Object.fromEntries(roll.sessions.map((r) => [r.session, r.cost]));
+  const bySid = Object.fromEntries(roll.sessions.map((r: { session: string; cost: unknown }) => [r.session, r.cost]));
   near(bySid[OWN_SID], 0.0005, 'fork row');
   near(bySid[PARENT_SID], 0.000505, 'parent row');
   const rtxt = execFileSync('node', [SCRIPT, dir, '--prices', prices], { encoding: 'utf8' });
@@ -2398,7 +2411,7 @@ test('MCP failures: a server error counts per server across main and seats; a gu
   // hand count: 9 calls, 3 server errors (serena 2 of 4, context7 1 of 2), 2 rejected
   const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
-  const mcpName = (server, tool) => `mcp__plugin_${server}_${server}__${tool}`;
+  const mcpName = (server: string, tool: string) => `mcp__plugin_${server}_${server}__${tool}`;
   navTranscript(file, [
     navCall('e1', mcpName('navigation', 'find_symbol'), { name_path: 'A' }),
     navCall('e2', mcpName('navigation', 'find_symbol'), { name_path: 'B' }),
@@ -2466,9 +2479,9 @@ test('a plugin-scoped session: its alfred-code scoped names join the bare invent
     line({ type: 'user', timestamp: '2026-07-15T07:01:01.000Z', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'done' }] } }),
   ].join(''));
   const { inventory } = run([file, '--inventory', claude, '--plugins', pluginsFile]);
-  assert.deepStrictEqual(invRow(inventory.skills, 'alpha-skill').how, ['Skill call x1']);
+  assert.deepStrictEqual(defined(invRow(inventory.skills, 'alpha-skill')).how, ['Skill call x1']);
   assert.strictEqual(invRow(inventory.skills, 'alfred-code:alpha-skill'), undefined, 'the row did not split in two');
-  assert.deepStrictEqual(invRow(inventory.agents, 'demo-implementer').how, ['dispatched x1']);
+  assert.deepStrictEqual(defined(invRow(inventory.agents, 'demo-implementer')).how, ['dispatched x1']);
   const md = execFileSync('node', [SCRIPT, file, '--report-md'], { encoding: 'utf8' });
   assert.match(md, /\| Stack install \| v1\.3\.0 .*installed before this session ran \|/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -2478,12 +2491,12 @@ test('a plugin-scoped session: its alfred-code scoped names join the bare invent
 // under then - every renamedTopics name of the project-code-style part - and an update's respell names capture-awareness.
 // All of them count as a rule attach; a name of another part never does.
 test('style rule attaches: a rule under any of the code-style capture\'s names counts, another part\'s does not', () => {
-  const topics = require('../meta/stack-manifest.json').renamedTopics;
+  const topics = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).renamedTopics;
   const olds = Object.keys(topics).filter((k) => topics[k] === 'project-code-style');
   assert.ok(olds.includes('capture-project-code-style') && olds.length >= 3, 'the map names the capture\'s old spellings'); // legacy
   const dir = tmp();
-  const said = (i, name) => ({ type: 'user', timestamp: `2026-07-15T07:00:${String(i).padStart(2, '0')}.000Z`, message: { content: `# Project code style (generated - the ${name} skill owns this rule)` } });
-  const other = Object.keys(topics).find((k) => topics[k] === 'architecture');
+  const said = (i: number, name: string) => ({ type: 'user', timestamp: `2026-07-15T07:00:${String(i).padStart(2, '0')}.000Z`, message: { content: `# Project code style (generated - the ${name} skill owns this rule)` } });
+  const other = defined(Object.keys(topics).find((k) => topics[k] === 'architecture'));
   const file = fixture(dir, [...olds.map((n, i) => said(i, n)), said(40, 'capture-awareness'), said(41, other),
     { type: 'assistant', timestamp: '2026-07-15T07:00:50.000Z', message: { id: 'm1', model: 'claude-sonnet-5', usage: usage(1, 0, 1, 1), content: [{ type: 'text', text: 'ok' }] } }]);
   try { assert.strictEqual(run([file]).main.styleRuleAttaches, olds.length + 1); }
@@ -2491,10 +2504,10 @@ test('style rule attaches: a rule under any of the code-style capture\'s names c
 });
 
 test('houseBare: a session recorded before a rename joins the item under its new name, scoped or bare', () => {
-  const { houseBare } = require('./analyze-usage.js');
+  const { houseBare } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   // The old names come from the manifest's rename map, so this cannot drift from it.
-  const { renamed } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
-  const oldOf = (map, now, re) => Object.keys(map).find((o) => map[o] === now && re.test(o));
+  const { renamed } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+  const oldOf = (map: Record<string, string>, now: string, re: RegExp) => Object.keys(map).find((o) => map[o] === now && re.test(o));
   const prefixed = oldOf(renamed.skills, 'task-solve', /^alfred-/);
   const older = oldOf(renamed.skills, 'task-solve', /^project-/);
   const seat = oldOf(renamed.agents, 'issue-diagnoser-ci', /^alfred-/);
@@ -2508,16 +2521,16 @@ test('houseBare: a session recorded before a rename joins the item under its new
 });
 
 // --- item 7: the Conformance section (2026-10-25) ------------------------------------------------------------------
-const cells = (md, id) => md.split('\n').find((l) => l.startsWith(`| ${id} |`)).split(/(?<!\\)\|/).slice(5, 10).map((c) => c.trim());
+const cells = (md: string, id: string) => defined(md.split('\n').find((l) => l.startsWith(`| ${id} |`))).split(/(?<!\\)\|/).slice(5, 10).map((c) => c.trim());
 
 test('analyze-usage prints a machine-written Conformance section outside JUDGMENT_HEAD_RE; --check-report accepts a verdict citing it (A7.2)', () => {
   const dir = tmp();
-  fs.cpSync(path.join(__dirname, 'fixtures', 'conformance', 'F1', 'violated'), dir, { recursive: true });
+  fs.cpSync(path.join(import.meta.dirname, 'fixtures', 'conformance', 'F1', 'violated'), dir, { recursive: true });
   const dest = path.join(dir, 'report.md');
   assert.strictEqual(cli([path.join(dir, 's.jsonl'), '--report-md', '--out', dest]).status, 0);
   const md = fs.readFileSync(dest, 'utf8');
   assert.match(md, /^## Conformance - expected vs observed \(machine-written\)$/m);
-  assert.doesNotMatch('Conformance - expected vs observed (machine-written)', require('./analyze-usage.js').JUDGMENT_HEAD_RE);
+  assert.doesNotMatch('Conformance - expected vs observed (machine-written)', (require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts')).JUDGMENT_HEAD_RE);
   for (const area of ['navigation', 'scoring', 'preferences', 'awareness', 'questions', 'answers', 'flow', 'decisions']) assert.match(md, new RegExp(`\\| ${area} \\|`), area);
   assert.deepStrictEqual(cells(md, 'F1').slice(2, 3), ['1'], 'F1 violated once');
   assert.match(md, /^\| task-solve \| size-first \| 1 \| 0 \| 1 \| 0 \|$/m, 'the expect.json steps graded in the window task-solve opened');
@@ -2530,10 +2543,10 @@ test('analyze-usage prints a machine-written Conformance section outside JUDGMEN
 test('a --from / --to report grades its Conformance rows over the same window, and says so', () => {
   const dir = tmp();
   let n = 0;
-  const at = (iso, row) => ({ ...row, timestamp: iso, uuid: `u${++n}` });
-  const call = (iso, name, input) => at(iso, { type: 'assistant', message: { id: `m${n}`, role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'tool_use', id: `t${n}`, name, input }], usage: { input_tokens: 1, output_tokens: 1 } } });
-  const say = (iso, text) => at(iso, { type: 'assistant', message: { id: `m${n}`, role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } } });
-  const cmd = (iso) => at(iso, { type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>\n<command-message>task-solve</command-message>\n<command-args></command-args>' } });
+  const at = (iso: string, row: object) => ({ ...row, timestamp: iso, uuid: `u${++n}` });
+  const call = (iso: string, name: string, input: object) => at(iso, { type: 'assistant', message: { id: `m${n}`, role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'tool_use', id: `t${n}`, name, input }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  const say = (iso: string, text: string) => at(iso, { type: 'assistant', message: { id: `m${n}`, role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  const cmd = (iso: string) => at(iso, { type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>\n<command-message>task-solve</command-message>\n<command-args></command-args>' } });
   const ask = { questions: [{ question: 'Which way?', header: 'Way', multiSelect: false, options: [{ label: 'A (Recommended)', description: 'a' }, { label: 'B', description: 'b' }] }] };
   const rows = [
     // 10:00 - the design before the size line: F1 violated
@@ -2543,7 +2556,7 @@ test('a --from / --to report grades its Conformance rows over the same window, a
     cmd('2026-10-25T12:00:00Z'), say('2026-10-25T12:00:05Z', 'Size: standard - input parsing.'), call('2026-10-25T12:00:10Z', 'Skill', { skill: 'task-design' }),
     call('2026-10-25T12:00:15Z', 'AskUserQuestion', ask)];
   fs.writeFileSync(path.join(dir, 's.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  const md = (...args) => {
+  const md = (...args: string[]) => {
     const dest = path.join(dir, 'report.md');
     assert.strictEqual(cli([path.join(dir, 's.jsonl'), '--report-md', ...args, '--out', dest]).status, 0);
     return fs.readFileSync(dest, 'utf8');
@@ -2557,8 +2570,8 @@ test('a --from / --to report grades its Conformance rows over the same window, a
 });
 test('a state claim reads data/ beside the transcript or --data-root; with neither it is not visible, naming the file (item 7 design 4)', () => {
   const dir = tmp();
-  fs.cpSync(path.join(__dirname, 'fixtures', 'conformance', 'D2', 'held'), dir, { recursive: true });
-  const d2 = (...args) => {
+  fs.cpSync(path.join(import.meta.dirname, 'fixtures', 'conformance', 'D2', 'held'), dir, { recursive: true });
+  const d2 = (...args: string[]) => {
     const dest = path.join(dir, 'report.md');
     assert.strictEqual(cli([path.join(dir, 's.jsonl'), '--report-md', ...args, '--out', dest]).status, 0);
     return cells(fs.readFileSync(dest, 'utf8'), 'D2');
@@ -2570,12 +2583,12 @@ test('a state claim reads data/ beside the transcript or --data-root; with neith
 });
 test('stage 1 A3: an old ledger with symbol-grep probe rows is read, the rows skipped; the other probe kinds get a table each; --no-conformance leaves the section out; the navigation row names no retired server', () => {
   const dir = tmp();
-  fs.cpSync(path.join(__dirname, 'fixtures', 'conformance', 'N1', 'violated'), dir, { recursive: true });
-  const row = (kind, extra = {}) => JSON.stringify({ ts: '2026-10-25T10:00:03.000Z', hook: 'shell-guards.js', event: 'PreToolUse', tool: 'Bash', mode: 'probe', kind, reason: `probe: ${kind}`, detail: { branch: kind, ...extra } });
+  fs.cpSync(path.join(import.meta.dirname, 'fixtures', 'conformance', 'N1', 'violated'), dir, { recursive: true });
+  const row = (kind: string, extra = {}) => JSON.stringify({ ts: '2026-10-25T10:00:03.000Z', hook: 'shell-guards.js', event: 'PreToolUse', tool: 'Bash', mode: 'probe', kind, reason: `probe: ${kind}`, detail: { branch: kind, ...extra } });
   fs.writeFileSync(path.join(dir, 'hook-blocks-s.jsonl'), [row('symbol-grep', { pattern: 'cartTotal' }), row('symbol-grep', { pattern: 'cartTotal' }), row('bg-note'), row('sed-multi-match')].join('\n') + '\n');
   const dest = path.join(dir, 'report.md');
   const r = cli([path.join(dir, 's.jsonl'), '--report-md', '--hook-blocks', dir, '--out', dest]);
-  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.status, 0, r.out);
   const md = fs.readFileSync(dest, 'utf8');
   assert.doesNotMatch(md, /symbol-grep|cartTotal/, 'an old probe row prints no probe line');
   assert.match(md, /^\| bg-note \| 1 \|/m);
@@ -2589,8 +2602,8 @@ test('stage 1 A3: an old ledger with symbol-grep probe rows is read, the rows sk
 // Claude Code's idle compaction (2026-10-30): about an hour after the last reply, before the prompt cache expires - no
 // context limit. Its notice row lands right after the boundary; the report labels the event and keeps it out of the span.
 const IDLE_TEXT = 'Compacted while idle, before the prompt cache expired \u00b7 turn off with "idleCompaction": false in settings.json';
-function idleSession(dir, { between = [], after = [], notice = true } = {}) {
-  const reply = (id, ts) => ({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage: usage(0, 0, 230000, 1), content: [] } });
+function idleSession(dir: string, { between = [], after = [], notice = true }: { between?: object[]; after?: string[]; notice?: boolean } = {}) {
+  const reply = (id: string, ts: string) => ({ type: 'assistant', timestamp: ts, message: { id, model: 'claude-sonnet-5', usage: usage(0, 0, 230000, 1), content: [] } });
   return fixture(dir, [
     { type: 'user', timestamp: '2026-07-15T06:59:00.000Z', message: { content: 'go on' } },
     reply('a1', '2026-07-15T07:00:00.000Z'),
@@ -2655,10 +2668,10 @@ test('the untranscribed line names a compaction call too', () => {
 });
 
 test('rollup walk skips a collected bundle\'s data, tmp, docs, context and tool-results', () => {
-  const au = require('./analyze-usage.js');
+  const au = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   const corpus = fs.mkdtempSync(path.join(os.tmpdir(), 'au-collected-'));
   try {
-    const put = (rel, text = line({ ts: '2026-11-01T10:00:00.000Z' })) => {
+    const put = (rel: string, text = line({ ts: '2026-11-01T10:00:00.000Z' })) => {
       const f = path.join(corpus, ...rel.split('/'));
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, text);
@@ -2678,21 +2691,21 @@ test('rollup walk skips a collected bundle\'s data, tmp, docs, context and tool-
 // ---------- a bundle the collector wrote (Task 10 of the usage-collector plan) ----------
 // One fixture session with every store, collected into <root>/bundles/<sid> as the capture skill's consent shape does;
 // `before(fx)` runs between the fixture and the collect.
-function collectedBundle(t, { before } = {}) {
-  const { makeSession } = require('./collect-fixture.mts');
-  const { parseArgs, collect } = require('./collect-session-command.mts');
+function collectedBundle(t: TestContext, { before }: { before?: (fx: Fixture) => void } = {}) {
+  const { makeSession } = require('./collect-fixture.mts') as typeof import('./collect-fixture.mts');
+  const { parseArgs, collect } = require('./collect-session-command.mts') as typeof import('./collect-session-command.mts');
   const fx = makeSession({ stores: true }); t.after(fx.cleanup);
   if (before) before(fx);
   const out = path.join(fx.root, 'bundles', fx.sid);
   const r = collect(parseArgs([fx.transcript, '--out', out, '--tmp', fx.tmp]), { env: fx.env, now: fx.now });
   assert.strictEqual(r.code, 0, r.message);
   const receipt = JSON.parse(fs.readFileSync(path.join(out, 'collected.json'), 'utf8'));
-  const primary = receipt.stores.filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i);
+  const primary = receipt.stores.filter((s: Store, i: number, all: Store[]) => all.findIndex((x: Store) => x.id === s.id) === i);
   return { fx, out, transcript: path.join(out, `${fx.sid}.jsonl`), receipt, primary };
 }
-const analyzeBundle = (b, args, target = b.transcript) =>
+const analyzeBundle = (b: ReturnType<typeof collectedBundle>, args: string[], target: string = b.transcript) =>
   execFileSync('node', [SCRIPT, target, ...args], { encoding: 'utf8', env: { ...process.env, ...b.fx.env } });
-const countOf = (s) => (s.rows !== undefined ? s.rows : s.files !== undefined ? s.files : '');
+const countOf = (s: Store) => (s.rows !== undefined ? s.rows : s.files !== undefined ? s.files : '');
 
 test('--report-md prints Evidence coverage from collected.json', (t) => {
   const b = collectedBundle(t);
@@ -2702,23 +2715,23 @@ test('--report-md prints Evidence coverage from collected.json', (t) => {
   assert.ok(at < lines.indexOf('## Session vintage'), 'before the Session vintage');
   const head = lines.indexOf('| store | status | count | why |', at);
   assert.ok(head > at, 'the table head');
-  const rows = [];
-  for (let i = head + 2; lines[i] && lines[i].startsWith('|'); i++) rows.push(lines[i]);
+  const rows: string[] = [];
+  for (let i = head + 2; lines[i]?.startsWith('|'); i++) rows.push(defined(lines[i]));
   assert.strictEqual(rows.length, b.primary.length, 'one row per store');
-  b.primary.forEach((s, i) => assert.ok(rows[i].startsWith(`| ${s.id} | ${s.status} | ${countOf(s)} |`), rows[i]));
+  b.primary.forEach((s: Store, i: number) => assert.ok(defined(rows[i]).startsWith(`| ${s.id} | ${s.status} | ${countOf(s)} |`), rows[i]));
   const json = JSON.parse(analyzeBundle(b, ['--json']));
   assert.strictEqual(json.evidence.rows.length, b.primary.length);
   assert.strictEqual(json.evidence.collectedAt, b.receipt.collectedAt);
-  assert.deepStrictEqual(json.evidence.rows.find((r) => r.id === 'tools-usage'), { id: 'tools-usage', status: b.primary.find((s) => s.id === 'tools-usage').status, count: 2, why: b.primary.find((s) => s.id === 'tools-usage').why || '' });
+  assert.deepStrictEqual(json.evidence.rows.find((r: Store) => r.id === 'tools-usage'), { id: 'tools-usage', status: b.primary.find((s: Store) => s.id === 'tools-usage').status, count: 2, why: b.primary.find((s: Store) => s.id === 'tools-usage').why || '' });
   const full = analyzeBundle(b, []);
   assert.ok(full.indexOf('EVIDENCE COVERAGE') > 0 && full.indexOf('EVIDENCE COVERAGE') < full.indexOf('\nTOKENS'), 'the full report: before TOKENS');
 });
 
 test('Evidence coverage names the files a store withheld', (t) => {
   // a plan the session wrote that binds a credential-named key: the docs row keeps its status, its why says one denied
-  const b = collectedBundle(t, { before: (fx) => fx.write(path.join(fx.docsRoot, 'work', 'plans', 'p.md'), `# plan\n${'API_' + 'TOKEN'}=${'abcd' + '1234'}\n`) });
-  assert.ok(b.receipt.stores.some((s) => s.id === 'docs' && s.status === 'denied'), 'the fixture denies the plan');
-  const row = JSON.parse(analyzeBundle(b, ['--json'])).evidence.rows.find((r) => r.id === 'docs');
+  const b = collectedBundle(t, { before: (fx: Fixture) => fx.write(path.join(fx.docsRoot, 'work', 'plans', 'p.md'), `# plan\n${'API_' + 'TOKEN'}=${'abcd' + '1234'}\n`) });
+  assert.ok(b.receipt.stores.some((s: Store) => s.id === 'docs' && s.status === 'denied'), 'the fixture denies the plan');
+  const row = JSON.parse(analyzeBundle(b, ['--json'])).evidence.rows.find((r: Store) => r.id === 'docs');
   assert.match(row.why, /1 denied/);
 });
 
@@ -2738,7 +2751,7 @@ test('Evidence coverage says no collected.json sits beside the transcript, never
 test('the ledgers are read from the bundle by default and a flag wins', (t) => {
   const b = collectedBundle(t);
   const sid = b.fx.sid;
-  const ledgersRow = (md) => md.split('\n').find((l) => l.startsWith('| Ledgers read |'));
+  const ledgersRow = (md: string) => md.split('\n').find((l) => l.startsWith('| Ledgers read |'));
   let md = analyzeBundle(b, ['--report-md']);
   assert.strictEqual(ledgersRow(md), `| Ledgers read | tool-usage: tool-usage-${sid}.jsonl (beside the transcript); hook-blocks: hook-blocks-${sid}.jsonl (beside the transcript) |`);
   assert.match(md, /^\| Hook ledger \| joined \(2 rows\) \|$/m);
@@ -2761,7 +2774,7 @@ test('the ledgers are read from the bundle by default and a flag wins', (t) => {
 });
 
 test('the stamp falls back to the bundle\'s context/ copy', (t) => {
-  const b = collectedBundle(t, { before: (fx) => fx.write(path.join(fx.project, '.claude', 'alfred-code.stamp'), 'version: 9.9.9\nsha: 0123456789abcdef\ninstalled: 2026-10-30T00:00:00.000Z\n') });
+  const b = collectedBundle(t, { before: (fx: Fixture) => fx.write(path.join(fx.project, '.claude', 'alfred-code.stamp'), 'version: 9.9.9\nsha: 0123456789abcdef\ninstalled: 2026-10-30T00:00:00.000Z\n') });
   assert.ok(fs.existsSync(path.join(b.out, 'context', 'alfred-code.stamp')), 'the collector copied the stamp');
   fs.rmSync(b.fx.project, { recursive: true, force: true });   // the transcript's cwd is gone from this machine
   const md = analyzeBundle(b, ['--report-md']);
@@ -2772,12 +2785,12 @@ test('the stamp falls back to the bundle\'s context/ copy', (t) => {
 test('the rollup over a collected bundle\'s parent counts one session', (t) => {
   const b = collectedBundle(t);
   const got = run([path.dirname(b.out)]);
-  assert.deepStrictEqual(got.sessions.map((s) => s.session), [b.fx.sid]);
+  assert.deepStrictEqual(got.sessions.map((s: { session: string }) => s.session), [b.fx.sid]);
 });
 
 test('Evidence coverage prints the store totals, and a verdict quoting them is clean', (t) => {
   const b = collectedBundle(t);
-  const absent = b.primary.filter((s) => s.status === 'absent').length;
+  const absent = b.primary.filter((s: Store) => s.status === 'absent').length;
   const totals = `${b.primary.length} stores, ${b.primary.length - absent} found, ${absent} absent`;
   assert.ok(analyzeBundle(b, []).includes(`collected ${b.receipt.collectedAt} - ${totals}`), 'the full report');
   const report = path.join(b.out, 'report-usage.md');
@@ -2791,11 +2804,11 @@ test('Evidence coverage prints the store totals, and a verdict quoting them is c
 
 test('--check-report is clean on a report quoting the coverage numbers', (t) => {
   // 37 tool results beside the fixture's two files: a count no other machine row prints
-  const b = collectedBundle(t, { before: (fx) => { for (let i = 0; i < 37; i++) fx.write(path.join(fx.folder, fx.sid, 'tool-results', `x${i}.txt`), 'r'); } });
+  const b = collectedBundle(t, { before: (fx: Fixture) => { for (let i = 0; i < 37; i++) fx.write(path.join(fx.folder, fx.sid, 'tool-results', `x${i}.txt`), 'r'); } });
   const report = path.join(b.out, 'report-usage.md');
   analyzeBundle(b, ['--report-md', '--out', report]);
   const md = fs.readFileSync(report, 'utf8');
-  const folder = b.primary.find((s) => s.id === 'session-folder');
+  const folder = b.primary.find((s: Store) => s.id === 'session-folder');
   assert.strictEqual(countOf(folder), 39);
   const verdict = `## Verdict\n\nThe session folder held ${countOf(folder)} files (Evidence coverage row session-folder).\n`;
   fs.writeFileSync(report, `${md.slice(0, md.indexOf('## Waste analysis - FILL IN'))}${verdict}`);
@@ -2831,17 +2844,17 @@ test('--check-report reads no number out of a UUID, a hex hash or a name it is g
 // copied, while the bundle's own collected.json says it was withheld - the report quoted the wrong one.
 test('--receipt names the bundle\'s collected.json over the copy beside the transcript', (t) => {
   const b = collectedBundle(t);
-  const { parseArgs, collect } = require('./collect-session-command.mts');
+  const { parseArgs, collect } = require('./collect-session-command.mts') as typeof import('./collect-session-command.mts');
   const held = path.join(b.fx.root, 'bundles-withheld', b.fx.sid);
   const r = collect(parseArgs([b.fx.transcript, '--out', held, '--tmp', b.fx.tmp, '--text', 'withhold']), { env: b.fx.env, now: b.fx.now });
   assert.strictEqual(r.code, 0, r.message);
   const heldReceipt = path.join(held, 'collected.json');
-  const want = JSON.parse(fs.readFileSync(heldReceipt, 'utf8')).stores.filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i);
-  assert.ok(want.some((s, i) => s.status !== b.primary[i].status), 'the two receipts differ, so the test can tell them apart');
+  const want = JSON.parse(fs.readFileSync(heldReceipt, 'utf8')).stores.filter((s: Store, i: number, all: Store[]) => all.findIndex((x: Store) => x.id === s.id) === i);
+  assert.ok(want.some((s: Store, i: number) => s.status !== b.primary[i].status), 'the two receipts differ, so the test can tell them apart');
   const rows = JSON.parse(analyzeBundle(b, ['--json', '--receipt', heldReceipt])).evidence.rows;
-  assert.deepStrictEqual(rows.map((x) => [x.id, x.status]), want.map((s) => [s.id, s.status]));
+  assert.deepStrictEqual(rows.map((x: Store) => [x.id, x.status]), want.map((s: Store) => [s.id, s.status]));
   const beside = JSON.parse(analyzeBundle(b, ['--json'])).evidence.rows;
-  assert.deepStrictEqual(beside.map((x) => [x.id, x.status]), b.primary.map((s) => [s.id, s.status]), 'with no flag, the copy beside the transcript');
+  assert.deepStrictEqual(beside.map((x: Store) => [x.id, x.status]), b.primary.map((s: Store) => [s.id, s.status]), 'with no flag, the copy beside the transcript');
   const missing = path.join(b.fx.root, 'nope.json');
   assert.match(analyzeBundle(b, ['--report-md', '--receipt', missing]), /^--receipt \S*nope\.json not found - stores beyond the transcript are unknown$/m);
   const garbage = path.join(b.fx.root, 'garbage.json');
@@ -2868,28 +2881,25 @@ test('4c usage: the store rules join the inventory, a loader block names its rul
     line({ type: 'attachment', timestamp: '2026-07-15T07:00:03.000Z', attachment: { type: 'nested_memory', path: `${root}/.claude/rules/demo-conventions.md`, displayPath: '.claude/rules/demo-conventions.md', content: { type: 'Project', content: 'body' } } }),
   ].join(''));
   const { inventory } = run([file, '--inventory', claude, '--plugins', pluginsFile]);
-  assert.deepStrictEqual(invRow(inventory.rules, 'store-always.md').how, ['rule loader block x1'], 'one block per rule, a continued heading not counted again');
-  assert.deepStrictEqual(invRow(inventory.rules, 'store-scoped.md').how, ['shell-route notice x1'], 'a notice naming a store path');
-  assert.deepStrictEqual(invRow(inventory.rules, 'demo-conventions.md').how, ['attached (transcript record) x1'], 'a native load still counts');
-  for (const n of ['store-scoped.md', 'demo-conventions.md']) assert.strictEqual(inventory.rules.filter((r) => r.name === n).length, 1, `${n} once`);
+  assert.deepStrictEqual(defined(invRow(inventory.rules, 'store-always.md')).how, ['rule loader block x1'], 'one block per rule, a continued heading not counted again');
+  assert.deepStrictEqual(defined(invRow(inventory.rules, 'store-scoped.md')).how, ['shell-route notice x1'], 'a notice naming a store path');
+  assert.deepStrictEqual(defined(invRow(inventory.rules, 'demo-conventions.md')).how, ['attached (transcript record) x1'], 'a native load still counts');
+  for (const n of ['store-scoped.md', 'demo-conventions.md']) assert.strictEqual(inventory.rules.filter((r: { name: string }) => r.name === n).length, 1, `${n} once`);
 });
 
 // --- W2 Task 2: the analyzer reads the usage scope (scripts/usage-scope.mts) ---
 
-const usageFx = require('./usage-fixture.mts');
-const { usageScope } = require('./usage-scope.mts');
-const { startFolderOf, sessionsOf } = require('./analyze-usage.js');
 const SCOPE_HEAD = 1048576;
 
 // The analyzer as a command, in `cwd` (a folder of the tree), on the tree's own config dir and HOME.
-function usageCli(t, cwd, args, after = {}) {
+function usageCli(t: Tree, cwd: string, args: string[], after: Record<string, string> = {}) {
   const env = { ...process.env, ...t.env };
   for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_') || k === 'CLAUDE_CODE_SESSION_ID') delete env[k];
   Object.assign(env, after);
   try {
     const out = execFileSync('node', [SCRIPT, ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     return { code: 0, out, err: '' };
-  } catch (e) { return { code: e.status, out: String(e.stdout || ''), err: String(e.stderr || '') }; }
+  } catch (e) { const failure = e as { status: number | null; stdout?: unknown; stderr?: unknown }; return { code: failure.status, out: String(failure.stdout || ''), err: String(failure.stderr || '') }; }
 }
 const scopeTree = (extra = {}) => usageFx.tree({
   ws: { stamp: true, git: true, record: { role: 'root', children: ['api', 'web'] } },
@@ -2905,7 +2915,7 @@ test('startFolderOf: the first cwd row, head lines without one skipped', () => {
 
 test('startFolderOf: an empty file, a missing file, one torn line and no cwd row are null, no throw', () => {
   const dir = tmp();
-  const put = (name, text) => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
+  const put = (name: string, text: string) => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
   assert.strictEqual(startFolderOf(put('empty.jsonl', '')), null);
   assert.strictEqual(startFolderOf(path.join(dir, 'missing.jsonl')), null);
   assert.strictEqual(startFolderOf(put('torn.jsonl', '{"type":"user","cwd":"/x')), null);
@@ -2915,13 +2925,13 @@ test('startFolderOf: an empty file, a missing file, one torn line and no cwd row
 
 test('startFolderOf: a first cwd row ending at the head bound, one byte under and one over: found, found, null', () => {
   const dir = tmp();
-  const rowOf = (len) => {
+  const rowOf = (len: number) => {
     const bare = JSON.stringify({ type: 'user', cwd: '/w/été', pad: '' });
     const row = JSON.stringify({ type: 'user', cwd: '/w/été', pad: 'a'.repeat(len - Buffer.byteLength(bare)) });
     assert.strictEqual(Buffer.byteLength(row), len);
     return row;
   };
-  const at = (len) => { const f = path.join(dir, `b${len}.jsonl`); fs.writeFileSync(f, rowOf(len) + '\n' + line({ type: 'mode' })); return startFolderOf(f); };
+  const at = (len: number) => { const f = path.join(dir, `b${len}.jsonl`); fs.writeFileSync(f, rowOf(len) + '\n' + line({ type: 'mode' })); return startFolderOf(f); };
   assert.deepStrictEqual([at(SCOPE_HEAD), at(SCOPE_HEAD - 1), at(SCOPE_HEAD + 1)], ['/w/été', '/w/été', null]);
   // 3.12 #9: a row ending at one read step, one byte under and one over - and a file with no newline at all
   assert.deepStrictEqual([at(65536), at(65535), at(65537)], ['/w/été', '/w/été', '/w/été']);
@@ -2935,8 +2945,8 @@ test('startFolderOf: a first cwd row in the first 64 KB costs no larger read, wh
   const f = path.join(dir, 'big.jsonl');
   fs.writeFileSync(f, line({ type: 'mode' }) + line({ type: 'user', cwd: '/w/a' }) + 'x'.repeat(3 * SCOPE_HEAD) + '\n');
   const real = fs.readSync;
-  const asked = [];
-  fs.readSync = (fd, buf, off, len, pos) => { asked.push(len); return real(fd, buf, off, len, pos); };
+  const asked: number[] = [];
+  fs.readSync = ((fd: number, buf: NodeJS.ArrayBufferView, off: number, len: number, pos: fs.ReadPosition | null): number => { asked.push(len); return real(fd, buf, off, len, pos); }) as typeof fs.readSync;
   try { assert.strictEqual(startFolderOf(f), '/w/a'); } finally { fs.readSync = real; }
   assert.ok(asked.length && asked.reduce((a, b) => a + b, 0) <= 65536, asked.join(','));
 });
@@ -2951,7 +2961,7 @@ test('sessionsOf: two members sharing one folder each keep their own', () => {
   const b = usageFx.session(t, t('w/web/admin'), 's-slash');
   assert.strictEqual(path.dirname(a), path.dirname(b), 'one folder');
   const got = sessionsOf(usageScope(t('w'), { env: t.env }));
-  const files = (rel) => got.members.find((m) => m.rel === rel).files;
+  const files = (rel: string) => defined(got.members.find((m) => m.rel === rel)).files;
   assert.deepStrictEqual([files('web-admin'), files('web/admin'), got.other], [[a], [b], 0]);
 });
 
@@ -2963,7 +2973,7 @@ test('sessionsOf: an outsider\'s transcript in a member\'s folder counts once as
   const own = usageFx.session(t, t('w/app/old'), 's-own');
   usageFx.session(t, path.join(t('w'), 'app-old'), 's-out');
   const got = sessionsOf(usageScope(t('w'), { env: t.env }));
-  assert.deepStrictEqual([got.members.find((m) => m.rel === 'app/old').files, got.other], [[own], 1]);
+  assert.deepStrictEqual([defined(got.members.find((m) => m.rel === 'app/old')).files, got.other], [[own], 1]);
 });
 
 test('sessionsOf: a transcript with no cwd row is the first member\'s by rel whose folder holds it', () => {
@@ -2975,8 +2985,8 @@ test('sessionsOf: a transcript with no cwd row is the first member\'s by rel who
   usageFx.session(t, t('w/web/admin'), 's-slash');
   const bare = usageFx.session(t, t('w/web-admin'), 's-none', { rows: [{ type: 'user', message: { content: 'x' } }] });
   const got = sessionsOf(usageScope(t('w'), { env: t.env }));
-  assert.ok(got.members.find((m) => m.rel === 'web-admin').files.includes(bare));
-  assert.ok(!got.members.find((m) => m.rel === 'web/admin').files.includes(bare));
+  assert.ok(defined(got.members.find((m) => m.rel === 'web-admin')).files.includes(bare));
+  assert.ok(!defined(got.members.find((m) => m.rel === 'web/admin')).files.includes(bare));
 });
 
 test('sessionsOf: a cwd in another letter case, and one through a symlinked folder, is still the member\'s', () => {
@@ -2989,7 +2999,7 @@ test('sessionsOf: a cwd in another letter case, and one through a symlinked fold
     files.push(usageFx.session(t, t('ws/api'), 's-link', { cwd: link }));
   }
   const got = sessionsOf(usageScope(t('ws'), { env: t.env }));
-  for (const f of files) assert.ok(got.members.find((m) => m.rel === 'api').files.includes(f), f);
+  for (const f of files) assert.ok(defined(got.members.find((m) => m.rel === 'api')).files.includes(f), f);
   assert.strictEqual(got.other, 0);
 });
 
@@ -3015,7 +3025,7 @@ test('--scope: the lines of a root with two children, one gone child and one out
 });
 
 test('--scope at a root whose one child is left out: ignored, gone, naming another parent', () => {
-  const cases = [
+  const cases: [TreeSpec, string][] = [
     [{ one: { stamp: true, git: true, record: { role: 'root', ignoredChildren: ['legacy'] } }, 'one/legacy': { stamp: true, git: true } }, 'left-out: legacy\tignored'],
     [{ one: { stamp: true, git: true, record: { role: 'root', children: ['old'] } } }, 'left-out: old\tgone'],
     [{ one: { stamp: true, git: true, record: { role: 'root', children: ['x'] } }, 'one/x': { stamp: true, git: true } }, 'left-out: x\tnames another parent'],
@@ -3044,7 +3054,7 @@ test('--scope leaves the live session and each --exclude-session out of the coun
   ].join('\n'));
   // the rollup's own count per project agrees
   const json = JSON.parse(rollupCli(t, t('ws'), ['--json', '--exclude-session', 's-skip'], { CLAUDE_CODE_SESSION_ID: 's-live' }));
-  assert.deepStrictEqual(json.projects.map((p) => p.sessions), [1, 1, 0]);
+  assert.deepStrictEqual(json.projects.map((p: { sessions: number }) => p.sessions), [1, 1, 0]);
 });
 
 test('--scope with a folder named: exit 1 with the usage lines, nothing on stdout', () => {
@@ -3057,7 +3067,8 @@ test('--scope with a folder named: exit 1 with the usage lines, nothing on stdou
 
 test('--scope prints no row text and reads heads only', () => {
   const t = scopeTree();
-  for (const [rel, sid] of [['ws', 's0'], ['ws/api', 's1']]) {
+  const scopeSessions: [string, string][] = [['ws', 's0'], ['ws/api', 's1']];
+  for (const [rel, sid] of scopeSessions) {
     const f = usageFx.session(t, t(rel), sid, { rows: [{ type: 'user', cwd: t(rel), message: { role: 'user', content: 'W2-TEXT-MARK prompt' } }] });
     fs.appendFileSync(f, 'x'.repeat(2 * 1048576));
   }
@@ -3115,29 +3126,29 @@ function rollupTree(extra = {}, members = ['ws', 'ws/api', 'ws/web']) {
   for (const rel of members) for (const n of [1, 2]) usageFx.session(t, t(rel), `s-${rel.replace('/', '-')}-${n}`, { at: Date.parse('2026-11-01T00:00:00.000Z') + 3600000 * ++hour });
   return t;
 }
-const rollupCli = (t, cwd, args, env = {}) => {
+const rollupCli = (t: Tree, cwd: string, args: string[], env: Record<string, string> = {}) => {
   const r = usageCli(t, cwd, args, env);
   assert.strictEqual(r.code, 0, r.err);
   return r.out;
 };
-const afterTotal = (out) => out.slice(out.search(/^\s+TOTAL /m));
-const inventoryBlocks = (out) => out.split(/\n(?=INVENTORY vs USE)/).slice(1);
+const afterTotal = (out: string) => out.slice(out.search(/^\s+TOTAL /m));
+const inventoryBlocks = (out: string) => out.split(/\n(?=INVENTORY vs USE)/).slice(1);
 
 test('rollup at a root: a project column, three SUBTOTAL rows, one TOTAL equal to their sum', () => {
   const t = rollupTree();
   const out = rollupCli(t, t('ws'), []);
   const lines = out.split('\n');
-  assert.match(lines[0], /^project +session /);
+  assert.match(defined(lines[0]), /^project +session /);
   assert.match(out, /^api +s-ws-api-1 /m);
   assert.match(out, /^\. +s-ws-1 /m);
   const subs = lines.filter((l) => /^\s+SUBTOTAL /.test(l)).map((l) => l.trim().split(/\s+/)[1]);
   assert.deepStrictEqual(subs, ['.', 'api', 'web']);
-  const at = (re) => lines.findIndex((l) => re.test(l));
+  const at = (re: RegExp) => lines.findIndex((l) => re.test(l));
   assert.ok(at(/^\s+SUBTOTAL web/) < at(/^\s+TOTAL /) && at(/^\s+SUBTOTAL \./) > at(/s-ws-web-1/));
   const json = JSON.parse(rollupCli(t, t('ws'), ['--json']));
-  const sum = (k) => json.projects.reduce((n, p) => n + p.total[k], 0);
+  const sum = (k: string) => json.projects.reduce((n: number, p: { total: Record<string, number> }) => n + defined(p.total[k]), 0);
   assert.deepStrictEqual([sum('output'), sum('msgs')], [json.total.output, json.total.msgs]);
-  assert.ok(Math.abs(json.projects.reduce((n, p) => n + (p.cost || 0), 0) - (json.cost || 0)) < 1e-9);
+  assert.ok(Math.abs(json.projects.reduce((n: number, p: { cost?: number }) => n + (p.cost || 0), 0) - (json.cost || 0)) < 1e-9);
 });
 
 test('rollup at a root: a left out line naming a gone child and an ignored project', () => {
@@ -3155,7 +3166,7 @@ test('rollup at a root: a member with no transcript folder has a SUBTOTAL row of
 });
 
 test('rollup at a root whose one child is left out: today\'s shape, then left out: <rel> (<why>)', () => {
-  const cases = [
+  const cases: [TreeSpec, string][] = [
     [{ one: { stamp: true, git: true, record: { role: 'root', ignoredChildren: ['legacy'] } }, 'one/legacy': { stamp: true, git: true } }, 'legacy (ignored)'],
     [{ one: { stamp: true, git: true, record: { role: 'root', children: ['old'] } } }, 'old (gone)'],
     [{ one: { stamp: true, git: true, record: { role: 'root', children: ['x'] } }, 'one/x': { stamp: true, git: true } }, 'x (names another parent)'],
@@ -3164,7 +3175,7 @@ test('rollup at a root whose one child is left out: today\'s shape, then left ou
     const t = usageFx.tree(spec);
     usageFx.session(t, t('one'), 's-one');
     const out = rollupCli(t, t('one'), []);
-    assert.match(out.split('\n')[0], /^ {2}session /, want);
+    assert.match(defined(out.split('\n')[0]), /^ {2}session /, want);
     assert.ok(!/SUBTOTAL/.test(out), want);
     assert.ok(afterTotal(out).split('\n').includes(`left out: ${want}`), out);
     const json = JSON.parse(rollupCli(t, t('one'), ['--json']));
@@ -3176,20 +3187,21 @@ test('--json at a root: project on each session, projects of three, leftOut, and
   const t = rollupTree();
   usageFx.session(t, t('ws/api'), 's-ws-api-3');
   const json = JSON.parse(rollupCli(t, t('ws'), ['--json']));
-  assert.ok(json.sessions.every((s) => typeof s.project === 'string'));
-  assert.deepStrictEqual(json.projects.map((p) => p.rel), ['.', 'api', 'web']);
+  assert.ok(json.sessions.every((s: { project?: unknown }) => typeof s.project === 'string'));
+  assert.deepStrictEqual(json.projects.map((p: { rel: string }) => p.rel), ['.', 'api', 'web']);
   assert.deepStrictEqual([json.leftOut, json.otherStartFolder, json.inventory], [[], 0, null]);
   const scoped = Object.fromEntries(rollupCli(t, t('ws'), ['--scope']).split('\n').filter((l) => l.startsWith('project: ')).map((l) => [l.slice(9).split('\t')[0], Number(l.split('\t')[2])]));
-  assert.deepStrictEqual(Object.fromEntries(json.projects.map((p) => [p.rel, p.sessions])), scoped);
+  assert.deepStrictEqual(Object.fromEntries(json.projects.map((p: { rel: string; sessions: number }) => [p.rel, p.sessions])), scoped);
   assert.deepStrictEqual(scoped, { '.': 2, api: 3, web: 2 });
 });
 
 test('rollup inside a child, and in a standalone project: no project column, no SUBTOTAL, its own sessions alone', () => {
   const t = rollupTree({ solo: { stamp: true, git: true } });
   usageFx.session(t, t('solo'), 's-solo');
-  for (const [rel, own, not] of [['ws/api', 's-ws-api-1', 's-ws-1'], ['solo', 's-solo', 's-ws-api-1']]) {
+  const ownSessions: [string, string, string][] = [['ws/api', 's-ws-api-1', 's-ws-1'], ['solo', 's-solo', 's-ws-api-1']];
+  for (const [rel, own, not] of ownSessions) {
     const out = rollupCli(t, t(rel), []);
-    assert.match(out.split('\n')[0], /^ {2}session /, rel);
+    assert.match(defined(out.split('\n')[0]), /^ {2}session /, rel);
     assert.ok(out.includes(own) && !out.includes(not) && !/SUBTOTAL/.test(out), rel);
   }
 });
@@ -3200,10 +3212,10 @@ test('rollup at a root: the live session and --exclude-session are left out in e
   assert.ok(!/^\S+ +s-ws-api-1 /m.test(out) && !/^\S+ +s-ws-web-2 /m.test(out), out);
   assert.match(out, /^excluded 2 sessions: /m);
   const json = JSON.parse(rollupCli(t, t('ws'), ['--json', '--exclude-session', 's-ws-web-2'], { CLAUDE_CODE_SESSION_ID: 's-ws-api-1' }));
-  assert.deepStrictEqual(json.projects.map((p) => p.sessions), [2, 1, 1]);
+  assert.deepStrictEqual(json.projects.map((p: { sessions: number }) => p.sessions), [2, 1, 1]);
 });
 
-const putSkill = (dir, name) => {
+const putSkill = (dir: string, name: string) => {
   fs.mkdirSync(path.join(dir, '.claude', 'skills', name), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: Use when testing.\n---\nbody\n`);
 };
@@ -3213,8 +3225,8 @@ test('inventory at a root: three blocks, each first line carrying its rel; a ski
   putSkill(t('ws/api'), 'api-only');
   putSkill(t('ws'), 'root-own');
   const blocks = inventoryBlocks(rollupCli(t, t('ws'), []));
-  assert.deepStrictEqual(blocks.map((b) => b.split('\n')[0].slice(0, 'INVENTORY vs USE [api]'.length).replace(/ \(.*$/, '')), ['INVENTORY vs USE [.]', 'INVENTORY vs USE [api]', 'INVENTORY vs USE [web]']);
-  assert.ok(blocks[1].includes('api-only') && !blocks[0].includes('api-only') && !blocks[2].includes('api-only'));
+  assert.deepStrictEqual(blocks.map((b: string) => defined(b.split('\n')[0]).slice(0, 'INVENTORY vs USE [api]'.length).replace(/ \(.*$/, '')), ['INVENTORY vs USE [.]', 'INVENTORY vs USE [api]', 'INVENTORY vs USE [web]']);
+  assert.ok(defined(blocks[1]).includes('api-only') && !defined(blocks[0]).includes('api-only') && !defined(blocks[2]).includes('api-only'));
   // status cuts from the first `INVENTORY vs USE` line to the end: every block opens on one.
   assert.strictEqual(blocks.length, 3);
 });
@@ -3225,13 +3237,13 @@ test('inventory at a root: a member with no session still gets its block, every 
   const out = rollupCli(t, t('ws'), []);
   const blocks = inventoryBlocks(out);
   assert.strictEqual(blocks.length, 3, out);
-  assert.match(blocks[2].split('\n')[0], /^INVENTORY vs USE \[web\] \(what the install HAS - no session of this project in the run, so nothing was touched\)$/);
-  assert.match(blocks[2], /^ {2}SKILLS - used 0 of 1 installed$/m);
-  assert.match(blocks[2], /^ {4}unused \(1\): web-only$/m);
-  assert.ok(!blocks[0].includes('web-only') && !blocks[1].includes('web-only'));
+  assert.match(defined(defined(blocks[2]).split('\n')[0]), /^INVENTORY vs USE \[web\] \(what the install HAS - no session of this project in the run, so nothing was touched\)$/);
+  assert.match(defined(blocks[2]), /^ {2}SKILLS - used 0 of 1 installed$/m);
+  assert.match(defined(blocks[2]), /^ {4}unused \(1\): web-only$/m);
+  assert.ok(!defined(blocks[0]).includes('web-only') && !defined(blocks[1]).includes('web-only'));
   const json = JSON.parse(rollupCli(t, t('ws'), ['--json']));
-  const web = json.projects.find((p) => p.rel === 'web');
-  assert.deepStrictEqual([web.sessions, web.inventory.source.sessions, web.inventory.skills.map((s) => [s.name, s.used])], [0, 0, [['web-only', 'no']]]);
+  const web = json.projects.find((p: { rel: string }) => p.rel === 'web');
+  assert.deepStrictEqual([web.sessions, web.inventory.source.sessions, web.inventory.skills.map((s: { name: string; used: unknown }) => [s.name, s.used])], [0, 0, [['web-only', 'no']]]);
 });
 
 test('inventory, one project: the block\'s first line is today\'s', () => {
@@ -3239,14 +3251,14 @@ test('inventory, one project: the block\'s first line is today\'s', () => {
   putSkill(t('ws/api'), 'api-only');
   const blocks = inventoryBlocks(rollupCli(t, t('ws/api'), []));
   assert.strictEqual(blocks.length, 1);
-  assert.match(blocks[0].split('\n')[0], /^INVENTORY vs USE \(what the install HAS/);
+  assert.match(defined(defined(blocks[0]).split('\n')[0]), /^INVENTORY vs USE \(what the install HAS/);
 });
 
 test('--inventory <dir> at a root names the start project\'s set alone', () => {
   const t = rollupTree();
   putSkill(t('ws/api'), 'api-only');
   const blocks = inventoryBlocks(rollupCli(t, t('ws'), ['--inventory', path.join(t('ws/api'), '.claude')]));
-  assert.ok(blocks[0].includes('api-only') && blocks[1].includes('api-only') && !blocks[2].includes('api-only'), blocks.join('\n----\n'));
+  assert.ok(defined(blocks[0]).includes('api-only') && defined(blocks[1]).includes('api-only') && !defined(blocks[2]).includes('api-only'), blocks.join('\n----\n'));
 });
 
 test('chain rules: a joined child\'s rules layer holds a rule only its root\'s store holds, not one it ignores; a standalone project\'s is unchanged', () => {
@@ -3259,7 +3271,7 @@ test('chain rules: a joined child\'s rules layer holds a rule only its root\'s s
   fs.writeFileSync(path.join(store, 'root-only.md'), '# root only\n');
   fs.writeFileSync(path.join(store, 'root-ignored.md'), '# ignored\n');
   fs.writeFileSync(path.join(store, 'root-scoped.md'), '---\npaths:\n  - "src/**"\n---\n# scoped\n');
-  const rules = (rel) => JSON.parse(rollupCli(t, t(rel), ['--json'])).inventory.rules.map((r) => r.name);
+  const rules = (rel: string) => JSON.parse(rollupCli(t, t(rel), ['--json'])).inventory.rules.map((r: { name: string }) => r.name);
   const api = rules('ws/api');
   assert.ok(api.includes('root-only.md') && api.includes('root-scoped.md') && !api.includes('root-ignored.md'), api.join(','));
   fs.mkdirSync(path.join(t('solo'), '.claude', 'rules'), { recursive: true });
@@ -3272,7 +3284,7 @@ test('chain rules: a joined child\'s rules layer holds a rule only its root\'s s
 
 // The root `ws` with `api` and `web`; `claims[rel]` unexcused unrun done claims in one session of that member, its
 // ledger in the member's own statistics/hook-blocks.
-function adviceTree(claims, extra = {}) {
+function adviceTree(claims: Record<string, number>, extra: TreeSpec = {}) {
   const t = scopeTree(extra);
   for (const [rel, n] of Object.entries(claims)) {
     const sid = `adv-${rel.replace('/', '-')}`;
@@ -3283,12 +3295,12 @@ function adviceTree(claims, extra = {}) {
   }
   return t;
 }
-const advice = (t, rel, extra = []) => {
+const advice = (t: Tree, rel: string, extra: string[] = []) => {
   const r = usageCli(t, t(rel), ['--turn-check-advice', '.', ...extra], { CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: '' });
   assert.strictEqual(r.code, 0, r.err);
   return r.out;
 };
-const adviseRe = (n) => new RegExp(`turn-check: advise - ${n} done claims over an edit`);
+const adviseRe = (n: number) => new RegExp(`turn-check: advise - ${n} done claims over an edit`);
 
 test('advice started in a sub-folder of the root reads the root\'s own ledgers, as at the root (review #1)', () => {
   const t = adviceTree({ ws: 4 });
@@ -3302,10 +3314,10 @@ test('advice at a root: a member at the threshold prints its row prefixed with i
   const t = adviceTree({ ws: 4, 'ws/api': 3, 'ws/web': 2 });
   const lines = advice(t, 'ws').trim().split('\n');
   assert.strictEqual(lines.length, 2, lines.join('\n'));
-  assert.ok(lines[0].startsWith('.: ') && adviseRe(4).test(lines[0]), lines[0]);
-  assert.ok(lines[1].startsWith('api: ') && adviseRe(3).test(lines[1]), lines[1]);
+  assert.ok(defined(lines[0]).startsWith('.: ') && adviseRe(4).test(defined(lines[0])), lines[0]);
+  assert.ok(defined(lines[1]).startsWith('api: ') && adviseRe(3).test(defined(lines[1])), lines[1]);
   const json = JSON.parse(advice(t, 'ws', ['--json']));
-  assert.deepStrictEqual(json.map((a) => [a.project, a.unchecked, a.advise]), [['.', 4, true], ['api', 3, true], ['web', 2, false]]);
+  assert.deepStrictEqual(json.map((a: { project: unknown; unchecked: unknown; advise: unknown }) => [a.project, a.unchecked, a.advise]), [['.', 4, true], ['api', 3, true], ['web', 2, false]]);
 });
 
 test('advice reads the switch per project: a child\'s own .variables, and a 1 read from the root\'s', () => {
@@ -3348,7 +3360,7 @@ test('advice: a member with no transcript folder gives no row and no throw', () 
 // --- W2 Task 6b: the probe lines per project and the seat file's root ---
 
 // A session started in `rel` whose one Bash run `r-<sid>` went red; `cwd: false` drops every cwd field.
-function redSession(t, rel, sid, { cwd = true } = {}) {
+function redSession(t: Tree, rel: string, sid: string, { cwd = true }: { cwd?: boolean } = {}) {
   const at = '2026-11-01T10:00:00.000Z';
   const c = cwd ? { cwd: t(rel) } : {};
   return usageFx.session(t, t(rel), sid, { rows: [
@@ -3358,16 +3370,16 @@ function redSession(t, rel, sid, { cwd = true } = {}) {
     { type: 'user', timestamp: at, ...c, sessionId: sid, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `r-${sid}`, content: 'Exit code 1', is_error: true }] } },
   ] });
 }
-const putSeat = (dir, preload) => {
+const putSeat = (dir: string, preload: boolean) => {
   fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'agents', 'fixer.md'), `---\nname: fixer\ndescription: x\n${preload ? 'skills:\n  - habits-root-cause\n' : ''}---\nbody\n`);
 };
-const putFolderSeat = (dir, preload) => {
+const putFolderSeat = (dir: string, preload: boolean) => {
   fs.mkdirSync(path.join(dir, '.claude', 'agents', 'fixer'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'agents', 'fixer', 'fixer.md'), `---\nname: fixer\ndescription: x\n${preload ? 'skills:\n  - habits-root-cause\n' : ''}---\nbody\n`);
 };
-const putLedger = (dir, sid, rows) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${sid}.jsonl`), rows.join('')); };
-const statsOf = (root) => path.join(root, '.alfred', 'statistics', 'hook-blocks');
+const putLedger = (dir: string, sid: string, rows: string[]) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${sid}.jsonl`), rows.join('')); };
+const statsOf = (root: string) => path.join(root, '.alfred', 'statistics', 'hook-blocks');
 
 test('seat file: a child\'s session read from the root is scored against the child\'s own seat file', () => {
   const t = scopeTree();
@@ -3438,7 +3450,7 @@ test('--hook-blocks at a root: a member\'s ledger still in its pre-2.8.0 docs fo
 });
 
 test('--hook-blocks at a root: a member\'s pre-2.8.0 ledger under the docs root its own settings name is read, local first (3.12 #4)', () => {
-  const env = (p) => JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: p } });
+  const env = (p: string) => JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: p } });
   const t = rollupTree({ 'ws/api': { stamp: true, git: true, record: { parent: '..' }, settings: env('notes') } });
   putLedger(path.join(t('ws/api'), 'notes', 'hook-blocks'), 's-ws-api-2', [doneRow({}), doneRow({})]);
   assert.match(rollupCli(t, t('ws'), ['--hook-blocks', statsOf(t('ws'))]), /^api: DONE GATE \(probe\): 2 done claim\(s\)/m);
@@ -3471,7 +3483,7 @@ function perRunFixture() {
   const file = writeFixture(dir);
   const blocks = path.join(dir, 'hook-blocks');
   fs.mkdirSync(blocks);
-  const row = (extra) => line({ ts: '2026-07-15T07:00:00.000Z', hook: 'guard-cross-project-write.js', event: 'PreToolUse', tool: 'Write', reason: 'outside the project', ...extra });
+  const row = (extra: object) => line({ ts: '2026-07-15T07:00:00.000Z', hook: 'guard-cross-project-write.js', event: 'PreToolUse', tool: 'Write', reason: 'outside the project', ...extra });
   fs.writeFileSync(path.join(blocks, 'session.jsonl'),
     row({ decision: 'ask', cls: 'critical', run: 'R1' }) + row({ decision: 'ask', cls: 'critical', run: 'R1' }) +
     row({ decision: 'park', cls: 'routine', run: 'R1' }) + row({ decision: 'deny', cls: 'route', run: 'R1' }) +
@@ -3483,7 +3495,7 @@ function perRunFixture() {
 test('hook-blocks per run: a run id named like an Object member is its own run, not the prototype\'s', () => {
   const { dir, file, blocks } = perRunFixture();
   try {
-    const row = (extra) => line({ ts: '2026-07-15T07:00:00.000Z', hook: 'guard-cross-project-write.js', event: 'PreToolUse', tool: 'Write', reason: 'x', ...extra });
+    const row = (extra: object) => line({ ts: '2026-07-15T07:00:00.000Z', hook: 'guard-cross-project-write.js', event: 'PreToolUse', tool: 'Write', reason: 'x', ...extra });
     fs.writeFileSync(path.join(blocks, 'session.jsonl'), row({ decision: 'park', run: 'constructor' }) + row({ decision: 'deny', run: '__proto__' }) + row({ decision: 'ask', run: 'toString' }));
     const { hookBlocks } = run([file, '--hook-blocks', blocks]);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(hookBlocks.byRun)), {

@@ -193,7 +193,7 @@ test('the skill-authoring rule is this repo\'s own: it attaches on skill files a
     const globs = JSON.parse((rule.match(/^paths: (\[.*\])$/m) ?? [])[1] ?? '');
 
     // The attach, through the analyzer's own model of a `paths:` glob (the subset the harness honours).
-    const { globToRe } = require('./analyze-usage.js') as typeof import('./analyze-usage.js');
+    const { globToRe } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
     const attaches = (p: string) => globs.some((g: string) => globToRe(g).test(p));
     for (const p of ['stack/skills/csharp/SKILL.md', '.claude/skills/my-skill/SKILL.md', 'SKILL.md', '/work/app/skills/api/references/endpoints.md',
         'stack/skills/devops/references/compose.md', 'shared/skills/solve-task/SKILL.md.tmpl'])

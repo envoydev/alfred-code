@@ -1,6 +1,6 @@
 // Stack audit 2026-10-20, the rules track (rows numbered as the rules audit numbers them). One file for the track's
 // prose pins, so the parallel apply branches never collide in a shared test file; the analyzer's budget count is
-// pinned in analyze-usage.test.js.
+// pinned in analyze-usage.test.mts.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -98,7 +98,7 @@ test('row 4: the answer-budget entry names the rule as owner and the analyzer as
 {
     const entry = (JSON.parse(read('meta/shared-rules.json')) as { rules: { 'answer-budget': { owner: { file: string }; sites: { file: string }[]; _note: string } } }).rules['answer-budget'];
     assert.strictEqual(entry.owner.file, 'stack/rules/alfred-interaction.md');
-    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['scripts/analyze-usage.js', 'stack/hooks/communication-reminder-command.mts']);
+    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['scripts/analyze-usage-command.mts', 'stack/hooks/communication-reminder-command.mts']);
     assert.match(entry._note, /The rule is canonical/);
 });
 

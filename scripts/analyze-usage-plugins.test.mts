@@ -339,7 +339,7 @@ test('plugins: malformed registry, manifests and settings never throw, and a ses
 });
 
 test('plugins: the two normalizers - a hook command across releases, a path across spellings', () => {
-  const { hookCommandKey, samePath } = require('./analyze-usage.js') as typeof import('./analyze-usage.js');
+  const { hookCommandKey, samePath } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   assert.strictEqual(hookCommandKey('node "${CLAUDE_PLUGIN_ROOT}/stack/hooks/x.js"'), hookCommandKey('${CLAUDE_PLUGIN_ROOT}/stack/hooks/x.js'));
   assert.strictEqual(hookCommandKey('"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd"  session-start'), '$CLAUDE_PLUGIN_ROOT/hooks/run-hook.cmd session-start');
   assert.strictEqual(hookCommandKey('bash "${CLAUDE_PLUGIN_ROOT}/a.sh" "${CLAUDE_PLUGIN_ROOT}/b.py"'), '$CLAUDE_PLUGIN_ROOT/a.sh $CLAUDE_PLUGIN_ROOT/b.py');
@@ -370,7 +370,7 @@ test('plugins: a namespace no registry lists is scored in every session that use
 // Matrix F-BOM follow-up (2.1.6, V1): the enabled-plugin read of a config dir's settings goes through the shared
 // BOM-stripping reader - a BOM'd file read as no plugins, so the inventory lost every plugin's skills.
 test('plugin layers: a BOM\'d settings.json still names the enabled plugins, and a BOM plus garbage names none (V1)', () => {
-  const { loadPluginLayers } = require('./analyze-usage.js') as { loadPluginLayers: (claudeDir: string) => PluginLayers };
+  const { loadPluginLayers } = require('./analyze-usage-command.mts') as { loadPluginLayers: (claudeDir: string) => PluginLayers };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-layers-bom-'));
   const saved = process.env.CLAUDE_CONFIG_DIR;
   try {
@@ -407,7 +407,7 @@ test('plugins: a moved plugins root is read for the registry; the user settings 
 });
 
 test('plugin layers: the cache under a moved plugins root is read (CLAUDE_CODE_PLUGIN_CACHE_DIR)', () => {
-  const { loadPluginLayers } = require('./analyze-usage.js') as { loadPluginLayers: (claudeDir: string) => PluginLayers };
+  const { loadPluginLayers } = require('./analyze-usage-command.mts') as { loadPluginLayers: (claudeDir: string) => PluginLayers };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-layers-moved-'));
   const saved = [process.env.CLAUDE_CONFIG_DIR, process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR];
   try {

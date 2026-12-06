@@ -771,7 +771,7 @@ test('status: read-only from the running plugin - stamp state, health columns, u
     // Review finding 10: the transcript folder is derived by the analyzer from its own cwd, by Claude Code's rule - every
     // non-alphanumeric character a dash - and no body builds it with `pwd | sed` (Git Bash's `pwd` is not the native path
     // Claude Code names the folder from).
-    const { sessionsDirOf } = require('./analyze-usage.js') as typeof import('./analyze-usage.js');
+    const { sessionsDirOf } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
     for (const [sample, slug] of [['/Users/x/My Repo', '-Users-x-My-Repo'], ['C:\\work\\app.v2', 'C--work-app-v2'], ['/tmp/a_b-c', '-tmp-a-b-c']])
         assert.strictEqual(path.basename(sessionsDirOf(sample, '/acct')), slug, `the analyzer names ${sample}'s transcript folder by the rule`);
     for (const body of [status, cmdBody('validate')]) assert.ok(!/pwd \| sed/.test(body), 'no body derives the transcript folder in the shell');
