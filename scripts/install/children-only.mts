@@ -1,5 +1,5 @@
 // Which skills a workspace root links only for its children (root-children-only-picks). Pure: values in, names out. The
-// reader beside it (children-only-read.js) loads the catalogs and the root's files and hands them here.
+// reader beside it (children-only-read.mts) loads the catalogs and the root's files and hands them here.
 
 import path from 'node:path';
 

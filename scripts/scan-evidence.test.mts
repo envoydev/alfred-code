@@ -7,7 +7,7 @@ import { execFileSync, spawnSync, spawnSync as run } from 'node:child_process';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import { prefixHit, mergeFound, underAny, childList, withBelow } from './scan-evidence-children/merge.mts';
 import { CHILD_LINE } from './scan-evidence-children/constants.mts';
-import walkerModule from './scan-evidence.js';
+import * as walkerModule from './scan-evidence-command.mts';
 
 const SCRIPT = path.join(import.meta.dirname, 'scan-evidence.js');
 const CATALOG = path.join(import.meta.dirname, '..', 'meta', 'evidence.json');

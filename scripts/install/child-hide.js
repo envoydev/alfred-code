@@ -18,7 +18,7 @@ const stamp = require('./stamp-command.mts');
 const childKeep = require('./child-keep.mts');
 const nativeRules = require('./native-rules.js');
 const { stackSkillsOf, relOnDisk } = require('./child-skills.mts');
-const { trimWant } = require('./children-only-read.js');
+const { trimWant } = require('./children-only-read.mts');
 const childrenOnly = require('./children-only-constants.mts');
 const hide = require('../workspace-include/hide.mts');
 const brand = require('./brand.mts');
@@ -79,7 +79,7 @@ function bareKeysInEffect(ctx, names, prior)
 // The `skillOverrides` keys of the running project: { want, said }. `want` holds `'<rel>:<name>'` at 'off' (at 'on' for a trimmed skill, below) for each skill a
 // child below holds as the stack's that this run links into the root's own `.claude/skills` (`ctx.linkedSkills`, the names of
 // the link step's want - a member pick the root links is one, a store item kept for a set-aside child alone is not), and
-// `'<name>': 'name-only'` for each skill the root links only for its children (children-only-read.js); `said` its `!!` lines.
+// `'<name>': 'name-only'` for each skill the root links only for its children (children-only-read.mts); `said` its `!!` lines.
 // A child key whose skill is trimmed is wanted at 'on' while the root's bare key is in effect (`prior`, the ledger's rows of
 // settings.local.json): measured, a `<rel>:<name>` key outranks the bare key for that copy, so a root session working in the
 // child sees the child's copy in full (docs/workspace-layering-evidence.md, G5).

@@ -106,7 +106,7 @@ test('lintEvidenceCatalog passes a clean catalog and flags unknown names, unlabe
 
 test('lintEvidenceCatalog flags a signal kind the scanner does not read - a typo never matches', () => {
     const { lintEvidenceCatalog } = require('./lint-skills.js');
-    const { SIGNAL_KINDS } = require('./scan-evidence.js');
+    const { SIGNAL_KINDS } = require('./scan-evidence-command.mts');
     // `tracked` left with its one row (claude-md-management, retired in 2.0.0): a kind no row reads is dead code.
     assert.deepStrictEqual([...SIGNAL_KINDS].sort(), ['content', 'csprojContent', 'files', 'packages']);
     const rosters = { skills: new Set(), mcps: new Set(), plugins: new Set(['typescript-lsp', 'csharp-lsp']) };

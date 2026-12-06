@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import childHide from './install/child-hide.js';
-import childrenOnly from './install/children-only-read.js';
+import * as childrenOnly from './install/children-only-read.mts';
 import { NAME_ONLY, ROOT_SKILLS, trimLogLine } from './install/children-only-constants.mts';
 import * as rt from './install/runtime.mts';
 import * as settingsKeys from './install/settings-keys.mts';

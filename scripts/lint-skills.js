@@ -68,7 +68,7 @@ const { alwaysOnSurface, alwaysOnParts } = require('./always-on-surface.mts');
 const { spawnSync } = require('child_process');   // `node --check` only - node is process.execPath, never a batch file (R105)
 const rt = require('./install/runtime.mts');  // R105: every external command through the one Windows-safe spawn
 const yaml = require('js-yaml');
-const { SIGNAL_KINDS } = require('./scan-evidence.js');
+const { SIGNAL_KINDS } = require('./scan-evidence-command.mts');
 const { lintMcpToolNames, lintStaleMcpToolNames, lintServerFreeBodies } = require('./lint-mcp-tools.mts');  // checks 54, 59, 67
 
 const ROOT = path.resolve(__dirname, '..');
@@ -3276,7 +3276,7 @@ const RETIRED_AWARENESS_FILES = [
     [/(?<![\w-])alfred-architecture\.md/g, '`alfred-awareness.md`'],
 ].map(([re, use]) => [re, use, 'file']);
 const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.mts$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
-    '^stack/skills/capture-awareness/scripts/awareness-state(-command\\.mts|\\.js)$', '^scripts/scan-evidence\\.js$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
+    '^stack/skills/capture-awareness/scripts/awareness-state(-command\\.mts|\\.js)$', '^scripts/scan-evidence(-command\\.mts|\\.js)$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
 const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.js$/;
 const RETIRED_QUALITY_WORDS = /older copy|renamed|retired|\blayout\b|legacy/i;
 const RETIRED_QUALITY_JSON = {

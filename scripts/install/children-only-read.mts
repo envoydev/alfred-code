@@ -1,40 +1,34 @@
-// @ts-check
-'use strict';
 // The root's trim keys (root-children-only-picks): reads the catalogs, the children and the root's own files, and hands them
 // to the pure verdict in children-only.mts. Returns { want: { [name]: 'name-only' }, said: [line] }. A root that is no top
 // root, a switch at `all`, no child below, a catalog that cannot be read or a walk that stopped at the depth cap gets an
 // empty `want` - and the last two say why. It never requires child-hide.js (child-skills.mts holds what both read).
 
-const fs = require('node:fs');
-const path = require('node:path');
-const ws = require('./workspace.mts');
-const childKeep = require('./child-keep.mts');
-const selection = require('./selection.mts');
-const hide = require('../workspace-include/hide.mts');
-const scanEvidence = require('../scan-evidence.js');
-const layout = require('../../stack/hooks/layout.mts');
-const { parseJson } = require('./json-file.mts');
-const { stackSkillsOf, relOnDisk } = require('./child-skills.mts');
-const { signalsOf, trimmedSkills } = require('./children-only.mts');
-const { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, sameRepoLine } = require('./children-only-constants.mts');
+import fs from 'node:fs';
+import path from 'node:path';
+import * as ws from './workspace.mts';
+import * as childKeep from './child-keep.mts';
+import * as selection from './selection.mts';
+import * as hide from '../workspace-include/hide.mts';
+import * as scanEvidence from '../scan-evidence-command.mts';
+import * as layout from '../../stack/hooks/layout.mts';
+import { parseJson } from './json-file.mts';
+import { stackSkillsOf, relOnDisk } from './child-skills.mts';
+import { signalsOf, trimmedSkills } from './children-only.mts';
+import { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, sameRepoLine } from './children-only-constants.mts';
 
-/** @typedef {{ projectRoot: string, env: NodeJS.ProcessEnv, configDir: string, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, source: { dir: string }, linkedSkills?: string[] | undefined }} Ctx - the installer run's context, as far as this file reads it */
-/** @typedef {{ want: Record<string, string>, said: string[] }} Trim */
-/** @typedef {{ evidence: Record<string, unknown>, graph: Record<string, unknown>, recommendations: Record<string, unknown> & { always?: Record<string, string[] | undefined> | undefined } }} Catalogs */
+type Ctx = { projectRoot: string, env: NodeJS.ProcessEnv, configDir: string, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, source: { dir: string }, linkedSkills?: string[] | undefined };
+type Trim = { want: Record<string, string>, said: string[] };
+type Catalogs = { evidence: Record<string, unknown>, graph: Record<string, unknown>, recommendations: Record<string, unknown> & { always?: Record<string, string[] | undefined> | undefined } };
 
-/** @type {Trim} */
-const NOTHING = Object.freeze({ want: {}, said: [] });
+const NOTHING: Trim = Object.freeze({ want: {}, said: [] });
 const SKILL_LINE = 'skill ';
 
-/** @param {Ctx} ctx @returns {string} */
-const switchOf = (ctx) => layout.variablesOf(ctx.projectRoot, { env: { ...ctx.env, CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: ctx.dataInfo.root }).values[ROOT_SKILLS.key] || ROOT_SKILLS.own;
+const switchOf = (ctx: Ctx): string => layout.variablesOf(ctx.projectRoot, { env: { ...ctx.env, CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: ctx.dataInfo.root }).values[ROOT_SKILLS.key] || ROOT_SKILLS.own;
 
 // { evidence, graph, recommendations } from the run's snapshot, or { failed: '<meta/file>' } for the first one unreadable.
-/** @param {string} sourceDir @returns {Catalogs | { failed: string }} */
-function readCatalogs(sourceDir)
+function readCatalogs(sourceDir: string): Catalogs | { failed: string }
 {
-    /** @type {Record<string, Record<string, unknown>>} */
-    const out = {};
+    const out: Record<string, Record<string, unknown>> = {};
     for (const [key, file] of Object.entries(CATALOG_FILES))
     {
         let parsed;
@@ -43,14 +37,12 @@ function readCatalogs(sourceDir)
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { failed: `${META_DIR}/${file}` };
         out[key] = parsed;
     }
-    return /** @type {Catalogs} */ (out);
+    return (out as Catalogs);
 }
 
-/** @param {string} root @param {string} file @returns {string} */
-const toPosix = (root, file) => path.relative(root, file).split(path.sep).join('/');
+const toPosix = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
 
-/** @param {Ctx} ctx @returns {Trim} */
-function trimWant(ctx)
+export function trimWant(ctx: Ctx): Trim
 {
     if (ctx.workspace && ctx.workspace.parent) return NOTHING;
     if (switchOf(ctx) === ROOT_SKILLS.all) return NOTHING;
@@ -62,8 +54,7 @@ function trimWant(ctx)
     if (sharing) return { want: {}, said: [sameRepoLine(sharing.rel)] };
     const catalogs = readCatalogs(ctx.source.dir);
     if ('failed' in catalogs) return { want: {}, said: [catalogLine(catalogs.failed)] };
-    /** @type {{ capped?: boolean }} */
-    const walkReport = {};
+    const walkReport: { capped?: boolean } = {};
     const files = scanEvidence.walk(ctx.projectRoot, null, { exclude: children.map((child) => child.rel), report: walkReport, pruneRepos: true });
     if (walkReport.capped) return { want: {}, said: [CAP_LINE] };
     const found = scanEvidence.scan(ctx.projectRoot, catalogs.evidence, null, { files });
@@ -79,5 +70,3 @@ function trimWant(ctx)
     });
     return { want: Object.fromEntries(trimmed.map((name) => [name, NAME_ONLY])), said: [] };
 }
-
-module.exports = { trimWant };
