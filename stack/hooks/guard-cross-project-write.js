@@ -505,7 +505,7 @@ function untrackedLocal(file) {
   const claude = fs.lstatSync(dir, { throwIfNoEntry: false });
   if (!claude || !claude.isDirectory() || fs.existsSync(path.join(dir, '.git'))) return false;
   if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
-  try { return require('./mode-settings.js').localGitStatus(file) === 1; } catch { return false; }
+  try { return require('./mode-settings.mts').localGitStatus(file) === 1; } catch { return false; }
 }
 // The memory folder the user's own settings name (real path), asked once: the write half's ownMemory and the read half's
 // trustedReadMemory both read it, and each ask can start git.

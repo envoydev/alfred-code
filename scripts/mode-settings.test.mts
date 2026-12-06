@@ -1,4 +1,4 @@
-// stack/hooks/mode-settings.js - the mode file's trust test (localTrust) and its one git call (localGitStatus).
+// stack/hooks/mode-settings.mts - the mode file's trust test (localTrust) and its one git call (localGitStatus).
 import test from 'node:test';
 import assert from 'node:assert';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
@@ -10,7 +10,7 @@ import { isolateHookSuite } from './hook-test-env.mts';
 
 isolateHookSuite();
 
-// The members of stack/hooks/mode-settings.js this test uses, typed by hand: the module is plain JavaScript whose inferred
+// The members of stack/hooks/mode-settings.mts this test uses, typed by hand: the module is plain JavaScript whose inferred
 // types do not hold in a test that feeds it hostile and partial input.
 interface WriteModesResult { changed: boolean; why: string; replaced: string[]; left: string[]; unignored: boolean }
 interface ModeSettings
@@ -24,7 +24,7 @@ interface ModeSettings
 }
 
 const require = createRequire(import.meta.url);
-const M = require('../stack/hooks/mode-settings.js') as ModeSettings;
+const M = require('../stack/hooks/mode-settings.mts') as ModeSettings;
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-settings-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

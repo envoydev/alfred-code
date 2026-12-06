@@ -1,5 +1,5 @@
 // Mode inheritance D2: a joined child takes the workspace member's standing auto-run, where git vouches the member's mode
-// file is that person's alone. mode-settings.js autoRunInherited, and hook-prelude.js autoRunStanding that reads it.
+// file is that person's alone. mode-settings.mts autoRunInherited, and hook-prelude.js autoRunStanding that reads it.
 import test from 'node:test';
 import { isolateHookSuite } from './hook-test-env.mts';
 import assert from 'node:assert';
@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as layout from '../stack/hooks/layout.mts';
-import M from '../stack/hooks/mode-settings.js';
+import * as M from '../stack/hooks/mode-settings.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { realLong } from './test-paths.mts';
 isolateHookSuite();

@@ -196,7 +196,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   The six mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_GUARD_LEVEL`) in the
   env of the checkout's own settings file (`layout.modeFile`: `<root>/.claude/settings.local.json`; a same-repository
   child and a worktree resolve to the top's) are the user's typed modes, and ONE writer holds them, `stack/hooks/
-  mode-settings.js writeModes(root, updates, env)`, which also writes Claude Code's `autoCompactEnabled` and
+  mode-settings.mts writeModes(root, updates, env)`, which also writes Claude Code's `autoCompactEnabled` and
   `modelSettings.<id>.autoCompactWindow` from the compact key (`1`: `true` and a window per `model-windows.json` row at
   its tier's fresh-session trigger, `compactWindowSeeds`; `0`: `false`; removed: neither) and refuses a file that is
   not valid JSON, tracked by git or unwritable. The installer (`scripts/install/modes.mts`): the settings pass sets the

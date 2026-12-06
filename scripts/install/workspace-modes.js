@@ -59,7 +59,7 @@ function chainModes(projectRoot, { env = process.env } = {})
  */
 function modeCarryOf(root, { env, values, from, modeUpdates })
 {
-    const { autoRunInherited } = require('../../stack/hooks/mode-settings.js');
+    const { autoRunInherited } = require('../../stack/hooks/mode-settings.mts');
     const standing = autoRunInherited(root, env);
     const keys = Object.keys(modeUpdates);
     const autoRunFrom = standing && standing.held === 'own' ? standing.from : null;
@@ -74,7 +74,7 @@ function modeCarryOf(root, { env, values, from, modeUpdates })
 function carryModes(root, carry, { log = () => {} } = {})
 {
     if (!carry) return [];
-    const { writeModes, WHY, said } = require('../../stack/hooks/mode-settings.js');
+    const { writeModes, WHY, said } = require('../../stack/hooks/mode-settings.mts');
     if (carry.autoRunFrom !== null)
         log(`workspace: auto-run was inherited from ${carry.autoRunFrom} - it ends here; /alfred-code:mode:auto-run on in this project keeps it`);
     const keys = Object.keys(carry.updates);

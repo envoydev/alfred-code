@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as layoutModule from '../../stack/hooks/layout.mts';
-import modeSettingsModule from '../../stack/hooks/mode-settings.js';
+import * as modeSettingsModule from '../../stack/hooks/mode-settings.mts';
 import * as jsonFile from './json-file.mts';
 
 type Env = NodeJS.ProcessEnv;

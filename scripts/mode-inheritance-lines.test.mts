@@ -9,7 +9,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { putWorkspace } from './workspace-fixture.mts';
 import { realLong } from './test-paths.mts';
-import M from '../stack/hooks/mode-settings.js';
+import * as M from '../stack/hooks/mode-settings.mts';
 isolateHookSuite();
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');

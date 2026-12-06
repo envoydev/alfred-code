@@ -2041,7 +2041,7 @@ const hiddenPrelude = () =>
     if (!hiddenHooks)
     {
         hiddenHooks = path.join(standTmp, 'hooks-without-helper');
-        fs.cpSync(HOOKS_DIR, hiddenHooks, { recursive: true, filter: (src) => path.basename(src) !== 'mode-settings.js' });
+        fs.cpSync(HOOKS_DIR, hiddenHooks, { recursive: true, filter: (src) => path.basename(src) !== 'mode-settings.mts' });
     }
     return path.join(hiddenHooks, 'hook-prelude.js');
 };

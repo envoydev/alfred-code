@@ -542,7 +542,7 @@ const standingAt = new Map();
 // The own file's 1, or a workspace member's (mode inheritance D2: a joined child that holds no value of its own).
 const heldHere = (root) =>
 {
-    try { const modes = require('./mode-settings.js'); return modes.autoRunHeld(root) === 'own' || (modes.autoRunInherited(root) || {}).held === 'own'; }
+    try { const modes = require('./mode-settings.mts'); return modes.autoRunHeld(root) === 'own' || (modes.autoRunInherited(root) || {}).held === 'own'; }
     catch { return false; }
 };
 const autoRunStanding = (root) => { if (!standingAt.has(root)) standingAt.set(root, heldHere(root)); return standingAt.get(root); };
@@ -2023,7 +2023,7 @@ function scoringSource(root, env)
 {
     try
     {
-        const entry = require('./mode-settings.js').inheritedMode(root, 'ALFRED_CODE_SCORING', env);
+        const entry = require('./mode-settings.mts').inheritedMode(root, 'ALFRED_CODE_SCORING', env);
         return entry ? `inherited from ${entry.from}` : 'env';
     }
     catch { return 'env'; }

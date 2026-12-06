@@ -491,7 +491,7 @@ const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option; only 
 // The plugin's own walks are never auto-run's (the user's ruling, 2026-11-20): the line says so for their turns.
 // A standing auto-run the checkout inherits from a workspace member's mode file (mode inheritance D3): the member's rel, else ''.
 function inheritedAutoFrom(root: string): string | undefined {
-  try { const i = (require('./mode-settings.js') as ModeSettings).autoRunInherited(root, process.env); return i && i.held === 'own' ? i.from : ''; } catch { return ''; }
+  try { const i = (require('./mode-settings.mts') as ModeSettings).autoRunInherited(root, process.env); return i && i.held === 'own' ? i.from : ''; } catch { return ''; }
 }
 const inheritedAutoLine = (from: string | undefined): string => `auto-run: on, inherited from ${from} - each ask takes its (Recommended) option; /alfred-code:mode:auto-run off here stops it for this folder`;
 const walkLine = (walk: string): string => `auto-run: on, but not for /alfred-code:${walk} - put each of its asks to the user and wait for the answer`;
@@ -502,7 +502,7 @@ function scoringPhrases(prelude: ModesPrelude, outputs: string[]): string | unde
 }
 // ' (from <rel>)' on the bare scoring line where the member's mode file holds the state it says (mode inheritance D3).
 function scoringFrom(root: string, on: boolean): string {
-  try { return (require('./mode-settings.js') as ModeSettings).fromTag(root, 'ALFRED_CODE_SCORING', on, process.env); } catch { return ''; }
+  try { return (require('./mode-settings.mts') as ModeSettings).fromTag(root, 'ALFRED_CODE_SCORING', on, process.env); } catch { return ''; }
 }
 function scoringOnLine(prelude: ModesPrelude, s: ScoringState, auto: boolean): string {
   return `scoring: on (level ${s.level}, rounds ${s.rounds}, ${s.source}${auto ? ', auto-run' : ''}) - load mode-output-scoring before releasing a ${scoringPhrases(prelude, s.outputs)}; /alfred-code:mode:scoring off stops it`;
@@ -554,7 +554,7 @@ function scoringNow(prelude: ModesPrelude, flags: ModeFlags | null, root: string
     if (level !== null && (level < 60 || level > 100)) return { ...s, flag: null, said: '[mode] the level is a whole number from 60 to 100 - nothing changed' };
     const rounds = flags.rounds ? Number(flags.rounds) : null;   // stored canonical: 03 is 3
     if (rounds !== null && (rounds < 1 || rounds > 10)) return { ...s, flag: null, said: '[mode] the rounds are a whole number from 1 to 10 - nothing changed' };
-    const ms = require('./mode-settings.js') as ModeSettings;
+    const ms = require('./mode-settings.mts') as ModeSettings;
     const r = ms.writeModes(root, { ALFRED_CODE_SCORING: flag === 'on' ? '1' : '0', ...(level ? { ALFRED_CODE_SCORING_LEVEL: String(level) } : {}), ...(rounds ? { ALFRED_CODE_SCORING_ROUNDS: String(rounds) } : {}) });
     if (r.why) return { ...s, flag: null, said: `[mode] scoring could not be saved: ${ms.WHY[r.why]} - nothing changed` };
     if (r.changed) ledgerRow({ mode: 'probe', kind: 'scoring-flag', reason: `probe: scoring ${flag} saved to the mode file`, detail: { state: flag, level, rounds } });
@@ -570,7 +570,7 @@ function guardLevelNow(prelude: ModesPrelude, flags: ModeFlags | null, root: str
     if (flags.extra) return { level: read(), said: '[mode] the guard level is high, medium or low - nothing changed' };
     const word = flags.guardLevel;
     if (!word) return { level: read(), said: `[mode] guard level is ${read().toUpperCase()}` };
-    const ms = require('./mode-settings.js') as ModeSettings;
+    const ms = require('./mode-settings.mts') as ModeSettings;
     const r = ms.writeModes(root, { ALFRED_CODE_GUARD_LEVEL: word === 'medium' ? null : word });
     if (r.why) return { level: read(), said: `[mode] guard level could not be saved: ${ms.WHY[r.why]} - nothing changed` };
     if (r.changed) ledgerRow({ mode: 'probe', kind: 'guard-level-flag', reason: `probe: guard level ${word} saved to the mode file`, detail: { level: word } });

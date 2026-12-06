@@ -50,7 +50,7 @@ const fs = require('fs');
 const nodePath = require('path');
 /** @typedef {typeof import('./layout.mts')} Layout */
 /** @typedef {typeof import('./fresh-session.js')} Fresh */
-/** @typedef {import('./mode-settings.js').WriteResult} WriteResult */
+/** @typedef {import('./mode-settings.mts').WriteResult} WriteResult */
 /** @typedef {{ old_string?: string | undefined, new_string?: string | undefined, replace_all?: boolean | undefined }} PlanEdit */
 /** @typedef {PlanEdit & { command?: string | undefined, file_path?: string | undefined, content?: string | undefined, edits?: (PlanEdit | null)[] | undefined, skill?: string | undefined, name?: string | undefined, args?: string | undefined, subagent_type?: string | undefined, prompt?: string | undefined }} ToolInput */
 /**
@@ -938,7 +938,7 @@ function modeCommand(pre, flags, root, stamp, markerFile) {
     return word ? `[mode] '${word}' is not on or off - type \`${flags.commands[0]} on\` or \`off\`` : '[mode] type the command alone on its line, then on or off';
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
-  const ms = require('./mode-settings.js');
+  const ms = require('./mode-settings.mts');
   const [input, held, envIs] = [{ ...payload, cwd: root }, ms.autoRunHeld(root), (/** @type {string} */ k) => String(pre.envOf(process.env, k) ?? '').trim()];
   const inherited = flags.mode === 'auto-run' && !held ? ms.autoRunInherited(root, process.env) : null;   // D2: read before the write below, which it never sees
   const refusal = flags.autoRun === 'on' ? pre.autoRunRefusal(input, undefined, flags) : '';   // a seat: the prompt never gets here
@@ -1686,7 +1686,7 @@ const lasts = () => { try { return /** @type {Prelude} */ (/** @type {unknown} *
 const standingHere = () => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
 // Where the standing auto-run is held, for the run contract: this folder's own mode file, or - mode inheritance D3 - the member's it inherits.
 const standingFile = () => {
-  try { const i = require('./mode-settings.js').autoRunInherited(PROJECT_ROOT(), process.env);
+  try { const i = require('./mode-settings.mts').autoRunInherited(PROJECT_ROOT(), process.env);
     if (i && i.held === 'own') return `${i.from}/.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1 - this folder inherits it`; } catch { /* the own file's wording */ }
   return '.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1';
 };
