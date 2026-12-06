@@ -2478,7 +2478,7 @@
           "marker": "receipt (habits-commit-checkpoint) is written `VERIFIED`"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit.js",
+          "file": "stack/hooks/guard-ungated-commit-command.mts",
           "marker": "VERIFIED <what was reviewed, one phrase>"
         }
       ]
@@ -2499,7 +2499,7 @@
     "commit-gate-trivial-bar": {
       "_note": "The trivial-diff exemption threshold - the hook's mechanical bar is canonical (the code enforces it); the habits-commit-checkpoint skill states the same numbers, so a threshold change re-syncs the rule.",
       "owner": {
-        "file": "stack/hooks/guard-ungated-commit.js",
+        "file": "stack/hooks/guard-ungated-commit-command.mts",
         "marker": "<= 2 files and <= 15 changed lines"
       },
       "sites": [
@@ -2521,7 +2521,7 @@
           "marker": "authorized: \"<the user's words asking for THIS commit, verbatim>\""
         },
         {
-          "file": "stack/hooks/guard-ungated-commit.js",
+          "file": "stack/hooks/guard-ungated-commit-command.mts",
           "marker": "authorized: \"<the user's words asking for THIS commit, verbatim>\""
         }
       ]
@@ -2529,7 +2529,7 @@
     "commit-gate-atomic-tolerance": {
       "_note": "DECISION: the hook ACCEPTS the atomic write+commit shape (blocking it would reject the corpus's dominant conforming pattern); the habits-commit-checkpoint skill teaches own-call receipts as the discipline and now says plainly that nothing stops the atomic shape mechanically, so the reader knows the rule is the only binding - measured: 9 of 13 commits in one session took the atomic shape, two left the receipt uncleared. A future hook tightening must update both copies.",
       "owner": {
-        "file": "stack/hooks/guard-ungated-commit.js",
+        "file": "stack/hooks/guard-ungated-commit-command.mts",
         "marker": "Blocking\n// it would reject the receipt discipline this gate exists to enforce"
       },
       "sites": [
@@ -3894,7 +3894,7 @@
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit.js",
+          "file": "stack/hooks/guard-ungated-commit-command.mts",
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         }
       ]
@@ -5747,7 +5747,7 @@
           "marker": "their own receipt, `<data root>/state/approvals/PUSH-GATE`, in the SAME five-line shape"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit.js",
+          "file": "stack/hooks/guard-ungated-commit-command.mts",
           "marker": "its own file (<data root>/state/approvals/PUSH-GATE), and `guard-ungated-commit:push` in ALFRED_CODE_HOOKS_OFF turns"
         }
       ]
@@ -6511,7 +6511,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit.js",
+          "file": "stack/hooks/guard-ungated-commit-command.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
@@ -6544,7 +6544,7 @@
           "marker": "const PEM_PRIVATE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit.js",
+          "file": "stack/hooks/guard-ungated-commit-command.mts",
           "marker": "const PEM_PRIVATE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;"
         }
       ]
@@ -8088,7 +8088,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-ungated-commit.js",
+          "file": "stack/hooks/guard-ungated-commit-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

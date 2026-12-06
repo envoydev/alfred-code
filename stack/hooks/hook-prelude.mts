@@ -2275,7 +2275,7 @@ export const declinedByUser = (result: ToolResult | null | undefined): boolean =
 // A REVIEW, whatever its spelling - the one home of these words since 2026-10-22, when the session-start guard began to
 // snapshot a review the commit guard judges. Every rename of a review (a 1.x `project-` name, the 2.0.0 `alfred-` prefix,
 // a loop's older word order) kept the words that say what it reviews, so the kind is read from those words - never from
-// a copy of the old names, which live only in the manifest's renamed map (guard-commit-gate.test.js runs each of its
+// a copy of the old names, which live only in the manifest's renamed map (guard-commit-gate.test.mts runs each of its
 // review rows through the gate). A loop needs `loop` in its name: a capture of the same words is no review.
 export const bareSkill = (s: unknown): string => String(s || '').trim().toLowerCase().replace(/^[\w-]+:/, '').replace(/^alfred-/, '');
 export function reviewKind(s: unknown): string

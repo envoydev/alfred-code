@@ -634,7 +634,7 @@ test('as a process: history-session with a stdin that never closes still exits w
 
 test('every hook suite takes the containment helper, and no suite hands a hook the temp root as its project (2.1.5 M5)', () => {
     // hook-prelude.test.mts's runHook spawned hooks with CLAUDE_PROJECT_DIR = os.tmpdir(), so every run appended
-    // block rows under $TMPDIR/<docs-path>/hook-blocks; guard-commit-gate.test.js inherited the runner's
+    // block rows under $TMPDIR/<docs-path>/hook-blocks; guard-commit-gate.test.mts inherited the runner's
     // ALFRED_CODE_DOCS_PATH and failed 8 cases inside a session. The helper's own after-hook fails a suite that
     // writes there; this pins that every suite that spawns a hook carries it.
     // The suites are DISCOVERED, never listed (a hand-kept list let a new hook suite through - the 2.1.5 hooks review):

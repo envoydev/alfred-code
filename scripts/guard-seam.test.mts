@@ -361,13 +361,13 @@ test('seam: the missing-helper reader is one text in each guard that carries it'
     assert.ok(from >= 0 && to > from, `${file} carries the reader`);
     return text.slice(from, to);
   };
-  // The typed copies (.mts) are one text. The JavaScript copy is the same code: compared once the types, the doc comments, the
+  // The two guards' typed copies (.mts) are one text. The commit guard's copy is the same code: compared once the types, the doc comments, the
   // __filename / ENTRY_FILE spelling, the parentheses and the spacing the typing adds are taken out of both.
   const typed = ['guard-catastrophic-rm-command.mts', 'guard-protected-force-push-command.mts'].map(block);
   assert.strictEqual(typed[1], typed[0], 'the typed copies are identical');
   const code = (text: string, isTyped: boolean) => (isTyped ? stripTypeScriptTypes(`${text}\n};`) : `${text}\n};`)
     .replace(/\/\*\*[^\n]*?\*\/ ?/g, '').replace(/ENTRY_FILE/g, '__filename').replace(/[\s()]/g, '');
-  assert.strictEqual(code(typed[0] ?? '', true), code(block('guard-ungated-commit.js'), false), 'the JavaScript copy is the same code');
+  assert.strictEqual(code(typed[0] ?? '', true), code(block('guard-ungated-commit-command.mts'), true), 'the commit guard\'s copy is the same code');
 });
 test('seam: without shell-writes.mts the read guard keeps judging (degraded) and the secret guard keeps the Read and the literal check', () => {
   const r = rawCall(NO_SHELL, 'guard-read-whole-file.js', READ_BODY);

@@ -3,20 +3,33 @@
 // the security-review-receipt honesty check and the no-ff merge-order guidance (the bare `git add -N`
 // guard left in complexity stage 1, B7). Each case pins a real measured defect - both directions, since a false
 // positive here is as costly as the miss it replaces.
-const test = require('node:test');
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+// Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
+import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from './hook-test-env.mts';
+const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-require('./hook-test-env.mts').isolateHookSuite();
+isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-// Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
-const { reviewedTranscript, REVIEW_ROW, foreignWords, userPick, legacyBlock, verdictOf, blockText } = require('./hook-test-env.mts');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+type Payload = Record<string, unknown>;
+function must<T>(value: T | undefined): T { assert.ok(value !== undefined); return value; }
+type Row = Record<string, unknown>;
+interface HookRun { status: number | null; stdout: string; stderr: string }
+type Git = (...a: string[]) => SpawnSyncReturns<string>;
+type Env = Record<string, string>;
+type PerGateRows = Array<[string, number, number]>;
+interface ReceiptPieces { first?: string, auth?: string | null, head?: string | null, spec?: string | null, probe?: string | null, scope?: string | null, format?: string | null, findings?: string | null, security?: string | null, carried?: string | null }
+type RunOpts = Omit<SpawnSyncOptionsWithStringEncoding, 'encoding'>;
+
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-commit-gate-'));
 
 // Pin an empty account dir and a scratch project root for the whole run - a real machine's
@@ -32,19 +45,19 @@ const REVIEWED_TYPED = JSON.stringify({ type: 'user', timestamp: '2026-11-27T09:
 const REVIEWED = reviewedTranscript(TMP, [REVIEWED_TYPED]);
 
 // A block is an ask or a deny now (guards ask, D3); `legacyBlock` reads it as the exit 2 with the reason on stderr these cases were written for.
-const runIn = (hook, payload, opts) =>
-  legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
-const gateFull = (dir, command, env = {}) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: REVIEWED }, {
+const runIn = (hook: string, payload: Payload, opts: RunOpts): HookRun =>
+  legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) as HookRun;
+const gateFull = (dir: string, command: string, env: Env = {}) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: REVIEWED }, {
   env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
 });
-const gateIn = (dir, command, env = {}) => gateFull(dir, command, env).status;
+const gateIn = (dir: string, command: string, env: Env = {}) => gateFull(dir, command, env).status;
 
 function forty() { return Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n'); }
 
 // A dirty repo, no remote - for the COMMIT-GATE cases (mirrors guard-hooks.test.js's scratchRepo).
 function scratchRepo(ext = 'txt') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-repo-'));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q');
   git('config', 'user.email', 't@example.com');
   git('config', 'user.name', 'test');
@@ -61,7 +74,7 @@ function pushRepo() {
   spawnSync('git', ['init', '-q', '--bare', path.join(base, 'remote.git')], { encoding: 'utf8' });
   const dir = path.join(base, 'repo');
   spawnSync('git', ['clone', '-q', path.join(base, 'remote.git'), dir], { encoding: 'utf8' });
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
@@ -70,10 +83,10 @@ function pushRepo() {
 // The commit receipt's formatter line (audit 2026-10-10 C18): every COMMIT-GATE fixture carries it.
 const FMT_LINE = 'format: npx prettier --check - clean over 3 staged files';
 const FMT = `${FMT_LINE}\nfindings: none`;
-const headOf = (dir) => spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+const headOf = (dir: string) => spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
 
 // The conformant PUSH-GATE body, and the pieces each case overrides.
-function pushReceipt(head, over = {}) {
+function pushReceipt(head: string, over: ReceiptPieces = {}) {
   return [
     over.first || 'VERIFIED the release',
     over.auth === null ? null : (over.auth || 'authorized: "push it"'),
@@ -87,22 +100,22 @@ function pushReceipt(head, over = {}) {
 // suite carries. The rows open a transcript, dated before everything else in it, so no typed-turn order changes.
 const typedQuotes = new Set(['commit it', 'push it', 'commit and push']);
 const typedQuoteRows = () => [...typedQuotes].map((text) => JSON.stringify({ type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: text } }));
-const typeQuoteOf = (body) => {
-  const quote = /^authorized:\s*"(.*)"\s*$/m.exec(String(body));
-  if (!quote || typedQuotes.has(quote[1])) return;
-  typedQuotes.add(quote[1]);
+const typeQuoteOf = (body: string) => {
+  const said = /^authorized:\s*"(.*)"\s*$/m.exec(String(body))?.[1];
+  if (said === undefined || typedQuotes.has(said)) return;
+  typedQuotes.add(said);
   typeQuotes();
 };
 const typeQuotes = () => fs.writeFileSync(REVIEWED, `${[REVIEW_ROW, ...typedQuoteRows(), REVIEWED_TYPED].join('\n')}\n`);
 typeQuotes();
-const writeReceipt = (dir, name, body) => {
+const writeReceipt = (dir: string, name: string, body: string) => {
   const flow = path.join(dir, '.alfred', 'docs', 'flow');
   fs.mkdirSync(flow, { recursive: true });
   fs.writeFileSync(path.join(flow, name), body);
   typeQuoteOf(body);
 };
 // 2.8.0 layout: where every hook writes a receipt now; the pre-2.8.0 flow/ above is still read for the 2.x line.
-const writeStateReceipt = (dir, name, body) => {
+const writeStateReceipt = (dir: string, name: string, body: string) => {
   const file = path.join(dir, '.alfred', 'state', 'approvals', name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, body);
@@ -142,7 +155,7 @@ test('guard-ungated-commit: a push whose diff spans two projects needs a scope: 
 // Audit 2026-10-08 row 46: the Monitor tool runs its command under the shell route; no test replayed a commit through it.
 test('audit 2026-10-08: a commit through the Monitor tool is gated like one through Bash', () => {
   const dir = scratchRepo();
-  const viaMonitor = (command) => runIn('guard-ungated-commit.js', { tool_name: 'Monitor', tool_input: { command } }, {
+  const viaMonitor = (command: string) => runIn('guard-ungated-commit.js', { tool_name: 'Monitor', tool_input: { command } }, {
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
   }).status;
   assert.equal(gateIn(dir, 'git add -A && git commit -m x'), 2, 'Bash');
@@ -253,7 +266,7 @@ test('audit 2026-10-08: a publish receipt written before this session began is a
   fs.appendFileSync(tp, `${typedQuoteRows().join('\n')}\n`); // a live transcript has been written since its birth, so its ctime moved past it
   const st = fs.statSync(tp);
   if (process.platform === 'darwin') assert.ok(st.birthtimeMs && st.birthtimeMs !== st.ctimeMs, 'APFS reports a birthtime - the session case must run here');
-  const push = (command) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: tp }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
+  const push = (command: string) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: tp }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   if (st.birthtimeMs && st.birthtimeMs !== st.ctimeMs) {
     assert.equal(push('git push').status, 2, 'another session\'s receipt opens no push in this one');
     fs.utimesSync(gate, Date.now() / 1000, Date.now() / 1000);
@@ -296,7 +309,7 @@ test('ab-HO3: the push scope skips the data root state as it skips the docs root
   const { dir, git } = pushRepo();
   // an absolute value is the one form a hook still takes (the fixed root, 3.11.0): the data root inside tools/
   const env = { ALFRED_CODE_DATA_PATH: path.join(dir, 'tools', '.alfred') };
-  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
   put('tools/package.json', '{}\n');
   put('apps/auth/a.ts', forty());
   git('add', '-A'); git('commit', '-qm', 'seed tools'); git('push', '-q');
@@ -340,7 +353,7 @@ test('guard-ungated-commit: a pure docs diff, and a NOT RUN probe, are not scope
 test('guard-ungated-commit: a VERIFIED security review must name its categories, not a bare no-findings nod', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const full = (first, over = {}) => [
+  const full = (first: string, over: ReceiptPieces = {}) => [
     first,
     'authorized: "commit it"',
     `head: ${head}`,
@@ -398,7 +411,7 @@ test('guard-ungated-commit: a no-ff merge head must be the receipt\'s head, not 
 test('guard-ungated-commit: a hidden character on an added line blocks, a byte-0 BOM does not', () => {
   const clean = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-hidden-'));
-    const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
     git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
     fs.writeFileSync(path.join(dir, 'seed.txt'), 'seed\n');
     git('add', '-A'); git('commit', '-qm', 'seed');
@@ -413,7 +426,7 @@ test('guard-ungated-commit: a hidden character on an added line blocks, a byte-0
     ['tag.md', `Read me.${TAG_A}\n`, 'E0041'],
     ['zw.cs', `var is\u200BAdmin = false;\n`, '200B'],
     ['bom.cs', `using System;\nvar a = 1;${BOM}\n`, 'FEFF'],
-  ]) {
+  ] satisfies Array<[string, string, string]>) {
     const { dir, git } = clean();
     fs.writeFileSync(path.join(dir, name), text);
     git('add', name);
@@ -444,14 +457,14 @@ test('guard-ungated-commit: a hidden character on an added line blocks, a byte-0
 // receipt opens the scan, so one case holds that whatever the receipt names, the scan blocks and prints no receipt lines.
 test('O1/M7: no STAGED-SCAN-ALLOW receipt opens the scan, and the denial prints no receipt lines', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-o1-'));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test'); git('config', 'commit.gpgsign', 'false');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed');
   const hit = `const s = 'x${String.fromCodePoint(0x202E)}y';\n`;
   fs.writeFileSync(path.join(dir, 'late.js'), hit.repeat(21));
   git('add', 'late.js');
-  const at = (session_id) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', session_id, tool_input: { command: 'git commit -m late' }, transcript_path: REVIEWED },
+  const at = (session_id: string) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', session_id, tool_input: { command: 'git commit -m late' }, transcript_path: REVIEWED },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   const allow = path.join(dir, '.alfred', 'state', 'approvals', 'STAGED-SCAN-ALLOW');
   fs.mkdirSync(path.dirname(allow), { recursive: true });
@@ -468,7 +481,7 @@ test('O1/M7: no STAGED-SCAN-ALLOW receipt opens the scan, and the denial prints 
 // nothing from the index - so a staged hit is not this act's.
 test('U26a: a message-only amend --only judges no staged file', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-u26a-'));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test'); git('config', 'commit.gpgsign', 'false');
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
   git('add', '-A'); git('commit', '-qm', 'seed');
@@ -486,7 +499,7 @@ test('U26a: a message-only amend --only judges no staged file', () => {
 // neither consents nor refuses - the audit's quote opened 'Commit now' and was refused for a 'not' before 'at commit description'.
 test('U26b: a noun use of commit neither consents nor refuses', () => {
   const dir = scratchRepo();
-  const commit = (words) => {
+  const commit = (words: string) => {
     writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', `authorized: "${words}"`, `head: ${headOf(dir)}`, 'spec: 3 files', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
     return gateIn(dir, 'git commit -am x');
   };
@@ -512,7 +525,7 @@ test('U26c: a path word built at run time counts the whole tree, and the denial 
 // ---------------------------------------------------------------------------------------------
 test('guard-ungated-commit: a commit from a worktree is judged on the worktree, not the clean main checkout', () => {
   const main = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-main-'));
-  const git = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git = (dir: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git(main, 'init', '-q'); git(main, 'config', 'user.email', 't@example.com'); git(main, 'config', 'user.name', 'test');
   fs.writeFileSync(path.join(main, 'a.txt'), 'seed\n');
   git(main, 'add', '-A'); git(main, 'commit', '-qm', 'seed');
@@ -520,7 +533,7 @@ test('guard-ungated-commit: a commit from a worktree is judged on the worktree, 
   const wt = path.join(main, '.claude', 'worktrees', 'feat');
   git(main, 'worktree', 'add', '-q', '-b', 'feat', wt);
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(wt, f), forty());
-  const inWorktree = (command) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, cwd: wt, transcript_path: REVIEWED }, {
+  const inWorktree = (command: string) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, cwd: wt, transcript_path: REVIEWED }, {
     env: { ...process.env, CLAUDE_PROJECT_DIR: main }, cwd: main,
   });
   assert.equal(inWorktree('git commit -am x').status, 2, 'the worktree diff is non-trivial - no receipt, blocked');
@@ -545,15 +558,15 @@ test('guard-ungated-commit: a commit from a worktree is judged on the worktree, 
 // ---------------------------------------------------------------------------------------------
 const TOKEN = ['ghp', '0123456789abcdefghij0123456789abcdef'].join('_');
 const SCAN_BLOCK = /Blocked: the commit adds what must never land/;
-function scanRepo(files = {}) {
+function scanRepo(files: Record<string, string> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-scan-'));
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
   fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '.claude/\n');
   fs.writeFileSync(path.join(dir, 'seed.txt'), 'seed\n');
   for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), body);
   git('add', '-A'); git('commit', '-qm', 'seed');
-  return { dir, git, write: (f, body) => fs.writeFileSync(path.join(dir, f), body) };
+  return { dir, git, write: (f: string, body: string | Buffer) => fs.writeFileSync(path.join(dir, f), body) };
 }
 
 test('guard-ungated-commit: a commit naming paths is scanned for what git commits from them', () => {
@@ -626,7 +639,7 @@ test('guard-ungated-commit: a joiner or mark a script needs is text, and the res
   write('d.js', 'const ok = "a\u061Cb";\n'); git('add', 'd.js');
   assert.match(gateFull(dir, 'git commit -m x').stderr, /d\.js:1 - a hidden character U\+61C/, 'an Arabic letter mark between ASCII letters blocks');
   git('rm', '-q', '--cached', 'd.js'); fs.rmSync(path.join(dir, 'd.js'));
-  for (const [name, text, hex] of [['a.js', 'const ab = "a\u200Db";\n', '200D'], ['b.md', 'text \u202E here\n', '202E'], ['c.md', 'zero\u200Bwidth\n', '200B']]) {
+  for (const [name, text, hex] of [['a.js', 'const ab = "a\u200Db";\n', '200D'], ['b.md', 'text \u202E here\n', '202E'], ['c.md', 'zero\u200Bwidth\n', '200B']] satisfies Array<[string, string, string]>) {
     write(name, text); git('add', name);
     assert.match(gateFull(dir, 'git commit -m x').stderr, new RegExp(`${name.replace('.', '\\.')}:1 - a hidden character U\\+${hex}`), `${name}: still blocks`);
     git('rm', '-q', '--cached', name); fs.rmSync(path.join(dir, name));
@@ -641,7 +654,7 @@ test('guard-ungated-commit: a joiner or mark a script needs is text, and the res
 const FORTY = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n') + '\n';
 function specRepo() {
   const r = scanRepo({ 'a.txt': 'seed\n', 'b.txt': 'seed\n', 'c.txt': 'seed\n', 'd.txt': 'seed\n' });
-  const spec = (n) => writeReceipt(r.dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', 'authorized: "commit it"',
+  const spec = (n: string) => writeReceipt(r.dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', 'authorized: "commit it"',
     `head: ${headOf(r.dir)}`, `spec: ${n}`, 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
   return { ...r, spec };
 }
@@ -712,7 +725,7 @@ test('guard-ungated-commit: with no session start to read, the trivial bar is th
 // interactive add or commit) sends the count to the whole tree. Placed from the repo top instead, a subfolder path
 // matched nothing: 11 commit shapes passed with no receipt and a 1-file spec covered a 2-file commit.
 // ---------------------------------------------------------------------------------------------
-const nLines = (n, tag) => Array.from({ length: n }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
+const nLines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag} ${i}`).join('\n') + '\n';
 function b1Repo() {
   const r = scanRepo({ 'a.js': nLines(10, 'old'), 'one.js': 'one\n', 'c.js': 'c\n' });
   fs.mkdirSync(path.join(r.dir, 'sub'));
@@ -721,13 +734,13 @@ function b1Repo() {
   r.write('sub/big.js', nLines(100, 'new')); r.write('sub/two.js', nLines(50, 'new'));
   r.write('a.js', nLines(10, 'new')); r.write('one.js', 'one\ntwo\n'); r.write('new1.js', nLines(40, 'n'));
   // the tree: sub/big.js, sub/two.js, a.js, one.js and the untracked new1.js - 5 files
-  const at = (cwd, command) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, cwd: path.join(r.dir, cwd), transcript_path: REVIEWED },
+  const at = (cwd: string, command: string) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, cwd: path.join(r.dir, cwd), transcript_path: REVIEWED },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: r.dir }, cwd: r.dir });
-  const spec = (n) => writeReceipt(r.dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', 'authorized: "commit it"', `head: ${headOf(r.dir)}`,
+  const spec = (n: string) => writeReceipt(r.dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', 'authorized: "commit it"', `head: ${headOf(r.dir)}`,
     `spec: ${n}`, 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
   return { ...r, at, spec };
 }
-const B1_ROWS = [
+const B1_ROWS: Array<[string, string, string, number]> = [
   // [id, payload cwd, command, what this commit takes in]
   ['T1', 'sub', 'git add big.js && git commit -m x', 1],
   ['T2', '.', 'cd sub && git add big.js && git commit -m x', 1],
@@ -755,7 +768,7 @@ test('guard-ungated-commit: S2-S4 - a 1-file spec does not cover a 2-file commit
   const r = b1Repo();
   r.spec('1 file');
   for (const [id, cwd, command, takes] of [['S2', '.', 'cd sub && git add big.js two.js && git commit -m x', 2],
-    ['S3', 'sub', 'git commit -m x -- big.js two.js', 2], ['S4', '.', 'git diff --name-only | xargs git add && git commit -m x', 5]]) {
+    ['S3', 'sub', 'git commit -m x -- big.js two.js', 2], ['S4', '.', 'git diff --name-only | xargs git add && git commit -m x', 5]] satisfies Array<[string, string, string, number]>) {
     const out = r.at(cwd, command);
     assert.strictEqual(out.status, 2, `${id}: blocked`);
     assert.match(out.stderr, new RegExp(`spec: claims 1 file\\(s\\) but this commit takes in ${takes} `), `${id}: counted as ${takes}`);
@@ -774,7 +787,7 @@ test('guard-ungated-commit: named paths that resolve to nothing while the tree i
 test('guard-ungated-commit: opening a pull request is consent to publish, a bare PR mention is not (2.1.6 H3)', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const push = (words) => {
+  const push = (words: string) => {
     writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` }));
     return gateIn(dir, 'git push');
   };
@@ -798,7 +811,7 @@ test('guard-ungated-commit: opening a pull request is consent to publish, a bare
 // it runs - `git ci -m x` with `alias.ci = commit` committed ungated on both trees. The guard now expands an alias
 // the way git does, where the call runs, before any check reads the command.
 // ---------------------------------------------------------------------------------------------
-function aliasRepo(aliases) {
+function aliasRepo(aliases: Record<string, string>) {
   const r = scanRepo({ 'a.js': nLines(10, 'old') });
   for (const [name, value] of Object.entries(aliases)) r.git('config', `alias.${name}`, value);
   r.write('a.js', nLines(10, 'new')); r.write('b.js', nLines(40, 'b')); r.git('add', 'a.js', 'b.js'); // 2 files, 60 lines staged
@@ -851,7 +864,7 @@ test('guard-ungated-commit: a git call inside a script handed to a shell is judg
   assert.strictEqual(gateIn(dir, "docker exec app sh -c 'git commit -m x'"), 0, 'a script that runs elsewhere is not this repo');
 });
 test('guard-ungated-commit: an alias past the walk gates, and one set on the command line or in the environment is read (2.1.6 re-verify N2)', () => {
-  const chain = { c7: 'commit' };
+  const chain: Record<string, string> = { c7: 'commit' };
   for (let n = 1; n < 7; n++) chain[`c${n}`] = `c${n + 1}`;
   const { dir } = aliasRepo(chain);
   assert.strictEqual(gateIn(dir, 'git c1 -m x'), 2, 'a 7-deep chain: past the bound the call gates, unread');
@@ -868,7 +881,7 @@ test('guard-ungated-commit: an alias past the walk gates, and one set on the com
 test('guard-ungated-commit: consent reads the whole quote, and a negation or a question in its clause refuses it (2.1.6 re-verify N3)', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const push = (words) => {
+  const push = (words: string) => {
     writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` }));
     return gateIn(dir, 'git push');
   };
@@ -897,7 +910,7 @@ const R2_HOLDOUT_REFUSALS = ['I will commit it myself', 'commit is broken'];
 test('guard-ungated-commit: consent is read per clause and per gate - 25 quotes through a real commit (2.1.6 re-verify 2 R2-M3, R2-m4)', () => {
   assert.equal(R2_CONSENTS.length + R2_REFUSALS.length, 25);
   const dir = scratchRepo();
-  const commit = (words) => {
+  const commit = (words: string) => {
     writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', `authorized: "${words}"`, `head: ${headOf(dir)}`, 'spec: 1 file', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
     return gateIn(dir, 'git commit -am x');
   };
@@ -909,8 +922,8 @@ test('guard-ungated-commit: consent is read per clause and per gate - 25 quotes 
 test('guard-ungated-commit: a negated verb of the gate\'s own class refuses that gate only (2.1.6 re-verify 2 R2-M3)', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const push = (words) => { writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` })); return gateIn(dir, 'git push'); };
-  const commit = (words) => {
+  const push = (words: string) => { writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` })); return gateIn(dir, 'git push'); };
+  const commit = (words: string) => {
     writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', `authorized: "${words}"`, `head: ${head}`, 'spec: 1 file', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
     return gateIn(dir, 'git commit -am x');
   };
@@ -932,7 +945,7 @@ test('guard-ungated-commit: a negated verb of the gate\'s own class refuses that
 // the Ukrainian publish verbs were no consent verbs at all (gone with them, 2026-10-16). 'push after CI' names a condition that holds
 // only after the push (CI runs on it), so it consents to nothing now. Each phrase is judged on both gates:
 // [words, COMMIT-GATE, PUSH-GATE], 0 = consent, 2 = refused - 20 phrases, 40 per-gate cells.
-const R3_PER_GATE = [
+const R3_PER_GATE: PerGateRows = [
   // a commit-only answer opens the commit and never the push (5)
   ['commit it', 0, 2], ['go ahead and commit', 0, 2], ['yes, commit this', 0, 2], ['commit it and stop there', 0, 2], ['commit only', 0, 2],
   // a bare no after the verb answers it (2)
@@ -947,7 +960,7 @@ const R3_PER_GATE = [
 ];
 // The implementer's own holdout phrases (re-verify 2, the 26 English ones of its 36), both gates - the commit-only ones now refuse the push, and a
 // publish conditioned on CI consents to nothing.
-const R2_HOLDOUT_PER_GATE = [
+const R2_HOLDOUT_PER_GATE: PerGateRows = [
   ['ok, commit', 0, 2], ['go ahead and commit', 0, 2], ['looks good, commit and push', 0, 0], ['sure - push it', 0, 0],
   ['please merge it', 0, 0],
   ['commit it now', 0, 2], ['yes', 0, 0], ['approved', 0, 0], ['do the commit', 0, 2], ['make a commit and push it', 0, 0],
@@ -958,11 +971,11 @@ const R2_HOLDOUT_PER_GATE = [
   ['commit? no', 2, 2], ['hold off on the push', 2, 2], ['stop pushing', 2, 2],
   ['who pushed this?', 2, 2], ['I committed it already', 2, 2],
 ];
-function perGateWrong(rows) {
+function perGateWrong(rows: PerGateRows) {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const push = (words) => { writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` })); return gateIn(dir, 'git push'); };
-  const commit = (words) => {
+  const push = (words: string) => { writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` })); return gateIn(dir, 'git push'); };
+  const commit = (words: string) => {
     writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', `authorized: "${words}"`, `head: ${head}`, 'spec: 1 file', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
     return gateIn(dir, 'git commit -am x');
   };
@@ -1028,7 +1041,7 @@ test('guard-ungated-commit: the push denial says what the push gate reads (2.1.6
 // quote past 1,000 characters is no answer; at the cap it is read.
 test('guard-ungated-commit: an authorized: quote past 1,000 characters is no answer (2.1.6 re-verify 3 R3-m10)', () => {
   const dir = scratchRepo();
-  const commit = (words) => {
+  const commit = (words: string) => {
     writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', `authorized: "${words}"`, `head: ${headOf(dir)}`, 'spec: 1 file', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
     return gateFull(dir, 'git commit -am x');
   };
@@ -1064,7 +1077,7 @@ test('guard-ungated-commit: a script piped from curl does not exist until it run
 // leaves unread gates when it names git, never passes.
 test('guard-ungated-commit: a script file is judged at any size - read under the scan budget, gated past it only when it names git (2.1.6 re-verify 3 R3-m4)', () => {
   const { dir, write } = aliasRepo({});
-  const sized = (name, size, last) => {
+  const sized = (name: string, size: number, last: string) => {
     const pad = 'echo pad\n';
     const body = pad.repeat(Math.floor((size - last.length) / pad.length));
     const fill = size - last.length - body.length;
@@ -1077,7 +1090,7 @@ test('guard-ungated-commit: a script file is judged at any size - read under the
   assert.strictEqual(gateIn(dir, 'bash over.sh'), 2, 'one byte more is judged the same - no flip at 1MB');
   assert.strictEqual(sized('plain.sh', 1024 * 1024 + 1, 'echo done\n'), 1024 * 1024 + 1);
   assert.strictEqual(gateIn(dir, 'bash plain.sh'), 0, 'a script that never names git cannot commit');
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts'));
+  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
   sized('huge.sh', SCAN_LIMITS.bytes + 1024, 'git commit -qm x\n');
   assert.strictEqual(gateIn(dir, 'bash huge.sh'), 2, 'past the byte budget, a script naming git gates unread');
   sized('huge-plain.sh', SCAN_LIMITS.bytes + 1024, 'echo done\n');
@@ -1162,12 +1175,12 @@ test('guard-ungated-commit: git behind a runner the parser does not list is stil
 // ---------------------------------------------------------------------------------------------
 // audit 2026-10-10 (C01, C17, C18): the commit guard's whole-session reads and the receipt's batch, scope and format lines
 // ---------------------------------------------------------------------------------------------
-const writeTranscript = (dir, name, rows, { quotesTyped = true } = {}) => {
+const writeTranscript = (dir: string, name: string, rows: Array<string | Row>, { quotesTyped = true } = {}) => {
   const tp = path.join(dir, `${name}.jsonl`);
   fs.writeFileSync(tp, [...(quotesTyped ? typedQuoteRows() : []), ...rows.map((r) => (typeof r === 'string' ? r : JSON.stringify(r)))].join('\n') + '\n');
   return tp;
 };
-const commitReceipt = (head, over = {}) => [
+const commitReceipt = (head: string, over: ReceiptPieces = {}) => [
   over.first || 'VERIFIED task-verify-code passed',
   over.auth || 'authorized: "commit it"',
   `head: ${head}`,
@@ -1178,8 +1191,8 @@ const commitReceipt = (head, over = {}) => [
 ].filter((l) => l != null).join('\n') + '\n';
 // A review's result line: a review skill counts once one follows its call (2026-10-22, the user's 'Fix ALL left gaps') -
 // `Findings:` for review-code, review-security and the verify skills, a loop's `Outcome:`.
-const resultRow = (ts, text = 'Findings: none') => ({ type: 'assistant', ...(ts ? { timestamp: ts instanceof Date ? ts.toISOString() : ts } : {}), message: { content: [{ type: 'text', text }] } });
-const gateWith = (dir, command, extra = {}, env = {}) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: REVIEWED, ...extra }, {
+const resultRow = (ts?: string | Date, text = 'Findings: none') => ({ type: 'assistant', ...(ts ? { timestamp: ts instanceof Date ? ts.toISOString() : ts } : {}), message: { content: [{ type: 'text', text }] } });
+const gateWith = (dir: string, command: string, extra = {}, env = {}) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: REVIEWED, ...extra }, {
   env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
 });
 
@@ -1237,7 +1250,7 @@ test('audit 2026-10-10 C17: the user\'s own typed words are their consent even w
 
 test('audit 2026-10-10 C17: one receipt covers a reviewed batch - head: an ancestor of HEAD passes inside the reviewed set', () => {
   const dir = scratchRepo();
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   const reviewed = headOf(dir);
   // the review covered a.txt, b.txt, c.txt (3 files); commit 1 takes a.txt + b.txt, commit 2 c.txt
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(reviewed, { first: 'VERIFIED the checkpoint' }));
@@ -1284,7 +1297,7 @@ test('audit 2026-10-10 C17: a single-project push needs no scope: line', () => {
 test('audit 2026-10-10 C18: a commit receipt carries the formatter check and its clean verdict', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const at = (format) => { writeReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', format })); return gateFull(dir, 'git commit -am x'); };
+  const at = (format: string | null) => { writeReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', format })); return gateFull(dir, 'git commit -am x'); };
   const none = at(null);
   assert.equal(none.status, 2, 'no format: line');
   assert.match(none.stderr, /no format: line - a commit receipt records the formatter CHECK/);
@@ -1307,7 +1320,7 @@ test('audit 2026-10-10 C18: a commit receipt carries the formatter check and its
 test('audit 2026-10-10 C30: a commit receipt carries the review\'s findings: line', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const at = (findings) => { writeReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', findings })); return gateFull(dir, 'git commit -am x'); };
+  const at = (findings: string | null) => { writeReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint', findings })); return gateFull(dir, 'git commit -am x'); };
   const none = at(null);
   assert.equal(none.status, 2, 'no findings: line');
   assert.match(none.stderr, /no findings: line - a commit receipt carries the review's Findings field/);
@@ -1322,7 +1335,7 @@ test('audit 2026-10-10 C30: a commit receipt carries the review\'s findings: lin
 test('audit 2026-10-10 C18: security: over <N> files is held to what the commit takes in', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const at = (sec) => {
+  const at = (sec: string) => {
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { first: 'VERIFIED the checkpoint and the security review', spec: `spec: 3 files\n${sec}` }));
     return gateFull(dir, 'git add -A && git commit -m x');
   };
@@ -1360,8 +1373,8 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   const dir = scratchRepo();
   // the edits came before the 09:10 review these rows date, so the review saw them (the freshness check, 2026-10-22)
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
-  const answer = (ts) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
-  const review = (ts) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const review = (ts: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
   const early = writeTranscript(dir, 'ask-first', [answer('2026-10-10T09:17:02Z'), review('2026-10-10T09:25:41Z'), resultRow('2026-10-10T09:28:00Z')]);
   const late = writeTranscript(dir, 'review-first', [review('2026-10-10T09:10:00Z'), resultRow('2026-10-10T09:12:00Z'), answer('2026-10-10T09:17:02Z')]);
   const seat = writeTranscript(dir, 'seat-first', [{ type: 'assistant', timestamp: '2026-10-10T09:10:00Z', message: { content: [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { subagent_type: 'alfred-code:aspnet-verifier', prompt: 'review the change: `git diff HEAD`' } }] } },
@@ -1380,8 +1393,8 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
 
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {
   const dir = scratchRepo();
-  const answer = (ts) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
-  const skill = (ts, name) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: name } }] } });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const skill = (ts: string, name: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: name } }] } });
   const ours = ['review-code', 'review-security'].map((name) => [name, writeTranscript(dir, `ask-first-${name}`, [answer('2026-10-22T09:17:02Z'), skill('2026-10-22T09:25:41Z', name), resultRow('2026-10-22T09:28:00Z')])]);
   const builtin = writeTranscript(dir, 'ask-first-builtin', [answer('2026-10-22T09:17:02Z'), skill('2026-10-22T09:25:41Z', 'security-review')]);
   const silent = writeTranscript(dir, 'no-skill', [{ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'x' }] } }]);
@@ -1416,7 +1429,7 @@ test('2026-10-22 own reviewers: review-code and review-security are reviews the 
 
 test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of that review, never any skill load', () => {
   const dir = scratchRepo();
-  const skill = (id, name) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
+  const skill = (id: string, name: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
   const SEC = 'security: auth ok, secrets ok, injection ok, data-access n/a - over 3 files\n';
   // the transcripts first: a receipt written before the session began is absent (audit 2026-10-20 H4)
   const other = writeTranscript(dir, 'other-skill', [skill('a', 'javascript'), resultRow()]);
@@ -1469,7 +1482,7 @@ test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of th
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: none, session_id: 'sess-rc' }).status, 2, 'a ledger row for review-code is no run');
   // every old spelling the manifest renames into a review is a run of it, and a receipt naming one is met by today's run
-  const renamed = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed.skills;
+  const renamed: Record<string, string> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed.skills;
   const REVIEWS = /^(?:task-verify-(?:code|plan)|loop-(?:code-quality|architecture-quality|test-coverage(?:-quality)?)|review-(?:code|security))$/;
   const rows = Object.entries(renamed).filter(([, now]) => REVIEWS.test(now));
   assert.ok(rows.length >= 11, 'the manifest renames the reviews');
@@ -1498,7 +1511,7 @@ test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of th
 // reply of its own, and the refusal says so.
 test('a text block is one result line: a second review needs a reply of its own', () => {
   const dir = scratchRepo();
-  const skill = (id, name) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
+  const skill = (id: string, name: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
   const SEC = 'security: auth ok, secrets ok, injection ok, data-access n/a - over 3 files\n';
   const loads = [skill('a', 'review-code'), skill('b', 'review-security'), skill('c', 'habits-done-gate')];
   const oneBlock = writeTranscript(dir, 'one-block', [...loads,
@@ -1527,15 +1540,15 @@ const CP_PATH = '.claude/skills/habits-commit-checkpoint/scripts/receipt.js';
 const CP_ARGS = "--verified 'review-code and review-security over the change' --authorized 'commit it' --probe 'npm test' --format 'npm run format - clean' --findings 'review-code none; review-security none' --security 'auth ok'";
 const CP_RECEIPT = `R="${CP_PATH}"\nnode "$R" commit ${CP_ARGS}`;
 const CP_WROTE = 'wrote .alfred/state/approvals/COMMIT-GATE:\nVERIFIED review-code and review-security over the change\n';
-const cpSkill = (id, name) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
-const cpBash = (id, command) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Bash', input: { command } }] } });
-const cpResult = (id, text, error) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${id}`, content: text, ...(error ? { is_error: true } : {}) }] } });
+const cpSkill = (id: string, name: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
+const cpBash = (id: string, command: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Bash', input: { command } }] } });
+const cpResult = (id: string, text: string | Row[], error?: boolean) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${id}`, content: text, ...(error ? { is_error: true } : {}) }] } });
 const CP_REVIEWS = [cpSkill('a', 'review-code'), cpSkill('b', 'review-security'), cpSkill('c', 'habits-done-gate')];
 const CP_SEC = 'security: auth ok, secrets ok, injection ok, data-access n/a - over 3 files\n';
 
 test('the receipt writer run after the reviews is their result line', () => {
   const dir = scratchRepo();
-  const after = (name, command, text = CP_WROTE, error) => writeTranscript(dir, name, [...CP_REVIEWS, cpBash('r', command), ...(text === null ? [] : [cpResult('r', text, error)])]);
+  const after = (name: string, command: string, text: string | null = CP_WROTE, error?: boolean) => writeTranscript(dir, name, [...CP_REVIEWS, cpBash('r', command), ...(text === null ? [] : [cpResult('r', text, error)])]);
   // every transcript first: a receipt counts only when written after its session began
   const counted = {
     'a variable': after('variable', CP_RECEIPT),
@@ -1558,7 +1571,7 @@ test('the receipt writer run after the reviews is their result line', () => {
     'a receipt before the reviews': writeTranscript(dir, 'before', [cpBash('r', CP_RECEIPT), cpResult('r', CP_WROTE), ...CP_REVIEWS]),
   };
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code and review-security over the change' }) + CP_SEC);
-  const run = (tp) => gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  const run = (tp: string) => gateWith(dir, 'git commit -am x', { transcript_path: tp });
   for (const [name, tp] of Object.entries(counted)) {
     const r = run(tp);
     assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 300)}`);
@@ -1575,13 +1588,13 @@ test('the receipt writer run after the reviews is their result line', () => {
 // call refused with an error result never ran and holds nothing; a seat sent before the review is not its seat.
 test('a seat still running when the receipt is written holds its review open', () => {
   const dir = scratchRepo();
-  const agent = (id, bg) => ({ type: 'assistant', message: { id: `m${id}`, content: [{ type: 'tool_use', id, name: 'Agent',
+  const agent = (id: string, bg?: boolean) => ({ type: 'assistant', message: { id: `m${id}`, content: [{ type: 'tool_use', id, name: 'Agent',
     input: { subagent_type: 'general-purpose', prompt: 'review the diff', ...(bg ? { run_in_background: true } : {}) } }] } });
-  const launched = (id) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+  const launched = (id: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
     content: [{ type: 'text', text: 'Async agent launched successfully. agentId: x' }] }] }, toolUseResult: { status: 'async_launched' } });
-  const note = (id, status) => ({ type: 'user', message: { role: 'user',
+  const note = (id: string, status: string) => ({ type: 'user', message: { role: 'user',
     content: `<task-notification>\n<task-id>x1</task-id>\n<tool-use-id>${id}</tool-use-id>\n<status>${status}</status>\n<summary>Agent done</summary>\n</task-notification>` } });
-  const report = (id, error) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+  const report = (id: string, error?: boolean) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
     content: error ? 'refused by a hook' : 'No blocking issues.', ...(error ? { is_error: true } : {}) }] } });
   const write = [cpBash('r', CP_RECEIPT), cpResult('r', CP_WROTE)];
   const held = {
@@ -1596,7 +1609,7 @@ test('a seat still running when the receipt is written holds its review open', (
     'a refused seat call': [...CP_REVIEWS, agent('s'), report('s', true), ...write],
     'a seat sent before the reviews': [agent('s', true), launched('s'), ...CP_REVIEWS, ...write],
   };
-  const tp = {};
+  const tp: Record<string, string> = {};
   for (const [name, rows] of Object.entries({ ...held, ...closed })) tp[name] = writeTranscript(dir, name.replace(/\W+/g, '-'), rows);
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code and review-security over the change' }) + CP_SEC);
   for (const name of Object.keys(held)) {
@@ -1627,10 +1640,10 @@ test('the receipt writer closes no loop review', () => {
 // 2026-10-29: the coverage loop is loop-test-coverage-quality; a VERIFIED line naming either spelling is met by its run.
 test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () => {
   const dir = scratchRepo();
-  const skill = (id, name) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
+  const skill = (id: string, name: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
   const ran = writeTranscript(dir, 'coverage-loop', [skill('a', 'loop-test-coverage-quality'), resultRow(undefined, '**Outcome**: SATISFIED on round 1')]);
   // the first name, on an older copy: read from the rename map, its one home
-  const { renamed } = require('./install/manifest.mts').loadManifest(path.join(__dirname, '..'));
+  const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
   const olds = Object.keys(renamed.skills).filter((k) => renamed.skills[k] === 'loop-test-coverage-quality' && !/^(alfred|project)-/.test(k));
   assert.ok(olds.length >= 1, 'the map renames the loop');
   for (const named of ['loop-test-coverage-quality', ...olds]) {
@@ -1667,10 +1680,10 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
     preludeText = preludeText.replace(exported, '');
   }
   fs.writeFileSync(preludeFile, preludeText);
-  const gate = () => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {
+  const gate = (): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: REVIEWED }), encoding: 'utf8',
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
-  }));
+  })) as HookRun;
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   const r = gate();
   assert.equal(r.status, 2, `a reviewed transcript under an old prelude is refused, not crashed (${r.stderr.slice(0, 200)})`);
@@ -1682,7 +1695,7 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
 
 test('2026-10-22 review proof: a commit receipt naming no review needs some review of the code in the session', () => {
   const dir = scratchRepo();
-  const skill = (id, name) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
+  const skill = (id: string, name: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
   const seat = { type: 'assistant', message: { id: 's', content: [{ type: 'tool_use', id: 'ts', name: 'Agent', input: { subagent_type: 'alfred-code:node-verifier', prompt: 'review the change: `git diff HEAD`' } }] } };
   // the transcripts first: a receipt written before the session began is absent (audit 2026-10-20 H4)
   const other = writeTranscript(dir, 'nr-other', [skill('a', 'javascript')]);
@@ -1738,18 +1751,18 @@ test('2026-10-22 review proof: a commit receipt naming no review needs some revi
 test('2026-10-22 review proof: the newest review of the code started after the last edit to what is committed', () => {
   const dir = scratchRepo('js');
   const now = Date.now();
-  const min = (n) => new Date(now - n * 60 * 1000);
+  const min = (n: number) => new Date(now - n * 60 * 1000);
   // a review skill's call, then its result line
-  const skill = (ago, name) => [{ type: 'assistant', timestamp: min(ago).toISOString(), message: { content: [{ type: 'tool_use', id: `s${ago}${name}`, name: 'Skill', input: { skill: name } }] } },
+  const skill = (ago: number, name: string) => [{ type: 'assistant', timestamp: min(ago).toISOString(), message: { content: [{ type: 'tool_use', id: `s${ago}${name}`, name: 'Skill', input: { skill: name } }] } },
     resultRow(min(ago - 1))];
-  const seat = (ago) => ({ type: 'assistant', timestamp: min(ago).toISOString(), message: { content: [{ type: 'tool_use', id: `a${ago}`, name: 'Agent', input: { subagent_type: 'alfred-code:node-verifier', prompt: 'review the change: `git diff HEAD`' } }] } });
-  const edit = (ago) => fs.utimesSync(path.join(dir, 'a.js'), min(ago), min(ago));
+  const seat = (ago: number) => ({ type: 'assistant', timestamp: min(ago).toISOString(), message: { content: [{ type: 'tool_use', id: `a${ago}`, name: 'Agent', input: { subagent_type: 'alfred-code:node-verifier', prompt: 'review the change: `git diff HEAD`' } }] } });
+  const edit = (ago: number) => fs.utimesSync(path.join(dir, 'a.js'), min(ago), min(ago));
   // the transcripts first: a receipt written before the session began is absent (audit 2026-10-20 H4)
   const early = writeTranscript(dir, 'fr-early', [...skill(60, 'review-code')]);
   const again = writeTranscript(dir, 'fr-again', [...skill(60, 'review-code'), ...skill(5, 'review-code')]);
   const planLate = writeTranscript(dir, 'fr-plan', [...skill(60, 'review-code'), ...skill(5, 'task-verify-plan')]);
   const seatLate = writeTranscript(dir, 'fr-seat', [...skill(60, 'review-code'), seat(5), { type: 'user', timestamp: min(4).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a5', content: 'VERIFIED - no findings' }] } }]);
-  const lateOpen = writeTranscript(dir, 'fr-open', [...skill(60, 'review-code'), skill(5, 'review-code')[0]]);
+  const lateOpen = writeTranscript(dir, 'fr-open', [...skill(60, 'review-code'), ...skill(5, 'review-code').slice(0, 1)]);
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   edit(120);
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: early }).status, 0, 'the edit came before the review');
@@ -1783,17 +1796,17 @@ test('2026-10-22 review proof: the newest review of the code started after the l
 // holds, and a file whose content still matches passes - byte for byte only since the user's 'Fix ALL left gaps'.
 test('2026-10-22 review proof: a file rewritten after the review with its code unchanged still passes', () => {
   const dir = scratchRepo('js');
-  const ago = (n) => new Date(Date.now() - n * 60 * 1000);
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
   const sid = 'sess-snap';
-  const start = (input, session = sid) => runIn('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: session, cwd: dir, ...input }, {
+  const start = (input: Payload, session = sid) => runIn('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: session, cwd: dir, ...input }, {
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
   });
   // one snapshot file per call: review-snapshot-<session>@<call>.json (review 2026-10-23)
   const sessions = path.join(dir, '.alfred', 'state', 'sessions');
-  const snapshots = (session) => { try { return fs.readdirSync(sessions).filter((n) => n.startsWith(`review-snapshot-${session}@`) && n.endsWith('.json')); } catch { return []; } };
+  const snapshots = (session: string) => { try { return fs.readdirSync(sessions).filter((n: string) => n.startsWith(`review-snapshot-${session}@`) && n.endsWith('.json')); } catch { return []; } };
   const a = path.join(dir, 'a.js');
   const body = fs.readFileSync(a, 'utf8');
-  const rewrite = (text) => { fs.writeFileSync(a, text); fs.utimesSync(a, ago(10), ago(10)); };
+  const rewrite = (text: string) => { fs.writeFileSync(a, text); fs.utimesSync(a, ago(10), ago(10)); };
   // the transcript first: a receipt written before the session began is absent (audit 2026-10-20 H4)
   const early = writeTranscript(dir, 'sn-early', [{ type: 'assistant', timestamp: ago(60).toISOString(), message: { content: [{ type: 'tool_use', id: 's60', name: 'Skill', input: { skill: 'review-code' } }] } },
     resultRow(ago(59))]);
@@ -1829,7 +1842,7 @@ test('2026-10-22 review proof: a file rewritten after the review with its code u
     [{ tool_name: 'Agent', tool_input: { subagent_type: 'alfred-code:node-implementer', prompt: 'x' } }, 'sess-impl', false, 'an implementer seat'],
     [{ tool_name: 'Agent', tool_input: { subagent_type: 'alfred-code:node-verifier', prompt: 'review `git diff HEAD`' } }, 'sess-seat', true, 'a verifier seat'],
     [{ hook_event_name: 'UserPromptExpansion', command_name: 'alfred-code:loop-code-quality', prompt: '/alfred-code:loop-code-quality' }, 'sess-typed', true, 'a typed quality loop'],
-  ]) {
+  ] satisfies Array<[Payload, string, boolean, string]>) {
     start(input, session);
     assert.equal(snapshots(session).length > 0, taken, why);
   }
@@ -1841,7 +1854,7 @@ test('2026-10-22 review proof: a file rewritten after the review with its code u
 // in any format, so neither exemption is left - a whitespace-only commit needs a review, a snapshot matches byte for byte.
 test('2026-10-22 review proof: spacing is a change in every format', () => {
   // forty lines each: a smaller change is under the trivial bar and needs no receipt at all
-  const rows = (fn) => Array.from({ length: 40 }, (_, i) => fn(i)).join('');
+  const rows = (fn: (i: number) => string) => Array.from({ length: 40 }, (_, i) => fn(i)).join('');
   const py = `def f(x):\n    if x:\n${rows((i) => `        a${i} = ${i}\n`)}    return x\n`;
   const moved = `def f(x):\n    if x:\n${rows((i) => `    a${i} = ${i}\n`)}    return x\n`;
   const sh = rows((i) => `rm -rf /tmp/build${i}\n`);
@@ -1853,7 +1866,7 @@ test('2026-10-22 review proof: spacing is a change in every format', () => {
   };
   for (const [file, body, why] of [['job.py', moved, 'lines moved out of an if'], ['ci.yml', `jobs:\n  build:\n${rows((i) => `  k${i}: ${i}\n`)}`, 'YAML keys one level up'],
     ['Makefile', `all:\n${rows((i) => `        echo ${i}\n`)}`, 'recipe tabs made spaces'], ['a.js', nLines(40, 'const a  ='), 'spacing in a .js file'],
-    ['clean.sh', sh.replace(/\/tmp/g, '/ tmp'), 'a space that splits one shell word in two']]) {
+    ['clean.sh', sh.replace(/\/tmp/g, '/ tmp'), 'a space that splits one shell word in two']] satisfies Array<[string, string, string]>) {
     const before = fs.readFileSync(path.join(ws.dir, file), 'utf8');
     ws.write(file, body);
     const r = sweep();
@@ -1864,7 +1877,7 @@ test('2026-10-22 review proof: spacing is a change in every format', () => {
 
   // the snapshot: a file matches what the review saw only byte for byte, whatever its format
   const dir = scratchRepo('js');
-  const ago = (n) => new Date(Date.now() - n * 60 * 1000);
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
   const sid = 'sess-indent';
   const p = path.join(dir, 'job.py');
   const j = path.join(dir, 'a.js');
@@ -1876,11 +1889,11 @@ test('2026-10-22 review proof: spacing is a change in every format', () => {
   });
   // the snapshot's git calls run under a 5s timeout: a loaded machine (the Windows VM under the whole suite) misses it,
   // writes none, and the time rule then refuses the same bytes - say so instead of a bare exit 2
-  const { readReviewSnapshots } = require(path.join(HOOKS, 'hook-prelude.mts'));
+  const { readReviewSnapshots } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
   assert.equal(readReviewSnapshots(dir, sid, { ...process.env, CLAUDE_PROJECT_DIR: dir }).length, 1,
     'the review snapshot was written (its git calls have 5s each - a loaded machine can miss it)');
   const text = fs.readFileSync(j, 'utf8');
-  const gate = (file, body) => {
+  const gate = (file: string, body: string) => {
     fs.writeFileSync(file, body); fs.utimesSync(file, ago(10), ago(10));
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
     return gateWith(dir, 'git add job.py && git commit -am x', { transcript_path: early, session_id: sid });
@@ -1902,10 +1915,10 @@ test('2026-10-22 review proof: spacing is a change in every format', () => {
 // not for the named review, the no-name rule, the freshness rule or the snapshot - and takes no result line after it.
 test('2026-10-22 review proof: a review call another hook refused is no review', () => {
   const dir = scratchRepo('js');
-  const ago = (n) => new Date(Date.now() - n * 60 * 1000);
-  const call = (id, n, name, tool = 'Skill') => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: tool,
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const call = (id: string, n: number, name: string, tool = 'Skill') => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: tool,
     input: tool === 'Skill' ? { skill: name } : { subagent_type: name, prompt: 'x' } }] } });
-  const result = (id, n, error) => ({ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+  const result = (id: string, n: number, error?: boolean) => ({ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
     ...(error ? { is_error: true, content: `PreToolUse:Skill hook error: [node guard-fresh-session-start.js]: a fresh session first` } : { content: 'Launching skill' }) }] } });
   // the transcripts first: a receipt written before the session began is absent (audit 2026-10-20 H4)
   const refused = writeTranscript(dir, 'rf-skill', [call('r1', 5, 'review-code'), result('r1', 5, true)]);
@@ -1913,7 +1926,7 @@ test('2026-10-22 review proof: a review call another hook refused is no review',
   const refusedSeat = writeTranscript(dir, 'rf-seat', [call('r2', 5, 'alfred-code:node-verifier', 'Agent'), result('r2', 5, true)]);
   const ranEarly = writeTranscript(dir, 'rf-early', [call('r0', 60, 'review-code'), result('r0', 60, false), resultRow(ago(59)), call('r1', 5, 'review-code'), result('r1', 5, true)]);
   const ran = writeTranscript(dir, 'rf-ran', [call('r0', 60, 'review-code'), result('r0', 60, false), resultRow(ago(59)), call('r3', 5, 'review-code'), result('r3', 5, false), resultRow(ago(4))]);
-  const gate = (first, tp, session) => {
+  const gate = (first: string, tp: string, session?: string) => {
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first }));
     return gateWith(dir, 'git commit -am x', { transcript_path: tp, ...(session ? { session_id: session } : {}) });
   };
@@ -1940,22 +1953,22 @@ test('2026-10-22 review proof: a review call another hook refused is no review',
 // (the user's 'Fix ALL left gaps', 2026-10-22): a `git diff` of the whole change, else the paths it names, else nothing.
 test('2026-10-22 review proof: a review pointed at paths covers those paths alone', () => {
   const dir = scratchRepo('js');
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   fs.mkdirSync(path.join(dir, 'lib'));
   fs.writeFileSync(path.join(dir, 'lib', 'x.js'), 'x\n');
   git('add', 'lib/x.js'); git('commit', '-qm', 'lib', '--', 'lib/x.js');
   fs.writeFileSync(path.join(dir, 'lib', 'x.js'), forty());
-  const ago = (n) => new Date(Date.now() - n * 60 * 1000);
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
   for (const f of ['a.js', 'lib/x.js']) fs.utimesSync(path.join(dir, f), ago(10), ago(10));
   let id = 0;
   // a review skill's call, then its result line
-  const review = (n, name, args) => [{ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id: `pt${id++}`, name: 'Skill',
+  const review = (n: number, name: string, args?: string) => [{ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id: `pt${id++}`, name: 'Skill',
     input: args === undefined ? { skill: name } : { skill: name, args } }] } }, resultRow(ago(n - 1))];
-  const seatRow = (n, prompt) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id: `ps${id}`, name: 'Agent', input: { subagent_type: 'alfred-code:node-verifier', prompt } }] } });
-  const seat = (n, prompt) => [seatRow(n, prompt), { type: 'user', timestamp: ago(n - 1).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `ps${id++}`, content: 'VERIFIED - no findings' }] } }];
-  const typed = (n, args) => [{ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user', content: `<command-message>review-code</command-message>\n<command-name>/review-code</command-name>\n<command-args>${args}</command-args>` } }, resultRow(ago(n - 1))];
+  const seatRow = (n: number, prompt: string) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id: `ps${id}`, name: 'Agent', input: { subagent_type: 'alfred-code:node-verifier', prompt } }] } });
+  const seat = (n: number, prompt: string) => [seatRow(n, prompt), { type: 'user', timestamp: ago(n - 1).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `ps${id++}`, content: 'VERIFIED - no findings' }] } }];
+  const typed = (n: number, args?: string) => [{ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user', content: `<command-message>review-code</command-message>\n<command-name>/review-code</command-name>\n<command-args>${args}</command-args>` } }, resultRow(ago(n - 1))];
   // the transcripts first: a receipt written before the session began is absent (audit 2026-10-20 H4)
-  const tps = {};
+  const tps: Record<string, string> = {};
   for (const [k, rows] of Object.entries({
     early: [...review(60, 'review-code')],
     oneFile: [...review(60, 'review-code'), ...review(5, 'review-code', 'a.js')],
@@ -1973,11 +1986,11 @@ test('2026-10-22 review proof: a review pointed at paths covers those paths alon
     seatNone: [...review(60, 'review-code', 'a.js'), ...seat(5, 'review the parser change')],
     seatRange: [...review(60, 'review-code', 'a.js'), ...seat(5, 'review `git diff main..HEAD`')],
   })) tps[k] = writeTranscript(dir, `pt-${k}`, rows);
-  const gate = (k, session) => {
+  const gate = (k: string, session?: string) => {
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
     return gateWith(dir, 'git commit -am x', { transcript_path: tps[k], ...(session ? { session_id: session } : {}) });
   };
-  const refuses = (k, re, why) => { const r = gate(k); assert.equal(r.status, 2, why); assert.match(r.stderr, re, why); return r; };
+  const refuses = (k: string, re: RegExp, why: string) => { const r = gate(k); assert.equal(r.status, 2, why); assert.match(r.stderr, re, why); return r; };
   refuses('early', /a\.js, lib\/x\.js changed after the last review of the code covering them started/, 'an edit after the whole-change review');
   const one = refuses('oneFile', /^.*lib\/x\.js changed after the last review of the code covering it started/m, 'a review of a.js leaves lib/x.js stale');
   assert.doesNotMatch(one.stderr, /a\.js, lib/, 'and names only the file it did not cover');
@@ -1993,7 +2006,7 @@ test('2026-10-22 review proof: a review pointed at paths covers those paths alon
   refuses('seatNone', /lib\/x\.js/, 'a seat whose brief names no path and no git diff covers nothing');
   refuses('seatRange', /lib\/x\.js/, 'a diff of a commit range reads none of the uncommitted change');
   // the snapshot of a review pointed at paths holds only those
-  const start = (session, args, toolUseId) => runIn('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: session, cwd: dir, tool_name: 'Skill', tool_use_id: toolUseId, tool_input: { skill: 'review-code', args } }, {
+  const start = (session: string, args: string, toolUseId: string) => runIn('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: session, cwd: dir, tool_name: 'Skill', tool_use_id: toolUseId, tool_input: { skill: 'review-code', args } }, {
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
   });
   // the snapshot is the early transcript's own call (pt0), so it counts once that call reported
@@ -2014,14 +2027,14 @@ test('2026-10-22 review proof: a review pointed at paths covers those paths alon
 // counts from then too. A Skill review counts at its result line (the test above).
 test('2026-10-22 review proof: a review seat counts once it has reported', () => {
   const dir = scratchRepo('js');
-  const ago = (n) => new Date(Date.now() - n * 60 * 1000);
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
   for (const f of ['a.js', 'b.js', 'c.js']) fs.utimesSync(path.join(dir, f), ago(120), ago(120));
   const BRIEF = 'review the change: `git diff HEAD`';
-  const dispatch = (id, n, bg) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Agent',
+  const dispatch = (id: string, n: number, bg?: boolean) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Agent',
     input: { subagent_type: 'alfred-code:node-verifier', prompt: BRIEF, ...(bg ? { run_in_background: true } : {}) } }] } });
-  const result = (id, n, content, extra = {}) => ({ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, ...extra });
-  const launched = (id, n) => result(id, n, [{ type: 'text', text: 'Async agent launched successfully. agentId: x' }], { toolUseResult: { status: 'async_launched' } });
-  const note = (id, n, status) => ({ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user',
+  const result = (id: string, n: number, content: unknown, extra = {}) => ({ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, ...extra });
+  const launched = (id: string, n: number) => result(id, n, [{ type: 'text', text: 'Async agent launched successfully. agentId: x' }], { toolUseResult: { status: 'async_launched' } });
+  const note = (id: string, n: number, status: string) => ({ type: 'user', timestamp: ago(n).toISOString(), message: { role: 'user',
     content: `<task-notification>\n<task-id>x1</task-id>\n<tool-use-id>${id}</tool-use-id>\n<output-file>/tmp/x1.output</output-file>\n<status>${status}</status>\n<summary>Agent done</summary>\n</task-notification>` } });
   // the transcripts first: a receipt written before the session began is absent (audit 2026-10-20 H4)
   const running = writeTranscript(dir, 'sf-running', [dispatch('v1', 5)]);
@@ -2030,12 +2043,12 @@ test('2026-10-22 review proof: a review seat counts once it has reported', () =>
   const bgDone = writeTranscript(dir, 'sf-bg-done', [dispatch('v2', 5, true), launched('v2', 5), note('v2', 3, 'completed')]);
   const bgFailed = writeTranscript(dir, 'sf-bg-failed', [dispatch('v2', 5, true), launched('v2', 5), note('v2', 3, 'failed')]);
   const otherDone = writeTranscript(dir, 'sf-bg-other', [dispatch('v2', 5, true), launched('v2', 5), note('v9', 3, 'completed')]);
-  const gate = (tp, session) => {
+  const gate = (tp: string, session?: string) => {
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint' }));
     return gateWith(dir, 'git commit -am x', { transcript_path: tp, ...(session ? { session_id: session } : {}) });
   };
   for (const [tp, why] of [[running, 'a seat still running'], [background, 'a background seat that only launched'], [bgFailed, 'a background seat that failed'],
-    [otherDone, 'another task\'s notification']]) {
+    [otherDone, 'another task\'s notification']] satisfies Array<[string, string]>) {
     assert.match(gate(tp).stderr, /names no review and no review ran in this session/, why);
   }
   assert.equal(gate(reported).status, 0, 'a foreground seat that reported');
@@ -2060,8 +2073,8 @@ test('2026-10-22 review proof: a review seat counts once it has reported', () =>
 // stages a version of its own passes the snapshot only when a review saw both.
 test('2026-10-22 review proof: a staged version no review saw is refused though the tree holds the reviewed one', () => {
   const dir = scratchRepo('js');
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
-  const ago = (n) => new Date(Date.now() - n * 60 * 1000);
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
   const a = path.join(dir, 'a.js');
   const reviewed = fs.readFileSync(a, 'utf8');
   // the transcript first: a receipt written before the session began is absent (audit 2026-10-20 H4)
@@ -2108,7 +2121,7 @@ test('audit 2026-10-10 C17: a refused consent quote names the option the user pi
 // assigned in the same command) was judged in the project's 39-file tree and held for its receipt.
 test('audit 2026-10-11 SD16: a literal cd "$WT" is followed, and a detached scratch worktree under the temp dir is no project history', () => {
   const dir = scratchRepo();
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sd-scratch-')));
   const detachedWt = path.join(scratch, 'replay');
   git('worktree', 'add', '-q', '--detach', detachedWt);
@@ -2138,8 +2151,8 @@ test('audit 2026-10-11 SD16: a literal cd "$WT" is followed, and a detached scra
 test('deep review: a non-English quote is no consent and names the answered: route; a waiver can be picked', () => {
   const dir = scratchRepo();
   const head = headOf(dir);
-  const push = (words) => { writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` })); return gateFull(dir, 'git push'); };
-  const commit = (words) => {
+  const push = (words: string) => { writeReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${words}"` })); return gateFull(dir, 'git push'); };
+  const commit = (words: string) => {
     writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', `authorized: "${words}"`, `head: ${head}`, 'spec: 1 file', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
     return gateFull(dir, 'git commit -am x');
   };
@@ -2155,7 +2168,7 @@ test('deep review: a non-English quote is no consent and names the answered: rou
   fs.writeFileSync(path.join(pdir, 'a.txt'), 'seed\nnext\n');
   spawnSync('git', ['-C', pdir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
   const tp = writeTranscript(pdir, 'waiver', [{ type: 'user', timestamp: '2026-10-16T10:00:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push without the review?': 'Skip the review and push' } } }]);
-  const waive = (line, env = {}) => { writeReceipt(pdir, 'PUSH-GATE', `${line}\n`); return gateWith(pdir, 'git push', { transcript_path: tp }, env); };
+  const waive = (line: string, env = {}) => { writeReceipt(pdir, 'PUSH-GATE', `${line}\n`); return gateWith(pdir, 'git push', { transcript_path: tp }, env); };
   assert.equal(waive('WAIVED - answered: Skip the review and push').status, 0, 'a waiver the user picked');
   const none = waive('WAIVED - answered: Skip the lint and push');
   assert.equal(none.status, 2, 'a label no ask answered');
@@ -2242,7 +2255,7 @@ test('2.8.0 layout: a PUSH-GATE receipt under state/approvals/ opens the push, a
 // O8 / O10 (the user, 2026-11-04): a consuming project's session, on 3.7.1, ran its reviews, compacted, and its commit
 // was refused - the reviews' reports had stayed in thinking, which the transcript stores empty, so no `Findings:` line
 // reached it. 3.8.0's receipt writer is their result line (8889292a); this pins it across a compaction boundary.
-const thinking = (id) => ({ type: 'assistant', message: { id: `th${id}`, content: [{ type: 'thinking', thinking: '', signature: 'sig' }] } });
+const thinking = (id: string) => ({ type: 'assistant', message: { id: `th${id}`, content: [{ type: 'thinking', thinking: '', signature: 'sig' }] } });
 const boundary = { type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', compactMetadata: { trigger: 'auto', preTokens: 180000 } };
 const summary = { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation. The reviews ran.' } };
 const O10_REVIEWS = [cpSkill('v1', 'task-verify-code'), thinking('1'), boundary, summary, cpSkill('v2', 'task-verify-code'), thinking('2')];
@@ -2294,9 +2307,9 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
   spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
   const SKIP = 'Skip the review and push';
-  const tpOf = (name, source, label = SKIP, q = 'Push without the review?') => writeTranscript(dir, name, [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
+  const tpOf = (name: string, source: string, label = SKIP, q = 'Push without the review?') => writeTranscript(dir, name, [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
     message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick(source), toolUseResult: { answers: { [q]: label } } }]);
-  const waive = (tp, run = runIn) => { writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
+  const waive = (tp: string, run = runIn) => { writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
     return run('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git push' }, transcript_path: tp }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }); };
   const byHook = waive(tpOf('d25-hook', 'hook'));
   assert.equal(byHook.status, 2, 'a hook picked the skip');
@@ -2315,7 +2328,7 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   const withoutByUser = current.replace(/^export (?=(?:async )?(?:function|const|let) byUser\b)/m, '');
   assert.notEqual(withoutByUser, current, 'the copy lost its byUser export');
   fs.writeFileSync(preludeCopy, withoutByUser);
-  const runOlder = (hook, payload, opts) => legacyBlock(spawnSync(process.execPath, [path.join(older, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
+  const runOlder = (hook: string, payload: Payload, opts: RunOpts): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(older, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) as HookRun;
   const refused = waive(tpOf('d25-older', 'user_temporary'), runOlder);
   assert.equal(refused.status, 2, 'a prelude with no byUser: the skip is refused');
   assert.match(refused.stderr, /picked by no person/);
@@ -2330,28 +2343,28 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
 // M sits 30s ahead: the gate reads a receipt stamped before its transcript was created as another session's, and a slow
 // Windows VM took up to 6s to write one test's repos and transcripts - a 2s lead failed A5 and A10 there (2026-11-19).
 const rpTime = () => Math.ceil(Date.now() / 1000) * 1000 + 30000;
-const rpAt = (row, ms) => ({ ...row, timestamp: new Date(ms).toISOString() });
-const rpArgs = (verified, extra = '') => `--verified '${verified}' --authorized 'commit it' --probe 'npm test' --format 'npm run format - clean' --findings 'none'${extra}`;
+const rpAt = (row: Row, ms: number) => ({ ...row, timestamp: new Date(ms).toISOString() });
+const rpArgs = (verified: string, extra = '') => `--verified '${verified}' --authorized 'commit it' --probe 'npm test' --format 'npm run format - clean' --findings 'none'${extra}`;
 const rpCmd = (verified = 'review-code over the change', extra = '', tail = '') => `R="${CP_PATH}"\nnode "$R" commit ${rpArgs(verified, extra)}${tail}`;
 const RP_PIPED = rpCmd(undefined, '', ' | tail -n 3');
 const RP_WROTE = 'wrote .alfred/state/approvals/COMMIT-GATE:\nVERIFIED review-code over the change\n';
 const RP_TAIL3 = 'live-probe: npm test\nformat: npm run format - clean\nfindings: none\n';   // what `| tail -n 3` leaves: no wrote line
 const RP_REFUSED = 'receipt: missing --format\nrc=2';                                         // a refused writer behind `; echo rc=$?`
-const rpDisk = (dir, first, more = '') => writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${first}` }) + more);
-const rpStamp = (file, ms) => fs.utimesSync(file, new Date(ms), new Date(ms));
-const rpCommit = (dir, tp, extra = {}, command = 'git commit -am x') => gateWith(dir, command, { transcript_path: tp, ...extra });
-const rpUnproven = (names) => new RegExp(`names ${names}, but no run of (?:it|them)`);
-const rpSeat = (ts) => ({ type: 'assistant', ...(ts ? { timestamp: ts } : {}), message: { id: 'mag1', content: [{ type: 'tool_use', id: 'ag1', name: 'Agent', input: { subagent_type: 'general-purpose', prompt: 'review the diff' } }] } });
-const rpPass = (r, name) => assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 300)}`);
-const rpRefused = (r, re, name) => { assert.equal(r.status, 2, name); assert.match(r.stderr, re, name); };
-const rpShell = (id, tool, command) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: tool, input: { command } }] } });
-const rpTyped = (name, ts) => ({ type: 'user', ...(ts ? { timestamp: ts } : {}), message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-args></command-args>` } });
-const rpBlockRow = (dir, sid) => JSON.parse(fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').pop());
+const rpDisk = (dir: string, first: string, more = '') => writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${first}` }) + more);
+const rpStamp = (file: string, ms: number) => fs.utimesSync(file, new Date(ms), new Date(ms));
+const rpCommit = (dir: string, tp: string, extra = {}, command = 'git commit -am x') => gateWith(dir, command, { transcript_path: tp, ...extra });
+const rpUnproven = (names: string) => new RegExp(`names ${names}, but no run of (?:it|them)`);
+const rpSeat = (ts?: string) => ({ type: 'assistant', ...(ts ? { timestamp: ts } : {}), message: { id: 'mag1', content: [{ type: 'tool_use', id: 'ag1', name: 'Agent', input: { subagent_type: 'general-purpose', prompt: 'review the diff' } }] } });
+const rpPass = (r: HookRun, name: string) => assert.equal(r.status, 0, `${name}: ${r.stderr.slice(0, 300)}`);
+const rpRefused = (r: HookRun, re: RegExp, name: string) => { assert.equal(r.status, 2, name); assert.match(r.stderr, re, name); };
+const rpShell = (id: string, tool: string, command: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: tool, input: { command } }] } });
+const rpTyped = (name: string, ts?: string) => ({ type: 'user', ...(ts ? { timestamp: ts } : {}), message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-args></command-args>` } });
+const rpBlockRow = (dir: string, sid: string) => JSON.parse(fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').pop() ?? '');
 
 test('review proof 3.12: a receipt write whose output a pipe cut or hid is proven by the receipt file', () => {
   const M = rpTime();
   const review = cpSkill('a', 'review-code');
-  const timed = (call, result, at = M - 500, back = M + 500) => [review, rpAt(call, at), rpAt(result, back)];
+  const timed = (call: Row, result: Row, at = M - 500, back = M + 500) => [review, rpAt(call, at), rpAt(result, back)];
   const dir = scratchRepo();
   const cases = {
     A1: timed(cpBash('r', RP_PIPED), cpResult('r', RP_TAIL3)),
@@ -2359,7 +2372,7 @@ test('review proof 3.12: a receipt write whose output a pipe cut or hid is prove
     A2: timed(cpBash('r', rpCmd(undefined, '', ' >/dev/null 2>&1')), cpResult('r', '')),
     A3: timed(rpShell('r', 'PowerShell', `node ${CP_PATH} commit ${rpArgs('review-code over the change')} | Select-Object -Last 3`), cpResult('r', RP_TAIL3)),
     A11: [review, rpAt(cpBash('r1', RP_PIPED), M - 10000), rpAt(cpResult('r1', RP_TAIL3), M - 9000), rpAt(cpBash('r2', RP_PIPED), M - 500), rpAt(cpResult('r2', RP_TAIL3), M + 500)],
-  };
+  } satisfies Record<string, Array<string | Row>>;
   const tps = Object.fromEntries(Object.entries(cases).map(([name, rows]) => [name, writeTranscript(dir, `rp-${name.replace(/\W+/g, '-')}`, rows)]));
   // A12: a receipt only in the pre-2.8.0 flow/ place, and one in both places - the file the gate judges is the one timed.
   // Its repos and transcripts are made here, before any commit runs: made after the five commits below, their files
@@ -2385,12 +2398,12 @@ test('review proof 3.12: a receipt write whose output a pipe cut or hid is prove
 test('review proof 3.12: the window runs from the call row minus 2s to the result row plus 2s', () => {
   const M = rpTime();
   const dir = scratchRepo();
-  const points = [['call at mtime + 2000', M + 2000, M + 3000, 0], ['call at mtime + 2001', M + 2001, M + 3001, 2], ['call at mtime + 1999', M + 1999, M + 2999, 0],
+  const points: Array<[string, number, number, number]> = [['call at mtime + 2000', M + 2000, M + 3000, 0], ['call at mtime + 2001', M + 2001, M + 3001, 2], ['call at mtime + 1999', M + 1999, M + 2999, 0],
     ['result at mtime - 2000', M - 3000, M - 2000, 0], ['result at mtime - 2001', M - 3001, M - 2001, 2], ['result at mtime - 1999', M - 2999, M - 1999, 0]];
-  const tps = points.map(([name, call, back], i) => [name, writeTranscript(dir, `rp-a4-${i}`, [cpSkill('a', 'review-code'), rpAt(cpBash('r', RP_PIPED), call), rpAt(cpResult('r', RP_TAIL3), back)])]);
+  const tps = points.map(([name, call, back], i): [string, string] => [name, writeTranscript(dir, `rp-a4-${i}`, [cpSkill('a', 'review-code'), rpAt(cpBash('r', RP_PIPED), call), rpAt(cpResult('r', RP_TAIL3), back)])]);
   rpStamp(rpDisk(dir, 'review-code over the change'), M);
   points.forEach(([, , , status], i) => {
-    const [name, tp] = tps[i];
+    const [name, tp] = must(tps[i]);
     const r = rpCommit(dir, tp);
     assert.equal(r.status, status, `${name}: ${r.stderr.slice(0, 300)}`);
     if (status === 2) assert.match(r.stderr, rpUnproven('review-code'), name);
@@ -2402,7 +2415,7 @@ test('review proof 3.12: no receipt file inside the call\'s window is no proof',
   const dir = scratchRepo();
   const review = cpSkill('a', 'review-code');
   const echoed = rpCmd(undefined, '', '; echo rc=$?');
-  const cases = [
+  const cases: Array<[string, Array<string | Row>, boolean]> = [
     ['A5 the file is older than the call', [review, rpAt(cpBash('r', echoed), M + 60000), rpAt(cpResult('r', RP_REFUSED), M + 61000)], false],
     ['A6 the file was written after the result', [review, rpAt(cpBash('r', echoed), M - 60000), rpAt(cpResult('r', RP_REFUSED), M - 59000)], false],
     ['A9 an error result', [review, rpAt(cpBash('r', RP_PIPED), M - 500), rpAt(cpResult('r', RP_TAIL3, true), M + 500)], false],
@@ -2416,7 +2429,7 @@ test('review proof 3.12: no receipt file inside the call\'s window is no proof',
   const receipt = rpDisk(dir, 'review-code over the change');
   rpStamp(receipt, M);
   cases.forEach(([name, , passes], i) => {
-    const r = rpCommit(dir, tps[i]);
+    const r = rpCommit(dir, must(tps[i]));
     if (passes) rpPass(r, name); else rpRefused(r, rpUnproven('review-code'), name);
   });
   fs.rmSync(receipt);
@@ -2463,8 +2476,8 @@ test('review proof 3.12: of two receipt calls the file proves the one that wrote
 
 test('review proof 3.12: a receipt closes the reviews it speaks for', () => {
   const dir = scratchRepo('js');
-  const wrote = (command) => [cpBash('r', command), cpResult('r', RP_WROTE)];
-  const run = (name, rows, verified) => {
+  const wrote = (command: string) => [cpBash('r', command), cpResult('r', RP_WROTE)];
+  const run = (name: string, rows: Array<string | Row>, verified: string) => {
     const tp = writeTranscript(dir, `rp-close-${name.replace(/\W+/g, '-')}`, rows);
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${verified}` }));
     rpPass(rpCommit(dir, tp), name);
@@ -2479,14 +2492,14 @@ test('review proof 3.12: a receipt closes the reviews it speaks for', () => {
   run('B11 a typed review', [rpTyped('review-code'), ...wrote(rpCmd())], 'review-code over the change');
   run('B12 the names in a variable', [cpSkill('a', 'review-code'), cpSkill('p', 'task-verify-plan'), ...wrote(V)], 'review-code and task-verify-plan over the change');
   // the fix flow: a first review, a fix, a second review of the fix - the three files in the commit
-  const fixFlow = (id, first, printed, named, withReceipt = true) => {
+  const fixFlow = (id: string, first: string, printed: boolean, named: string, withReceipt = true) => {
     const repo = scratchRepo('js');
     spawnSync('git', ['-C', repo, 'add', 'a.js', 'b.js', 'c.js']);
     const now = Date.now();
-    const min = (n) => new Date(now - n * 60000);
+    const min = (n: number) => new Date(now - n * 60000);
     for (const f of ['b.js', 'c.js']) fs.utimesSync(path.join(repo, f), min(120), min(120));
     fs.utimesSync(path.join(repo, 'a.js'), min(30), min(30));   // the fix, after the first review started
-    const sk = (i, name, ago, args) => ({ type: 'assistant', timestamp: min(ago).toISOString(), message: { id: i, content: [{ type: 'tool_use', id: `t${i}`, name: 'Skill', input: { skill: name, ...(args ? { args } : {}) } }] } });
+    const sk = (i: string, name: string, ago: number, args?: string) => ({ type: 'assistant', timestamp: min(ago).toISOString(), message: { id: i, content: [{ type: 'tool_use', id: `t${i}`, name: 'Skill', input: { skill: name, ...(args ? { args } : {}) } }] } });
     const tp = writeTranscript(repo, id, [sk('1', first, 60), sk('2', 'review-code', 20, 'a.js'), ...(printed ? [resultRow(min(19))] : []),
       ...(withReceipt ? [cpBash('r', rpCmd(`${named} over the change`)), cpResult('r', RP_WROTE)] : [])]);
     writeReceipt(repo, 'COMMIT-GATE', commitReceipt(headOf(repo), { first: `VERIFIED ${named} over the change` }));
@@ -2500,9 +2513,9 @@ test('review proof 3.12: a receipt closes the reviews it speaks for', () => {
 
 test('review proof 3.12: a receipt closes no review of a kind it does not speak for', () => {
   const dir = scratchRepo();
-  const wrote = (command) => [cpBash('r', command), cpResult('r', RP_WROTE)];
+  const wrote = (command: string) => [cpBash('r', command), cpResult('r', RP_WROTE)];
   const NONE = wrote(rpCmd('the checkpoint over the change'));
-  const run = (name, rows, verified, more, refusal) => {
+  const run = (name: string, rows: Array<string | Row>, verified: string, more: string, refusal?: RegExp) => {
     const tp = writeTranscript(dir, `rp-kind-${name.replace(/\W+/g, '-')}`, rows);
     writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: `VERIFIED ${verified}` }) + more);
     const r = rpCommit(dir, tp);
@@ -2542,10 +2555,10 @@ test('review proof 3.12: a Cursor payload is not judged', () => {
 test('review proof 3.12: the consent order keeps the start of a review a receipt followed but did not speak for', () => {
   const dir = scratchRepo();
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
-  const answer = (ts) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
-  const sk = (id, name, ts) => ({ ...cpSkill(id, name), timestamp: ts });
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
+  const sk = (id: string, name: string, ts: string) => ({ ...cpSkill(id, name), timestamp: ts });
   const tail = [answer('2026-10-10T09:17:02Z'), sk('a', 'review-code', '2026-10-10T09:25:41Z'), cpBash('r', rpCmd()), cpResult('r', RP_WROTE)];
-  const cases = [
+  const cases: Array<[string, Array<string | Row>, boolean]> = [
     ['a plan review before the answer', [sk('p', 'task-verify-plan', '2026-10-10T09:10:00Z')], true],
     ['a security review before the answer', [sk('s', 'review-security', '2026-10-10T09:10:00Z')], true],
     ['a typed plan review before the answer', [rpTyped('task-verify-plan', '2026-10-10T09:10:00Z')], true],
@@ -2555,7 +2568,7 @@ test('review proof 3.12: the consent order keeps the start of a review a receipt
   const tps = cases.map(([, before], i) => writeTranscript(dir, `rp-b15-${i}`, [...before, ...tail]));
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code over the change', auth: 'answered: Commit (Recommended)' }));
   cases.forEach(([name, , passes], i) => {
-    const r = rpCommit(dir, tps[i]);
+    const r = rpCommit(dir, must(tps[i]));
     if (passes) {
       rpPass(r, name);
       assert.doesNotMatch(r.stderr, /answered before any review ran/, name);
@@ -2582,7 +2595,7 @@ test('review proof 3.12: the block row of a review-proof refusal carries its bra
   assert.deepEqual(rpBlockRow(named, 'rp-b17-named').detail, { branch: 'review-unproven' });
   const stale = scratchRepo('js');
   const now = Date.now();
-  const min = (n) => new Date(now - n * 60000);
+  const min = (n: number) => new Date(now - n * 60000);
   const tpStale = writeTranscript(stale, 'rp-b17-stale', [{ ...cpSkill('a', 'review-code'), timestamp: min(60).toISOString() }, resultRow(min(59))]);
   writeReceipt(stale, 'COMMIT-GATE', commitReceipt(headOf(stale), { first: 'VERIFIED review-code over the change' }));
   fs.utimesSync(path.join(stale, 'a.js'), min(10), min(10));
@@ -2658,8 +2671,8 @@ test('B15: a prose edit after the review keeps the receipt, and a code edit void
   write('docs/guide.md', nLines(40, 'guide'));
   git('add', '-A'); git('commit', '-qm', 'docs');
   const now = Date.now();
-  const min = (n) => new Date(now - n * 60 * 1000);
-  const touch = (rel, ago) => fs.utimesSync(path.join(dir, rel), min(ago), min(ago));
+  const min = (n: number) => new Date(now - n * 60 * 1000);
+  const touch = (rel: string, ago: number) => fs.utimesSync(path.join(dir, rel), min(ago), min(ago));
   const skill = [{ type: 'assistant', timestamp: min(60).toISOString(), message: { content: [{ type: 'tool_use', id: 'b15review', name: 'Skill', input: { skill: 'review-code' } }] } }, resultRow(min(59))];
   const tp = writeTranscript(dir, 'b15', skill);
   for (const rel of ['README.md', 'docs/guide.md', 'x.js', 'notes.txt']) write(rel, `${fs.readFileSync(path.join(dir, rel), 'utf8')}edited\n`);
@@ -2677,14 +2690,14 @@ test('B15: a prose edit after the review keeps the receipt, and a code edit void
 
 test('B15: a prose file edited after the receipt was written keeps the receipt, and a code file voids it', () => {
   const dir = scratchRepo();
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), '# changes\n');
   fs.writeFileSync(path.join(dir, 'lib.js'), 'const lib = 1;\n');
   git('add', 'CHANGELOG.md', 'lib.js');
   git('commit', '-qm', 'changelog and lib');
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint' }));
   const later = new Date(Date.now() + 60 * 1000);
-  const edit = (name, body) => { fs.writeFileSync(path.join(dir, name), body); fs.utimesSync(path.join(dir, name), later, later); };
+  const edit = (name: string, body: string) => { fs.writeFileSync(path.join(dir, name), body); fs.utimesSync(path.join(dir, name), later, later); };
   edit('CHANGELOG.md', '# changes\n- a fix\n');
   assert.equal(gateIn(dir, 'git commit -am x'), 0, 'a CHANGELOG.md edit after the receipt');
   for (const name of ['spec.mdx', 'notes.rst', 'guide.adoc', 'todo.txt']) edit(name, 'x\n');
@@ -2705,7 +2718,7 @@ test('B20: a pasted table row carrying a publish verb is the user\'s word for th
   const head = headOf(p.dir);
   const pasted = '| 4 | Publish ffc69a8 |';
   const tp = writeTranscript(p.dir, 'b20', [{ type: 'user', message: { role: 'user', content: `finish with this:\n| # | Step |\n${pasted}\n` } }]);
-  const pushWith = (quote) => {
+  const pushWith = (quote: string) => {
     writeReceipt(p.dir, 'PUSH-GATE', pushReceipt(head, { auth: `authorized: "${quote}"` }));
     return gateWith(p.dir, 'git push', { transcript_path: tp });
   };
@@ -2723,7 +2736,7 @@ test('B20: a pasted table row carrying a publish verb is the user\'s word for th
 // html, css, vue or sql included) and a script that is named for a changelog (scripts/changelog.js) are not.
 test('B15: CHANGELOG files and docs/ files keep the receipt, and code under docs/ or a dependency list voids it', () => {
   const dir = scratchRepo();
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   const later = new Date(Date.now() + 60 * 1000);
   const names = ['CHANGELOG', 'CHANGELOG.md', 'CHANGELOG-2', 'CHANGELOG.rst', 'docs/guide/setup.png.md', 'docs/gen.js', 'docs/conf.yml',
     'scripts/changelog.js', 'docs/app.vue', 'docs/index.html', 'docs/site.css', 'docs/query.sql',
@@ -2734,8 +2747,8 @@ test('B15: CHANGELOG files and docs/ files keep the receipt, and code under docs
   }
   git('add', '-A'); git('commit', '-qm', 'seed files');
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', spec: 'spec: 20 files' }));
-  const edit = (name) => { fs.writeFileSync(path.join(dir, name), 'edited\n'); fs.utimesSync(path.join(dir, name), later, later); };
-  const back = (name) => { fs.writeFileSync(path.join(dir, name), 'seed\n'); fs.utimesSync(path.join(dir, name), new Date(Date.now() - 60 * 1000), new Date(Date.now() - 60 * 1000)); };
+  const edit = (name: string) => { fs.writeFileSync(path.join(dir, name), 'edited\n'); fs.utimesSync(path.join(dir, name), later, later); };
+  const back = (name: string) => { fs.writeFileSync(path.join(dir, name), 'seed\n'); fs.utimesSync(path.join(dir, name), new Date(Date.now() - 60 * 1000), new Date(Date.now() - 60 * 1000)); };
   for (const name of ['CHANGELOG', 'CHANGELOG.md', 'CHANGELOG-2', 'CHANGELOG.rst', 'docs/guide/setup.png.md']) edit(name);
   assert.equal(gateIn(dir, 'git commit -am x'), 0, 'a CHANGELOG file with no extension or a prose one, and a docs/ page, are prose');
   for (const name of ['docs/gen.js', 'docs/conf.yml', 'scripts/changelog.js', 'docs/app.vue', 'docs/index.html', 'docs/site.css', 'docs/query.sql', 'requirements.txt', 'requirements-dev.txt', 'constraints.txt', 'CMakeLists.txt', 'lib/CMakeLists.txt']) {
@@ -2753,8 +2766,8 @@ test('B15: a code-shaped .txt file edited after the review voids it, and a docs/
   write('docs/index.rst', nLines(40, 'text'));
   spawnSync('git', ['-C', dir, 'add', '-A'], { encoding: 'utf8' });
   spawnSync('git', ['-C', dir, 'commit', '-qm', 'docs'], { encoding: 'utf8' });
-  const min = (n) => new Date(Date.now() - n * 60 * 1000);
-  const touch = (rel, ago) => fs.utimesSync(path.join(dir, rel), min(ago), min(ago));
+  const min = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const touch = (rel: string, ago: number) => fs.utimesSync(path.join(dir, rel), min(ago), min(ago));
   const tp = writeTranscript(dir, 'b15r2', [{ type: 'assistant', timestamp: min(60).toISOString(), message: { content: [{ type: 'tool_use', id: 'b15r2review', name: 'Skill', input: { skill: 'review-code' } }] } }, resultRow(min(59))]);
   for (const rel of ['requirements.txt', 'x.js', 'docs/index.rst']) write(rel, `${fs.readFileSync(path.join(dir, rel), 'utf8')}edited\n`);
   touch('x.js', 120); touch('requirements.txt', 120);
@@ -2785,9 +2798,9 @@ test('B7: a backtick git read is no publish, and a push to another checkout insi
 // plain `git commit` run there - it passed with nothing judged while the shell's commit asked.
 test('B10-RG1: a git server\'s git_commit is judged as a git commit in the repo it names', () => {
   const dir = scratchRepo();
-  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   git('add', '-A');
-  const mcp = (tool, input) => runIn('guard-ungated-commit.js', { tool_name: tool, tool_input: input, transcript_path: REVIEWED }, {
+  const mcp = (tool: string, input: Payload) => runIn('guard-ungated-commit.js', { tool_name: tool, tool_input: input, transcript_path: REVIEWED }, {
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
   });
   const staged = mcp('mcp__git__git_commit', { repo_path: dir, message: 'x' });

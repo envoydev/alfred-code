@@ -950,7 +950,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     A VERIFIED line that names a review (`task-verify-code`, a quality loop, `review-code`, `review-security`) needs a
     run of EACH one it names in this session - the model's Skill call or the user's typed command - both sides read by
     kind (`reviewKind`: every rename kept the words that say what the review checks, so an old spelling is read from its
-    words, never a copied list of old names, which only the renamed map may hold; guard-commit-gate.test.js runs each of
+    words, never a copied list of old names, which only the renamed map may hold; guard-commit-gate.test.mts runs each of
     the map's review rows through the gate) - unless the receipt says `carried:`. Any skill load once passed for it, so a
     receipt could claim a review that never ran (2026-10-22). A COMMIT line that names no review of the code (none, or
     only the plan review) needs one in the session all the same - a review skill by either route, or a verifier /
