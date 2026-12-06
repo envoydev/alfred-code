@@ -3757,7 +3757,7 @@ test('guard-read-whole-file: a shell heredoc body is judged as commands, like -c
     ['zsh -s', `zsh -s <<'EOF'\ncat ${BIG}\nEOF`],
     ['bash with an option value', `bash -o pipefail <<'EOF'\ncat ${BIG}\nEOF`],
     ['a heredoc piped into bash', `cat <<'EOF' | bash\ncat ${BIG}\nEOF`],
-    ['a sweep loop in the shell body', `bash <<'EOF'\nfor f in ${path.dirname(BIG)}/*.js; do cat "$f"; done\nEOF`],
+    ['a sweep loop in the shell body', `bash <<'EOF'\nfor f in ${path.dirname(BIG)}/*.mts; do cat "$f"; done\nEOF`],
     ['an unbounded head in the body', `bash <<'EOF'\nhead -n 100000 ${BIG}\nEOF`],
     // an option that takes the next word as its value leaves that word no script file (review B1 of 2.1.6)
     ['bash -euo pipefail, the o bundled', `bash -euo pipefail <<'EOF'\ncat ${BIG}\nEOF`],
