@@ -1729,7 +1729,7 @@ test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand 
     const secretRows = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).hooks
         .filter((h: ManifestHook) => h.file === 'guard-secret-value.js' && /^(?:@|\^mcp__)/.test(h.matcher)).map((h: ManifestHook) => `guard-secret-value.js::${h.matcher}`);
     const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...secretRows]);
-    const p = twinProject({ settings: wired, files: ['shell-guards.js', 'shell-guards-command.mts', 'file-guards.js', 'guard-secret-value.js', 'guard-catastrophic-rm.js',
+    const p = twinProject({ settings: wired, files: ['shell-guards.js', 'shell-guards-command.mts', 'file-guards.js', 'guard-secret-value.js', 'guard-catastrophic-rm.js', 'guard-catastrophic-rm-command.mts',
         'guard-protected-force-push-command.mts', 'hook-prelude.mts', 'shell-writes.mts'] });
     try
     {

@@ -66,7 +66,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/check-turn-build-command.mts': { [MARKER.stop]: 1 },
   'stack/hooks/handoff-command.mts': { [MARKER.cli]: 7 },
   // each guard's own blockCall: its exit is the code the prelude chose, 2 only where the prelude is missing
-  'stack/hooks/guard-catastrophic-rm.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-catastrophic-rm-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-config-protection.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-cross-project-write.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-fresh-session-start.js': { [MARKER.blockCall]: 1 },

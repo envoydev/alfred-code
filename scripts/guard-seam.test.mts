@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -361,8 +361,13 @@ test('seam: the missing-helper reader is one text in each guard that carries it'
     assert.ok(from >= 0 && to > from, `${file} carries the reader`);
     return text.slice(from, to);
   };
-  const [first, ...rest] = ['guard-catastrophic-rm.js', 'guard-protected-force-push-command.mts', 'guard-ungated-commit.js'].map(block);
-  for (const other of rest) assert.strictEqual(other, first, 'the copies are identical');
+  // The typed copies (.mts) are one text. The JavaScript copy is the same code: compared once the types, the doc comments, the
+  // __filename / ENTRY_FILE spelling, the parentheses and the spacing the typing adds are taken out of both.
+  const typed = ['guard-catastrophic-rm-command.mts', 'guard-protected-force-push-command.mts'].map(block);
+  assert.strictEqual(typed[1], typed[0], 'the typed copies are identical');
+  const code = (text: string, isTyped: boolean) => (isTyped ? stripTypeScriptTypes(`${text}\n};`) : `${text}\n};`)
+    .replace(/\/\*\*[^\n]*?\*\/ ?/g, '').replace(/ENTRY_FILE/g, '__filename').replace(/[\s()]/g, '');
+  assert.strictEqual(code(typed[0] ?? '', true), code(block('guard-ungated-commit.js'), false), 'the JavaScript copy is the same code');
 });
 test('seam: without shell-writes.mts the read guard keeps judging (degraded) and the secret guard keeps the Read and the literal check', () => {
   const r = rawCall(NO_SHELL, 'guard-read-whole-file.js', READ_BODY);
