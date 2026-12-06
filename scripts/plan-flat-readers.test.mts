@@ -8,7 +8,7 @@ import path from 'node:path';
 const REPO = path.join(import.meta.dirname, '..');
 const MARK = 'PF1 flat plan - until 4.0.0';
 const AT_LEAST: Record<string, number> = {
-    'stack/hooks/docs-session.js': 1,
+    'stack/hooks/docs-session-command.mts': 1,
     'stack/hooks/guard-stop-contract-command.mts': 2,
     'stack/hooks/guard-fresh-session-start-command.mts': 3,
     'stack/hooks/guard-unapproved-dispatch-command.mts': 1,

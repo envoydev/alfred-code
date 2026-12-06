@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 
 isolateHookSuite({ ownTmp: true });
 const require = createRequire(import.meta.url);
-const { otherSessionWrites, pathsUnder } = require('../stack/hooks/docs-session.js') as typeof import('../stack/hooks/docs-session.js');
+const { otherSessionWrites, pathsUnder } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
 
 const rootKeyOf = (dir: string): string => { const key = path.resolve(dir).split(path.sep).join('/'); return process.platform === 'win32' ? key.toLowerCase() : key; };
 

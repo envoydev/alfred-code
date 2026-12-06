@@ -1441,7 +1441,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     is written before a sibling hook's verdict on the same hand-back, so a deny of it would seal an undelivered report:
     docs-session, the one sibling that denies a hand-back, asks only a seat whose own writes changed a watched file, and
     the scoring seat holds no write tool (audit 2026-10-30 HK-28, ruled not reproduced; the replay is in
-    `docs-session.test.js`).
+    `docs-session.test.mts`).
     PLAN FOLDERS (PF1, 3.12; R23-R25): the flow state is `v: 11`, a kept `v: 10` read again from the start. A folder
     plan's close is the RESULT of a shell call whose command runs `plan-status.js ... complete` (`completeCall`, the
     newest such call's id): its `plan-status: complete ok - plan <id> (<rel>)` line sets what the flat `Completed:`

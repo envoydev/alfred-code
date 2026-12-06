@@ -500,7 +500,7 @@ test('RU09: the navigation rule leaves the docs route to the session-start block
     assert.ok(nav.includes('- No docs block at session start: say so once and navigate from code.'), nav);
     assert.ok(!nav.includes('means no capture ran'), nav);
     assert.ok(!nav.includes('docs.js where'), 'the where / show route is the hook\'s block');
-    assert.match(read('stack/hooks/docs-session.js'), /names the sections covering a file; .*show <file>#<id>.* prints one/, 'the hook still carries the route');
+    assert.match(read('stack/hooks/docs-session-command.mts'), /names the sections covering a file; .*show <file>#<id>.* prints one/, 'the hook still carries the route');
 });
 
 // SKC02: the user's ruling 2026-10-13 (76d40e53) - a commit ask naming anything still owed marks 'Show the diff first';

@@ -89,7 +89,7 @@ test('every docs-root fallback in code is the data root\'s docs/, and the old ro
     }
     assert.ok(fallbacks.length >= 15, `the hooks' inline fallbacks are found (${fallbacks.length})`);
     // The one spelling: the data root's docs/ - a hook's own pinned dataRoot() (it ships with no module beside it), dataRoot(env) in layout.mts.
-    const DATA_DOCS = /^(?:'\.alfred\/docs'|`\$\{(?:dataRoot\((?:env|projectRoot(?:, env)?)?\)|dataRel|root|require\('[./]+\/stack\/mcp\/data-root\.js'\)\.dataRootOf\(\{ projectDir: [^}]+ \}\)\.root)\}\/docs`)/;
+    const DATA_DOCS = /^(?:'\.alfred\/docs'|`\$\{(?:dataRoot\((?:env|projectRoot(?:, env)?)?\)|dataRel|root|require\('[./]+\/stack\/mcp\/data-root\.mts'\)\.dataRootOf\(\{ projectDir: [^}]+ \}\)\.root)\}\/docs`)/;
     assert.deepStrictEqual(fallbacks.filter(([, rest]) => !DATA_DOCS.test(rest)).map(([at, rest]) => `${at} ${rest.trim()}`), [], 'a fallback that is not the data root\'s docs/');
     assert.deepStrictEqual(stray, [], 'the old root spelled as a value outside the LEGACY_DOCS_ROOT constant');
 });
@@ -222,7 +222,7 @@ test('the 3.4.1 git text is replaced as the stack\'s own', () =>
 test('ab-HO5: DATA_PATH=\'./\' reads the same in docsRootEnv and layout.dataRoot', () =>
 {
     const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
-    const { docsRootEnv } = require('../stack/hooks/docs-session.js') as typeof import('../stack/hooks/docs-session.js');
+    const { docsRootEnv } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
     const root = repo();
     const saved = { data: process.env.ALFRED_CODE_DATA_PATH, docs: process.env.ALFRED_CODE_DOCS_PATH };
     delete process.env.ALFRED_CODE_DOCS_PATH;

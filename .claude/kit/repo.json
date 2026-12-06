@@ -402,7 +402,7 @@
         },
         {
           "path": "stack/hooks/docs-session.js",
-          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: keeps its code whole as checked CommonJS, its Node floor check first - (c) require.cache at stack/hooks/docs-session.js:570"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of docs-session-command.mts"
         },
         {
           "path": "stack/hooks/preferences-session.js",

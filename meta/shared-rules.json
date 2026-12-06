@@ -134,7 +134,7 @@
           "marker": "envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`"
         },
         {
-          "file": "stack/hooks/docs-session.js",
+          "file": "stack/hooks/docs-session-command.mts",
           "marker": "envOf(process.env, 'DOCS_PATH') || '.alfred/docs'"
         }
       ]

@@ -707,7 +707,7 @@ test('file-guards: a guard never judges a tool its row did not name; an ordinary
 test('file-guards sends one additionalContext for an edit that two guards note', () => {
   const copy = path.join(TMP, 'fg-two-notes');
   fs.cpSync(HOOKS, copy, { recursive: true });
-  fs.writeFileSync(path.join(copy, 'docs-session.js'), "'use strict';\nprocess.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'docs note' } }));\n");
+  fs.writeFileSync(path.join(copy, 'docs-session-command.mts'), "'use strict';\nprocess.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'docs note' } }));\n");
   const home = (require('./test-paths.mts') as typeof import('./test-paths.mts')).realLong(fs.mkdtempSync(path.join(TMP, 'fg-home-')));
   const dir = path.join(home, 'ws');
   fs.mkdirSync(path.join(dir, '.claude', 'rules'), { recursive: true });
@@ -727,7 +727,7 @@ test('file-guards sends one additionalContext for an edit that two guards note',
 test('file-guards: the protective secret guard is answered at once, and a guard list in the wiring runs exactly those guards', () => {
   const copy = path.join(TMP, 'fg-staller');
   fs.cpSync(HOOKS, copy, { recursive: true });
-  fs.writeFileSync(path.join(copy, 'docs-session.js'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n");
+  fs.writeFileSync(path.join(copy, 'docs-session-command.mts'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n");
   const dir = project();
   fs.writeFileSync(path.join(dir, '.env'), 'API_KEY=abc123\n');
   const r = spawnSync(process.execPath, [path.join(copy, 'file-guards.js')], {
