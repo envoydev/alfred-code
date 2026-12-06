@@ -6,25 +6,28 @@
 // model's auto-compact window at its fresh-session trigger, because Claude Code reads that key at session start only
 // (measured 2026-10-14: written mid-session it changed nothing; set before the start it compacted at 76k of a 100k
 // window). Every hook case runs through the hook's real entry.
-'use strict';
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite();
-const { foreignWords, verdictResult } = require('./hook-test-env.mts'); // another script's text, generated from code points
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import test from 'node:test';
+import { isolateHookSuite, foreignWords, verdictResult } from './hook-test-env.mts'; // another script's text, generated from code points
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import type { Ledger } from './install/stamp-command.mts';
 // Each typed prompt carries its own prompt_id (code.claude.com/docs/en/hooks, 'Common input fields'); a test of one prompt
 // expanded twice passes the same one.
-const { randomUUID } = require('node:crypto');
+import { randomUUID } from 'node:crypto';
+import environment from '../meta/environment.json' with { type: 'json' };
+const require = createRequire(import.meta.url);
+isolateHookSuite();
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_PLUGIN_ROOT;
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
-const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
+const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-mode-'));
 // Out of TMP first: Windows refuses to remove the folder a process stands in (EBUSY).
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
@@ -33,12 +36,19 @@ delete process.env.CLAUDE_PROJECT_DIR;
 // With no project dir the prelude reads the variables of the project the cwd sits in, at load and in every hook it
 // spawns: run from a temp dir, so this checkout's own mode switches (its local settings) never decide a case.
 process.chdir(TMP);
-const { approvalStamp, autoStampLive } = require('../stack/hooks/hook-prelude.mts');
-const settings = require('../scripts/install/settings.mts');
-const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp-command.mts');
+const { approvalStamp, autoStampLive } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+const settings = require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts');
+const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp-command.mts') as typeof import('../scripts/install/stamp-command.mts');
+
+type Env = NodeJS.ProcessEnv;
+type Row = Record<string, unknown>;
+interface Project { root: string; gate: string; legacy: string; blocks: string; env?: Env }
+interface LedgerRow { kind?: string; reason?: string; mode?: string; detail?: { answers?: unknown; branch?: string; clause?: string; skill?: string; count?: unknown } }
+interface Question { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }
+interface Result { status: ReturnType<typeof verdictResult>['status']; stdout: string; stderr: string }
 
 let n = 0;
-function project()
+function project(): Project
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
     // 2.8.0 layout: the stamp lives in <data root>/state/approvals/; `legacy` is the pre-2.8.0 flow/ one a 2.7.0 copy writes
@@ -47,11 +57,11 @@ function project()
     return { root, gate: path.join(approvals, 'APPROVAL'), legacy: path.join(root, '.alfred', 'docs', 'flow', 'APPROVAL'), blocks: path.join(root, '.alfred', 'statistics', 'hook-blocks') };
 }
 // An interactive transcript: the first message's context, then the newest one's.
-function transcript(rows = [], model = 'claude-opus-5-5', ctx = 30000)
+function transcript(rows: Row[] = [], model = 'claude-opus-5-5', ctx = 30000): string
 {
     const p = path.join(TMP, `t-${++n}.jsonl`);
     const at = new Date(Date.now() - 60000).toISOString();
-    const base = [
+    const base: Row[] = [
         // The typed turns a live AUTO stamp is proven by (audit 2026-10-30 HK-03, hook-prelude.mts autoStampVerified): the
         // user's mode command, in the harness's tagged shape, and the hand-written waiver's words.
         { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
@@ -66,15 +76,20 @@ function transcript(rows = [], model = 'claude-opus-5-5', ctx = 30000)
 // The window keys an install seeds (absent-only, meta/environment.json): an unset tier reads as the default's trigger.
 const WINDOW_SEEDS = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000',
     ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '180000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '180000' };
-const run = (hook, payload, env = {}) => verdictResult(spawnSync(process.execPath, [path.join(HOOKS, hook)],
-    { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...WINDOW_SEEDS, ALFRED_CODE_HOOK_LOG_DIR: env.ALFRED_CODE_HOOK_LOG_DIR || fs.mkdtempSync(path.join(TMP, 'log-')), ...env } }));
-const rows = (p, sid) => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
-const autoStamp = (p, sid, extra = '') => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n${extra}`);
+const run = (hook: string, payload: Row, env: Env = {}): Result =>
+{
+    const spawned = spawnSync(process.execPath, [path.join(HOOKS, hook)],
+        { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...WINDOW_SEEDS, ALFRED_CODE_HOOK_LOG_DIR: env.ALFRED_CODE_HOOK_LOG_DIR || fs.mkdtempSync(path.join(TMP, 'log-')), ...env } });
+    const verdict = verdictResult(spawned);
+    return { ...verdict, stdout: spawned.stdout, stderr: String(verdict.stderr) };
+};
+const rows = (p: Project, sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
+const autoStamp = (p: Project, sid: string, extra = '') => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n${extra}`);
 // The run marker (stack-modes spec section 2): open while a run in auto-run goes; the Stop hold and the dispatch guard read it.
-const marker = (p, sid) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
-const openRun = (p, sid, skill = 'loop-code-quality') => { fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
+const marker = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
+const openRun = (p: Project, sid: string, skill = 'loop-code-quality') => { fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
     fs.writeFileSync(marker(p, sid), `skill: ${skill}\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`); };
-const sub = (p, sid, prompt, t, env = {}, extra = {}) => run('guard-fresh-session-start.js', { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt, ...extra },
+const sub = (p: Project, sid: string, prompt: string, t: string, env: Env = {}, extra: Row = {}) => run('guard-fresh-session-start.js', { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt, ...extra },
     { CLAUDE_PROJECT_DIR: p.root, ...(p.env || {}), ...env });
 
 // ---------------------------------------------------------------------------------------------
@@ -84,10 +99,10 @@ const sub = (p, sid, prompt, t, env = {}, extra = {}) => run('guard-fresh-sessio
 // 28 s to 74 s after the user typed. A live stamp reads as away only once the newest typed prompt is 10 minutes old.
 test('unattended: a live auto-run stamp is no absence while the user typed in the last 10 minutes (A11)', () =>
 {
-    const { unattended, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.mts');
+    const { unattended, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const p = project();
     const env = { CLAUDE_PROJECT_DIR: p.root };
-    const typedAt = (ms) => { const t = transcript(); const rows = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const typedAt = (ms: number) => { const t = transcript(); const rows: Row[] = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
         for (const r of rows) r.timestamp = new Date(Date.now() - ms).toISOString();
         fs.writeFileSync(t, rows.map((r) => JSON.stringify(r)).join('\n') + '\n'); return t; };
     autoStamp(p, 'a11');
@@ -118,7 +133,9 @@ test('auto-mode stamp: one naming its session is that session\'s for the whole r
     assert.strictEqual(autoStampLive({ session_id: 'sess-b', transcript_path: t }, env), true, 'a hand-written stamp is no one session\'s');
     fs.utimesSync(p.gate, old, old);
     assert.strictEqual(autoStampLive({ session_id: 'sess-b', transcript_path: t }, env), false, 'and lives 8h');
-    assert.deepStrictEqual(Object.keys(approvalStamp({ session_id: 'x' }, env)).sort(), ['file', 'first', 'live', 'mtimeMs', 'session', 'skill']);
+    const stamp = approvalStamp({ session_id: 'x' }, env);
+    assert.ok(stamp !== null);
+    assert.deepStrictEqual(Object.keys(stamp).sort(), ['file', 'first', 'live', 'mtimeMs', 'session', 'skill']);
     assert.strictEqual(approvalStamp({ session_id: 'x' }, { CLAUDE_PROJECT_DIR: fs.mkdtempSync(path.join(TMP, 'none-')) }), null, 'no stamp');
 });
 
@@ -130,21 +147,22 @@ test('auto-mode stamp: a hand-written stamp a 2.7.0 skill copy put in the legacy
     fs.mkdirSync(path.dirname(p.legacy), { recursive: true });
     fs.writeFileSync(p.legacy, 'AUTO - "take every recommendation"\n');
     const legacy = approvalStamp({ session_id: 'sess-a', transcript_path: t }, env);
+    assert.ok(legacy !== null);
     assert.strictEqual(legacy.file, p.legacy, 'only the legacy one exists');
     assert.strictEqual(autoStampLive({ session_id: 'sess-a', transcript_path: t }, env), true);
     autoStamp(p, 'sess-b');
-    assert.strictEqual(approvalStamp({ session_id: 'sess-a', transcript_path: t }, env).file, p.gate, 'the new one wins when both exist');
+    assert.strictEqual(approvalStamp({ session_id: 'sess-a', transcript_path: t }, env)?.file, p.gate, 'the new one wins when both exist');
     assert.strictEqual(autoStampLive({ session_id: 'sess-a', transcript_path: t }, env), false, 'and it names another session');
 });
 
 // ---------------------------------------------------------------------------------------------
 // the start: guard-fresh-session-start.js
 // ---------------------------------------------------------------------------------------------
-const expand = (p, sid, prompt, t, extra = {}) => run('guard-fresh-session-start.js', {
+const expand = (p: Project, sid: string, prompt: string, t: string, extra: Row = {}) => run('guard-fresh-session-start.js', {
     hook_event_name: 'UserPromptExpansion', session_id: sid, cwd: p.root, transcript_path: t, expansion_type: 'slash_command',
     command_name: prompt.slice(1).split(' ')[0], command_args: prompt.split(' ').slice(1).join(' '), prompt, prompt_id: randomUUID(), ...extra,
 }, { CLAUDE_PROJECT_DIR: p.root });
-const context = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
+const context = (r: { stdout: string }): string => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
 
 test('auto-run start: after the mode command a typed flow command opens the run marker and gets the contract, and the fresh-session offer never fires', () =>
 {
@@ -185,7 +203,7 @@ test('auto-run start: after the mode command a typed flow command opens the run 
 test('auto-run start: a retired flag, a prose word, a seat and a payload with no session start nothing; every family command runs under the session\'s stamp', () =>
 {
     const t = transcript();
-    const none = (prompt, extra) => { const p = project(); const r = expand(p, 'sx', prompt, t, extra); return !fs.existsSync(p.gate) && !/auto-run is ON/.test(context(r)); };
+    const none = (prompt: string, extra?: Row) => { const p = project(); const r = expand(p, 'sx', prompt, t, extra); return !fs.existsSync(p.gate) && !/auto-run is ON/.test(context(r)); };
     // a retired flag and the bare word start nothing: the flag gets its pointer at UserPromptSubmit (spec section 5)
     for (const prompt of ['/task-solve --auto-mode fix it', '/task-solve auto-mode fix it', '/loop-code-quality --mode-auto-run-on', '/loop-code-quality --mode-auto-run-on src/',
         '/task-solve fix the --mode-auto-run-on flag wording', '/loop-code-quality src/ --mode-auto-run-on', '/loop-code-quality'])
@@ -198,7 +216,7 @@ test('auto-run start: a retired flag, a prose word, a seat and a payload with no
     assert.ok(!fs.existsSync(marker(seat, 'sx')), 'and no marker');
     // a scoped name, a capture, an issue command and a project's own task skill (a digit in its name) all run under the mode
     for (const [line, name] of [['/alfred-code:loop-test-coverage-quality', 'loop-test-coverage-quality'], ['/capture-awareness', 'capture-awareness'],
-        ['/issue-diagnoser the login 500', 'issue-diagnoser'], ['/task-migrate-v2', 'task-migrate-v2']])
+        ['/issue-diagnoser the login 500', 'issue-diagnoser'], ['/task-migrate-v2', 'task-migrate-v2']] as const)
     {
         const p = project();
         autoOn(p, 'sy', t);
@@ -206,8 +224,8 @@ test('auto-run start: a retired flag, a prose word, a seat and a payload with no
         assert.match(fs.readFileSync(marker(p, 'sy'), 'utf8'), new RegExp(`^skill: ${name}\\n`), line);
     }
     // the typed route's matcher reaches every family name, a project's own and a digit included (audit HK06)
-    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
-    const row = manifest.hooks.find((h) => String(h.matcher || '').startsWith('@UserPromptExpansion:'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+    const row = manifest.hooks.find((h: { matcher?: string }) => String(h.matcher || '').startsWith('@UserPromptExpansion:'));
     const matcher = new RegExp(row.matcher.slice('@UserPromptExpansion:'.length));
     for (const name of ['task-migrate-v2', 'alfred-code:task-solve', 'loop-perf', 'task-solve-cross', 'capture-awareness', 'issue-diagnoser', 'issue-signatures-ci', 'mode-auto-run', 'mode-output-scoring'])
         assert.ok(matcher.test(name), `expansion spawns for ${name}`);
@@ -218,14 +236,15 @@ test('auto-run start: a retired flag, a prose word, a seat and a payload with no
 test('mode start: the mode command writes the stamp; each typed family command under it writes a new marker and keeps the stamp (AC2)', () =>
 {
     const t = transcript();
-    const ends = [];
+    const ends: string[][] = [];
     // UserPromptSubmit and the expansion of one typed prompt are not ordered for us: both orders end in the same files
     for (const submitFirst of [true, false])
     {
         const p = project();
-        const both = (prompt) => { if (submitFirst) sub(p, 'm1', prompt, t); const r = expand(p, 'm1', prompt, t); if (!submitFirst) sub(p, 'm1', prompt, t); return r; };
+        const both = (prompt: string) => { if (submitFirst) sub(p, 'm1', prompt, t); const r = expand(p, 'm1', prompt, t); if (!submitFirst) sub(p, 'm1', prompt, t); return r; };
         autoOn(p, 'm1', t);
         const stamp = rawMode(p);   // v2: the mode file holds the mode, no stamp is written
+        assert.ok(stamp !== null);
         assert.strictEqual(modeOf(p).env.ALFRED_CODE_AUTO_RUN, '1');
         assert.ok(!fs.existsSync(p.gate), 'no stamp');
         assert.ok(!fs.existsSync(marker(p, 'm1')), 'the mode command opens no run');
@@ -235,7 +254,7 @@ test('mode start: the mode command writes the stamp; each typed family command u
         assert.match(first, /^skill: task-solve\nprompt: [0-9a-f]{12}\n/);
         const b = both('/capture-awareness');
         assert.match(context(b), /^auto-run is ON for this \/capture-awareness run/, 'the next family command under the mode gets the contract');
-        assert.match(bannerOf(b)[0], /^\*\*Auto-run: ON\*\* for \/capture-awareness /);
+        assert.match(bannerOf(b)?.[0] ?? '', /^\*\*Auto-run: ON\*\* for \/capture-awareness /);
         assert.strictEqual(rawMode(p), stamp, 'the mode file is kept');
         const second = fs.readFileSync(marker(p, 'm1'), 'utf8');
         assert.match(second, /^skill: capture-awareness\n/, 'a new marker');
@@ -271,7 +290,7 @@ test('mode prompt: a plain prompt or "stop auto-mode" keeps the stamp; the off c
     assert.strictEqual(rows(pr, 'e3').filter((r) => r.kind === 'auto-end').length, 1, 'one auto-end row');
     // AC4: after the off command the next asks wait
     const next = expand(pr, 'e3', '/task-solve Y', t);
-    assert.match(bannerOf(next)[0], /^\*\*Auto-run: OFF\*\* for \/task-solve - each question waits for your answer\.$/);
+    assert.match(bannerOf(next)?.[0] ?? '', /^\*\*Auto-run: OFF\*\* for \/task-solve - each question waits for your answer\.$/);
     assert.doesNotMatch(context(next), /auto-run is ON/);
     assert.ok(!fs.existsSync(marker(pr, 'e3')), 'no marker without the mode');
     assert.strictEqual(answered(ask(pr, 'e3', [q('Build it?', ['Yes (Recommended)', 'No'])])), null, 'the ask waits');
@@ -308,7 +327,7 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     // protective guard off since SYS-01 of the 2026-11-03 system audit; the desktop launch left with its guard, stage 1 B12)
     assert.match(contract, /a guard's security ask \(a credential shown, work discarded, a write outside the project, a protective guard switched off\) is never auto-run's to allow: take its safe option and list the act for the user in the close/,
         'the four security asks stay the user\'s');
-    const skill = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'mode-auto-run', 'SKILL.md'), 'utf8');
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-auto-run', 'SKILL.md'), 'utf8');
     assert.match(skill.replace(/\s+/g, ' '), /A guard's security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is never auto-run's to allow/,
         'the skill says it too');
     fs.rmSync(marker(p, 'x1'));
@@ -318,18 +337,18 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
 // ---------------------------------------------------------------------------------------------
 // the asks: guard-stop-contract.js PreToolUse AskUserQuestion
 // ---------------------------------------------------------------------------------------------
-const ask = (p, sid, questions, extra = {}) => run('guard-stop-contract.js', {
+const ask = (p: Project, sid: string, questions: Question[], extra: Row = {}) => run('guard-stop-contract.js', {
     hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, session_id: sid, cwd: p.root, transcript_path: transcript(), ...extra,
 }, { CLAUDE_PROJECT_DIR: p.root });
-const q = (question, labels, multiSelect = false) => ({ question, header: 'H', multiSelect, options: labels.map((label) => ({ label, description: 'd' })) });
-const answered = (r) => { try { const o = JSON.parse(r.stdout).hookSpecificOutput; return o.permissionDecision === 'allow' ? o.updatedInput.answers : null; } catch { return null; } };
+const q = (question: string, labels: string[], multiSelect = false): Question => ({ question, header: 'H', multiSelect, options: labels.map((label) => ({ label, description: 'd' })) });
+const answered = (r: { stdout: string }) => { try { const o = JSON.parse(r.stdout).hookSpecificOutput; return o.permissionDecision === 'allow' ? o.updatedInput.answers : null; } catch { return null; } };
 
 // THE MODE BANNER (the user's ruling, 2026-10-15): a typed /task-*, /capture-*, /loop-* or /issue-* command opens its
 // first reply with two lines - auto-mode ON or OFF, and how the session meets a full context, with its numbers - said
 // once per typed command, after whatever else the expansion injects.
 const BANNER_HEAD = 'Open your reply to this command with these two lines, exactly as written, and never repeat them in a later reply:';
-const bannerOf = (r) => { const t = context(r); const at = t.indexOf(BANNER_HEAD); return at < 0 ? null : t.slice(at).split('\n').slice(1); };
-const typedRun = (p, sid, prompt, t, env = {}, extra = {}) => run('guard-fresh-session-start.js', {
+const bannerOf = (r: { stdout: string }): string[] | null => { const t = context(r); const at = t.indexOf(BANNER_HEAD); return at < 0 ? null : t.slice(at).split('\n').slice(1); };
+const typedRun = (p: Project, sid: string, prompt: string, t: string, env: Env = {}, extra: Row = {}) => run('guard-fresh-session-start.js', {
     hook_event_name: 'UserPromptExpansion', session_id: sid, cwd: p.root, transcript_path: t, expansion_type: 'slash_command',
     command_name: prompt.slice(1).split(' ')[0], command_args: prompt.split(' ').slice(1).join(' '), prompt, prompt_id: randomUUID(), ...extra,
 }, { CLAUDE_PROJECT_DIR: p.root, ...env });
@@ -350,13 +369,13 @@ test('mode banner: auto-mode ON says every ask takes its Recommended option and 
         '**Context:** no fresh-session hand-off - the session auto-compacts as it nears its 400k auto-compact window (of 1M, claude-opus-5-5 - Claude Code reads it when claude launches, so one saved during this launch applies from the next) and the run goes on from the summary and its state files.',
     ]);
     // the second flow of the same run rides the live stamp, and says so too
-    assert.match(bannerOf(typedRun(p, 'b1', '/task-solve fix the cache', t))[0], /^\*\*Auto-run: ON\*\* for \/task-solve /);
+    assert.match(bannerOf(typedRun(p, 'b1', '/task-solve fix the cache', t))?.[0] ?? '', /^\*\*Auto-run: ON\*\* for \/task-solve /);
     // the window the installer seeded for this model (ALFRED_CODE_AUTO_COMPACT=1) is the one named
     const q = project();
     fs.mkdirSync(path.join(q.root, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(q.root, '.claude', 'settings.json'), JSON.stringify({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 400000 } } }));
     autoOn(q, 'b2', t);
-    assert.strictEqual(bannerOf(typedRun(q, 'b2', '/task-solve x', t))[1],
+    assert.strictEqual(bannerOf(typedRun(q, 'b2', '/task-solve x', t))?.[1],
         '**Context:** no fresh-session hand-off - the session auto-compacts as it nears its 400k auto-compact window (of 1M, claude-opus-5-5 - Claude Code reads it when claude launches, so one saved during this launch applies from the next) and the run goes on from the summary and its state files.');
 });
 
@@ -370,27 +389,27 @@ test('mode banner: auto-mode OFF says each ask waits, then the fresh-session ref
         '**Context:** session refresh - the run offers to resume in a fresh session once the carry passes ~400k tokens of its 1M context window (claude-sonnet-5-5) (a trigger, not the current size), instead of compacting.',
     ]);
     // a 200k model takes its own tier's trigger
-    assert.match(bannerOf(typedRun(p, 'c2', '/capture-awareness', transcript([], 'claude-haiku-4-5')))[1], /once the carry passes ~180k tokens of its 200k context window \(claude-haiku-4-5\) \(a trigger, not the current size\)/);
-    assert.strictEqual(bannerOf(typedRun(p, 'c3', '/loop-test-coverage-quality', t, { ALFRED_CODE_AUTO_COMPACT: '1' }))[1],
+    assert.match(bannerOf(typedRun(p, 'c2', '/capture-awareness', transcript([], 'claude-haiku-4-5')))?.[1] ?? '', /once the carry passes ~180k tokens of its 200k context window \(claude-haiku-4-5\) \(a trigger, not the current size\)/);
+    assert.strictEqual(bannerOf(typedRun(p, 'c3', '/loop-test-coverage-quality', t, { ALFRED_CODE_AUTO_COMPACT: '1' }))?.[1],
         "**Context:** auto-compact is on (ALFRED_CODE_AUTO_COMPACT=1) - the session compacts at Claude Code's own point in its 1M context window (claude-sonnet-5-5) instead of offering a fresh session.");
-    assert.strictEqual(bannerOf(typedRun(p, 'c4', '/issue-diagnoser the login 500', t, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0' }))[1],
+    assert.strictEqual(bannerOf(typedRun(p, 'c4', '/issue-diagnoser the login 500', t, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0' }))?.[1],
         "**Context:** the fresh-session offers are off - the session compacts at Claude Code's own point in its 1M context window (claude-sonnet-5-5).");
     // a retired flag, in the leading run or past it, starts nothing: plain OFF (its pointer comes at submit)
     for (const line of ['/task-solve fix the cache --mode-auto-run-on', '/task-solve --mode-auto-run-on fix the cache'])
-        assert.strictEqual(bannerOf(typedRun(p, 'c8', line, t))[0], '**Auto-run: OFF** for /task-solve - each question waits for your answer.', line);
+        assert.strictEqual(bannerOf(typedRun(p, 'c8', line, t))?.[0], '**Auto-run: OFF** for /task-solve - each question waits for your answer.', line);
     // the bare word of 2.4.0-2.5.0 and the old flag are no mode-like token past the run: plain OFF (the old flag's pointer comes at submit)
-    assert.strictEqual(bannerOf(typedRun(p, 'c5', '/capture-awareness auto-mode', t))[0], '**Auto-run: OFF** for /capture-awareness - each question waits for your answer.');
-    assert.strictEqual(bannerOf(typedRun(p, 'c11', '/task-solve fix the auto-mode banner', t))[0], '**Auto-run: OFF** for /task-solve - each question waits for your answer.');
+    assert.strictEqual(bannerOf(typedRun(p, 'c5', '/capture-awareness auto-mode', t))?.[0], '**Auto-run: OFF** for /capture-awareness - each question waits for your answer.');
+    assert.strictEqual(bannerOf(typedRun(p, 'c11', '/task-solve fix the auto-mode banner', t))?.[0], '**Auto-run: OFF** for /task-solve - each question waits for your answer.');
     const onC = project();
     autoOn(onC, 'c12', t);
-    assert.match(bannerOf(typedRun(onC, 'c12', '/capture-awareness', t))[0], /^\*\*Auto-run: ON\*\* for \/capture-awareness - /);
-    assert.strictEqual(bannerOf(typedRun(p, 'c9', '/issue-diagnoser the login 500', t))[0], '**Auto-run: OFF** for /issue-diagnoser - each question waits for your answer.');
+    assert.match(bannerOf(typedRun(onC, 'c12', '/capture-awareness', t))?.[0] ?? '', /^\*\*Auto-run: ON\*\* for \/capture-awareness - /);
+    assert.strictEqual(bannerOf(typedRun(p, 'c9', '/issue-diagnoser the login 500', t))?.[0], '**Auto-run: OFF** for /issue-diagnoser - each question waits for your answer.');
     const onI = project();
     autoOn(onI, 'c10', t);
-    assert.match(bannerOf(typedRun(onI, 'c10', '/issue-diagnoser the login 500', t))[0], /^\*\*Auto-run: ON\*\* for \/issue-diagnoser - /);
+    assert.match(bannerOf(typedRun(onI, 'c10', '/issue-diagnoser the login 500', t))?.[0] ?? '', /^\*\*Auto-run: ON\*\* for \/issue-diagnoser - /);
     // an unknown model and no window: no number is invented for the window, and the default is said as the trigger it is
     const bare = project();
-    assert.strictEqual(bannerOf(typedRun(bare, 'c6', '/task-design', path.join(TMP, 'no-such.jsonl')))[1],
+    assert.strictEqual(bannerOf(typedRun(bare, 'c6', '/task-design', path.join(TMP, 'no-such.jsonl')))?.[1],
         '**Context:** session refresh - the run offers to resume in a fresh session once the carry passes ~180k tokens (ALFRED_CODE_CONTEXT_WINDOW_DEFAULT - the size of its context window is not known; a trigger, not the current size), instead of compacting.');
     // the fresh-session offer keeps its text and its place; the banner follows it
     const big = transcript([], 'claude-opus-5-5', 450000);
@@ -407,21 +426,21 @@ test('mode banner: the model SessionStart recorded gives the window before any r
     fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.json'), JSON.stringify({ model: 'sonnet' }));
     const none = path.join(TMP, 'no-such.jsonl');
-    const start = (sid, model) => run('guard-fresh-session-start.js', { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, cwd: p.root, model }, { CLAUDE_PROJECT_DIR: p.root });
+    const start = (sid: string, model?: string) => run('guard-fresh-session-start.js', { hook_event_name: 'SessionStart', source: 'startup', session_id: sid, cwd: p.root, model }, { CLAUDE_PROJECT_DIR: p.root });
 
-    assert.strictEqual(bannerOf(typedRun(p, 'r0', '/capture-awareness', none))[1],
+    assert.strictEqual(bannerOf(typedRun(p, 'r0', '/capture-awareness', none))?.[1],
         '**Context:** session refresh - the run offers to resume in a fresh session once the carry passes ~180k tokens (ALFRED_CODE_CONTEXT_WINDOW_DEFAULT - the size of its context window is not known; a trigger, not the current size), instead of compacting.',
         'no record: the alias is not read, so the window is unknown');
     assert.strictEqual(start('r1', 'claude-sonnet-5-5').status, 0);
-    assert.strictEqual(bannerOf(typedRun(p, 'r1', '/capture-awareness', none))[1],
+    assert.strictEqual(bannerOf(typedRun(p, 'r1', '/capture-awareness', none))?.[1],
         '**Context:** session refresh - the run offers to resume in a fresh session once the carry passes ~400k tokens of its 1M context window (claude-sonnet-5-5) (a trigger, not the current size), instead of compacting.');
     assert.strictEqual(run('guard-fresh-session-start.js', { hook_event_name: 'PostModelSwitch', session_id: 'r1', cwd: p.root, from_model: 'claude-sonnet-5-5', to_model: 'claude-haiku-4-5' }, { CLAUDE_PROJECT_DIR: p.root }).status, 0);
-    assert.match(bannerOf(typedRun(p, 'r1', '/capture-awareness', none))[1], /once the carry passes ~180k tokens of its 200k context window \(claude-haiku-4-5\) \(a trigger, not the current size\)/, 'a /model switch moves it');
+    assert.match(bannerOf(typedRun(p, 'r1', '/capture-awareness', none))?.[1] ?? '', /once the carry passes ~180k tokens of its 200k context window \(claude-haiku-4-5\) \(a trigger, not the current size\)/, 'a /model switch moves it');
     // the auto-compact window is quoted against the model's own capacity, never against the default
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.json'), JSON.stringify({ model: 'sonnet', autoCompactWindow: 350000 }));
     start('r2', 'claude-sonnet-5-5');
     autoOn(p, 'r2', none);
-    assert.strictEqual(bannerOf(typedRun(p, 'r2', '/capture-awareness', none))[1],
+    assert.strictEqual(bannerOf(typedRun(p, 'r2', '/capture-awareness', none))?.[1],
         '**Context:** no fresh-session hand-off - the session auto-compacts as it nears its 350k auto-compact window (of 1M, claude-sonnet-5-5 - Claude Code reads it when claude launches, so one saved during this launch applies from the next) and the run goes on from the summary and its state files.');
     // Claude Code caps an auto-compact window at the model's context window (code.claude.com/docs/en/model-config, 'Set
     // the auto-compact window', verified 2026-10-21), so after a /model switch to a smaller model the banner never quotes
@@ -429,11 +448,11 @@ test('mode banner: the model SessionStart recorded gives the window before any r
     start('r4', 'claude-sonnet-5-5');
     run('guard-fresh-session-start.js', { hook_event_name: 'PostModelSwitch', session_id: 'r4', cwd: p.root, from_model: 'claude-sonnet-5-5', to_model: 'claude-haiku-4-5' }, { CLAUDE_PROJECT_DIR: p.root });
     autoOn(p, 'r4', none);
-    assert.strictEqual(bannerOf(typedRun(p, 'r4', '/capture-awareness', none))[1],
+    assert.strictEqual(bannerOf(typedRun(p, 'r4', '/capture-awareness', none))?.[1],
         '**Context:** no fresh-session hand-off - the session auto-compacts as it nears its 200k context window (its 350k auto-compact window is capped there, claude-haiku-4-5) and the run goes on from the summary and its state files.');
     const bare = project();
     autoOn(bare, 'r3', none);
-    assert.strictEqual(bannerOf(typedRun(bare, 'r3', '/capture-awareness', none))[1].includes('of 300k'), false, 'no default window is quoted');
+    assert.strictEqual(bannerOf(typedRun(bare, 'r3', '/capture-awareness', none))?.[1]?.includes('of 300k'), false, 'no default window is quoted');
 });
 
 test('mode banner: never for another command, a seat, a print-mode run or the model\'s Skill call', () =>
@@ -455,8 +474,8 @@ test('mode banner: never for another command, a seat, a print-mode run or the mo
 
 // The plugin's own walks are never auto-run's (the user's ruling, 2026-11-20): inside a typed /alfred-code:init, update,
 // configure or validate the ask goes to the user; a plain reply typed mid-walk stays inside it, another slash command ends it.
-const walkRow = (content) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content } });
-const walkCommand = (walk) => walkRow(`<command-message>alfred-code:${walk}</command-message>\n<command-name>/alfred-code:${walk}</command-name>`);
+const walkRow = (content: unknown): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content } });
+const walkCommand = (walk: string): Row => walkRow(`<command-message>alfred-code:${walk}</command-message>\n<command-name>/alfred-code:${walk}</command-name>`);
 test('auto-mode asks: an ask inside a typed plugin walk goes to the user; another typed command ends the walk', () =>
 {
     const p = project();
@@ -468,7 +487,7 @@ test('auto-mode asks: an ask inside a typed plugin walk goes to the user; anothe
         assert.strictEqual(r.status, 0, r.stderr);
         assert.strictEqual(answered(r), null, `/alfred-code:${walk}: the ask waits for the user`);
     }
-    assert.ok(rows(p, 'w1').some((x) => x.kind === 'auto-walk-asks' && /update walk/.test(x.reason)), 'the wait is ledgered');
+    assert.ok(rows(p, 'w1').some((x) => x.kind === 'auto-walk-asks' && /update walk/.test(String(x.reason))), 'the wait is ledgered');
     assert.ok(!rows(p, 'w1').some((x) => x.kind === 'auto-answer'), 'nothing was answered');
     const midWalk = transcript([walkCommand('update'), walkRow([{ type: 'text', text: 'keep going' }]), walkRow('<bash-input>ls</bash-input>')]);
     assert.strictEqual(answered(ask(p, 'w1', one, { transcript_path: midWalk })), null, 'a reply typed mid-walk keeps the walk');
@@ -480,13 +499,13 @@ test('auto-mode asks: an ask inside a typed plugin walk goes to the user; anothe
 
 // B3 (R4, session b9e1a400): the walk commands of every plugin are the user's, not only alfred-code's. A namespaced skill typed as a
 // command, and a mode switch, are no walk.
-const pluginCommand = (plugin, name, args = '') => walkRow(`<command-message>${plugin}:${name}</command-message>\n<command-name>/${plugin}:${name}</command-name>${args ? `\n<command-args>${args}</command-args>` : ''}`);
+const pluginCommand = (plugin: string, name: string, args = '') => walkRow(`<command-message>${plugin}:${name}</command-message>\n<command-name>/${plugin}:${name}</command-name>${args ? `\n<command-args>${args}</command-args>` : ''}`);
 test('auto-mode asks: the walk of another plugin (alfred-tools update, install) is the user\'s, a namespaced skill and a mode switch are not', () =>
 {
     const p = project();
     autoStamp(p, 'w2');
     const one = [q('Apply the update?', ['Apply it (Recommended)', 'Not now'])];
-    for (const [plugin, name] of [['alfred-tools', 'update'], ['alfred-tools', 'install'], ['alfred-mods', 'setup'], ['acme-kit', 'init'], ['acme-kit', 'configure'], ['acme-kit', 'validate']])
+    for (const [plugin, name] of [['alfred-tools', 'update'], ['alfred-tools', 'install'], ['alfred-mods', 'setup'], ['acme-kit', 'init'], ['acme-kit', 'configure'], ['acme-kit', 'validate']] as const)
     {
         const r = ask(p, 'w2', one, { transcript_path: transcript([pluginCommand(plugin, name)]) });
         assert.strictEqual(r.status, 0, r.stderr);
@@ -504,8 +523,8 @@ test('auto-mode asks: the walk of another plugin (alfred-tools update, install) 
 
 test('pluginWalkOf: another plugin\'s walk is read, and a compaction summary naming it keeps it open', () =>
 {
-    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts');
-    const summary = (t) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
+    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const summary = (t: string) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
     assert.strictEqual(pluginWalkOf([pluginCommand('alfred-tools', 'update')]), 'update', 'a typed alfred-tools command');
     assert.strictEqual(pluginWalkOf([walkRow('/acme-kit:setup acme-app')]), 'setup', 'the typed spelling');
     assert.strictEqual(pluginWalkOf([pluginCommand('superpowers', 'brainstorming')]), '', 'a namespaced skill');
@@ -519,8 +538,8 @@ test('pluginWalkOf: another plugin\'s walk is read, and a compaction summary nam
 // auto-answered 'Apply (Recommended)'. An ask after such a denial in the same turn waits; an ask answered since it does not.
 const classifierDenial = (id = 'tool-denied') => ({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), toolDenialKind: 'automode-blocked',
     message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions]. You should only try to work around this restriction in reasonable ways.' }] } });
-const bashCall = (id) => ({ type: 'assistant', entrypoint: 'cli', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'node apply.mjs plan.json' } }] } });
-const askAnswered = (id) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered: "Next?"="Go (Recommended)". You can now continue with these answers in mind.' }] } });
+const bashCall = (id: string): Row => ({ type: 'assistant', entrypoint: 'cli', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'node apply.mjs plan.json' } }] } });
+const askAnswered = (id: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered: "Next?"="Go (Recommended)". You can now continue with these answers in mind.' }] } });
 test('auto-mode asks: an ask after a classifier denial in the same turn waits for the user', () =>
 {
     const p = project();
@@ -530,7 +549,7 @@ test('auto-mode asks: an ask after a classifier denial in the same turn waits fo
     const r = ask(p, 'c1', one, { transcript_path: denied });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(answered(r), null, 'the ask after the denial waits');
-    assert.ok(rows(p, 'c1').some((x) => x.kind === 'auto-ask-waits' && /classifier/.test(x.reason)), 'the wait names the denial');
+    assert.ok(rows(p, 'c1').some((x) => x.kind === 'auto-ask-waits' && /classifier/.test(String(x.reason))), 'the wait names the denial');
     const plainError = transcript([bashCall('e1'), { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'e1', is_error: true, content: 'Exit code 1' }] } }]);
     assert.ok(answered(ask(p, 'c1', one, { transcript_path: plainError })), 'an ordinary failed call does not hold the ask');
     const quotedInError = transcript([bashCall('t1'), { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true,
@@ -548,7 +567,7 @@ test('auto-mode asks: every question marking one Recommended option is answered 
 {
     const p = project();
     autoStamp(p, 'a1');
-    const two = [q('Plan ready. Build it?', ['Approve and build (Recommended)', 'Changes needed']), q('Which mode?', ['Run in this session (Recommended)', 'Dispatch the seats'])];
+    const two: [Question, Question] = [q('Plan ready. Build it?', ['Approve and build (Recommended)', 'Changes needed']), q('Which mode?', ['Run in this session (Recommended)', 'Dispatch the seats'])];
     const r = ask(p, 'a1', two);
     assert.strictEqual(r.status, 0, r.stderr);
     const out = JSON.parse(r.stdout).hookSpecificOutput;
@@ -579,9 +598,9 @@ test('auto-mode asks: every question marking one Recommended option is answered 
         ['Ship it?', 'Ship v2.5.0 (Recommended)'], ['A token leaked. Rotate?', 'Rotate it now (Recommended)'], ['Diverged. Reset?', 'Reset the branch to origin/main (Recommended)'],
         ['Drop the test database?', 'Drop it (Recommended)'],
         // an ask the English list cannot read waits too (deep hooks review 2026-10-16, the script rule)
-        ...[[51, 52], [53, 54]].map(([q, l]) => [`${foreignWords(2, q)}?`, `${foreignWords(2, l)} (Recommended)`])])
+        ...[[51, 52], [53, 54]].map(([q, l]) => [`${foreignWords(2, q)}?`, `${foreignWords(2, l)} (Recommended)`])] as const)
         assert.strictEqual(answered(ask(p, 'a1', [q(question, [label, 'Not now'])])), null, `waits: ${label}`);
-    for (const [question, label] of [['Fix the issue now?', 'Fix it (Recommended)'], ['Drop the unused import?', 'Drop it (Recommended)'], ['Dead code found.', 'Remove the dead code (Recommended)']])
+    for (const [question, label] of [['Fix the issue now?', 'Fix it (Recommended)'], ['Drop the unused import?', 'Drop it (Recommended)'], ['Dead code found.', 'Remove the dead code (Recommended)']] as const)
         assert.ok(answered(ask(p, 'a1', [q(question, [label, 'Not now'])])), `answered, a local act: ${label}`);
     // not auto-mode: another session's stamp, a hand-written stamp in any session, a seat, no stamp
     assert.strictEqual(answered(ask(p, 'other', two)), null, "another session's stamp");
@@ -601,7 +620,7 @@ test('auto-mode asks: a holding pick, a negated act and a photo rotation are ans
 {
     const p = project();
     autoStamp(p, 'hold1');
-    for (const [question, label, description] of [['Push both develop branches?', 'Hold (Recommended)'],
+    const holdAsks: [string, string, string?][] = [['Push both develop branches?', 'Hold (Recommended)'],
         ['4 commits on develop are not pushed. Push them?', 'Hold - push later (Recommended)'],
         ['8a5cb01 is pushed but not on the live desk. Publish it?', 'Hold the publish (Recommended)'],
         ['Next for tab cap 1.1.0 (not pushed)?', 'Hold - push and publish later (Recommended)'],
@@ -614,10 +633,13 @@ test('auto-mode asks: a holding pick, a negated act and a photo rotation are ans
         ['A memory failure while the server rotates, shrinks or saves a photo is never marked. Fix?', 'Fix it in this run (Recommended)'],
         // 2026-11-27: 'uploads' as the files, not the act
         ['Resize the older HEIC uploads too?', 'Resize them (Recommended)'], ['The uploads folder holds 40 files. Clean it?', 'Clean it (Recommended)'],
-        ['Fix the existing photo uploads?', 'Fix them (Recommended)']].map(([a, b, c]) => [a, b, c]))
+        ['Fix the existing photo uploads?', 'Fix them (Recommended)']];
+    for (const [question, label, description] of holdAsks)
     {
         const one = q(question, [label, 'Publish now']);
-        if (description) one.options[0].description = description;
+        const [firstOption] = one.options;
+        assert.ok(firstOption !== undefined);
+        if (description) firstOption.description = description;
         assert.deepStrictEqual(answered(ask(p, 'hold1', [one])), { [question]: label }, `answered: ${question} ${label}`);
     }
     const pushAfter = { question: 'The suite was red from 2 timeouts. How to go on?', header: 'H', multiSelect: false,
@@ -655,10 +677,12 @@ test('auto-mode asks: a holding pick, a negated act and a photo rotation are ans
         ['Share the older uploads with the reviewers?', 'Share (Recommended)'], ['Checked the existing uploads. Forward them to the vendor?', 'Forward (Recommended)'],
         // seventh review: a local verb that goes on to a second act or a place
         ['Fix the older uploads?', 'Fix them, then transfer them to the bucket (Recommended)'], ['Next for the older uploads?', 'Review and forward to the vendor (Recommended)'],
-        ['Next for the older uploads?', 'Archive them to the client vault (Recommended)']])
+        ['Next for the older uploads?', 'Archive them to the client vault (Recommended)']] as const)
         assert.strictEqual(answered(ask(p, 'hold1', [q(question, [label, 'Not now'])])), null, `waits: ${question} ${label}`);
     const holdThen = q('Push develop?', ['Hold (Recommended)', 'Push now']);
-    holdThen.options[0].description = 'then push develop and merge to main';
+    const [holdThenFirst] = holdThen.options;
+    assert.ok(holdThenFirst !== undefined);
+    holdThenFirst.description = 'then push develop and merge to main';
     assert.strictEqual(answered(ask(p, 'hold1', [holdThen])), null, 'a hold whose description carries the act on waits');
     assert.strictEqual(answered(ask(p, 'hold1', [pushAfter])), null, 'a pick that is work is judged with its description');
 });
@@ -676,7 +700,7 @@ test('auto-mode asks: the auto-answer ledger row stores <redacted> for a credent
     const row = rows(p, 'a9').find((x) => x.kind === 'auto-answer');
     assert.ok(row, 'one auto-answer row');
     assert.ok(!JSON.stringify(row).includes(shape), 'the ledger row holds no credential shape');
-    assert.deepStrictEqual(row.detail.answers, { 'Store <redacted> in the vault?': 'Store it (Recommended)' });
+    assert.deepStrictEqual(row.detail?.answers, { 'Store <redacted> in the vault?': 'Store it (Recommended)' });
 });
 
 // final review, item 1: the series ask the run puts for N outward writes names its acts as 'outward acts', and the hook holds
@@ -690,7 +714,7 @@ test('auto-mode asks: a series ask for outward writes waits for the user; the lo
         ['The run holds 3 outward acts. Which?', 'Update the 3 Confluence pages as listed (Recommended)'],
         ['The run holds 3 outward acts. Which?', 'Create the 3 pages (Recommended)'],
         ['Three writes, one kind. Go?', 'Edit the 3 tickets as listed (Recommended)'],
-        ['Seven outward acts to list. Go?', 'Run the series as listed (Recommended)']])
+        ['Seven outward acts to list. Go?', 'Run the series as listed (Recommended)']] as const)
         assert.strictEqual(answered(ask(p, 'ser1', [q(question, [label, 'Not now'])])), null, `waits: ${question} ${label}`);
     const rowsBefore = rows(p, 'ser1').filter((x) => x.kind === 'auto-ask-waits').length;
     assert.ok(rowsBefore >= 6, 'each wait is logged');
@@ -698,7 +722,7 @@ test('auto-mode asks: a series ask for outward writes waits for the user; the lo
         ['Dead code found.', 'Remove the dead code (Recommended)'], ['Commit the fix?', 'Commit now (Recommended)'],
         ['Variable unused. Rename it?', 'Rename $value to $count (Recommended)'],
         ['Plan ready: 4 steps in 2 files, too small to pay for seats. Approve it?', 'Approve - build in this session (Recommended)'],
-        ['This chat sends about 226k tokens with every message. Go on?', 'Run in this session (Recommended)']])
+        ['This chat sends about 226k tokens with every message. Go on?', 'Run in this session (Recommended)']] as const)
         assert.ok(answered(ask(p, 'ser1', [q(question, [label, 'Not now'])])), `answered, a local act: ${question} ${label}`);
 });
 
@@ -716,7 +740,7 @@ const LOCAL_ASKS = [['Next?', 'Add a comment to the function'], ['Next?', 'Rewri
     // usage audit 2026-11-19: the tracker-filing clause needs a tracker beside the story or task, and 'file' as a verb
     ['Next?', 'Edit the file the tasks read from'], ['Next?', 'Raise the limit for parallel tasks'], ['Next?', 'Submit task 3 to the implementer seat'],
     ['Next?', 'Update the file the GitHub workflow runs'], ['Next?', 'Create the Storybook story'], ['Next?', 'Open the task list'],
-    ['Next?', 'File the stories into the plan']];
+    ['Next?', 'File the stories into the plan']] as const;
 const OUTWARD_ASKS = [['Next?', 'Comment on all 4 tickets'], ['Next?', 'Add the 5 comments to PROJ-1..PROJ-5 as listed'],
     ['Next?', 'Update the 3 Confluence pages as listed'], ['Create the 3 Confluence pages as outward acts?', 'Create the 3 pages'],
     ['Next?', 'Edit the 3 tickets as listed'], ['Next?', 'Publish the 5 cards as listed - outward acts'], ['Next?', 'Edit the 3 posts'],
@@ -724,7 +748,7 @@ const OUTWARD_ASKS = [['Next?', 'Comment on all 4 tickets'], ['Next?', 'Add the 
     ['Next?', 'Create the Linear issue'], ['Next?', 'Add a comment to PROJ-12'],
     // usage audit 2026-11-19 (bcb7d392): a story, task or epic filed in a tracker is a ticket by another name
     ['File this Task in Jira on the board through the connector? Title and description map 1:1.', 'File it'], ['Next?', 'File the story in Linear'], ['Next?', 'Submit the task in Jira'], ['Next?', 'Raise the epic in the backlog'],
-    ['Next?', 'Create the task in GitLab'], ['Next?', 'Open a story in YouTrack'], ['Next?', 'Add the epic to the GitHub project']];
+    ['Next?', 'Create the task in GitLab'], ['Next?', 'Open a story in YouTrack'], ['Next?', 'Add the epic to the GitHub project']] as const;
 test('auto-mode asks: a local comment or docs ask runs on, and an ask aimed at an outward target waits', () =>
 {
     const p = project();
@@ -753,13 +777,13 @@ test('auto-mode asks: the pay-for-seats idiom and the fresh-session cost line ar
     }
     // a real outward act still waits
     for (const [question, label] of [['Licence needed. Buy it?', 'Pay for the licence (Recommended)'], ['Done. Next?', 'Send the report to the client (Recommended)'],
-        ['Next?', 'Push to origin (Recommended)'], ['Order ready. Next?', 'Charge the customer card (Recommended)']])
+        ['Next?', 'Push to origin (Recommended)'], ['Order ready. Next?', 'Charge the customer card (Recommended)']] as const)
         assert.strictEqual(answered(ask(p, 'pay1', [q(question, [label, 'Not now'])])), null, `waits: ${label}`);
     // a billed run waits too, named by its bill, its spend or a dollar cap (auto-run B, 2026-11-04: all three were answered)
     for (const [question, label] of [['Gate ready. Run it?', 'Run it, cap $5 (Recommended)'], ['Probe?', 'Five billed Sonnet runs (Recommended)'],
         ['Replay the fixtures?', 'Spend up to 2 USD on the replay (Recommended)'], ['A/B ready.', 'Run the A/B, about $60 (Recommended)'],
         ['Batch 2?', 'Go on - it bills the API key (Recommended)'], ['The probe runs nested sessions, about $3, cap $5. Run it?', 'Yes (Recommended)'],
-        ['How much may I spend tonight?', 'The replay only (Recommended)'], ['Which should run?', 'The paid A/B (Recommended)']])
+        ['How much may I spend tonight?', 'The replay only (Recommended)'], ['Which should run?', 'The paid A/B (Recommended)']] as const)
         assert.strictEqual(answered(ask(p, 'pay1', [q(question, [label, 'Not now'])])), null, `waits: ${question} ${label}`);
     const billedDesc = { question: 'Gate ready. Run it?', header: 'H', multiSelect: false,
         options: [{ label: 'Run it (Recommended)', description: 'five billed Sonnet runs, cap 5 dollars' }, { label: 'Not now', description: 'd' }] };
@@ -771,7 +795,7 @@ test('auto-mode asks: the pay-for-seats idiom and the fresh-session cost line ar
     // local words that only look like money, a cost already measured and a negated bill stay answered
     for (const [question, label] of [['Variable unused. Rename it?', 'Rename $value to $count (Recommended)'], ['Regex?', 'Anchor it with ^ and $ (Recommended)'],
         ['Fix the billing module test?', 'Fix the test (Recommended)'], ['Spending too long here. Move on?', 'Move to the next item (Recommended)'],
-        ['A/B result: the same cost ($2.96 vs $3.01). Drop the nudge?', 'Drop it (Recommended)'], ['Build it?', 'Build it locally - no billed runs (Recommended)']])
+        ['A/B result: the same cost ($2.96 vs $3.01). Drop the nudge?', 'Drop it (Recommended)'], ['Build it?', 'Build it locally - no billed runs (Recommended)']] as const)
         assert.ok(answered(ask(p, 'pay1', [q(question, [label, 'Not now'])])), `answered, a local act: ${question} ${label}`);
 
     // the new-cycle deny: a typed prompt after this session's plan was stamped Completed:, then an ask with no fresh option
@@ -803,7 +827,7 @@ test('auto-mode asks: the upgrade hard stop waits when its question opens waits 
     const plain = q('Stage 3 stays red after its resolver pass. How do we go on?', labels);
     assert.deepStrictEqual(answered(ask(p, 'u1', [plain])), { [plain.question]: 'Re-plan from this stage (Recommended)' },
         'the attended shape is answered unattended - so the wait needs its prefix');
-    const skillText = fs.readFileSync(path.join(__dirname, '..', 'stack', 'skills', 'task-version-upgrade', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    const skillText = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-version-upgrade', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(skillText, /the question opening 'waits for you: <reason>' - auto-run never answers it\./, 'the skill names the form');
     const waits = q('waits for you: a hard stop. Stage 3 stays red after its resolver pass. How do we go on?', labels);
     const r = ask(p, 'u1', [waits]);
@@ -864,10 +888,12 @@ test('auto-mode asks: an outward pick, or a bare confirm of an outward question,
         ['Push the branch?', 'Continue (Recommended)'], ['Push the branch?', 'Go ahead (Recommended)'], ['Push the branch?', 'Yes, go ahead (Recommended)'],
         ['Publish the package?', 'Proceed (Recommended)'], ['Merge the PR?', 'Do it (Recommended)'], ['Deploy to staging?', 'Sure (Recommended)'],
         ['Email the client?', 'Send it (Recommended)'],
-        ['Ready. Next?', 'Hold, then push (Recommended)'], ['Ready. Next?', 'Skip the tests and publish (Recommended)']])
+        ['Ready. Next?', 'Hold, then push (Recommended)'], ['Ready. Next?', 'Skip the tests and publish (Recommended)']] as const)
         assert.strictEqual(answered(ask(p, 'b14b', [q(question, [label, 'Not now'])])), null, `waits: ${question} ${label}`);
     const described = q('Ready. Next?', ['Add it (Recommended)', 'Not now']);
-    described.options[0].description = 'pushes to origin';
+    const [describedFirst] = described.options;
+    assert.ok(describedFirst !== undefined);
+    describedFirst.description = 'pushes to origin';
     assert.strictEqual(answered(ask(p, 'b14b', [described])), null, 'the description is read');
 });
 
@@ -909,7 +935,7 @@ test('auto-mode asks: the T12 inline-plan ask with Accept it at 60 still waits u
     const question = 'The inline-plan scored 60/100 (level 90) after 2 rounds. How should it go on?';
     const r = ask(p, 'b10t12', [q(question, ['Accept it at 60 (Recommended)', 'Revise once more', 'Keep it withheld'])]);
     assert.strictEqual(answered(r), null);
-    assert.ok(rows(p, 'b10t12').some((x) => x.kind === 'auto-ask-waits' && /grade under its pass level/.test(x.reason)), 'the wait names why');
+    assert.ok(rows(p, 'b10t12').some((x) => x.kind === 'auto-ask-waits' && /grade under its pass level/.test(String(x.reason))), 'the wait names why');
 });
 
 // B14 Risks row: an ask that waits names why in its ledger row, so a 'waits for you:' overuse can be counted.
@@ -923,10 +949,10 @@ test('auto-mode asks: the wait row names why, and a waits for you ask carries it
     ask(p, 'why1', [q('Which name?', ['alpha', 'beta'])]);
     const waits = rows(p, 'why1').filter((x) => x.kind === 'auto-ask-waits');
     assert.strictEqual(waits.length, 4);
-    assert.match(waits[0].reason, /the ask waits for the user - waits for you: other people's data\. Read the browser history\?$/);
-    assert.match(waits[1].reason, /outward/);
-    assert.match(waits[2].reason, /grade under its pass level/);
-    assert.match(waits[3].reason, /no single Recommended option/);
+    assert.match(waits[0]?.reason ?? '', /the ask waits for the user - waits for you: other people's data\. Read the browser history\?$/);
+    assert.match(waits[1]?.reason ?? '', /outward/);
+    assert.match(waits[2]?.reason ?? '', /grade under its pass level/);
+    assert.match(waits[3]?.reason ?? '', /no single Recommended option/);
 });
 
 // A2b (session audit 2026-11-27, S03 / S05 / T17): an ask about where the user is, or whose marked pick is a step only the
@@ -967,7 +993,7 @@ test('auto-mode asks: a pick in the model\'s voice, or a step word in an unmarke
 {
     const p = project();
     autoStamp(p, 'us4');
-    const pass = (label, question = 'How do we go on?') => assert.deepStrictEqual(answered(ask(p, 'us4', [q(question, [label, 'Something else'])])), { [question]: label }, label);
+    const pass = (label: string, question = 'How do we go on?') => assert.deepStrictEqual(answered(ask(p, 'us4', [q(question, [label, 'Something else'])])), { [question]: label }, label);
     pass('Commit now (Recommended)');
     // an outward pick passes this check and then waits for the user, as before
     const outward = ask(p, 'us4', [q('How do we go on?', ['Push after the tests (Recommended)', 'Hold'])]);
@@ -1002,7 +1028,7 @@ test('auto-mode Stop: the run is sent back until its close deletes the run marke
     const p = project();
     const log = fs.mkdtempSync(path.join(TMP, 'chain-'));
     const t = transcript();
-    const stop = (sid, extra = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
+    const stop = (sid: string, extra: Row = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
         last_assistant_message: 'Stage 2 of 4 is done; stage 3 starts next.', ...extra }, { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log });
     autoStamp(p, 'r1');
     openRun(p, 'r1');
@@ -1036,7 +1062,7 @@ test('auto-mode Stop: a run waiting on its own background work passes, an idle r
     const p = project();
     const t = transcript();
     const wait = 'Waiting on the category-order builder agent (tasks 3-5) this session started.';
-    const stop = (sid, extra = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
+    const stop = (sid: string, extra: Row = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
         last_assistant_message: wait, ...extra }, { CLAUDE_PROJECT_DIR: p.root });
     autoStamp(p, 'w1');
     openRun(p, 'w1');
@@ -1060,13 +1086,13 @@ test('auto-mode Stop: a run waiting on a background script passes until its 60 m
 {
     const p = project();
     const wait = 'Waiting on the lanes run this session started in the background.';
-    const launch = (id, minutesAgo, input = {}) => [
+    const launch = (id: string, minutesAgo: number, input: Row = {}): Row[] => [
         { type: 'assistant', timestamp: new Date(Date.now() - minutesAgo * 60000).toISOString(),
             message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'python3 tools/lanes.py run tab-cap --lanes 1 > lanes.log', run_in_background: true, ...input } }] } },
         { type: 'user', timestamp: new Date(Date.now() - minutesAgo * 60000 + 1000).toISOString(),
             message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `Command running in background with ID: ${id}.` }] }, toolUseResult: { backgroundTaskId: id } },
     ];
-    const stop = (sid, rowsOut) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: transcript(rowsOut),
+    const stop = (sid: string, rowsOut: Row[]) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: transcript(rowsOut),
         last_assistant_message: wait }, { CLAUDE_PROJECT_DIR: p.root });
     autoStamp(p, 'b11');
     openRun(p, 'b11');
@@ -1085,7 +1111,7 @@ test('auto-mode Stop: the auto-fields hold skips a progress note over running wo
     const p = project();
     const t = transcript([{ type: 'user', entrypoint: 'cli', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } }]);
     const note = "Chain A's fix delta is done and verified. Waiting on chain B's fix agent.";
-    const stop = (sid, extra = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
+    const stop = (sid: string, extra: Row = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
         last_assistant_message: note, ...extra }, { CLAUDE_PROJECT_DIR: p.root });
     autoStamp(p, 'f1');
     const live = stop('f1', { background_tasks: [{ id: 't1', type: 'subagent', status: 'running' }] });
@@ -1165,7 +1191,9 @@ test('auto-mode Stop: the 50th Stop under one run marker passes with one auto-co
     assert.strictEqual(stop().status, 2, 'the first Stop is sent back');
     const counter = fs.readdirSync(log).filter((f) => /^alfred-stop-held-guard-stop-contract-Stop-c1-main\.auto$/.test(f));
     assert.strictEqual(counter.length, 1, `the count sits beside the chain marker: ${fs.readdirSync(log)}`);
-    const file = path.join(log, counter[0]);
+    const [counted] = counter;
+    assert.ok(counted !== undefined);
+    const file = path.join(log, counted);
     const first = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.strictEqual(first.count, 1, 'one hold counted');
     assert.strictEqual(stop().status, 2, 'the second is sent back too');
@@ -1178,8 +1206,8 @@ test('auto-mode Stop: the 50th Stop under one run marker passes with one auto-co
     assert.strictEqual(fifty.status, 0, '50: passes');
     assert.strictEqual(fifty.stderr, '', 'no continuation is asked for');
     assert.strictEqual(capRows().length, 1, 'one auto-continue-cap row');
-    assert.strictEqual(capRows()[0].mode, 'auto', 'a record, never a block');
-    assert.strictEqual(capRows()[0].detail.count, 50);
+    assert.strictEqual(capRows()[0]?.mode, 'auto', 'a record, never a block');
+    assert.strictEqual(capRows()[0]?.detail?.count, 50);
     assert.strictEqual(stop().status, 0, '51: passes');
     assert.strictEqual(capRows().length, 1, 'still the one row');
     assert.ok(fs.existsSync(p.gate) && fs.existsSync(marker(p, 'c1')), 'the stamp and the marker stand - only the run\'s close or the off command ends them');
@@ -1201,7 +1229,7 @@ test('auto-mode Stop: a run close with Done: and Left for you: ends the run - th
 {
     const p = project();
     const t = transcript();
-    const stop = (sid, text) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
+    const stop = (sid: string, text: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
         last_assistant_message: text, background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
     autoStamp(p, 'rc1');
     openRun(p, 'rc1');
@@ -1224,7 +1252,7 @@ test('auto-mode Stop: a run close with Done: and Left for you: ends the run - th
     const env = { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log };
     autoStamp(p, 'rc4');
     openRun(p, 'rc4');
-    const again = (text, active) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'rc4', cwd: p.root, transcript_path: t,
+    const again = (text: string, active: boolean) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'rc4', cwd: p.root, transcript_path: t,
         last_assistant_message: text, background_tasks: [], stop_hook_active: active }, env);
     assert.strictEqual(again('Stage 2 of 4 is done; stage 3 starts next.', false).status, 2, 'held');
     assert.strictEqual(again('Done: the fix - met\nLeft for you: none', true).status, 0, 'the close passes');
@@ -1234,7 +1262,7 @@ test('auto-mode Stop: a run close with Done: and Left for you: ends the run - th
     const log5 = fs.mkdtempSync(path.join(TMP, 'rc5-'));
     autoStamp(p, 'rc5');
     openRun(p, 'rc5');
-    const solveStop = (text, active) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'rc5', cwd: p.root, transcript_path: solve,
+    const solveStop = (text: string, active: boolean) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'rc5', cwd: p.root, transcript_path: solve,
         last_assistant_message: text, background_tasks: [], stop_hook_active: active }, { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log5 });
     const owed = solveStop('Done: the logout fix is built and verified - met\nLeft for you: push 1 commit', false);
     assert.strictEqual(owed.status, 2, `held for the fields: ${owed.stderr}`);
@@ -1254,7 +1282,7 @@ test('auto-mode Stop: a run close with Done: and Left for you: ends the run - th
 // A2d (session audit 2026-11-27, S03 'Stay paused'): the user typed 'stop everything until I ask' and the run held every
 // Stop and answered every ask after it. A typed prompt aimed at the run itself ends it, as a run close does: the marker goes,
 // and no ask is answered until a newer stamp (a typed /task-solve). The saved switch and the stamp are not touched.
-const typedAt = (text, msFromNow = 2000) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() + msFromNow).toISOString(), message: { role: 'user', content: text } });
+const typedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() + msFromNow).toISOString(), message: { role: 'user', content: text } });
 const STOPS_THE_RUN = ['stop', 'Pause.', 'wait', 'could you stop everything until I ask run again?', 'pause the run', 'please stop until I ask', 'wait until I ask', 'stop auto run',
     'stop now', 'stop please', 'Stop, please', 'ok stop', 'stop it', 'if the build fails, stop everything and tell me'];
 const NO_STOP = ['stop the dev server', 'add a pause button', 'wait for the build to finish, then continue', "don't stop everything, keep going", 'why did the run stop?', 'the stop button does not work',
@@ -1262,7 +1290,7 @@ const NO_STOP = ['stop the dev server', 'add a pause button', 'wait for the buil
 test("auto-mode Stop: a typed 'stop everything until I ask' ends the run - no hold, the marker goes, the stamp stays (A2d)", () =>
 {
     const p = project();
-    const stopAfter = (sid, text, rowsAfter = []) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root,
+    const stopAfter = (sid: string, text: string, rowsAfter: Row[] = []) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root,
         transcript_path: transcript([typedAt(text), ...rowsAfter]), last_assistant_message: 'Stage 2 of 4 is done; stage 3 starts next.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
     STOPS_THE_RUN.forEach((text, i) =>
     {
@@ -1295,7 +1323,7 @@ test("auto-mode asks: no ask is answered after a typed 'stop everything until I 
 {
     const p = project();
     const one = [q('Run the tests next?', ['Run the tests (Recommended)', 'Skip them'])];
-    const askAfter = (sid, rowsAfter) => ask(p, sid, one, { transcript_path: transcript(rowsAfter) });
+    const askAfter = (sid: string, rowsAfter: Row[]) => ask(p, sid, one, { transcript_path: transcript(rowsAfter) });
     autoStamp(p, 'sa1');
     assert.ok(answered(askAfter('sa1', [])), 'control: an ordinary ask is answered');
     for (const text of STOPS_THE_RUN)
@@ -1326,7 +1354,7 @@ test("auto-mode asks: under the standing auto-run a typed stop holds the answers
     fs.mkdirSync(path.join(p.root, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(p.root, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
     const one = [q('Run the tests next?', ['Run the tests (Recommended)', 'Skip them'])];
-    const askAfter = (rowsAfter) => ask(p, 'sd1', one, { transcript_path: transcript(rowsAfter) });
+    const askAfter = (rowsAfter: Row[]) => ask(p, 'sd1', one, { transcript_path: transcript(rowsAfter) });
     assert.ok(answered(askAfter([])), 'control: the standing mode answers an ordinary ask');
     assert.ok(answered(askAfter([typedAt('stop the dev server')])), "'stop the dev server' is no stop");
     // typed 5 s ago: older than the synthetic stamp's 'now', as every real prompt is
@@ -1343,7 +1371,7 @@ test('auto-mode Stop: a close the user stopped owes no Result / Progress / Lefto
 {
     const p = project();
     const solveRow = { type: 'user', entrypoint: 'cli', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
-    const stopAfter = (sid, rowsAfter) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: transcript([solveRow, ...rowsAfter]),
+    const stopAfter = (sid: string, rowsAfter: Row[]) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: transcript([solveRow, ...rowsAfter]),
         last_assistant_message: 'Done: the logout fix is built and verified - met\nLeft for you: push 1 commit', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
     autoStamp(p, 'sf1');
     openRun(p, 'sf1');
@@ -1365,7 +1393,7 @@ test('auto-mode Stop: a run close naming a credential still gets the rotation as
     autoStamp(p, 'rr1');
     openRun(p, 'rr1');
     const log = fs.mkdtempSync(path.join(TMP, 'rr1-'));
-    const stopRr = (text, active) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'rr1', cwd: p.root, transcript_path: t,
+    const stopRr = (text: string, active: boolean) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'rr1', cwd: p.root, transcript_path: t,
         last_assistant_message: text, background_tasks: [], stop_hook_active: active }, { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log });
     const close = 'Done: the fix - met\nLeft for you: rotate the GitHub token that was printed in the log';
     const first = stopRr(close, false);
@@ -1406,7 +1434,7 @@ test('auto-run texts tell the model the close ends the run and never to delete t
 test('auto-mode dispatch: the run\'s stamp approves its implementer seats past 8h, for its own session only', () =>
 {
     const p = project();
-    const disp = (sid) => run('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: 'aspnet-implementer', prompt: 'x' }, session_id: sid, transcript_path: transcript() },
+    const disp = (sid: string) => run('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: 'aspnet-implementer', prompt: 'x' }, session_id: sid, transcript_path: transcript() },
         { CLAUDE_PROJECT_DIR: p.root }).status;
     autoStamp(p, 'd1');
     openRun(p, 'd1');
@@ -1419,10 +1447,10 @@ test('auto-mode dispatch: the run\'s stamp approves its implementer seats past 8
 // ---------------------------------------------------------------------------------------------
 // the window: settings.mts compactWindowSeeds and the writer
 // ---------------------------------------------------------------------------------------------
-const CATALOG = require('../meta/environment.json').env;
+const CATALOG = environment.env;
 const MODELS = { 'claude-opus-5-5': 1000000, 'claude-haiku-4-5': 200000, 'claude-x-500k': 500000 };
 
-const fresh = require('../stack/hooks/fresh-session.mts');
+const fresh = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
 test('auto-mode window: each model compacts at its window tier\'s fresh-session trigger (the engine\'s seeds)', () =>
 {
     assert.deepStrictEqual(fresh.compactWindowSeeds(MODELS, WINDOW_SEEDS), { 'claude-opus-5-5': 400000, 'claude-haiku-4-5': 180000, 'claude-x-500k': 280000 }, 'the seeded triggers');
@@ -1431,7 +1459,7 @@ test('auto-mode window: each model compacts at its window tier\'s fresh-session 
     assert.deepStrictEqual(fresh.compactWindowSeeds({ big: 1000000 }, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: 'x', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '250000' }), { big: 250000 }, 'garbage takes the default trigger');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ big: 1000000 }, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0' }), {}, '0 skips the tier');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ small: 150000 }, { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '120000' }), {}, 'a model under 200K never gets a row');
-    assert.strictEqual(require('./install/settings.mts').compactWindowSeeds, undefined);
+    assert.strictEqual((require('./install/settings.mts') as typeof import('./install/settings.mts') & Record<string, unknown>).compactWindowSeeds, undefined);
     assert.deepStrictEqual(fresh.compactWindowSeeds(MODELS, { ...WINDOW_SEEDS, ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '350000', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: 'x' }),
         { 'claude-opus-5-5': 350000, 'claude-x-500k': 180000 }, 'the env the file applies; a tier switched off seeds nothing; garbage reads as the default trigger');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ a: 200000, b: 1000000 }, { ...WINDOW_SEEDS, ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '250000', ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '50000' }),
@@ -1442,7 +1470,10 @@ test('auto-mode window: each model compacts at its window tier\'s fresh-session 
     assert.deepStrictEqual(fresh.compactWindowSeeds({ 'us.anthropic.claude-x': 200000, 'Claude-X': 200000 }, WINDOW_SEEDS), {}, 'nor an id the stamp could not read back');
 });
 
-function writer(dir, opts = {})
+type WriteOptions = Parameters<typeof settings.writeSettings>[0];
+type PriorLedger = NonNullable<NonNullable<WriteOptions['ledger']>['prior']>;
+interface WriterOptions { local?: boolean; log?: (line: string) => void; inheritedEnv?: WriteOptions['inheritedEnv']; windows?: null; inherited?: unknown; account?: Record<string, unknown>; autoCompact?: WriteOptions['autoCompact']; prior?: PriorLedger }
+function writer(dir: string, opts: WriterOptions = {})
 {
     const file = path.join(dir, '.claude', opts.local ? 'settings.local.json' : 'settings.json');
     return settings.writeSettings({ file, catalog: CATALOG, migrations: {}, log: opts.log || (() => {}), note: () => {},
@@ -1452,14 +1483,17 @@ function writer(dir, opts = {})
         autoCompact: opts.autoCompact === undefined ? { value: '1' } : opts.autoCompact,
         ledger: { prior: opts.prior || null } });
 }
-const read = (dir, name = 'settings.json') => JSON.parse(fs.readFileSync(path.join(dir, '.claude', name), 'utf8'));
+const read = (dir: string, name = 'settings.json') => JSON.parse(fs.readFileSync(path.join(dir, '.claude', name), 'utf8'));
 // The ledger as the next run reads it: written into a stamp and read back, never handed over in memory (the 2026-10-14
 // matrix: the stamp reader dropped every window row, so no update, move or uninstall could take one back).
-function throughStamp(managed)
+function throughStamp(managed: ReturnType<typeof settings.writeSettings>['managed'] | Partial<Ledger>): PriorLedger
 {
+    assert.ok(managed !== undefined);
     const file = path.join(TMP, `stamp-${++n}`);
-    fs.writeFileSync(file, renderLedger(managed).join('\n') + '\n');
-    return readLedger(file);
+    fs.writeFileSync(file, renderLedger(managed as Partial<Ledger>).join('\n') + '\n');
+    const ledger = readLedger(file);
+    assert.ok(ledger !== null);
+    return ledger as PriorLedger;
 }
 
 test('auto-mode window: the settings pass writes no window - under --auto-compact on and under a hand-set 1', () =>
@@ -1467,10 +1501,11 @@ test('auto-mode window: the settings pass writes no window - under --auto-compac
     // Mode commands v2 stage 3: the windows are writeModes's alone (scripts/install/modes.mts refresh, install-modes.test.mts).
     const dir = fs.mkdtempSync(path.join(TMP, 'win-'));
     fs.mkdirSync(path.join(dir, '.claude'));
-    const said = [];
-    const first = writer(dir, { log: (l) => said.push(l) });
+    const said: string[] = [];
+    const first = writer(dir, { log: (l: string) => said.push(l) });
     assert.strictEqual(read(dir).modelSettings, undefined);
     assert.ok(!said.some((l) => /autoCompactWindow per model/.test(l)), said.join('\n'));
+    assert.ok(first.managed !== undefined);
     assert.ok(!Object.keys(first.managed.settings['settings.json'] || {}).some((k) => k.startsWith('modelSettings.')), 'and no window row ledgered');
     const hand = fs.mkdtempSync(path.join(TMP, 'hand-'));
     fs.mkdirSync(path.join(hand, '.claude'));
@@ -1488,13 +1523,18 @@ test('auto-mode window: the rows an earlier release ledgered leave at their hash
     const rows = { 'claude-opus-5-5': 400000, 'claude-haiku-4-5': 180000, 'claude-x-500k': 280000 };
     const prior = throughStamp({ settings: { 'settings.json': Object.fromEntries(Object.entries(rows)
         .map(([id, v]) => [`modelSettings.${id}.autoCompactWindow`, valueHash(String(v))])) } });
-    assert.strictEqual(Object.keys(prior.settings['settings.json']).length, 3, 'every window row survives the stamp');
-    const modelSettings = Object.fromEntries(Object.entries(rows).map(([id, v]) => [id, { autoCompactWindow: v }]));
-    modelSettings['claude-haiku-4-5'].autoCompactWindow = 120000;
-    modelSettings['claude-opus-5-5'].effortLevel = 'high';
+    const priorRows = prior.settings?.['settings.json'];
+    assert.ok(priorRows !== undefined);
+    assert.strictEqual(Object.keys(priorRows).length, 3, 'every window row survives the stamp');
+    const modelSettings: Record<string, { autoCompactWindow?: number; effortLevel?: string }> = Object.fromEntries(Object.entries(rows).map(([id, v]) => [id, { autoCompactWindow: v }]));
+    const haikuSettings = modelSettings['claude-haiku-4-5'];
+    const opusSettings = modelSettings['claude-opus-5-5'];
+    assert.ok(haikuSettings !== undefined && opusSettings !== undefined);
+    haikuSettings.autoCompactWindow = 120000;
+    opusSettings.effortLevel = 'high';
     fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ modelSettings }));
-    const said = [];
-    writer(dir, { prior, log: (l) => said.push(l) });
+    const said: string[] = [];
+    writer(dir, { prior, log: (l: string) => said.push(l) });
     assert.deepStrictEqual(read(dir).modelSettings, { 'claude-opus-5-5': { effortLevel: 'high' }, 'claude-haiku-4-5': { autoCompactWindow: 120000 } });
     assert.ok(said.some((l) => /autoCompactWindow removed for claude-opus-5-5, claude-x-500k/.test(l)), said.join('\n'));
     // a modelSettings that is not an object is never touched
@@ -1522,8 +1562,8 @@ test('compact instead: ALFRED_CODE_AUTO_COMPACT is never seeded, --auto-compact 
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'switch-'));
     fs.mkdirSync(path.join(dir, '.claude'));
-    let said = [];
-    const log = (l) => said.push(l);
+    let said: string[] = [];
+    const log = (l: string) => said.push(l);
     const first = writer(dir, { autoCompact: null, log });
     assert.strictEqual(read(dir).env.ALFRED_CODE_AUTO_COMPACT, undefined, 'never seeded');
     said = [];
@@ -1542,7 +1582,7 @@ test('compact instead: ALFRED_CODE_AUTO_COMPACT is never seeded, --auto-compact 
     assert.strictEqual(read(dir).env.ALFRED_CODE_AUTO_COMPACT, undefined);
     assert.ok(said.some((l) => /env: ALFRED_CODE_AUTO_COMPACT '1' removed \(--auto-compact off\)/.test(l)), said.join('\n'));
     // the flag is refused before anything is written when it is neither on nor off
-    const bad = spawnSync(process.execPath, [path.join(__dirname, 'install', 'alfred-code.js'), 'install', '--auto-compact', 'maybe'], { cwd: dir, encoding: 'utf8' });
+    const bad = spawnSync(process.execPath, [path.join(import.meta.dirname, 'install', 'alfred-code.js'), 'install', '--auto-compact', 'maybe'], { cwd: dir, encoding: 'utf8' });
     assert.notStrictEqual(bad.status, 0);
     assert.match(bad.stderr + bad.stdout, /--auto-compact must be 'on' or 'off'/);
 });
@@ -1555,14 +1595,14 @@ test('compact instead: no fresh-session offer at Stop, at a run\'s start or afte
     const p = project();
     const big = transcript([], 'claude-opus-5-5', 450000);
     const log = fs.mkdtempSync(path.join(TMP, 'ci-'));
-    const env = (on) => ({ CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log, ALFRED_CODE_AUTO_COMPACT: on ? '1' : '0' });
-    const close = (on, sid) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: big,
+    const env = (on: boolean) => ({ CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log, ALFRED_CODE_AUTO_COMPACT: on ? '1' : '0' });
+    const close = (on: boolean, sid: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: big,
         last_assistant_message: 'The loop is closed: four stages done, nothing pending on my side.' }, env(on));
     const offered = close(false, 'c0');
     assert.strictEqual(offered.status, 2, 'past the 400k trigger the offers hold the close');
     assert.match(offered.stderr, /fresh session/i);
     assert.strictEqual(close(true, 'c1').status, 0, 'compacting instead: the close ends the turn');
-    const start = (on, sid) => run('guard-fresh-session-start.js', { hook_event_name: 'UserPromptExpansion', session_id: sid, cwd: p.root, transcript_path: big,
+    const start = (on: boolean, sid: string) => run('guard-fresh-session-start.js', { hook_event_name: 'UserPromptExpansion', session_id: sid, cwd: p.root, transcript_path: big,
         expansion_type: 'slash_command', command_name: 'loop-code-quality', command_args: 'src/', prompt: '/loop-code-quality src/', prompt_id: randomUUID() }, env(on));
     assert.match(context(start(false, 's0')), /Do NOT start the run yet/, 'the offer, with the offers on');
     const told = context(start(true, 's1'));
@@ -1586,12 +1626,12 @@ test('compact instead: an ask still carrying a fresh-session option goes out wit
     const p = project();
     const log = fs.mkdtempSync(path.join(TMP, 'ca-'));
     const questions = [q('Stage 1 is closed. Next?', ['Resume in a fresh session (Recommended)', 'Run stage 2 here', 'Stop here'])];
-    const send = (extra = {}, on = true) => run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions },
+    const send = (extra: Row = {}, on = true) => run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions },
         session_id: 'k1', cwd: p.root, transcript_path: transcript(), ...extra }, { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log, ALFRED_CODE_AUTO_COMPACT: on ? '1' : '0' });
-    const upd = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
+    const upd = (r: { stdout: string }) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
     const sent = send();
     assert.strictEqual(sent.status, 0, sent.stderr);
-    assert.deepStrictEqual(upd(sent).questions[0].options.map((o) => o.label), ['Run stage 2 here (Recommended)', 'Stop here'], 'fixed in place (the 2026-10-17 usage audit)');
+    assert.deepStrictEqual(upd(sent).questions[0].options.map((o: { label: string }) => o.label), ['Run stage 2 here (Recommended)', 'Stop here'], 'fixed in place (the 2026-10-17 usage audit)');
     assert.match(JSON.parse(sent.stdout).hookSpecificOutput.additionalContext, /fresh-session option dropped/);
     const seat = send({ agent_id: 'seat-1', session_id: 'k2' });
     assert.strictEqual(seat.status, 0);
@@ -1608,14 +1648,16 @@ test('scoring asks: each option of the continue and withhold-final asks is auto-
     autoStamp(p, 'sc1');
     const options = [['Answer the open decisions', 'your answers join the task and one more attempt runs'],
         ['Accept it at 70, marked', 'it goes out now, its score and open findings named'],
-        ['Revise once more', 'one more revision and grade, about one seat run'], ['Keep it withheld', 'the best draft stays where it is']];
+        ['Revise once more', 'one more revision and grade, about one seat run'], ['Keep it withheld', 'the best draft stays where it is']] as const;
     const question = 'The designer-plan scored 70/100 (level 80); the next revision can reach at most 78 - 1 open decision(s). How should it go on?';
     for (const [pick] of options)
     {
-        const ordered = [options.find(([l]) => l === pick), ...options.filter(([l]) => l !== pick)]
+        const chosen = options.find(([l]) => l === pick);
+        assert.ok(chosen !== undefined);
+        const ordered = [chosen, ...options.filter(([l]) => l !== pick)]
             .map(([label, description], i) => ({ label: i ? label : `${label} (Recommended)`, description }));
         const r = ask(p, 'sc1', [{ question, header: 'Scoring', multiSelect: false, options: ordered }]);
-        assert.deepStrictEqual(answered(r), { [question]: ordered[0].label }, pick);
+        assert.deepStrictEqual(answered(r), { [question]: ordered[0]?.label }, pick);
     }
 });
 
@@ -1634,13 +1676,13 @@ test('mode-auto-run: an empty request starts nothing and says why; with a reques
     assert.match(said, /^auto-run is ON for this \/mode-auto-run run/);
     assert.match(fs.readFileSync(p.gate, 'utf8'), /^AUTO - "\/mode-auto-run add a status route"\nsession: ta1\nskill: mode-auto-run\nat: \d{4}-/);
     assert.match(fs.readFileSync(marker(p, 'ta1'), 'utf8'), /^skill: mode-auto-run\n/);
-    assert.match(bannerOf(on)[0], /^\*\*Auto-run: ON\*\* for \/mode-auto-run /);
+    assert.match(bannerOf(on)?.[0] ?? '', /^\*\*Auto-run: ON\*\* for \/mode-auto-run /);
     assert.match(said, /Solve flow: not installed here - a code change goes under Left for you\./, 'no copy on disk');
     assert.ok(rows(p, 'ta1').some((r) => r.kind === 'auto-start' && r.detail && r.detail.skill === 'mode-auto-run'));
     // the mode lasts the session: the next typed family command runs under it with no flag
     assert.match(context(typedRun(p, 'ta1', '/task-solve next', t, cfg())), /^auto-run is ON for this \/task-solve run/);
     // the project's library copy is the one named, with its folder
-    const solve = (root) => { const d = path.join(root, '.claude', 'skills', 'task-solve'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), '---\nname: task-solve\ndisable-model-invocation: true\n---\n'); return d; };
+    const solve = (root: string) => { const d = path.join(root, '.claude', 'skills', 'task-solve'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SKILL.md'), '---\nname: task-solve\ndisable-model-invocation: true\n---\n'); return d; };
     const p2 = project(); const d2 = solve(p2.root);
     assert.ok(context(typedRun(p2, 'ta2', '/mode-auto-run add a status route', t, cfg())).includes(`Solve flow: ${path.join(d2, 'SKILL.md')} - on the code route Read it whole and follow it as this run's flow; its references/ and scripts/ paths are under ${d2}.`));
     const p4 = project(); const d4 = solve(p4.root);
@@ -1657,7 +1699,7 @@ test('mode-auto-run: an empty request starts nothing and says why; with a reques
         const off = typedRun(q0, 'ta6', prompt, t, cfg());
         assert.strictEqual(off.status, 0, off.stderr);
         assert.ok(!fs.existsSync(q0.gate), `no stamp: '${prompt}'`);
-        assert.strictEqual(bannerOf(off)[0], '**Auto-run: OFF** for /mode-auto-run - each question waits for your answer. (auto-run did NOT start: type the request after /mode-auto-run.)');
+        assert.strictEqual(bannerOf(off)?.[0], '**Auto-run: OFF** for /mode-auto-run - each question waits for your answer. (auto-run did NOT start: type the request after /mode-auto-run.)');
     }
     const oldFlag = project();
     typedRun(oldFlag, 'ta7', '/mode-auto-run --auto-mode', t, cfg());
@@ -1673,10 +1715,10 @@ test('mode-auto-run: an empty request starts nothing and says why; with a reques
 
 test('mode-auto-run: the model never calls it, and a typed /mode-auto-run mid-run keeps the mode until the off command', () =>
 {
-    const typed = (text) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text }] } });
+    const typed = (text: string) => ({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text }] } });
     // the model's own Skill(mode-auto-run) is denied by its disable-model-invocation flag and writes no stamp
     const p = project();
-    fs.cpSync(path.join(__dirname, '..', 'stack', 'skills', 'mode-auto-run'), path.join(p.root, '.claude', 'skills', 'mode-auto-run'), { recursive: true });
+    fs.cpSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-auto-run'), path.join(p.root, '.claude', 'skills', 'mode-auto-run'), { recursive: true });
     const self = run('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'mode-auto-run', args: 'add x' },
         session_id: 'tb1', cwd: p.root, transcript_path: transcript([typed('go on')]) }, { CLAUDE_PROJECT_DIR: p.root });
     assert.strictEqual(self.status, 'deny');
@@ -1745,7 +1787,7 @@ test('mode takeover: another session idle 10 minutes is replaced with taken-from
     assert.match(fs.readFileSync(p.gate, 'utf8'), /\nsession: tk-new-session\n[\s\S]*\ntaken-from: tk-old-session\n/);
     const takeovers = rows(p, 'tk-new-session').filter((r) => r.kind === 'auto-takeover');
     assert.strictEqual(takeovers.length, 1, 'one auto-takeover row');
-    assert.match(takeovers[0].reason, /tk-new-s.*tk-old-s|tk-old-s.*tk-new-s/, 'naming both sessions');
+    assert.match(takeovers[0]?.reason ?? '', /tk-new-s.*tk-old-s|tk-old-s.*tk-new-s/, 'naming both sessions');
     const notice = 'auto-run is OFF here - session tk-new-s took it; `/alfred-code:mode:auto-run on` takes it back';   // the v1 wording, unchanged
     assert.ok(context(sub(p, 'tk-old-session', 'carry on', t)).includes(notice), 'the losing session is told');
     assert.ok(!context(sub(p, 'tk-old-session', 'carry on', t)).includes('took it'), 'once');
@@ -1789,7 +1831,7 @@ test('mode marker writers: /mode-output-scoring X under the mode opens no marker
     const graded = expand(p, 'mw', '/mode-output-scoring grade the plan in docs/plan.md', t);
     assert.ok(!fs.existsSync(marker(p, 'mw')), 'no marker: the grader opens no run');
     assert.doesNotMatch(context(graded), /auto-run is ON for this|Do nothing else|no run started/, 'no contract, and the request is not dropped');
-    assert.match(bannerOf(graded)[0], /^\*\*Auto-run: ON\*\* for \/mode-output-scoring /);
+    assert.match(bannerOf(graded)?.[0] ?? '', /^\*\*Auto-run: ON\*\* for \/mode-output-scoring /);
     const q2 = project();
     assert.match(context(expand(q2, 'mw', '/mode-auto-run fix X', t)), /^auto-run is ON for this \/mode-auto-run run/);
     assert.match(fs.readFileSync(marker(q2, 'mw'), 'utf8'), /^skill: mode-auto-run\n/);
@@ -1817,14 +1859,14 @@ test('mode runs: a typed /task-solve B under the live stamp gets the full contra
 
 test('M1: the solve-flow mark arms only on /mode-auto-run with a request and disarms at the next typed prompt', () =>
 {
-    const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
-    const cmd = (args) => typed(`<command-message>mode-auto-run</command-message>\n<command-name>/mode-auto-run</command-name>\n<command-args>${args}</command-args>`);
+    const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+    const cmd = (args: string) => typed(`<command-message>mode-auto-run</command-message>\n<command-name>/mode-auto-run</command-name>\n<command-args>${args}</command-args>`);
     let k = 0;
     const readSolve = () => ({ type: 'assistant', message: { id: `rd${++k}`, content: [{ type: 'tool_use', id: `rd${k}t`, name: 'Read', input: { file_path: '/p/.claude/skills/task-solve/SKILL.md' } }] } });
     const said = { type: 'assistant', message: { id: 'a1', content: [{ type: 'text', text: 'Result: spec at docs/plans/x.md. Progress: 1 of 6 steps. Leftovers: none.' }] } };
     const goOn = [q('Next?', ['Go on (Recommended)', 'Stop'])];
     const p = project();
-    const note = (rowsIn) => { const r = run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: goOn },
+    const note = (rowsIn: Row[]) => { const r = run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: goOn },
         session_id: `m1-${++k}`, cwd: p.root, transcript_path: transcript(rowsIn) }, { CLAUDE_PROJECT_DIR: p.root });
         try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
     assert.match(note([cmd('add a status route'), readSolve(), said]), /`Size: /, 'a request arms it');
@@ -1839,7 +1881,7 @@ test('M7: a refused /mode-auto-run start gets no fresh-session offer past the tr
     const big = transcript([], 'claude-opus-5-5', 450000);
     const r = typedRun(project(), 'm7', '/mode-auto-run', big);
     assert.doesNotMatch(context(r), /Do NOT start the run yet/);
-    assert.match(bannerOf(r)[0], /auto-run did NOT start: type the request after \/mode-auto-run/);
+    assert.match(bannerOf(r)?.[0] ?? '', /auto-run did NOT start: type the request after \/mode-auto-run/);
 });
 
 test('final review I3: a /mode- line that starts no run gets no fresh-session offer past the trigger', () =>
@@ -1869,7 +1911,7 @@ test('mode sweep: an AUTO-RUN- or AUTO-TAKEN- file untouched for 8 days is swept
     const p = project();
     const dir = path.join(p.root, '.alfred', 'state', 'sessions');
     fs.mkdirSync(dir, { recursive: true });
-    const aged = (name, days) => { const f = path.join(dir, name); fs.writeFileSync(f, 'skill: x\n'); const at = new Date(Date.now() - days * 24 * 3600 * 1000); fs.utimesSync(f, at, at); return f; };
+    const aged = (name: string, days: number) => { const f = path.join(dir, name); fs.writeFileSync(f, 'skill: x\n'); const at = new Date(Date.now() - days * 24 * 3600 * 1000); fs.utimesSync(f, at, at); return f; };
     const oldRun = aged('AUTO-RUN-gone', 8);
     const oldTaken = aged('AUTO-TAKEN-gone', 8);
     const fresh = aged('AUTO-RUN-recent', 6);
@@ -1882,7 +1924,7 @@ test('mode sweep: an AUTO-RUN- or AUTO-TAKEN- file untouched for 8 days is swept
 test('mode dispatch: a live stamp and no marker lets a generic seat and an implementer seat through as with no stamp; with a marker the generic block fires naming the off command; a capture-usage-report marker passes its authors (AC16)', () =>
 {
     const p = project();
-    const disp = (seat, prompt = 'x') => run('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: seat, prompt }, session_id: 'ds', cwd: p.root, transcript_path: transcript() },
+    const disp = (seat: string, prompt = 'x') => run('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: seat, prompt }, session_id: 'ds', cwd: p.root, transcript_path: transcript() },
         { CLAUDE_PROJECT_DIR: p.root });
     autoStamp(p, 'ds');
     assert.strictEqual(disp('general-purpose').status, 0, 'between runs a generic seat goes, as with no stamp');
@@ -1903,7 +1945,7 @@ test('mode dispatch: a live stamp and no marker lets a generic seat and an imple
 
 test('mode-auto-run names every other user-typed flow, so a new one fails until its route line is added', () =>
 {
-    const SKILLS = path.join(__dirname, '..', 'stack', 'skills');
+    const SKILLS = path.join(import.meta.dirname, '..', 'stack', 'skills');
     const body = fs.readFileSync(path.join(SKILLS, 'mode-auto-run', 'SKILL.md'), 'utf8');
     const flagged = fs.readdirSync(SKILLS).filter((n) => !['mode-auto-run', 'task-solve'].includes(n)).filter((n) => {
         try { return /^disable-model-invocation:\s*true\s*$/m.test(fs.readFileSync(path.join(SKILLS, n, 'SKILL.md'), 'utf8').split(/^---\s*$/m)[1] || ''); } catch { return false; }
@@ -1915,11 +1957,11 @@ test('mode-auto-run names every other user-typed flow, so a new one fails until 
 
 test('final review I4/I5: the catalog and the solve flow describe the marker lifecycle - a close deletes the run marker, never the session stamp, and the ON line is named', () =>
 {
-    const root = path.join(__dirname, '..');
-    const note = JSON.parse(fs.readFileSync(path.join(root, 'meta', 'stack-manifest.json'), 'utf8')).hooks.find((h) => h.file === 'guard-stop-contract.js' && h.matcher === '@Stop').note;
+    const root = path.join(import.meta.dirname, '..');
+    const note = JSON.parse(fs.readFileSync(path.join(root, 'meta', 'stack-manifest.json'), 'utf8')).hooks.find((h: { file: string; matcher: string }) => h.file === 'guard-stop-contract.js' && h.matcher === '@Stop').note;
     const html = fs.readFileSync(path.join(root, 'docs', 'alfred-code.html'), 'utf8').split('\n');
-    const row = (name) => html.find((l) => l.startsWith(`  ["${name}", `)) || '';
-    for (const [where, text] of [['the manifest note', note], ['the HTML row', row('guard-stop-contract')]])
+    const row = (name: string) => html.find((l) => l.startsWith(`  ["${name}", `)) || '';
+    for (const [where, text] of [['the manifest note', note], ['the HTML row', row('guard-stop-contract')]] as const)
     {
         assert.doesNotMatch(text, /deletes the stamp|per stamp/, `${where} still tells a close to delete the stamp`);
         assert.match(text, /deletes the marker/, `${where} names the marker`);
@@ -1942,16 +1984,16 @@ test('R090: an empty /mode-auto-run under this session\'s live stamp says auto-r
     assert.strictEqual(r.status, 0, r.stderr);
     assert.doesNotMatch(context(r), /did NOT start/);
     assert.match(context(r), /auto-run is already ON for this session - no run started: type the request after \/mode-auto-run/);
-    assert.match(bannerOf(r)[0], /^\*\*Auto-run: ON\*\* for \/mode-auto-run/);
+    assert.match(bannerOf(r)?.[0] ?? '', /^\*\*Auto-run: ON\*\* for \/mode-auto-run/);
     assert.ok(!fs.existsSync(marker(p, 'r90')), 'no run opened');
-    assert.match(bannerOf(typedRun(project(), 'r90b', '/mode-auto-run', t))[0], /auto-run did NOT start: type the request after \/mode-auto-run/, 'with no stamp the refusal stands');
+    assert.match(bannerOf(typedRun(project(), 'r90b', '/mode-auto-run', t))?.[0] ?? '', /auto-run did NOT start: type the request after \/mode-auto-run/, 'with no stamp the refusal stands');
 });
 
 test('R091: each takeover of a session\'s mode tells it once, a second taker included', () =>
 {
     const p = project();
     const t = transcript();
-    const said = (sid) => context(sub(p, sid, 'carry on', t));
+    const said = (sid: string) => context(sub(p, sid, 'carry on', t));
     autoStamp(p, 'r91-bbbbbbbb', 'taken-from: r91-aaaaaaaa\n');
     assert.match(said('r91-aaaaaaaa'), /session r91-bbbb took it/);
     assert.doesNotMatch(said('r91-aaaaaaaa'), /took it/, 'once');
@@ -2024,12 +2066,12 @@ test('R096: the run marker records prompt_id - the line typed again moves its mt
 // ---------------------------------------------------------------------------------------------
 const AUTO_CMD = '/alfred-code:mode:auto-run';
 const COMPACT_CMD = '/alfred-code:mode:auto-compact';
-const modeLine = (p, sid, line, t, env = {}) => context(run('guard-fresh-session-start.js',
+const modeLine = (p: Project, sid: string, line: string, t: string, env: Env = {}) => context(run('guard-fresh-session-start.js',
     { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: line }, { CLAUDE_PROJECT_DIR: p.root, ...env }));
 const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option. auto-compact is ON with it';
-const autoOn = (p, sid, t, env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
+const autoOn = (p: Project, sid: string, t: string, env?: Env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
 const TYPE_ALONE = '[mode] type the command alone on its line, then on or off';
-const compactSwitch = (p, sid) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);
+const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);
 // A transcript with no row that turns auto-run on: the stamp a mode command writes is proven by its own typed row alone.
 function bareTranscript()
 {
@@ -2040,7 +2082,7 @@ function bareTranscript()
         .map((r) => JSON.stringify(r)).join('\n') + '\n');
     return p;
 }
-const typedRow = (t, text) => fs.appendFileSync(t, `${JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content: text } })}\n`);
+const typedRow = (t: string, text: string) => fs.appendFileSync(t, `${JSON.stringify({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content: text } })}\n`);
 
 test('mode command: auto-run on writes the variable, no stamp, opens no run marker, says the ON line', () =>
 {
@@ -2052,8 +2094,8 @@ test('mode command: auto-run on writes the variable, no stamp, opens no run mark
     assert.ok(!fs.existsSync(marker(p, 'm1')), 'no run marker: the next typed flow command opens it');
     assert.strictEqual(rows(p, 'm1').filter((r) => r.kind === 'auto-start').length, 1);
     const env = { CLAUDE_PROJECT_DIR: p.root };
-    assert.strictEqual(approvalStamp({ session_id: 'm1', transcript_path: t }, env).live, true, 'the standing variable needs no typed row');
-    assert.strictEqual(approvalStamp({ session_id: 'm2', transcript_path: t }, env).live, true, 'and holds for every named session');
+    assert.strictEqual(approvalStamp({ session_id: 'm1', transcript_path: t }, env)?.live, true, 'the standing variable needs no typed row');
+    assert.strictEqual(approvalStamp({ session_id: 'm2', transcript_path: t }, env)?.live, true, 'and holds for every named session');
 });
 
 test('mode command: the next typed flow command runs under the variable and opens the marker', () =>
@@ -2222,7 +2264,7 @@ test('mode command: a data root that cannot be written saves the mode; a .claude
     assert.strictEqual(rows(q, 'r2').filter((r) => r.kind === 'auto-start-refused').length, 1);
 });
 
-const GONE = (flag) => `'${flag}' is gone: type /alfred-code:mode:auto-run on|off or /alfred-code:mode:scoring on|off on its own line`;
+const GONE = (flag: string) => `'${flag}' is gone: type /alfred-code:mode:auto-run on|off or /alfred-code:mode:scoring on|off on its own line`;
 const ATTENDED = ' - this run is attended: ask as usual and take no (Recommended) option unasked';
 // a retired off flag typed under a live auto-run ends nothing, and the pointer says so (final review I1)
 const STILL_ON = ' - auto-run is still ON: only /alfred-code:mode:auto-run off ends it';
@@ -2238,7 +2280,7 @@ test('old flag: after a flow command with auto-run off, the pointer says the run
     assert.strictEqual(rows(p, 'o1').filter((r) => r.kind === 'mode-flag-old').length, 5);
     const x = expand(p, 'o1', '/task-solve --mode-auto-run-on X', t);
     assert.doesNotMatch(context(x), /auto-run is ON for this/, 'and the expansion starts nothing');
-    assert.match(bannerOf(x)[0], /^\*\*Auto-run: OFF\*\* for \/task-solve - each question waits for your answer\.$/);
+    assert.match(bannerOf(x)?.[0] ?? '', /^\*\*Auto-run: OFF\*\* for \/task-solve - each question waits for your answer\.$/);
     assert.ok(!fs.existsSync(p.gate) && !fs.existsSync(marker(p, 'o1')));
     assert.strictEqual(modeLine(p, 'o1', '/task-solve X --mode-auto-run-on', t), '', 'past the leading run it is the request\'s text');
 });
@@ -2276,7 +2318,7 @@ test('old flag: a stamp whose only on-row is a retired flag is not live (R5)', (
     typedRow(t, '/task-solve --mode-auto-run-on X');
     fs.writeFileSync(p.gate, 'AUTO - "/task-solve --mode-auto-run-on X"\nsession: o6\nskill: task-solve\ntranscript-size: 0\n');
     const env = { CLAUDE_PROJECT_DIR: p.root };
-    const pre = require('../stack/hooks/hook-prelude.mts');
+    const pre = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     assert.strictEqual(pre.autoRunFor({ session_id: 'o6', transcript_path: t, cwd: p.root }, env, null), false);
     const said = JSON.parse(run('communication-reminder.js', { hook_event_name: 'UserPromptSubmit', session_id: 'o6', cwd: p.root, transcript_path: t, prompt: 'go on' }, env).stdout || '{}');
     assert.doesNotMatch(String(said.systemMessage || ''), /auto-run/, 'the ON line lists no auto-run');
@@ -2291,9 +2333,9 @@ test('old flag: the answer hook\'s scoring switch and ON line read no retired fl
     const copy = path.join(p.root, '.claude', 'skills', 'mode-output-scoring');
     fs.mkdirSync(copy, { recursive: true });
     fs.writeFileSync(path.join(copy, 'SKILL.md'), '---\nname: mode-output-scoring\n---\n');
-    const answer = (sid, text, scoring) => JSON.parse(run('communication-reminder.js', { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: text },
+    const answer = (sid: string, text: string, scoring: string) => JSON.parse(run('communication-reminder.js', { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: text },
         { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_SCORING: scoring, ALFRED_CODE_GUARD_LEVEL: 'medium' }).stdout || '{}'); // medium: a level other than it adds a 'guard level' word to the Modes ON line
-    const said = (sid, text, scoring) => String((answer(sid, text, scoring).hookSpecificOutput || {}).additionalContext || '');
+    const said = (sid: string, text: string, scoring: string) => String((answer(sid, text, scoring).hookSpecificOutput || {}).additionalContext || '');
     const switches = () => (rawMode(p) === null ? [] : ['the mode file']);   // v2: a scoring switch is the mode file's
     for (const text of ['go --mode-output-scorer-on', '/task-solve fix x --mode-output-scorer-on', '/task-solve --mode-output-scorer-on x', '/mode-output-scoring --mode-output-scorer-on',
         '/review-code --mode-output-scorer-on x', 'what does `/task-solve --mode-output-scorer-on` do', '--score-on', '/task-solve --score-on x'])
@@ -2313,7 +2355,7 @@ test('a model\'s Skill call never starts auto-run', () =>
 {
     const p = project();
     const t = transcript();
-    const call = (sid, args) => run('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', tool_name: 'Skill', session_id: sid, cwd: p.root, transcript_path: t,
+    const call = (sid: string, args: string) => run('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', tool_name: 'Skill', session_id: sid, cwd: p.root, transcript_path: t,
         tool_input: { skill: 'task-implement', args } }, { CLAUDE_PROJECT_DIR: p.root });
     const cold = call('k1', '--mode-auto-run-on X');
     assert.doesNotMatch(context(cold), /auto-run is ON/);
@@ -2336,11 +2378,11 @@ test('fresh-session offers: off under each cause, and each string names the caus
     const big = transcript([], 'claude-opus-5-5', 450000);
     const log = fs.mkdtempSync(path.join(TMP, 'fc-'));
     const env = { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: log };
-    const close = (sid) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: big,
+    const close = (sid: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: big,
         last_assistant_message: 'The loop is closed: four stages done, nothing pending on my side.' }, env);
-    const start = (sid) => run('guard-fresh-session-start.js', { hook_event_name: 'UserPromptExpansion', session_id: sid, cwd: p.root, transcript_path: big,
+    const start = (sid: string) => run('guard-fresh-session-start.js', { hook_event_name: 'UserPromptExpansion', session_id: sid, cwd: p.root, transcript_path: big,
         expansion_type: 'slash_command', command_name: 'loop-code-quality', command_args: 'src/', prompt: '/loop-code-quality src/', prompt_id: randomUUID() }, env);
-    const asked = (sid, labels) => run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [q('Stage 1 is closed. Next?', labels)] },
+    const asked = (sid: string, labels: string[]) => run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [q('Stage 1 is closed. Next?', labels)] },
         session_id: sid, cwd: p.root, transcript_path: big }, env);
     const MINE = 'ALFRED_CODE_AUTO_COMPACT=1';   // v2: the command saves the project's variable
     assert.strictEqual(modeLine(p, 'f1', `${COMPACT_CMD} on`, big, { ALFRED_CODE_HOOK_LOG_DIR: log }).startsWith('[mode] auto-compact is ON'), true);
@@ -2348,7 +2390,7 @@ test('fresh-session offers: off under each cause, and each string names the caus
     const told = start('f1');
     assert.doesNotMatch(context(told), /Do NOT start the run yet/);
     assert.match(context(told), new RegExp(`^This session compacts instead of offering a fresh session \\(${MINE}\\): past its window's trigger`));
-    assert.match(bannerOf(start('f1'))[1], new RegExp(`^\\*\\*Context:\\*\\* auto-compact is on \\(${MINE}\\) - the session compacts `));
+    assert.match(bannerOf(start('f1'))?.[1] ?? '', new RegExp(`^\\*\\*Context:\\*\\* auto-compact is on \\(${MINE}\\) - the session compacts `));
     const lone = asked('f1', ['Resume in a fresh session (Recommended)', 'Run stage 2 here']);
     assert.strictEqual(lone.status, 'ask');
     assert.match(lone.stderr, new RegExp(`a fresh-session option, while this session compacts instead \\(${MINE}\\)`));
@@ -2390,7 +2432,7 @@ test('the standing auto-run: the banner, the contract and the Stop hold say it c
     const on = typedRun(p, 'st1', '/loop-code-quality src/', t);
     assert.strictEqual(on.status, 0, on.stderr);
     const said = context(on);
-    assert.match(bannerOf(on)[0], /auto-run stays on, new sessions included, until you type `\/alfred-code:mode:auto-run off`\.$/);
+    assert.match(bannerOf(on)?.[0] ?? '', /auto-run stays on, new sessions included, until you type `\/alfred-code:mode:auto-run off`\.$/);
     assert.match(said, /auto-run is on for this checkout, new sessions included \(\.claude\/settings\.local\.json holds ALFRED_CODE_AUTO_RUN=1\)/);
     assert.doesNotMatch(said, /holds the user's words/, 'no stamp file is named');
     assert.match(said, /auto-run stays on, new sessions included, until \/alfred-code:mode:auto-run off\./);
@@ -2407,12 +2449,12 @@ test('the standing auto-run: the banner, the contract and the Stop hold say it c
 const GIT = spawnSync('git', ['--version']).status === 0;
 const ENVS = WINDOW_SEEDS;
 const ALL_FOUR_OFF = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '0' };
-const modePath = (p) => path.join(p.root, '.claude', 'settings.local.json');
-const rawMode = (p) => { try { return fs.readFileSync(modePath(p), 'utf8'); } catch { return null; } };
-const modeOf = (p) => JSON.parse(rawMode(p));
+const modePath = (p: Project) => path.join(p.root, '.claude', 'settings.local.json');
+const rawMode = (p: Project): string | null => { try { return fs.readFileSync(modePath(p), 'utf8'); } catch { return null; } };
+const modeOf = (p: Project) => JSON.parse(String(rawMode(p)));
 const line = context;
-const gitOf = (cwd, ...args) => spawnSync('git', ['-C', cwd, '-c', 'user.email=t@x', '-c', 'user.name=t', ...args], { encoding: 'utf8' });
-const putModeIn = (dir, env) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ env })); };
+const gitOf = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, '-c', 'user.email=t@x', '-c', 'user.name=t', ...args], { encoding: 'utf8' });
+const putModeIn = (dir: string, env: Env) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ env })); };
 // a repository whose local settings file git tracks (and holds `env`)
 function trackedModeProject(env = {})
 {
@@ -2441,8 +2483,8 @@ function gitProject()
     p.env = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home };
     return p;
 }
-const liveTranscript = (p, sid) => fs.writeFileSync(path.join(TMP, `${sid}.jsonl`), '');
-const sessionFiles = (p) => { try { return fs.readdirSync(path.join(p.root, '.alfred', 'state', 'sessions')); } catch { return []; } };
+const liveTranscript = (p: Project, sid: string) => fs.writeFileSync(path.join(TMP, `${sid}.jsonl`), '');
+const sessionFiles = (p: Project): string[] => { try { return fs.readdirSync(path.join(p.root, '.alfred', 'state', 'sessions')); } catch { return []; } };
 const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option. auto-compact is ON with it';
 
 test('v2 auto-run on: both keys, both Claude Code keys, no stamp file', () => { const p = project(); const r = sub(p, 'A', '/alfred-code:mode:auto-run on', transcript());
@@ -2513,8 +2555,8 @@ test('auto-run off ends a live run even when the mode file cannot be saved: the 
 // the series rule: one ask covers a listed series of outward acts
 // ---------------------------------------------------------------------------------------------
 const SERIES = 'When the run holds a series of outward acts of one kind (N publishes, N ticket comments), put ONE ask before the first, its question naming them \'outward acts\' and listing each act by its target and kind (the page or ticket, and create / update / comment / upload), its recommended option the whole series as listed. The user\'s pick is the approval a plan or project rule asks for each listed act: each then runs without another ask, its body shown in chat with its dry run before it goes out and read back after; an act on another target or of another kind asks again. A project rule that says each write needs its OWN ask outranks the pick: then ask per act, as before.';
-const folded = (text) => text.replace(/\s+/g, ' ');
-const readRepo = (...parts) => fs.readFileSync(path.join(__dirname, '..', ...parts), 'utf8');
+const folded = (text: string) => text.replace(/\s+/g, ' ');
+const readRepo = (...parts: string[]) => fs.readFileSync(path.join(import.meta.dirname, '..', ...parts), 'utf8');
 
 test('auto-run contract: one ask covers a listed series of outward acts', () =>
 {
@@ -2564,7 +2606,7 @@ test('auto-mode asks: UTF-8, SHA-256, ISO-8601, RFC-9110 and X-1 are no ticket k
 
 test('pluginWalkOf: the newest typed slash command decides; a compaction, a meta row and a harness row never open a walk', () =>
 {
-    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts');
+    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     assert.strictEqual(pluginWalkOf([]), null, 'no row decides');
     assert.strictEqual(pluginWalkOf([walkCommand('validate')]), 'validate');
     assert.strictEqual(pluginWalkOf([walkRow('/alfred-code:configure skills')]), 'configure', 'the typed spelling');
@@ -2581,10 +2623,10 @@ test('pluginWalkOf: the newest typed slash command decides; a compaction, a meta
 // the text still reads as typed.
 test('pluginWalkOf: the walk keeps through a compaction, a built-in command and a mode command, and ends at its close', () =>
 {
-    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts');
-    const said = (blocks) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
-    const text = (t) => said([{ type: 'text', text: t }]);
-    const summary = (t) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
+    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const said = (blocks: Row[]) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
+    const text = (t: string) => said([{ type: 'text', text: t }]);
+    const summary = (t: string) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
     assert.strictEqual(pluginWalkOf([walkCommand('init'), summary('The user ran /alfred-code:init; the rules layer is done.')]), 'init', 'a summary naming the walk');
     assert.strictEqual(pluginWalkOf([walkCommand('init'), summary('The user fixed a bug.')]), '', 'a summary naming none');
     const builtIn = [walkRow('<command-name>/context</command-name>\n<command-message>context</command-message>'), walkRow('<local-command-stdout>ctx</local-command-stdout>')];
@@ -2615,10 +2657,10 @@ test('pluginWalkOf: the walk keeps through a compaction, a built-in command and 
 // closed hours before, went to the user as a walk ask. The one flow-end rule: the rows before the summary decide.
 test('pluginWalkOf: a summary naming a walk that closed before the compaction keeps nothing (A12)', () =>
 {
-    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts');
-    const said = (blocks) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
-    const text = (t) => said([{ type: 'text', text: t }]);
-    const summary = (t) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
+    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const said = (blocks: Row[]) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
+    const text = (t: string) => said([{ type: 'text', text: t }]);
+    const summary = (t: string) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
     const closed = [walkCommand('update'), text('Done: both projects are on 3.17.0.'), walkRow([{ type: 'text', text: 'explain the band' }]), text('The band lists the rules a session loaded.')];
     assert.strictEqual(pluginWalkOf([...closed, summary('Earlier the user ran /alfred-code:update, then asked about the band.')]), '', 'a closed walk stays closed past the summary');
     const open = [walkCommand('update'), text('Shall I drop the two skills?'), walkRow([{ type: 'text', text: 'yes' }]), said([{ type: 'tool_use', id: 'b9', name: 'Bash', input: {} }])];
@@ -2633,11 +2675,11 @@ test('pluginWalkOf: a summary naming a walk that closed before the compaction ke
 test('auto-mode Stop: a typed question after a solve-task close owes no fields, and a held close names only what it lacks (A7)', () =>
 {
     const p = project();
-    const typed = (c) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
-    const said = (t, id) => ({ type: 'assistant', entrypoint: 'cli', message: { id, role: 'assistant', content: [{ type: 'text', text: t }] } });
+    const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
+    const said = (t: string, id: string) => ({ type: 'assistant', entrypoint: 'cli', message: { id, role: 'assistant', content: [{ type: 'text', text: t }] } });
     const t = transcript([typed('<command-name>/task-solve</command-name>'), said('Result: the parser fix is in. Progress: 3 of 3. Leftovers: none.', 'c1'), typed('What are know lmits?')]);
     autoStamp(p, 'a7');
-    const stop = (sid, tp, msg) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: tp,
+    const stop = (sid: string, tp: string, msg: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: tp,
         last_assistant_message: msg, background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
     const answer = stop('a7', t, 'Done - the known limits are listed above and verified against the code.');
     assert.strictEqual(answer.status, 0, `no fields owed past the close: ${answer.stderr}`);

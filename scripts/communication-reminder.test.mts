@@ -441,7 +441,7 @@ const scoringRows = (kind: string) => {
 const settingsLocal = path.join(ROOT, '.claude', 'settings.local.json');
 const writeOverride = (name: string, value: unknown) => fs.writeFileSync(settingsLocal, JSON.stringify({ skillOverrides: { [name]: value } }));
 const clearOverride = () => fs.rmSync(settingsLocal, { force: true });
-// the AUTO stamp a typed `/alfred-code:mode:auto-run on` writes, naming its session (auto-mode.test.js autoStamp)
+// the AUTO stamp a typed `/alfred-code:mode:auto-run on` writes, naming its session (auto-mode.test.mts autoStamp)
 const SCORING = '/alfred-code:mode:scoring';
 const AUTO_CMD = '/alfred-code:mode:auto-run';
 const APPROVAL = path.join(ROOT, '.alfred', 'state', 'approvals', 'APPROVAL');
@@ -840,7 +840,7 @@ test('v2 scoring on 90 keeps the stored rounds', () => { outOf('s1', '/alfred-co
 test('v2 scoring off 90 3: both stored and scoring off', () => { const m = outOf('s1', '/alfred-code:mode:scoring off 90 3');
     assert.deepStrictEqual(pick(modeOf().env, ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS']), { ALFRED_CODE_SCORING: '0', ALFRED_CODE_SCORING_LEVEL: '90', ALFRED_CODE_SCORING_ROUNDS: '3' });
     assert.match(lineOf(m), /^\[mode\] scoring is OFF \(level 90, rounds 3 kept\)$/); });
-// the extra line itself comes from guard-fresh-session-start.js (auto-mode.test.js); this hook only switches nothing and says nothing
+// the extra line itself comes from guard-fresh-session-start.js (auto-mode.test.mts); this hook only switches nothing and says nothing
 for (const text of ['scoring on 90 3 4', 'scoring on 90 x', 'scoring on x 3', 'auto-run on 3']) test(`v2 ${text} is extra: nothing written, no [mode] line from the scoring hook`, () => { const before = rawMode();
     assert.strictEqual(lineOf(outOf('s1', `/alfred-code:mode:${text}`)), ''); assert.strictEqual(rawMode(), before); });
 test('v2 a new session reads the mode with no command typed in it', () => { outOf('s1', '/alfred-code:mode:scoring off'); assert.doesNotMatch(outOf('s9', 'hello').systemMessage || '', /scoring/);

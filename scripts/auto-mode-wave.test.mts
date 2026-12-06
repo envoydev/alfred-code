@@ -1,6 +1,6 @@
 // The final fix wave of the session audit (2026-11-27): the auto-answer reads a held outward act in a pick's description as
 // held (B14), a typed stop ends with the next run start (A2d), and a classifier denial holds only the next ask. Every case
-// drives the stop contract's real entry by payload, as auto-mode.test.js does.
+// drives the stop contract's real entry by payload, as auto-mode.test.mts does.
 import test from 'node:test';
 import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
 import assert from 'node:assert';

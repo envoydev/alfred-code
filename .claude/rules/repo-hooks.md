@@ -217,7 +217,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   smaller model) quoted as the capacity it is capped at (code.claude.com/docs/en/model-config, 'Set the auto-compact
   window': 'Claude Code caps it at the model's context window', verified 2026-10-21). It rides AFTER the contract, the compact note or the offer
   (`expansionOut`), so each of those keeps its shape; a seat, the Skill route and nobody at the terminal get none - judged
-  without the session's own AUTO stamp, which is the auto-mode the banner reports (`auto-mode.test.js`, 'mode banner').
+  without the session's own AUTO stamp, which is the auto-mode the banner reports (`auto-mode.test.mts`, 'mode banner').
   The fresh-session arithmetic (trigger per window tier, window lookup, cold floor) lives in one
   engine, `fresh-session.mts`, which the stop contract and the fresh-session start hook require from their
   own directory; a hook that runs before it lands keeps every offer off. `shell-writes.mts` parses a

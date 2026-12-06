@@ -507,7 +507,7 @@ test('SKF-16: the coverage loop vendors the anti-gaming sweep, records its basel
 // answers every marked ask - so a stage that stayed red re-planned unattended with no cap. One mode now (auto-run since the
 // stack-modes spec of 2026-10-27): auto-run answers
 // the gate, and the hard-stop ask goes out under it with its question opening 'waits for you: <reason>' and its safe option
-// marked, so the hook leaves it for the user (lint 61 holds templates only, and this ask is prose; scripts/auto-mode.test.js
+// marked, so the hook leaves it for the user (lint 61 holds templates only, and this ask is prose; scripts/auto-mode.test.mts
 // replays both shapes through the hook).
 test('SKF-04: the upgrade has one auto mode, and its hard stop waits for the user under it', () => {
     const t = flat(skill('task-version-upgrade'));

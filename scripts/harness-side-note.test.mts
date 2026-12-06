@@ -70,7 +70,7 @@ test('a typed prompt quoting the side-agent phrase mid-text stays typed', () => 
   assert.equal(harnessPrompt(`ok. ${NOTE_OPENER}`), false);
 });
 
-// A live run: the AUTO stamp, the typed row that proves it, and the run marker (the helpers of auto-mode.test.js, trimmed).
+// A live run: the AUTO stamp, the typed row that proves it, and the run marker (the helpers of auto-mode.test.mts, trimmed).
 function liveRun(sid: string) {
   const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
   const sessions = path.join(root, '.alfred', 'state', 'sessions');
