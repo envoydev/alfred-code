@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Deterministic evidence scan (Component A of the evidence layer): read the project's
 // package manifests and catalog-named files, match them against the signal definitions in
 // meta/evidence.json, and emit the `found` map the selection engine and
@@ -14,15 +15,23 @@ const children = require('./scan-evidence-children/merge.mts');
 const childValues = require('./scan-evidence-children/constants.mts');
 
 // The data root's default (`.alfred`: the stack's docs and its servers' data) holds no manifest of the project's.
+/** @typedef {'skills' | 'mcps' | 'plugins'} Layer */
+/** @typedef {{ packages?: string[], files?: string[], csprojContent?: { regex: string, label?: string }[], content?: { regex: string, glob: string, label?: string }[] }} Entry - a signal entry of meta/evidence.json */
+/** @typedef {Partial<Record<Layer, Record<string, Entry>>>} Catalog */
+/** @typedef {Record<Layer, Record<string, string>>} Found */
+/** @typedef {{ pkg: string, rel: string, version?: unknown }} Declared - a package a manifest names */
+/** @typedef {{ capped?: boolean }} Report */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'out', '.serena', '.claude', '.alfred']);
 const MAX_DEPTH = 6;
 const MAX_CONTENT_BYTES = 512 * 1024;
+/** @type {Layer[]} */
 const LAYERS = ['skills', 'mcps', 'plugins'];
 // Every signal kind an entry may carry, in the order the scan tries them - the lint rejects any other.
 const SIGNAL_KINDS = ['packages', 'files', 'csprojContent', 'content'];
 
 // A folder the cap leaves out holds something the scan would read: an entry that is no skip-listed folder, and, under
 // `pruneRepos`, no `.git` (a repository of its own is left out by choice, not by the cap).
+/** @param {string} dir @param {boolean} pruneRepos @returns {boolean} */
 function leavesOut(dir, pruneRepos)
 {
     let entries;
@@ -41,6 +50,7 @@ function leavesOut(dir, pruneRepos)
 // (its own `.git` still lands in `nested`). `pruneRepos` stops the folder branch at a folder below the root holding a `.git`
 // entry: a repository of its own, joined, ignored or unrelated. `report`, when an object, gets `capped = true` when a file
 // or folder past the depth cap was left out, so a caller can tell a cut tree from a whole one.
+/** @param {string} root @param {string[] | null} [nested] @param {{ exclude?: string[] | undefined, report?: Report | null | undefined, pruneRepos?: boolean | undefined }} [options] @returns {string[]} */
 function walk(root, nested = null, { exclude = [], report = null, pruneRepos = false } = {})
 {
     const r = rt.spawnCommand('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
@@ -56,8 +66,9 @@ function walk(root, nested = null, { exclude = [], report = null, pruneRepos = f
             return true;
         }).map(rel => path.join(root, rel)).filter(f => { try { return fs.statSync(f).isFile(); } catch { return false; } }).sort();
     }
+    /** @type {string[]} */
     const files = [];
-    (function rec(dir, depth)
+    (function rec(/** @type {string} */ dir, /** @type {number} */ depth)
     {
         if (depth > MAX_DEPTH) return;
         let entries;
@@ -83,6 +94,7 @@ function walk(root, nested = null, { exclude = [], report = null, pruneRepos = f
     return files.sort();
 }
 
+/** @param {string} file @returns {string | null} */
 function readCapped(file)
 {
     try
@@ -94,12 +106,14 @@ function readCapped(file)
 }
 
 // A trailing '.' (NuGet namespace) or '/' (npm scope) marks a prefix; anything else is exact.
+/** @param {string} signal @param {string} pkg @returns {boolean} */
 function matchesPackage(signal, pkg)
 {
     return signal.endsWith('.') || signal.endsWith('/') ? pkg.startsWith(signal) : pkg === signal;
 }
 
 // Basename glob with '*' only (the catalog's file/content globs are basename patterns).
+/** @param {string} glob @param {string} file @returns {boolean} */
 function basenameMatches(glob, file)
 {
     const pattern = glob.replace(/^\*\*\//, '');
@@ -107,6 +121,7 @@ function basenameMatches(glob, file)
     return re.test(path.basename(file));
 }
 
+/** @param {string} file @returns {boolean} */
 function isDotnetManifest(file)
 {
     const base = path.basename(file);
@@ -119,10 +134,13 @@ function isDotnetManifest(file)
 // produced `src\\Api\\Api.csproj` where every other machine produced `src/Api/Api.csproj` - the
 // evidence reason the guided walk shows the user, and the string a selection is attributed by.
 // The separator is presentation here, never a lookup: nothing reads these back as a path.
+/** @param {string} root @param {string} file @returns {string} */
 const relPosix = (root, file) => path.relative(root, file).split(path.sep).join('/');
 
+/** @param {string} root @param {string[]} files @returns {Declared[]} */
 function collectPackages(root, files)
 {
+    /** @type {Declared[]} */
     const out = [];
     for (const file of files)
     {
@@ -139,7 +157,7 @@ function collectPackages(root, files)
                 const inc = /Include="([^"]+)"/.exec(t[0]);
                 if (!inc) continue;
                 const ver = /Version="([^"]+)"/.exec(t[0]);
-                out.push({ pkg: inc[1], rel, version: ver ? ver[1] : undefined });
+                out.push({ pkg: /** @type {string} */ (inc[1]), rel, version: ver ? ver[1] : undefined });
             }
         }
         else if (path.basename(file) === 'package.json')
@@ -160,25 +178,29 @@ function collectPackages(root, files)
 
 // A catalog regex that does not compile must not take the whole scan down with a stack trace (the
 // lint checks names and labels, not regex syntax): name it on stderr and skip that one signal.
+/** @param {string} source @param {string} where @returns {RegExp | null} */
 function safeRegex(source, where)
 {
     try { return new RegExp(source); }
-    catch (e) { console.error(`scan-evidence: skipping ${where} - invalid regex /${source}/ (${e.message})`); return null; }
+    catch (e) { console.error(`scan-evidence: skipping ${where} - invalid regex /${source}/ (${/** @type {Error} */ (e).message})`); return null; }
 }
 
 // `exclude`: folders (relative to root) whose files are dropped before anything is read - the projects below a root.
 // `files`: absolute paths a caller already walked - read as they are, nothing walked again.
+/** @param {string} root @param {Catalog} catalog @param {string[] | null} [nested] @param {{ exclude?: string[] | undefined, files?: string[] | null | undefined }} [options] @returns {Found} */
 function scan(root, catalog, nested = null, { exclude = [], files: walked = null } = {})
 {
     const files = walked || walk(root, nested, { exclude }).filter(f => !children.underAny(relPosix(root, f), exclude));
     const packages = collectPackages(root, files);
     const dotnetManifests = files.filter(isDotnetManifest);
 
+    /** @type {Found} */
     const found = { skills: {}, mcps: {}, plugins: {} };
     for (const layer of LAYERS)
     {
         for (const [name, entry] of Object.entries(catalog[layer] || {}))
         {
+            /** @type {string | null} */
             let hit = null;
             for (const signal of entry.packages || [])
             {
@@ -211,6 +233,7 @@ function scan(root, catalog, nested = null, { exclude = [], files: walked = null
 }
 
 // First integer in a version string ('^16.2.0' -> 16); null when none is parseable.
+/** @param {unknown} version @returns {number | null} */
 function majorOf(version)
 {
     const m = /\d+/.exec(String(version || ''));
@@ -219,13 +242,16 @@ function majorOf(version)
 
 // Component of the judgment catalog the scan can decide deterministically: an item whose
 // guidance targets a newer major than the project runs. No version found = no claim.
+/** @param {string} root @param {{ versionConflicts?: { item: string, package: string, below: string, conflict: unknown, survives: unknown }[] }} judgment @returns {{ item: string, package: string, version: unknown, below: string, conflict: unknown, survives: unknown, rel: string }[]} */
 function findVersionConflicts(root, judgment)
 {
     const packages = collectPackages(root, walk(root));
+    /** @type {{ item: string, package: string, version: unknown, below: string, conflict: unknown, survives: unknown, rel: string }[]} */
     const out = [];
     for (const c of judgment.versionConflicts || [])
     {
         const p = packages.find(x => x.pkg === c.package && majorOf(x.version) !== null);
+        // @ts-expect-error - the find above kept only a package whose majorOf is not null
         if (p && majorOf(p.version) < parseInt(c.below, 10))
         {
             out.push({ item: c.item, package: c.package, version: p.version, below: c.below, conflict: c.conflict, survives: c.survives, rel: p.rel });
@@ -245,6 +271,7 @@ const ORIENTATION_CAP = 4096;
 const TEST_PACKAGE = /^(Microsoft\.NET\.Test\.Sdk|xunit(\.v3)?|NUnit|MSTest(\.TestFramework)?|TUnit)$/i;
 const NPM_PLACEHOLDER_TEST = /no test specified/;
 
+/** @param {string} tfm @returns {string} */
 function tfmLabel(tfm)
 {
     let m;
@@ -255,6 +282,7 @@ function tfmLabel(tfm)
     return tfm;
 }
 
+/** @param {string} root @param {string[]} files */
 function dotnetProjects(root, files)
 {
     const props = files.filter(f => path.basename(f) === 'Directory.Build.props').map(readCapped).filter(Boolean).join('\n');
@@ -265,8 +293,9 @@ function dotnetProjects(root, files)
         const dir = relPosix(root, path.dirname(f)) || '.';
         const sdk = (/<Project[^>]*\bSdk="([^"]+)"/.exec(text) || [])[1] || '';
         const tfms = ((/<TargetFrameworks?>([^<]+)</.exec(text) || inherited || [])[1] || '').split(';').map(t => t.trim()).filter(Boolean);
-        const refs = [...text.matchAll(/<PackageReference\b[^>]*\bInclude="([^"]+)"/g)].map(m => m[1]);
+        const refs = /** @type {string[]} */ ([...text.matchAll(/<PackageReference\b[^>]*\bInclude="([^"]+)"/g)].map(m => m[1]));
         const exe = /<OutputType>\s*(Win)?Exe\s*</i.test(text);
+        /** @param {string} name @returns {boolean} */
         const flag = name => new RegExp(`<${name}>\\s*true\\s*<`, 'i').test(text);
         const test = flag('IsTestProject') || /^MSTest\.Sdk/i.test(sdk) || refs.some(r => TEST_PACKAGE.test(r));
         const aspire = flag('IsAspireHost') || /Aspire\.AppHost\.Sdk/.test(text);
@@ -279,42 +308,50 @@ function dotnetProjects(root, files)
 }
 
 // The manager a package is run with: its own packageManager field, else the nearest lockfile up to the root.
+/** @param {string} root @param {string} dir @param {{ packageManager?: unknown }} json @returns {string} */
 function packageManager(root, dir, json)
 {
     const declared = /^(npm|pnpm|yarn|bun)@/.exec(String(json.packageManager || ''));
+    // @ts-expect-error - the pattern has a group, so declared[1] is a string once it matched
     if (declared) return declared[1];
     for (let d = dir; ; d = path.dirname(d))
     {
-        for (const [file, pm] of [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun'], ['package-lock.json', 'npm']])
+        for (const [file, pm] of /** @type {[string, string][]} */ ([['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun'], ['package-lock.json', 'npm']]))
             if (fs.existsSync(path.join(d, file))) return pm;
         if (path.relative(root, d) === '' || path.dirname(d) === d) return 'npm';
     }
 }
 
+/** @param {string} root @param {string[]} files */
 function nodePackages(root, files)
 {
     return files.filter(f => path.basename(f) === 'package.json').map(f =>
     {
         let json;
+        // @ts-expect-error - readCapped answers null for a file it cannot read; JSON.parse(null) reads 'null' and the check below returns
         try { json = JSON.parse(readCapped(f)); }
         catch { return null; }
         if (!json || typeof json !== 'object') return null;
         const abs = path.dirname(f);
         const dir = relPosix(root, abs);
         const deps = { ...(json.dependencies || {}), ...(json.devDependencies || {}) };
+        /** @param {string} name @returns {string} */
         const major = name => { const v = majorOf(deps[name]); return v === null ? '' : ` ${v}`; };
-        const frameworks = [
+        const frameworks = /** @type {[string, string][]} */ ([
             ['@angular/core', `Angular${major('@angular/core')}`], ['@ionic/angular', 'Ionic'], ['next', 'Next.js'],
             ['react', `React${major('react')}`], ['vue', 'Vue'], ['@nestjs/core', 'NestJS'], ['express', 'Express'], ['electron', 'Electron'],
-        ].filter(([pkg]) => pkg in deps).map(([, label]) => label);
+        ]).filter(([pkg]) => pkg in deps).map(([, label]) => label);
         const ts = 'typescript' in deps || fs.existsSync(path.join(abs, 'tsconfig.json'));
         const scripts = json.scripts && typeof json.scripts === 'object' ? json.scripts : {};
         const pm = packageManager(root, abs, json);
         const at = dir ? ` in \`${dir}/\`` : '';
+        /** @param {string} name @returns {string | null} */
         const cmd = name => (typeof scripts[name] === 'string' ? `\`${pm} run ${name}\`${at}` : null);
         const run = ['start', 'dev', 'serve'].find(n => typeof scripts[n] === 'string');
+        /** @type {unknown[]} */
         const entries = [];
         let ng = null;
+        // @ts-expect-error - readCapped answers null for a file it cannot read; JSON.parse(null) reads 'null', which the line below treats as no angular.json
         try { ng = JSON.parse(readCapped(path.join(abs, 'angular.json'))); }
         catch { ng = null; }
         for (const project of Object.values((ng && ng.projects) || {}))
@@ -328,17 +365,20 @@ function nodePackages(root, files)
             build: cmd('build'),
             test: typeof scripts.test === 'string' && !NPM_PLACEHOLDER_TEST.test(scripts.test) ? cmd('test') : null,
             run: run ? cmd(run) : null,
+            // @ts-expect-error - the filter keeps strings only, which TypeScript cannot read from `typeof e === 'string' && e`
             entries: [...new Set(entries.filter(e => typeof e === 'string' && e).map(e => path.join(abs, e)).filter(p => fs.existsSync(p)).map(p => relPosix(root, p)))],
         };
-    }).filter(Boolean);
+    }).filter(p => p !== null);
 }
 
 // A browser extension declares its entries in manifest.json (manifest_version is what tells it from any other).
+/** @param {string} root @param {string[]} files */
 function extensions(root, files)
 {
     return files.filter(f => path.basename(f) === 'manifest.json').map(f =>
     {
         let j;
+        // @ts-expect-error - readCapped answers null for a file it cannot read; JSON.parse(null) reads 'null' and the check below returns
         try { j = JSON.parse(readCapped(f)); }
         catch { return null; }
         if (!j || typeof j.manifest_version !== 'number') return null;
@@ -349,22 +389,26 @@ function extensions(root, files)
         const entries = [bg.service_worker, ...(bg.scripts || []), popup, content[0]]
             .filter(e => typeof e === 'string' && e).map(e => path.join(abs, e)).filter(p => fs.existsSync(p)).map(p => relPosix(root, p));
         return { dir: relPosix(root, abs), version: j.manifest_version, entries };
-    }).filter(Boolean);
+    }).filter(p => p !== null);
 }
 
 // An Nx workspace (an `nx.json` at the root) declares its projects in `project.json` files: each one's own targets
 // are its build / test / serve commands and its build options name the entry. A `project.json` with no `nx.json`, or
 // a target only a plugin would infer, is not declared here and is never guessed.
+/** @param {string} root @param {string[]} files */
 function nxProjects(root, files)
 {
     if (!files.includes(path.join(root, 'nx.json'))) return { runner: null, projects: [] };
+    /** @type {{ packageManager?: unknown }} */
     let rootPkg = {};
+    // @ts-expect-error - readCapped answers null for a file it cannot read; JSON.parse(null) reads 'null' and `|| {}` takes over
     try { rootPkg = JSON.parse(readCapped(path.join(root, 'package.json'))) || {}; }
     catch { rootPkg = {}; }
-    const runner = { npm: 'npx nx', pnpm: 'pnpm nx', yarn: 'yarn nx', bun: 'bunx nx' }[packageManager(root, root, rootPkg)] || 'npx nx';
+    const runner = /** @type {Record<string, string>} */ ({ npm: 'npx nx', pnpm: 'pnpm nx', yarn: 'yarn nx', bun: 'bunx nx' })[packageManager(root, root, rootPkg)] || 'npx nx';
     const projects = files.filter(f => path.basename(f) === 'project.json').map(f =>
     {
         let j;
+        // @ts-expect-error - readCapped answers null for a file it cannot read; JSON.parse(null) reads 'null' and the check below returns
         try { j = JSON.parse(readCapped(f)); }
         catch { return null; }
         if (!j || typeof j !== 'object') return null;
@@ -376,15 +420,17 @@ function nxProjects(root, files)
             .map(e => e.replace(/\{projectRoot\}/g, dir).replace(/\{workspaceRoot\}\/?/g, ''))
             .flatMap(e => [path.join(root, e), path.join(abs, e)]).find(p => fs.existsSync(p));
         return { dir, name: typeof j.name === 'string' && j.name ? j.name : path.basename(abs), type: j.projectType || 'project', targets: Object.keys(targets), entry: entry ? relPosix(root, entry) : null };
-    }).filter(Boolean);
+    }).filter(p => p !== null);
     // applications first, then by folder
     projects.sort((a, b) => (a.type === 'application' ? 0 : 1) - (b.type === 'application' ? 0 : 1) || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
     return { runner, projects };
 }
 
 // The capture stamp every doc under the docs root opens with, from git itself; a tree outside git says so.
+/** @param {string} root @returns {string} */
 function captureLine(root)
 {
+    /** @param {...string} args @returns {string | null} */
     const git = (...args) => { try { return rt.execCommand('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
     const d = new Date();
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -398,9 +444,11 @@ function captureLine(root)
 
 // The document, or null when no manifest here is one this scan reads. Each list is capped and the rest counted; the
 // caps shrink until the whole file fits the 4096 bytes every session pays for.
+/** @param {string} root @returns {string | null} */
 function orientation(root)
 {
     // Shallowest first: the top-level app leads its row, a nested tool or fixture package follows it.
+    /** @param {string} a @param {string} b @returns {number} */
     const byDepth = (a, b) => a.split(path.sep).length - b.split(path.sep).length || (a < b ? -1 : a > b ? 1 : 0);
     const files = walk(root).sort(byDepth);
     const projects = dotnetProjects(root, files);
@@ -408,18 +456,20 @@ function orientation(root)
     const exts = extensions(root, files);
     const nx = nxProjects(root, files);
     if (!projects.length && !packages.length && !exts.length && !nx.projects.length) return null;
+    /** @param {string} target @returns {string[]} */
     const nxRow = (target) =>
     {
         const has = nx.projects.filter(p => p.targets.includes(target));
         return [...(has.length > 1 ? [`\`${nx.runner} run-many -t ${target}\``] : []), ...has.map(p => `\`${nx.runner} ${target} ${p.name}\``)];
     };
+    /** @param {string} f @returns {number} */
     const depth = f => relPosix(root, f).split('/').length;
     const slns = files.filter(f => /\.slnx?$/.test(f));
     const top = slns.filter(f => depth(f) === Math.min(...slns.map(depth))).map(f => relPosix(root, f));
     const tests = projects.filter(p => p.kind === 'test');
     const runnable = projects.filter(p => p.runnable);
     const tfms = [...new Set(projects.flatMap(p => p.tfms).map(tfmLabel))];
-    const kinds = { web: 'ASP.NET Core', worker: 'Worker service', wpf: 'WPF', winforms: 'WinForms', blazor: 'Blazor WebAssembly', 'aspire-host': 'Aspire' };
+    const kinds = /** @type {Record<string, string>} */ ({ web: 'ASP.NET Core', worker: 'Worker service', wpf: 'WPF', winforms: 'WinForms', blazor: 'Blazor WebAssembly', 'aspire-host': 'Aspire' });
     const frameworks = [...new Set(projects.map(p => kinds[p.kind]).filter(Boolean))];
     const stack = [
         ...(projects.length ? [`${tfms.join(', ') || '.NET'} (C#)${frameworks.length ? ` - ${frameworks.join(', ')}` : ''}`] : []),
@@ -445,9 +495,12 @@ function orientation(root)
     ];
     const run = [...runnable.map(p => `\`dotnet run --project ${p.rel}\``), ...nxRow('serve'), ...packages.map(p => p.run).filter(Boolean)];
     const entries = [...new Set([...runnable.map(p => p.entry).filter(Boolean), ...nx.projects.map(p => p.entry).filter(Boolean), ...packages.flatMap(p => p.entries), ...exts.flatMap(e => e.entries)])].map(e => `\`${e}\``);
+    /** @param {number} rowCap @param {number} moduleCap @returns {string} */
     const compose = (rowCap, moduleCap) =>
     {
+        /** @param {(string | null)[]} list @param {number} n @returns {(string | null)[]} */
         const cap = (list, n) => (list.length > n ? [...list.slice(0, n), `(+${list.length - n} more)`] : list);
+        /** @param {string} name @param {(string | null)[]} list @param {number} n @returns {string} */
         const row = (name, list, n) => `| ${name} | ${list.length ? cap(list, n).join('; ') : 'none declared'} |`;
         return [
             captureLine(root), '',
@@ -459,7 +512,7 @@ function orientation(root)
             row('Build', build, rowCap), row('Test', test, rowCap), row('Run', run, rowCap), row('Entry points', entries, rowCap), '',
         ].join('\n');
     };
-    for (const [rowCap, moduleCap] of [[4, 16], [3, 10], [2, 6], [1, 3], [1, 1]])
+    for (const [rowCap, moduleCap] of /** @type {[number, number][]} */ ([[4, 16], [3, 10], [2, 6], [1, 3], [1, 1]]))
     {
         const doc = compose(rowCap, moduleCap);
         if (Buffer.byteLength(doc) <= ORIENTATION_CAP) return doc;
@@ -469,6 +522,7 @@ function orientation(root)
 
 // --out is the file the session-start block pushes. A provisional file is refreshed; a file the capture wrote, or
 // any file beside the capture's own map, is never replaced - the scan exists for a project with NO capture.
+/** @param {string[]} argv @param {(name: string) => string | null | undefined} arg @returns {void} */
 function orientationMain(argv, arg)
 {
     const root = arg('--root');
@@ -498,12 +552,16 @@ function orientationMain(argv, arg)
 // manifests with no word of it. The scan names the root it read, and warns when it sits below a repo's top or read into
 // a nested repo (not in a workspace root, whose child projects are its own to read). Both paths are compared real and
 // '/'-separated, case-folded on Windows - Git for Windows prints `C:/...`.
+/** @param {string} p @returns {string} */
 const realOf = (p) => { let r = p; try { r = fs.realpathSync.native(p); } catch { /* as given */ } return r; };
+/** @param {string} a @param {string} b @returns {boolean} */
 const samePath = (a, b) =>
 {
+    /** @param {string} p @returns {string} */
     const norm = (p) => { const r = realOf(p).split(path.sep).join('/').replace(/\/+$/, ''); return process.platform === 'win32' ? r.toLowerCase() : r; };
     return norm(a) === norm(b);
 };
+/** @param {string} root @returns {boolean} */
 function isWorkspaceRoot(root)
 {
     try
@@ -515,6 +573,7 @@ function isWorkspaceRoot(root)
 }
 // `role` is init's answer to the role ask (`--role root`): init writes the role at its install step, after this scan, so a
 // first-time Root answer is not on disk yet (final review 2026-11-10, Important 2).
+/** @param {string} root @param {string[]} nested @param {string} [role] @returns {string[]} */
 function rootLines(root, nested, role = '')
 {
     const real = realOf(root);
@@ -527,8 +586,10 @@ function rootLines(root, nested, role = '')
     return lines;
 }
 
+/** @param {string[]} argv @returns {void} */
 function main(argv)
 {
+    /** @param {string} name @returns {string | null | undefined} */
     const arg = name => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
     if (argv.includes('--orientation')) return orientationMain(argv, arg);
     const root = arg('--root');
@@ -536,18 +597,22 @@ function main(argv)
     if (!root || !catalogPath) { console.error('usage: scan-evidence.js --root <project> --catalog <evidence.json> [--out <file>] [--role root] [--children <csv|none>] | --orientation --root <project> [--out <file>]'); process.exit(2); }
     let catalog;
     try { catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')); }
-    catch (e) { console.error(`scan-evidence: cannot read catalog ${catalogPath}: ${e.code || e.message}`); process.exit(1); }
+    catch (e) { console.error(`scan-evidence: cannot read catalog ${catalogPath}: ${/** @type {NodeJS.ErrnoException} */ (e).code || /** @type {Error} */ (e).message}`); process.exit(1); }
     if (!fs.existsSync(root)) { console.error(`scan-evidence: no such root ${root}`); process.exit(1); }
 
+    /** @type {string[]} */
     const nested = [];
     let plan = null;
     if (argv.includes(childValues.FLAG_CHILDREN))
     {
         const value = arg(childValues.FLAG_CHILDREN);
         if (!value) { console.error(`usage: scan-evidence.js ${childValues.FLAG_CHILDREN} <csv|${childValues.NONE}> --root <project> --catalog <evidence.json>`); process.exit(2); }
+        // @ts-expect-error - workspace.js is not type-checked, so subtree's `log` default infers a callback that returns a boolean
         plan = children.planChildren(value, require('./install/workspace.js').subtree(root, { log: (line) => console.error(line) }));
     }
     const own = scan(root, catalog, nested, { exclude: plan ? plan.rootExclude : [] });
+    /** @type {{ found: unknown, judgment?: unknown }} */
+    // @ts-expect-error - planChildren sets each read's root from a Map.get over the same rows, so it is a string
     const payload = { found: plan ? children.mergeFound(own, plan.reads.map(({ rel, root: childRoot, exclude }) => ({ rel, found: scan(childRoot, catalog, null, { exclude }) }))) : own };
     const said = rootLines(root, nested, arg('--role') || '');
     if (plan)
@@ -560,7 +625,7 @@ function main(argv)
     {
         let judgment;
         try { judgment = JSON.parse(fs.readFileSync(judgmentPath, 'utf8')); }
-        catch (e) { console.error(`scan-evidence: cannot read judgment catalog ${judgmentPath}: ${e.code || e.message}`); process.exit(1); }
+        catch (e) { console.error(`scan-evidence: cannot read judgment catalog ${judgmentPath}: ${/** @type {NodeJS.ErrnoException} */ (e).code || /** @type {Error} */ (e).message}`); process.exit(1); }
         payload.judgment = { versionConflicts: findVersionConflicts(root, judgment) };
     }
 

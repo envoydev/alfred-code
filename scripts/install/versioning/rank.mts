@@ -10,23 +10,23 @@ interface Ranked {
     source: string;
 }
 interface RankInput {
-    flag?: string;
-    carry?: string;
-    reseed?: string;
-    own?: string;
-    firm?: Advice;
-    chain?: string;
-    linked?: boolean;
+    flag?: string | null | undefined;
+    carry?: string | null | undefined;
+    reseed?: string | null | undefined;
+    own?: string | undefined;
+    firm?: Advice | undefined;
+    chain?: string | undefined;
+    linked?: boolean | undefined;
 }
 interface SeedInput {
-    value?: string;
-    atLedgerHash?: boolean;
+    value?: string | undefined;
+    atLedgerHash?: boolean | undefined;
     answeredEnv?: unknown;
-    firm?: Advice;
-    chain?: string;
-    linked?: boolean;
-    heldElsewhere?: boolean;
-    noRepo?: boolean;
+    firm?: boolean | undefined;
+    chain?: string | undefined;
+    linked?: boolean | undefined;
+    heldElsewhere?: boolean | undefined;
+    noRepo?: boolean | undefined;
 }
 
 // A value as the key holds it: `git` or `local` in any case, anything else is no value.
