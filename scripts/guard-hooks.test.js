@@ -4668,7 +4668,7 @@ const FRESH_FNS = ['freshAt', 'tableWindow', 'coldFloor', 'worthResuming', 'ctxT
 test('fresh-session engine: the arithmetic both fresh-session hooks share lives in ONE file', () => {
   const eng = require(path.join(HOOKS, 'fresh-session.mts'));
   for (const fn of FRESH_FNS) assert.equal(typeof eng[fn], 'function', `the engine exports ${fn}`);
-  for (const h of ['guard-stop-contract.js', 'guard-fresh-session-start-command.mts']) {
+  for (const h of ['guard-stop-contract-command.mts', 'guard-fresh-session-start-command.mts']) {
     const src = fs.readFileSync(path.join(HOOKS, h), 'utf8');
     for (const fn of FRESH_FNS) assert.ok(!new RegExp(`(const|let|function)\\s+${fn}\\b`).test(src), `${h} no longer defines ${fn}`);
   }
@@ -4731,7 +4731,7 @@ test('coldFloor: no reply in the first 8MB gives null', () => {
 
 test('fresh-session engine: both hooks run silent when the engine file is missing', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'no-engine-'));
-  for (const f of ['guard-stop-contract.js', 'guard-fresh-session-start.js', 'guard-fresh-session-start-command.mts', 'hook-prelude.mts', 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['guard-stop-contract.js', 'guard-stop-contract-command.mts', 'guard-fresh-session-start.js', 'guard-fresh-session-start-command.mts', 'hook-prelude.mts', 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const tp = transcript('no-engine', [{ type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 1, cache_read_input_tokens: 900000 } } }]);
   const go = (hook, payload) => hookSpawn([path.join(dir, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   const stop = go('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: 'Done.' });

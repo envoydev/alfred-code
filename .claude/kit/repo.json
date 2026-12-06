@@ -382,7 +382,7 @@
         },
         {
           "path": "stack/hooks/guard-stop-contract.js",
-          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: keeps its code whole as checked CommonJS, its Node floor check first - (c) re-evaluated through require.cache by scripts/hook-inprocess.js:24, which drops every stack/hooks module the in-process stop-contract and config-protection runs load"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-stop-contract-command.mts"
         },
         {
           "path": "stack/hooks/guard-fresh-session-start.js",

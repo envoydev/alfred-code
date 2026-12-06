@@ -3886,7 +3886,7 @@
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
-          "file": "stack/hooks/guard-stop-contract.js",
+          "file": "stack/hooks/guard-stop-contract-command.mts",
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
@@ -4172,7 +4172,7 @@
     "suggestion-close-nothing-pending": {
       "_note": "The guided commands close on a suggestion card, not an ask, and end it with ONE verbatim line that the stop-contract guard's NOTHING_PENDING_RE reads as a finished close - without it a 'done + next step' card is the measured stall shape and the guard demands the ask the commands removed. The hook owns the sentence (its regex is the contract); the commands carry the copy the model prints. Change the wording in every copy or the guard starts blocking every walk's close. The ask-carries-the-recommendation rule this replaced stays canonical in the interaction baseline; the commands no longer ask at the close, so they no longer restate it. CONDITIONAL, and that is part of the rule: the line is printed only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so the close names it and goes through the ask instead (measured: one close stated 'Still owed: revoke the old token in Sentry's dashboard' and the pinned line in the same message).",
       "owner": {
-        "file": "stack/hooks/guard-stop-contract.js",
+        "file": "stack/hooks/guard-stop-contract-command.mts",
         "marker": "Nothing is pending on this run - these are yours to run when you choose."
       },
       "sites": [
@@ -6519,7 +6519,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/guard-stop-contract.js",
+          "file": "stack/hooks/guard-stop-contract-command.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
@@ -8080,7 +8080,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-stop-contract.js",
+          "file": "stack/hooks/guard-stop-contract-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

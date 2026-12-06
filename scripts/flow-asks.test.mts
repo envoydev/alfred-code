@@ -76,7 +76,7 @@ test('C01: check 61 fails an ask option that tells the user to type into Other, 
     const { hookOtherRe } = require('./lint-skills.js') as typeof import('./lint-skills.js');
     const re = hookOtherRe();
     assert.ok(re instanceof RegExp, 'the regex is read from guard-stop-contract.js');
-    const hookSrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js'), 'utf8');
+    const hookSrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract-command.mts'), 'utf8');
     assert.ok(hookSrc.includes(`const OTHER_RE = ${re.toString()};`), 'the lint holds the very literal the hook runs');
     const block = (...lines: string[]) => ['```ask', 'Approve the plan? The gate passed.', ...lines, '```'].join('\n');
     for (const bad of [

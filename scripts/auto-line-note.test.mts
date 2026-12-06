@@ -138,7 +138,7 @@ test('the note is context, never a block', () =>
 
 test('unrecordedAutoLines counts lines against answers, not rows (the exported check)', () =>
 {
-    const { unrecordedAutoLines } = require(HOOK) as typeof import('../stack/hooks/guard-stop-contract.js');
+    const { unrecordedAutoLines } = require(HOOK) as typeof import('../stack/hooks/guard-stop-contract-command.mts');
     const row = (answers: Record<string, string>) => ({ kind: 'auto-answer', detail: { answers } });
     assert.strictEqual(unrecordedAutoLines("Auto: 'q?' -> 'a'", []), true);
     assert.strictEqual(unrecordedAutoLines('auto: a -> b\nAuto: c -> d', [row({ x: '1', y: '2' })]), false);

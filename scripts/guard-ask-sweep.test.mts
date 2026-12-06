@@ -55,7 +55,7 @@ const MARKER = Object.freeze({
 });
 // The marker count each file carries today, by marker. A site added to a Stop branch or a CLI usage exit changes one on purpose.
 const EXPECTED_MARKERS = Object.freeze({
-  'stack/hooks/guard-stop-contract.js': { [MARKER.stop]: 12, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-stop-contract-command.mts': { [MARKER.stop]: 12, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
   'stack/hooks/shell-guards-command.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
   'stack/hooks/guard-secret-value-command.mts': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
   'stack/hooks/secrets-run-command.mts': { [MARKER.cli]: 1 },

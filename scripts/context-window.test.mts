@@ -63,7 +63,7 @@ const carry = (ctx: number) => ({ cache_read_input_tokens: ctx });
 // Both routes, each on its own fresh state dir so an earlier offer never answers a later case.
 type Route = [string, Record<string, unknown>, Env];
 const HOOK_ROUTES = {
-  'guard-stop-contract (turn end)': (tp: string, env: Env): Route => ['guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, env],
+  'guard-stop-contract (turn end)': (tp: string, env: Env): Route => ['guard-stop-contract-command.mts', { hook_event_name: 'Stop', transcript_path: tp }, env],
   'guard-fresh-session-start (run gate)': (tp: string, env: Env): Route => ['guard-fresh-session-start-command.mts', { tool_name: 'Skill', tool_input: { skill: 'task-verify-code' }, transcript_path: tp }, env],
 };
 function run([hook, payload, env]: Route) {

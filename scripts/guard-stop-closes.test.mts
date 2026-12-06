@@ -19,6 +19,7 @@ for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) dele
 const require = createRequire(import.meta.url);
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
+const HOOK_SOURCE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract-command.mts');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-closes-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
@@ -885,7 +886,7 @@ test('seal: the score-file line may follow up to two preface lines', () => {
 });
 // sc-12: the seal is the spec's 5.11 (5.10 is the read guard)
 test('seal: the hook comment and repo-hooks.md name spec 5.11', () => {
-  const hook = fs.readFileSync(HOOK, 'utf8');
+  const hook = fs.readFileSync(HOOK_SOURCE, 'utf8');
   assert.ok(hook.includes("seal (mode-output-scoring, spec 5.11)"), 'the hook comment'); assert.ok(!hook.includes('spec 5.10)'), 'no 5.10 left in the hook');
   const doc = fs.readFileSync(path.join(import.meta.dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
   assert.ok(doc.includes('THE SEAL (5.11)'), 'repo-hooks.md'); assert.ok(!doc.includes('THE SEAL (5.10)'), 'no 5.10 left in repo-hooks.md');
@@ -1006,7 +1007,7 @@ test('U06: a hook ask the user declined counts as a refusal; an approved one and
 
 // m3 (E-batch): an ask template pointing 'above' at the reply drew the stop contract's pointer check on every shipped run.
 test('m3: no shipped ask template draws a pointer', () => {
-  const src = fs.readFileSync(HOOK, 'utf8');
+  const src = fs.readFileSync(HOOK_SOURCE, 'utf8');
   const lit = /^const POINTER_ABOVE_RE = \/(.+)\/([a-z]*);\s*$/m.exec(src);
   assert.ok(lit, 'the one-line literal is read from the hook');
   const re = new RegExp(lit[1] ?? '', lit[2]);

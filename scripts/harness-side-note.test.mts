@@ -160,7 +160,7 @@ test("a typed prompt that mentions '<command-name>' in prose stays a typed turn"
 });
 
 test('the stop contract keeps a fallback copy of the harness regex that reads the side-agent opener', () => {
-  const source = fs.readFileSync(path.join(HOOKS, 'guard-stop-contract.js'), 'utf8');
+  const source = fs.readFileSync(path.join(HOOKS, 'guard-stop-contract-command.mts'), 'utf8');
   const fallback = source.split('\n').find((line) => line.startsWith('let harnessPrompt = '));
   assert.ok(fallback, 'the fallback line exists');
   assert.ok(fallback.includes('Here is a note offered by a side agent'), fallback);
