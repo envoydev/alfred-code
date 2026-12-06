@@ -6553,7 +6553,7 @@
       "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the three engines (docs.js, memory.js, history.js) and data-root.js (read by the installer and plugin-root scripts) ship without the prelude beside them on at least one route, so each carries its own byte-identical inline copy instead of a require. A change to the reader is five edits, not one.",
       "owner": {
         "file": "stack/hooks/hook-prelude.mts",
-        "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
+        "marker": "function envOf(env: Record<string, unknown>, suffix: string): unknown\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
       },
       "sites": [
         {
@@ -7087,7 +7087,7 @@
       "_note": "hook-prelude.js blockingStdio makes stdout and stderr blocking, so a pipe gets every byte before process.exit - Node writes a pipe async on macOS, and a hook decision or CLI report past the pipe buffer reached its reader cut off (2026-10-10: the secret guard rewrite of a 100 KB command arrived as 65,536 bytes and ran unredacted). Every hook loads the prelude; a CLI beside it calls it in its main block. The two engines that ship without the prelude on one route (docs.js, and secrets-run.js, the MCP launcher, on every route), the six skill scripts a skill copy carries alone and the gate leg (copied to a VM with only install/runtime.mts) each carry this byte-identical copy. A change to it is ten edits, not one.",
       "owner": {
         "file": "stack/hooks/hook-prelude.mts",
-        "marker": "function blockingStdio(streams = [process.stdout, process.stderr])\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
+        "marker": "function blockingStdio(streams: Blockable[] = [process.stdout, process.stderr]): void\n{\n    for (const s of streams)\n    {\n        try { if (s && s._handle && typeof s._handle.setBlocking === 'function') s._handle.setBlocking(true); }\n        catch { /* a stream that cannot block keeps Node's default */ }\n    }\n}"
       },
       "sites": [
         {
