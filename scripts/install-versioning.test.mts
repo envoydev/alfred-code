@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
-import copyModule from './install/copy.js';
+import * as copyModule from './install/copy.mts';
 import docsModule from './install/docs.js';
 import * as stampModule from './install/stamp-command.mts';
 import effects from './install/versioning/effects.js';

@@ -97,7 +97,7 @@ const look = (repo: string): Look =>
         env: json(path.join(repo, '.claude', 'settings.json')).env || {},
         local: json(path.join(repo, '.claude', 'settings.local.json')).env || {},
         stamp: read(path.join(repo, '.claude', 'alfred-code.stamp')) || '',
-        rule: (/This install's root: `([^`]*)`/.exec(read((require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root')) || '') || [])[1],
+        rule: (/This install's root: `([^`]*)`/.exec(read((require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root')) || '') || [])[1],
         ignore: read(path.join(repo, '.alfred', '.gitignore')),
         has: (rel: string) => files.has(rel) || files.has(`${rel}/`),
         text: (rel: string) => files.get(rel) ?? null,
@@ -320,7 +320,7 @@ test('M11 a data move re-stamps every generated rule that names the docs root - 
             if (i === 0)
             {
                 plantR(repo);
-                const rule = (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+                const rule = (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root');
                 fs.writeFileSync(rule, readOk(rule).split('.alfred/docs').join('var/data/docs'));   // as the older run stamped it
                 writePointers(repo, 'var/data/docs');
             }
@@ -342,7 +342,7 @@ test('M11 a data move re-stamps every generated rule that names the docs root - 
         {
             if (i !== 0) return null;
             twoZeroLayout(repo);
-            const rule = (require('./install/copy.js') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+            const rule = (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root');
             fs.writeFileSync(rule, readOk(rule).split('.alfred/docs').join('.claude/docs'));   // as 2.0.0 stamped it
             writePointers(repo, '.claude/docs');
             return null;
@@ -696,7 +696,7 @@ test('fixed root: validate\'s checks, init\'s plan and --print-plan over a custo
         {
             if (i === 0) plantR(repo);
             // library-check, agents-md-check, init-plan, the preflight and stamp-docs-root all resolve through this one.
-            return (require('./install/copy.js') as CopyApi).resolveDocsRoot(repo, 'project');
+            return (require('./install/copy.mts') as CopyApi).resolveDocsRoot(repo, 'project');
         },
     });
     assert.deepStrictEqual(steps, ['var/data/docs', 'var/data/docs']);

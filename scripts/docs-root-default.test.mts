@@ -21,7 +21,7 @@ const require = createRequire(import.meta.url);
 isolateHookSuite();
 
 const REPO = path.join(import.meta.dirname, '..');
-const copy = require('./install/copy.js') as typeof import('./install/copy.js');
+const copy = require('./install/copy.mts') as typeof import('./install/copy.mts');
 const docs = require('./install/docs.js') as typeof import('./install/docs.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-root-default-'));
@@ -89,7 +89,7 @@ test('every docs-root fallback in code is the data root\'s docs/, and the old ro
     }
     assert.ok(fallbacks.length >= 15, `the hooks' inline fallbacks are found (${fallbacks.length})`);
     // The one spelling: the data root's docs/ - a hook's own pinned dataRoot() (it ships with no module beside it), dataRoot(env) in layout.mts.
-    const DATA_DOCS = /^(?:'\.alfred\/docs'|`\$\{(?:dataRoot\((?:env|projectRoot(?:, env)?)?\)|dataRel|root|require\('[./]+\/stack\/mcp\/data-root\.mts'\)\.dataRootOf\(\{ projectDir: [^}]+ \}\)\.root)\}\/docs`)/;
+    const DATA_DOCS = /^(?:'\.alfred\/docs'|`\$\{(?:dataRoot\((?:env|projectRoot(?:, env)?)?\)|dataRel|root|(?:require\('[./]+\/stack\/mcp\/data-root\.mts'\)|\(require\('[./]+\/stack\/mcp\/data-root\.mts'\) as typeof import\('[./]+\/stack\/mcp\/data-root\.mts'\)\))\.dataRootOf\(\{ projectDir: [^}]+ \}\)\.root)\}\/docs`)/;
     assert.deepStrictEqual(fallbacks.filter(([, rest]) => !DATA_DOCS.test(rest)).map(([at, rest]) => `${at} ${rest.trim()}`), [], 'a fallback that is not the data root\'s docs/');
     assert.deepStrictEqual(stray, [], 'the old root spelled as a value outside the LEGACY_DOCS_ROOT constant');
 });

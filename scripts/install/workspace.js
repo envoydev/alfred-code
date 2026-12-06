@@ -851,7 +851,7 @@ function laggingLine(child, rel, childEnv)
 {
     const { effectiveVersioning } = require('./versioning/effects.js');
     const { lagLine } = require('./versioning/notices.mts');
-    const copy = require('./copy.js');
+    const copy = require('./copy.mts');
     const dataRoot = dataRootMod.dataRootOf({ projectDir: child }).root;
     let text;
     try { text = fs.readFileSync(path.join(child, ...dataRoot.split('/'), '.gitignore'), 'utf8'); }
@@ -1985,7 +1985,7 @@ function mcpJsonIgnores(ancestors, ignores, self)
     const names = ignoredMcp(ignores);
     const range = wideRange(ancestors);
     if (!names.length && !range.length) return [];
-    const mcp = require('./mcp.js');
+    const mcp = require('./mcp.mts');
     /** @param {string} root */
     const servers = (root) => mcp.registrationsAt({ scope: 'project', mcpFile: path.join(root, '.mcp.json'), projectRoot: root }).servers;
     const held = ancestors.map(servers);
@@ -2050,7 +2050,7 @@ function hintLines(projectRoot, { env = process.env, accountFile = accountPaths(
     const here = localRegistrations({ accountFile, root: projectRoot });
     if (here.state === 'unreadable') return [`!! workspace: ${accountFile} could not be read - no MCP hint for the linked folders`];
     if (here.state === 'ambiguous') return [`!! workspace: ${accountFile} holds ${here.keys.length} entries for this project (${here.keys.join(', ')}) - no MCP hint for it`];
-    const mcp = require('./mcp.js');
+    const mcp = require('./mcp.mts');
     const seen = new Set([...Object.keys(here.servers), ...Object.keys(here.user), ...ignoredMcp(readWorkspace(projectRoot, { env }).view.ignores)]);
     for (let dir = realOf(projectRoot); ; dir = path.dirname(dir))
     {

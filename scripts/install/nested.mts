@@ -17,9 +17,9 @@
 // and any file the stamp does not record. A step that fails is a `!!` line, the others run, and the stamp stays then.
 import fs from 'node:fs';
 import path from 'node:path';
-import copyModule from './copy.js';
+import * as copyModule from './copy.mts';
 import linksModule from './links.js';
-import mcpModule from './mcp.js';
+import * as mcpModule from './mcp.mts';
 import * as settingsModule from './settings.mts';
 import * as stampModule from './stamp-command.mts';
 import workspaceModule from './workspace.js';

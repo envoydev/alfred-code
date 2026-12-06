@@ -2,7 +2,7 @@
 paths:
   - "stack/mcp/**"
   - "meta/mcp-*.json"
-  - "scripts/install/mcp.js"
+  - "scripts/install/mcp.mts"
   - "scripts/lint-mcp-tools.mts"
   - "scripts/refresh-mcp-pins.mts"
   - "scripts/build-marketplace.mts"
@@ -15,7 +15,7 @@ The stack ships, registers and launches no MCP server since 2.10.1 (the user's r
 ## The record (read only)
 
 - `stack/mcp/original-mcps.json` - each server under the ORIGINAL name it came from (`serena`, `context7`, `memory`, `playwright-<engine>`, `windows-desktop`, `macos-desktop`, `appium-mcp`), a paste-ready `.mcp.json` entry. The add-back lines register these names.
-- `stack/mcp/shipped-mcps.json` - how each server shipped up to f779a349: the stack name and its original, the plugin-route entry, the copy-route templates (`@TOKEN@` placeholders, `rootBoot`, the hosted `remotes`), the pins and cut-off, the Python, the launchers, the navigation context. Only `scripts/install/mcp.js` reads it, for the shapes the retire path vouches for.
+- `stack/mcp/shipped-mcps.json` - how each server shipped up to f779a349: the stack name and its original, the plugin-route entry, the copy-route templates (`@TOKEN@` placeholders, `rootBoot`, the hosted `remotes`), the pins and cut-off, the Python, the launchers, the navigation context. Only `scripts/install/mcp.mts` reads it, for the shapes the retire path vouches for.
 - `meta/stack-manifest.json` `retired.mcps` and one `meta/retired-plugins.json` row per id an install can still hold (`retiredIn: '2.10.1'`, `addBack`) - the 2.0.0 and 2.2.0 renamed ids included, each with its successor's add-back.
 - `setup-plugin/references/update-history.md` 'after 2.10.0 - the stack ships no MCP server' is the user-facing record; lint 67 exempts that file alone.
 

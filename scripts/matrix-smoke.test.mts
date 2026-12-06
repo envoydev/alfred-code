@@ -14,7 +14,7 @@ import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 
-// The member of ./install/copy.js this file uses, typed by hand: the module is plain JavaScript.
+// The member of ./install/copy.mts this file uses, typed by hand: the module is plain JavaScript.
 interface CopyApi { ruleAt(projectRoot: string, name: string): string }
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
 type Json = ReturnType<typeof JSON.parse>;
@@ -70,7 +70,7 @@ for (const route of Object.keys(ROUTES) as Route[])
     {
         const { result, calls } = run('install', route, {
             inspect: (repo) => ({
-                rule: fs.readFileSync((require('./install/copy.js') as CopyApi).ruleAt(repo, 'markdown-docs'), 'utf8'),
+                rule: fs.readFileSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, 'markdown-docs'), 'utf8'),
                 agentsMd: fs.existsSync(path.join(repo, '.claude', 'AGENTS.md')),
                 engines: ['docs.js', 'handoff.js', 'history.js', 'layout.mts', 'memory.js', 'model-windows.json', 'plan-status.js', 'secret-chain.mts', 'secrets-run.js', 'workspace-file.mts'].filter((f) => fs.existsSync(path.join(repo, '.claude', 'hooks', f))),
                 stamp: fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8'),

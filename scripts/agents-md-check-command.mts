@@ -382,7 +382,7 @@ export function findFiles(root: string): string[]
 
 function docsRootOf(root: string): string
 {
-    try { return (require('./install/copy.js') as typeof import('./install/copy.js')).resolveDocsRoot(root); }
+    try { return (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsRoot(root); }
     catch { return '.alfred/docs'; }
 }
 

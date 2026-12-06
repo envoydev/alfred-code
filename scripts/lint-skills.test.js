@@ -27,7 +27,7 @@ test('lint-skills.js: the environment-catalog check and the suggests-edge check 
 // F4 re-review N8: README.md's 'Writes, in the account dir' row must name the account writes every
 // `claude plugin install` makes (the plugin cache + installed_plugins.json, at every scope - measured
 // repeatedly in docs/rebrand-evidence.md) and the MCP copy route's ~/.claude.json write at user/local
-// scope (mcp.js:505-506, alfred-code.js:522), or the 'nothing else is written' sentence below it lies.
+// scope (mcp.mts:505-506, alfred-code.js:522), or the 'nothing else is written' sentence below it lies.
 test('N8: the install footprint names installed_plugins.json/the plugin cache and .claude.json among the account-dir writes', () => {
     const readme = fs.readFileSync(path.join(__dirname, '..', 'docs', 'install-footprint.md'), 'utf8');
     const acctRow = /## In your account\n[^]*?\n## /.exec(readme);

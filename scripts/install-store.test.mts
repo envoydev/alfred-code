@@ -1210,7 +1210,7 @@ test('rules: the read-back lists the rules found in the store', () =>
 
 test('copy: ruleAt names the store file when it exists, else the .claude/rules one', () =>
 {
-    const { ruleAt } = require('./install/copy.js') as typeof import('./install/copy.js');
+    const { ruleAt } = require('./install/copy.mts') as typeof import('./install/copy.mts');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-at-'));
     try
     {

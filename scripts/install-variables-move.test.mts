@@ -552,7 +552,7 @@ test('a move off local adds !/.variables and the file is then tracked; an update
     assert.deepStrictEqual(Object.keys(itemAt(steps, 2).vars).sort(), [...SEEDED].sort());
 });
 
-// T12c (AC22): copy.js reads the docs mode through the loader, so the ignore step sees the value this run just wrote into
+// T12c (AC22): copy.mts reads the docs mode through the loader, so the ignore step sees the value this run just wrote into
 // .variables - at local scope too, where a project's docs are kept out of git only when the flag says so.
 const DOCS_SHAPES: [string, string, RegExp][] = [['project', 'git', /the docs under it are committed \(ALFRED_CODE_DOCS_VERSIONING=git\)/], ['local', 'local', /the docs under it are too \(ALFRED_CODE_DOCS_VERSIONING=local\)/]];
 for (const [scope, mode, shape] of DOCS_SHAPES)

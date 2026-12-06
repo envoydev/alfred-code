@@ -114,8 +114,8 @@
       },
       "sites": [
         {
-          "file": "scripts/install/copy.js",
-          "marker": "return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.mts').dataRootOf({ projectDir: projectRoot }).root}/docs`;"
+          "file": "scripts/install/copy.mts",
+          "marker": "return envOf(view, 'DOCS_PATH') || `${(require('../../stack/mcp/data-root.mts') as typeof import('../../stack/mcp/data-root.mts')).dataRootOf({ projectDir: projectRoot }).root}/docs`;"
         },
         {
           "file": "scripts/stamp-docs-root-command.mts",

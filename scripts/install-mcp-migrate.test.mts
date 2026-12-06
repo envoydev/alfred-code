@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
-import mcp from './install/mcp.js';
+import * as mcp from './install/mcp.mts';
 import * as stampLib from './install/stamp-command.mts';
 import SHIPPED from '../stack/mcp/shipped-mcps.json' with { type: 'json' };
 import originalMcps from '../stack/mcp/original-mcps.json' with { type: 'json' };

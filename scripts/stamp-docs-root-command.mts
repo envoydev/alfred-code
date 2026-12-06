@@ -81,7 +81,7 @@ function scopedSettings(root: string)
     return {
         file: settingsTarget(claudeDir, scope),
         scope,
-        docs: String((require('./install/copy.js') as typeof import('./install/copy.js')).resolveDocsRoot(root, scope)).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''),
+        docs: String((require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsRoot(root, scope)).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''),
     };
 }
 
@@ -182,7 +182,7 @@ export function stampDir(claudeDir: string, value?: string): void
 
 export function stamp(root: string): void
 {
-    stampDir(path.join(root, '.claude'), (require('./install/copy.js') as typeof import('./install/copy.js')).resolveDocsRoot(root));
+    stampDir(path.join(root, '.claude'), (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsRoot(root));
 }
 
 // The rule an ABSENT ALFRED_CODE_DOCS_VERSIONING is seeded by - the same rule as both installer seeds and docs.js

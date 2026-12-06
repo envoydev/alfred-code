@@ -60,7 +60,7 @@ interface Variables
     read(...args: never[]): unknown;
     set(root: string, entries: string[], opts: { env: Env; log: Log }): { refused: string[] };
 }
-// What the file uses of copy.js: its inferred `ruleAt` may answer undefined, but the `.claude` candidate always stands.
+// What the file uses of copy.mts: its inferred `ruleAt` may answer undefined, but the `.claude` candidate always stands.
 interface CopyModule { ruleAt(projectRoot: string, name: string): string }
 interface Joined { root: string; child: string }
 interface Look { own: string | undefined; read: string | undefined; row: string | undefined; answered: string[] }
@@ -323,7 +323,7 @@ const olderDocsRoot = (work: string) =>
 {
     const child = childAt(work);
     const settings = path.join(child, '.claude', 'settings.json');
-    const { ruleAt } = require('./install/copy.js') as CopyModule;
+    const { ruleAt } = require('./install/copy.mts') as CopyModule;
     const rule = ruleAt(child, 'alfred-docs-root');
     fs.writeFileSync(path.join(child, '.gitignore'), '/docs-ext/\n');
     fs.writeFileSync(settings, JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs-ext' } }, null, 2));

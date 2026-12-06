@@ -387,7 +387,7 @@ const ITEM_PATHS: [ItemCategory, RegExp][] = [
 // A rename (`renamed\t<new>\t<- <old>`) keeps its old name as `from`, and whether the old COPY is
 // on disk - that is what decides that the update carries it rather than offering it.
 const OLD_COPY: Record<ItemCategory, (d: string, n: string) => string> = { skill: (d, n) => path.join(d, 'skills', n, 'SKILL.md'), agent: (d, n) => [path.join(d, 'agents', n, `${n}.md`), path.join(d, 'agents', `${n}.md`)].find((f) => fs.existsSync(f)) || path.join(d, 'agents', `${n}.md`),
-    rule: (d, n) => (require('./install/copy.js') as CopyModule).ruleAt(path.dirname(d), n), hook: (d, n) => path.join(d, 'hooks', `${n}.js`) };
+    rule: (d, n) => (require('./install/copy.mts') as CopyModule).ruleAt(path.dirname(d), n), hook: (d, n) => path.join(d, 'hooks', `${n}.js`) };
 // A name the snapshot's `renamed` map (meta/stack-manifest.json) carries is the same item continuing
 // even when the compare saw only an add - git reports a rewritten folder as added plus removed.
 const RENAMED_KIND: Record<RenamedCategory, string> = { skill: 'skills', agent: 'agents', rule: 'rules' };
@@ -545,7 +545,7 @@ function policyRevLine(root: string, snapshot: string): string
     // among them - until the update this preflight precedes has moved them. The snapshot is the one this script runs
     // from, so its policy is always the merged skill's agents reference.
     let docs = '.alfred/docs';
-    try { docs = (require('./install/copy.js') as CopyModule).resolveDocsRoot(root).replace(/[\\/]+$/, ''); } catch { /* the default root */ }
+    try { docs = (require('./install/copy.mts') as CopyModule).resolveDocsRoot(root).replace(/[\\/]+$/, ''); } catch { /* the default root */ }
     const installedFile = [path.resolve(root, docs, 'awareness', 'AGENTS-AWARENESS.md'),
         ...['alfred-agent-awareness.md', 'baseline-project-agent-capabilities.md'].map((n) => path.join(root, '.claude', 'rules', n))]
         .find((f) => fs.existsSync(f)) || path.join(root, '.claude', 'rules', 'alfred-agent-awareness.md');

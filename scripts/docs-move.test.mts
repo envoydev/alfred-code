@@ -268,7 +268,7 @@ function olderInstall(repoDir: string, { value = 'docs-ext', files = EXT, file =
     const stamp = path.join(claude, 'alfred-code.stamp');
     const row = `${file}:ALFRED_CODE_DOCS_PATH=${valueHash(ledgered)}`;
     fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^managed-env: ?(.*)$/m, (_, rest) => `managed-env: ${rest ? `${rest},` : ''}${row}`));
-    const rule = (require('./install/copy.js') as typeof import('./install/copy.js')).ruleAt(repoDir, 'alfred-docs-root');
+    const rule = (require('./install/copy.mts') as typeof import('./install/copy.mts')).ruleAt(repoDir, 'alfred-docs-root');
     assert.ok(rule !== undefined, 'the install carries the docs-root rule');
     fs.writeFileSync(rule, fs.readFileSync(rule, 'utf8').replace(/This install's root: `[^`]*`/, `This install's root: \`${value}\``));
     fs.rmSync(path.join(repoDir, '.alfred', 'docs'), { recursive: true, force: true });
@@ -279,7 +279,7 @@ const envOf = (repoDir: string, file: string) => { try { return JSON.parse(fs.re
 const look = (repoDir: string) => ({
     key: (envOf(repoDir, 'settings.json') || {}).ALFRED_CODE_DOCS_PATH,
     local: (envOf(repoDir, 'settings.local.json') || {}).ALFRED_CODE_DOCS_PATH,
-    rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.js').ruleAt(repoDir, 'alfred-docs-root'), 'utf8')) ?? []),
+    rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.mts').ruleAt(repoDir, 'alfred-docs-root'), 'utf8')) ?? []),
     ledger: /ALFRED_CODE_DOCS_PATH/.test(fs.readFileSync(path.join(repoDir, '.claude', 'alfred-code.stamp'), 'utf8')),
     // the map arrives at the awareness home: the same update's architecture move (docs.migrateArchitecture) carries it on
     moved: ['awareness/ARCHITECTURE-AWARENESS.md', 'ORIENTATION.md', 'mydomain/NOTES.md'].filter((rel) => fs.existsSync(path.join(repoDir, '.alfred', 'docs', ...rel.split('/')))),
@@ -443,7 +443,7 @@ test('installer: a settings file that does not parse moves nothing and leaves th
             fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\}\s*$/, ',}'));
             return null;
         },
-        inspect: (r) => ({ rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.js').ruleAt(r, 'alfred-docs-root'), 'utf8')) ?? []), ext: fs.existsSync(path.join(r, 'docs-ext', 'architecture')) }),
+        inspect: (r) => ({ rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.mts').ruleAt(r, 'alfred-docs-root'), 'utf8')) ?? []), ext: fs.existsSync(path.join(r, 'docs-ext', 'architecture')) }),
     });
     assert.doesNotMatch(partAt(outs, 1), /docs root: moved/);
     assert.deepStrictEqual(result, { rule: 'docs-ext', ext: true });

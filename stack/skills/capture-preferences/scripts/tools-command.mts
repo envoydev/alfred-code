@@ -504,7 +504,7 @@ export function writeInventory(projectRoot: string, inventory: Inventory): void
 
 export const accountFileOf = (env: Env = process.env): string => path.join(env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json');
 
-// One scope's registrations, read-only, judged as scripts/install/mcp.js registrationsAt judges them (a test holds the
+// One scope's registrations, read-only, judged as scripts/install/mcp.mts registrationsAt judges them (a test holds the
 // two equal): `claude mcp get` would start the server to health-check it, and a known type is never started. The account
 // file is the CLI's own and whole only as an object; a 0-byte, array or scalar one is unreadable.
 function registrationsAt(scope: string, { projectRoot, accountFile }: { projectRoot: string; accountFile: string }): Registrations

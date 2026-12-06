@@ -23,7 +23,7 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import copyModule from './copy.js';
+import * as copyModule from './copy.mts';
 import libraryModule from './library.js';
 import seedsModule from './seeds.js';
 import * as stampModule from './stamp-command.mts';

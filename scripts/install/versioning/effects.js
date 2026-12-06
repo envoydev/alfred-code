@@ -5,7 +5,7 @@
 // workspace chain and the last stamp. Computed once per installer run; every later step reads it (spec D2).
 const { KEY } = require('./constants.mts');
 const { rankVersioning, seedLeaves, normaliseValue } = require('./rank.mts');
-const copy = require('../copy.js');
+const copy = require('../copy.mts');
 const docs = require('../docs.js');
 const stamp = require('../stamp-command.mts');
 const workspace = require('../workspace.js');

@@ -1171,7 +1171,7 @@ function lintSkillHeadings(root = ROOT)
 // first require. The marker rides the copy, the hash and uninstall like any other file of the skill.
 function checkSkillScriptMarkers(root = ROOT)
 {
-    const { COMMONJS_MARKER } = require('./install/copy.js');
+    const { COMMONJS_MARKER } = require('./install/copy.mts');
     const skillsDir = path.join(root, 'stack', 'skills');
     const out = [];
     let names = [];

@@ -895,7 +895,7 @@ test('seed update: an unrecorded rule copy under an OLDER stack opening is taken
     const own = '---\npaths: ["**/Dockerfile"]\n---\n\nOur own container notes: pin every base image by digest.\n';
     // The state this case protects: a stamp from before library rules, which has no `library-rules:` line at all.
     const unrecord = (stamp: string) => fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^library-rules: .*\r?\n/m, ''));
-    const rule = (repo: string, name: string) => { try { return fs.readFileSync((require('./install/copy.js') as CopyApi).ruleAt(repo, name), 'utf8'); } catch { return null; } };
+    const rule = (repo: string, name: string) => { try { return fs.readFileSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, name), 'utf8'); } catch { return null; } };
     const libraryRules = (repo: string) => ((/^library-rules: (.*)$/m.exec(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8')) || [])[1] || '').split(',').map((e) => e.split('=')[0]);
     const each = (repo: string, i: number) =>
     {

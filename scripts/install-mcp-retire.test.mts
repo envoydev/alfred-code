@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import mcpLib from './install/mcp.js';
+import * as mcpLib from './install/mcp.mts';
 import * as stampLib from './install/stamp-command.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 // How 2.10.0 shipped each server - the shapes the retire path reads an older install's registrations against.
@@ -27,7 +27,7 @@ interface AccountLossInput
     unreadable?: boolean; stamped?: { ms: number; precise: boolean }; recorded?: Record<string, string>; held?: Record<string, unknown>;
     backups?: { file: string; ms: number }[]; entry?: boolean; started?: string;
 }
-// install/mcp.js has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
+// install/mcp.mts has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
 interface McpApi
 {
     mcpArgv(words: string, tokens?: Record<string, string>): string[];

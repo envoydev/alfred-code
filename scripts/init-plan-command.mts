@@ -45,7 +45,7 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 
 const require = createRequire(import.meta.url);
 const REPO = path.join(import.meta.dirname, '..');
-const { resolveDocsRoot } = require(path.join(REPO, 'scripts', 'install', 'copy.js')) as typeof import('./install/copy.js');
+const { resolveDocsRoot } = require(path.join(REPO, 'scripts', 'install', 'copy.mts')) as typeof import('./install/copy.mts');
 const { planHud, resolveConfigDir } = require(path.join(REPO, 'scripts', 'hud-statusline.js')) as typeof import('./hud-statusline.js');
 const autoUpdateLib = require(path.join(REPO, 'scripts', 'install', 'marketplace-autoupdate.js')) as typeof import('./install/marketplace-autoupdate.js');
 

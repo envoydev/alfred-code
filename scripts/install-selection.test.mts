@@ -98,7 +98,7 @@ const itemAt = <Item,>(items: readonly Item[], index: number): Item =>
     assert.ok(item !== undefined, `entry ${index} exists`);
     return item;
 };
-// The typed result of install/copy.js ruleAt: its `find` always answers, since its last candidate passes on its index alone.
+// The typed result of install/copy.mts ruleAt: its `find` always answers, since its last candidate passes on its index alone.
 interface CopyApi { ruleAt(projectRoot: string, name: string): string }
 const sel = selection as unknown as SelectionApi;
 const { computeClosure } = stackSelect as unknown as StackSelectApi;
@@ -1184,7 +1184,7 @@ test('a partial --selection on install takes the locked always-on rules and skil
     const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     const always = (JSON.parse(fs.readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8')) as { always: { rules: string[]; skills: string[] } }).always;
     const missing = (repo: string): string[] => [
-        ...always.rules.filter((n) => !fs.existsSync((require('./install/copy.js') as CopyApi).ruleAt(repo, n))).map((n) => `rule ${n}`),
+        ...always.rules.filter((n) => !fs.existsSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, n))).map((n) => `rule ${n}`),
         ...always.skills.filter((n) => !fs.existsSync(path.join(repo, '.claude', 'skills', n, 'SKILL.md'))).map((n) => `skill ${n}`),
     ];
     const { steps, outs } = seedRun(['install', 'update'], 'skill csharp\nrule markdown-docs\nhook none\n', {

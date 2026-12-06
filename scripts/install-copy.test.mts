@@ -22,10 +22,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import copyModule from './install/copy.js';
+import * as copyModule from './install/copy.mts';
 
 type Say = (message: string) => void;
-// The members of install/copy.js this file calls, typed by what the cases pass and read.
+// The members of install/copy.mts this file calls, typed by what the cases pass and read.
 interface CopyModule {
     installFromSource(options: { sourceDir: string; subdir: string; label: string; destDir: string; files: string[]; exec: boolean; log: Say; note: Say }): unknown;
     stampDocsRoot(projectRoot: string, options?: { scope?: string; value?: string; log?: Say; note?: Say }): boolean;
@@ -282,7 +282,7 @@ test('install-copy: at project and user scope the docs root is settings.json\'s 
     fs.mkdirSync(path.join(base, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(base, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs/shared' } }));
     fs.writeFileSync(path.join(base, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs/mine' } }));
-    const { resolveDocsRoot } = require('./install/copy.js') as typeof import('./install/copy.js');
+    const { resolveDocsRoot } = require('./install/copy.mts') as typeof import('./install/copy.mts');
     assert.strictEqual(resolveDocsRoot(base, 'project'), 'docs/shared');
     assert.strictEqual(resolveDocsRoot(base, 'user'), 'docs/shared');
     assert.strictEqual(resolveDocsRoot(base, 'local'), 'docs/mine');

@@ -34,7 +34,7 @@ import { headingOf, headingHash, pastHeadings } from './install/skill-headings.m
 import { stampFile } from './install/brand.mts';
 import library from './install/library.js';
 import * as jsonFile from './install/json-file.mts';
-import copy from './install/copy.js';
+import * as copy from './install/copy.mts';
 import { layoutOf } from './library-check/effects.mts';
 import { NOTE_ROWS } from './library-check/constants.mts';
 import type { LayoutRow } from './library-check/layout-rows.mts';

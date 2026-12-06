@@ -766,7 +766,7 @@ test('guard-read-whole-file: the Read matcher gates whole-file shapes and the cu
 
 test('guard-read-whole-file: file redirects, multi-file cats and unresolvable paths on Bash', () => {
   const noRoot = { ...process.env, CLAUDE_PROJECT_DIR: '', ALFRED_CODE_DOCS_PATH: LEDGER, ALFRED_CODE_DATA_PATH: LEDGER };
-  assert.equal(bash('guard-read-whole-file.js', `cat ${BIG} > ${path.join(TMP, 'copy.js')}`), 0, 'a redirect into a file is a copy, not a dump');
+  assert.equal(bash('guard-read-whole-file.js', `cat ${BIG} > ${path.join(TMP, 'copy.mts')}`), 0, 'a redirect into a file is a copy, not a dump');
   assert.equal(bash('guard-read-whole-file.js', `cat ${BIG} 2>&1`), 'ask', 'an fd redirect still prints');
   assert.equal(bash('guard-read-whole-file.js', `cat ${SMALL} ${BIG}`), 'ask', 'every file of a multi-file cat is sized');
   const rel = (payload, cwd) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', ...payload }, { cwd, env: noRoot }).status;
@@ -1686,7 +1686,7 @@ test('guard-read-whole-file: the extension is judged against the PATH, not the w
     'a huge head of a NON-gated file is not gated by a .cs mention elsewhere');
   assert.equal(bash('guard-read-whole-file.js', `python3 -c "print(open('notes.txt').read())" # Foo.cs`), 0,
     'nor is a runtime read of one');
-  assert.equal(bash('guard-read-whole-file.js', `cat ${big} > /tmp/copy.js`), 0,
+  assert.equal(bash('guard-read-whole-file.js', `cat ${big} > /tmp/copy.mts`), 0,
     'a redirected dump never reaches the context');
   // and the sweeps still block
   assert.equal(bash('guard-read-whole-file.js', 'for f in src/*.cs; do cat -n "$f"; done'), 'ask', 'a loop still blocks');
@@ -3605,7 +3605,7 @@ test('guard-read-whole-file: a verb that prints a whole file under another name 
     ['nl piped into a range', `nl -ba ${BIG} | sed -n '10,40p'`], ['cut of one field', `cut -d: -f1 ${BIG}`], ['cut of a short prefix', `cut -c1-20 ${BIG}`],
     ['grep with a real pattern', `grep -n require ${BIG}`], ['grep . is the allowed filter', `grep -c . ${BIG}`], ['sort into a file', `sort ${BIG} > ${path.join(TMP, 'sorted.txt')}`],
     ['bat with a line range', `bat -r 10:40 ${BIG}`], ['awk printing one field', `awk '{print $1}' ${BIG}`], ['sed with a range', `sed -n '10,40p' ${BIG}`],
-    ['dd into a file', `dd if=${BIG} of=${path.join(TMP, 'dd-copy.txt')}`], ['cp to a copy', `cp ${BIG} ${path.join(TMP, 'copy.js')}`], ['look with a prefix', `look abc ${BIG}`],
+    ['dd into a file', `dd if=${BIG} of=${path.join(TMP, 'dd-copy.txt')}`], ['cp to a copy', `cp ${BIG} ${path.join(TMP, 'copy.mts')}`], ['look with a prefix', `look abc ${BIG}`],
     ['a vim edit that prints nothing', `vim -es '+%s/zzqq/zzqq/' '+q!' ${BIG}`], ['perl -ne with a match', `perl -ne 'print if /require/' ${BIG}`],
     ['a small file', `nl ${path.join(__dirname, '..', 'package.json')}`],
   ];

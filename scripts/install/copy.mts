@@ -1,5 +1,3 @@
-// @ts-check
-'use strict';
 // THE COPY LAYER - what a run still puts into the project itself.
 //
 // After Phases 3, 5 and 6 that is a short list: the rules, the skills and agents NO plugin carries
@@ -17,18 +15,21 @@
 //     and the copy already in the project stays: a source that could not be read is a reason to
 //     change nothing, never a reason to delete.
 //   - THE DESTINATION DIRECTORY IS MADE ON THE WAY, including for a nested path.
-const fs = require('node:fs');
-const path = require('node:path');
-const { envOf } = require('../../stack/hooks/hook-prelude.mts');
-const { RANK } = require('./versioning/constants.mts');
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { envOf } from '../../stack/hooks/hook-prelude.mts';
+import { RANK } from './versioning/constants.mts';
 
-/** @typedef {(line: string) => void} Log */
-/** @typedef {(text: string, rel?: string | undefined) => string} Render - the text a copy holds for a source text, `rel` the file's path inside the tree */
-/** @typedef {{ keep(category: string, name: string): void, remove(category: string, name: string): void }} Report */
+const require = createRequire(import.meta.url);
+
+type Log = (line: string) => void;
+/** the text a copy holds for a source text, `rel` the file's path inside the tree */
+type Render = (text: string, rel?: string | undefined) => string;
+type Report = { keep(category: string, name: string): void, remove(category: string, name: string): void };
 const DOCS_ROOT_RULE = 'alfred-docs-root.md';
 
-/** @param {string} a @param {string} b @returns {boolean} */
-function sameContent(a, b)
+export function sameContent(a: string, b: string): boolean
 {
     try
     {
@@ -43,19 +44,13 @@ function sameContent(a, b)
 // The text files a copy-time `render` applies to - the ones a shipped tool name or preload can sit in.
 const RENDER_EXT = ['.md', '.mdc', '.js', '.mts', '.json', '.txt'];
 // `rel` is the file's path inside the tree syncTree copies (a skill's `SKILL.md`), for a render that touches one file.
-/** @param {string} src @param {Render | null | undefined} render @param {string} [rel] @returns {Buffer | null} */
-const rendered = (src, render, rel) => (render && RENDER_EXT.includes(path.extname(src)) ? Buffer.from(render(fs.readFileSync(src, 'utf8'), rel)) : null);
-/** @param {Buffer} body @param {string} dest @returns {boolean} */
-const sameBytes = (body, dest) => { try { return fs.readFileSync(dest).equals(body); } catch { return false; } };
+const rendered = (src: string, render: Render | null | undefined, rel?: string): Buffer | null => (render && RENDER_EXT.includes(path.extname(src)) ? Buffer.from(render(fs.readFileSync(src, 'utf8'), rel)) : null);
+const sameBytes = (body: Buffer, dest: string): boolean => { try { return fs.readFileSync(dest).equals(body); } catch { return false; } };
 
 // `render` (C17): a function of a text file's source, whose result is what the copy holds - compared
 // with the copy as it stands, and written only when they differ. Without it the bytes are copied. `folder` (an agent):
 // each file lands as `<destDir>/<name>/<file>`, the folder an item of its own.
-/**
- * @param {{ sourceDir: string, subdir: string, label: string, destDir: string, files: string[], exec?: boolean, folder?: boolean, render?: Render | null | undefined, log?: Log, note?: Log }} options
- * @returns {{ copied: string[], skipped: string[], missing: string[] }}
- */
-function installFromSource({ sourceDir, subdir, label, destDir, files, exec = false, folder = false, render = null, log = () => {}, note = () => {} })
+export function installFromSource({ sourceDir, subdir, label, destDir, files, exec = false, folder = false, render = null, log = () => {}, note = () => {} }: { sourceDir: string, subdir: string, label: string, destDir: string, files: string[], exec?: boolean, folder?: boolean, render?: Render | null | undefined, log?: Log, note?: Log }): { copied: string[], skipped: string[], missing: string[] }
 {
     const copied = [];
     const skipped = [];
@@ -94,13 +89,11 @@ function installFromSource({ sourceDir, subdir, label, destDir, files, exec = fa
 // and written only when it differs, its mode kept; a file or folder the source no longer has goes.
 // Unlike the remove-then-copy it replaces, a re-run over an unchanged skill writes nothing. Returns the
 // number of files written or removed.
-/** @param {{ src: string, dest: string, render?: Render | null | undefined }} options @returns {number} */
-function syncTree({ src, dest, render = null })
+export function syncTree({ src, dest, render = null }: { src: string, dest: string, render?: Render | null | undefined }): number
 {
     let changed = 0;
     const keep = new Set();
-    /** @param {string} rel @returns {void} */
-    const put = (rel) =>
+    const put = (rel: string): void =>
     {
         const from = path.join(src, rel);
         const to = path.join(dest, rel);
@@ -130,8 +123,7 @@ function syncTree({ src, dest, render = null })
             changed += 1;
         }
     };
-    /** @param {string} rel @returns {void} */
-    const prune = (rel) =>
+    const prune = (rel: string): void =>
     {
         let entries;
         try { entries = fs.readdirSync(path.join(dest, rel), { withFileTypes: true }); } catch { return; }
@@ -151,8 +143,7 @@ function syncTree({ src, dest, render = null })
 // B seam (final review B): on the FULL copy route no core plugin is enabled, so a seat's preload spelled
 // `<core>:<skill>` names a skill nothing serves - the copy route installed it under its bare name. Only
 // the frontmatter's list items move; the body is prose.
-/** @param {string} text @param {string} core @returns {string} */
-function respellPreloads(text, core)
+export function respellPreloads(text: string, core: string): string
 {
     const m = /^---\r?\n[\s\S]*?\r?\n---/.exec(String(text));
     if (!m) return text;
@@ -167,21 +158,20 @@ function respellPreloads(text, core)
 // scope defaults to the stamp's own `scope:` line, so a reader outside a run (library-check,
 // init-plan) resolves what the last install used. A malformed or absent file is not a failure - it means 'no value here', which is what the
 // default is for.
-/** @param {string} projectRoot @param {string | null | undefined} [scope] @returns {string} */
-function resolveDocsRoot(projectRoot, scope)
+export function resolveDocsRoot(projectRoot: string, scope?: string | null | undefined): string
 {
     // Required here, not at the top: settings.mts pulls in derive-state.js, which a reader of this
     // module alone never needs.
-    const { readBackSettings } = require('./settings.mts');
-    const { readStampScope } = require('./stamp-command.mts');
-    const { stampFile } = require('./brand.mts');
+    const { readBackSettings } = require('./settings.mts') as typeof import('./settings.mts');
+    const { readStampScope } = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
+    const { stampFile } = require('./brand.mts') as typeof import('./brand.mts');
     const claudeDir = path.join(projectRoot, '.claude');
     const at = scope || readStampScope(stampFile(claudeDir).read || '');
     // R98: at project and user scope the docs root is settings.json's alone - the stamped rule is shared.
     const env = readBackSettings(claudeDir, at === 'local' ? 'local' : 'project').env;
-    const view = /** @type {Record<string, string | undefined>} */ (env && typeof env === 'object' ? env : {});
+    const view = (env && typeof env === 'object' ? env : {}) as Record<string, string | undefined>;
     // The data root is `.alfred`, or the folder an earlier release left elsewhere until an update moves it (the reader).
-    return envOf(view, 'DOCS_PATH') || `${require('../../stack/mcp/data-root.mts').dataRootOf({ projectDir: projectRoot }).root}/docs`;
+    return envOf(view, 'DOCS_PATH') || `${(require('../../stack/mcp/data-root.mts') as typeof import('../../stack/mcp/data-root.mts')).dataRootOf({ projectDir: projectRoot }).root}/docs`;
 }
 
 // The docs versioning DECLARED for this project - 'git', 'local', or null when the key is absent or holds anything else
@@ -192,43 +182,34 @@ function resolveDocsRoot(projectRoot, scope)
 // the workspace's value, the seed rule: versioning/effects.js). With `withSource` the answer is { value, source }, the source
 // a versioning/constants.js RANK word ('own' for a value the project's files hold), so a caller can tell an inherited
 // value from the project's own.
-/**
- * @param {string} projectRoot
- * @param {string | null | undefined} [scope]
- * @param {{ ranked?: boolean, withSource?: boolean }} [options]
- * @returns {string | null | { value: string, source: string }}
- */
-function resolveDocsVersioning(projectRoot, scope, { ranked = false, withSource = false } = {})
+export function resolveDocsVersioning(projectRoot: string, scope?: string | null | undefined, { ranked = false, withSource = false }: { ranked?: boolean, withSource?: boolean } = {}): string | null | { value: string, source: string }
 {
-    const { readStampScope } = require('./stamp-command.mts');
-    const { stampFile } = require('./brand.mts');
+    const { readStampScope } = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
+    const { stampFile } = require('./brand.mts') as typeof import('./brand.mts');
     const at = scope || readStampScope(stampFile(path.join(projectRoot, '.claude')).read || '');
-    const { values } = require('../../stack/hooks/layout.mts').variablesOf(projectRoot, { env: {}, layers: at === 'local' ? 'files' : 'team' });
+    const { values } = (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')).variablesOf(projectRoot, { env: {}, layers: at === 'local' ? 'files' : 'team' });
     const value = String(values.ALFRED_CODE_DOCS_VERSIONING ?? '').trim().toLowerCase();
     if (value === 'git' || value === 'local') return withSource ? { value, source: RANK.own } : value;
     if (!ranked) return null;
-    const { effectiveVersioning } = require('./versioning/effects.js');
+    const { effectiveVersioning } = require('./versioning/effects.js') as typeof import('./versioning/effects.js');
     const got = effectiveVersioning({ projectRoot, scope: at, docsPath: resolveDocsRoot(projectRoot, at) });
     return withSource ? { value: got.value, source: got.source } : got.value;
 }
 
 // An installed rule's file: the store's (workspace stage 4c) when it is there, else the .claude/rules one.
-/** @param {string} projectRoot @param {string} name @returns {string} */
-const ruleAt = (projectRoot, name) => /** @type {string} */ (['.alfred/stack', '.claude'].map((d) => path.join(projectRoot, d, 'rules', `${name.replace(/\.md$/, '')}.md`))
-    .find((f, i) => i === 1 || fs.existsSync(f)));
+export const ruleAt = (projectRoot: string, name: string): string => ((['.alfred/stack', '.claude'].map((d) => path.join(projectRoot, d, 'rules', `${name.replace(/\.md$/, '')}.md`))
+    .find((f, i) => i === 1 || fs.existsSync(f))) as string);
 
 // The root the installed docs-root rule is stamped with now, or null (no rule, or still the placeholder).
-/** @param {string} projectRoot @returns {string | null} */
-function stampedDocsRoot(projectRoot)
+export function stampedDocsRoot(projectRoot: string): string | null
 {
     // A 2.1.5 install holds the rule under its old name until this run's prune, so it answers when the new one is absent.
     for (const name of [DOCS_ROOT_RULE, 'baseline-docs-root.md'])
     {
         try
         {
-            const m = /This install's root: `([^`]*)`/.exec(fs.readFileSync(ruleAt(projectRoot, name), 'utf8'));
-            // @ts-expect-error - the pattern has one group, so m[1] is a string once it matched
-            if (m && m[1] !== '__DOCS_ROOT__') return m[1];
+            const root = /This install's root: `([^`]*)`/.exec(fs.readFileSync(ruleAt(projectRoot, name), 'utf8'))?.[1];
+            if (root !== undefined && root !== '__DOCS_ROOT__') return root;
         }
         catch { /* absent: try the next name */ }
     }
@@ -240,8 +221,7 @@ function stampedDocsRoot(projectRoot)
 // makes an update re-stamp is the copy that precedes it - the stamped destination differs from the
 // pristine source, so the source is copied back and this writes the current value over a fresh
 // placeholder. The two halves are one behaviour; neither works alone.
-/** @param {string} projectRoot @param {{ scope?: string | null | undefined, value?: string | null | undefined, log?: Log, note?: Log }} [options] @returns {boolean} */
-function stampDocsRoot(projectRoot, { scope, value: given, log = () => {}, note = () => {} } = {})
+export function stampDocsRoot(projectRoot: string, { scope, value: given, log = () => {}, note = () => {} }: { scope?: string | null | undefined, value?: string | null | undefined, log?: Log, note?: Log } = {}): boolean
 {
     const rule = ruleAt(projectRoot, DOCS_ROOT_RULE);
     if (!fs.existsSync(rule)) return false;
@@ -259,7 +239,7 @@ function stampDocsRoot(projectRoot, { scope, value: given, log = () => {}, note 
     {
         // The RULE is the write target here, not the install stamp - a failure leaves the rule's own
         // env-wins fallback in place rather than breaking the run.
-        note(`docs-root stamp failed on ${rule} (${/** @type {Error} */ (err).message}) - the rule keeps its env-wins fallback`);
+        note(`docs-root stamp failed on ${rule} (${(err as Error).message}) - the rule keeps its env-wins fallback`);
         return false;
     }
 }
@@ -267,21 +247,16 @@ function stampDocsRoot(projectRoot, { scope, value: given, log = () => {}, note 
 // A --drop removes the COPY of what it names - on the copy routes the whole item, on the plugin
 // routes an extra - or the next --installed-only read-back finds the file and puts it straight back.
 // Only a name the stack ships; the engines are no hook line, so a drop never reaches them.
-/** @type {Record<string, (name: string) => string>} */
-const DROP_PATH = { skill: (n) => n, agent: (n) => n, rule: (n) => `${n}.md`, hook: (n) => `${n}.js` };
+const DROP_PATH: Record<string, (name: string) => string> = { skill: (n) => n, agent: (n) => n, rule: (n) => `${n}.md`, hook: (n) => `${n}.js` };
 // `keep(category, name)` (M3) names a same-named folder that is the project's own, never the stack's copy.
-/**
- * @param {{ drop?: string[], dirs: Record<string, string>, shipped: Record<string, string[]>, keep?: (category: string, name: string) => boolean | { say?: string }, log?: Log, report?: Report | null | undefined }} options
- * @returns {void}
- */
-function removeDropped({ drop = [], dirs, shipped, keep = () => false, log = () => {}, report = null })
+export function removeDropped({ drop = [], dirs, shipped, keep = () => false, log = () => {}, report = null }: { drop?: string[], dirs: Record<string, string>, shipped: Record<string, string[]>, keep?: (category: string, name: string) => boolean | { say?: string }, log?: Log, report?: Report | null | undefined }): void
 {
     for (const line of drop)
     {
         const [category = '', name = ''] = line.split(' ');
-        if (!DROP_PATH[category] || !(shipped[category] || []).includes(name)) continue;
-        // @ts-expect-error - dirs holds a folder for each category DROP_PATH names
-        const folder = path.join(dirs[category], DROP_PATH[category](name));
+        const dir = dirs[category];
+        if (!DROP_PATH[category] || dir === undefined || !(shipped[category] || []).includes(name)) continue;
+        const folder = path.join(dir, DROP_PATH[category](name));
         // an agent is a folder; an older install's flat `<name>.md` goes the same way until an update moves it
         const target = category === 'agent' && !fs.existsSync(folder) && fs.existsSync(`${folder}.md`) ? `${folder}.md` : folder;
         if (!fs.existsSync(target)) continue;
@@ -303,22 +278,19 @@ function removeDropped({ drop = [], dirs, shipped, keep = () => false, log = () 
 // it says exactly that: a package.json the user wrote there is never overwritten, only named; one of
 // the user's own `.js` hooks written as ESM would break under the marker, so it is named and the marker
 // is not written; and once no stack copy is left in the folder, the stack's marker goes with them.
-const COMMONJS_MARKER = '{ "type": "commonjs" }\n';
-/** @param {string} text @returns {boolean} */
-const isCommonJsMarker = (text) =>
+export const COMMONJS_MARKER = '{ "type": "commonjs" }\n';
+const isCommonJsMarker = (text: string): boolean =>
 {
     try { const j = JSON.parse(text); return !!j && typeof j === 'object' && Object.keys(j).length === 1 && j.type === 'commonjs'; }
     catch { return false; }
 };
-/** @param {{ dir: string, stackFiles?: string[], log?: Log, note?: Log }} options @returns {'pruned' | 'none' | 'current' | 'user' | 'user-esm' | 'written'} */
-function commonJsScope({ dir, stackFiles = [], log = () => {}, note = () => {} })
+export function commonJsScope({ dir, stackFiles = [], log = () => {}, note = () => {} }: { dir: string, stackFiles?: string[], log?: Log, note?: Log }): 'pruned' | 'none' | 'current' | 'user' | 'user-esm' | 'written'
 {
     const file = path.join(dir, 'package.json');
     let have = null;
     try { have = fs.readFileSync(file, 'utf8'); } catch { have = null; }
     const ours = have !== null && isCommonJsMarker(have);
-    /** @type {string[]} */
-    let names = [];
+    let names: string[] = [];
     try { names = fs.readdirSync(dir); } catch { names = []; }
     const stack = new Set(stackFiles);
     if (!names.some((f) => f.endsWith('.js') && stack.has(f)))
@@ -347,6 +319,3 @@ function commonJsScope({ dir, stackFiles = [], log = () => {}, note = () => {} }
     log('  hooks marker written -> package.json (the copies load as CommonJS whatever the project\'s own type)');
     return 'written';
 }
-
-module.exports = { installFromSource, ruleAt, syncTree, respellPreloads, stampDocsRoot, stampedDocsRoot, resolveDocsRoot, resolveDocsVersioning, sameContent,
-    removeDropped, commonJsScope, COMMONJS_MARKER };

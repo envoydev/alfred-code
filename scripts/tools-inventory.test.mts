@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import mcp from './install/mcp.js';
+import * as mcp from './install/mcp.mts';
 
 interface ToolRow { readOnly: boolean | null; destructive: boolean | null; target: string | null }
 interface Entry
@@ -91,7 +91,7 @@ const spyList = (answer: ListAnswer | ((def: Def) => ListAnswer)) =>
 };
 const take = (s: ReturnType<typeof sandbox>, extra: Partial<TakeOptions> = {}) => tools.takeInventory({ projectRoot: s.root, env: s.env, adapters, listPlugins: noPlugins, now: () => '2026-10-24T10:00:00Z', ...extra });
 
-test('registrations matches install/mcp.js on every account-file shape', () =>
+test('registrations matches install/mcp.mts on every account-file shape', () =>
 {
     const s = sandbox();
     try
