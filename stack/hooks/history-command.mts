@@ -14,7 +14,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./history.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-type LayoutModule = typeof import('./layout.js');
+type LayoutModule = typeof import('./layout.mts');
 type PlanStatusModule = typeof import('./plan-status-command.mts');
 export interface Ruling { ts: string; question: string; answer: string }
 export interface Stamp { name: string; ageMin: number }
@@ -55,10 +55,10 @@ const envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined = fu
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
-// 2.8.0: the records live in <data root>/state/history/ (layout.js, copied beside this engine); the pre-2.8.0
-// <docs-path>/history/ is still read for the 2.x line, and is the only home when layout.js is not there.
+// 2.8.0: the records live in <data root>/state/history/ (layout.mts, copied beside this engine); the pre-2.8.0
+// <docs-path>/history/ is still read for the 2.x line, and is the only home when layout.mts is not there.
 let layout: LayoutModule | null = null;
-try { layout = require('./layout.js') as LayoutModule; } catch { /* an older copy route: the pre-2.8.0 history/ */ }
+try { layout = require('./layout.mts') as LayoutModule; } catch { /* an older copy route: the pre-2.8.0 history/ */ }
 // The stack's variables (D4) set on the process env before the first read; an older copy route has no loader.
 try { if (layout && layout.applyVariables) layout.applyVariables(process.env.CLAUDE_PROJECT_DIR || layout.projectRootOf(process.cwd()).checkout); }
 catch { /* the process env as it stands */ }

@@ -203,7 +203,7 @@ function resolveDocsVersioning(projectRoot, scope, { ranked = false, withSource 
     const { readStampScope } = require('./stamp.js');
     const { stampFile } = require('./brand.mts');
     const at = scope || readStampScope(stampFile(path.join(projectRoot, '.claude')).read || '');
-    const { values } = require('../../stack/hooks/layout.js').variablesOf(projectRoot, { env: {}, layers: at === 'local' ? 'files' : 'team' });
+    const { values } = require('../../stack/hooks/layout.mts').variablesOf(projectRoot, { env: {}, layers: at === 'local' ? 'files' : 'team' });
     const value = String(values.ALFRED_CODE_DOCS_VERSIONING ?? '').trim().toLowerCase();
     if (value === 'git' || value === 'local') return withSource ? { value, source: RANK.own } : value;
     if (!ranked) return null;

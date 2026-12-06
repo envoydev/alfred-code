@@ -1,4 +1,4 @@
-// layout.js's workspace readers - the hook-side twin of scripts/install/workspace.js chain() (release 2, T2). The hooks
+// layout.mts's workspace readers - the hook-side twin of scripts/install/workspace.js chain() (release 2, T2). The hooks
 // cannot require the installer, so the twin reads the same files with fs and path alone; these tests hold the two equal.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 import workspaceModule from './install/workspace.js';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 
@@ -46,7 +46,7 @@ interface PrefsDir
     dir: string;
     skip: Iterable<string>;
 }
-// The calls this suite makes, typed here: layout.js and workspace.js are plain JavaScript whose inferred option types
+// The calls this suite makes, typed here: layout.mts and workspace.js are plain JavaScript whose inferred option types
 // leave out the keys the suite passes.
 interface LayoutApi
 {
@@ -274,7 +274,7 @@ test('the kill switch is the caller\'s: workspaceChain reads the chain whatever 
 // with every character outside [A-Za-z0-9] as `-`; `<S>` is the measured temp prefix, here the test's own.
 const sanitized = (p: string) => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
 // Past 200 characters Claude Code (2.1.318, read from its own code for R068) keeps the first 200 and appends
-// `-<base36 of |the Java string hash of the git top as it spells it|>`; written out here so the test is no copy of layout.js.
+// `-<base36 of |the Java string hash of the git top as it spells it|>`; written out here so the test is no copy of layout.mts.
 const ccHash = (p: string) => { let h = 0; for (const c of p.normalize('NFC')) for (let i = 0; i < c.length; i++) h = ((h << 5) - h + c.charCodeAt(i)) | 0; return Math.abs(h).toString(36); };
 const ccName = (p: string) => { const n = sanitized(p); return n.length <= 200 ? n : `${n.slice(0, 200)}-${ccHash(p)}`; };
 const memTree = (spec: Record<string, TreeEntry>) =>
@@ -682,10 +682,10 @@ test('300-memdirs: an untrusted read takes the root settings.local.json', () =>
 // 2.10.1 - no caller passes it. Both copies drop it together (meta/shared-rules.json data-path-setting holds them equal).
 test('A7d: settingFrom takes no key', () =>
 {
-    const params = (rel: string) => (/function settingFrom\(\{([^}]*)\}\)/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', rel), 'utf8')) || [])[1];
-    const hooks = params('stack/hooks/layout.js');
+    const params = (rel: string) => (/function settingFrom\(\{([^}]*)\}/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', rel), 'utf8')) || [])[1];
+    const hooks = params('stack/hooks/layout.mts');
     const mcpCopy = params('stack/mcp/data-root.js');
-    assert.ok(hooks, 'layout.js settingFrom not found');
+    assert.ok(hooks, 'layout.mts settingFrom not found');
     assert.strictEqual(hooks, mcpCopy, 'the two copies take different parameters');
     assert.doesNotMatch(hooks, /\bkey\b/, hooks);
 });
@@ -728,10 +728,10 @@ test('a garbage workspace.json reads as no record, and the old file beside it is
     assert.deepStrictEqual(layout.workspaceChain(at('ws/api'), { env: env0 }).members, []);
 });
 
-test('layout.js requires only Node\'s own modules and ./workspace-file.mts', () =>
+test('layout.mts requires only Node\'s own modules and ./workspace-file.mts', () =>
 {
-    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.js'), 'utf8');
-    const required = [...src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1] as string);
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.mts'), 'utf8');
+    const required = [...src.matchAll(/(?:require\(\s*|\bfrom\s+)['"]([^'"]+)['"]/g)].map((m) => m[1] as string);
     const builtin = builtinModules;
     assert.deepStrictEqual(required.filter((r) => !builtin.includes(r.replace(/^node:/, '')) && r !== './workspace-file.mts'), []);
     assert.ok(required.includes('./workspace-file.mts'), required.join(', '));

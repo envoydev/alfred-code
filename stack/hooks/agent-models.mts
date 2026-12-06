@@ -3,7 +3,7 @@
 // { "aspnet-verifier": { "model": "opus" } } } }. Not a hook: a module the dispatch guard requires inside a try. The nearest file wins.
 import fs from 'fs';
 import path from 'path';
-import layoutModule from './layout.js';
+import * as layoutModule from './layout.mts';
 
 type Models = Record<string, string>;
 type Env = Record<string, string | undefined>;
@@ -12,7 +12,7 @@ interface AppliedRow { kind: string; name: string; model: string; from: string }
 interface ProblemRow { from: string; text: string }
 interface Entries { applied: AppliedRow[]; problems: ProblemRow[] }
 interface Member { rel: string; root: string; dataRoot: string }
-// What this module calls of layout.js, whose inferred option objects drop the keys passed here.
+// What this module calls of layout.mts, whose inferred option objects drop the keys passed here.
 interface Layout
 {
     workspaceOn(opts: { env: Env; projectRoot: string }): boolean;

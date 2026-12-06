@@ -112,7 +112,7 @@ test('what was untracked when the session began stays out of the count', () => {
   assert.match(receiptOf(dir), /^spec: 1 file - a\.txt$/m);
 });
 
-// 2.8.0: docs-session.js writes the record to <data root>/state/sessions/ (stack/hooks/layout.js); the legacy flow/ one
+// 2.8.0: docs-session.js writes the record to <data root>/state/sessions/ (stack/hooks/layout.mts); the legacy flow/ one
 // above is still read for a session an older hook started.
 test('2.8.0: the record in state/sessions/ is read, and wins over an older legacy one', () => {
   const { dir, git } = repo();

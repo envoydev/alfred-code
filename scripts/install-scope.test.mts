@@ -606,7 +606,7 @@ test('install-scope: a move off local removes an older shipped seed and the docs
             const local = JSON.parse(fs.readFileSync(file, 'utf8'));
             // An older local install kept the stack's variables in settings.local.json (3.0.0 moved them to .variables).
             const vars = path.join(repo, '.alfred', '.variables');
-            Object.assign(local.env, ((require('../stack/hooks/layout.js') as LayoutApi).readDotenv(vars) || {}).values || {});
+            Object.assign(local.env, ((require('../stack/hooks/layout.mts') as LayoutApi).readDotenv(vars) || {}).values || {});
             fs.rmSync(vars);
             assert.strictEqual(local.env.ALFRED_CODE_DOCS_VERSIONING, 'local', 'the rule answered local for docs git ignores');
             local.env.ALFRED_CODE_CONTEXT_WINDOW_FOR_200K = '150000';
@@ -1053,7 +1053,7 @@ test('install-scope: a stack variable typed into settings.json at project scope 
 // docs out), with one line; a value the user typed, a --docs-versioning answer and a project ignore rule each keep local.
 const DOCS_KEY = 'ALFRED_CODE_DOCS_VERSIONING';
 const docsState = (repo: string): DocsState => ({
-    vars: ((require('../stack/hooks/layout.js') as LayoutApi).readDotenv(path.join(repo, '.alfred', '.variables')) || { values: {} }).values,
+    vars: ((require('../stack/hooks/layout.mts') as LayoutApi).readDotenv(path.join(repo, '.alfred', '.variables')) || { values: {} }).values,
     local: (JSON.parse(read(repo, LOCAL_FILE) || '{}').env || {}),
     ignore: read(repo, path.join('.alfred', '.gitignore')) || '',
 });

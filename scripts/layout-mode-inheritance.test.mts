@@ -1,4 +1,4 @@
-// layout.js's loader reads a workspace member's mode file (mode inheritance D1): a joined child that holds no value of
+// layout.mts's loader reads a workspace member's mode file (mode inheritance D1): a joined child that holds no value of
 // a mode key at any of its own layers takes the nearest member's mode-file value, and inheritedModes names where from.
 import test from 'node:test';
 import assert from 'node:assert';
@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { isolateHookSuite } from './hook-test-env.mts';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { realLong } from './test-paths.mts';
 
 type Env = Record<string, string | undefined>;
 type ModeRow = { value: string; from: string; file: string };
-// The members of layout.js this file calls, typed by what the cases pass and read.
+// The members of layout.mts this file calls, typed by what the cases pass and read.
 interface Layout {
     variablesOf(root: string, options: { env: Env }): { values: Record<string, string | undefined>; from: Record<string, string | undefined>; modeFrom: Set<string> };
     applyVariables(root: string, env: Env): void;

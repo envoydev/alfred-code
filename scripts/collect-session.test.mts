@@ -146,7 +146,7 @@ test('fixed root: a settings key names no data root; --data-root is taken, relat
     const abs = path.join(fx.root, 'scratch-data');
     fs.mkdirSync(abs);
     const rc = run(fx, ['--out', path.join(fx.root, 'out2'), '--data-root', abs]);
-    // layout.js spells the setting with '/' on every OS, so the receipt's dataRoot is compared as one place
+    // layout.mts spells the setting with '/' on every OS, so the receipt's dataRoot is compared as one place
     assert.ok(samePath(rc.dataRoot, abs), `${rc.dataRoot} is ${abs}`);
     assert.strictEqual(rc.docsRoot, path.join(abs, 'docs'));
 });

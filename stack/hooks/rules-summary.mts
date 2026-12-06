@@ -90,7 +90,7 @@ export function touchedOf(project: string, sessionId: unknown, env: Env = proces
 {
     try
     {
-        const list = readJson((require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).statePath(project, 'sessions', touchFile(sessionId), env));
+        const list = readJson((require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).statePath(project, 'sessions', touchFile(sessionId), env));
         return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
     }
     catch { return []; }
@@ -129,7 +129,7 @@ export function noteTouch(project: string, sessionId: unknown, file: string, env
             if (mdFiles(path.join(at, ...RULE_FILES)).length) found.push(at);
         const fresh = found.filter((root) => !kept.includes(root));
         if (!fresh.length) return;
-        const target = (require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).statePath(project, 'sessions', touchFile(sessionId), env);
+        const target = (require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).statePath(project, 'sessions', touchFile(sessionId), env);
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, JSON.stringify([...kept, ...fresh]));
         sweepOld(path.dirname(target), TOUCH_PREFIX);
@@ -208,7 +208,7 @@ export function editNote(project: string, sessionId: unknown, actor: unknown, fi
 {
     try
     {
-        const target = (require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).statePath(project, 'sessions', editFile(sessionId, actor), env);
+        const target = (require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).statePath(project, 'sessions', editFile(sessionId, actor), env);
         const kept = readJson(target);
         const sent = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === 'string') : [];
         const real = path.join(realFolderOf(file), path.basename(file));
@@ -224,10 +224,10 @@ export function editNote(project: string, sessionId: unknown, actor: unknown, fi
 }
 
 // B16: a file under the data root (`.alfred/`) other than the docs root is the plugin's own state, no project file: the docs root holds
-// the user's own docs, so its rules attach. A copy without layout.js attaches as before.
+// the user's own docs, so its rules attach. A copy without layout.mts attaches as before.
 function isPluginState(project: string, file: string): boolean
 {
-    try { return (require(path.join(import.meta.dirname, 'layout.js')) as typeof import('./layout.js')).underStateOnly(project, file); }
+    try { return (require(path.join(import.meta.dirname, 'layout.mts')) as typeof import('./layout.mts')).underStateOnly(project, file); }
     catch { return false; }
 }
 

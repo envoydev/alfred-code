@@ -25,7 +25,7 @@ export const SESSION_KEYS = ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_ROOT', 'CL
 // checkout itself (audit 2026-10-08: layer-table-gate.test.mts left 494 rows in the repo's nosession.jsonl unseen).
 // Only the ledger folder is watched there, never the whole docs root, which a person edits while a suite runs. Since
 // 2.8.0 the hooks' state and ledgers sit beside the docs root, in the data root's state/ and statistics/
-// (stack/hooks/layout.js) - the checkout's own ledger with them.
+// (stack/hooks/layout.mts) - the checkout's own ledger with them.
 // The checkout's two hook-blocks ledger folders: the data root's (2.8.0+) and the docs root's (before it).
 export const checkoutLedgers = (root: string): string[] => [path.join(root, '.alfred', 'statistics', 'hook-blocks'), path.join(root, '.alfred', 'docs', 'hook-blocks')];
 export const strayRoots = (): string[] => [...['.alfred', '.claude'].map((d) => path.join(os.tmpdir(), d, 'docs')),

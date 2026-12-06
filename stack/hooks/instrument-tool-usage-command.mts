@@ -10,7 +10,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./instrument-tool-usage.js', import.me
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of hook-prelude.js, layout.js and the event this file reads.
+// The members of hook-prelude.js, layout.mts and the event this file reads.
 interface Prelude
 {
   envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
@@ -58,7 +58,7 @@ if (IS_MAIN) {
 //
 // Output: one JSONL row per matched call at
 //   $ALFRED_CODE_INSTRUMENT_LOG  (default: <data root>/statistics/tools-usage/<session-or-agent-id>.jsonl,
-//   the data root is .alfred - stack/hooks/layout.js)
+//   the data root is .alfred - stack/hooks/layout.mts)
 // Coverage note: PreToolUse fires for the session's tool calls; where the running Claude
 // Code build propagates PreToolUse into dispatched subagents, their internal Skill / MCP
 // calls are captured too - verify coverage against a known run before trusting a tally.
@@ -159,11 +159,11 @@ process.stdin.on('end', () => {
     const dir = process.env.CLAUDE_PROJECT_DIR || ev.cwd || '.';
     // one ledger per session/agent id - the filename matches the transcript's id for the --hook-log join
     const sid = String(ev.session_id || 'session').replace(/[^A-Za-z0-9._-]/g, '');
-    // 2.8.0: the data root's statistics/ (layout.js beside this hook); the pre-2.8.0 docs root on an older copy route
+    // 2.8.0: the data root's statistics/ (layout.mts beside this hook); the pre-2.8.0 docs root on an older copy route
     let out = envOf(process.env, 'INSTRUMENT_LOG');
     if (!out) {
-      try { out = (require('./layout.js') as Layout).statsPath(dir, ['tools-usage', `${sid}.jsonl`]); }
-      catch { out = path.resolve(dir, docsRootEnv(), 'tools-usage', `${sid}.jsonl`); } // pre-2.8.0, no layout.js here
+      try { out = (require('./layout.mts') as Layout).statsPath(dir, ['tools-usage', `${sid}.jsonl`]); }
+      catch { out = path.resolve(dir, docsRootEnv(), 'tools-usage', `${sid}.jsonl`); } // pre-2.8.0, no layout.mts here
     }
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.appendFileSync(out, JSON.stringify(rec) + '\n');

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import layout from '../stack/hooks/layout.js';
+import * as layout from '../stack/hooks/layout.mts';
 import M from '../stack/hooks/mode-settings.js';
 import { putWorkspace } from './workspace-fixture.mts';
 import { realLong } from './test-paths.mts';
@@ -221,12 +221,8 @@ test('inheritedMode in a sub-folder session reads the record the hook start made
     layout.applyVariables(at('root/child/src'), env);
     const real = layout.applyVariables;
     let applied = 0;
-    layout.applyVariables = (...args) => { applied += 1; return real(...args); };
-    try
-    {
-        for (let call = 0; call < 2; call += 1) assert.strictEqual(M.inheritedMode(at('root/child/src'), K('SCORING'), env)?.from, '..');
-        assert.strictEqual(M.fromTag(at('root/child/src'), K('SCORING'), true, env), ' (from ..)');
-    }
-    finally { layout.applyVariables = real; }
+    const counted: typeof layout.applyVariables = (...args) => { applied += 1; return real(...args); };
+    for (let call = 0; call < 2; call += 1) assert.strictEqual(M.inheritedMode(at('root/child/src'), K('SCORING'), env, counted)?.from, '..');
+    assert.strictEqual(M.fromTag(at('root/child/src'), K('SCORING'), true, env, counted), ' (from ..)');
     assert.strictEqual(applied, 0);
 });

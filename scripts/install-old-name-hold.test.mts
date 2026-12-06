@@ -46,7 +46,7 @@ const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 const ROOT = '.alfred';
 const { RUN_BOOKS } = dataRoot;
 const INSTALLED = installedPaths({
-    hooks: ['guard-secret-value.js'], engines: ['layout.js'], modules: [], skills: ['database-security'], agents: ['security-auditor.md'], rules: ['alfred-security.md', 'typescript-conventions.md'],
+    hooks: ['guard-secret-value.js'], engines: ['layout.mts'], modules: [], skills: ['database-security'], agents: ['security-auditor.md'], rules: ['alfred-security.md', 'typescript-conventions.md'],
 });
 const refs = (files: [string, string][], installed = INSTALLED) => oldNameReferences(ROOT, files.map(([file, text]) => ({ path: file, text })), { runBooks: RUN_BOOKS, installed });
 
@@ -66,7 +66,7 @@ test('oldNameReferences ignores what the installer wrote: its deny row, its hook
     assert.deepStrictEqual(refs([
         ['.claude/settings.local.json', deny],
         ['.claude/hooks/guard-secret-value.js', "const OLD = '.sensitive-data';"],
-        ['.claude/hooks/layout.js', "const OLD = '.sensitive-data';"],
+        ['.claude/hooks/layout.mts', "const OLD = '.sensitive-data';"],
         ['.claude/rules/alfred-security.md', 'the `.sensitive-data` file'],
         ['.claude/rules/typescript-conventions.md', 'the `.sensitive-data` file'],
         ['.claude/skills/database-security/SKILL.md', 'the `.sensitive-data` file'],
@@ -177,7 +177,7 @@ test('the scan counts neither the stack own files nor the data root against the 
     try
     {
         execFileSync('git', ['init', '-q'], { cwd: dir });
-        for (const rel of ['.alfred/docs/a.md', '.alfred/docs/b.md', '.claude/hooks/layout.js', 'one.txt'])
+        for (const rel of ['.alfred/docs/a.md', '.alfred/docs/b.md', '.claude/hooks/layout.mts', 'one.txt'])
         {
             fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
             fs.writeFileSync(path.join(dir, rel), 'x');

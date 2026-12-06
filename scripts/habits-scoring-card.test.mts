@@ -766,12 +766,12 @@ test('scoring.json: an unreadable file and a missing engine each leave the relea
     const r = cli(['next', ...at('pf-i'), '--level', '80', '--rounds', '3', '--rubric', R100_FILE]);
     assert.deepStrictEqual([r.status, r.stdout.split('\n')[0], fs.readFileSync(scoringFile('pf-i'), 'utf8')], [0, `release ${id}`, '{']);
     assert.ok(r.stdout.endsWith('\n!! scoring.json not written: the file on disk is not a schema 1 score file\n'), r.stdout);
-    // a copy of the skill with layout.js beside it and no plan-status.js anywhere it looks
+    // a copy of the skill with layout.mts beside it and no plan-status.js anywhere it looks
     const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'scoring-lone-'));
     test.after(() => fs.rmSync(lone, { recursive: true, force: true }));
     fs.cpSync(path.join(REPO, 'stack', 'skills', 'mode-output-scoring'), path.join(lone, 'skills', 'mode-output-scoring'), { recursive: true });
     fs.mkdirSync(path.join(lone, 'hooks'));
-    for (const f of ['layout.js', 'workspace-file.mts']) fs.copyFileSync(path.join(REPO, 'stack', 'hooks', f), path.join(lone, 'hooks', f));
+    for (const f of ['layout.mts', 'workspace-file.mts']) fs.copyFileSync(path.join(REPO, 'stack', 'hooks', f), path.join(lone, 'hooks', f));
     const run = (args: string[]) => spawnSync(process.execPath, [path.join(lone, 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js'), ...args], { cwd: ROOT, env: BASE_ENV, encoding: 'utf8' });
     const s = kv(run(['start', ...at('pf-j'), '--output', 'designer-plan', '--target', planTarget('pf-j')]));
     fs.writeFileSync(s['score-file'], card100(90));

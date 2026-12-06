@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import layout from '../stack/hooks/layout.js';
+import * as layout from '../stack/hooks/layout.mts';
 import workspace from './install/workspace.js';
 import plugins from './install/plugins.js';
 import * as awareness from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';

@@ -153,7 +153,7 @@ if (cursorOff) process.exit(0);
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
-        const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+        const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
@@ -197,7 +197,7 @@ function runStartMs() {
 function autoAnswerRowsSince(sinceMs) {
   const path = require('path');
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-  const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+  const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
   let text = '';
   try { text = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8'); } catch (err) { if (err && err.code === 'ENOENT') return []; throw err; }
   return text.split('\n').flatMap((line) => {
@@ -213,7 +213,7 @@ function hookAskedCall(id) {
   try {
     const path = require('path');
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
     const text = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8');
     return text.split('\n').some((line) => {
       if (!line.includes(id)) return false;
@@ -276,7 +276,7 @@ function ledgerRow(row) {
   try {
     const path = require('path');
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
       ts: new Date().toISOString(), hook: path.basename(__filename), event: payload.hook_event_name || '', tool: payload.tool_name || '', ...row,
@@ -1390,7 +1390,7 @@ const SCORING_TRIGGERS = {
 function scoringOwed(state, pre, root) {
   const path = require('path');
   const crypto = require('crypto');
-  const layout = require('./layout.js');
+  const layout = require('./layout.mts');
   const fwd = (p) => String(p || '').replace(/\\/g, '/');
   const own = `/state/sessions/scoring/${pre.safeSession(payload.session_id)}/`;
   const plans = path.resolve(root, layout.docsRoot(), 'work', 'plans') + path.sep;
@@ -1951,7 +1951,7 @@ function askedExposure(row) {
   try {
     const path = require('path');
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
     const rows = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8').split('\n');
     return rows.some((line) => {
       if (!line.includes(row.id)) return false;
@@ -2198,7 +2198,7 @@ function sealScorecard(message) {
     if (head) {
       const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
       file = path.resolve(root, head[1].replace(/\\/g, '/'));
-      const folder = fs.realpathSync.native(path.join(require('./layout.js').statePath(root, 'sessions', 'scoring'), pre.safeSession(payload.session_id)));
+      const folder = fs.realpathSync.native(path.join(require('./layout.mts').statePath(root, 'sessions', 'scoring'), pre.safeSession(payload.session_id)));
       const parent = fs.realpathSync.native(path.dirname(file));
       if ((parent + path.sep).startsWith(folder + path.sep) && file.endsWith('.score.md')) {
         const hash = require('crypto').createHash('sha256').update(text, 'utf8').digest('hex');

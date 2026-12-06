@@ -100,10 +100,10 @@ function engineProject(label: string, { copy = false }: { copy?: boolean } = {})
         fs.cpSync(path.join(REPO, 'stack', 'skills', skill), home, { recursive: true });
         if (!copy) linkSkill(proj, skill);
     }
-    put(path.join(proj, '.claude', 'hooks', 'layout.js'), [
-        "exports.applyVariables = () => { process.env.LINK_PROBE_APPLIED = 'yes'; };",
-        'exports.projectRootOf = (p) => ({ checkout: p });',
-        "exports.ancestorPrefsDirs = () => [{ dir: 'ABOVE-MARK', skip: new Set() }];",
+    put(path.join(proj, '.claude', 'hooks', 'layout.mts'), [
+        "export const applyVariables = () => { process.env.LINK_PROBE_APPLIED = 'yes'; };",
+        'export const projectRootOf = (p) => ({ checkout: p });',
+        "export const ancestorPrefsDirs = () => [{ dir: 'ABOVE-MARK', skip: new Set() }];",
     ].join('\n'));
     put(path.join(proj, '.claude', 'hooks', 'secret-chain.mts'), "export const chainOf = () => ({ values: { MARK: 'chain-mark' } });\n");
     return proj;

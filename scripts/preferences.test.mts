@@ -850,8 +850,8 @@ test('the capture asks about each new or changed glob Scope:\'s reach, keeping i
     assert.match(options[1] as string, /^- 'Change the pattern' - [^\n]*run reach again$/);
 });
 
-// Release 3, T4 (R3): readDirs - the project's own dirs, then each linked member's; the own alone without layout.js.
-test('readDirs lists the own dirs first, then the root\'s; a copy with no layout.js beside it reads the own alone', () =>
+// Release 3, T4 (R3): readDirs - the project's own dirs, then each linked member's; the own alone without layout.mts.
+test('readDirs lists the own dirs first, then the root\'s; a copy with no layout.mts beside it reads the own alone', () =>
 {
     // .native: Windows CI's temp is an 8.3 name (RUNNER~1) and the readers report the long one.
     const work = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-readdirs-')));

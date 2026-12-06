@@ -111,7 +111,7 @@ function locate(): Ctx {
   const dataRel = dataRoot();
   const docsAbs = path.resolve(root, setting('DOCS_PATH') || `${dataRel}/docs`);
   const dataAbs = path.resolve(root, dataRel);
-  // 2.8.0: the receipts live in <data root>/state/approvals/ (stack/hooks/layout.js), where the guard reads them first
+  // 2.8.0: the receipts live in <data root>/state/approvals/ (stack/hooks/layout.mts), where the guard reads them first
   const approvalsAbs = path.join(dataAbs, 'state', 'approvals');
   const inTop = (abs: string): string | null => { const r = path.relative(top, real(abs)).split(path.sep).join('/'); return r && !r.startsWith('..') && !path.isAbsolute(r) ? `${r}/` : null; };
   const ownPrefixes = [docsAbs, path.join(dataAbs, 'state'), path.join(dataAbs, 'statistics')].map(inTop).filter((p): p is string => Boolean(p));

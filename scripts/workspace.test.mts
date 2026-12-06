@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import * as wfLib from '../stack/hooks/workspace-file.mts';
-import layoutLib from '../stack/hooks/layout.js';
+import * as layoutLib from '../stack/hooks/layout.mts';
 import wsModule from './install/workspace.js';
 import stampLib from './install/stamp.js';
 import library from './install/library.js';
@@ -815,7 +815,7 @@ test('release: only releases the one project and leaves the holder\'s record alo
 
 test('keepOnLeave: the ignored line', () =>
 {
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     const at = tree({ ws: { stamp: true, record: { role: 'root' } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     fs.writeFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'ALFRED_CODE_SCORING=1\n');
     const keys = layout.VARIABLE_KEYS.filter((k) => !layout.MEMBER_NEVER.has(k) && k !== 'ALFRED_CODE_SCORING');
@@ -1410,7 +1410,7 @@ test('pruneChained: the join\'s two rules in one call, and a run\'s one', () =>
     assert.deepStrictEqual([r.dropped, r.own], [[W1.LEVEL], [W1.HISTORY, W1.NUDGE]]);
 });
 
-// Task 2: a layer the loader reads between the own file and the members keeps the line (layout.js ownLayers' order).
+// Task 2: a layer the loader reads between the own file and the members keeps the line (layout.mts ownLayers' order).
 interface LayerSpec { tree?: Partial<W1Args>; project?: unknown; local?: unknown; account?: unknown; env?: Env }
 const layers = (spec: LayerSpec = {}) =>
 {

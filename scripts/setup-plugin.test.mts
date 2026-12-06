@@ -2002,7 +2002,7 @@ test('no body hand-merges a settings env: init and configure set the stack\'s va
 
 test('no body places a moved key in a settings env', () =>
 {
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     // a mode key's home IS the mode file's env (mode commands v2 stage 3), so it is no moved key here
     const moved = layout.VARIABLE_KEYS.filter((k) => k !== 'ALFRED_CODE_WORKSPACE' && !layout.MODE_KEYS.includes(k)).map((k) => new RegExp(`${k}(?![A-Z0-9_])`));
     const hits: string[] = [];
@@ -2069,7 +2069,7 @@ test('validate: the six mode keys are reported as modes with their command and k
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body) ?? [])[0] ?? '');
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     for (const [name, text] of [['step 8', step8], ['step 10', step10]] satisfies [string, string][]) {
         for (const key of layout.MODE_KEYS) assert.ok(text.includes(`\`${key}\``), `${name} names ${key}`);
         assert.match(text, /mode key[^.]*(is|are) (reported|a mode)/i, `${name} reports them as modes`);

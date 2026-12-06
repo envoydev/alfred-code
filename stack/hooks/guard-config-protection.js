@@ -144,7 +144,7 @@ try { cursorOff = require('./hook-prelude.js').cursorStandDown(payload, __filena
                     // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
-        const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+        const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
                     fs.mkdirSync(dir, { recursive: true });
                     fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
                         ts: new Date().toISOString(),
@@ -289,17 +289,17 @@ const real = (p) => {
     dir = up;
   }
 };
-// layout.js finds the settings files; without it beside this file the settings paths are not read.
-/** @type {typeof import('./layout.js') | null} */
+// layout.mts finds the settings files; without it beside this file the settings paths are not read.
+/** @type {typeof import('./layout.mts') | null} */
 let layout = null;
-try { layout = require('./layout.js'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+try { layout = require('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 // The prelude (hook-prelude.js) supplies PROTECTIVE and HOOK_RENAMED below; with no prelude PROTECTIVE falls back to a fixed list and HOOK_RENAMED to none.
 /** @type {Prelude | null} */
 let prelude = null;
 try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); } catch { prelude = null; }
 
 // ---- SYS-01 (system audit 2026-11-03, BLOCKER): a write that switches a PROTECTIVE guard off --------------------------
-// The hooks read their off-list (the HOOKS_OFF csv) from the settings `env` (hook-prelude.js GATE 1: layout.js applies the project's
+// The hooks read their off-list (the HOOKS_OFF csv) from the settings `env` (hook-prelude.js GATE 1: layout.mts applies the project's
 // settings.local.json and settings.json at every hook start, and Claude Code hands each hook the env of the user, project,
 // local - the repository root's since 2.1.211 - and managed files), and Claude Code's `disableAllHooks: true` stands every
 // hook down. So a write adding the rm, secret or force-push guard (hook-prelude.js PROTECTIVE) to the csv, or
@@ -309,7 +309,7 @@ try { prelude = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-
 // file) and by name for the rest, an in-place sed applied in memory - and no receipt and no chat yes opens it: the
 // permission prompt asks each time. It runs before every stand-down - the csv (naming this guard first would open the protective
 // ones), `minimal`, a repo never set up (no block row there, R86), a Cursor payload, the old CONFIG_PROTECT=0. Removing a
-// guard from the list, or any other key, passes. Not read: `.variables` (layout.js never reads HOOKS_OFF there, D7) and a
+// guard from the list, or any other key, passes. Not read: `.variables` (layout.mts never reads HOOKS_OFF there, D7) and a
 // workspace member's files (they hand a child `<hook>:<part>` entries only, and no protective guard has a part). Review fix
 // pass run B: a copy, move, link, install, rsync, Copy-Item or tar / unzip extract is judged by the watched files it LANDS
 // (landedAt below; a folder destination takes the source's last name), content it cannot read asks, `sponge` writes, a
@@ -334,7 +334,7 @@ const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (HOME_DIR ? path.join(
 /** @type {Watched | null} */
 let watched = null;
 // The settings file `abs` is, as { abs, shown }, or null: the project's two, the repository root's local one Claude Code
-// reads for a sub-folder or a worktree (layout.js localSettingsFile), the account's, the managed file and its drop-ins.
+// reads for a sub-folder or a worktree (layout.mts localSettingsFile), the account's, the managed file and its drop-ins.
 /** @param {string} abs @returns {WatchedFile | null} */
 function settingsAt(abs) {
   if (!watched) {

@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
 import * as rt from './install/runtime.mts';
 import selectionLib from './install/selection.js';

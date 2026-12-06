@@ -22,7 +22,7 @@ const MOVED = environment.env.map((r) => r.key)
 const PENDING: string[] = [];
 
 // No read of a moved key in a settings file. Only the loader and the writer are allowed whole.
-const WHOLE = new Set(['stack/hooks/layout.js', 'scripts/install/variables.js', 'scripts/variables.js']);
+const WHOLE = new Set(['stack/hooks/layout.mts', 'scripts/install/variables.js', 'scripts/variables.js']);
 const ALLOWED: Record<string, string> = {
     'scripts/install/alfred-code.js:MEMORY': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
     'scripts/install/alfred-code.js:AUTO_COMPACT': 'variablesStep compares a flag with the loader\'s value (layout.variablesOf) - no settings read',

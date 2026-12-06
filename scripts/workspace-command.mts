@@ -297,7 +297,7 @@ function status(out: Out)
     const read = models.entries({ start: root, env, host });
     let stored: string | undefined = '';
     try { const configs: Record<string, { options: { hook_profile: string } }> = JSON.parse(fs.readFileSync(path.join(ws.accountPaths(env).configDir, 'settings.json'), 'utf8')).pluginConfigs; stored = Object.entries(configs).find(([id]) => id.split('@')[0] === BRAND.core)?.[1].options.hook_profile; } catch { /* none stored */ }
-    const guardOff = /(^|,)\s*guard-unapproved-dispatch(\.js)?\s*(,|$)/i.test([env.ALFRED_CODE_HOOKS_OFF, (require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).hooksOffOf(root, { env })].join(',')) ? 'the off-list' : String(env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE || stored).trim().toLowerCase() === 'minimal' ? 'the minimal profile' : '';
+    const guardOff = /(^|,)\s*guard-unapproved-dispatch(\.js)?\s*(,|$)/i.test([env.ALFRED_CODE_HOOKS_OFF, (require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).hooksOffOf(root, { env })].join(',')) ? 'the off-list' : String(env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE || stored).trim().toLowerCase() === 'minimal' ? 'the minimal profile' : '';
     if (guardOff) out(`models: not applied - guard-unapproved-dispatch is off (${guardOff})`);
     else if (!read.applied.length) out('models: none');
     else for (const row of read.applied) out(`models: ${row.kind} ${row.name} = ${row.model} (${row.from})`);
@@ -319,7 +319,7 @@ function status(out: Out)
     // workspace root's memory index - or `ignored` where its own file, or a nearer member's for the memory, takes them out.
     if (parent && ws.workspaceOn({ env, projectRoot: root }))
     {
-        const lay = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+        const lay = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
         const drops = (ignores: IgnoreRow[] | undefined, what: string) => (ignores || []).some((i) => i.category === what && i.name === 'root');
         const docs = lay.ancestorPrefsDirs(root, { env }).map((e) => path.dirname(e.dir)).filter((d) => fs.existsSync(d));
         out(`docs: ${drops(own.view.ignores, 'docs') ? 'ignored' : list(docs)}`);
@@ -340,7 +340,7 @@ function status(out: Out)
     out(check && check.state && check.at ? `check: ${check.state} ${check.at}` : 'check: never');
     for (const line of ws.hintLines(root, { env })) out(line);
     // variables.js show's notes (D7): a guard key, a key never read, a key named like a credential - never a value.
-    for (const note of (require('../stack/hooks/layout.js') as LayoutVariables).variablesOf(root, { env, dataRoot: (require('./install/variables.js') as typeof import('./install/variables.js')).rootOf(root) }).notes) out(note);
+    for (const note of (require('../stack/hooks/layout.mts') as LayoutVariables).variablesOf(root, { env, dataRoot: (require('./install/variables.js') as typeof import('./install/variables.js')).rootOf(root) }).notes) out(note);
     // The secrets chain by key and source - the nearest store's key wins - never a value.
     const secrets = (require('../stack/hooks/secret-chain.mts') as typeof import('../stack/hooks/secret-chain.mts')).chainOf(root, { env });
     for (const [key, rel] of Object.entries(secrets.from)) out(`secrets: ${key} ${rel === '.' ? 'own' : `from ${rel}`}`);

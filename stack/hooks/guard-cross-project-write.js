@@ -173,7 +173,7 @@ let readHits = null;
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
-        const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+        const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
@@ -351,9 +351,9 @@ function sessionScratchAllowed(target) {
 }
 // ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the permanent lever for a tree the project owns. A block asks the user through the
 // permission prompt each time it fires (hook-prelude.js askOrBlock); nothing the user typed or answered opens it.
-/** @type {typeof import('./layout.js') | null} */
+/** @type {typeof import('./layout.mts') | null} */
 let layout = null;
-try { layout = require('./layout.js'); } catch { /* an older copy route: no layout reader */ }
+try { layout = require('./layout.mts'); } catch { /* an older copy route: no layout reader */ }
 // ~/.claude-<name> account dirs (a second account's CLAUDE_CONFIG_DIR) are siblings of ~/.claude, matched by prefix.
 // The prefix is dropped only when the project itself sits under such a dir (the containment rule above) -
 // checking whether the project sat under HOME instead disabled it for every real project, and a
@@ -917,7 +917,7 @@ function ownMemoryKeys() {
   if (launchKey) memoryKeyList.add(memFold(launchKey));
   try {
     for (const root of workspaceRoots())
-      // @ts-expect-error - layout is null only without layout.js, and the TypeError that gives is caught below: no layout reader, the keys read so far
+      // @ts-expect-error - layout is null only without layout.mts, and the TypeError that gives is caught below: no layout reader, the keys read so far
       for (const dir of [...layout.memoryDirsOf(root), ...layout.defaultMemoryDirs(root)]) memoryKeyList.add(memFold(path.basename(path.dirname(dir))));
   } catch { /* no layout reader: the keys read so far */ }
   return memoryKeyList;

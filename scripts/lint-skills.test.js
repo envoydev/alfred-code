@@ -1424,13 +1424,13 @@ test('check 19: the live HTML legend names the model-only state and every flagge
 });
 
 // 2.8.0 moved the hooks' state and ledgers into the data root and the flow docs under work/ and quality/
-// (stack/hooks/layout.js LAYOUT_MOVES). A text naming an old home sends the model to a folder the update emptied.
+// (stack/hooks/layout.mts LAYOUT_MOVES). A text naming an old home sends the model to a folder the update emptied.
 test('check 65 flags <docs-path>/flow/APPROVAL in a skill and passes state/approvals/APPROVAL', () => {
     const { lintOldLocations } = require('./lint-skills.js');
     const of = (file, text) => lintOldLocations([{ file, text }]);
     const hit = of('stack/skills/x/SKILL.md', 'intro\nwrite `<docs-path>/flow/APPROVAL` first\n');
     assert.strictEqual(hit.length, 1, 'one line, one finding');
-    assert.match(hit[0], /^stack\/skills\/x\/SKILL\.md:2 names the moved location <docs-path>\/flow - use <data root>\/state\/approvals or <data root>\/state\/sessions \(stack\/hooks\/layout\.js LAYOUT_MOVES\)$/);
+    assert.match(hit[0], /^stack\/skills\/x\/SKILL\.md:2 names the moved location <docs-path>\/flow - use <data root>\/state\/approvals or <data root>\/state\/sessions \(stack\/hooks\/layout\.mts LAYOUT_MOVES\)$/);
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', 'write `<data root>/state/approvals/APPROVAL` first\n'), [], 'the new home passes');
     assert.match(of('stack/rules/r.md', 'the plan at `<docs-path>/plans/x.md`\n')[0], /<docs-path>\/plans - use <docs-path>\/work\/plans /);
     assert.match(of('setup-plugin/references/r.md', 'see .alfred/docs/hook-blocks/s.jsonl\n')[0], /\.alfred\/docs\/hook-blocks - use <data root>\/statistics\/hook-blocks /);
@@ -1443,7 +1443,7 @@ test('check 65 flags <docs-path>/flow/APPROVAL in a skill and passes state/appro
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', 'a <docs-path>/plansmith/ folder\n'), [], 'a longer name is not the old folder');
 
     // capture-quality (2026-10-29): both coverage homes move to quality/, a rename row naming what it renames.
-    const renamed = 'use <docs-path>/quality (COVERAGE.md -> COVERAGE-QUALITY.md, raw/ -> coverage-raw/) (stack/hooks/layout.js LAYOUT_MOVES)';
+    const renamed = 'use <docs-path>/quality (COVERAGE.md -> COVERAGE-QUALITY.md, raw/ -> coverage-raw/) (stack/hooks/layout.mts LAYOUT_MOVES)';
     assert.strictEqual(of('stack/skills/x/SKILL.md', 'reads <docs-path>/quality/test-coverage/raw/dotnet\n')[0], `stack/skills/x/SKILL.md:1 names the moved location <docs-path>/quality/test-coverage - ${renamed}`);
     assert.strictEqual(of('stack/agents/a.md', 'the <docs-path>/test-coverage/ folder\n')[0], `stack/agents/a.md:1 names the moved location <docs-path>/test-coverage - ${renamed}`);
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', 'writes <docs-path>/quality/COVERAGE-QUALITY.md and <docs-path>/quality/coverage-raw/\n'), [], 'the new home passes');
@@ -1452,17 +1452,17 @@ test('check 65 flags <docs-path>/flow/APPROVAL in a skill and passes state/appro
 test('lint 65 flags the old map home with its renames', () => {
     const { lintOldLocations } = require('./lint-skills.js');
     const hit = lintOldLocations([{ file: 'stack/skills/x/SKILL.md', text: 'read `<docs-path>/architecture/ARCHITECTURE.md` first\n' }]);
-    assert.deepStrictEqual(hit, ['stack/skills/x/SKILL.md:1 names the moved location <docs-path>/architecture - use <docs-path>/awareness (ARCHITECTURE.md -> ARCHITECTURE-AWARENESS.md, ORIENTATION.md -> ARCHITECTURE-ORIENTATION-AWARENESS.md, BRANCH-DELTA.md -> BRANCH-DELTA.md, references/ -> references/, history/ -> history/) (stack/hooks/layout.js LAYOUT_MOVES)']);
+    assert.deepStrictEqual(hit, ['stack/skills/x/SKILL.md:1 names the moved location <docs-path>/architecture - use <docs-path>/awareness (ARCHITECTURE.md -> ARCHITECTURE-AWARENESS.md, ORIENTATION.md -> ARCHITECTURE-ORIENTATION-AWARENESS.md, BRANCH-DELTA.md -> BRANCH-DELTA.md, references/ -> references/, history/ -> history/) (stack/hooks/layout.mts LAYOUT_MOVES)']);
     assert.deepStrictEqual(lintOldLocations([{ file: 'stack/skills/x/SKILL.md', text: 'read `<docs-path>/awareness/ARCHITECTURE-AWARENESS.md` and <docs-path>/architecture-quality/\n' }]), [], 'the new home and a longer name pass');
 });
 
-test('check 65 passes layout.js, the migration code, the tests, the history and a hook\'s skew-window read', () => {
+test('check 65 passes layout.mts, the migration code, the tests, the history and a hook\'s skew-window read', () => {
     const { lintOldLocations } = require('./lint-skills.js');
     const of = (file, text) => lintOldLocations([{ file, text }]);
     const old = "path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL') and <docs-path>/plans/\n";
-    for (const file of ['stack/hooks/layout.js', 'scripts/install/docs.js', 'scripts/x.test.js', 'setup-plugin/references/update-history.md', 'docs/plugin-migration-evidence.md', 'docs/superpowers/plans/p.md', 'docs/ecc-comparison-2026-09-20.md', 'scripts/fixtures/retired-rules.js'])
+    for (const file of ['stack/hooks/layout.mts', 'scripts/install/docs.js', 'scripts/x.test.js', 'setup-plugin/references/update-history.md', 'docs/plugin-migration-evidence.md', 'docs/superpowers/plans/p.md', 'docs/ecc-comparison-2026-09-20.md', 'scripts/fixtures/retired-rules.js'])
         assert.deepStrictEqual(of(file, old), [], `${file} is exempt`);
-    assert.deepStrictEqual(of('stack/hooks/h.js', "const f = layout ? layout.findState(root, 'approvals', 'APPROVAL') : path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL');\n"), [], 'the fallback of a layout.js read is the skew window');
+    assert.deepStrictEqual(of('stack/hooks/h.js', "const f = layout ? layout.findState(root, 'approvals', 'APPROVAL') : path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL');\n"), [], 'the fallback of a layout.mts read is the skew window');
     assert.deepStrictEqual(of('stack/hooks/h.js', "const legacyDir = (root) => path.resolve(root, docsRootEnv(), 'history');\n"), [], 'a legacy-named read is the skew window');
     assert.deepStrictEqual(of('stack/hooks/h.js', "const dirs = [`${docsRel}/work/plans/`, `${docsRel}/plans/`]; // the pre-2.8.0 plans/ is still read\n"), [], 'a line that says pre-2.8.0 is the skew window');
     assert.deepStrictEqual(of('scripts/h.js', '// the rows (`<docs-path>/hook-blocks/` before 2.8.0)\n'), [], 'a line that says before 2.8.0 is history');
@@ -1537,7 +1537,7 @@ test('check 70 keeps the exemptions', () => {
     assert.deepStrictEqual(lintRetiredQuality([{ file: 'meta/conformance.json', text: fs.readFileSync(path.join(__dirname, '..', 'meta', 'conformance.json'), 'utf8') }]), [], 'the shipped file passes');
     assert.strictEqual(of('meta/conformance.json', JSON.stringify({ claims: [{ text: 'old-code-capture' }] })).length, 1, 'the rest of conformance.json is not');
     const old = 'the old-cov-capture skill writes quality/test-coverage/COVERAGE.md\n';
-    for (const file of ['stack/hooks/layout.js', 'setup-plugin/references/update-history.md', 'scripts/x.test.js', 'scripts/fixtures/a.md', 'docs/x-evidence.md', 'docs/report-2026-10-01.md', 'docs/superpowers/a.md', 'scripts/lint-skills.js'])
+    for (const file of ['stack/hooks/layout.mts', 'setup-plugin/references/update-history.md', 'scripts/x.test.js', 'scripts/fixtures/a.md', 'docs/x-evidence.md', 'docs/report-2026-10-01.md', 'docs/superpowers/a.md', 'scripts/lint-skills.js'])
         assert.deepStrictEqual(of(file, old), [], `${file} is exempt`);
     for (const word of ['older copy', 'renamed', 'retired', 'layout', 'legacy'])
     {

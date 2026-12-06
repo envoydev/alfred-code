@@ -109,7 +109,7 @@ const writeEnv = (repo: string, env: Record<string, string>): void => { fs.mkdir
 // Since 3.0.0 the decision lives in the data root's .variables (the variables writer picks the file); the stamp reads it
 // through the team layers, so the test writes and reads it the same way.
 const writeHeld = (repo: string, value: string) => (require('./install/variables.js') as typeof import('./install/variables.js')).set(repo, [`ALFRED_CODE_DOCS_VERSIONING=${value}`], { scope: 'project', team: true, log: () => {} } as SetOptions);
-const readValue = (repo: string) => ((require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).variablesOf(repo, { env: {}, layers: 'team' }).values as Record<string, string | undefined>).ALFRED_CODE_DOCS_VERSIONING;
+const readValue = (repo: string) => ((require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).variablesOf(repo, { env: {}, layers: 'team' }).values as Record<string, string | undefined>).ALFRED_CODE_DOCS_VERSIONING;
 
 // The engine: its own resolver, the declared value (if any) handed in the environment exactly as the hook gets it.
 function viaEngine(sc: Scenario): string

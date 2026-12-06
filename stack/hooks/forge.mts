@@ -169,7 +169,7 @@ function mergeInto(base: unknown, add: unknown, at = '', dropped: string[] = [])
 const loaded = new Map<string, Lexicon>();
 export function loadLexicon(projectRoot?: string | null, env: NodeJS.ProcessEnv = process.env): Lexicon {
   let root = 'unused';
-  try { root = path.join(String(projectRoot || process.cwd()), (require('./layout.js') as typeof import('./layout.js')).dataRoot(env)); } catch { /* no layout */ }
+  try { root = path.join(String(projectRoot || process.cwd()), (require('./layout.mts') as typeof import('./layout.mts')).dataRoot(env)); } catch { /* no layout */ }
   const cached = loaded.get(root);
   if (cached) return cached;
   const base = baseLexicon();

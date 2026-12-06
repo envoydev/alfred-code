@@ -38,7 +38,7 @@ export const hookEngine = <T extends object>(name: string, root: string): T | nu
 let loader: Loader | null = null;
 try
 {
-    loader = hookEngine<Loader>('layout.js', process.env.CLAUDE_PROJECT_DIR || process.cwd());
+    loader = hookEngine<Loader>('layout.mts', process.env.CLAUDE_PROJECT_DIR || process.cwd());
     (loader as Loader).applyVariables(process.env.CLAUDE_PROJECT_DIR || (loader as Loader).projectRootOf(process.cwd()).checkout);
 }
 catch { /* the process env as it stands */ }
@@ -255,7 +255,7 @@ interface SettingsOptions
     platform?: string;
     managed?: unknown;
 }
-// The hook engine (hooks/layout.js) as this script uses it: the members older copies lack are optional.
+// The hook engine (hooks/layout.mts) as this script uses it: the members older copies lack are optional.
 interface Loader
 {
     applyVariables(projectRoot: string): void;
@@ -1155,7 +1155,7 @@ export function stackSwitchOff(projectRoot: string, setting: MemorySetting | nul
 }
 
 // ---------------------------------------------------------------- docs memory (memory P3)
-// The place, the setting and the refusal come from layout.js (docsMemoryDir, memoryDirSetting, docsMemoryRefusal,
+// The place, the setting and the refusal come from layout.mts (docsMemoryDir, memoryDirSetting, docsMemoryRefusal,
 // docsMemoryShare), the installer's rule, so the lines here never disagree with what an update writes.
 
 // A folder as the memory lines show it: project-relative, `~/`-relative, or in full.

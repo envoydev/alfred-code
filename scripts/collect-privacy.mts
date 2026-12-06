@@ -19,7 +19,7 @@ interface GateOptions { fs?: FsLike; execFileSync?: Runner; env?: NodeJS.Process
 interface GateResult { ok: boolean; why: string; firstKept?: string | undefined }
 interface RunFailure { code?: string; status?: number | null; signal?: string | null; stdout?: unknown; stderr?: unknown; message?: unknown }
 
-// meta/environment.json's pattern for credential-named variables, the one copy the secret guard and layout.js pin to.
+// meta/environment.json's pattern for credential-named variables, the one copy the secret guard and layout.mts pin to.
 export const SECRET_KEY_RE = new RegExp(environment.secret_key_pattern, 'i');
 
 // Never copied by name, any letter case, whatever the class or flag (spec 4.4): [rule, test].

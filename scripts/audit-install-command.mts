@@ -169,7 +169,7 @@ export function audit(root: string): Row[]
     // the repository root); a walk that throws adds no row.
     try
     {
-        const layout = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.js')) as typeof import('../stack/hooks/layout.js');
+        const layout = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
         const rel = (p: string): string => path.relative(root, p).split(path.sep).join('/');
         const { staleTracked } = require(path.join(import.meta.dirname, 'install', 'memory-dir.mts')) as typeof import('./install/memory-dir.mts');
         for (const x of layout.staleLocalMemoryFiles(layout.gitTopOf(root) || root, { tracked: staleTracked }).found)

@@ -4,7 +4,7 @@
 // JSON readers alone, never the prelude, which requires it - fresh-session.js, which loads the prelude, is required in the call.
 const fs = require('node:fs');
 const path = require('node:path');
-const layout = require('./layout.js');
+const layout = require('./layout.mts');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 
 /** @typedef {NodeJS.ProcessEnv} Env */
@@ -146,13 +146,13 @@ const autoRunHeld = (root, file = layout.modeFile(/** @type {string} */ (root)),
 const HELD = Object.freeze({ off: '0', unknown: 'unvouched' });
 /** @type {Map<string, InheritedVerdict | null>} */
 const inheritedAt = new Map();
-/** @param {string} root @param {string} key @param {Env} env */
-function inheritedRecord(root, key, env)
+/** @param {string} root @param {string} key @param {Env} env @param {typeof layout.applyVariables} [applyVariables] */
+function inheritedRecord(root, key, env, applyVariables = layout.applyVariables)
 {
     const record = layout.inheritedModes(env);
     if (record.root !== null && layout.pathKey(record.root) === key) return record;
     const copy = layout.launchEnv(env);   // the env as launched: the first root's applied winners are no launch value
-    layout.applyVariables(root, copy);
+    applyVariables(root, copy);
     return layout.inheritedModes(copy);
 }
 /** @param {string} root @param {Env} [env] @returns {InheritedVerdict | null} */
@@ -176,18 +176,18 @@ function autoRunInherited(root, env = process.env)
 // D3: the mode `key` a joined child took from a workspace member's mode file - { value, from, file }, else null. The record
 // of the env a hook start applied, else the one resolve the same start would make. The record's root is the project that owns
 // the launch folder, so a sub-folder is read at the checkout it sits in, as autoRunInherited does.
-/** @param {string} root @param {string} key @param {Env} [env] */
-function inheritedMode(root, key, env = process.env)
+/** @param {string} root @param {string} key @param {Env} [env] @param {typeof layout.applyVariables} [applyVariables] */
+function inheritedMode(root, key, env = process.env, applyVariables = layout.applyVariables)
 {
     const checkout = layout.projectRootOf(root).checkout;
-    return inheritedRecord(checkout, layout.pathKey(checkout), env).modes[key] || null;
+    return inheritedRecord(checkout, layout.pathKey(checkout), env, applyVariables).modes[key] || null;
 }
 // ' (from <rel>)' after a bare state line, only where the member's value is the state said: a session stamp that turns
 // the mode on over a member's 0 is no inheritance.
-/** @param {string} root @param {string} key @param {boolean} on @param {Env} [env] @returns {string} */
-function fromTag(root, key, on, env = process.env)
+/** @param {string} root @param {string} key @param {boolean} on @param {Env} [env] @param {typeof layout.applyVariables} [applyVariables] @returns {string} */
+function fromTag(root, key, on, env = process.env, applyVariables = layout.applyVariables)
 {
-    const entry = inheritedMode(root, key, env);
+    const entry = inheritedMode(root, key, env, applyVariables);
     return entry && on === (String(entry.value).trim() === '1') ? ` (from ${entry.from})` : '';
 }
 // The child's own `off` over an inherited auto-run: said once it is written, or - where git tracks the child's file or it

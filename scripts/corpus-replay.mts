@@ -399,7 +399,7 @@ function makeEnv(scratch: string, cwd: string | undefined): NodeJS.ProcessEnv {
     ...process.env,
     CLAUDE_PROJECT_DIR: cwd || scratch,
     ALFRED_CODE_DOCS_PATH: path.join(scratch, 'docs'),
-    // 2.8.0: the hooks' state and ledgers sit in the data root (stack/hooks/layout.js) - kept in scratch too
+    // 2.8.0: the hooks' state and ledgers sit in the data root (stack/hooks/layout.mts) - kept in scratch too
     ALFRED_CODE_DATA_PATH: scratch,
     CLAUDE_CONFIG_DIR: path.join(scratch, 'config'),
     ALFRED_CODE_INSTRUMENT: '0',

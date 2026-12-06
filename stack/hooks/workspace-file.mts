@@ -1,5 +1,5 @@
 // ENGINE - the one reader of a project's workspace record (spec: the workspace.json design, 2026-11-10). Copied beside
-// layout.js on both routes and required by the installer, so it needs nothing but Node's own modules.
+// layout.mts on both routes and required by the installer, so it needs nothing but Node's own modules.
 //
 // The record is `<data root>/workspace.json`:
 //

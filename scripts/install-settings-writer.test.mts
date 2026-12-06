@@ -20,7 +20,7 @@ import assert from 'node:assert';
 
 import environment from '../meta/environment.json' with { type: 'json' };
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
-import layout from '../stack/hooks/layout.js';
+import * as layout from '../stack/hooks/layout.mts';
 import { envMigrations } from './install/env-migrations.mts';
 import stamp from './install/stamp.js';
 

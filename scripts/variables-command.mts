@@ -11,7 +11,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import layoutLib from '../stack/hooks/layout.js';
+import * as layoutLib from '../stack/hooks/layout.mts';
 import variablesLib from './install/variables.js';
 import stamp from './install/stamp.js';
 import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';

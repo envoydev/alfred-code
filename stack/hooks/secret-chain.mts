@@ -3,10 +3,10 @@
 // an `ignore secret <KEY>` line at or below a member names is dropped from that member up (the project's own store is
 // never filtered). The secret guard's --with-sensitive and secrets-run.js read the values through here; the guard's
 // denies list every store through storesOf(..., { forDeny: true }), which walks the chain whatever the kill switch says.
-// An engine (HOOK_ENGINES): only Node's own modules and ./layout.js beside it.
+// An engine (HOOK_ENGINES): only Node's own modules and ./layout.mts beside it.
 import fs from 'fs';
 import path from 'path';
-import layout from './layout.js';
+import * as layout from './layout.mts';
 
 interface Store { file: string; root: string; rel: string; real: string; skip: Set<string> }
 interface ChainStore { file: string; rel: string; skip?: Set<string> | undefined }
@@ -16,7 +16,7 @@ interface StoresOptions extends ChainOptions { forDeny?: boolean }
 // The two names of a project's store, `.secrets` first (secret-file-names in meta/shared-rules.json).
 export const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);
 
-// { KEY: value } of one store, through layout.js's dotenv reader (the `.variables` grammar is this one); {} when it
+// { KEY: value } of one store, through layout.mts's dotenv reader (the `.variables` grammar is this one); {} when it
 // cannot be read. guard-sensitive-data.test.mts holds the guard, data-root.js and this to one fixture.
 export function readStore(file: string): Record<string, string>
 {
@@ -25,7 +25,7 @@ export function readStore(file: string): Record<string, string>
 }
 
 const isFile = (f: string) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
-// The native realpath first, as layout.js's workspace chain takes it: the JS one keeps a Windows 8.3 short name
+// The native realpath first, as layout.mts's workspace chain takes it: the JS one keeps a Windows 8.3 short name
 // (`RUNNER~1`) the chain's members never carry, and a store compared in two spellings matched nothing.
 const realOf = (f: string): string => { try { return fs.realpathSync.native(f); } catch { try { return fs.realpathSync(f); } catch { return path.resolve(f); } } };
 // The store files at one place: the first that exists, or with `all` every one of both names.

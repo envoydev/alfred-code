@@ -44,7 +44,7 @@ const rt = require('./runtime.mts');  // R105: every external command through th
 /** @typedef {{ from: string, base: 'data', split: 'flow', to?: undefined, file?: undefined, rename?: undefined, lintOnly?: boolean | undefined, removeIfEmpty?: undefined }} FlowMove */
 /** @typedef {{ from: string, base: 'data' | 'docs', to: string, split?: undefined, file?: true | undefined, rename?: Record<string, string> | undefined, lintOnly?: boolean | undefined, removeIfEmpty?: undefined }} FolderMove */
 /** @typedef {{ from: string, removeIfEmpty: true, base?: undefined, to?: undefined, split?: undefined, file?: undefined, rename?: undefined, lintOnly?: boolean | undefined }} EmptyMove */
-/** @typedef {FlowMove | FolderMove | EmptyMove} LayoutMove - a row of layout.js LAYOUT_MOVES */
+/** @typedef {FlowMove | FolderMove | EmptyMove} LayoutMove - a row of layout.mts LAYOUT_MOVES */
 
 /** @typedef {Record<string, unknown>} EnvValues */
 /** @typedef {{ file: string, value: string }} DocsKey */
@@ -1336,7 +1336,7 @@ function awarenessRule({ projectRoot, docsPath, log = () => {} })
 }
 
 // THE ARCHITECTURE MOVE (spec 2026-10-29 2.1): the map leaves architecture/ for the ONE awareness domain, flat -
-// ARCHITECTURE.md and ORIENTATION.md take the domain's -AWARENESS names (layout.js ARCH_RENAME), references/ and history/
+// ARCHITECTURE.md and ORIENTATION.md take the domain's -AWARENESS names (layout.mts ARCH_RENAME), references/ and history/
 // keep theirs. Six steps, the first undone whole on a failure: (1) the files, through migrateLayout's own move; (2) the
 // watch merge; (3) the branch versions; (4) the respell of every ref the stack wrote, and a `!!` line for each file it
 // does not own; (5) the emptied architecture/; (6) the awareness rule, which points at the map and removes the 3.3.0
@@ -1856,14 +1856,14 @@ function repointSuperpowers({ projectRoot, docsPath, base, rules = [], instructi
 
 // THE 2.8.0 LAYOUT (the user's rulings of 2026-10-20): the hooks' state and ledgers leave the docs root for the data
 // root's state/ and statistics/, the working papers gather under work/ and the quality loops' output under quality/ -
-// the move map is layout.js LAYOUT_MOVES, which the hooks read too. Run after migratePlans (superpowers/plans/ reaches
+// the move map is layout.mts LAYOUT_MOVES, which the hooks read too. Run after migratePlans (superpowers/plans/ reaches
 // plans/ first) and after the .gitignore step (a nested history/.gitignore of the stack's is gone before history/ moves).
 // Built the moveDocsRoot way, file by file: a file git tracks through `git mv`, any other by rename; a file its new home
 // already holds stays at the old path, named, never overwritten; any failure puts back every file this call moved and
 // every folder it made, then rethrows naming the file; a folder the moves emptied is removed. `.branches/` goes only
 // while empty - a doc version is never deleted (the session-start line asks the user to re-apply and prune it). A second
 // run moves nothing and says `layout: current`. Returns { moved, kept, removed }, project-relative.
-const LAYOUT = /** @type {Omit<typeof import('../../stack/hooks/layout.js'), 'LAYOUT_MOVES'> & { LAYOUT_MOVES: readonly LayoutMove[] }} */ (/** @type {unknown} */ (require('../../stack/hooks/layout.js')));
+const LAYOUT = /** @type {Omit<typeof import('../../stack/hooks/layout.mts'), 'LAYOUT_MOVES'> & { LAYOUT_MOVES: readonly LayoutMove[] }} */ (/** @type {unknown} */ (require('../../stack/hooks/layout.mts')));
 // `leave`: base names in a row's own folder this call neither moves nor names (migrateArchitecture merges watch.json
 // itself); `tail: false` drops the .branches/ line and the `layout: current` fallback, which the update's own general call
 // prints once.
@@ -2011,7 +2011,7 @@ function migrateLayout({ projectRoot, docsPath, dataPath, log = () => {}, moves 
                 if (fs.existsSync(to))
                 {
                     // An older hook beside a 2.8.0 one writes both homes: a ledger's rows join the new file, and any
-                    // other state file is the new home's copy, the one the hooks read (layout.js pick) - an old
+                    // other state file is the new home's copy, the one the hooks read (layout.mts pick) - an old
                     // approval never replaces it. Kept at the old path, the pair clashed on every later run.
                     /** @type {[Buffer, Buffer]} */
                     const pair = [fs.readFileSync(from), fs.readFileSync(to)];
@@ -2209,7 +2209,7 @@ function filesUnder(dir)
 }
 
 // The top-level names a docs root holds that are the stack's: today's domains and work folders, every older home a
-// migration below still moves on (DOCS_MIGRATIONS, the usage report, layout.js LAYOUT_MOVES), the first-look map, and
+// migration below still moves on (DOCS_MIGRATIONS, the usage report, layout.mts LAYOUT_MOVES), the first-look map, and
 // any folder holding a watch.json (a domain by definition). Everything else under the root is the project's.
 const STACK_DOCS = new Set([
     'architecture', 'code-style', 'preferences', 'decisions', 'tickets', 'explanations', 'awareness', 'work', 'quality', 'memory', 'ORIENTATION.md', '.branches',

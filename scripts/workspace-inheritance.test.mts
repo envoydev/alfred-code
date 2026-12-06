@@ -219,7 +219,7 @@ test('hooks: the core rides the user-scope row, so a child run never switches it
 
 test('variables: the root value reaches a hook started in the child, and the child own value wins', POSIX_ONLY, () =>
 {
-    const layout = require(path.join(exportDir, 'stack', 'hooks', 'layout.js')) as Layout;
+    const layout = require(path.join(exportDir, 'stack', 'hooks', 'layout.mts')) as Layout;
     const valueIn = (rel: string) => layout.variablesOf(at(rel), { env: { ...env } }).values[VARIABLE_KEY];
     assert.strictEqual(valueIn('api'), '7', 'the root key reads 7 in api');
     put(path.join(at('api'), '.alfred', '.variables'), `${VARIABLE_KEY}=3\n`);

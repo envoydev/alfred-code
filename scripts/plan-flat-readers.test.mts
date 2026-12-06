@@ -14,7 +14,7 @@ const AT_LEAST: Record<string, number> = {
     'stack/hooks/guard-unapproved-dispatch-command.mts': 1,
     'stack/hooks/session-status.mts': 1,
     'stack/hooks/history-command.mts': 3,
-    'stack/hooks/layout.js': 1,
+    'stack/hooks/layout.mts': 1,
     'stack/hooks/plan-status-command.mts': 1,
     'scripts/analyze-usage.js': 1,
 };

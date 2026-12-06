@@ -1,4 +1,4 @@
-// layout.js's docs-memory helpers (memory P3, D1): the place, the setting Claude Code reads, the refusal rule (R4 plus
+// layout.mts's docs-memory helpers (memory P3, D1): the place, the setting Claude Code reads, the refusal rule (R4 plus
 // the plan's 'elsewhere' and 'garbage'), the file list and a workspace child sharing its member's docs memory (OD5). The
 // installer, tools.js and the session start all call these, so the three readers never disagree.
 import test from 'node:test';
@@ -8,13 +8,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { putWorkspace } from './workspace-fixture.mts';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 
 type Env = Record<string, string | undefined>;
 type Refusal = { why: string; text: string } | null;
 interface Paths { env?: Env; home?: string; managed?: string; platform?: string }
 interface RefusalOptions { wanted?: string; tracked?: (file: string) => boolean; ours?: (value: unknown) => boolean; home?: string; platform?: string }
-// The members of layout.js this file calls, typed by what the cases pass and read.
+// The members of layout.mts this file calls, typed by what the cases pass and read.
 interface Layout {
     docsMemoryDir(root: string, options?: { env?: Env }): string;
     memoryDirSetting(root: string, options?: Paths): string | null;

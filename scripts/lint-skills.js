@@ -2387,13 +2387,13 @@ function main()
         }
     }
 
-    // 31. guard-secret-value.js judges a key by meta/environment.json's `secret_key_pattern`, and layout.js names a
+    // 31. guard-secret-value.js judges a key by meta/environment.json's `secret_key_pattern`, and layout.mts names a
     //     `.variables` key by it (D7); both ship into projects without meta/, so each carries a copy - and the copy
     //     must be byte-identical, or a key the catalog calls secret is one the guard lets through.
     try
     {
         const envCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8'));
-        for (const file of ['guard-secret-value.js', 'layout.js'])
+        for (const file of ['guard-secret-value.js', 'layout.mts'])
         {
             const hookSrc = fs.readFileSync(path.join(ROOT, 'stack', 'hooks', file), 'utf8');
             const m = hookSrc.match(/const SECRET_KEY_SOURCE = '([^']*)'/);
@@ -2409,7 +2409,7 @@ function main()
     }
     catch (err)
     {
-        flag(`the secret_key_pattern parity check (guard-secret-value.js, layout.js) could not read its inputs: ${err.message}`);
+        flag(`the secret_key_pattern parity check (guard-secret-value.js, layout.mts) could not read its inputs: ${err.message}`);
     }
 
     // 29. The capabilities usage policy carries a content stamp, and the stamp matches the block.
@@ -2731,7 +2731,7 @@ function main()
     for (const finding of lintRetiredNames(stackTextFiles())) flag(finding);
     // 57. No tracked line spells the retired 1.x name.
     for (const finding of lintLegacyNames(repoTextFiles())) flag(finding);
-    // 65. No text names a home the 2.8.0 layout moved (stack/hooks/layout.js LAYOUT_MOVES).
+    // 65. No text names a home the 2.8.0 layout moved (stack/hooks/layout.mts LAYOUT_MOVES).
     for (const finding of lintOldLocations(repoTextFiles())) flag(finding);
     // 70. No tracked text names a retired quality name.
     for (const finding of lintRetiredQuality(repoTextFiles())) flag(finding);
@@ -3086,14 +3086,14 @@ function lintLegacyNames(files)
     return out;
 }
 // 65. 2.8.0 moved the hooks' state and ledgers into the data root and the flow docs under work/ and quality/, and
-// capture-quality the coverage doc to quality/COVERAGE-QUALITY.md (stack/hooks/layout.js LAYOUT_MOVES, which update applies); a text naming an old home sends the model to a folder the
-// update emptied. A hook's skew-window read - the fallback of a layout.js read, or a line that says legacy, pre-2.8.0
+// capture-quality the coverage doc to quality/COVERAGE-QUALITY.md (stack/hooks/layout.mts LAYOUT_MOVES, which update applies); a text naming an old home sends the model to a folder the
+// update emptied. A hook's skew-window read - the fallback of a layout.mts read, or a line that says legacy, pre-2.8.0
 // or before 2.8.0 - passes in code; markdown gets no such pass. The move map, the migration, the tests, the history,
 // the evidence, a dated report and the retired-text fixtures name the old homes on purpose.
-const OLD_LOCATION_EXEMPT = /^stack\/hooks\/layout\.js$|^scripts\/install\/docs\.js$|\.test\.(js|mts)$|^setup-plugin\/references\/update-history\.md$|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/fixtures\//;
+const OLD_LOCATION_EXEMPT = /^stack\/hooks\/layout\.mts$|^scripts\/install\/docs\.js$|\.test\.(js|mts)$|^setup-plugin\/references\/update-history\.md$|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/fixtures\//;
 const OLD_LOCATIONS = (() =>
 {
-    const moves = require(path.join(ROOT, 'stack', 'hooks', 'layout.js')).LAYOUT_MOVES.filter((m) => !m.removeIfEmpty);
+    const moves = require(path.join(ROOT, 'stack', 'hooks', 'layout.mts')).LAYOUT_MOVES.filter((m) => !m.removeIfEmpty);
     const home = (m) => (m.base === 'data' ? '<data root>' : '<docs-path>');
     // a `rename` row lists what it renames, the folder taking a trailing slash (capture-quality, 2026-10-29)
     const renames = (m) => (m.rename ? ` (${Object.entries(m.rename).map(([a, b]) => (/\./.test(a) ? `${a} -> ${b}` : `${a}/ -> ${b}/`)).join(', ')})` : '');
@@ -3118,7 +3118,7 @@ function lintOldLocations(files)
             for (const m of line.matchAll(OLD_LOCATIONS.re))
             {
                 const where = m[1].endsWith('/') ? `${m[1]}${m[2]}` : `${m[1]}${m[2]}'`;
-                out.push(`${file}:${i + 1} names the moved location ${where} - use ${OLD_LOCATIONS.to.get(m[2])} (stack/hooks/layout.js LAYOUT_MOVES)`);
+                out.push(`${file}:${i + 1} names the moved location ${where} - use ${OLD_LOCATIONS.to.get(m[2])} (stack/hooks/layout.mts LAYOUT_MOVES)`);
             }
         });
     }
@@ -3277,7 +3277,7 @@ const RETIRED_AWARENESS_FILES = [
 ].map(([re, use]) => [re, use, 'file']);
 const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.js$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
     '^stack/skills/capture-awareness/scripts/awareness-state(-command\\.mts|\\.js)$', '^scripts/scan-evidence\\.js$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
-const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.js$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.js$/;
+const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.js$/;
 const RETIRED_QUALITY_WORDS = /older copy|renamed|retired|\blayout\b|legacy/i;
 const RETIRED_QUALITY_JSON = {
     'meta/stack-manifest.json': (at) => ['renamed', 'renamedTopics', 'retired'].includes(at[0]),
@@ -3445,7 +3445,7 @@ function lintHooksEntry(liveIn)
         out.push(`the \`${wanted.name}\` plugin manifest's hooks are STALE against the manifest's hooks table - run \`npm run plugin-manifest\` (\`node scripts/build-marketplace.mts --hooks-entry\` prints the wanted block).`);
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
-    const ENGINES = new Set(['docs.js', 'history.js', 'layout.js', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
+    const ENGINES = new Set(['docs.js', 'history.js', 'layout.mts', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
         'mode-settings.js', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts']);
     const wired = new Set();
     for (const [event, blocks] of Object.entries(stack))

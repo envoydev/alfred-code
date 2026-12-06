@@ -40,7 +40,7 @@ function repo({ engine = true }: { engine?: boolean } = {})
     put(root, 'README.md', '# x\n');
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'code');
-    if (engine) for (const f of ['docs.js', 'layout.js', 'workspace-file.mts']) put(root, `.claude/hooks/${f}`, fs.readFileSync(path.join(HOOKS, f), 'utf8'));
+    if (engine) for (const f of ['docs.js', 'layout.mts', 'workspace-file.mts']) put(root, `.claude/hooks/${f}`, fs.readFileSync(path.join(HOOKS, f), 'utf8'));
     put(root, `${AW}/watch.json`, '{}');
     return root;
 }
@@ -197,7 +197,7 @@ test('RUN_BOOK_NAMES and runBookOf: the first that exists, else the first', () =
 test('the two-name list is runBookKey\'s', () =>
 {
     const { runBookOf } = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
-    const layout = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
+    const layout = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
     const states = [['RUN-AND-DEBUG-AWARENESS'], ['PROJECT-AWARENESS'], ['RUN-AND-DEBUG-AWARENESS', 'PROJECT-AWARENESS'], [], ['PROJECT-INFO-AWARENESS']];
     for (const files of states)
     {

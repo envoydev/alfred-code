@@ -1022,7 +1022,7 @@ function writeSettings(opts)
     // (D4 step 3 over 4), so the seeds, the migrations and the window and memory passes see one view; after them the
     // moved keys leave this file for .variables, each only once it reads back equal (the one-way gate).
     const vars = variablesFile ? require('./variables.js') : null;
-    const { VARIABLE_KEYS, MODE_KEYS, MEMBER_NEVER: NEVER_CHAINED } = require('../../stack/hooks/layout.js');
+    const { VARIABLE_KEYS, MODE_KEYS, MEMBER_NEVER: NEVER_CHAINED } = require('../../stack/hooks/layout.mts');
     const MOVED = new Set(VARIABLE_KEYS);
     const renameFrom = new Set((migrations.renames || []).filter(([, to]) => MOVED.has(to)).map(([from]) => from));
     /** @param {string} key @returns {boolean} */
@@ -1472,7 +1472,7 @@ function writeSettings(opts)
  */
 function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false })
 {
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     /** @type {Record<string, string>} */
     const want = {};
     for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
@@ -1677,7 +1677,7 @@ function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv: recor
     // @ts-expect-error - renameTo.has(k) held, so get(k) is a string
     const now = (key) => { let k = key; for (let i = 0; i < 8 && renameTo.has(k); i++) k = renameTo.get(k); return k; };
     /** @param {string} key @returns {boolean} */
-    const isVar = (key) => require('../../stack/hooks/layout.js').VARIABLE_KEYS.includes(now(key));
+    const isVar = (key) => require('../../stack/hooks/layout.mts').VARIABLE_KEYS.includes(now(key));
     /** @param {string} key @param {unknown} v @returns {boolean} */
     const seeded = (key, v) => Object.hasOwn(seeds, now(key)) && /** @type {unknown[]} */ ([]).concat(seeds[now(key)]).includes(v);
     let changed = false;
@@ -1842,8 +1842,8 @@ function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = [], mcpRe
             }
             const spot = settingAt(data, at);
             if (!spot || !Object.hasOwn(spot.holder, spot.key)) continue;
-            // Docs memory's row names its folder by the place under the project (layout.js memoryRowHash), never the value.
-            const same = at === 'autoMemoryDirectory' ? require('../../stack/hooks/layout.js').memoryRowMatches(spot.holder[spot.key], hash)
+            // Docs memory's row names its folder by the place under the project (layout.mts memoryRowHash), never the value.
+            const same = at === 'autoMemoryDirectory' ? require('../../stack/hooks/layout.mts').memoryRowMatches(spot.holder[spot.key], hash)
                 : valueHash(JSON.stringify(spot.holder[spot.key])) === hash;
             if (!same) { stays(name, at); continue; }
             dropSetting(data, at);

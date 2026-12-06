@@ -82,7 +82,7 @@ test('an inherited GIT_DIR does not point the call elsewhere', { skip: !GIT }, (
 });
 
 // ---- writeModes, the one writer (Task 3) ----
-const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
 const K = (s: string): string => `ALFRED_CODE_${s}`;
 const K1M = 'claude-opus-5-5';
 // The members of the mode file this test reads, typed by hand.

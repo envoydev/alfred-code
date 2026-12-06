@@ -169,12 +169,12 @@ function removeIgnore(record, category, name)
 // ------------------------------------------------------------------ the switch
 
 // ALFRED_CODE_WORKSPACE, a catalog row the installers never write. On by default since 3.0.0 (D9): only a `0` turns it
-// off. The hooks' loader decides it (layout.js workspaceOn): a launch `0` freezes it, else
+// off. The hooks' loader decides it (layout.mts workspaceOn): a launch `0` freezes it, else
 // settings.local.json, the project's .variables, then the settings env over the launch env.
 /** @param {{ env?: Env, projectRoot: string }} options @returns {boolean} */
 function workspaceOn({ env = {}, projectRoot })
 {
-    return require('../../stack/hooks/layout.js').workspaceOn({ env, projectRoot });
+    return require('../../stack/hooks/layout.mts').workspaceOn({ env, projectRoot });
 }
 
 // ------------------------------------------------------------------ the file
@@ -394,11 +394,11 @@ const realOf = (p) =>
     try { return fs.realpathSync.native(p); }
     catch { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 };
-// One spelling per folder: the hooks' tree key (layout.js pathKey) - the real path, `/` separated, case-folded where the
+// One spelling per folder: the hooks' tree key (layout.mts pathKey) - the real path, `/` separated, case-folded where the
 // filesystem folds case by default. One home, so the installer and the hooks never key a folder two ways. The path alone:
 // callers hand realKey to Array.map, whose index must never reach pathKey's platform.
 /** @param {string} p @returns {string} */
-const realKey = (p) => require('../../stack/hooks/layout.js').pathKey(p);
+const realKey = (p) => require('../../stack/hooks/layout.mts').pathKey(p);
 /** @param {string} from @param {string} to @returns {string} */
 const relPosix = (from, to) => path.relative(from, to).split(path.sep).join('/');
 /** @param {string} dir @returns {boolean} */
@@ -706,12 +706,12 @@ function isSeed(key, value, rows, catalogKey = key)
 // before the installer moves them) gets `join-prune: settings` in its stamp, so the next settings pass prunes them there
 // (envPlan) - a 2.12 child that never answered a join keeps every value (the spec's Migration).
 // W1: every run that writes a joined child's `.variables` calls it too, with no `seeds`: a value equal to the chain's leaves.
-// The layers the loader reads after the own file and before the members (layout.js ownLayers' order): the first holding a
+// The layers the loader reads after the own file and before the members (layout.mts ownLayers' order): the first holding a
 // value would answer once the own line left. Each is a [name, env object] pair; read through the loader's own `valueIn`.
 /** @param {string} projectRoot @param {Env} env @returns {[string, Record<string, unknown>][]} */
 function heldLayers(projectRoot, env)
 {
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     /** @param {string} f @returns {Record<string, unknown>} */
     const envIn = (f) => { const e = (readJson(f) || {}).env; return e && typeof e === 'object' && !Array.isArray(e) ? e : {}; };
     return [['settings.json', envIn(path.join(projectRoot, '.claude', 'settings.json'))], ['account settings',
@@ -723,7 +723,7 @@ function heldLayers(projectRoot, env)
 /** @param {string} projectRoot @param {string} key @param {{ env?: Env }} [options] @returns {[string, unknown] | undefined} */
 function layerHolding(projectRoot, key, { env = process.env } = {})
 {
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     return heldLayers(projectRoot, env).map(/** @returns {[string, unknown]} */ ([name, e]) => [name, layout.valueIn(e, key)]).find(([, v]) => v !== undefined);
 }
 
@@ -733,7 +733,7 @@ function layerHolding(projectRoot, key, { env = process.env } = {})
 function pruneChained(projectRoot, { env = process.env, log = () => {}, seeds = false, write = true } = {})
 {
     const variables = require('./variables.js');
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     const file = variables.fileOf(projectRoot, { env });
     const values = variables.read(file).values;
     const chained = chainValues(projectRoot, { env });
@@ -869,7 +869,7 @@ function laggingLine(child, rel, childEnv)
 function keepOnLeave(projectRoot, { env = process.env, log = () => {}, ignored = null } = {})
 {
     const variables = require('./variables.js');
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts');
     const root = realOf(projectRoot);
     const view = readWorkspace(root, { env }).view;
@@ -1278,7 +1278,7 @@ function holdsStaleSeed(member, value)
     return rows[KEY] === stamp.valueHash(value) && !stamp.readAnsweredEnv(file).includes(KEY);
 }
 
-// Step 5 of the loader (layout.js resolveVariables) alone: what the workspace chain hands this project, nearest member
+// Step 5 of the loader (layout.mts resolveVariables) alone: what the workspace chain hands this project, nearest member
 // first, `ignore env K` lines stopping K from that member on; never a layout MEMBER_NEVER key. The docs versioning key is handed
 // on like any other (workspace versioning D1) - only `ignore env` stops it, and no prune removes it from a child (D3). A
 // stale seed in a member outside any git repository (holdsStaleSeed) hands nothing on; `stale`, an array, collects that
@@ -1287,7 +1287,7 @@ function holdsStaleSeed(member, value)
 function chainValues(projectRoot, { env = process.env, stale } = {})
 {
     const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts');
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     /** @type {Record<string, string>} */
     const out = {};
     if (!layout.workspaceOn({ env, projectRoot })) return out;
@@ -1352,7 +1352,7 @@ function envPlan(ctx)
     plan.memberEnv = chainValues(ctx.projectRoot, { env: ctx.env });
     const read = stamp.stampFiles({ projectRoot: ctx.projectRoot }).read;
     const own = read ? stamp.readOwnEnv(read) : null;
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     // The stack's file at every scope since mode v2 stage 2 is settings.local.json; at project and user scope an older
     // install's rows still sit in settings.json until this run's settings pass carries them there, so both are judged.
     const files = ctx.args.scope === 'local' ? ['settings.local.json'] : ['settings.json', 'settings.local.json'];
@@ -1952,7 +1952,7 @@ function editDenyRule(p, platform = process.platform)
 /** @param {Ctx} ctx @param {Prepared} w @returns {{ dirs: string[], deny: string[] }} */
 function ancestorAccess(ctx, w)
 {
-    const layout = require('../../stack/hooks/layout.js');
+    const layout = require('../../stack/hooks/layout.mts');
     /** @param {Ignore[] | undefined} ignores */
     const docsRootIgnored = (ignores) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
     const ownMemory = layout.memoryDirsOf(ctx.projectRoot, { env: ctx.env });
@@ -2132,7 +2132,7 @@ function ruleNotes({ projectRoot, env = process.env })
     /** @param {string} f */
     const jsonOf = (f) => { try { return parseJson(fs.readFileSync(f, 'utf8')) || {}; } catch { return {}; } };
     const read = files.map(([f, abs]) => [f, jsonOf(abs ? f : path.join(projectRoot, f))]);
-    const lay = require('../../stack/hooks/layout.js');
+    const lay = require('../../stack/hooks/layout.mts');
     const offList = [env.ALFRED_CODE_HOOKS_OFF, lay.hooksOffOf(projectRoot, { env }), ...read.map(([, d]) => d.env?.ALFRED_CODE_HOOKS_OFF)];
     if (offList.join(',').split(',').some((h) => /^rules-session(\.js)?$/i.test(h.trim())))
         out.push('rules-session is named in the off-list - it carries the project\'s rules and still runs; leave a rule out with ignore rule');

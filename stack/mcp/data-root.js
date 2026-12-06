@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 // THE PROJECT DATA ROOT - one folder, always `.alfred`, for what the stack keeps for a project: the docs, the hooks'
-// state and statistics (stack/hooks/layout.js) and the project's sensitive data. The ONE home of where each lives, read by
+// state and statistics (stack/hooks/layout.mts) and the project's sensitive data. The ONE home of where each lives, read by
 // the installer, init's plan, the preflight and the hooks, so none can disagree.
 //
 //   An install from before 3.11.0 could name another folder (a settings key, a stamp line). `dataRootOf` below is the
@@ -118,7 +118,7 @@ function readRootLine(stampText)
     return checkDataPath(raw).ok ? raw : '';
 }
 // Two root names are one folder when both exist and resolve to the same place, else when they spell the same - without
-// case where the disk has none (the rule layout.js uses for its chain keys).
+// case where the disk has none (the rule layout.mts uses for its chain keys).
 /** @param {string} projectDir @param {string} a @param {string} b @returns {boolean} */
 function sameRoot(projectDir, a, b)
 {
@@ -194,7 +194,7 @@ function findSecretsFile(projectDir, root = DATA_ROOT_DEFAULT)
 // index, browser profiles holding session cookies, a memory database) - EXCEPT the docs, which follow
 // ALFRED_CODE_DOCS_VERSIONING. `local` keeps them out too; `git` (and a mode nobody has set yet) re-includes the docs
 // folder and keeps out only the two machine-local files under it - the hooks' state and ledgers sit beside the docs
-// since 2.8.0 (`state/`, `statistics/`, stack/hooks/layout.js), which `/*` keeps out. A bare `*` would hide the docs from git under `git`,
+// since 2.8.0 (`state/`, `statistics/`, stack/hooks/layout.mts), which `/*` keeps out. A bare `*` would hide the docs from git under `git`,
 // `git check-ignore` would then answer yes for them, and the versioning seed would read every fresh project as
 // `local`. The file re-includes ITSELF, so it is committed and a teammate's clone has it. The header line marks it as the stack's: any other text is the project's own and is left alone. One home,
 // read by the installer (docs.ensureDataIgnore) and by the sensitive-data move (ensureRootIgnore).
@@ -262,7 +262,7 @@ function ensureRootIgnore({ projectDir, root, env = process.env })
     const docsPath = settingFrom({ env, projectDir, suffix: 'DOCS_PATH' }) || `${root}/docs`;
     // The docs mode is one of the stack's variables (D4): the hooks' loader reads it, the project's .variables first.
     let mode = '';
-    try { mode = String(require(path.join(__dirname, '..', 'hooks', 'layout.js')).variablesOf(projectDir, { env }).values.ALFRED_CODE_DOCS_VERSIONING || '').trim().toLowerCase(); }
+    try { mode = String(require(path.join(__dirname, '..', 'hooks', 'layout.mts')).variablesOf(projectDir, { env }).values.ALFRED_CODE_DOCS_VERSIONING || '').trim().toLowerCase(); }
     catch { /* no loader beside it: the committed shape */ }
     fs.mkdirSync(base, { recursive: true });
     // `wx`: another run at the same moment may have written it - its file stands.

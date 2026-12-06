@@ -906,7 +906,7 @@ function ledgerRow(payload: Payload, prelude: Prelude | null, fields: LedgerFiel
         if (prelude && prelude.neverSetUp && prelude.neverSetUp()) return;
         const envOf = prelude && prelude.envOf ? prelude.envOf : (env: Record<string, string | undefined>, k: string) => env[`ALFRED_CODE_${k}`];
         const root = process.env.CLAUDE_PROJECT_DIR || (typeof payload.cwd === 'string' && payload.cwd) || process.cwd();
-        const dir = (() => { try { const layout = require('./layout.js') as typeof import('./layout.js'); return layout.statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, envOf(process.env, 'DOCS_PATH') || '.alfred/docs', 'hook-blocks'); } })();
+        const dir = (() => { try { const layout = require('./layout.mts') as typeof import('./layout.mts'); return layout.statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, envOf(process.env, 'DOCS_PATH') || '.alfred/docs', 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
             ts: new Date().toISOString(), hook: `${SELF}.js`, event: payload.hook_event_name || '', tool: String(payload.tool_name || ''), ...fields,

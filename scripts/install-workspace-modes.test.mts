@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
 import * as modesModule from './install/modes.mts';
 import settingsModule from './install/settings.js';

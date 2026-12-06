@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 import modelWindows from '../stack/hooks/model-windows.json' with { type: 'json' };
 import * as rt from './install/runtime.mts';
 import { seedRun, POSIX_ONLY, releaseExport, skipWithout } from './seed-sandbox.mts';

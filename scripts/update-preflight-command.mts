@@ -786,7 +786,7 @@ function main(): void
     // Since 3.0.0 the stack's variables sit in <data root>/.variables (spec D5): an env detect on one of them reads the
     // project's own files through the hooks' loader too, so a key only .variables holds still fires its migration.
     const loaded = accountDir || arg('--settings') ? null
-        : { env: (require('../stack/hooks/layout.js') as LayoutModule).variablesOf(path.resolve(root), { env: {}, layers: 'files', dataRoot: dataRootNow(root, stampFile) }).values };
+        : { env: (require('../stack/hooks/layout.mts') as LayoutModule).variablesOf(path.resolve(root), { env: {}, layers: 'files', dataRoot: dataRootNow(root, stampFile) }).values };
     let fired = 0;
     for (const e of entries)
     {

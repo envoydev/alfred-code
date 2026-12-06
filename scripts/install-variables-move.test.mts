@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import layoutLib from '../stack/hooks/layout.js';
+import * as layoutLib from '../stack/hooks/layout.mts';
 import dataRootLib from '../stack/mcp/data-root.js';
 import environmentJson from '../meta/environment.json' with { type: 'json' };
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };

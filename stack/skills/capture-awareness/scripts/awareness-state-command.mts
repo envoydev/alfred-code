@@ -197,7 +197,7 @@ const RELATED_DOC = 'RELATED-PROJECTS-AWARENESS.md';
 const USER_DOC = 'USER-AWARENESS.md';
 const MAP_DOC = 'ARCHITECTURE-AWARENESS.md';
 // The run book's two names: RUN-AND-DEBUG-AWARENESS.md since the 2026-10-29 split, PROJECT-AWARENESS.md before an update
-// renames it - the first that exists, else the first (layout.js runBookKey answers the same; a test holds them equal).
+// renames it - the first that exists, else the first (layout.mts runBookKey answers the same; a test holds them equal).
 export const RUN_BOOK_NAMES: [string, string] = ['RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md'];
 export const runBookOf = (docsDir: string): string => RUN_BOOK_NAMES.find((n) => statOf(path.join(docsDir, AWARENESS_DIR, n))) || RUN_BOOK_NAMES[0];
 // The project part's byte budgets (spec 1.4): warned past, never trimmed.

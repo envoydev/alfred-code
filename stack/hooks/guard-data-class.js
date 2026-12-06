@@ -736,7 +736,7 @@ function relativeTo(root, file) {
 function listFileOf(root) {
   let dataRoot = '.alfred';
   try {
-    dataRoot = require('./layout.js').dataRoot();
+    dataRoot = require('./layout.mts').dataRoot();
   } catch {
     /* the default data root */
   }
@@ -750,7 +750,7 @@ function listFileOf(root) {
 function sessionStores(root) {
   let dataRoot = '.alfred';
   try {
-    dataRoot = require('./layout.js').dataRoot();
+    dataRoot = require('./layout.mts').dataRoot();
   } catch {
     /* the default data root */
   }
@@ -927,7 +927,7 @@ function writeLedger(ctx, outcome) {
   try {
     let dir;
     try {
-      dir = require('./layout.js').statsPath(ctx.root, ['hook-blocks']);
+      dir = require('./layout.mts').statsPath(ctx.root, ['hook-blocks']);
     } catch {
       dir = path.resolve(ctx.root, '.alfred', 'statistics', 'hook-blocks');
     }

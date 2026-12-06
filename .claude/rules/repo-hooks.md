@@ -71,7 +71,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   writer re-spells a stored one, and `selection.js` keeps it out of every hook name and selection line.
   3.11.0's scoring rename leaves six old-name readers, each marked `until 4.0.0` so 4.0.0 finds them with one grep
   (the sixth, `scripts/install/workspace.js envPlan`, judges a 2.12 settings key under its new name before the rename pass):
-  `layout.js OLD_KEYS` (the four variables), the `guard-answer:scorer` / `guard-answer:scoring` (now `communication-reminder:scoring`) and `guard-stop-contract:scorer` rows of
+  `layout.mts OLD_KEYS` (the four variables), the `guard-answer:scorer` / `guard-answer:scoring` (now `communication-reminder:scoring`) and `guard-stop-contract:scorer` rows of
   `HOOK_RENAMED`, `hook-prelude.js SCORING_SKILLS` with `STACK_RE` (a copy, a typed stack and a run under the old skill
   name), the `SETTINGS_PATH` mark in `scripts/install/stamp.js`, and `alfred-code.js dropOldScoringState` (the dead
   session state an update removes). AN ASK NOBODY ANSWERED (ruling S3, 2026-10-20): Claude Code 2.1.304 closes an AskUserQuestion left idle past
@@ -843,7 +843,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   - `guard-unapproved-dispatch.js` (PreToolUse `Task|Agent|SendMessage`, `SubagentStart`, `SubagentStop`) - blocks an `*-implementer` dispatch (bare or
     `alfred-code:`-prefixed; a foreign plugin's is not the flow's seat) without its plan's gate file (written on explicit approval or an AUTO waiver) -
     PER PLAN since 2.8.0 (spec Part 4, the user's ruling of 2026-10-20: two sessions on two plans shared one stamp): the brief
-    names its plan on a `plan: <plan id>` line (`layout.js planIdOf`: a path or `.md` name reduced to its basename, an
+    names its plan on a `plan: <plan id>` line (`layout.mts planIdOf`: a path or `.md` name reduced to its basename, an
     invalid id denied as `implementer-bad-plan-id`), and only `<data root>/state/approvals/<plan id>/APPROVAL`
     (`approvalPath`) passes it, or a live root `AUTO` (auto-mode's, a solve flow's typed waiver); a root `APPROVED` passes
     only a brief with no `plan:` line - a pre-2.8.0 skill copy's, for the 2.x line. The generic rule, the timeout-write
@@ -873,7 +873,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     file no evidence; a session-named AUTO, `APPROVED` and the plan stamps are untouched. PF1 (3.12): the plans come
     from `layout.planFiles`, so a plan folder spends the waiver through its `status.json` - `completedAt` set, the file
     newer than the stamp and at most `SPENT_SCAN_BYTES` - and an unreadable one is no evidence (R31); the flat
-    `Completed:` read is the marked flat branch, and an older `layout.js` copy keeps the flat loop.
+    `Completed:` read is the marked flat branch, and an older `layout.mts` copy keeps the flat loop.
     Its `no-execution-verdict` probe (audit 2026-10-10) was dropped in the deep hooks review 2026-10-16: 85 rows nobody
     read, and an 8MB transcript read on every main-session Agent call (+23ms on a 226MB transcript).
     A diagnoser CALLER (the payload's `agent_type`, bare or house-prefixed) dispatches only `evidence-gatherer` -
@@ -1673,7 +1673,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     2026-11-25 no `GUARD-OFF-ALLOW` receipt is read). On win32 the off-list key is read in any letter case (the environment is case-insensitive there,
     so `alfred_code_hooks_off` is the same variable - review fix pass run B m8). Watched files: the project's
     `.claude/settings.json` and `settings.local.json`, the repository
-    root's `settings.local.json` (`layout.js localSettingsFile`, Claude Code 2.1.211+), the account's `settings.json`
+    root's `settings.local.json` (`layout.mts localSettingsFile`, Claude Code 2.1.211+), the account's `settings.json`
     (`CLAUDE_CONFIG_DIR`, else `~/.claude`), the managed file and its `managed-settings.d/*.json`. Judged on every route:
     a file tool and a filesystem server on the file they leave (JSONC, a BOM and trailing commas forgiven; a fragment or
     an Edit Claude Code may still apply another way by the names it adds), a shell write to a watched file on the JSON it
@@ -1700,7 +1700,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     (`ALFRED_CODE_HOOKS_VIA_PLUGIN=false`) is untouched: the installer writes both through its own process, and with no
     plugin root the copy IS the guard. It holds under every stand-down - the csv (one naming this guard would open the protective ones), the
     `minimal` profile, a Cursor payload and a repo never set up, which writes no block row (R86).
-    Removing a guard from the list, a guard already listed and any other key pass. Not read: `.variables` (layout.js never
+    Removing a guard from the list, a guard already listed and any other key pass. Not read: `.variables` (layout.mts never
     reads the off-list there, D7) and a workspace member's files (they hand down `<hook>:<part>` entries only, and no
     protective guard has a part). THE PLUGIN SWITCH-OFF (SYS-01b; a side agent's note, the user's design of 2026-11-03):
     `enabledPlugins` holding the core (`alfred-code@<key>`) at `false` in a watched file, or a watched file that enabled it
@@ -1971,7 +1971,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     held), `.claude/` and `.git/`. It holds with nobody at the terminal - it asks nothing, it hands content over - writes one
     block row per hold (`kind` `code`, `git` or `git+code`), and fails open: malformed state reads as no record and is
     rewritten.
-  - A workspace child's start and writes (release 3, 2026-10-27; `layout.js` resolves every path, the switch at `0`
+  - A workspace child's start and writes (release 3, 2026-10-27; `layout.mts` resolves every path, the switch at `0`
     turns all of it off). `docs-session.js` names each linked ancestor whose docs root holds a domain, nearest first -
     `Workspace root docs (read-only): <abs docs root> - <areas>`, the areas by `docs.js domains()`'s rule - in the main
     session only, and in a child with no domain of its own too; `ignore docs root` here or in a nearer member drops it.

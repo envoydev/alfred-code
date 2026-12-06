@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tree, session, encode, gitEnv, type Tree, type TreeEntry, type TreeSpec } from './usage-fixture.mts';
-import layout from '../stack/hooks/layout.js';
+import * as layout from '../stack/hooks/layout.mts';
 
 import { usageScope, sessionsDirOf } from './usage-scope.mts';
 

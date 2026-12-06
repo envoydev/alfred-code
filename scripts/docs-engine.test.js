@@ -2276,7 +2276,7 @@ test('status reports overlays stranded by committing a previously ignored docs r
 });
 
 // The engine's log is a ledger like hook-blocks and tools-usage: since 2.8.0 all three live in the data root's
-// statistics/ (stack/hooks/layout.js), never committed - a project that commits .claude/ accumulated it in git once.
+// statistics/ (stack/hooks/layout.mts), never committed - a project that commits .claude/ accumulated it in git once.
 test('the engine log lands under the data root\'s statistics/, beside hook-blocks', () => {
   const r = repo({ docsPath: 'docs', files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {

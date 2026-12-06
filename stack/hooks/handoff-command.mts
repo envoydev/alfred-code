@@ -1,7 +1,7 @@
 // handoff.js - THE SEATS' HANDOFF BUS (an engine copied beside docs.js, not wired; 2026-10-24, the user's ruling that the
 // stack depends on no MCP server - the bus was memory-server rows tagged `handoff` before). One note per name, written
 // by the seat that owns it and read by the next seat of the same run; the orchestrator counts and purges a feature's
-// notes at the close. Notes live under the MAIN checkout's <data root>/state/handoff/<feature>.jsonl (layout.js
+// notes at the close. Notes live under the MAIN checkout's <data root>/state/handoff/<feature>.jsonl (layout.mts
 // projectRootOf), so a seat in a linked worktree writes where the next one reads; state/ is never committed.
 //   node .claude/hooks/handoff.js put <feature>/<contract_version>/<seat>[/<task>] --text '<the note>'
 //                                                                                    stdin is read where --text is absent
@@ -15,7 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import layout from './layout.js';
+import * as layout from './layout.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./handoff.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 

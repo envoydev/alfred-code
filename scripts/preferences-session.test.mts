@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
-import layoutLib from '../stack/hooks/layout.js';
+import * as layoutLib from '../stack/hooks/layout.mts';
 
 isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
@@ -756,7 +756,7 @@ test('PF-4: with no seed beside the hook (a copy route without the skill), only 
     {
         const dir = path.join(p.root, '.claude', 'hooks');
         fs.mkdirSync(dir, { recursive: true });
-        for (const f of ['preferences-session.js', 'layout.js', 'workspace-file.mts', 'shell-writes.js', 'hook-prelude.js']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+        for (const f of ['preferences-session.js', 'layout.mts', 'workspace-file.mts', 'shell-writes.js', 'hook-prelude.js']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
         const text = reason(p.hook(bash('git commit -m x', sid()), {}, path.join(dir, 'preferences-session.js')));
         const othersAt = text.indexOf('The other entries');
         assert.ok(othersAt > text.indexOf('Do NOT commit or push'), text);
@@ -1403,7 +1403,7 @@ test('a quality run is read by its part: code and the chain review, architecture
     const p = project();
     try
     {
-        const layout = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
+        const layout = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
         const marks = (s: string) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         const who = { agent_id: 'a1', agent_type: 'alfred-code:architecture-analyzer' };
         const archPush = (s: string) => String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, ...who })).additionalContext || '');
@@ -1436,7 +1436,7 @@ test('R124: a typed capture-quality expansion carrying only the prompt reads its
     const p = project();
     try
     {
-        const layout = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
+        const layout = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
         const marks = (s: string) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         for (const [prompt, part] of [['/capture-quality code', 'code-quality'], ['/capture-quality --mode-x coverage', 'test-coverage-quality'], ['/capture-quality', 'chain']])
         {
@@ -2005,7 +2005,7 @@ test('start: docs with a stale value names /alfred-code:update', (t) =>
     try
     {
         // The stack wrote it - its stamp row vouches - so the update re-points it.
-        p.write('.claude/alfred-code.stamp', `managed-settings: settings.local.json:autoMemoryDirectory=${(require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).memoryRowHash(OLD_PLACE, p.root)}\n`);
+        p.write('.claude/alfred-code.stamp', `managed-settings: settings.local.json:autoMemoryDirectory=${(require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).memoryRowHash(OLD_PLACE, p.root)}\n`);
         const lines = memoryLine(p.start());
         assert.deepStrictEqual(lines, [`Memory: docs mode, but autoMemoryDirectory points at ${OLD_SHOWN} here, so Claude's own memory is not in ${DOCS_MEMORY}/ this session - /alfred-code:update re-points it.`]);
         t.diagnostic(`stale line: ${lines[0]?.length} chars`);

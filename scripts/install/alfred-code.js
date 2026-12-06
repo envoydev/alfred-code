@@ -135,7 +135,7 @@ const RETIRED_DENY = [
 // skill and seat bodies run `node .claude/hooks/docs.js`, and the history start block
 // points at `node .claude/hooks/history.js rulings`; the plan skills write a plan folder's status.json through
 // `node .claude/hooks/plan-status.js` (PF1).
-const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.js', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json'];
+const HOOK_ENGINES = ['docs.js', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json'];
 // I12: the serena context the full copy route copied into the project's .claude up to 2.10.0 - no run copies it now,
 // so the ledger prunes an unchanged copy (pruneDroppedCopies).
 const NAV_CONTEXT = 'navigation-context.yml';
@@ -1233,7 +1233,7 @@ function variablesStep(ctx)
     ctx.variablesFile = file;
 }
 let layoutModule = null;
-const layout = () => (layoutModule ??= require('../../stack/hooks/layout.js'));
+const layout = () => (layoutModule ??= require('../../stack/hooks/layout.mts'));
 
 // The project's sensitive data exists from the first install on (data-root.js ensureSensitiveFile): one comment line,
 // written only where git keeps it out; a store git would commit is said, never made.

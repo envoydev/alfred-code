@@ -15,7 +15,7 @@ import type { Dirent } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import layout from '../stack/hooks/layout.js';
+import * as layout from '../stack/hooks/layout.mts';
 import { STORES, eachLine, toPosix, isDir, listDir, sidDir } from './collect-stores.mts';
 import * as privacy from './collect-privacy.mts';
 

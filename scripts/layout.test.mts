@@ -1,24 +1,20 @@
-// @ts-check
-'use strict';
-// stack/hooks/layout.js - the one home of the 2.8.0 layout: the state, statistics and work paths, the
+// stack/hooks/layout.mts - the one home of the 2.8.0 layout: the state, statistics and work paths, the
 // pre-2.8.0 ones a reader still falls back to for the 2.x line, and the move map the installer applies.
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { LayoutMove } from '../stack/hooks/layout.mts';
 
-/** @typedef {{ from: string, base?: string, to?: string }} Move */
 
-const LAYOUT = path.join(__dirname, '..', 'stack', 'hooks', 'layout.js');
-const layout = require(LAYOUT);
+const require = createRequire(import.meta.url);
+const LAYOUT = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.mts');
+const layout = require(LAYOUT) as typeof import('../stack/hooks/layout.mts');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'alfred-layout-'));
-/**
- * @param {string} file
- * @param {string} [text]
- */
-const put = (file, text = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const put = (file: string, text: string = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
 test('dataRoot is .alfred: a relative value and an empty one read as unset, an absolute one is normalized', () =>
 {
@@ -116,53 +112,52 @@ test('approvalPath puts a plan\'s stamp in its own folder; approvalStamps lists 
     put(layout.approvalPath(root, 'search', {}), 'APPROVED search - "go"\n');
     fs.mkdirSync(path.join(root, '.alfred', 'state', 'approvals', 'empty'), { recursive: true });
     put(path.join(root, '.alfred', 'state', 'approvals', 'COMMIT-GATE'), 'x');
-    const listed = layout.approvalStamps(root, {}).map((/** @type {string} */ f) => path.relative(path.join(root, '.alfred', 'state', 'approvals'), f).split(path.sep).join('/'));
+    const listed = layout.approvalStamps(root, {}).map((f: string) => path.relative(path.join(root, '.alfred', 'state', 'approvals'), f).split(path.sep).join('/'));
     assert.deepStrictEqual(listed, ['APPROVAL', 'cart/APPROVAL', 'search/APPROVAL']);
 });
 
 test('LAYOUT_MOVES is the spec\'s move map, frozen', () =>
 {
-    const froms = layout.LAYOUT_MOVES.map((/** @type {Move} */ m) => m.from).sort();
+    const froms = layout.LAYOUT_MOVES.map((m) => m.from).sort();
     assert.deepStrictEqual(froms, ['.branches', 'architecture', 'cross-project-tasks', 'diagnoses', 'docs-log.jsonl', 'flow', 'history', 'hook-blocks', 'loops', 'plans', 'quality/test-coverage', 'related-context', 'specs', 'test-coverage', 'tools-usage', 'tutorial', 'usage-report']);
     assert.ok(Object.isFrozen(layout.LAYOUT_MOVES));
-    const by = Object.fromEntries(layout.LAYOUT_MOVES.map((/** @type {Move} */ m) => [m.from, m]));
-    assert.strictEqual(by.flow.split, 'flow');
-    assert.deepStrictEqual([by.history.base, by.history.to], ['data', 'state/history']);
-    assert.deepStrictEqual([by['related-context'].base, by['related-context'].to], ['docs', 'work/cross-project-tasks']);
+    const by: Record<string, Readonly<LayoutMove> | undefined> = Object.fromEntries(layout.LAYOUT_MOVES.map((m) => [m.from, m]));
+    assert.strictEqual(by.flow?.split, 'flow');
+    assert.deepStrictEqual([by.history?.base, by.history?.to], ['data', 'state/history']);
+    assert.deepStrictEqual([by['related-context']?.base, by['related-context']?.to], ['docs', 'work/cross-project-tasks']);
     // capture-quality (2026-10-29): both coverage homes go to quality/, the 2.8 row first so its doc wins, one frozen rename map
     const rename = { 'COVERAGE.md': 'COVERAGE-QUALITY.md', raw: 'coverage-raw' };
     for (const from of ['quality/test-coverage', 'test-coverage'])
     {
-        assert.deepStrictEqual([by[from].base, by[from].to, by[from].rename], ['docs', 'quality', rename], from);
-        assert.ok(Object.isFrozen(by[from].rename), `${from}: its rename map is frozen`);
+        assert.deepStrictEqual([by[from]?.base, by[from]?.to, by[from]?.rename], ['docs', 'quality', rename], from);
+        assert.ok(Object.isFrozen(by[from]?.rename), `${from}: its rename map is frozen`);
     }
-    const order = layout.LAYOUT_MOVES.map((/** @type {Move} */ m) => m.from);
+    const order = layout.LAYOUT_MOVES.map((m) => m.from);
     assert.strictEqual(order.indexOf('quality/test-coverage') + 1, order.indexOf('test-coverage'), 'the 2.8 row sits right before the older one');
-    assert.strictEqual(by['.branches'].removeIfEmpty, true);
+    assert.strictEqual(by['.branches']?.removeIfEmpty, true);
     // the capture-awareness merge (2026-10-29): the map's row is lint 65's alone - docs.migrateArchitecture moves the folder
-    assert.deepStrictEqual([by.architecture.base, by.architecture.to, by.architecture.rename, by.architecture.lintOnly], ['docs', 'awareness', layout.ARCH_RENAME, true]);
+    assert.deepStrictEqual([by.architecture?.base, by.architecture?.to, by.architecture?.rename, by.architecture?.lintOnly], ['docs', 'awareness', layout.ARCH_RENAME, true]);
 });
 
 test('the module loads with nothing beside it', () =>
 {
     const dir = tmp();
-    fs.copyFileSync(LAYOUT, path.join(dir, 'layout.js'));
+    fs.copyFileSync(LAYOUT, path.join(dir, 'layout.mts'));
     fs.copyFileSync(path.join(path.dirname(LAYOUT), 'workspace-file.mts'), path.join(dir, 'workspace-file.mts'));
-    const loaded = require(path.join(dir, 'layout.js'));
+    const loaded = require(path.join(dir, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
     assert.strictEqual(typeof loaded.findState, 'function');
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('LAYOUT_MOVES moves the old tutorial folder to explanations (item 6)', () =>
 {
-    assert.ok(layout.LAYOUT_MOVES.some((/** @type {Move} */ m) => m.from === 'tutorial' && m.base === 'docs' && m.to === 'explanations'));
+    assert.ok(layout.LAYOUT_MOVES.some((m) => m.from === 'tutorial' && m.base === 'docs' && m.to === 'explanations'));
 });
 
 // The run book's key (spec 2026-10-29 section 3): the new name wins, the old one is read only while it is alone.
 test('runBookKey in its five states', () =>
 {
-    /** @type {[string[], string][]} */
-    const states = [
+    const states: [string[], string][] = [
         [['RUN-AND-DEBUG-AWARENESS'], 'RUN-AND-DEBUG-AWARENESS'],
         [['PROJECT-AWARENESS'], 'PROJECT-AWARENESS'],
         [['RUN-AND-DEBUG-AWARENESS', 'PROJECT-AWARENESS'], 'RUN-AND-DEBUG-AWARENESS'],
@@ -176,8 +171,8 @@ test('runBookKey in its five states', () =>
         assert.strictEqual(layout.runBookKey(dir), want, `with ${files.join(' + ') || 'neither'}`);
         fs.rmSync(dir, { recursive: true, force: true });
     }
-    const docsPath = require.resolve(path.join(path.dirname(LAYOUT), 'docs.js'));
-    assert.ok(!require.cache[docsPath], 'layout.js answers without loading the docs engine');
+    const docsPath = createRequire(import.meta.url).resolve(path.join(path.dirname(LAYOUT), 'docs.js'));
+    assert.ok(!createRequire(import.meta.url).cache[docsPath], 'layout.mts answers without loading the docs engine');
 });
 
 test('ARCH_RENAME is the map move, frozen', () =>
@@ -208,11 +203,7 @@ test('planFolderId: the plan id rule plus the two refusals a folder needs', () =
 
 test('planOf names the plan a path belongs to, by shape alone', () =>
 {
-    /**
-     * @param {string} dir
-     * @param {string} [sep]
-     */
-    const folder = (dir, sep = '/') => ({ id: 'csv', shape: 'folder', dir, md: `${dir}${sep}csv.md` });
+    const folder = (dir: string, sep: string = '/') => ({ id: 'csv', shape: 'folder', dir, md: `${dir}${sep}csv.md` });
     assert.deepStrictEqual(layout.planOf('.alfred/docs/work/plans/csv/csv.md'), folder('.alfred/docs/work/plans/csv'));
     assert.deepStrictEqual(layout.planOf('/p/api/.alfred/docs/work/plans/csv/status.json'), folder('/p/api/.alfred/docs/work/plans/csv'));
     assert.deepStrictEqual(layout.planOf('/p/x/plans/csv/scoring.json'), folder('/p/x/plans/csv'));
@@ -239,10 +230,10 @@ test('planFiles lists both shapes and skips what is no plan', () =>
     const later = new Date(Date.now() + 60000);
     fs.utimesSync(path.join(work, 'csv', 'status.json'), later, later);
     const got = layout.planFiles(root, {});
-    assert.deepStrictEqual(got.map((/** @type {{ id: string, shape: string }} */ p) => [p.id, p.shape]), [['csv', 'folder'], ['old-export', 'flat'], ['older', 'flat']]);
-    assert.deepStrictEqual([got[0].dir, got[0].md], [path.join(work, 'csv'), path.join(work, 'csv', 'csv.md')]);
-    assert.strictEqual(got[0].mtimeMs, fs.statSync(path.join(work, 'csv', 'status.json')).mtimeMs, 'the newer of the two');
-    assert.deepStrictEqual([got[1].dir, got[1].md], [null, path.join(work, 'old-export.md')]);
+    assert.deepStrictEqual(got.map((p: { id: string, shape: string }) => [p.id, p.shape]), [['csv', 'folder'], ['old-export', 'flat'], ['older', 'flat']]);
+    assert.deepStrictEqual([got[0]?.dir, got[0]?.md], [path.join(work, 'csv'), path.join(work, 'csv', 'csv.md')]);
+    assert.strictEqual(got[0]?.mtimeMs, fs.statSync(path.join(work, 'csv', 'status.json')).mtimeMs, 'the newer of the two');
+    assert.deepStrictEqual([got[1]?.dir, got[1]?.md], [null, path.join(work, 'old-export.md')]);
     assert.deepStrictEqual(layout.planFiles(path.join(root, 'absent'), {}), []);
     fs.rmSync(root, { recursive: true, force: true });
 });

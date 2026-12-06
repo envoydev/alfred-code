@@ -1,6 +1,6 @@
 // @ts-check
 'use strict';
-// layout.js's loader for the stack's variables (workspace roles and variables, D3 / D4): `<data root>/.variables` read
+// layout.mts's loader for the stack's variables (workspace roles and variables, D3 / D4): `<data root>/.variables` read
 // in one nearest-wins order - settings.local.json, the project's own file, the process env, then each linked member's
 // file while the switch is on - and applied once per process, so every envOf copy reads the winner unchanged.
 const test = require('node:test');
@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
-const layout = require('../stack/hooks/layout.js');
+const layout = require('../stack/hooks/layout.mts');
 const { putWorkspace } = require('./workspace-fixture.mts');
 
 const ROOT = path.join(__dirname, '..');

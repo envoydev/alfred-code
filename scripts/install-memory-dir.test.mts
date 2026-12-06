@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 import * as memoryDir from './install/memory-dir.mts';
 import stamp from './install/stamp.js';
 import { seedRun, POSIX_ONLY, plantOlderRoot } from './seed-sandbox.mts';

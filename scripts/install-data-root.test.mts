@@ -122,7 +122,7 @@ function twoZeroLayout(repo: string): null
     delete settings.env.ALFRED_CODE_DATA_PATH;
     settings.env.ALFRED_CODE_DOCS_PATH = '.claude/docs';
     // Before 3.0.0 the stack's variables sat in settings.json, ledgered there (workspace roles and variables, D5).
-    Object.assign(settings.env, ((require('../stack/hooks/layout.js') as LayoutApi).readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {});
+    Object.assign(settings.env, ((require('../stack/hooks/layout.mts') as LayoutApi).readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {});
     fs.writeFileSync(path.join(claude, 'settings.json'), JSON.stringify(settings, null, 2));
     const stampFile = path.join(claude, 'alfred-code.stamp');
     const stamp = readOk(stampFile)

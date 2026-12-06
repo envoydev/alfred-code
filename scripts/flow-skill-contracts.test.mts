@@ -135,7 +135,7 @@ test('I25: the four captures say where the docs land by the docs engine\'s own s
 
 // ---- I26: the APPROVAL stamp's protected-path sentence is gone ----------------------------------------------------
 // It was conditional on a docs root kept under .claude/. Since 2.8.0 the stamp lives in the data root's state/approvals/
-// (stack/hooks/layout.js), and the data root is never under .claude/ (data-root.js checkDataPath), so no stamp write is
+// (stack/hooks/layout.mts), and the data root is never under .claude/ (data-root.js checkDataPath), so no stamp write is
 // a protected-path write and the clause would send the model hunting for a prompt that never comes.
 const STAMP_SITES = [
     'stack/skills/loop-architecture-quality/SKILL.md', 'stack/skills/loop-code-quality/SKILL.md',

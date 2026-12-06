@@ -20,7 +20,7 @@ interface SpawnFailure { status?: number; stdout?: unknown; stderr?: unknown }
 const HOOKS_DIR = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 // Every hook the manifest wires, read from the manifest itself - a hand list drifted twice (it once said
 // 'fifteen' while the manifest held seventeen; no count is written here). The engines (docs.js, history.js,
-// layout.js, handoff.js) are copied beside them and never wired, so they carry no gate.
+// layout.mts, handoff.js) are copied beside them and never wired, so they carry no gate.
 const WIRED = [...new Set(loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')))];
 
 // A payload every hook parses without acting: a benign Bash read in the project root.
@@ -78,9 +78,9 @@ test('every wired hook carries the gate block, and the engines do not', () => {
         assert.ok(text.includes(`standDown('${hook}')`) || text.includes(`standDown('${hook}',`), `${hook} must name ITSELF in standDown`);
         assert.ok(text.includes('require.main === module') || /\bif \(IS_MAIN\)/.test(text), `${hook}'s gate must not fire when required by a test`);
     }
-    for (const engine of ['docs', 'history', 'layout', 'handoff'])
-        assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, engine + '.js'), 'utf8').includes('STACK HOOK GATES'),
-            `${engine}.js is an engine, never wired, so it carries no gate`);
+    for (const engine of ['docs.js', 'history.js', 'layout.mts', 'handoff.js'])
+        assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, engine), 'utf8').includes('STACK HOOK GATES'),
+            `${engine} is an engine, never wired, so it carries no gate`);
 });
 
 test('every wired hook stands down when the project still wires its copied twin', () => {

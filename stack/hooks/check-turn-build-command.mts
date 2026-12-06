@@ -246,10 +246,10 @@ export function stopCheck(rawPayload: unknown): StopResult
   const docs = path.resolve(root, envOf(process.env, 'DOCS_PATH') || '.alfred/docs');
   const sid = String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_');
   const name = `turn-check-${sid.replace(/[^A-Za-z0-9_-]/g, '_')}`;
-  // 2.8.0: session scratch, <data root>/state/sessions/ (layout.js); the marker a pre-2.8.0 hook left in <docs>/flow/ is
-  // still read once, and without layout.js beside this file flow/ stays the only home
+  // 2.8.0: session scratch, <data root>/state/sessions/ (layout.mts); the marker a pre-2.8.0 hook left in <docs>/flow/ is
+  // still read once, and without layout.mts beside this file flow/ stays the only home
   let layout: Layout | null = null;
-  try { layout = require('./layout.js') as Layout; } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+  try { layout = require('./layout.mts') as Layout; } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
   const legacy = path.join(docs, 'flow', name);
   const marker = layout ? layout.statePath(root, 'sessions', name) : legacy;
   const lastMarker = layout ? layout.findState(root, 'sessions', name) : legacy;

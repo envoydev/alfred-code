@@ -1173,7 +1173,7 @@ function shellFiles(token) {
   return [...new Set(/** @type {string[]} */ ([expanded, statFile(nativePath(String(token)))].filter(Boolean)))];
 }
 
-// The native realpath first, as secret-chain.mts and layout.js take it (a Windows 8.3 short name in one spelling and the
+// The native realpath first, as secret-chain.mts and layout.mts take it (a Windows 8.3 short name in one spelling and the
 // long name in the other matched no store); `realStrict` throws where the path does not exist.
 /** @param {string} p */
 const realStrict = (p) => { try { return fs.realpathSync.native(p); } catch { return fs.realpathSync(p); } };
@@ -1400,10 +1400,10 @@ function sensitiveFile(start = process.cwd()) {
   const root = dataRootRel();
   let places = [start];
   try {
-    const { projectRootOf } = require(pathMod.join(__dirname, 'layout.js'));
+    const { projectRootOf } = require(pathMod.join(__dirname, 'layout.mts'));
     const r = projectRootOf(start);
     places = [...new Set([r.checkout, r.project])];
-  } catch { /* no layout.js beside the hook: the start directory alone */ }
+  } catch { /* no layout.mts beside the hook: the start directory alone */ }
   // the checkout's own store before its main worktree's, `.secrets` before `.sensitive-data` in each
   const at = places.flatMap((p) => SECRET_FILES.map((name) => pathMod.join(p, ...root.split('/'), name)));
   return at.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || /** @type {string} */ (at[0]);
@@ -1984,7 +1984,7 @@ if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) de
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
-        const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+        const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
@@ -2023,7 +2023,7 @@ function ledgerRow(mode, detail) {
   if (unsetRepo) return;
   if (typeof payload.permission_mode === 'string' && payload.permission_mode) detail = { ...detail, permissionMode: payload.permission_mode };
   try {
-    const dir = (() => { try { return require('./layout.js').statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return pathMod.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return require('./layout.mts').statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return pathMod.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(pathMod.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
       ts: new Date().toISOString(), hook: pathMod.basename(__filename), event: payload.hook_event_name || payload.tool_name || '',
@@ -2355,7 +2355,7 @@ function shortLivedFetch(raw) {
 function shortLivedRow(links) {
   if (unsetRepo) return;
   try {
-    const dir = (() => { try { return require('./layout.js').statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return pathMod.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return require('./layout.mts').statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return pathMod.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(pathMod.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
       ts: new Date().toISOString(), hook: pathMod.basename(__filename), event: payload.hook_event_name || payload.tool_name || '',

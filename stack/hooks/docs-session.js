@@ -32,7 +32,7 @@ const os = require('os');
 const path = require('path');
 
 /** @typedef {typeof import('./docs.js')} Docs */
-/** @typedef {typeof import('./layout.js')} Layout */
+/** @typedef {typeof import('./layout.mts')} Layout */
 /** @typedef {typeof import('./shell-writes.js')} ShellReader */
 /** @typedef {import('child_process').ExecFileSyncOptionsWithBufferEncoding} GitOptions */
 /** @typedef {'block' | 'gate' | 'ask'} Part The switchable parts of this hook. */
@@ -146,13 +146,13 @@ try { partOff = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-
 /** @param {Part} part */
 const docsOff = (part) => partOff('docs-session', part);
 
-// layout.js's reader when it is beside this file; an older copy route without layout.js reads the fixed root itself.
+// layout.mts's reader when it is beside this file; an older copy route without layout.mts reads the fixed root itself.
 const docsRootEnv = () => (layout && typeof layout.docsRoot === 'function' ? layout.docsRoot() : envOf(process.env, 'DOCS_PATH') || '.alfred/docs');
-// 2.8.0: the hooks' state lives under <data root>/state/ (layout.js); the pre-2.8.0 <docs-path>/flow/ is still read for
-// the 2.x line, and is the only path when layout.js is not beside this file.
+// 2.8.0: the hooks' state lives under <data root>/state/ (layout.mts); the pre-2.8.0 <docs-path>/flow/ is still read for
+// the 2.x line, and is the only path when layout.mts is not beside this file.
 /** @type {Layout | null} */
 let layout = null;
-try { layout = require('./layout.js'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+try { layout = require('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 const MAX_HOLDS = 2;
 const COMPACT_NOTE_IDS = 6;
 const INLINE_CHARS = 3000;
@@ -505,7 +505,7 @@ function asFileTool(input) {
   return as('Bash', { command: `mv -- ${shellQuoted(args.source)} ${shellQuoted(args.destination)}` });
 }
 // One log file holds every session's rows, and two sessions interleave in it, so each row carries the id that
-// tells them apart. It lives beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.js) -
+// tells them apart. It lives beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.mts) -
 // every ledger in this stack does, never committed; before 2.8.0, under the docs root, which is still read.
 /** @param {string} root @returns {string[]} */
 const planDirsOf = (root) => (layout ? layout.planDirs(root) : [path.resolve(root, docsRootEnv(), 'plans')]);
@@ -821,10 +821,10 @@ function sweepStrandedRoot(root) {
     if (tracked.length) return null;
   } catch { /* no repo: nothing is tracked */ }
   let files = 0;
-  // Where a stranded entry goes: its 2.8.0 home (layout.js) - a receipt in state/approvals/, other flow/ scratch in
+  // Where a stranded entry goes: its 2.8.0 home (layout.mts) - a receipt in state/approvals/, other flow/ scratch in
   // state/sessions/, a session record in state/history/, a ledger in statistics/ - read the way the hooks read it
   // (findState / findStats: the live copy a pre-2.8.0 docs root still holds wins), so the fold never writes the docs root's
-  // retired flow/ or hook-blocks/. Without layout.js beside this hook, the pre-2.8.0 docs root as before.
+  // retired flow/ or hook-blocks/. Without layout.mts beside this hook, the pre-2.8.0 docs root as before.
   /** @param {string | null | undefined} top @param {string} name @returns {string} */
   const homeOf = (top, name) => {
     if (!layout) return path.join(to, ...(top ? [top] : []), name);
@@ -851,7 +851,7 @@ function sweepStrandedRoot(root) {
   return files;
 }
 
-// 2.8.0: the records and pointers are session scratch, <data root>/state/sessions/ (layout.js); one an older hook left
+// 2.8.0: the records and pointers are session scratch, <data root>/state/sessions/ (layout.mts); one an older hook left
 // in the pre-2.8.0 <docs-path>/flow/ is still read, so a session it started keeps its record.
 // workspace.json design, Section 1: each workspace record the chain read as not valid JSON - this project's own, a parent's,
 // or the main checkout's for a linked worktree - named once at the main session's start, its path from this project.
@@ -1440,7 +1440,7 @@ function scratchOnly(command, root, cwd) {
 // B16 (session audit 2026-11-27, S13 and S15): the plugin's own state - the data root, `.alfred/`, apart from its docs root, which
 // holds the user's own docs (`layout.underStateOnly`, as rules-summary.mts reads it) - is no project change. A write whose targets all
 // sit there draws no docs hold, and no path rule attaches to it. A target that is the unknown-write marker, or empty, is never
-// state; a copy with no layout.js, or an older one with no `underStateOnly`, reads none as state.
+// state; a copy with no layout.mts, or an older one with no `underStateOnly`, reads none as state.
 /** @param {unknown} targets @param {string} root @returns {boolean} */
 function pluginStateOnly(targets, root) {
   if (!layout || typeof layout.underStateOnly !== 'function' || !Array.isArray(targets) || !targets.length) return false;
@@ -1762,7 +1762,7 @@ function stampedPlanWrite(input, root) {
   const t = input.tool_input || {};
   /** @param {string} p @returns {string} */
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
-  // work/plans/ since 2.8.0, the legacy plans/ until an update moves it (layout.js planDirs)
+  // work/plans/ since 2.8.0, the legacy plans/ until an update moves it (layout.mts planDirs)
   const plansDirs = planDirsOf(root).map(real);
   /** @param {string} abs @returns {boolean} */
   const isPlan = (abs) => /\.md$/i.test(abs) && plansDirs.includes(real(path.dirname(abs)));

@@ -25,7 +25,7 @@ The stores and what each holds, where the docs root and the data root live, and 
     names them for a stated preference (`/capture-preferences`).
   - The seats' HANDOFF bus (`stack/hooks/handoff.js`, an engine copied beside `docs.js`) - one note per
     `<feature>/<contract_version>/<seat>[/<task>]`, in `<data root>/state/handoff/<feature>.jsonl` of the MAIN checkout
-    (`layout.js projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
+    (`layout.mts projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
     the run's close, never committed - the EPHEMERAL bus, never a place for what should outlast the run.
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
     each session did and what the user ruled, script-written, read back at the next start on the same branch - a
@@ -46,7 +46,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   the project's own, keeps its own (`docs.ensureDocsIgnore`, never under `.claude/`). `local` keeps the whole docs root out of
   git, `git` commits it but for the run book's old `credentials.local.env`, the awareness inventory and the hooks' pre-2.8.0
   state homes, which a session started before the update still writes and an unanswered hand-set root keeps (`data-root.js
-  DOCS_STATE_IGNORE`; the temp-project matrix of 2026-10-21 found them visible to git once dropped). The hooks' machine state and ledgers left the docs root in 2.8.0 (`stack/hooks/layout.js`):
+  DOCS_STATE_IGNORE`; the temp-project matrix of 2026-10-21 found them visible to git once dropped). The hooks' machine state and ledgers left the docs root in 2.8.0 (`stack/hooks/layout.mts`):
   `<data root>/state/` (approvals, session scratch, history) and `<data root>/statistics/` (block, tool-usage and docs ledgers,
   the usage audit's reports and raw transcript copies), both under the data root's `/*`, so never committed whatever the
   versioning; `docs.migrateLayout` moves an older project's folders there on update, file by file, `git mv` where tracked, a
@@ -82,14 +82,14 @@ The stores and what each holds, where the docs root and the data root live, and 
 - **One data root for the project's data, always `.alfred`** (2.1.0, the user's decision of 2026-09-29; fixed by the
   user's ruling of 2026-11-11, so no settings file names a path) - `.alfred` at the project root, beside `.claude/`.
   A RUNTIME reader (a hook, a copied engine, a skill script, a repo tool) answers `.alfred` and reads no settings
-  file; the env reader `layout.js dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
+  file; the env reader `layout.mts dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
   `ALFRED_CODE_DATA_PATH` (a test harness's scratch) and reads every relative value as `.alfred`. The INSTALLER
   SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.js`, `init-plan.js`,
   `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.js dataRootOf({ projectDir, stampFile })`:
   it reads no env and finds a folder an EARLIER release left elsewhere - named by the key in either settings file or
   the stamp's `data-root:` line, and holding a stack entry (`ROOT_ENTRIES`) - so the mover can bring it in (THE MOVE
   below). The root holds the docs (`<root>/docs`), the hooks' state and ledgers (`<root>/state`, `<root>/statistics`,
-  `stack/hooks/layout.js`), the stack's variables (`<root>/.variables`, 3.0.0: every catalog `ALFRED_CODE_*` key but
+  `stack/hooks/layout.mts`), the stack's variables (`<root>/.variables`, 3.0.0: every catalog `ALFRED_CODE_*` key but
   the guard key `HOOKS_OFF`, which stays in the settings files; written by the installer and
   `scripts/variables.js set`, ledgered as `.variables` rows; tracked by git at project and user scope, whose
   `<root>/.gitignore` carries `!/.variables` - D6, `data-root.js dataIgnoreText` - and kept out at local scope; the
@@ -118,7 +118,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   under `.claude`, ledgered as the `managed-files` row `.gitignore`, taken back at another scope and by uninstall) and
   the stack's own line leaves `.git/info/exclude` (`git-hygiene.js rewriteOwnLine`, `drop`). WORKSPACE VERSIONING
   (D1-D7, `scripts/install/versioning/`, `agent-folders/`): `ALFRED_CODE_DOCS_VERSIONING` is read through the workspace
-  chain, so a linked child with no value of its own inherits the nearest member's (`stack/hooks/layout.js`: it left
+  chain, so a linked child with no value of its own inherits the nearest member's (`stack/hooks/layout.mts`: it left
   `MEMBER_NEVER`; `CHAIN_PRUNE_NEVER` keeps every join and W1 prune off a child's own value). Every installer step reads
   ONE ranked answer, `versioning/effectiveVersioning`: `--docs-versioning`, the carry and the leaving-`local` reseed,
   the project's own value, a FIRM seed (no repository, `local` scope, docs a rule of the repository's own keeps out, a
@@ -171,7 +171,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   `hooks`, `plugins` - and read in either spelling, `workspace-file.mts PLURAL`: a file with no plural key stays singular
   until an update's one rewrite in `refreshBelow`, held while a stamped project below is older than `PLURAL_SINCE`).
   ONE reader parses it for the installer and every hook on both routes:
-  `stack/hooks/workspace-file.mts`, an engine copied beside `layout.js` (`readRecord` -> `state` ok | absent | garbage).
+  `stack/hooks/workspace-file.mts`, an engine copied beside `layout.mts` (`readRecord` -> `state` ok | absent | garbage).
   The 2.11-3.9 line file `<data root>/workspace` (`parent ..`, `child api`; `parent none` reads as standalone) is read
   until the support floor - alone, or beside the JSON as a union - and the installer's next write of the record
   converts it (`install/workspace.js writeWorkspace`, through `workspace.lock` beside it), naming each older-release

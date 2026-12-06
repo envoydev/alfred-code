@@ -1,4 +1,4 @@
-// THE 2.8.0 LAYOUT MOVE (docs.migrateLayout, stack/hooks/layout.js LAYOUT_MOVES): an older project's hook state and ledgers
+// THE 2.8.0 LAYOUT MOVE (docs.migrateLayout, stack/hooks/layout.mts LAYOUT_MOVES): an older project's hook state and ledgers
 // leave the docs root for the data root's state/ and statistics/, its working papers gather under work/ and the quality
 // loops' output under quality/. Each case builds the 2.7.0 layout in a temp git repo and reads the tree back: tracked
 // docs move as git renames, a clash keeps the old file, any failure puts every file back, a second run changes nothing.
@@ -337,7 +337,7 @@ test('a rename row: a failing move puts every file back', () =>
 
 // The architecture map's row (spec 2026-10-29 2.1): lint 65 reads it, the general move skips it, and
 // docs.migrateArchitecture runs it on its own with `leave` and `tail: false`.
-const ARCH_ROW = { from: 'architecture', base: 'docs', to: 'awareness', rename: (require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js')).ARCH_RENAME };
+const ARCH_ROW = { from: 'architecture', base: 'docs', to: 'awareness', rename: (require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).ARCH_RENAME };
 
 test('a lintOnly row is skipped by migrateLayout', () =>
 {
@@ -347,7 +347,7 @@ test('a lintOnly row is skipped by migrateLayout', () =>
     const r = migrate(root, { moves: [{ ...ARCH_ROW, lintOnly: true }] });
     assert.deepStrictEqual(tree(root), before);
     assert.deepStrictEqual(r.logs, ['  layout: current']);
-    assert.ok((require('../stack/hooks/layout.js') as { LAYOUT_MOVES: readonly LayoutMove[] }).LAYOUT_MOVES.some((m) => m.from === 'architecture' && m.lintOnly === true && m.to === 'awareness'), 'the shipped table carries it lint-only');
+    assert.ok((require('../stack/hooks/layout.mts') as { LAYOUT_MOVES: readonly LayoutMove[] }).LAYOUT_MOVES.some((m) => m.from === 'architecture' && m.lintOnly === true && m.to === 'awareness'), 'the shipped table carries it lint-only');
 });
 
 test('leave and tail: false keep the log to the moves', () =>

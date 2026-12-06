@@ -114,9 +114,9 @@ function envOf(env, suffix)
     return value === '' ? undefined : value;
 }
 
-// The stack's variables (D4) set on the process env before the first read (layout.js, copied beside this engine); an
+// The stack's variables (D4) set on the process env before the first read (layout.mts, copied beside this engine); an
 // older copy route has no loader.
-try { const loader = require('./layout.js'); loader.applyVariables(process.env.CLAUDE_PROJECT_DIR || loader.projectRootOf(process.cwd()).checkout); }
+try { const loader = require('./layout.mts'); loader.applyVariables(process.env.CLAUDE_PROJECT_DIR || loader.projectRootOf(process.cwd()).checkout); }
 catch { /* the process env as it stands */ }
 const ROOT = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
@@ -2807,9 +2807,9 @@ function adrNew(title) {
 module.exports = {
   ROOT, DOCS_ROOT, DOCS, BLOCK_FILE, HOOK_FOOTER, BRANCHES, RESERVED_DOMAIN_NAMES, domains, domainDir, resetDomains,
   MAP_DOMAINS, MAP_KEYS, BLOCK_KEYS, mapDomain, mapNames, isMapFile, fileDomain,
-  // the run book's one rule lives in layout.js, which installer-side readers load without this engine's side effects
+  // the run book's one rule lives in layout.mts, which installer-side readers load without this engine's side effects
   /** @param {string} docsDir */
-  runBookKey: (docsDir) => require('./layout.js').runBookKey(docsDir),
+  runBookKey: (docsDir) => require('./layout.mts').runBookKey(docsDir),
   git, setDeadline, outOfTime, tracked, VERSIONING_KEYS, docsMode, gitVersioned, versioningMismatch, hasGit, branch, isMainline, safe, overlayDir, docFiles, relKey, key, findFile, parseRef, isHistory,
   parse, sections, allSections, where, namingSections, show, toc, matches, outgrownFiles, stale,
   set, writeBaseMeta, refreshBaseMeta, readMeta, mainlineRefs, porcelainPaths, blobOf, blobsOf, overlayOwner,
@@ -2837,15 +2837,15 @@ blockingStdio();
 
 const cmd = /** @type {string} */ (process.argv[2]);
 const args = process.argv.slice(3);
-// Beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.js copied beside this engine) - every
-// ledger in this stack lives there, never committed; an older copy route without layout.js keeps the docs root.
+// Beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.mts copied beside this engine) - every
+// ledger in this stack lives there, never committed; an older copy route without layout.mts keeps the docs root.
 // A row names the session that ran the command (CLAUDE_CODE_SESSION_ID, set in every Bash call of a session) - the usage
 // collector keeps a session's rows by it, and a doc set from Bash reached no bundle without it (O3, burn-down 2026-11-04).
 /** @param {Record<string, unknown>} row */
 const docsLog = (row) => {
   try {
     let file = path.join(DOCS_ROOT, 'docs-log.jsonl');
-    try { file = require('./layout.js').statsPath(ROOT, ['docs-log.jsonl']); } catch { /* an older copy route */ }
+    try { file = require('./layout.mts').statsPath(ROOT, ['docs-log.jsonl']); } catch { /* an older copy route */ }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const session = process.env.CLAUDE_CODE_SESSION_ID;
     fs.appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...(session ? { session } : {}), ...row })}\n`);

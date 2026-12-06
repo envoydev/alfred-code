@@ -1646,7 +1646,7 @@ test('CLAUDE.md says a navigation rename is credited to its declaring file alone
 });
 
 // 2.2.0 upgrade: the docs move's own PostToolUse hooks still read the old root and rebuilt .claude/docs/flow.
-// Since 2.8.0 each piece folds into its layout.js home - state/approvals/, state/sessions/, state/history/, statistics/ -
+// Since 2.8.0 each piece folds into its layout.mts home - state/approvals/, state/sessions/, state/history/, statistics/ -
 // never back into the docs root's retired flow/ or hook-blocks/; a live copy the pre-2.8.0 docs root still holds counts as
 // the live one (findState), so a stale stranded stamp never lands in state/ to shadow it.
 test('session start folds hook state stranded under the old .claude/docs into the live root', () => {
@@ -3119,7 +3119,7 @@ test('a three-level chain names parent then root', () => {
     assert.ok(text.includes(parentLine), out.stdout + out.stderr);
     assert.ok(text.includes(rootLine), out.stdout + out.stderr);
     assert.ok(text.indexOf(parentLine) < text.indexOf(rootLine), 'parent first, then root');
-    const layout = require(path.join(HOOKS, 'layout.js'));
+    const layout = require(path.join(HOOKS, 'layout.mts'));
     assert.deepStrictEqual(layout.ancestorPrefsDirs(leaf, { env }).map((e) => e.role), ['parent', 'root']);
   } finally { fs.rmSync(top, { recursive: true, force: true }); }
 });

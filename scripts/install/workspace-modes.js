@@ -5,7 +5,7 @@
 // is past the size rule, so the new code sits here; its `chain`, `readWorkspace` and `realOf` are required inside each
 // function, since workspace.js requires this file first.
 const path = require('node:path');
-const layout = require('../../stack/hooks/layout.js');
+const layout = require('../../stack/hooks/layout.mts');
 const { readJson } = require('./json-file.mts');
 
 /** @typedef {NodeJS.ProcessEnv} Env */

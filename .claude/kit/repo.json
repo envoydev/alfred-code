@@ -677,10 +677,6 @@
           "reason": "(c) require.cache at scripts/layout-variables.test.js:462 - the row 'require.cache' has no ES module form"
         },
         {
-          "path": "scripts/layout.test.js",
-          "reason": "(c) require.cache at scripts/layout.test.js:172 - the row 'require.cache' has no ES module form"
-        },
-        {
           "path": "scripts/plugin-placement.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
@@ -695,10 +691,6 @@
         {
           "path": "stack/hooks/hook-prelude.js",
           "reason": "(c) re-evaluated through require.cache by scripts/hook-prelude.test.js:756 and scripts/hook-inprocess.js:24 - an ES module loaded by require() is evaluated once whatever require.cache holds (probed on Node 26.13.1)"
-        },
-        {
-          "path": "stack/hooks/layout.js",
-          "reason": "(c) re-evaluated through require.cache by scripts/hook-inprocess.js:24, which drops every stack/hooks module the in-process stop-contract and config-protection runs load - an ES module loaded by require() is evaluated once whatever require.cache holds (probed on Node 26.13.1)"
         },
         {
           "path": "stack/hooks/mode-settings.js",

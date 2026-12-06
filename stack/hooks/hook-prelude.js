@@ -58,10 +58,10 @@ const os = require('node:os');
 // os.homedir() throws on Windows when USERPROFILE is set but empty - every hook loads this file, so it never may.
 const homeDir = () => { try { return os.homedir() || process.env.HOME || ''; } catch { return process.env.HOME || ''; } };
 const path = require('node:path');
-// 2.8.0: the approval stamp lives in <data root>/state/approvals/ (layout.js, beside this file on both routes); the pre-2.8.0
-// <docs>/flow/ is still read for the 2.x line, and is the only path when layout.js is not there.
+// 2.8.0: the approval stamp lives in <data root>/state/approvals/ (layout.mts, beside this file on both routes); the pre-2.8.0
+// <docs>/flow/ is still read for the 2.x line, and is the only path when layout.mts is not there.
 let layout = null;
-try { layout = require('./layout.js'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+try { layout = require('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 // The stack's variables (D4): each winner of `<data root>/.variables`, the settings and the linked members' files set on
 // the process env once, before any hook reads one - for CLAUDE_PROJECT_DIR, else the project the cwd sits in.
 try { if (layout && layout.applyVariables) layout.applyVariables(process.env.CLAUDE_PROJECT_DIR || layout.projectRootOf(process.cwd()).checkout); }
@@ -550,7 +550,7 @@ const autoRunStanding = (root) => { if (!standingAt.has(root)) standingAt.set(ro
 // sessions, a /mode-auto-run <request> stamp lasts its session (stage 3's final review, finding 7).
 const autoLasts = (root) => (root && autoRunStanding(root) ? 'auto-run stays on, new sessions included, until' : 'auto-run stays on for the session until');
 // The approval stamp's state for this payload: its path, first line, named session and whether it is live. null when absent.
-// With `planId`, that plan's own stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.js approvalPath); without
+// With `planId`, that plan's own stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.mts approvalPath); without
 // it, the root one - auto-mode's, and a pre-2.8.0 skill copy's.
 function approvalStamp(input, env, planId)
 {
@@ -1993,7 +1993,7 @@ function wholeIn(value, min, max, otherwise)
 const scoringLevel = (env = process.env) => wholeIn(envOf(env, 'SCORING_LEVEL'), 60, 100, 80);
 const scoringRounds = (env = process.env) => wholeIn(envOf(env, 'SCORING_ROUNDS'), 1, 10, 3);
 // The csv read case-insensitively and trimmed; a name outside the three is reported back. Unset, empty (an empty value is
-// unset, as layout.js valueIn reads it) or a list naming no valid output is the catalog default, plan files only (B1,
+// unset, as layout.mts valueIn reads it) or a list naming no valid output is the catalog default, plan files only (B1,
 // 2026-11-03): all three names grade every output.
 const SCORING_OUTPUTS_DEFAULT = Object.freeze(['designer-plan']);
 function scoringOutputs(env = process.env)

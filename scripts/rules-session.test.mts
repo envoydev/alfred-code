@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import LAYOUT from '../stack/hooks/layout.js';
+import * as LAYOUT from '../stack/hooks/layout.mts';
 import { MARKER as NATIVE_MARKER } from './install/native-rules-constants.mts';
 
 // No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
@@ -71,7 +71,7 @@ test('requiring the loader loads no prelude and no layout', () =>
 {
     // A child process: this file's own process loads the prelude for other tests.
     const code = `require(${JSON.stringify(LOADER)}); process.stdout.write(Object.keys(require.cache)`
-        + '.filter((f) => /hook-prelude\\.js$|layout\\.js$/.test(f)).join())';
+        + '.filter((f) => /hook-prelude\\.js$|layout\\.mts$/.test(f)).join())';
     assert.strictEqual(execFileSync(process.execPath, ['-e', code], { encoding: 'utf8' }), '');
 });
 

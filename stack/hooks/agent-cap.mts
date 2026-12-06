@@ -71,7 +71,7 @@ export function openRegistry(root: string | null | undefined, sessionId: unknown
     {
         const sid = cleanId(sessionId);
         if (!sid || !root) return null;
-        const layout = require('./layout.js') as typeof import('./layout.js');
+        const layout = require('./layout.mts') as typeof import('./layout.mts');
         const dir = path.dirname(layout.statePath(root, 'sessions', 'x', env));
         // The 7-day sweep of the prefix, every session's files at once - at most once a day per folder (the prelude's stamp).
         try { (require('./hook-prelude.js') as typeof import('./hook-prelude.js')).sweepStale(dir, 'AGENT-CAP-'); } catch { /* no prelude: nothing swept */ }
@@ -428,7 +428,7 @@ export function probeWriter(root: string, payload: Payload | null | undefined, h
     {
         try
         {
-            const layout = require('./layout.js') as typeof import('./layout.js');
+            const layout = require('./layout.mts') as typeof import('./layout.mts');
             const dir = layout.statsPath(root, ['hook-blocks']);
             fs.mkdirSync(dir, { recursive: true });
             fs.appendFileSync(path.join(dir, `${String((payload && payload.session_id) || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({

@@ -5392,7 +5392,7 @@ test('guard-cross-project-write: an autoMemoryDirectory the account settings nam
 
 // R068 (burn-down 2026-11-04): past 200 characters every `<first 200>-*` folder was both the root's and the child's, so the
 // own-memory rule dropped them all and a child wrote into its root's memory. Claude Code names one folder per git top, its
-// hash written out here (Claude Code 2.1.318's own rule) so the test is no copy of layout.js.
+// hash written out here (Claude Code 2.1.318's own rule) so the test is no copy of layout.mts.
 test('guard-cross-project-write: R068 past 200 characters a child\'s write into the root\'s memory is denied, before and after the folders exist; its own passes', { skip: process.platform === 'win32' && 'win32 lists every <first 200>-* folder (the typed case is unknown)' }, () => {
   const top = fs.realpathSync.native(fs.mkdtempSync(path.join(TMP, 'xp-long-')));
   try {

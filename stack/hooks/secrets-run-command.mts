@@ -6,7 +6,7 @@
 // MCP protocol - and stderr is masked line by line, each value of MASK_MIN or more characters shown as <KEY>. The exit
 // code is the command's, 1 when it cannot start. The secret guard denies a shell command naming this file and points
 // to its --with-sensitive, which masks both streams.
-// An engine (HOOK_ENGINES): Node's own modules, and ./layout.js and ./secret-chain.mts beside it.
+// An engine (HOOK_ENGINES): Node's own modules, and ./layout.mts and ./secret-chain.mts beside it.
 import { spawn } from 'child_process';
 import fs, { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'node:module';
@@ -17,7 +17,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./secrets-run.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of layout.js this file reads; its inferred types do not hold here.
+// The members of layout.mts this file reads; its inferred types do not hold here.
 interface Layout
 {
     projectRootOf(cwd: string): { project: string };
@@ -96,7 +96,7 @@ export function commandPlan(bin: string, argv: string[], opts: PlanOptions, { pl
 // The shortest value masked on stderr, as --with-sensitive's: PORT=80 would mask every 80 and say nothing a guess would not.
 const MASK_MIN = 4;
 const say = (line: string): boolean => process.stderr.write(`# secrets-run: ${line}\n`);
-// A folder as one comparable key: its real path, case folded where the disk folds it (layout.js wsKey's rule).
+// A folder as one comparable key: its real path, case folded where the disk folds it (layout.mts wsKey's rule).
 const keyOf = (p: string): string =>
 {
     let real = path.resolve(p);
@@ -136,7 +136,7 @@ function main(): void
     let mask = (text: unknown): string => String(text);
     try
     {
-        const layout = require(path.join(import.meta.dirname, 'layout.js')) as Layout;
+        const layout = require(path.join(import.meta.dirname, 'layout.mts')) as Layout;
         const secretChain = require(path.join(import.meta.dirname, 'secret-chain.mts')) as typeof import('./secret-chain.mts');
         if (chainAllowed(cwd, project, env, layout))
         {

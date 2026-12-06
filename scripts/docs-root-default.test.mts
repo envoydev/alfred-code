@@ -37,7 +37,7 @@ function repo()
 
 test('every reader defaults to <data root>/docs - the installer, the layout module and the engines', () =>
 {
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     assert.strictEqual(copy.resolveDocsRoot(repo()), '.alfred/docs', 'no settings file - the default data root');
     const root = repo();
     // The fixed root (3.11.0): a key names a folder only to the installer side, and only while that folder still holds
@@ -88,7 +88,7 @@ test('every docs-root fallback in code is the data root\'s docs/, and the old ro
         });
     }
     assert.ok(fallbacks.length >= 15, `the hooks' inline fallbacks are found (${fallbacks.length})`);
-    // The one spelling: the data root's docs/ - a hook's own pinned dataRoot() (it ships with no module beside it), dataRoot(env) in layout.js.
+    // The one spelling: the data root's docs/ - a hook's own pinned dataRoot() (it ships with no module beside it), dataRoot(env) in layout.mts.
     const DATA_DOCS = /^(?:'\.alfred\/docs'|`\$\{(?:dataRoot\((?:env|projectRoot(?:, env)?)?\)|dataRel|root|require\('[./]+\/stack\/mcp\/data-root\.js'\)\.dataRootOf\(\{ projectDir: [^}]+ \}\)\.root)\}\/docs`)/;
     assert.deepStrictEqual(fallbacks.filter(([, rest]) => !DATA_DOCS.test(rest)).map(([at, rest]) => `${at} ${rest.trim()}`), [], 'a fallback that is not the data root\'s docs/');
     assert.deepStrictEqual(stray, [], 'the old root spelled as a value outside the LEGACY_DOCS_ROOT constant');
@@ -221,7 +221,7 @@ test('the 3.4.1 git text is replaced as the stack\'s own', () =>
 
 test('ab-HO5: DATA_PATH=\'./\' reads the same in docsRootEnv and layout.dataRoot', () =>
 {
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     const { docsRootEnv } = require('../stack/hooks/docs-session.js') as typeof import('../stack/hooks/docs-session.js');
     const root = repo();
     const saved = { data: process.env.ALFRED_CODE_DATA_PATH, docs: process.env.ALFRED_CODE_DOCS_PATH };
@@ -244,8 +244,8 @@ test('ab-HO5: DATA_PATH=\'./\' reads the same in docsRootEnv and layout.dataRoot
 // hook suites). Every relative value reads as .alfred, the ones the installer's checkDataPath kept included.
 test('fixed root: the env reader keeps an absolute value and reads every relative one as .alfred', () =>
 {
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
-    assert.strictEqual((layout as Record<string, unknown>).checkDataPath, undefined, 'layout.js holds no copy of the installer\'s check');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
+    assert.strictEqual((layout as Record<string, unknown>).checkDataPath, undefined, 'layout.mts holds no copy of the installer\'s check');
     for (const v of ['.', './', '..', '.claude/x', '.git', 'a b', '\'./\'', 'x/../y', '$HOME/x', 'x:y', 'C:x', 'var/data', './var/data/', '.alfred', 'var//data', '  tools/.alfred '])
         assert.strictEqual(layout.dataRoot({ ALFRED_CODE_DATA_PATH: v }), '.alfred', `the env reader ignores ${v}`);
     assert.strictEqual(layout.dataRoot({}), '.alfred', 'unset');
@@ -271,7 +271,7 @@ test('a hook under DATA_PATH=\'.\' writes its ledger under .alfred/statistics, n
 // The fixed root (2026-11-11): a relative ALFRED_CODE_DATA_PATH names nothing - a hook reads .alfred whatever it holds.
 test('fixed root: a hook ignores a relative ALFRED_CODE_DATA_PATH in its env', () =>
 {
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     assert.strictEqual(layout.dataRoot({ ALFRED_CODE_DATA_PATH: 'var/data' }), '.alfred');
     const root = repo();
     fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'source: x\n');
@@ -290,7 +290,7 @@ test('fixed root: a hook ignores a relative ALFRED_CODE_DATA_PATH in its env', (
 // while everything joined under a project root - the workspace record, .variables - stays in .alfred.
 test('fixed root: under an absolute key the state and ledgers follow it, the workspace record and .variables do not', () =>
 {
-    const layout = require('../stack/hooks/layout.js') as typeof import('../stack/hooks/layout.js');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     const root = repo();
     const abs = path.join(TMP, 'scratch-abs');
     const env = { ALFRED_CODE_DATA_PATH: abs, CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };

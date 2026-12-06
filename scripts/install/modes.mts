@@ -3,7 +3,7 @@
 // after it refreshes Claude Code's own two keys from them (refresh), and uninstall takes the block out (remove).
 import fs from 'node:fs';
 import path from 'node:path';
-import layoutModule from '../../stack/hooks/layout.js';
+import * as layoutModule from '../../stack/hooks/layout.mts';
 import modeSettingsModule from '../../stack/hooks/mode-settings.js';
 import * as jsonFile from './json-file.mts';
 

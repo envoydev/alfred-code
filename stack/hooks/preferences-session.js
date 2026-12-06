@@ -94,7 +94,7 @@ const crypto = require('crypto');
 /** @typedef {{ classifyCommand: (command: string, cwd?: string, options?: { parsed?: unknown }) => Iterable<{ concept: string }>, classify: (input: unknown) => { concept: string } | null, PREF_HOLD: Set<string> }} ForgeLib */
 /** @typedef {{ stage: number, index: number, words?: { src: string, e: number }[], redirs?: { op: string, at: number, target?: { raw: string, e: number } | null }[] }} ShellCmd */
 /** @typedef {{ name: string, argv: string[], at: number, via?: string, cmd?: ShellCmd | null }} ShellWord */
-/** @typedef {typeof import('./layout.js')} Layout */
+/** @typedef {typeof import('./layout.mts')} Layout */
 /** @typedef {typeof import('./shell-writes.js')} ShellReader */
 
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
@@ -109,7 +109,7 @@ if (require.main === module) {
 
 /** @type {Layout | null} */
 let layout = null;
-try { layout = require('./layout.js'); } catch { /* an older copy route: the paths below are spelled inline */ }
+try { layout = require('./layout.mts'); } catch { /* an older copy route: the paths below are spelled inline */ }
 /** @type {ShellReader | null} */
 let shellReader = null;
 try { shellReader = require(path.join(__dirname, 'shell-writes.js')); } catch { /* no reader: the shell route judges nothing */ }
@@ -1419,7 +1419,7 @@ function toolsText(ctx, seat) {
 }
 const MEMORY_NONE = 'Memory: custom, but no memory tool is reachable here - nothing is stored this session; rank one with /capture-preferences tools, or /alfred-code:configure switches to native.';
 // The checkout the session runs in: the nearest folder from its start up to the git top holding an install record, else
-// the top (layout.js projectRootOf) - never a plain sub-folder, whose own docs root is no place of the project's.
+// the top (layout.mts projectRootOf) - never a plain sub-folder, whose own docs root is no place of the project's.
 /** @param {Context} ctx @returns {string} */
 function sessionCheckout(ctx) {
   try { return layout && ctx.start ? layout.projectRootOf(ctx.start).checkout : ctx.home; } catch { return ctx.home; }

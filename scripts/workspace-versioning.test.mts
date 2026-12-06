@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import layoutModule from '../stack/hooks/layout.js';
+import * as layoutModule from '../stack/hooks/layout.mts';
 import workspaceModule from './install/workspace.js';
 import stampModule from './install/stamp.js';
 import variablesModule from './install/variables.js';

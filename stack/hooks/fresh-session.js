@@ -181,7 +181,7 @@ const SAVED_MODELS = 40;
 /** @returns {string} */
 function savedModelsFile() {
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-  return require('./layout.js').statePath(root, 'sessions', 'models.json');
+  return require('./layout.mts').statePath(root, 'sessions', 'models.json');
 }
 /** @returns {Record<string, SavedModel>} */
 function readSavedModels() {
@@ -366,9 +366,9 @@ function compactPointsFile(write = false) {
   const path = require('path');
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   let layout = null;
-  try { layout = require('./layout.js'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+  try { layout = require('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
   if (layout) return write ? layout.statePath(root, 'sessions', 'compact-points.json') : layout.findState(root, 'sessions', 'compact-points.json');
-  return path.resolve(root, envOf(process.env, 'DOCS_PATH') || '.alfred/docs', 'flow', 'compact-points.json'); // pre-2.8.0, no layout.js here
+  return path.resolve(root, envOf(process.env, 'DOCS_PATH') || '.alfred/docs', 'flow', 'compact-points.json'); // pre-2.8.0, no layout.mts here
 }
 /** @returns {Point[]} */
 function readCompactPoints() {

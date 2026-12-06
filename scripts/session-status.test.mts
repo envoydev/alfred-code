@@ -319,7 +319,7 @@ test('nobody at the terminal reads compact, autoRun false', () =>
 {
     const handWritten = (root: string, tp: string) =>
     {
-        const file = (require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js')).statePath(root, 'approvals', 'APPROVAL', {});
+        const file = (require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts')).statePath(root, 'approvals', 'APPROVAL', {});
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, 'AUTO - the user is away\n');
         // the user TYPED the words the stamp quotes (audit 2026-10-30 HK-03, hook-prelude.js autoStampVerified)
@@ -1084,7 +1084,7 @@ test('a plan call landing between a prompt\'s two reads is kept', () =>
 // --- the reader gate (status-file-root design, Part 2) -----------------------------------------------------------
 // readerOn: the file is written only while alfred-mods or session-inspector is enabled in the merged enabledPlugins;
 // nothing overrides it.
-const LAYOUT = require(path.join(HOOKS, 'layout.js')) as typeof import('../stack/hooks/layout.js');
+const LAYOUT = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
 let gateSeq = 0;
 const enabled = (key = 'alfred-mods@market', value = true) => ({ enabledPlugins: { [key]: value } });
 function gateSetup()
@@ -1252,7 +1252,7 @@ test('readerOn: the median of 50 calls on a project holding all four files', (t)
 
 // the gate's wiring, in a child like the field cases: a hook's own entry points, the real process env
 const GATE_ENV = (g: { root: string; account: string }) => ({ CLAUDE_PROJECT_DIR: g.root, CLAUDE_CONFIG_DIR: g.account });
-const GATE_PATCH = (g: { managed: string }) => `require(${JSON.stringify(path.join(HOOKS, 'layout.js'))}).managedSettingsFile = () => ${JSON.stringify(g.managed)};`;
+const GATE_PATCH = (g: { managed: string }) => `require(${JSON.stringify(path.join(HOOKS, 'layout.mts'))}).managedSettingsFile = () => ${JSON.stringify(g.managed)};`;
 const gateRows = (root: string, id: string) =>
 {
     try { return fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', `${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); }

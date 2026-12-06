@@ -154,7 +154,7 @@ export function setting(projectRoot: string, key: string): string | undefined
     }
     return undefined;
 }
-// The data root is always `.alfred` under the project root, as the hooks' layout.js has it.
+// The data root is always `.alfred` under the project root, as the hooks' layout.mts has it.
 export const dataRoot = (_projectRoot?: string): string => '.alfred';
 export const docsRoot = (projectRoot: string): string => setting(projectRoot, 'ALFRED_CODE_DOCS_PATH') || `${dataRoot(projectRoot)}/docs`;
 
@@ -187,7 +187,7 @@ export const prefsDirs = (projectRoot: string): string[] =>
 };
 
 // The dirs a READER walks (R3): this project's own (prefsDirs, nothing skipped), then each linked workspace member's,
-// nearest first. A copy with no layout.js beside the hooks, or an older one, reads the own alone; no capture writes, lints
+// nearest first. A copy with no layout.mts beside the hooks, or an older one, reads the own alone; no capture writes, lints
 // or numbers through this list.
 export function readDirs(projectRoot: string, { env = process.env }: { env?: NodeJS.ProcessEnv } = {}): ReadDir[]
 {
@@ -195,7 +195,7 @@ export function readDirs(projectRoot: string, { env = process.env }: { env?: Nod
     let up: ReadDir[] = [];
     try
     {
-        const layout: Layout = require([path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(projectRoot, '.claude', 'hooks')].map((d) => path.join(d, 'layout.js')).find((f) => fs.existsSync(f)) as string);
+        const layout: Layout = require([path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(projectRoot, '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f)) as string);
         if (typeof layout.ancestorPrefsDirs === 'function') up = layout.ancestorPrefsDirs(projectRoot, { env }) as ReadDir[];
     }
     catch { /* no layout beside the skill: the own dirs alone */ }

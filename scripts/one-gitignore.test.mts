@@ -79,7 +79,7 @@ function ignores(root: string): string[]
     walk(root);
     return out.sort();
 }
-// Since 2.8.0 the hooks' state and ledgers sit beside the docs, in the data root's state/ and statistics/ (stack/hooks/layout.js);
+// Since 2.8.0 the hooks' state and ledgers sit beside the docs, in the data root's state/ and statistics/ (stack/hooks/layout.mts);
 // under the docs root only the run book's old credentials file and the awareness inventory stay machine-local.
 const MACHINE = ['state/approvals/COMMIT-GATE', 'state/sessions/turn-check-s', 'state/history/s.json', 'statistics/hook-blocks/s.jsonl',
     'statistics/tools-usage/s.jsonl', 'statistics/docs-log.jsonl', 'statistics/usage-report/s1/raw.jsonl', 'statistics/usage-report/s1/REPORT.md',

@@ -601,7 +601,7 @@ test('retune 3.7.1: a close in another language is read on its English close lab
 
 // --- the scoring backstop (mode-output-scoring, spec 5.9): a cycle that released an output the scoring owes a grade for,
 // with no Scored: line its loop wrote, is held once per typed prompt. CLAUDE_PROJECT_DIR holds a skill copy, so the
-// scoring is usable; the suite strips ALFRED_CODE_*, so the docs root is .alfred/docs (layout.js:25).
+// scoring is usable; the suite strips ALFRED_CODE_*, so the docs root is .alfred/docs (layout.mts:25).
 const { scoringHeldFile } = require('../stack/hooks/hook-prelude.js') as typeof import('../stack/hooks/hook-prelude.js');
 const ROOT = PROJECT_DIR;
 fs.mkdirSync(path.join(ROOT, '.claude', 'skills', 'mode-output-scoring'), { recursive: true });

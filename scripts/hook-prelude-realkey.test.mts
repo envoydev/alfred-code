@@ -16,7 +16,7 @@ const PRELUDE_SOURCE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'h
 const PROJECT_FOLDER = 'proj';
 const SPELLED_UPPER = PROJECT_FOLDER.toUpperCase();
 
-// hook-prelude.js alone in a folder, so its `require('./layout.js')` fails and realKey takes the no-layout fallback.
+// hook-prelude.js alone in a folder, so its `require('./layout.mts')` fails and realKey takes the no-layout fallback.
 function preludeWithoutLayout()
 {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-nolayout-'));

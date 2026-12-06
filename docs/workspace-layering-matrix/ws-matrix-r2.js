@@ -12,7 +12,7 @@ const OLD12 = path.resolve(process.argv[3]);
 const OLD10 = path.resolve(process.argv[4]);
 const ONLY = process.argv.slice(5);
 const { scrubStackEnv } = require(path.join(EXPORT, 'scripts', 'seed-sandbox.mts'));
-const layout = require(path.join(EXPORT, 'stack', 'hooks', 'layout.js'));
+const layout = require(path.join(EXPORT, 'stack', 'hooks', 'layout.mts'));
 const stampLib = require(path.join(EXPORT, 'scripts', 'install', 'stamp.js'));
 // the suites' account-keeping `claude` stub, read from its one home
 const ACCOUNT_STUB = Function(`return \`${/const ACCOUNT_STUB = `([\s\S]*?)`;\n/.exec(fs.readFileSync(path.join(EXPORT, 'scripts', 'seed-sandbox.mts'), 'utf8'))[1]}\`;`)();

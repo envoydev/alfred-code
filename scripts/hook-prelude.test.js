@@ -2015,7 +2015,7 @@ const standAcct = fs.mkdtempSync(path.join(standTmp, 'acct-'));
 const K_RUN = 'ALFRED_CODE_AUTO_RUN';
 const putJson = (file, o) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(o)); };
 const modeFileIn = (root) => path.join(root, '.claude', 'settings.local.json');
-const stampOf = (p) => require('../stack/hooks/layout.js').statePath(p.root, 'approvals', 'APPROVAL', {});
+const stampOf = (p) => require('../stack/hooks/layout.mts').statePath(p.root, 'approvals', 'APPROVAL', {});
 const gitIn = (cwd, args) => execFileSync('git', args, { cwd, stdio: 'ignore', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: path.join(standTmp, 'none.gitconfig'), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' } });
 const blank = (name) => ({ name, root: fs.mkdtempSync(path.join(standTmp, `${name}-`)) });

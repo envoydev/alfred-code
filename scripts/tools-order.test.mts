@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import layoutLib from '../stack/hooks/layout.js';
+import * as layoutLib from '../stack/hooks/layout.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 const require = createRequire(import.meta.url);

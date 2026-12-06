@@ -338,7 +338,7 @@ test('a table before a compaction summary is not judged (Review Focus 2)', () =>
   assert.strictEqual(runPost([table('agents'), result('t1', 'total: 43 agents'), summary]).stdout, '');
 });
 
-// 2.8.0: the block row goes to the data root's statistics/ (stack/hooks/layout.js's home, read here by its pinned
+// 2.8.0: the block row goes to the data root's statistics/ (stack/hooks/layout.mts's home, read here by its pinned
 // data-root reader - setup-plugin/hooks/ ships apart from the stack's copy); a relative key is not read.
 test('2.8.0: the block row lands in <data root>/statistics/hook-blocks/', () => {
   for (const [data, env] of [['.alfred', {}], ['.alfred', { ALFRED_CODE_DATA_PATH: '.data' }]] as Array<[string, Env]>) {

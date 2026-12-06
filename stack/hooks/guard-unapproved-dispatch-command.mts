@@ -44,7 +44,7 @@ declare global
   var BLOCK_DETAIL: Record<string, unknown> | undefined;
 }
 
-// The members of the payload, hook-prelude.js, layout.js and agent-cap.mts this file reads; the JavaScript modules' inferred types do not hold here.
+// The members of the payload, hook-prelude.js, layout.mts and agent-cap.mts this file reads; the JavaScript modules' inferred types do not hold here.
 interface ToolInput { subagent_type?: unknown; prompt?: unknown; description?: unknown; to?: unknown; model?: unknown }
 interface HookPayload
 {
@@ -174,7 +174,7 @@ if (cursorOff) process.exit(0);
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
-        const dir = (() => { try { return (require('./layout.js') as Layout).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+        const dir = (() => { try { return (require('./layout.mts') as Layout).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
@@ -453,16 +453,16 @@ if (!isImplementer && !GENERIC_SEATS.has(seat)) {
 }
 // The payload's cwd before the hook's own, as the block ledger above reads it (audit 2026-10-08 row 39).
 const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-// 2.8.0: the stamp lives in <data root>/state/approvals/ (layout.js); the pre-2.8.0 flow/ one a 2.7.0 skill copy writes is
-// still read for the 2.x line, and is the only path when layout.js is not beside this file. `gate` is the stamp read,
+// 2.8.0: the stamp lives in <data root>/state/approvals/ (layout.mts); the pre-2.8.0 flow/ one a 2.7.0 skill copy writes is
+// still read for the 2.x line, and is the only path when layout.mts is not beside this file. `gate` is the stamp read,
 // `gateWrite` where a denial says to write one.
 let layout: Layout | null = null;
-try { layout = require('./layout.js') as Layout; } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+try { layout = require('./layout.mts') as Layout; } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 const gate = layout ? layout.findState(root, 'approvals', 'APPROVAL') : path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL');
 const gateWrite = layout ? layout.statePath(root, 'approvals', 'APPROVAL') : gate;
 const MAX_STAMP_AGE_MS = 8 * 60 * 60 * 1000; // 8h - re-stamping is one Write; staleness shipped unapproved dispatches
 // One stamp's reading: its file, its first line while it is live, and whether it is stale. `planId` names a plan's own
-// stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.js approvalPath); none, the root one.
+// stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.mts approvalPath); none, the root one.
 function readStamp(file: string, planId?: string): Stamp {
   // An auto-run stamp names its session and is that session's for the whole session (hook-prelude.js approvalStamp); the
   // prelude reads every stamp, so the age and birth rules below are its stand-in for an install without it.
@@ -514,7 +514,7 @@ if (stampState && stampState.live && stampState.session && /^AUTO\b/.test(rootSt
 const SPENT_SCAN_FILES = 50;
 const SPENT_SCAN_BYTES = 1024 * 1024;
 // PF1 (spec 6): a folder plan spends the waiver through its status.json - a file of at most SPENT_SCAN_BYTES, newer than
-// the stamp, whose read is ok with completedAt set. Listed by layout.planFiles; an older layout.js copy keeps the flat loop.
+// the stamp, whose read is ok with completedAt set. Listed by layout.planFiles; an older layout.mts copy keeps the flat loop.
 let planStatusMod: typeof import('./plan-status-command.mts') | null | undefined;
 const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts') as typeof import('./plan-status-command.mts'); } catch { planStatusMod = null; } } return planStatusMod; };
 function folderSpent(p: PlanListing, stampMs: number): SpentWaiver | null {
@@ -576,7 +576,7 @@ if (/^AUTO\b/.test(rootStamp.first) && layout && typeof layout.planDirs === 'fun
 // overwrote the earlier and either session dispatched on it. A brief names its plan on a `plan: <id>` line, and only that
 // plan's stamp passes it, or a live root AUTO (auto-run with its run marker open, or a solve flow's typed waiver). A brief
 // with no line is a pre-2.8.0 skill copy's: the root stamp passes it, APPROVED or AUTO, for the 2.x line.
-const planId = layout && layout.planIdOf ? layout.planIdOf(input.prompt) : undefined; // an older layout.js beside it: no plan lines
+const planId = layout && layout.planIdOf ? layout.planIdOf(input.prompt) : undefined; // an older layout.mts beside it: no plan lines
 const approvalsDir = layout ? layout.statePath(root, 'approvals', '') : path.dirname(gateWrite);
 const planWrite = layout ? path.join(approvalsDir, planId || '<plan id>', 'APPROVAL') : gateWrite;
 // Ruling S3 (2026-10-20): a stamp written AFTER an ask the idle timeout closed records no one's approval - nobody

@@ -1073,7 +1073,7 @@ function startFolderOf(file) {
 // Each transcript of the scope's folders, read once, to the member it was started in (by layout.pathKey); one started
 // elsewhere counts in `other`; one with no start folder goes to the first member, by rel, whose folder holds it.
 function sessionsOf(scope) {
-  const { pathKey } = require('../stack/hooks/layout.js');
+  const { pathKey } = require('../stack/hooks/layout.mts');
   const members = scope.projects.map((p) => ({ rel: p.rel, root: p.root, files: [], key: pathKey(p.root), dirs: p.dirs.map((d) => pathKey(d)) }));
   const seen = new Set();
   let other = 0;
@@ -1202,7 +1202,7 @@ function resolveInventory(explicitDir, cwd, sessionLastTs, sessionFirstTs, bundl
 // applied), as loadRulesDir rows; the project's own store and native rules of the same name sit over them. No loader: none.
 function chainRules(project) {
   try {
-    const { pathKey } = require('../stack/hooks/layout.js');
+    const { pathKey } = require('../stack/hooks/layout.mts');
     const got = require('../stack/hooks/rules-session-command.mts').rulesFor(project);
     return [...got.always, ...got.scoped].filter((r) => pathKey(r.root) !== pathKey(project))
       .map((r) => ({ name: `${r.name}.md`, file: r.file, globs: r.globs, alwaysOn: r.globs.length === 0 }));
@@ -3775,7 +3775,7 @@ function turnCheckAdvice(sessions, projectRoot, exclude = new Map(), { launch = 
   // The data and docs paths are settings keys: the hooks see local over project over account, so the same order answers
   // here; junk is no setting. TURN_CHECK is one of the stack's variables: the hooks' loader answers it (D4).
   const setting = (suffix) => settingIn([...settingsEnvsOf(root), ...(launch ? [process.env] : [])], suffix);
-  const { variablesOf } = require(path.join(__dirname, '..', 'stack', 'hooks', 'layout.js'));
+  const { variablesOf } = require(path.join(__dirname, '..', 'stack', 'hooks', 'layout.mts'));
   // Review finding 9: the strict hook profile runs the Stop build check whatever TURN_CHECK says, so it
   // is advised nothing. A hook reads the profile as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE; the shell a command
   // body runs this from has no such variable, so the account settings' pluginConfigs - the one file
@@ -3785,7 +3785,7 @@ function turnCheckAdvice(sessions, projectRoot, exclude = new Map(), { launch = 
     .filter(([id]) => id.split('@')[0] === CORE_PLUGIN).map(([, c]) => c && c.options && c.options.hook_profile).find((v) => typeof v === 'string' && v);
   const profile = hookProfile({ CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: process.env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE || stored || '' });
   const on = String(envOf(variablesOf(root, { env: process.env }).values, 'TURN_CHECK') || '').trim() === '1' || profile === 'strict';
-  // 2.8.0: the ledgers live in the data root's statistics/ (stack/hooks/layout.js); a session's file not moved there yet
+  // 2.8.0: the ledgers live in the data root's statistics/ (stack/hooks/layout.mts); a session's file not moved there yet
   // is read from the pre-2.8.0 docs root
   const blockDirs = blockDirsOf(root, setting('DOCS_PATH'));
   const newest = (Array.isArray(sessions) ? sessions : findSessionFiles(sessions)).filter((f) => !exclude.has(path.basename(f, '.jsonl')))

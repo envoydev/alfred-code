@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 // THE STACK'S VARIABLES - the writer (workspace roles and variables, D3 / D5 / D6 / D7). `<data root>/.variables` holds
-// the stack's ALFRED_CODE_* values, one KEY=value per line, read by layout.js's loader. Every write goes through here:
+// the stack's ALFRED_CODE_* values, one KEY=value per line, read by layout.mts's loader. Every write goes through here:
 // under `.variables.lock` (file-lock.mts, the workspace file's timings), read with the loader's own grammar, changed
 // line by line - comments, unknown lines and untouched values keep their bytes, a new key is appended in catalog order -
 // then a temp file renamed into place, so no reader sees half a file. `set` routes each pair: a key the project's
@@ -11,7 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const rt = require('./runtime.mts'); // every external command through the one Windows-safe spawn (M6)
-const layout = require('../../stack/hooks/layout.js');
+const layout = require('../../stack/hooks/layout.mts');
 const { SECRET_SHAPE, PEM_PRIVATE } = require('../credential-shapes.mts');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { STEP_MS, sleepMs, takeLock } = require('./file-lock.mts');

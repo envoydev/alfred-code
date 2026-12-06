@@ -257,8 +257,8 @@ interface OutputSpec
 let loader: Loader | null = null;
 try
 {
-    const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.js')).find((f) => fs.existsSync(f));
-    if (layoutFile === undefined) throw new Error('no layout.js beside the hooks');
+    const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f));
+    if (layoutFile === undefined) throw new Error('no layout.mts beside the hooks');
     const layout: Loader = require(layoutFile);
     loader = layout;
     layout.applyVariables(process.env.CLAUDE_PROJECT_DIR || layout.projectRootOf(process.cwd()).checkout);
@@ -302,7 +302,7 @@ const ID_RE = '[0-9a-f]{8}';
 const PREFERENCE_DOCS: string[] = ['preferences/PERSONAL-CODE-PREFERENCES.md', 'preferences/ARCHITECTURE-PREFERENCES.md', 'preferences/PROJECT-CODE-PREFERENCES.md'];
 const ASSESSMENTS: string[] = ['quality/CODE-ASSESSMENT.md', 'quality/ARCHITECTURE-ASSESSMENT.md'];
 // The map under awareness/ since 2026-10-29, at its legacy home in an install not yet updated; the run book under its new
-// name, or its legacy one - inputsOf hands the one layout.js runBookKey picks, so a hand copy left at the old name is not.
+// name, or its legacy one - inputsOf hands the one layout.mts runBookKey picks, so a hand copy left at the old name is not.
 const DESIGN_DOCS: string[] = ['awareness/ARCHITECTURE-AWARENESS.md', 'awareness/references/', 'architecture/ARCHITECTURE.md', 'architecture/references/',
   ...PREFERENCE_DOCS, 'decisions/', ...ASSESSMENTS];
 const RUN_BOOK_DOCS: string[] = ['awareness/RUN-AND-DEBUG-AWARENESS.md', 'awareness/PROJECT-AWARENESS.md'];
@@ -826,7 +826,7 @@ const rubricNameOf = (args: { rubric?: string | undefined }, output: string | nu
 };
 const PLAN_DIR_RE = /[\\/]plans[\\/]([^\\/]+)[\\/]\1\.md$/;
 const notWritten = (why: string): string => `!! scoring.json not written: ${why}`;
-// The plan-status engine beside the layout.js the loader found: the same two folders, plan-status.js for layout.js.
+// The plan-status engine beside the layout.mts the loader found: the same two folders, plan-status.js for layout.mts.
 function planEngine(): PlanEngine | null {
   const file = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')]
     .map((d) => path.join(d, 'plan-status.js')).find((f) => fs.existsSync(f));

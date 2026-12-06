@@ -3,7 +3,7 @@
 // absolute path to the MAIN checkout's folder - into the project's .claude/settings.local.json (never the committed
 // settings.json), re-points it after a move, and takes it back on a switch, a refusal or a commit of that file (D11).
 //
-// The rule, the place and the file list live once in stack/hooks/layout.js (docsMemoryDir, docsMemoryRefusal,
+// The rule, the place and the file list live once in stack/hooks/layout.mts (docsMemoryDir, docsMemoryRefusal,
 // docsMemoryShare, memoryFiles), so the installer, tools.js and the session start never disagree. Two calls from
 // runLayers: `gate` before the settings pass (a refused `--memory docs` is unset there, so ALFRED_CODE_MEMORY keeps its
 // value), and `step` once the docs root and its versioning are final. The row reaches the stamp through
@@ -15,7 +15,7 @@ import path from 'node:path';
 import './stamp.js';
 import variablesModule from './variables.js';
 import * as rt from './runtime.mts'; // every external command through the one Windows-safe spawn (M6)
-import layoutModule from '../../stack/hooks/layout.js';
+import * as layoutModule from '../../stack/hooks/layout.mts';
 import * as jsonFile from './json-file.mts';
 
 type Env = NodeJS.ProcessEnv;
@@ -89,7 +89,7 @@ export function memoryEnv(ctx: Pick<MemoryCtx, 'configDir'>): Env
     return { CLAUDE_CONFIG_DIR: ctx.configDir, ...(name ? { CLAUDE_CODE_PROJECT_DIR_NAME: process.env.CLAUDE_CODE_PROJECT_DIR_NAME } : {}) };
 }
 // The row names the folder by its place under the main checkout, so a stamp committed with .claude/ vouches for the same
-// row on every teammate's machine (layout.js memoryRowHash, P3 review finding 1).
+// row on every teammate's machine (layout.mts memoryRowHash, P3 review finding 1).
 export const rowHash = (value: string, root: string): string => layout.memoryRowHash(value, layout.mainCounterpart(path.resolve(root)) || root);
 const priorRow = (ctx: MemoryCtx): string | undefined => ((((ctx.ledger || {}).settings || {})[LOCAL]) || {})[KEY];
 // The value the stack wrote: the prior stamp's row, at its hash.

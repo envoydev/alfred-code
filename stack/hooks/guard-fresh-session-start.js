@@ -48,7 +48,7 @@
 }
 const fs = require('fs');
 const nodePath = require('path');
-/** @typedef {typeof import('./layout.js')} Layout */
+/** @typedef {typeof import('./layout.mts')} Layout */
 /** @typedef {typeof import('./fresh-session.js')} Fresh */
 /** @typedef {import('./mode-settings.js').WriteResult} WriteResult */
 /** @typedef {{ old_string?: string | undefined, new_string?: string | undefined, replace_all?: boolean | undefined }} PlanEdit */
@@ -116,12 +116,12 @@ const nodePath = require('path');
 /** @typedef {{ verb: string, task: string | null, dir: string, md: string, rel: string }} PlanCall */
 /** @typedef {{ at?: string, size?: number, route?: string, via?: string, ask?: string, plan?: string, dir?: string, rel?: string, task?: string, taskId?: string, resume?: string, payback?: number, denied?: number, ctx?: number, gapMs?: number, gapH?: number }} Hold The one-shot hold file. */
 /** @typedef {{ cache_read_input_tokens?: number, cache_creation_input_tokens?: number, input_tokens?: number }} Usage */
-// 2.8.0: the hooks' state lives under <data root>/state/ (layout.js) - the auto-mode stamp in approvals/, the PreCompact
+// 2.8.0: the hooks' state lives under <data root>/state/ (layout.mts) - the auto-mode stamp in approvals/, the PreCompact
 // snapshot in sessions/; the pre-2.8.0 <docs-path>/flow/ is still read for the 2.x line, and is the only home when
-// layout.js is not beside this file.
+// layout.mts is not beside this file.
 /** @type {Layout | null} */
 let layout = null;
-try { layout = require('./layout.js'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+try { layout = require('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
@@ -186,7 +186,7 @@ if (cursorOff) process.exit(0);
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
-        const dir = (() => { try { return require('./layout.js').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+        const dir = (() => { try { return require('./layout.mts').statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
         fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
@@ -236,7 +236,7 @@ function blockCall(input, cls, text, route, denyOnly) {
 /** @param {Record<string, unknown>} row */
 function ledgerRow(row) {
   try {
-    const dir = (() => { try { return require('./layout.js').statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return nodePath.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return require('./layout.mts').statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return nodePath.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(nodePath.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
       ts: new Date().toISOString(), hook: nodePath.basename(__filename), event: payload.hook_event_name || '', tool: payload.tool_name || '', ...row,
@@ -1100,7 +1100,7 @@ function livePlan() {
   let flat = null;
   try {
     // PF1 flat plan - until 4.0.0: work/plans/ since 2.8.0; plans/ (2.2.2) and superpowers/plans/ until an update moves
-    // them (layout.js LAYOUT_MOVES, docs.migratePlans).
+    // them (layout.mts LAYOUT_MOVES, docs.migratePlans).
     for (const sub of [['work', 'plans'], ['plans'], ['superpowers', 'plans']]) {
       const dir = nodePath.resolve(root, docsRootEnv(), ...sub);
       let names;
@@ -1115,7 +1115,7 @@ function livePlan() {
   return pick ? `${pick.rel} (newest under the docs root)` : null;
 }
 // The open stamps: every receipt in <data root>/state/approvals/, then one a pre-2.8.0 hook or skill copy left in the old
-// flow/ - only a receipt's name there (layout.js flowKind), never the session scratch it shared the folder with.
+// flow/ - only a receipt's name there (layout.mts flowKind), never the session scratch it shared the folder with.
 function flowStamps() {
   /** @type {Map<string, number>} */
   const seen = new Map();

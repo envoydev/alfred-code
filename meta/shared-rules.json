@@ -6569,8 +6569,8 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/hooks/layout.js",
-          "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
+          "file": "stack/hooks/layout.mts",
+          "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
           "file": "stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts",
@@ -6598,7 +6598,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/layout.js",
+          "file": "stack/hooks/layout.mts",
           "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
         }
       ]
@@ -8019,8 +8019,8 @@
     "data-root-reader": {
       "_note": "The data root, always .alfred (an absolute ALFRED_CODE_DATA_PATH is a harness's scratch and is kept) - one reading in the hooks' layout.js and every script that writes under it without the hooks beside it (2.8.0 layout; the fixed root, 2026-11-11).",
       "owner": {
-        "file": "stack/hooks/layout.js",
-        "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+        "file": "stack/hooks/layout.mts",
+        "marker": "const dataRoot = (env: Env = process.env): string => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
       },
       "sites": [
         {
@@ -8563,8 +8563,8 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/layout.js",
-          "marker": "function settingFrom({ env, projectDir, suffix })\n{\n    /** @param {Record<string, string | undefined>} e */\n    const read = (e) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
+          "file": "stack/hooks/layout.mts",
+          "marker": "function settingFrom({ env, projectDir, suffix }: { env: Record<string, string | undefined>, projectDir?: string | undefined, suffix: string }): string\n{\n    const read = (e: Record<string, string | undefined>) => envOf(e, suffix);\n    const own = String(read(env) || '').trim();\n    if (own || !projectDir) return own;\n    const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');\n    for (const file of [\n        path.join(projectDir, '.claude', 'settings.local.json'),\n        path.join(projectDir, '.claude', 'settings.json'),\n        path.join(account, 'settings.json'),\n    ])\n    {\n        try\n        {\n            const value = String(read((JSON.parse(fs.readFileSync(file, 'utf8')) || {}).env || {}) || '').trim();\n            if (value) return value;\n        }\n        catch { /* absent, unreadable or malformed: the next file answers */ }\n    }\n    return '';\n}"
         }
       ]
     },

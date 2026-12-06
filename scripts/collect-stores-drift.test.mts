@@ -174,7 +174,7 @@ function sourceFiles(roots: string[]): string[]
 
 const STATE_KINDS = (() =>
 {
-    const src = fs.readFileSync(path.join(REPO, 'stack', 'hooks', 'layout.js'), 'utf8');
+    const src = fs.readFileSync(path.join(REPO, 'stack', 'hooks', 'layout.mts'), 'utf8');
     const m = /const STATE_KINDS = new Set\(\[([^\]]*)\]\)/.exec(src);
     return m ? [...(m[1] as string).matchAll(/'([^']+)'/g)].map((x) => x[1]) : [];
 })();
@@ -361,7 +361,7 @@ test('the tokenizer skips comments, regex literals and template substitutions', 
 
 test('every state kind has a STORES row', () =>
 {
-    assert.ok(STATE_KINDS.length >= 4, `read ${STATE_KINDS.length} kinds from layout.js`);
+    assert.ok(STATE_KINDS.length >= 4, `read ${STATE_KINDS.length} kinds from layout.mts`);
     for (const kind of STATE_KINDS) assert.ok(STORES.some((r) => r.kind === kind), `no row of kind ${kind}`);
 });
 

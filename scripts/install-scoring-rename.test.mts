@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
-import layout from '../stack/hooks/layout.js';
+import * as layout from '../stack/hooks/layout.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
 // The JavaScript modules whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
