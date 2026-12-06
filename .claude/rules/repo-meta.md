@@ -25,7 +25,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
   - `stack-graph.json` - generated dependency graph read by `stack-select.js`; regenerate with
     `npm run graph` (lint fails when stale).
   - `plugin-entries.json` - the GENERATED core entry, computed by `scripts/build-marketplace.mts` from
-    the placement rule in `scripts/plugin-placement.js`: the core is the router skill and
+    the placement rule in `scripts/plugin-placement.mts`: the core is the router skill and
     every stack hook; every stack skill and every seat is library (seats left the core on 2026-11-23). Regenerate with `npm run plugin-manifest` (which writes the root `.claude-plugin/plugin.json` too); lint
     checks 44 and 45 fail when the file is stale, a second plugin appears, or an item has no home or
     two. The 2.0.0 and 2.2.0 renamed MCP ids were listed as RETIRED aliases through 2.2.0; from 2.2.1 (the user's

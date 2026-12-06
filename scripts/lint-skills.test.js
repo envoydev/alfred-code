@@ -716,7 +716,7 @@ test('checks 44 + 45: the real repo passes placement and its entries are current
 
 test('check 44: a second plugin, a double home and a lost item are all findings', () => {
     const { lintPluginPlacement } = require('./lint-skills.js');
-    const { placement } = require('./plugin-placement.js');
+    const { placement } = require('./plugin-placement.mts');
 
     const second = placement();
     second.plugins['alfred-code-aspnet'] = { skills: [], agents: [], dependencies: [] };

@@ -338,7 +338,7 @@ function changedHere(compareLines: string[], { claudeDir, stampFile, settings, r
     const seen = changedItems(compareLines);
     const s: Settings = settings && typeof settings === 'object' ? settings : {};
     const env: Record<string, unknown> = s.env && typeof s.env === 'object' ? s.env : {};
-    const { stackSeat } = require('./derive-state.js') as DeriveStateModule;
+    const { stackSeat } = require('./derive-state-command.mts') as DeriveStateModule;
     const denied = new Set((s.permissions && Array.isArray(s.permissions.deny) ? s.permissions.deny : []).map(stackSeat).filter(Boolean));
     const stamp = require('./install/stamp-command.mts') as StampModule;
     const seatsOnCore = [null, 'plugin'].includes(stamp.readSeatsRoute(stampFile));
@@ -483,7 +483,7 @@ function parentHeld(root: string, snapshot: string): Set<string>
 
 function newItemLines({ root, claudeDir, snapshot, settings, stampFile, compareLines, routes }: NewItemInput): string[]
 {
-    const { classifyNew, splitPick } = require('./derive-state.js') as DeriveStateModule;
+    const { classifyNew, splitPick } = require('./derive-state-command.mts') as DeriveStateModule;
     // Only what this release actually ships, BEFORE the listing is read: a path that names no item
     // (an engine, a README) must not cost a `claude plugin list` call.
     const found = addedItems(compareLines, claudeDir, (readJson<{ renamed?: Renamed }>(path.join(snapshot, 'meta', 'stack-manifest.json')) || {}).renamed || {});

@@ -20,7 +20,7 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import placementLib from './plugin-placement.js';
+import * as placementLib from './plugin-placement.mts';
 
 const { placement, LIBRARY } = placementLib;
 const require = createRequire(import.meta.url);

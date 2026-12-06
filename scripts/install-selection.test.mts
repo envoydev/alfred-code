@@ -13,7 +13,7 @@ import test from 'node:test';
 import { loadManifest } from './install/manifest.mts';
 import type { Manifest, StackNames } from './install/manifest.mts';
 import selection from './install/selection.js';
-import placement from './plugin-placement.js';
+import * as placement from './plugin-placement.mts';
 import * as stackSelect from './stack-select-command.mts';
 import graphJson from '../meta/stack-graph.json' with { type: 'json' };
 
@@ -457,7 +457,7 @@ test('read-back: a PARKED core still answers the hooks, and an older release\'s 
 test('read-back: the core reads as enabled whatever the listing flag says (S22) - only an item\'s own off-switch holds', () =>
 {
     // No `seats-route:` in the stamp: a 2.0.x install, whose core carried the always closure.
-    const core = (require('./plugin-placement.js') as typeof import('./plugin-placement.js')).formerCore();
+    const core = (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts')).formerCore();
     const seat = 'code-style-analyzer';
     assert.ok(core.agents.includes(seat) && core.skills.includes('markdown-style'), 'fixture: the core carries both');
     const stale = { enabled: false };
@@ -773,7 +773,7 @@ test('read-back: a flip to the hooks copy route carries the plugin route\'s ALFR
 test('read-back: a switch onto the full copy route reads back what the core still ON at this scope carried - an off or other-scope core adds nothing (R116)', () =>
 {
     // No `seats-route:` in the stamp: a 2.0.x install, whose core carried the always closure.
-    const core = (require('./plugin-placement.js') as typeof import('./plugin-placement.js')).formerCore();
+    const core = (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts')).formerCore();
     const seat = 'code-style-analyzer';
     const back = ({ listing, isOn, scope = 'project', settings = {} }: { listing: ListingRow[]; isOn?: () => boolean; scope?: string; settings?: Settings }): ReadBack => sel.readBack({
         claudeDir: target({ rules: ['alfred-security'] }), mcpServers: [], listing, settings, routes: {}, manifest: MANIFEST,
@@ -880,7 +880,7 @@ test('leftOut: every item a parked entry carries (none for the core), and every 
 {
     const deny = ['Agent(alfred-code:evidence-gatherer)', 'Agent(alfred-code-x:security-auditor)', 'Agent(my-own-seat)', 'Bash(curl:*)'];
     assert.deepStrictEqual(sel.leftOut({ parked: ['not-an-entry'], deny }).sort(), ['agent evidence-gatherer', 'agent security-auditor']);
-    const core = (require('./plugin-placement.js') as typeof import('./plugin-placement.js')).placement().plugins['alfred-code'];
+    const core = (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts')).placement().plugins['alfred-code'];
     assert.deepStrictEqual([core.skills, core.agents], [[], []], 'the core carries no seat and no skill');
     assert.deepStrictEqual(sel.leftOut({ parked: ['alfred-code'], deny }).sort(), ['agent evidence-gatherer', 'agent security-auditor'], 'a parked core leaves out nothing of its own - only the seats a leftover deny row names');
 });

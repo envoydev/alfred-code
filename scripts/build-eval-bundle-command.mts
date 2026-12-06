@@ -22,7 +22,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import pluginPlacement from './plugin-placement.js';
+import * as pluginPlacement from './plugin-placement.mts';
 import { coreEntry } from './build-marketplace.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./build-eval-bundle.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);

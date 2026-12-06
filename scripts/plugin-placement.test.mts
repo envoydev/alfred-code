@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import placementLib from './plugin-placement.js';
+import * as placementLib from './plugin-placement.mts';
 import * as stackSelect from './stack-select-command.mts';
 
 const { placement, formerCore, costOf, costToday, CORE, LIBRARY } = placementLib;

@@ -140,7 +140,7 @@ test('--core: the core alone, its own eval cases as evals/, every path its comma
 {
     const out = path.join(tmp('bundle-'), 'core');
     const printed: { cases: number; commands: number } = JSON.parse(execFileSync(process.execPath, [SCRIPT, '--core', out], { encoding: 'utf8' }));
-    const { placement, CORE } = require('./plugin-placement.js') as typeof import('./plugin-placement.js');
+    const { placement, CORE } = require('./plugin-placement.mts') as typeof import('./plugin-placement.mts');
     const core = placement().plugins[CORE];
     assert.deepEqual(fs.readdirSync(path.join(out, 'skills')).sort(), ['alfred-code', ...core.skills].sort(), 'the router and the core\'s own skills, no library skill');
     assert.equal(fs.readdirSync(path.join(out, 'agents')).length, core.agents.length, 'the core\'s seats');

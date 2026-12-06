@@ -478,7 +478,7 @@
         },
         {
           "path": "scripts/derive-state.js",
-          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: keeps its code whole as checked CommonJS, its Node floor check first - (c) in the graph.json cycle of 26 with scripts/install/docs.js, scripts/install/variables.js, scripts/install/versioning/effects.js, whose exports tests replace (reason (c))"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of derive-state-command.mts"
         },
         {
           "path": "scripts/git-hygiene.js",
@@ -502,7 +502,7 @@
         },
         {
           "path": "scripts/selection-plugins.js",
-          "reason": "a user's Node starts it by path - setup-plugin/commands/status.md names it: keeps its code whole as checked CommonJS, its Node floor check first - (c) in the graph.json cycle of 26 with scripts/install/docs.js, scripts/install/variables.js, scripts/install/versioning/effects.js, whose exports tests replace (reason (c))"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of selection-plugins-command.mts"
         },
         {
           "path": "scripts/session-surface.js",
@@ -642,10 +642,6 @@
         },
         {
           "path": "scripts/install/workspace.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/plugin-placement.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         }
       ]

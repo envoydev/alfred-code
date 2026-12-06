@@ -27,7 +27,7 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import pluginPlacement from './plugin-placement.js';
+import * as pluginPlacement from './plugin-placement.mts';
 import installSettings from './install/settings.js';
 import { loadManifest } from './install/manifest.mts';
 import * as hookPrelude from '../stack/hooks/hook-prelude.mts';
@@ -214,7 +214,7 @@ export function buildEntries(options: BuildOptions = {}): CoreEntry[]
     const version = options.version || manifestVersion(options);
     const author = options.author || { name: 'envoydev', url: 'https://github.com/envoydev' };
     // One entry: the core. Every other skill and agent is LIBRARY - listed by no entry, copied into
-    // a project per pick (plugin-placement.js says why).
+    // a project per pick (plugin-placement.mts says why).
     return [coreEntry({ ...options, placement: place, version, author })];
 }
 

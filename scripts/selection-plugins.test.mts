@@ -3,8 +3,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import selectionPlugins from './selection-plugins.js';
-import placementLib from './plugin-placement.js';
+import * as selectionPlugins from './selection-plugins-command.mts';
+import * as placementLib from './plugin-placement.mts';
 
 const { readSelection, pluginsFor, itemsOf } = selectionPlugins;
 const { placement, CORE } = placementLib;

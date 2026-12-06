@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { placement, CORE } = require('./plugin-placement.js');
+const { placement, CORE } = require('./plugin-placement.mts');
 
 /** @typedef {{ name: string, model: string, description: string, tools: string, disallowedTools: string } & Record<string, string>} Frontmatter */
 /** @typedef {{ skills: string[], agents: string[] }} Placed */

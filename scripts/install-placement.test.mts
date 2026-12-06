@@ -13,7 +13,7 @@ import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import GRAPH from '../meta/stack-graph.json' with { type: 'json' };
 import libraryLib from './install/library.js';
-import placement from './plugin-placement.js';
+import * as placement from './plugin-placement.mts';
 
 // The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`, a
 // default of `[]` as `never[]`): the members this file uses.

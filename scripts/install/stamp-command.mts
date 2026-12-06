@@ -168,8 +168,8 @@ export type WriteStampOptions = {
   note?: ((line: string) => void) | undefined,
 };
 
-// Fix round 1: inlined rather than `require('../derive-state.js')` - that module pulls in
-// selection-plugins.js, plugin-placement.js, install/manifest.mts, hook-prelude.mts and install/
+// Fix round 1: inlined rather than `require('../derive-state-command.mts')` - that module pulls in
+// selection-plugins.js, plugin-placement.mts, install/manifest.mts, hook-prelude.mts and install/
 // plugins.js, a heavy graph for a one-line splitter, and every consumer of stamp.js (library-
 // stamp.js's SessionStart hook included) would have had to ship the whole chain just to get this.
 // Kept identical to derive-state.js's own copy (scripts/derive-state.js:200) - a drift there is a

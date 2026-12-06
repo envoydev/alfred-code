@@ -2786,7 +2786,7 @@ function lintPluginPlacement(placeIn)
     let buildMod;
     try
     {
-        placeMod = require('./plugin-placement.js');
+        placeMod = require('./plugin-placement.mts');
         buildMod = require('./build-marketplace.mts');
     }
     catch (err)
@@ -3535,7 +3535,7 @@ function lintMarketplaceEntries(liveIn, root)
     {
         const build = require('./build-marketplace.mts');
         if (!live) live = JSON.parse(fs.readFileSync(path.join(base, '.claude-plugin/plugin.json'), 'utf8'));
-        wanted = build.buildEntries().find((e) => e.name === require('./plugin-placement.js').CORE);
+        wanted = build.buildEntries().find((e) => e.name === require('./plugin-placement.mts').CORE);
     }
     catch (err)
     {

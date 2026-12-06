@@ -26,7 +26,7 @@
 //     is adopted unless the user denied it.
 const fs = require('node:fs');
 const path = require('node:path');
-const { readInstalled, stampCarried, splitPick, homeOf, stackSeat } = require('../derive-state.js');
+const { readInstalled, stampCarried, splitPick, homeOf, stackSeat } = require('../derive-state-command.mts');
 const { hookDisabled, envOf } = require('../../stack/hooks/hook-prelude.mts');
 const { BRAND, rowOn } = require('./brand.mts');
 const { USER_OFF_WINS, corePluginOn, rowsOn } = require('./plugins-command.mts');
@@ -46,7 +46,7 @@ const { stackNames } = require('./manifest.mts');
 /** @typedef {Parameters<typeof stackNames>[0]} Manifest */
 /** @typedef {ReturnType<typeof stackNames>} StackNames */
 /** @typedef {import('node:fs').Dirent} Dirent */
-/** @typedef {import('../derive-state.js').ItemKind} ItemKind */
+/** @typedef {import('../derive-state-command.mts').ItemKind} ItemKind */
 /** @typedef {Record<string, string[] | undefined>} Picked - a stamp's picks, a list per kind */
 /** @typedef {{ skills?: Record<string, string> | undefined, agents?: Record<string, string> | undefined, rules?: Record<string, string> | undefined, mcps?: Record<string, string> | undefined, hooks?: Record<string, string> | undefined, topics?: Record<string, string> | undefined }} Renamed - the manifest's old -> new maps */
 /** @typedef {{ renamed?: Renamed | null | undefined, log?: Logger | undefined, said?: Set<string> | undefined }} RenameOptions */
@@ -927,7 +927,7 @@ function closeLines(lines, { from = [], graph, parked = [], deny = [], log = () 
     // stays denied - left out and said so, never switched back on behind them. A left-out item's own
     // requirements go with it: its node is blanked and the closure recomputed until nothing new is
     // left out.
-    const { placement } = require('../plugin-placement.js');
+    const { placement } = require('../plugin-placement.mts');
     const place = placement();
     const off = new Set(parked);
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
@@ -1059,7 +1059,7 @@ function itemScopes(listing = [])
 /** @param {{ parked?: string[] | undefined, deny?: unknown, seats?: readonly (string | null)[] | null | undefined }} options @returns {string[]} */
 function leftOut({ parked = [], deny = [], seats = null })
 {
-    const { placement } = require('../plugin-placement.js');
+    const { placement } = require('../plugin-placement.mts');
     const place = placement();
     /** @type {string[]} */
     const out = [];

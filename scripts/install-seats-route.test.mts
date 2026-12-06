@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
-import placement from './plugin-placement.js';
+import * as placement from './plugin-placement.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 

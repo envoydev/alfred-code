@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { buildEntries, coreEntry, hooksBlock, parseHookWirings, mergeHooks, MANIFEST, type CoreEntry } from './build-marketplace.mts';
 import * as installPlugins from './install/plugins-command.mts';
-import pluginPlacement from './plugin-placement.js';
+import * as pluginPlacement from './plugin-placement.mts';
 
 const require = createRequire(import.meta.url);
 const CORE_DEP_PLUGINS: string[] = installPlugins.CORE_DEP_PLUGINS;

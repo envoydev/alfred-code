@@ -74,7 +74,7 @@ test('the status floor counts a linked skill copy once', () =>
     const proj = path.join(TMP, 'floor');
     fs.cpSync(path.join(REPO, 'stack', 'skills', 'npm'), path.join(proj, '.alfred', 'stack', 'skills', 'npm'), { recursive: true });
     linkSkill(proj, 'npm');
-    const { floor } = require('./derive-state.js') as { floor(options: { skillsDir: string }): { skills: { count: number } } };
+    const { floor } = require('./derive-state-command.mts') as { floor(options: { skillsDir: string }): { skills: { count: number } } };
     assert.strictEqual(floor({ skillsDir: path.join(proj, '.claude', 'skills') }).skills.count, 1);
 });
 

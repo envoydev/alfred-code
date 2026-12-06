@@ -24,9 +24,9 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-import deriveStateLib from './derive-state.js';
-import placementLib from './plugin-placement.js';
-import selectionPlugins from './selection-plugins.js';
+import * as deriveStateLib from './derive-state-command.mts';
+import * as placementLib from './plugin-placement.mts';
+import * as selectionPlugins from './selection-plugins-command.mts';
 import { loadManifest } from './install/manifest.mts';
 
 type Routes = Record<string, boolean>;
@@ -383,7 +383,7 @@ test('readInstalled: a seat denied under ANY stack entry\'s spelling stays off a
 
 test('writable: a surface the read-back found no evidence of writes nothing back', () =>
 {
-    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
+    const { writable } = require('./derive-state-command.mts') as unknown as DeriveStateApi;
     const state = derive(realSelection());
     const none = writable(state, { routes: ALL_ROUTES, answered: { hooks: false, agents: false } });
     assert.deepStrictEqual(none, { hooksOff: [], hooksAnswered: false, agentDeny: [], agentAllow: [] });
@@ -400,7 +400,7 @@ test('writable: a surface the read-back found no evidence of writes nothing back
 // quiet. Before the fold no plugin carried it on that route, and it did not run at all.
 test('writable: the hooks copy route with the core on still names the unpicked hooks off', () =>
 {
-    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
+    const { writable } = require('./derive-state-command.mts') as unknown as DeriveStateApi;
     const state = narrowed({ dropAgent: 'security-auditor', dropHook: 'communication-reminder' });
     assert.ok(state.hooks.off.includes('communication-reminder'), 'fixture: a hook left unpicked');
     const hooksCopied = writable(state, { routes: { hooks: false, skills: true }, answered: { hooks: true, agents: true } });
@@ -414,7 +414,7 @@ test('writable: the hooks copy route with the core on still names the unpicked h
 // derive from (a bare install) still wires a known set. The core must not fire what the project dropped.
 test('writable: on the hooks copy route with the core on, every shipped hook the run does not wire is named off', () =>
 {
-    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
+    const { writable } = require('./derive-state-command.mts') as unknown as DeriveStateApi;
     const shipped = ['guard-a', 'guard-b', 'guard-c'];
     const core = { hooks: false, skills: true, mcps: true };
     const none = writable(null, { routes: core, answered: { hooks: false, agents: false }, wired: [], shipped });
@@ -562,7 +562,7 @@ test('floor: skill chars are the model-invocable descriptions, measured independ
 
 test('floor: manual-only is read from the FRONTMATTER - a body line saying so does not count', () =>
 {
-    const { manualOnlyText } = require('./derive-state.js') as unknown as DeriveStateApi;
+    const { manualOnlyText } = require('./derive-state-command.mts') as unknown as DeriveStateApi;
     assert.strictEqual(manualOnlyText('---\nname: a\ndisable-model-invocation: true\n---\nbody'), true);
     assert.strictEqual(manualOnlyText('---\nname: a\n---\n```yaml\ndisable-model-invocation: true\n```'), false);
 });
@@ -874,12 +874,12 @@ test('classifyNew (2.1.0): an always skill arrives, every seat is offered, a sea
 
 test('writable (2.1.0): the seat off-state is written whenever the core loads the seats - the skills copy route with the core on included', () =>
 {
-    const { writable } = require('./derive-state.js') as unknown as DeriveStateApi;
+    const { writable } = require('./derive-state-command.mts') as unknown as DeriveStateApi;
     const state = narrowed({ dropAgent: 'security-auditor', dropHook: 'communication-reminder' });
     const both = { hooks: true, agents: true };
     assert.deepStrictEqual(writable(state, { routes: ALL_ROUTES, answered: both }).agentDeny, state.agents.deny);
     const mixed = writable(state, { routes: { skills: false, hooks: true, mcps: true }, answered: both });
-    const everySeat = (require('./plugin-placement.js') as unknown as PlacementApi).placement().plugins['alfred-code'].agents.map((a) => `Agent(alfred-code:${a})`);
+    const everySeat = (require('./plugin-placement.mts') as unknown as PlacementApi).placement().plugins['alfred-code'].agents.map((a) => `Agent(alfred-code:${a})`);
     assert.deepStrictEqual([mixed.agentDeny, mixed.agentAllow], [everySeat, []], 'the core lists every seat on this route too - every one is denied, so a copied seat lists once');
     assert.deepStrictEqual(writable(state, { routes: {}, answered: both }).agentDeny, [], 'no core on the full copy route - absence is off');
     assert.ok(!Object.hasOwn(mixed, 'undroppable'));

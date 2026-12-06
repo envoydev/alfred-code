@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { scopedFor, parse } from './scope-agent-preloads.mts';
-import placementLib from './plugin-placement.js';
+import * as placementLib from './plugin-placement.mts';
 
 const { placement, CORE } = placementLib;
 
