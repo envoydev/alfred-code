@@ -11,6 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
 const { putWorkspace } = require('./workspace-fixture.mts');
 const { realLong } = require('./test-paths.mts');
@@ -220,12 +221,16 @@ test('guard-catastrophic-rm: a lesser harm never speaks alone for a command that
   assert.match(blockText(denied), /^Blocked: this command recursively deletes `\.git`\.[\s\S]*\nAnd this discards uncommitted work/);
 });
 
+// An ES module's exports cannot be replaced from outside: a load hook appends the wrapping to the module's own source,
+// so its importers and its own calls all see it
+const wrapShellWrites = (file, name, wrapper) => {
+  const appended = `\n;{ const real = ${name}; ${name} = ${wrapper}; }\n`;
+  fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/stack/hooks/shell-writes.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
+  return ['--import', pathToFileURL(file).href];
+};
 test('guard-catastrophic-rm: a throw while naming the target still blocks, under the command opening (T7 review Minor 2)', () => {
-  const preload = path.join(TMP, 'throw-on-naming.js');
-  fs.writeFileSync(preload, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.mts'))});
-const real = sw.groupsAsCuts;
-sw.groupsAsCuts = (...args) => { if (new Error().stack.includes('wipeTargetOf')) throw new Error('naming failed'); return real(...args); };\n`);
-  const r = hookSpawn(['-r', preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
+  const preload = wrapShellWrites(path.join(TMP, 'throw-on-naming.mjs'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) throw new Error('naming failed'); return real(...args); }");
+  const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
     { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
   assert.match(askText(r), /^alfred-code guard-catastrophic-rm: this command recursively deletes `rm -rf \/`\./, askText(r));
@@ -233,11 +238,8 @@ sw.groupsAsCuts = (...args) => { if (new Error().stack.includes('wipeTargetOf'))
 
 test('guard-catastrophic-rm: a throw while reading the rm half beside a discard still asks about the discard (final re-review)', () => {
   const dir = scratchRepo();
-  const preload = path.join(TMP, 'throw-on-wipe.js');
-  fs.writeFileSync(preload, `const sw = require(${JSON.stringify(path.join(HOOKS, 'shell-writes.mts'))});
-const real = sw.blankHeredocs;
-sw.blankHeredocs = (...args) => { if (new Error().stack.includes('wipeReason')) throw new Error('wipe read failed'); return real(...args); };\n`);
-  const r = hookSpawn(['-r', preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
+  const preload = wrapShellWrites(path.join(TMP, 'throw-on-wipe.mjs'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) throw new Error('wipe read failed'); return real(...args); }");
+  const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
     { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
   assert.match(askText(r), /this discards uncommitted work/, askText(r));
@@ -3224,7 +3226,7 @@ test('every guard fails open on a JSON scalar or null payload', () => {
 const MOUNT_SOURCES = ['guard-cross-project-write.js', 'guard-read-whole-file.js', 'guard-ungated-commit.js'];
 const mountRuleOf = (hook) => {
   const src = fs.readFileSync(path.join(HOOKS, hook), 'utf8');
-  const m = /^const MOUNT_RE = (\/.*\/);$/m.exec(src);
+  const m = /^(?:export )?const MOUNT_RE = (\/.*\/);$/m.exec(src);
   assert.ok(m, `${hook} must carry the mount-form rule`);
   // eslint-disable-next-line no-eval -- pins the SHIPPED regex, not a copy of it
   return eval(m[1]);
