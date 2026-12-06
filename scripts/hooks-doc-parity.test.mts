@@ -18,7 +18,7 @@ test('I1: every shell guard reads the shell route from shell-writes.mts, and no 
   assert.deepStrictEqual(sw.SHELL_TOOLS, ['Bash', 'PowerShell', 'Monitor']);
   for (const f of fs.readdirSync(HOOKS).filter((n) => (n.endsWith('.js') || n.endsWith('.mts')) && n !== 'shell-writes.mts'))
     assert.doesNotMatch(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /const isShellTool = \(n\) =>/, `${f} keeps an inline shell-route copy`);
-  for (const f of ['guard-cross-project-write-command.mts', 'guard-config-protection-command.mts', 'guard-read-whole-file.js', 'guard-secret-value.js', 'docs-session.js'])
+  for (const f of ['guard-cross-project-write-command.mts', 'guard-config-protection-command.mts', 'guard-read-whole-file-command.mts', 'guard-secret-value.js', 'docs-session.js'])
     assert.match(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /shell-writes\.mts/, `${f} requires the shared module`);
   assert.strictEqual((require(path.join(HOOKS, 'shell-guards-command.mts')) as typeof import('../stack/hooks/shell-guards-command.mts')).MATCHER, sw.SHELL_TOOLS.join('|'), 'the dispatcher matches the same list');
   const rules = JSON.parse(read('meta/shared-rules.json'));

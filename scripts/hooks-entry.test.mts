@@ -399,7 +399,7 @@ test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fai
         for (const stdin of ['', '{', 'null', '[]', '{"tool_name":"Read","tool_input":{"file_path":null}}', '{"tool_name":"Grep"}']) healthy(call(hooks, stdin), `malformed <${stdin}>`);
         // a guard that throws inside the dispatcher fails open alone: the dispatcher returns, no failure, no block
         const throwing = copyOf('throwing');
-        fs.writeFileSync(path.join(throwing, 'guard-read-whole-file.js'), "throw new Error('boom');\n");
+        fs.writeFileSync(path.join(throwing, 'guard-read-whole-file-command.mts'), "throw new Error('boom');\n");
         const t = call(throwing, payload('Read', { file_path: path.join(proj, 'README.md') }));
         healthy(t, 'a throwing guard inside');
         assert.strictEqual(t.status, 0, 'a throwing guard is not a block');

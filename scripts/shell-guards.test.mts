@@ -420,7 +420,7 @@ test('a protective block is answered at once - a guard that stalls after it cann
   // discard the rm, secret and force-push verdicts already reached. The stub sleeps far past the budget.
   const copy = path.join(TMP, 'staller');
   fs.cpSync(HOOKS, copy, { recursive: true });
-  fs.writeFileSync(path.join(copy, 'guard-read-whole-file.js'),
+  fs.writeFileSync(path.join(copy, 'guard-read-whole-file-command.mts'),
     "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n");
   const dir = project();
   const started = Date.now();
@@ -459,7 +459,7 @@ test('a protective ask lets every guard judge; a protective deny is answered at 
 test('a throwing guard fails open for itself only - the others still judge', () => {
   const copy = path.join(TMP, 'thrower');
   fs.cpSync(HOOKS, copy, { recursive: true });
-  fs.writeFileSync(path.join(copy, 'guard-read-whole-file.js'), "'use strict';\nthrow new TypeError('boom from a broken guard');\n");
+  fs.writeFileSync(path.join(copy, 'guard-read-whole-file-command.mts'), "'use strict';\nthrow new TypeError('boom from a broken guard');\n");
   const dir = project();
   const blocked = run(path.join(copy, 'shell-guards.js'), bashPayload('rm -rf ~', dir), { cwd: dir, env: { CLAUDE_PROJECT_DIR: dir } });
   assert.strictEqual(verdictOf(blocked), 'ask', 'the rm guard still blocks');
@@ -760,7 +760,7 @@ test('both dispatchers run every protective guard before any other, the rest in 
 test('a stalled guard ahead of the secret guard in the manifest cannot drop its block, on either dispatcher', () => {
   const copy = path.join(TMP, 'staller-read');
   fs.cpSync(HOOKS, copy, { recursive: true });
-  fs.writeFileSync(path.join(copy, 'guard-read-whole-file.js'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n");
+  fs.writeFileSync(path.join(copy, 'guard-read-whole-file-command.mts'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n");
   const dir = project();
   fs.writeFileSync(path.join(dir, '.env'), 'API_KEY=abc123abc123abc123\n');
   const spawnIt = (file: string, payload: object) => spawnSync(process.execPath, [path.join(copy, file)], {
@@ -1024,7 +1024,7 @@ test('HK15: slowProbe is null at 1,000ms and a probe row one over', () => {
 test('HK15: a dispatcher run past 1s writes one slow row naming each guard\'s ms; a fast run and a repo never set up write none', () => {
   const copy = path.join(TMP, 'slowpoke');
   fs.cpSync(HOOKS, copy, { recursive: true });
-  fs.writeFileSync(path.join(copy, 'guard-read-whole-file.js'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);\n");
+  fs.writeFileSync(path.join(copy, 'guard-read-whole-file-command.mts'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);\n");
   const dir = project('slow-');
   const res = spawnSync(process.execPath, [path.join(copy, 'shell-guards.js')], {
     input: JSON.stringify(bashPayload('ls', dir)), encoding: 'utf8', cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, timeout: 15000,

@@ -3878,7 +3878,7 @@
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
-          "file": "stack/hooks/guard-read-whole-file.js",
+          "file": "stack/hooks/guard-read-whole-file-command.mts",
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
@@ -4235,15 +4235,15 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-read-whole-file.js",
-          "marker": "const isVar = (s) => /\\$\\{?[A-Za-z_]/.test(s);"
+          "file": "stack/hooks/guard-read-whole-file-command.mts",
+          "marker": "const isVar = (s: string): boolean => /\\$\\{?[A-Za-z_]/.test(s);"
         },
         {
           "file": "stack/hooks/shell-writes.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         },
         {
-          "file": "stack/hooks/guard-read-whole-file.js",
+          "file": "stack/hooks/guard-read-whole-file-command.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         }
       ]
@@ -6363,7 +6363,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-read-whole-file.js",
+          "file": "stack/hooks/guard-read-whole-file-command.mts",
           "marker": "naming them is not having them"
         }
       ]
@@ -8072,7 +8072,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-read-whole-file.js",
+          "file": "stack/hooks/guard-read-whole-file-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

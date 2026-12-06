@@ -3223,7 +3223,7 @@ test('every guard fails open on a JSON scalar or null payload', () => {
 // the mount form first. The win32 half is pinned through path.win32 (a POSIX host cannot run
 // the branch); the POSIX half is pinned by running the hooks.
 // The rule's one home is shell-writes.mts since 2.1.5 (M8); the hooks that resolve a path require it from there.
-const MOUNT_SOURCES = ['guard-cross-project-write-command.mts', 'guard-read-whole-file.js', 'guard-ungated-commit.js'];
+const MOUNT_SOURCES = ['guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-ungated-commit.js'];
 const mountRuleOf = (hook) => {
   const src = fs.readFileSync(path.join(HOOKS, hook), 'utf8');
   const m = /^(?:export )?const MOUNT_RE = (\/.*\/);$/m.exec(src);

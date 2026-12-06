@@ -1177,7 +1177,7 @@ test('H2 replay: a foreign repository\'s fsmonitor program never runs from the r
             { input: JSON.stringify({ session_id: 'h2', transcript_path: typed, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } }));
         type HookCall = { tool_name: string; tool_input: { command?: string; file_path?: string; offset?: number; limit?: number }; cwd?: string };
         const cases: [string, HookCall, number][] = [
-            ['guard-read-whole-file.js', { tool_name: 'Read', tool_input: { file_path: path.join(repo, 'big.ts'), offset: 1, limit: 350 } }, 2],
+            ['guard-read-whole-file-command.mts', { tool_name: 'Read', tool_input: { file_path: path.join(repo, 'big.ts'), offset: 1, limit: 350 } }, 2],
             ['guard-catastrophic-rm.js', { tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: repo }, 2],
             ['guard-catastrophic-rm.js', { tool_name: 'Bash', tool_input: { command: 'git reset --hard' }, cwd: repo }, 2],
             ['guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, cwd: repo }, 0],

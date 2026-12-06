@@ -71,7 +71,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-cross-project-write-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-fresh-session-start.js': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-protected-force-push-command.mts': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-read-whole-file.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-read-whole-file-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-ungated-commit.js': { [MARKER.blockCall]: 1 },
   // the verdict builder and its answer; emit asks through the helper, so each site only names the verdict

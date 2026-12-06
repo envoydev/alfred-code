@@ -3678,7 +3678,7 @@ test('entry: the joined reply at 9,499 / 9,500 / 9,501 holds the note and both p
     assert.strictEqual(ctxOf(prefsRun(r, readAt('api/src/a.ts', sid()))).length, 3600, 'the first hook\'s push at its room');
     for (const n of [897, 898, 899]) {
       const stub = `process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'n'.repeat(${n}) } }));\n`;
-      fs.writeFileSync(path.join(hooks, 'guard-read-whole-file.js'), stub);
+      fs.writeFileSync(path.join(hooks, 'guard-read-whole-file-command.mts'), stub);
       const o = spawnSync(process.execPath, [path.join(hooks, 'file-guards.js')], { cwd: r.root, input: JSON.stringify({ cwd: r.root, ...readAt(path.join(r.root, 'api', 'src', 'a.ts'), sid()) }), encoding: 'utf8', env: envOf(r) });
       const text = ctxOf(o);
       assert.strictEqual(text.length, n + 1 + 5000 + 1 + 3600, `${n}: ${text.split(`\n${API_LINE}\n`).map((t) => t.length)} ${o.stderr}`);
