@@ -3874,7 +3874,7 @@
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
-          "file": "stack/hooks/guard-protected-force-push.js",
+          "file": "stack/hooks/guard-protected-force-push-command.mts",
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
         },
         {
@@ -8068,7 +8068,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-protected-force-push.js",
+          "file": "stack/hooks/guard-protected-force-push-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

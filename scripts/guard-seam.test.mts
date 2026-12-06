@@ -361,7 +361,7 @@ test('seam: the missing-helper reader is one text in each guard that carries it'
     assert.ok(from >= 0 && to > from, `${file} carries the reader`);
     return text.slice(from, to);
   };
-  const [first, ...rest] = ['guard-catastrophic-rm.js', 'guard-protected-force-push.js', 'guard-ungated-commit.js'].map(block);
+  const [first, ...rest] = ['guard-catastrophic-rm.js', 'guard-protected-force-push-command.mts', 'guard-ungated-commit.js'].map(block);
   for (const other of rest) assert.strictEqual(other, first, 'the copies are identical');
 });
 test('seam: without shell-writes.mts the read guard keeps judging (degraded) and the secret guard keeps the Read and the literal check', () => {

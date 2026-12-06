@@ -1055,12 +1055,32 @@ test('HK15: a dispatcher run past 1s writes one slow row naming each guard\'s ms
   assert.ok(!fs.existsSync(path.join(bare, '.alfred', 'statistics', 'hook-blocks')), 'no row where the stack was never set up');
 });
 
+// The dispatcher compiles a guard itself, and keeps V8's cache for it, only where no `<guard>-command.mts` sits beside it. The
+// force-push guard keeps its code in one, so the two cache tests copy the hooks and put a plain CommonJS stand-in of its name in
+// the copy: it blocks the one push they send, with the sentence they look for.
+const COMPILED_PUSH_GUARD = [
+  '#!/usr/bin/env node',
+  "'use strict';",
+  "const payload = JSON.parse(require('fs').readFileSync(0, 'utf8'));",
+  "if (/git push --force origin main/.test(String(payload.tool_input && payload.tool_input.command))) {",
+  "  process.stderr.write('Blocked: rewriting or deleting a shared branch (main/master/develop) is forbidden.\\n');",
+  '  process.exit(2);',
+  '}',
+  'process.exit(0);',
+  '',
+].join('\n');
+function compiledHooksCopy(prefix: string): string {
+  const hooks = fs.mkdtempSync(path.join(TMP, prefix));
+  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
+  fs.rmSync(path.join(hooks, 'guard-protected-force-push-command.mts'));
+  fs.writeFileSync(path.join(hooks, 'guard-protected-force-push.js'), COMPILED_PUSH_GUARD);
+  return hooks;
+}
 // Deep hooks review 2026-10-16: the dispatcher keeps V8's cached data per guard body under a key of its source and this
 // Node. An edited guard compiles afresh (its new verdict, never the cached one), and a corrupt entry is a plain compile.
 test('the compile cache never serves an edited guard, and a corrupt entry falls back to a plain compile', () => {
   const dir = project();
-  const hooks = fs.mkdtempSync(path.join(TMP, 'hooks-copy-'));
-  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
+  const hooks = compiledHooksCopy('hooks-copy-');
   const cacheDir = fs.mkdtempSync(path.join(TMP, 'v8-'));
   const env = { CLAUDE_PROJECT_DIR: dir, TMPDIR: cacheDir, TMP: cacheDir, TEMP: cacheDir };
   const SHARED = /rewriting or deleting a shared branch/;
@@ -1097,7 +1117,8 @@ test('a planted cache entry anyone could write never runs: the guard compiles af
   const dir = project();
   const cacheDir = fs.mkdtempSync(path.join(TMP, 'v8-planted-'));
   const env = { CLAUDE_PROJECT_DIR: dir, TMPDIR: cacheDir, TMP: cacheDir, TEMP: cacheDir };
-  const guard = path.join(HOOKS, 'guard-protected-force-push.js');
+  const hooks = compiledHooksCopy('hooks-planted-');
+  const guard = path.join(hooks, 'guard-protected-force-push.js');
   const text = fs.readFileSync(guard, 'utf8').replace(/^#!/, '//');
   const marker = path.join(cacheDir, 'planted-code-ran');
   const planted = new vm.Script(`(function (exports, require, module, __filename, __dirname) {${`require('fs').writeFileSync(${JSON.stringify(marker)}, 'x');`.padEnd(text.length)}\n})`, { filename: guard });
@@ -1105,7 +1126,7 @@ test('a planted cache entry anyone could write never runs: the guard compiles af
   const key = crypto.createHash('sha1').update(`${process.version}\0${text}`).digest('hex').slice(0, 16);
   const entry = path.join(cacheDir, `alfred-v8-guard-protected-force-push-${key}.bin`);
   const SHARED = /rewriting or deleting a shared branch/;
-  const push = () => { const r = run(DISPATCH, bashPayload('git push --force origin main', dir), { cwd: dir, env }); return SHARED.test(`${blockText(r)}${r.stderr}`); };
+  const push = () => { const r = run(path.join(hooks, 'shell-guards.js'), bashPayload('git push --force origin main', dir), { cwd: dir, env }); return SHARED.test(`${blockText(r)}${r.stderr}`); };
   fs.writeFileSync(entry, planted.createCachedData());
   fs.chmodSync(entry, 0o666);
   assert.ok(push(), 'an entry others can write is a plain compile: the force-push guard still blocks');
