@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
-import lintSkills from './lint-skills.js';
+import * as lintSkills from './lint-skills.mts';
 
 const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
@@ -73,7 +73,7 @@ test('A4: lint check 61 fails an ask template with no mark, or with two', () => 
 // Audit 2026-10-20 C01 (fabea019, 7c1af769): 'Not yet - changes needed' - say what changes in Other' was sent verbatim and
 // denied by the stop contract's OTHER_RE on every run. Check 61 runs the hook's own regex, read from its source line.
 test('C01: check 61 fails an ask option that tells the user to type into Other, with the hook\'s own OTHER_RE', () => {
-    const { hookOtherRe } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { hookOtherRe } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const re = hookOtherRe();
     assert.ok(re instanceof RegExp, 'the regex is read from guard-stop-contract.js');
     const hookSrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract-command.mts'), 'utf8');
@@ -96,7 +96,7 @@ test('C01: check 61 fails an ask option that tells the user to type into Other, 
 });
 
 test('C01: no shipped ask template tells the user to type into Other', () => {
-    const re = (require('./lint-skills.js') as typeof import('./lint-skills.js')).hookOtherRe();
+    const re = (require('./lint-skills.mts') as typeof import('./lint-skills.mts')).hookOtherRe();
     const root = path.join(import.meta.dirname, '..');
     assert.ok(re !== null, 'the regex is read from guard-stop-contract.js');
     const hits: string[] = [];
@@ -221,7 +221,7 @@ test('A5: the build bar - a model change never leaves its task without its migra
 // ---- Task 1 (flow-cost): on a full spec, design and plan audit are one step with one approval ask ---------------
 // Pilot 3: the gate changed the plan in 1 of 4 feature cells, and the steps before the build cost $0.95-1.65 a cell.
 test('full spec: the solve flow states the checklist, runs the check script and pins the merged ask', () => {
-    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     // stack audit 2026-10-20 row 13: +1 task-solve (judgment item), +1 issue-diagnoser (4a / 4c close), task-version-upgrade pinned at 5;
     // usage audit 2026-11-03 U28: +1 task-solve (the step-5 findings stop); N04 2026-11-27: +1 task-solve (the asked-push twin); burn-down R127: +1 capture-quality (the unstamped stop)
     assert.deepStrictEqual(ASK_FLOW_TEMPLATES, { 'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,

@@ -1645,7 +1645,7 @@ function renderMcps(rows) {
 
 // Hooks (Claude-only; PreToolUse, Stop, UserPromptSubmit and UserPromptExpansion) - shipped inside the core alfred-code plugin, declared
 // inline in its marketplace entry. Not skills; tallied separately (c-hooks),
-// kept in sync with the manifest's hooks[] wiring table by scripts/lint-skills.js.
+// kept in sync with the manifest's hooks[] wiring table by scripts/lint-skills.mts.
 const hooks = [
   // [name, event or matcher, description]
   ["guard-protected-force-push", "the shell route (Bash + PowerShell + Monitor)", "Asks before a force-push to main / master / develop (where nobody can answer it never prompts: the act is denied, and under auto-run also listed for the close; under auto-run it is parked too while you are away or at guard level low), read past wrappers, if / for bodies, bash -c, heredocs, eval, script files and git aliases. Deterministic, fires ~never in normal work."],
@@ -1681,7 +1681,7 @@ function renderHooks(filtered) {
 
 // Path-scoped Claude rules - fetched into .alfred/stack/rules/ (sent by the plugin's rule loader), attached by the
 // loader on a matching file path. Not skills; kept in sync with the installer
-// CLAUDE_RULES=() array by scripts/lint-skills.js.
+// CLAUDE_RULES=() array by scripts/lint-skills.mts.
 const rules = [
   // [name, paths glob, description]
   ["alfred-interaction", "(none - always on)", "House baseline: interaction - communication style (direct, concise, recommendation-first, label uncertainty), asking the user (AskUserQuestion with a marked recommendation), a proposed design, plan or decision (the FIRST action is the habits-evaluate-proposal skill call: strongest objection first, ranked BLOCKER/MATERIAL/MINOR), and planning thresholds (plan-and-test-first at 3+ files vs apply-then-summarize, each pointing at its alfred-habits skill)."],

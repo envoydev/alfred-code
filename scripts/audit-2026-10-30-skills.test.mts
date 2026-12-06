@@ -349,7 +349,7 @@ test('SKC-09/10/11: no navigation server, the exclusion clause conditional, the 
 
 test('SKC-14: the three habit stops are ask templates, the recommended option first', () =>
 {
-    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { lintAskTemplates } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     for (const [name, first] of [['habits-root-cause', 'Redesign <the part> (Recommended)'], ['habits-execution-strategy', 'Run the trimmed plan (Recommended)'],
         ['dev-log-convert', '<the shape the latest correction implies> (Recommended)']] as const)
     {

@@ -180,7 +180,7 @@ test('M55: no seat body carries a trigger phrase - a body routes nothing', () =>
 
 test('M55: every seat has exactly one ## Scope and a description with its Do NOT use / Not for clause', () =>
 {
-    const { lintAgentShape } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { lintAgentShape } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const findings = seats.flatMap((s) => lintAgentShape(`agents/${s}.md`, meta(s).description, body(s)));
     assert.deepStrictEqual(findings, []);
     // code-style-analyzer's old Scope held its dispatch inputs; test-coverage-analyzer had two

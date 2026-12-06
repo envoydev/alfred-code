@@ -1,4 +1,4 @@
-// THE MCP NAME CHECKS - 54, 59 and 67 of the parity lint (scripts/lint-skills.js runs and re-exports them).
+// THE MCP NAME CHECKS - 54, 59 and 67 of the parity lint (scripts/lint-skills.mts runs and re-exports them).
 // 54 and 59 read every text file under stack/, setup-plugin/, meta/ and scripts/, 67 the shipped bodies, line by line. A
 // line that spells a name the stack does not ship ON PURPOSE (a test fixture, an old spelling a re-speller maps, a
 // third-party plugin in a usage sample) carries the whole word `mcp-fixture` in a comment and is skipped by all three.

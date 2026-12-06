@@ -43,7 +43,7 @@ const FIXTURE = { files: [
     { status: 'removed', filename: 'stack/rules/web-conventions.md' },
     { status: 'renamed', filename: 'stack/agents/new-seat.md', previous_filename: 'stack/agents/old-seat.md' },
     { status: 'modified', filename: 'README.md' },                       // outside stack paths - filtered out
-    { status: 'modified', filename: 'scripts/lint-skills.js' },          // outside stack paths - filtered out
+    { status: 'modified', filename: 'scripts/lint-skills.mts' },          // outside stack paths - filtered out
 ] };
 
 test('emits version delta + filtered status lines, renames carry the old path', () => {

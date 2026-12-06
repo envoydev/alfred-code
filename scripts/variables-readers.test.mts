@@ -36,7 +36,7 @@ const ALLOWED: Record<string, string> = {
     'scripts/update-preflight-command.mts:env-lookup': 'detects() reads the env object it is handed - a settings file\'s for a settings key, the loader\'s values (layout.variablesOf, layers files) for the stack\'s variables, held by "a preflight settings_env_value row matches a key only .variables holds"',
     'scripts/install/children-only-constants.mts:ROOT_SKILLS': 'the key name as a constant; children-only-read.mts switchOf reads it through layout.variablesOf with the launch env - no settings read, held by "ALFRED_CODE_ROOT_SKILLS=all after a trim removes exactly the trim keys and leaves the hide keys"',
     'stack/hooks/hook-prelude.mts:GUARD_ASK': 'canAsk reads the env it is handed - the hook\'s env, which applyVariables fills',
-    'scripts/lint-skills.js:DOCS_VERSIONING': 'a lint check that the seed special-cases the catalog key - no settings read',
+    'scripts/lint-skills.mts:DOCS_VERSIONING': 'a lint check that the seed special-cases the catalog key - no settings read',
     'stack/skills/mode-output-scoring/scripts/scorecard-command.mts:SCORING_LEVEL': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
     'stack/skills/mode-output-scoring/scripts/scorecard-command.mts:SCORING_ROUNDS': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
     'stack/hooks/mode-settings.mts:AUTO_COMPACT': 'writeModes writes the mode file itself - the mode block is the user\'s typed mode, read there by design (mode commands v2), held by mode-settings.test.mts',

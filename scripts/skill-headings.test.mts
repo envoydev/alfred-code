@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { headingOf, headingHash, pastHeadings } from './install/skill-headings.mts';
-import lintSkills from './lint-skills.js';
+import * as lintSkills from './lint-skills.mts';
 import { write } from './skill-headings.mts';
 
 const { lintSkillHeadings } = lintSkills;

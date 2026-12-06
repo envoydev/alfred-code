@@ -1,5 +1,5 @@
 // The 2.1.4 audit - flow package (merged.md C1, I22, I25-I29, I32-I35). One file for the package's pins, so the
-// parallel fix branches never collide in lint-skills.js. Each block names the finding it holds.
+// parallel fix branches never collide in lint-skills.mts. Each block names the finding it holds.
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as docs from './install/docs.mts';
-import lintSkills from './lint-skills.js';
+import * as lintSkills from './lint-skills.mts';
 
 const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = lintSkills;
 

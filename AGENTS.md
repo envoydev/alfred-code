@@ -27,7 +27,7 @@ the three exists and says nothing when one switches it off (<https://code.claude
 ```bash
 nvm use                                # Node 26, from .nvmrc - what CI, lint and the gate run
 npm install                            # first in a fresh clone
-npm run lint                           # scripts/lint-skills.js - manifest, parity, house voice, the always-on budget
+npm run lint                           # scripts/lint-skills.mts - manifest, parity, house voice, the always-on budget
 npm test                               # scripts/run-tests.mts - the whole suite, minutes; run it in the background
 npm run typecheck                      # tsc over the roots: the .mts code and the // @ts-check JavaScript
 node --test scripts/<name>.test.mts    # one test file (.test.js until its batch converts it)
@@ -45,7 +45,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
 - `scripts/install/` - THE INSTALLER, the ONLY route, one `node` command on every OS - and `setup-plugin/`, the ten commands (the six guided ones and the four `mode/` switches) and the router skill. The delivery-surfaces table, the install stamp and the snapshot gotchas are there too: `repo-installer.md`.
 - `stack/mcp/` - the record of the MCP servers the stack shipped until 2.10.1 and the retire path that takes them out of an older install: `repo-mcp.md`.
 - Memory levels, the docs root, the data root and the two stores: `repo-memory-data.md`.
-- `meta/` (never installed) and the repo scripts (`lint-skills.js`, `analyze-usage.js`, `scan-evidence.js`): `repo-meta.md`.
+- `meta/` (never installed) and the repo scripts (`lint-skills.mts`, `analyze-usage.js`, `scan-evidence.js`): `repo-meta.md`.
 - `docs/` holds the browser inventory `docs/alfred-code.html` and the evidence files; `assets/` the logo and banner.
 
 **No MCP server ships** (2.10.1, the user's ruling of 2026-10-24): no skill, seat, rule or hook depends on one. A body names the JOB - the navigation tools, the documentation tools - and the session-start tool order ranks the tools for it: the `LSP` tool then a scoped grep, and the vendor's page through `WebFetch`, unless `/capture-preferences tools` ranked a server the user registered. The seats' handoff notes are files (`handoff.js`), and lint check 67 fails a body that names an MCP tool or a retired server. **Never `Read` a whole file to find a symbol**: locate it through the navigation tools (`LSP` `workspaceSymbol` / `findReferences`); `Read` is for code already located.

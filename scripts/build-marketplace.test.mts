@@ -318,7 +318,7 @@ test('the README trust surface counts what the core entry carries', () =>
     assert.ok(m, `docs/install-footprint.md names what the core carries: ${row}`);
     m[3] = [...String(m[3] || '').matchAll(/`([^`]+)`/g)].map((x) => x[1]).join(); // the skills that ship a script, as a list
     assert.deepStrictEqual(core.commands, ['./setup-plugin/commands/'], 'the core entry lists the commands folder');
-    const commandCount = (require('./lint-skills.js') as typeof import('./lint-skills.js')).commandFiles(path.join(import.meta.dirname, '..', 'setup-plugin', 'commands')).length;
+    const commandCount = (require('./lint-skills.mts') as typeof import('./lint-skills.mts')).commandFiles(path.join(import.meta.dirname, '..', 'setup-plugin', 'commands')).length;
     assert.deepStrictEqual(m.slice(1), [word(commandCount), word(core.skills.length), scripted.join(), word((core.agents || []).length),
         word(references), word(files.size), word(own), word(files.size - own)]);
     assert.doesNotMatch(row, /entries carrying this project's skills|needs no call of its own/, 'no clause stale since 1.3.0');

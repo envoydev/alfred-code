@@ -1754,7 +1754,7 @@ const APPROVAL_ASK_RE = /\b(?:approve|as shown|shown above|(?:is|are) ready|(?:p
 // TYPE IT INTO OTHER (the ask branch's check 8). A picked option returns only its LABEL (observed 3 of 3, audit 2026-10-10
 // C26, ecea6d56: 'Paste ids in Other (Recommended)' came back as the bare label three times, and the ids belonged to a
 // customer nobody could reach). A typed value is asked in plain prose that ends the turn. Lint check 61 runs this same
-// literal over every ask template's options (scripts/lint-skills.js hookOtherRe reads it from this line, so keep it one
+// literal over every ask template's options (scripts/lint-skills.mts hookOtherRe reads it from this line, so keep it one
 // literal on one line): the stack's own templates taught 'say what changes in Other' and every flow paid one denied round
 // trip per run (audit 2026-10-20 C01, fabea019, 7c1af769).
 const OTHER_RE = /\b(?:in|into|via|through|using) (?:the )?['‘’]?Other\b|\btype (?:it|them|\w+) (?:in|into)\b[^.]{0,20}\bOther\b/;

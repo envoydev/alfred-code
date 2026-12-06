@@ -1,5 +1,5 @@
-// Lint check 33's measure, kept out of lint-skills.js so the lint file's own length stays what the
-// read-guard suite measures against (guard-hooks.test.mts reads lint-skills.js as its long source file).
+// Lint check 33's measure, kept out of lint-skills.mts so the lint file's own length stays what the
+// read-guard suite measures against (guard-hooks.test.mts reads lint-skills.mts as its long source file).
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';

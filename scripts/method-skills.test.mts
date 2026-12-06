@@ -334,7 +334,7 @@ test('audit 2026-10-08: the checkpoint carries the test-only carve-out, a templa
     assert.ok(rule.includes('a test-only skip follow `habits-commit-checkpoint`') && !rule.includes(carve), 'the security rule points at the carve-out');
     assert.ok(cp.includes('or when every path in the diff is a test file: verify that from the diff\'s file list') && cp.includes(`\`${carve}\``),
         'the checkpoint, its named home, carries it');
-    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { lintAskTemplates } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintAskTemplates([{ file: 'habits-commit-checkpoint', text: raw }]), []);
     const commitAsk = raw.match(/^[ \t]*```ask[ \t]*\n[ \t]*Commit <[\s\S]*?^[ \t]*```/m);
     assert.ok(commitAsk, 'the commit consent is an ask template');

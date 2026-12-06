@@ -25,7 +25,7 @@ const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 const shell = require(DISPATCH);
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-guards-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-const BIG = path.join(import.meta.dirname, 'lint-skills.js');
+const BIG = path.join(import.meta.dirname, 'lint-skills.mts');
 const ROUTE_LEAD = 'Not asked - take this route instead: ';
 // hook-prelude.mts adds most of its exports through Object.assign, which its inferred type leaves out: the members this file uses.
 interface HookPrelude

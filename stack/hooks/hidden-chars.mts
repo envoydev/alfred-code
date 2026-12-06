@@ -2,7 +2,7 @@
 // the Arabic letter mark U+061C), overrides and isolates (the Trojan Source class, CVE-2021-42574), word joiners, a byte-order mark past byte 0,
 // and the Unicode tag block (U+E0000-E007F), which carries invisible text a model reads and a
 // reviewer does not. ONE class, two readers: guard-ungated-commit.js scans a commit's added lines
-// with it, and scripts/lint-skills.js sweeps this repo with it (lint check 32). Written as escapes
+// with it, and scripts/lint-skills.mts sweeps this repo with it (lint check 32). Written as escapes
 // so the file passes that sweep. Not a hook: the copy route copies it beside the hooks, the plugin
 // route loads it from its own directory.
 

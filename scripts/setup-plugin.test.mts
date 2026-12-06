@@ -8,7 +8,7 @@ import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { isolateHookSuite } from './hook-test-env.mts';
 import * as plugins from './install/plugins-command.mts';
-import lintSkills from './lint-skills.js';
+import * as lintSkills from './lint-skills.mts';
 import * as stackSelect from './stack-select-command.mts';
 
 const require = createRequire(import.meta.url);

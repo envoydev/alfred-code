@@ -73,7 +73,7 @@ const RUN_GATES = {
     'test-coverage-quality': { doc: 'COVERAGE-QUALITY.md', before: '### 3. MEASURE' },
 };
 test('audit 2026-10-08: the three model-invocable captures gate an unrequested run behind one ask', () => {
-    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { lintAskTemplates } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.ok(!/^disable-model-invocation:/m.test(groupAt(read(`${QUALITY}/SKILL.md`).split('---'))), 'capture-quality stays model-invocable - the loops call it');
     for (const [name, { doc, before }] of Object.entries(RUN_GATES))
     {
@@ -97,7 +97,7 @@ test('audit 2026-10-08: the three model-invocable captures gate an unrequested r
 // Stack audit 2026-10-20 row 10: a FIRST coverage capture ran the instrumented suites (Docker / Testcontainers) before
 // any ask. It now asks 'Measure now' before MEASURE, joined with the bar and mode asks in one call.
 test('stack audit 2026-10-20: a first coverage capture asks before it measures', () => {
-    const { lintAskTemplates } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { lintAskTemplates } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const text = read(part('test-coverage-quality'));
     const flat = squash(text);
     const gate = flat.indexOf('Run gate on a FIRST capture no calling flow started.');

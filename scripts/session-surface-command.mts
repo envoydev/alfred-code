@@ -774,7 +774,7 @@ export function surface(projectRoot: string, options: SurfaceOptions = {}): Surf
     // measured '39 skills, 19901 chars > 8000 budget' at a 200K window and the 0.01 default (CLAUDE.md, 2.1.284).
     const listingBudget = fraction ? Math.floor(window * fraction * 4) : null;
     // Lint check 33's cap, read from its one home so the two never disagree.
-    const cap = Number((/const ALWAYS_ON_MAX = (\d+);/.exec(readSoft(path.join(ROOT, 'scripts', 'lint-skills.js')) || '') || [])[1]) || null;
+    const cap = Number((/const ALWAYS_ON_MAX = (\d+);/.exec(readSoft(path.join(ROOT, 'scripts', 'lint-skills.mts')) || '') || [])[1]) || null;
     // One turn is one prompt's injection, one dispatch is the biggest seat plus what every dispatch is injected;
     // summing the samples or the seats would state a cost no session pays.
     const perRun = (point: string): number =>

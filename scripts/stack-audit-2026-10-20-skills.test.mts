@@ -189,7 +189,7 @@ test('row 8: task-verify-code no longer says a review always fans out', () =>
 // Row 12: the multi-home clusters the audit named are registered, so a one-copy edit goes red at lint 24.
 test('row 12: the stamp, loop-twin, quality-capture, coverage and size-row clusters are registered and in sync', () =>
 {
-    const { lintSharedRules } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { lintSharedRules } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const rules: Record<string, SharedRule> = JSON.parse(read('meta/shared-rules.json')).rules;
     const ids = ['approval-stamp-shape', 'approval-stamp-refused', 'approval-stamp-auto-carve-out', 'ask-idle-timeout-no-answer',
         'no-stops-waiver-solve-flows', 'no-stops-points-to-auto-mode', 'loop-substantial-steps', 'loop-round-cap',
@@ -207,7 +207,7 @@ test('row 12: the stamp, loop-twin, quality-capture, coverage and size-row clust
 // Row 13: prose stops became ask templates, so lint 61 holds their one mark.
 test('row 13: the named prose stops are ask templates, each marking one option first', () =>
 {
-    const { lintAskTemplates, ASK_FLOW_TEMPLATES } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { lintAskTemplates, ASK_FLOW_TEMPLATES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.strictEqual(ASK_FLOW_TEMPLATES['task-version-upgrade'], 5);
     assert.strictEqual(ASK_FLOW_TEMPLATES['task-solve'], 12, 'row 13 raised it to 10; usage audit 2026-11-03 U28 to 11; session audit 2026-11-27 N04 to 12');
     assert.strictEqual(ASK_FLOW_TEMPLATES['issue-diagnoser'], 5);

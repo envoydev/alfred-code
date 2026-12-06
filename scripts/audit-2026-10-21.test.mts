@@ -33,7 +33,7 @@ test('rules T1-1: the agent-md audit map names the AGENTS.md seed and the always
     const t = (auditMap()['agent-md']?.notes ?? []).join('\n');
     assert.doesNotMatch(t, /seeded as `\.claude\/CLAUDE\.md`/);
     assert.match(t, /seeded as `\.claude\/AGENTS\.md`/);
-    const cap = (read('scripts/lint-skills.js').match(/const ALWAYS_ON_MAX = (\d+);/) ?? [])[1] ?? '';
+    const cap = (read('scripts/lint-skills.mts').match(/const ALWAYS_ON_MAX = (\d+);/) ?? [])[1] ?? '';
     assert.match(t, new RegExp(`at ${Number(cap).toLocaleString('en-US')} chars`), 'the principles quote the cap lint check 33 holds');
 });
 

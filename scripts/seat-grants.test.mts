@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 // @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
 import yaml from 'js-yaml';
-import lint from './lint-skills.js';
+import * as lint from './lint-skills.mts';
 
 const require = createRequire(import.meta.url);
 

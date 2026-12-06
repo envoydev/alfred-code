@@ -1,7 +1,9 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const { buildStackGraph, pluginFromToken } = require('./stack-graph.js');
+import assert from 'node:assert';
+import { createRequire } from 'node:module';
+import test from 'node:test';
+import { buildStackGraph, pluginFromToken, readCommitted, serialize } from './stack-graph.mts';
+
+const require = createRequire(import.meta.url);
 
 const graph = buildStackGraph();
 
@@ -26,11 +28,13 @@ test('body-mentioned skills are no edge at all - naming a skill never reaches an
     // security-auditor names `habits-done-gate` in its body and preloads nothing (the resolvers,
     // this test's example until R106, preload habits-root-cause now).
     const r = graph.agents['security-auditor'];
-    assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'stack', 'agents', 'security-auditor.md'), 'utf8'), /`habits-done-gate`/);
+    assert.ok(r, 'security-auditor must be in the graph');
+    assert.match((require('node:fs') as typeof import('node:fs')).readFileSync((require('node:path') as typeof import('node:path')).join(import.meta.dirname, '..', 'stack', 'agents', 'security-auditor.md'), 'utf8'), /`habits-done-gate`/);
     assert.strictEqual(r.skillsSource, 'body');
     assert.deepStrictEqual(r.skills, [], 'no skills: frontmatter -> no hard skill edges');
     // the removed `suggests:` mechanism: it put dotnet-aspire on a project with no Aspire
     assert.strictEqual(r.suggests, undefined, 'no suggestion edge is emitted');
+    assert.ok(graph.agents['data-implementer'], 'data-implementer must be in the graph');
     assert.strictEqual(graph.agents['data-implementer'].suggests, undefined, 'not for the data seat either');
     for (const node of Object.values(graph.agents)) assert.ok(!('suggests' in node), 'no agent node carries suggests');
 });
@@ -56,11 +60,9 @@ test('an agent never lists itself as an agent edge', () => {
     }
 });
 
-const { serialize, readCommitted } = require('./stack-graph.js');
-
 test('the committed stack-graph.json is in sync with a fresh build', () => {
     assert.strictEqual(readCommitted(), serialize(buildStackGraph()),
-        'run `node scripts/stack-graph.js --write` and commit the result');
+        'run `node scripts/stack-graph.mts --write` and commit the result');
 });
 
 test('capture-awareness documents every MCP without pulling a single edge (doc-mention exception)', () => {
@@ -97,7 +99,7 @@ test('both diagnosers preload the house root-cause skill, and nothing cites supe
         assert.ok(a, `${seat} must be in the graph`);
         assert.ok(a.skills.includes('habits-root-cause'), `${seat} preloads habits-root-cause (frontmatter skills:)`);
     }
-    for (const kind of ['rules', 'skills', 'agents'])
+    for (const kind of ['rules', 'skills', 'agents'] as const)
         for (const [name, node] of Object.entries(graph[kind]))
             assert.ok(!(node.plugins || []).includes('superpowers'), `${kind} ${name} still has an edge to superpowers`);
 });
@@ -107,14 +109,14 @@ test('both diagnosers preload the house root-cause skill, and nothing cites supe
 // cite. This pins the numbering to what the cites mean: 1-5 find and test the cause without the fix,
 // 6 is the fix, 7 is the stop.
 test('the root-cause loop keeps the step numbers its seats cite', () => {
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const root = path.join(__dirname, '..');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const root = path.join(import.meta.dirname, '..');
     const body = fs.readFileSync(path.join(root, 'stack', 'skills', 'habits-root-cause', 'SKILL.md'), 'utf8');
     const loop = body.slice(body.indexOf('## The loop'), body.indexOf('## Where a seat'));
-    const steps = [...loop.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m) => [Number(m[1]), m[2]]);
+    const steps = [...loop.matchAll(/^(\d+)\. \*\*([^*]+)\*\*/gm)].map((m): [number, string] => [Number(m[1]), m[2] ?? '']);
     assert.deepStrictEqual(steps.map(([n]) => n), [1, 2, 3, 4, 5, 6, 7], 'seven numbered steps, in order');
-    const title = (n) => steps[n - 1][1];
+    const title = (n: number): string => steps[n - 1]?.[1] ?? '';
     assert.match(title(1), /^Read the whole failure/);
     assert.match(title(2), /^Make it fail on demand/);
     assert.match(title(3), /^Localize/);
@@ -124,7 +126,7 @@ test('the root-cause loop keeps the step numbers its seats cite', () => {
     assert.match(title(7), /stop\.$/);
     assert.match(body, /runs steps 1-5, adds no instrumentation/, 'the diagnoser scope line');
     assert.match(body, /runs steps 1-5, the one fix of step 6 without its failing test, and step 7/, 'the resolver scope line');
-    const agent = (n) => fs.readFileSync(path.join(root, 'stack', 'agents', `${n}.md`), 'utf8');
+    const agent = (n: string): string => fs.readFileSync(path.join(root, 'stack', 'agents', `${n}.md`), 'utf8');
     for (const seat of ['dotnet-build-error-resolver', 'dotnet-test-failure-resolver', 'ng-build-error-resolver', 'angular-test-resolver'])
     {
         assert.match(agent(seat), /`habits-root-cause`[^\n]*its steps 1-5 plus the one fix of step 6/, `${seat} cites steps 1-5 and step 6`);
@@ -139,10 +141,10 @@ test('the root-cause loop keeps the step numbers its seats cite', () => {
 // the core plugin' instead of 'required by skill x' - which reads like a pick.
 // 2.2.0: none - claude-hud became an optional pick (the user's ruling of 2026-10-06).
 test('the catalog names the plugins every install carries beside the core - none since 2.2.0 - and superpowers is not one', () => {
-    const { CORE_DEP_PLUGINS } = require('./install/plugins-command.mts');
+    const { CORE_DEP_PLUGINS } = require('./install/plugins-command.mts') as typeof import('./install/plugins-command.mts');
     assert.ok(Array.isArray(graph.catalog.dependencyPlugins), 'catalog.dependencyPlugins is generated');
     assert.deepStrictEqual(graph.catalog.dependencyPlugins, CORE_DEP_PLUGINS.map((s) => s.split('@')[0]).sort());
-    assert.deepStrictEqual(graph.catalog.dependencyPlugins, []);
+    assert.deepStrictEqual<string[]>(graph.catalog.dependencyPlugins, []);
     assert.ok(graph.catalog.plugins.includes('claude-hud'), 'claude-hud is a catalog pick');
     assert.ok(!graph.catalog.dependencyPlugins.includes('superpowers'), 'superpowers is no companion');
     // R109: nor a pick - it left the plugin catalog in 2.0.0, so the walk never offers it.
@@ -154,10 +156,11 @@ test('the catalog names the plugins every install carries beside the core - none
 // each would pull the droppable browser server into every install carrying that item; the browser is
 // proven by a stack seed or evidence instead, never by a mention.
 test('a backticked `browser` is no MCP edge - the word is too common to prove a need', () => {
-    for (const kind of ['skills', 'agents', 'rules'])
+    for (const kind of ['skills', 'agents', 'rules'] as const)
         for (const [name, node] of Object.entries(graph[kind]))
             assert.ok(!(node.mcps || []).includes('browser'), `${kind} ${name} pulls the browser server by a mention`);
     assert.deepStrictEqual(graph.catalog.mcps, [], 'the catalog holds no server - the stack ships none (2026-10-24)');
     // Since 2026-10-24 no shipped rule names a server, the navigation rule included: it describes the job instead.
+    assert.ok(graph.rules['alfred-navigation'], 'the navigation rule is in the graph');
     assert.deepStrictEqual(graph.rules['alfred-navigation'].mcps || [], [], 'the navigation rule names no server');
 });

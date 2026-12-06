@@ -287,7 +287,7 @@ test('C24 65abb00a#4 65abb00a#5 f10cb06a#3 f10cb06a#4 + C16 65abb00a#2: the AGEN
     assert.match(t, /Every `\.env\*` file, `\.env\.example` included, sits behind the install's secret-file read deny/);
     assert.doesNotMatch(t, /env var NAMES a test reads \(`\.env\.example`/);
     assert.match(t, /Before the write, `git ls-files <file>`: an untracked target \(git-ignored, or never added\) has no diff to review and no history to restore/);
-    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.js') as typeof import('./lint-skills.js');
+    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.strictEqual(ASK_FLOW_TEMPLATES['habits-adjust-agents-md'], 3, 'pinned, so the ask, its check-rows-only twin and the create-mode write ask (SKC14) cannot drop back to prose');
 });
 

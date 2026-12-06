@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import lintSkills from './lint-skills.js';
+import * as lintSkills from './lint-skills.mts';
 
 const { lintSharedRules, lintAskTemplates } = lintSkills;
 

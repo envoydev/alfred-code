@@ -42,7 +42,7 @@ const hookSpawn = (args: string[], options: SpawnSyncOptionsWithStringEncoding):
 // and 'push it': a receipt's authorized: quote counts only as the user's own words (C3, 2026-11-27)
 const typedUser = (text: string, timestamp = '2000-01-01T00:00:00Z') => ({ type: 'user', timestamp, message: { role: 'user', content: text } });
 const REVIEWED = reviewedTranscript(TMP, [JSON.stringify(typedUser('push it')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
-const BIG = path.join(import.meta.dirname, 'lint-skills.js'); // a real, long source file in this repo
+const BIG = path.join(import.meta.dirname, 'lint-skills.mts'); // a real, long source file in this repo
 
 // What the hook decided, as one word (hook-test-env.mts verdictOf): 0 a pass, 'ask' or 'deny' a converted guard's block, 2 a
 // guard that still exits 2.
@@ -801,9 +801,9 @@ test('guard-read-whole-file: file redirects, multi-file cats and unresolvable pa
   const rel = (payload: Payload, cwd: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', ...payload }, { cwd, env: noRoot }).status;
   // audit 2026-10-10 C11: nothing at any anchor is nothing to dump (a wrong path, a file the command creates first) - and
   // since complexity stage 1 A5, after a cd the guard cannot follow too (it failed CLOSED there and never fired)
-  assert.equal(rel({ tool_input: { command: 'cat scripts/lint-skills.js' } }, TMP), 0, 'a relative path with no file at any anchor prints nothing');
-  assert.equal(rel({ tool_input: { command: 'cd "$X" && cat scripts/lint-skills.js' } }, TMP), 0, 'after a cd the guard cannot follow it fails open');
-  assert.equal(rel({ tool_input: { command: 'cat scripts/lint-skills.js' }, cwd: REPO }, TMP), 'ask', 'anchored on the session cwd it is sized - and blocked');
+  assert.equal(rel({ tool_input: { command: 'cat scripts/lint-skills.mts' } }, TMP), 0, 'a relative path with no file at any anchor prints nothing');
+  assert.equal(rel({ tool_input: { command: 'cd "$X" && cat scripts/lint-skills.mts' } }, TMP), 0, 'after a cd the guard cannot follow it fails open');
+  assert.equal(rel({ tool_input: { command: 'cat scripts/lint-skills.mts' }, cwd: REPO }, TMP), 'ask', 'anchored on the session cwd it is sized - and blocked');
   assert.equal(rel({ tool_input: { command: 'cat stack/hooks/instrument-tool-usage.js' }, cwd: REPO }, TMP), 0, 'anchored and small - passes');
 });
 
@@ -3592,9 +3592,9 @@ test('guard-read-whole-file: an unexpanded $VAR is judged by nobody, and a leadi
   assert.equal(call(`cat $R/src/Thing.cs`), 0, 'an unexpanded variable target is not judged');
   assert.equal(call(`cat \${SRC}/Thing.ts`), 0, 'the braced spelling either');
   // ... but a variable the SAME command sets is knowable, and the file is large
-  assert.equal(call(`R=${REPO}/scripts && cat $R/lint-skills.js`), 'ask', 'a same-command assignment is expanded and judged');
+  assert.equal(call(`R=${REPO}/scripts && cat $R/lint-skills.mts`), 'ask', 'a same-command assignment is expanded and judged');
   // a leading cd moves the anchor: this relative path resolves nowhere from the project root
-  assert.equal(call(`cd ${path.join(REPO, 'scripts')} && cat lint-skills.js`), 'ask', 'a cd-anchored relative dump is still caught');
+  assert.equal(call(`cd ${path.join(REPO, 'scripts')} && cat lint-skills.mts`), 'ask', 'a cd-anchored relative dump is still caught');
   assert.equal(call(`cd ${path.join(REPO, 'stack', 'hooks')} && cat instrument-tool-usage.js`), 0, 'and a small one still passes');
 });
 

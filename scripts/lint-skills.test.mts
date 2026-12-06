@@ -1,8 +1,11 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert');
-const fs = require('node:fs');
-const path = require('node:path');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+import type { Yaml } from './lint-skills.mts';
+
+const require = createRequire(import.meta.url);
 
 // F4 item 4: two UNRELATED checks each carried a '// 27.' header - the real check 27 (the removed
 // `suggests:` edge, rationale at ~:559, call site 'No install edge from a name...') and the
@@ -11,8 +14,8 @@ const path = require('node:path');
 // name the real one. This pins both: check 27 stays the suggests-edge check, and the
 // environment-catalog check carries the next unused id (58 - checks 1-57 are all spoken for,
 // including the historical gap at 17, which a retired check leaves unreused).
-test('lint-skills.js: the environment-catalog check and the suggests-edge check no longer share the id 27', () => {
-    const src = fs.readFileSync(path.join(__dirname, 'lint-skills.js'), 'utf8');
+test('lint-skills.mts: the environment-catalog check and the suggests-edge check no longer share the id 27', () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, 'lint-skills.mts'), 'utf8');
     const envCatalogHeader = /\/\/ (\d+)\. The environment catalog \(meta\/environment\.json\) against what the Node seed actually/.exec(src);
     assert.ok(envCatalogHeader, 'the environment-catalog check header must still be findable by its own text');
     assert.strictEqual(envCatalogHeader[1], '58', 'the environment-catalog check must carry the next unused id, not 27');
@@ -29,21 +32,21 @@ test('lint-skills.js: the environment-catalog check and the suggests-edge check 
 // repeatedly in docs/rebrand-evidence.md) and the MCP copy route's ~/.claude.json write at user/local
 // scope (mcp.mts:505-506, alfred-code.js:522), or the 'nothing else is written' sentence below it lies.
 test('N8: the install footprint names installed_plugins.json/the plugin cache and .claude.json among the account-dir writes', () => {
-    const readme = fs.readFileSync(path.join(__dirname, '..', 'docs', 'install-footprint.md'), 'utf8');
+    const readme = fs.readFileSync(path.join(import.meta.dirname, '..', 'docs', 'install-footprint.md'), 'utf8');
     const acctRow = /## In your account\n[^]*?\n## /.exec(readme);
     assert.ok(acctRow, 'the account-dir writes section must still exist');
     assert.match(acctRow[0], /installed_plugins\.json/, 'the plugin-install bookkeeping file must be named');
     assert.match(acctRow[0], /plugins\/cache/, 'the plugin cache directory must be named');
     assert.match(acctRow[0], /~\/\.claude\.json/, 'the MCP copy route\'s user/local-scope account file must be named');
     assert.match(acctRow[0], /Nothing is written outside the project and the account-dir writes named above/, 'the closing claim must still close this section');
-    assert.match(fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8'), /\(docs\/install-footprint\.md\)/, 'the README links the footprint');
+    assert.match(fs.readFileSync(path.join(import.meta.dirname, '..', 'README.md'), 'utf8'), /\(docs\/install-footprint\.md\)/, 'the README links the footprint');
 });
 
 // F4 re-review M-F4-1: the instrument hook is a plain node launch that exits at its switch check (its
 // own header, instrument-tool-usage.js), yet the catalog row the walks print to the user still said a
 // shell test - the claim item 5 removed everywhere else.
 test('M-F4-1: meta/environment.json describes ALFRED_CODE_INSTRUMENT=0 as a node start, never a shell test', () => {
-    const rows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
+    const rows: { key: string; what: string }[] = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
     const row = rows.find((r) => r.key === 'ALFRED_CODE_INSTRUMENT');
     assert.ok(row, 'the instrument row must still exist');
     assert.doesNotMatch(row.what, /shell/, row.what);
@@ -54,13 +57,13 @@ test('M-F4-1: meta/environment.json describes ALFRED_CODE_INSTRUMENT=0 as a node
 // left with the servers in 2.10.1, so the docs no longer describe it, and the preload spelling keeps its own sentence
 // in the catalog rule: a seat's preloads are bare in the source since 2.1.0.
 test('M-F4-3: the docs describe no MCP copy route, and the preload spelling keeps its own sentence', () => {
-    const claudeMd = require('./claude-docs.mts').readClaudeDocs();
+    const claudeMd = (require('./claude-docs.mts') as typeof import('./claude-docs.mts')).readClaudeDocs();
     assert.doesNotMatch(claudeMd, /`ALFRED_CODE_MCPS_VIA_PLUGIN=false` restores/, 'the MCP copy-route sentence came back');
     assert.match(claudeMd, /`skills:` preloads are BARE - the project copy/, 'the preload spelling names its own rule');
 });
 
 test('requiring lint-skills does not run the linter and exposes parsers', () => {
-    const lint = require('./lint-skills.js');
+    const lint = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.strictEqual(typeof lint.manifestFlatSet, 'function');
     assert.strictEqual(typeof lint.manifestSkillMap, 'function');
     assert.strictEqual(typeof lint.manifestFileList, 'function');
@@ -74,11 +77,11 @@ test('requiring lint-skills does not run the linter and exposes parsers', () => 
 });
 
 test('lintEvidenceCatalog passes a clean catalog and flags unknown names, unlabeled regex signals, and unknown layers', () => {
-    const { lintEvidenceCatalog } = require('./lint-skills.js');
+    const { lintEvidenceCatalog } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const rosters = {
         skills: new Set(['dotnet-performance']),
         mcps: new Set(['playwright']),
-        plugins: new Set(),
+        plugins: new Set<string>(),
     };
 
     const clean = {
@@ -105,11 +108,11 @@ test('lintEvidenceCatalog passes a clean catalog and flags unknown names, unlabe
 });
 
 test('lintEvidenceCatalog flags a signal kind the scanner does not read - a typo never matches', () => {
-    const { lintEvidenceCatalog } = require('./lint-skills.js');
-    const { SIGNAL_KINDS } = require('./scan-evidence-command.mts');
+    const { lintEvidenceCatalog } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const { SIGNAL_KINDS } = require('./scan-evidence-command.mts') as typeof import('./scan-evidence-command.mts');
     // `tracked` left with its one row (claude-md-management, retired in 2.0.0): a kind no row reads is dead code.
     assert.deepStrictEqual([...SIGNAL_KINDS].sort(), ['content', 'csprojContent', 'files', 'packages']);
-    const rosters = { skills: new Set(), mcps: new Set(), plugins: new Set(['typescript-lsp', 'csharp-lsp']) };
+    const rosters = { skills: new Set<string>(), mcps: new Set<string>(), plugins: new Set(['typescript-lsp', 'csharp-lsp']) };
     const every = { plugins: { 'csharp-lsp': Object.fromEntries(SIGNAL_KINDS.map((k) => [k, /content/i.test(k) ? [{ glob: 'a', regex: 'b', label: 'c' }] : ['x']])) } };
     assert.deepStrictEqual(lintEvidenceCatalog(every, rosters), [], 'every kind the scanner reads passes');
     const typo = { plugins: { 'typescript-lsp': { tracked: ['tsconfig.json'] }, 'csharp-lsp': { file: ['*.csproj'], _note: 'x' } } };
@@ -120,7 +123,7 @@ test('lintEvidenceCatalog flags a signal kind the scanner does not read - a typo
 });
 
 test('lintPreloadClaims flags body-claimed preloads missing from frontmatter skills:', () => {
-    const { lintPreloadClaims } = require('./lint-skills.js');
+    const { lintPreloadClaims } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const skillDirs = new Set(['typescript', 'angular-conventions', 'ionic', 'angular-styling']);
 
     // the measured regression shape: body claims four, frontmatter carries one
@@ -143,22 +146,22 @@ test('lintPreloadClaims flags body-claimed preloads missing from frontmatter ski
     const bare = '---\nname: x\nskills:\n  - ionic\n---\n\n- `typescript` and `ionic` are preloaded - judge against them directly. Load `angular-styling` on demand.\n';
     const bareFindings = lintPreloadClaims('x.md', bare, skillDirs);
     assert.strictEqual(bareFindings.length, 1);
-    assert.ok(bareFindings[0].includes('`typescript`'));
+    assert.ok((bareFindings[0] ?? '').includes('`typescript`'));
 
     // shape B ('the preloaded `x` skill') is a claim; namespaced frontmatter entries count as declared
     const shapeB = '---\nname: x\nskills:\n  - superpowers:ionic\n---\n\n- The method is the preloaded `ionic` skill. Also per the preloaded `typescript` hub.\n';
     const bFindings = lintPreloadClaims('x.md', shapeB, skillDirs);
     assert.strictEqual(bFindings.length, 1);
-    assert.ok(bFindings[0].includes('`typescript`'));
+    assert.ok((bFindings[0] ?? '').includes('`typescript`'));
 });
 
 test('lintJudgmentCatalog passes a clean catalog and flags bad refs, missing gaps, bad thresholds', () => {
-    const { lintJudgmentCatalog } = require('./lint-skills.js');
+    const { lintJudgmentCatalog } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const rosters = {
         skills: new Set(['capacitor-release']),
         agents: new Set(['security-auditor']),
         mcps: new Set(['playwright', 'serena']),
-        plugins: new Set(),
+        plugins: new Set<string>(),
     };
     const clean = {
         _comment: 'x',
@@ -183,7 +186,7 @@ test('lintJudgmentCatalog passes a clean catalog and flags bad refs, missing gap
 });
 
 test('optionalSkills is every skill no seed closure reaches', () => {
-    const { optionalSkills } = require('./lint-skills.js');
+    const { optionalSkills } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const recs = {
         always: { skills: ['task-solve'], agents: ['security-auditor'] },
         stacks: {
@@ -211,7 +214,7 @@ test('optionalSkills is every skill no seed closure reaches', () => {
 });
 
 test('absentSkillsFor is the cross-stack case: a skill missing where the citing artifact still ships', () => {
-    const { seedClosures, hostStacks, absentSkillsFor } = require('./lint-skills.js');
+    const { seedClosures, hostStacks, absentSkillsFor } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const recs = {
         always: { agents: ['security-auditor'], skills: ['docs-as-code'] },
         general: { skills: ['frontend'] },
@@ -248,14 +251,14 @@ test('absentSkillsFor is the cross-stack case: a skill missing where the citing 
 });
 
 test('lintSuggestionEdges blocks the removed `suggests:` frontmatter from coming back', () => {
-    const { lintSuggestionEdges } = require('./lint-skills.js');
+    const { lintSuggestionEdges } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     // the measured shapes: dotnet-aspire offered to a project with no Aspire, angular-security
     // to a WinForms one - an artifact naming a skill must never reach an install decision
     const withEdge = '---\nname: devops-implementer\nmodel: sonnet\nsuggests:\n  - dotnet-aspire\n---\n\nbody';
     const found = lintSuggestionEdges('agents/devops-implementer.md', withEdge);
     assert.strictEqual(found.length, 1);
-    assert.match(found[0], /agents\/devops-implementer\.md declares `suggests:`/);
-    assert.match(found[0], /meta\/evidence\.json/, 'the message names the mechanism that replaces it');
+    assert.match((found[0] ?? ''), /agents\/devops-implementer\.md declares `suggests:`/);
+    assert.match((found[0] ?? ''), /meta\/evidence\.json/, 'the message names the mechanism that replaces it');
 
     // a clean agent, and the word in prose or in a body line, are not findings
     assert.deepStrictEqual(lintSuggestionEdges('agents/x.md', '---\nname: x\n---\n\nthe log suggests: a stale base'), []);
@@ -263,15 +266,15 @@ test('lintSuggestionEdges blocks the removed `suggests:` frontmatter from coming
 });
 
 test('lintOptionalCites flags a NAMED load of a skill that can be absent; a description passes', () => {
-    const { lintOptionalCites } = require('./lint-skills.js');
+    const { lintOptionalCites } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const optional = new Set(['dotnet-architecture-tests', 'angular-material']);
 
     // the measured regression: an unconditional 'add `x`' in a second sentence
     const bare = 'Load the router first. In .NET, add `dotnet-architecture-tests` when judging a boundary.\n';
     const flagged = lintOptionalCites('skills/x/SKILL.md', bare, optional);
     assert.strictEqual(flagged.length, 1);
-    assert.match(flagged[0], /skills\/x\/SKILL\.md:1/);
-    assert.match(flagged[0], /BY NAME/);
+    assert.match((flagged[0] ?? ''), /skills\/x\/SKILL\.md:1/);
+    assert.match((flagged[0] ?? ''), /BY NAME/);
 
     // A GUARD PHRASE next to the name is no longer the remedy. It made the cite safe to skip,
     // but a project without that skill still learned nothing about what to do instead - and the
@@ -323,18 +326,18 @@ test('lintOptionalCites flags a NAMED load of a skill that can be absent; a desc
 // true in the source first, and the lint is what keeps it true.
 test('check 29: the capabilities usage policy carries a stamp that matches its own block', () =>
 {
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const { paths } = require('./lint-skills.js');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const { paths } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const file = path.join(paths.SKILLS_DIR, 'capture-awareness', 'references', 'agents.md');
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     const start = lines.findIndex((l) => l.startsWith('## Usage policy (fixed'));
     assert.ok(start >= 0, 'the stamped block is still where the lint and the skill both look for it');
-    const declared = (lines[start + 1].match(/policy-rev:\s*([0-9a-f]{8})/) || [])[1];
+    const declared = ((lines[start + 1] ?? '').match(/policy-rev:\s*([0-9a-f]{8})/) || [])[1];
     assert.ok(declared, 'the rev line sits directly under the heading, inside the copy target');
     let end = start + 2;
-    while (end < lines.length && !lines[end].startsWith('## ')) end += 1;
-    const actual = require('crypto').createHash('sha1')
+    while (end < lines.length && !(lines[end] ?? '').startsWith('## ')) end += 1;
+    const actual = (require('crypto') as typeof import('crypto')).createHash('sha1')
         .update(lines.slice(start + 2, end).join('\n').trim()).digest('hex').slice(0, 8);
     assert.strictEqual(declared, actual, 'the shipped rev is the block\'s own hash - bump it when the policy moves');
     // and the preflight both validate and update read must look for the same token, or the comparison finds nothing
@@ -345,12 +348,12 @@ test('check 29: the capabilities usage policy carries a stamp that matches its o
 });
 
 test('check 34: a references/ pointer at a sibling skill must resolve in that sibling; a capability-described one in some skill', () => {
-    const { lintReferencePointers } = require('./lint-skills.js');
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
+    const { lintReferencePointers } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-refs-'));
-    const mk = (d, rel, body) => { fs.mkdirSync(path.dirname(path.join(root, d, rel)), { recursive: true }); fs.writeFileSync(path.join(root, d, rel), body); };
+    const mk = (d: string, rel: string, body: string): void => { fs.mkdirSync(path.dirname(path.join(root, d, rel)), { recursive: true }); fs.writeFileSync(path.join(root, d, rel), body); };
     mk('csharp', 'SKILL.md', '# csharp\n');
     mk('csharp', 'references/concurrency.md', '# c\n');
     mk('dotnet', 'SKILL.md', [
@@ -363,15 +366,15 @@ test('check 34: a references/ pointer at a sibling skill must resolve in that si
     mk('dotnet', 'references/own.md', '# o\n');
     const findings = lintReferencePointers(root, ['csharp', 'dotnet']);
     assert.strictEqual(findings.length, 2, findings.join('\n'));
-    assert.match(findings[0], /renamed-away\.md.*csharp.*dangled/);
-    assert.match(findings[1], /never-existed\.md.*no skill folder/);
+    assert.match((findings[0] ?? ''), /renamed-away\.md.*csharp.*dangled/);
+    assert.match((findings[1] ?? ''), /never-existed\.md.*no skill folder/);
     fs.rmSync(root, { recursive: true, force: true });
 });
 
 // 35. The directive shapes that carry no load verb. Each of these was measured passing the
 // load-verb scan in the 2026-09-12 audits while routing the reader BY NAME to an absent artifact.
 test('check 35: a Companions list, a Points-at line, a routes-to sentence and a route column are directives', () => {
-    const { lintOptionalCites } = require('./lint-skills.js');
+    const { lintOptionalCites } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const optional = new Set(['dotnet-architecture-tests', 'angular-material', 'dotnet-migrate']);
 
     // a `Companions:` list in a description - two names, no verb anywhere in the sentence
@@ -404,7 +407,7 @@ test('check 35: a Companions list, a Points-at line, a routes-to sentence and a 
 // that installs the seat. The measured shape is an ALWAYS skill routing a red to four per-stack
 // resolvers, so every install is missing at least two of them.
 test('check 36: an agent name is cited under the same absence rule as a skill name', () => {
-    const { lintOptionalCites, optionalAgents, absentAgentsFor, seedClosures } = require('./lint-skills.js');
+    const { lintOptionalCites, optionalAgents, absentAgentsFor, seedClosures } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const recs = {
         always: { skills: ['loop-architecture-quality'] },
         general: { agents: ['related-project-analyzer'] },
@@ -426,7 +429,7 @@ test('check 36: an agent name is cited under the same absence rule as a skill na
     const body = 'A red routes to the matching resolver (dotnet-build-error-resolver / ng-build-error-resolver).\n';
     const found = lintOptionalCites('skills/x/SKILL.md', body, new Set(), { agents: absent });
     assert.strictEqual(found.length, 2);
-    assert.match(found[0], /seat can be absent here/, 'the message says seat, not skill');
+    assert.match((found[0] ?? ''), /seat can be absent here/, 'the message says seat, not skill');
 
     // a seat inside the citer's own stack closure passes; another stack's does not
     const own = absentAgentsFor(closures, 'agents', 'dotnet-build-error-resolver', seats);
@@ -446,7 +449,7 @@ test('check 36: an agent name is cited under the same absence rule as a skill na
 // 37. A plugin-qualified name is a skill the stack does not own and cannot guarantee. Named bare it
 // teaches a seat without the plugin nothing at all; the house form pairs it with what it contains.
 test('check 37: a plugin-qualified cite carries a content clause, or it is bare', () => {
-    const { lintPluginCites } = require('./lint-skills.js');
+    const { lintPluginCites } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const plugins = new Set(['superpowers', 'claude-hud']);
 
     // the golden form (alfred-quality-gates.md's until R72 folded the gate in) - the name, then the clause
@@ -459,7 +462,7 @@ test('check 37: a plugin-qualified cite carries a content clause, or it is bare'
     // the measured shapes: a name and nothing else
     const bare = lintPluginCites('agents/x.md', '- Follow `superpowers:verification-before-completion` before any done word.\n', plugins);
     assert.strictEqual(bare.length, 1);
-    assert.match(bare[0], /agents\/x\.md:1 cites `superpowers:verification-before-completion` BARE/);
+    assert.match((bare[0] ?? ''), /agents\/x\.md:1 cites `superpowers:verification-before-completion` BARE/);
     assert.strictEqual(lintPluginCites('f.md', 'Run the method (superpowers:systematic-debugging) first.\n', plugins).length, 1);
     assert.strictEqual(lintPluginCites('f.md', 'the `superpowers:verification-before-completion` gate per task: run it.\n', plugins).length, 1);
 
@@ -484,14 +487,14 @@ test('check 37: a plugin-qualified cite carries a content clause, or it is bare'
 // the clarify gate, habits-root-cause). History keeps its words; the optional plugin row names the
 // plugin, never a skill of it. A `<docs-path>/superpowers/plans/` PATH is the stack's own folder.
 test('no shipped text cites a superpowers skill - by qualified name or in prose', () => {
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const root = path.join(__dirname, '..');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const root = path.join(import.meta.dirname, '..');
     const history = new Set(['meta/migrations.json', 'meta/retired-plugins.json']);
     const cite = /superpowers:[a-z]/;
     const prose = /superpowers['’]?s? +(systematic-debugging|brainstorm\w*|writing-plans|verification|verify|test-driven|tdd|plan-format|dispatch\w*|subagent-driven|executing-plans)/i;
-    const hits = [];
-    const walk = (rel) =>
+    const hits: string[] = [];
+    const walk = (rel: string): void =>
     {
         for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true }))
         {
@@ -510,7 +513,7 @@ test('no shipped text cites a superpowers skill - by qualified name or in prose'
 
 // 38. The Availability blanket covers its own section, never the whole file.
 test('check 38: an Availability callout blankets its section only', () => {
-    const { availabilityCoverage, lintOptionalCites } = require('./lint-skills.js');
+    const { availabilityCoverage, lintOptionalCites } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const callout = '**Availability** - a row whose skill is not installed means the area is absent here.';
 
     // under the file's own `# title` there is no higher heading, so the hub keeps its whole file
@@ -529,13 +532,13 @@ test('check 38: an Availability callout blankets its section only', () => {
         '## Elsewhere', 'Load `angular-material` for Material work.', ''].join('\n');
     const found = lintOptionalCites('f.md', text, optional);
     assert.strictEqual(found.length, 1, 'only the cite outside the blanketed section');
-    assert.match(found[0], /f\.md:8/);
+    assert.match((found[0] ?? ''), /f\.md:8/);
 });
 
 // 40. Every `tools:` entry resolves to a real tool - a dead grant is silent, so nothing else would
 // ever notice it. Names checked against https://code.claude.com/docs/en/tools-reference.
 test('check 40: an agent tools: entry must be a real tool name or an mcp__ grant', () => {
-    const { lintAgentTools, TOOL_NAMES } = require('./lint-skills.js');
+    const { lintAgentTools, TOOL_NAMES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.ok(TOOL_NAMES.has('LSP'), 'LSP is in the tools reference - the audit left this unverified');
 
     const clean = 'tools: Read, Grep, Glob, LSP, Skill, mcp__plugin_alfred-navigation_alfred-navigation__find_symbol, mcp__plugin_chrome-control_chrome-control__*, mcp__github\n'; // mcp-fixture
@@ -547,18 +550,18 @@ test('check 40: an agent tools: entry must be a real tool name or an mcp__ grant
     assert.ok(bad.some(f => f.includes("grants tool 'Task'")), 'a retired spelling is a finding, not an alias');
     assert.ok(bad.some(f => f.includes("grants tool 'Reed'")));
     assert.ok(bad.some(f => f.includes("grants tool 'mcp_serena'")), 'one underscore is not the mcp__ grant shape');
-    assert.match(bad[0], /tools-reference/, 'the message names the authority');
+    assert.match((bad[0] ?? ''), /tools-reference/, 'the message names the authority');
 });
 
 // 41. A reference over 100 lines opens with a table of contents inside its first 15.
 test('check 41: a long reference opens with a table of contents', () => {
-    const { lintReferenceContents } = require('./lint-skills.js');
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
+    const { lintReferenceContents } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-toc-'));
-    const body = (head) => `${head}\n${'line\n'.repeat(120)}`;
-    const mk = (d, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, d, rel)), { recursive: true }); fs.writeFileSync(path.join(root, d, rel), text); };
+    const body = (head: string): string => `${head}\n${'line\n'.repeat(120)}`;
+    const mk = (d: string, rel: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(root, d, rel)), { recursive: true }); fs.writeFileSync(path.join(root, d, rel), text); };
     mk('a', 'references/no-toc.md', body('# Long reference\n\nStraight into the prose.'));
     mk('a', 'references/named-toc.md', body('# Long reference\n\n## Contents\n\n- one\n- two'));
     mk('a', 'references/anchor-toc.md', body('# Long reference\n\n- [One](#one)\n- [Two](#two)'));
@@ -567,13 +570,13 @@ test('check 41: a long reference opens with a table of contents', () => {
 
     const findings = lintReferenceContents(root, ['a', 'b']);
     assert.strictEqual(findings.length, 1, findings.join('\n'));
-    assert.match(findings[0], /a\/references\/no-toc\.md: 12[0-9] lines with no table of contents/);
+    assert.match((findings[0] ?? ''), /a\/references\/no-toc\.md: 12[0-9] lines with no table of contents/);
     fs.rmSync(root, { recursive: true, force: true });
 });
 
 // 42. An ENUMERATED component array and its directory are two lists that must say the same thing.
 test('check 42: an enumerated component array equals its directory', () => {
-    const { lintPluginComponents } = require('./lint-skills.js');
+    const { lintPluginComponents } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const onDisk = { agents: ['setup.md', 'status.md', 'update.md'] };
 
     const clean = lintPluginComponents({ agents: ['./agents/setup.md', './agents/status.md', './agents/update.md'] }, onDisk);
@@ -581,12 +584,12 @@ test('check 42: an enumerated component array equals its directory', () => {
 
     const missing = lintPluginComponents({ agents: ['./agents/setup.md', './agents/status.md', './agents/update.md', './agents/gone.md'] }, onDisk);
     assert.strictEqual(missing.length, 1, missing.join('\n'));
-    assert.match(missing[0], /names 'agents\/gone\.md', which is not on disk/);
+    assert.match((missing[0] ?? ''), /names 'agents\/gone\.md', which is not on disk/);
 
     const dead = lintPluginComponents({ agents: ['./agents/setup.md', './agents/status.md'] }, onDisk);
     assert.strictEqual(dead.length, 1, dead.join('\n'));
-    assert.match(dead[0], /setup-plugin\/agents\/update\.md is not in plugin\.json's `agents` array/);
-    assert.match(dead[0], /ships dead in every install/, 'the message says what the cost of the miss is');
+    assert.match((dead[0] ?? ''), /setup-plugin\/agents\/update\.md is not in plugin\.json's `agents` array/);
+    assert.match((dead[0] ?? ''), /ships dead in every install/, 'the message says what the cost of the miss is');
 
     // A field the manifest leaves out is the default directory scan - nothing to reconcile.
     assert.deepStrictEqual(lintPluginComponents({}, onDisk), []);
@@ -597,18 +600,18 @@ test('check 42: an enumerated component array equals its directory', () => {
 // 42, the commands half (2026-11-12): the manifest lists the commands FOLDER, so a new command file - one folder down
 // too (`commands/mode/scoring.md` is /alfred-code:mode:scoring) - is found with no list to keep.
 test('check 42: the commands key is the folder, so no command file can ship dead', () => {
-    const { lintPluginComponents } = require('./lint-skills.js');
+    const { lintPluginComponents } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const nine = ['configure.md', 'init.md', 'mode/auto-compact.md', 'mode/auto-run.md', 'mode/scoring.md', 'status.md', 'uninstall.md', 'update.md', 'validate.md'];
     assert.deepStrictEqual(lintPluginComponents({ commands: ['./commands/'] }, { commands: nine }), []);
     const listed = lintPluginComponents({ commands: ['./commands/init.md'] }, { commands: nine });
     assert.strictEqual(listed.length, 1, listed.join('\n'));
-    assert.match(listed[0], /lists files, not the folder/);
+    assert.match((listed[0] ?? ''), /lists files, not the folder/);
     assert.strictEqual(lintPluginComponents({ commands: ['./commands/', './commands/mode/'] }, { commands: nine }).length, 1, 'the folder alone: a second entry would list a command twice');
 });
 
 test('commandFiles: every .md under the folder, one level of sub-folders, sorted with forward slashes', () => {
-    const { commandFiles, setupAskFiles } = require('./lint-skills.js');
-    const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'alfred-cmdfiles-'));
+    const { commandFiles, setupAskFiles } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const tmp = fs.mkdtempSync(path.join((require('node:os') as typeof import('node:os')).tmpdir(), 'alfred-cmdfiles-'));
     try
     {
         const dir = path.join(tmp, 'setup-plugin', 'commands');
@@ -624,19 +627,19 @@ test('commandFiles: every .md under the folder, one level of sub-folders, sorted
 
 // 37 (extension). A BARE plugin name is the same class as a bare plugin skill, one level up.
 test('check 37: a backticked bare plugin name needs the clause saying what it gives', () => {
-    const { lintPluginCites } = require('./lint-skills.js');
+    const { lintPluginCites } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const plugins = new Set(['superpowers', 'typescript-lsp', 'csharp-lsp']);
 
     const flagged = lintPluginCites('skills/x/references/capability-reuse.md', 'Wire the `csharp-lsp` plugin in.\n', plugins);
     assert.strictEqual(flagged.length, 1, flagged.join('\n'));
-    assert.match(flagged[0], /names the plugin `csharp-lsp` BARE/);
+    assert.match((flagged[0] ?? ''), /names the plugin `csharp-lsp` BARE/);
 
     // The same content clause that clears a `plugin:skill` cite clears a bare one, either side.
     assert.deepStrictEqual(lintPluginCites('f.md', 'Wire `csharp-lsp` - inline Roslyn diagnostics as each edit lands - into the seat.\n', plugins), []);
     assert.deepStrictEqual(lintPluginCites('f.md', 'Use `typescript-lsp` (the TypeScript server\'s diagnostics on each edit) here.\n', plugins), []);
     assert.deepStrictEqual(lintPluginCites('f.md', 'A type error is paid for by every seat - catch it on the edit with `typescript-lsp`.\n', plugins), []);
 
-    // Unbackticked prose is not a cite: stack-graph.js reads the backticked token, and the word
+    // Unbackticked prose is not a cite: stack-graph.mts reads the backticked token, and the word
     // 'superpowers' is English before it is a plugin.
     assert.deepStrictEqual(lintPluginCites('f.md', 'You have superpowers in this session.\n', plugins), []);
     // A qualified cite is judged once, by the qualified rule, not twice.
@@ -645,19 +648,19 @@ test('check 37: a backticked bare plugin name needs the clause saying what it gi
 
 // 28. The verified note must name the plugin its keys were read from, not just any version.
 test('check 28: a verified note copied from another plugin is a finding', () => {
-    const { lintPluginSettings } = require('./lint-skills.js');
+    const { lintPluginSettings } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const roster = new Set(['claude-hud', 'superpowers']);
-    const row = (verified) => ({ plugins: { 'claude-hud': { verified, scope: 'account', targets: [{ file: 'plugins/claude-hud/config.json', settings: { display: { a: 1 } }, why: { display: 'x' } }] } } });
+    const row = (verified: string) => ({ plugins: { 'claude-hud': { verified, scope: 'account', targets: [{ file: 'plugins/claude-hud/config.json', settings: { display: { a: 1 } }, why: { display: 'x' } }] } } });
 
     assert.deepStrictEqual(lintPluginSettings(row('claude-hud 0.8.0 - dist/config.js DEFAULT_CONFIG'), roster), []);
     const wrongPlugin = lintPluginSettings(row('superpowers 6.3.0 - dist/config.js'), roster);
     assert.strictEqual(wrongPlugin.length, 1, wrongPlugin.join('\n'));
-    assert.match(wrongPlugin[0], /opening with 'claude-hud <version>'/);
+    assert.match((wrongPlugin[0] ?? ''), /opening with 'claude-hud <version>'/);
     assert.strictEqual(lintPluginSettings(row('0.8.0'), roster).length, 1, 'a bare version does not say which plugin');
 
     // PL-06: an `on_platform` row changes a value the target already sets, on a platform Node names - never a new key
     // (it would carry no why) and never a misspelt platform (it would silently never apply).
-    const plat = (on) => ({ plugins: { 'claude-hud': { verified: 'claude-hud 0.15.0 - src/schema.ts', scope: 'account', targets: [{ file: 'settings.json', settings: { statusLine: { refreshInterval: 5 } }, why: { statusLine: 'x' }, on_platform: on }] } } });
+    const plat = (on: unknown) => ({ plugins: { 'claude-hud': { verified: 'claude-hud 0.15.0 - src/schema.ts', scope: 'account', targets: [{ file: 'settings.json', settings: { statusLine: { refreshInterval: 5 } }, why: { statusLine: 'x' }, on_platform: on }] } } });
     assert.deepStrictEqual(lintPluginSettings(plat({ win32: { statusLine: { refreshInterval: 30 } } }), roster), []);
     assert.ok(lintPluginSettings(plat({ windows: { statusLine: { refreshInterval: 30 } } }), roster).some((f) => /on_platform names 'windows'/.test(f)));
     assert.ok(lintPluginSettings(plat({ win32: { statusLine: { padding: 2 } } }), roster).some((f) => /on_platform\.win32 sets 'statusLine\.padding', which its settings do not/.test(f)));
@@ -666,9 +669,9 @@ test('check 28: a verified note copied from another plugin is a finding', () => 
 
 // 35b. The load verb can come AFTER the name, and only a back-reference makes it a directive.
 test('check 35: a trailing load verb with a back-reference is a directive too', () => {
-    const { lintOptionalCites } = require('./lint-skills.js');
+    const { lintOptionalCites } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const optional = new Set(['dotnet-aspire', 'angular-security']);
-    const fires = (t) => lintOptionalCites('x.md', t + '\n', optional).length;
+    const fires = (t: string): number => lintOptionalCites('x.md', t + '\n', optional).length;
 
     // The two shapes the 2026-09-12 skills audit measured walking past the scan.
     assert.strictEqual(fires('The boundary rules belong to `dotnet-aspire` - load both alongside this one.'), 1);
@@ -686,13 +689,13 @@ test('check 35: a trailing load verb with a back-reference is a directive too', 
 // 43. A seat grants no MCP server (the user's ruling of 2026-10-24: the stack depends on none), and a seat whose body
 // runs the handoff bus holds the Bash it runs through.
 test('check 43: a seat names no MCP server, and one that runs the handoff bus holds Bash', () => {
-    const { lintAgentServerFree } = require('./lint-skills.js');
+    const { lintAgentServerFree } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
 
     const granted = 'tools: mcp__plugin_alfred-memory_alfred-memory, LSP, Read, Bash\n'; // mcp-fixture
     const found = lintAgentServerFree('agents/fixture.md', granted);
     assert.strictEqual(found.length, 1, found.join('\n'));
-    assert.match(found[0], /agents\/fixture\.md/);
-    assert.match(found[0], /mcp__plugin_alfred-memory_alfred-memory/); // mcp-fixture
+    assert.match((found[0] ?? ''), /agents\/fixture\.md/);
+    assert.match((found[0] ?? ''), /mcp__plugin_alfred-memory_alfred-memory/); // mcp-fixture
 
     const removal = 'tools: Read, Bash\ndisallowedTools: mcp__other__thing\n';
     assert.strictEqual(lintAgentServerFree('agents/fixture.md', removal).length, 1, 'a removal names a server too');
@@ -700,8 +703,8 @@ test('check 43: a seat names no MCP server, and one that runs the handoff bus ho
     const noBash = 'tools: Read, Grep\n---\nAt HAND-OFF, `node .claude/hooks/handoff.js put a/v1/seat`.\n';
     const bashFound = lintAgentServerFree('agents/fixture.md', noBash);
     assert.strictEqual(bashFound.length, 1, bashFound.join('\n'));
-    assert.match(bashFound[0], /handoff\.js/);
-    assert.match(bashFound[0], /Bash/);
+    assert.match((bashFound[0] ?? ''), /handoff\.js/);
+    assert.match((bashFound[0] ?? ''), /Bash/);
 
     assert.deepStrictEqual(lintAgentServerFree('agents/fixture.md', 'tools: LSP, Read, Bash, WebFetch\n---\nnode .claude/hooks/handoff.js list a/v1\n'), []);
     // No tools: line at all = every tool inherited, Bash included - nothing to report.
@@ -709,14 +712,14 @@ test('check 43: a seat names no MCP server, and one that runs the handoff bus ho
 });
 
 test('checks 44 + 45: the real repo passes placement and its entries are current', () => {
-    const { lintPluginPlacement } = require('./lint-skills.js');
+    const { lintPluginPlacement } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintPluginPlacement(), [],
         'the committed meta/plugin-entries.json must be current');
 });
 
 test('check 44: a second plugin, a double home and a lost item are all findings', () => {
-    const { lintPluginPlacement } = require('./lint-skills.js');
-    const { placement } = require('./plugin-placement.mts');
+    const { lintPluginPlacement } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const { placement } = require('./plugin-placement.mts') as typeof import('./plugin-placement.mts');
 
     const second = placement();
     second.plugins['alfred-code-aspnet'] = { skills: [], agents: [], dependencies: [] };
@@ -739,11 +742,11 @@ test('check 44: a second plugin, a double home and a lost item are all findings'
 });
 
 test('check 46: the repo root reserves every name a shared-source entry auto-discovers', () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
-    const { execFileSync } = require('node:child_process');
-    const { lintRepoRootReserved, RESERVED_ROOT_NAMES } = require('./lint-skills.js');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
+    const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
+    const { lintRepoRootReserved, RESERVED_ROOT_NAMES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
 
     assert.deepStrictEqual(lintRepoRootReserved(), [], 'this repo root is clean');
 
@@ -775,10 +778,10 @@ test('check 46: the repo root reserves every name a shared-source entry auto-dis
 // the Bash PATH of every entry), `output-styles/`, `workflows/`, `themes/`, and a root SKILL.md (a single-skill
 // plugin) - code.claude.com/docs/en/plugins-reference, 'Path behavior rules'. Nothing sits there today.
 test('M21 check 46 reserves the default bin, output-styles, workflows and themes folders and a root SKILL.md', () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
-    const { lintRepoRootReserved, RESERVED_ROOT_NAMES } = require('./lint-skills.js');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
+    const { lintRepoRootReserved, RESERVED_ROOT_NAMES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rootlint46-'));
     try
     {
@@ -795,18 +798,22 @@ test('M21 check 46 reserves the default bin, output-styles, workflows and themes
 });
 
 test('check 48: the core carries the manifest\'s hook wiring, and every wired hook carries the gate', () => {
-    const { lintHooksEntry } = require('./lint-skills.js');
+    const { lintHooksEntry } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintHooksEntry(), [],
         'the committed core entry\'s hooks must match `build-marketplace.mts --hooks-entry`');
 });
 
 // The fixtures below are the live manifest with one thing changed, so each finding is that change's.
-const liveManifest = () => JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8'));
+interface LiveHookGroup { hooks: { type?: string; [field: string]: unknown }[] }
+interface LiveManifest { name?: string; description?: string; renames?: Record<string, string>; hooks: Record<string, LiveHookGroup[] | undefined>; [field: string]: unknown }
+const liveManifest = (): LiveManifest => JSON.parse((require('node:fs') as typeof import('node:fs')).readFileSync((require('node:path') as typeof import('node:path')).join(import.meta.dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8'));
 
 test('check 48: a core missing a stack wiring, or a manifest that is not the core, is a finding', () => {
-    const { lintHooksEntry } = require('./lint-skills.js');
+    const { lintHooksEntry } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const lost = liveManifest();
-    lost.hooks.Stop = lost.hooks.Stop.slice(1);
+    const lostStop = lost.hooks.Stop;
+    assert.ok(lostStop, 'the live core wires Stop');
+    lost.hooks.Stop = lostStop.slice(1);
     assert.ok(lintHooksEntry(lost).some((f) => /hooks are STALE/.test(f)), 'a dropped Stop hook is caught');
     const other = liveManifest();
     other.name = 'someone-else';
@@ -816,20 +823,23 @@ test('check 48: a core missing a stack wiring, or a manifest that is not the cor
 // HK-22 retired (2026-11-04): the stop judge left with its manifest row and the generator's prompt path, so a prompt
 // hook added to the core by hand is no wiring the manifest makes - a stale entry.
 test('check 48: a prompt hook added to the core by hand is a stale entry', () => {
-    const { lintHooksEntry } = require('./lint-skills.js');
+    const { lintHooksEntry } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const drifted = liveManifest();
     const stop = drifted.hooks.Stop;
+    assert.ok(stop, 'the live core wires Stop');
     assert.ok(!stop.flatMap((g) => g.hooks).some((h) => h.type === 'prompt'), 'the live core carries no prompt hook');
-    stop[0].hooks.push({ type: 'prompt', prompt: 'Judge $ARGUMENTS', timeout: 30 });
+    const firstStop = stop[0];
+    assert.ok(firstStop, 'the live core wires a Stop group');
+    firstStop.hooks.push({ type: 'prompt', prompt: 'Judge $ARGUMENTS', timeout: 30 });
     assert.ok(lintHooksEntry(drifted).some((f) => /hooks are STALE/.test(f)), 'a prompt hook wired by hand is caught');
 });
 
 // 2026-11-14: the catalog moved to envoydev/plugins-marketplaces; the root carries the core's generated manifest alone.
 test('check 49: the live manifest is clean, and a hand edit, a renames key or a marketplace file back at the root fail', () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
-    const { lintMarketplaceEntries } = require('./lint-skills.js');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
+    const { lintMarketplaceEntries } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintMarketplaceEntries(), [], 'the live manifest is clean');
 
     const edited = liveManifest();
@@ -851,7 +861,7 @@ test('check 49: the live manifest is clean, and a hand edit, a renames key or a 
 });
 
 test('check 48: a drifted matcher, a missing file and a missing gate are all findings', () => {
-    const build = require('./build-marketplace.mts');
+    const build = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
     const wirings = build.parseHookWirings();
     const drifted = build.hooksBlock(wirings.map(w => (w.file === 'guard-unapproved-dispatch.js' && w.matcher === 'Task|Agent|SendMessage'
         ? { ...w, matcher: 'Task|Agent|SendMessage|Glob' } : w)));
@@ -859,7 +869,9 @@ test('check 48: a drifted matcher, a missing file and a missing gate are all fin
         'a changed matcher must change the generated block, which is what check 48 compares');
 
     const ghost = build.hooksBlock([{ file: 'guard-not-here.js', event: 'Stop' }]);
-    assert.deepStrictEqual([ghost.Stop[0].hooks[0].command, ...ghost.Stop[0].hooks[0].args], ['node', '${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-not-here.js'],
+    const ghostHook = ghost.Stop?.[0]?.hooks[0];
+    assert.ok(ghostHook, 'a wiring naming a missing file still generates a hook');
+    assert.deepStrictEqual([ghostHook.command, ...(ghostHook.args ?? [])], ['node', '${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-not-here.js'],
         'a wiring naming a missing file still generates, so the lint is what catches it');
 });
 
@@ -868,37 +880,37 @@ test('check 48: a drifted matcher, a missing file and a missing gate are all fin
 // agree - a name added to the seed and not parked in the manifest is a companion the catalog never
 // promised; a row parked for no reason the seed acts on installs nothing extra but misleads the walk.
 test('check 51: the manifest\'s parked plugins are clean today, and drift in either direction is a finding', () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
-    const { lintCoreDependencies, paths } = require('./lint-skills.js');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
+    const { lintCoreDependencies, paths } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintCoreDependencies(), [], 'the shipped manifest already agrees with the seed');
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coredep-'));
     const manifestFile = path.join(tmp, 'stack-manifest.json');
-    const write = (plugins) => fs.writeFileSync(manifestFile, JSON.stringify({ plugins }));
+    const write = (plugins: unknown): void => fs.writeFileSync(manifestFile, JSON.stringify({ plugins }));
     const seed = ['superpowers@m'];
 
     write([{ id: 'superpowers@m', active: false }, { id: 'other@n' }]);
     assert.deepStrictEqual(lintCoreDependencies(manifestFile, seed), [], 'a matching pair is clean');
 
     write([{ id: 'superpowers@m' }, { id: 'other@n' }]);   // superpowers no longer parked
-    assert.match(lintCoreDependencies(manifestFile, seed)[0], /manifest parks \[nothing\]/, 'an un-parked companion is a finding');
+    assert.match((lintCoreDependencies(manifestFile, seed)[0] ?? ''), /manifest parks \[nothing\]/, 'an un-parked companion is a finding');
 
     write([{ id: 'superpowers@m', active: false }, { id: 'other@n', active: false }]);
-    assert.match(lintCoreDependencies(manifestFile, seed)[0], /manifest parks \[other, superpowers\]/, 'an extra parked row the seed never names is a finding');
+    assert.match((lintCoreDependencies(manifestFile, seed)[0] ?? ''), /manifest parks \[other, superpowers\]/, 'an extra parked row the seed never names is a finding');
 
     write([{ id: 'other@n', active: false }]);   // the seed names a plugin the manifest never lists
-    assert.match(lintCoreDependencies(manifestFile, seed).find((f) => /has no row/.test(f)), /CORE_DEP_PLUGINS names 'superpowers'.*has no row/);
+    assert.match(lintCoreDependencies(manifestFile, seed).find((f) => /has no row/.test(f)) ?? '', /CORE_DEP_PLUGINS names 'superpowers'.*has no row/);
 
     fs.writeFileSync(manifestFile, 'not json');
-    assert.match(lintCoreDependencies(manifestFile, seed)[0], /could not be read/, 'unreadable JSON is a finding, not a crash');
+    assert.match((lintCoreDependencies(manifestFile, seed)[0] ?? ''), /could not be read/, 'unreadable JSON is a finding, not a crash');
 
     // 2.2.0: no companion at all (claude-hud became a pick) is clean while the manifest parks nothing either.
     write([{ id: 'other@n' }]);
     assert.deepStrictEqual(lintCoreDependencies(manifestFile, []), []);
     write([{ id: 'other@n', active: false }]);
-    assert.match(lintCoreDependencies(manifestFile, [])[0], /manifest parks \[other\]/, 'a parked row with no companion is a finding');
+    assert.match((lintCoreDependencies(manifestFile, [])[0] ?? ''), /manifest parks \[other\]/, 'a parked row with no companion is a finding');
 
     fs.rmSync(tmp, { recursive: true, force: true });
     assert.ok(paths, 'paths stays exported');
@@ -907,27 +919,27 @@ test('check 51: the manifest\'s parked plugins are clean today, and drift in eit
 // Check 52. Spike S4 proved a plugin bin/ entry lands on PATH on macOS and recorded Windows as NOT
 // RUN. The plan's condition is that nothing shipped may depend on one until that check runs.
 test('check 52: the repo ships no plugin bin/, and one would be a finding wherever it sits', () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
-    const { lintNoPluginBin } = require('./lint-skills.js');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
+    const { lintNoPluginBin } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintNoPluginBin(), [], 'nothing shipped depends on a bin/ entry today');
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nobin-'));
     fs.mkdirSync(path.join(tmp, 'stack', 'bin'), { recursive: true });
-    assert.match(lintNoPluginBin(tmp)[0], /unproven on Windows/, 'a bin/ under stack is a finding');
+    assert.match((lintNoPluginBin(tmp)[0] ?? ''), /unproven on Windows/, 'a bin/ under stack is a finding');
 
     fs.rmSync(path.join(tmp, 'stack', 'bin'), { recursive: true });
     fs.mkdirSync(path.join(tmp, '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(tmp, '.claude-plugin', 'plugin.json'),
         JSON.stringify({ name: 'x', commands: ['./stack/bin/tool.md'] }));
-    assert.match(lintNoPluginBin(tmp)[0], /lists .*bin.*under commands/, 'a manifest reaching a bin/ path is a finding');
+    assert.match((lintNoPluginBin(tmp)[0] ?? ''), /lists .*bin.*under commands/, 'a manifest reaching a bin/ path is a finding');
     fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 test('hiddenChars flags zero-width, bidi, mid-file BOM and tag characters with their line, and keeps a .ps1 BOM', () => {
-    const { hiddenChars } = require('./lint-skills.js');
-    const at = (text, file = 'x.md') => hiddenChars(text, file).map((h) => `${h.line}:${h.hex}`);
+    const { hiddenChars } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const at = (text: string, file = 'x.md'): string[] => hiddenChars(text, file).map((h) => `${h.line}:${h.hex}`);
     assert.deepStrictEqual(at('one\ntwo\u200Bthree\n'), ['2:200B'], 'zero-width space');
     assert.deepStrictEqual(at('a\u202Eb\n'), ['1:202E'], 'right-to-left override');
     assert.deepStrictEqual(at('a\nb\nmid\uFEFFfile\n'), ['3:FEFF'], 'a BOM mid-file');
@@ -940,8 +952,8 @@ test('hiddenChars flags zero-width, bidi, mid-file BOM and tag characters with t
 test('hiddenChars keeps a joiner or direction mark a script needs, and flags the rest of the class wherever it sits', () => {
     // A README emoji built with a ZWJ, or a Persian word with its ZWNJ, was flagged 'write it as an
     // escape', which Markdown and JSON prose cannot do (the 2026-09-26 hooks review).
-    const { hiddenChars } = require('./lint-skills.js');
-    const at = (text, file = 'x.md') => hiddenChars(text, file).map((h) => `${h.line}:${h.hex}`);
+    const { hiddenChars } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const at = (text: string, file = 'x.md'): string[] => hiddenChars(text, file).map((h) => `${h.line}:${h.hex}`);
     const ZWJ = '\u200D';
     const ZWNJ = '\u200C';
     assert.deepStrictEqual(at(`dev \u{1F468}${ZWJ}\u{1F4BB} here\n`), [], 'a ZWJ emoji sequence is text');
@@ -961,32 +973,32 @@ test('hiddenChars keeps a joiner or direction mark a script needs, and flags the
 });
 
 test('lintWorkflows flags script injection, floating third-party actions and a pull_request_target head checkout', () => {
-    const { lintWorkflows } = require('./lint-skills.js');
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const dir = path.join(__dirname, 'fixtures', 'workflows');
-    const of = (f) => lintWorkflows([{ file: f, text: fs.readFileSync(path.join(dir, f), 'utf8') }]);
+    const { lintWorkflows } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const dir = path.join(import.meta.dirname, 'fixtures', 'workflows');
+    const of = (f: string): string[] => lintWorkflows([{ file: f, text: fs.readFileSync(path.join(dir, f), 'utf8') }]);
     const a = of('a-run-injection.yml');
-    assert.strictEqual(a.length, 1, 'an event field spliced into run'); assert.match(a[0], /a-run-injection\.yml.*github\.event\.pull_request\.title/);
+    assert.strictEqual(a.length, 1, 'an event field spliced into run'); assert.match((a[0] ?? ''), /a-run-injection\.yml.*github\.event\.pull_request\.title/);
     assert.deepStrictEqual(of('b-env-passthrough.yml'), [], 'the value through env: is clean');
     const c = of('c-uses.yml');
-    assert.strictEqual(c.length, 1, 'only the third-party tag floats'); assert.match(c[0], /some\/action@v3/);
+    assert.strictEqual(c.length, 1, 'only the third-party tag floats'); assert.match((c[0] ?? ''), /some\/action@v3/);
     const d = of('d-pr-target.yml');
-    assert.strictEqual(d.length, 1, 'pull_request_target checking out the PR head'); assert.match(d[0], /pull_request_target/);
+    assert.strictEqual(d.length, 1, 'pull_request_target checking out the PR head'); assert.match((d[0] ?? ''), /pull_request_target/);
     assert.deepStrictEqual(lintWorkflows([{ file: 'bad.yml', text: 'jobs: [unclosed' }]).length, 1, 'unparseable YAML is one finding, not a crash');
 });
 
 test('lintRetiredNames flags a retired plugin name left in shipped stack text, and the live stack/ carries none', () => {
-    const { lintRetiredNames, stackTextFiles } = require('./lint-skills.js');
+    const { lintRetiredNames, stackTextFiles } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const hit = lintRetiredNames([{ file: 'stack/agents/x.md', text: 'one\n- Build lean - the Ponytail full discipline\n' }]);
     assert.strictEqual(hit.length, 1, 'one line, one finding');
-    assert.match(hit[0], /stack\/agents\/x\.md:2 .*ponytail.*build lean/i, 'the finding names file:line and the house term');
+    assert.match((hit[0] ?? ''), /stack\/agents\/x\.md:2 .*ponytail.*build lean/i, 'the finding names file:line and the house term');
     assert.deepStrictEqual(lintRetiredNames([{ file: 'stack/agents/y.md', text: '- Build lean: implement the smallest correct version\n' }]), [], 'the house term is clean');
     // 2.0.0 retired two third-party picks; a skill still pointing at their hooks or commands points at nothing.
     const cut = lintRetiredNames([{ file: 'stack/skills/a/SKILL.md', text: 'pairs with the runtime security-guidance plugin\nkeep it current with claude-md-management\n' }]);
     assert.deepStrictEqual(cut.map((f) => f.replace(/ names .*/, '')), ['stack/skills/a/SKILL.md:1', 'stack/skills/a/SKILL.md:2'], cut.join('\n'));
-    assert.match(cut[0], /security-guidance.*\/security-review/, 'the finding names what took its place');
-    assert.match(cut[1], /claude-md-management.*AGENTS\.md skill/, 'the finding names what took its place');
+    assert.match((cut[0] ?? ''), /security-guidance.*\/security-review/, 'the finding names what took its place');
+    assert.match((cut[1] ?? ''), /claude-md-management.*AGENTS\.md skill/, 'the finding names what took its place');
     assert.ok(stackTextFiles().length > 100, 'the walk reaches the shipped tree');
     assert.deepStrictEqual(lintRetiredNames(stackTextFiles()), [], 'no retired plugin name is left under stack/');
 });
@@ -998,12 +1010,12 @@ const OLD_DOCS = ['CLAUDE', 'DOCS', 'PATH'].join('_');
 const MARK = ['legacy', 'name'].join('-');
 
 test('check 57: a retired 1.x name in any file is a finding, named file:line', () => {
-    const { lintLegacyNames } = require('./lint-skills.js');
-    const of = (file, text) => lintLegacyNames([{ file, text }]);
+    const { lintLegacyNames } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (file: string, text: string): string[] => lintLegacyNames([{ file, text }]);
     const skill = of('stack/skills/x/SKILL.md', `intro\nrun /${OLD}:update first\n`);
     assert.strictEqual(skill.length, 1, 'one line, one finding');
-    assert.match(skill[0], /^stack\/skills\/x\/SKILL\.md:2 /, 'the finding names file:line');
-    assert.match(skill[0], /use alfred-code \/ ALFRED_CODE_/, 'the finding names the way out');
+    assert.match((skill[0] ?? ''), /^stack\/skills\/x\/SKILL\.md:2 /, 'the finding names file:line');
+    assert.match((skill[0] ?? ''), /use alfred-code \/ ALFRED_CODE_/, 'the finding names the way out');
     assert.strictEqual(of('stack/hooks/h.js', `const v = env.${OLD_ENV}MONITOR;\n`).length, 1, 'the env prefix is a 1.x name too');
     assert.strictEqual(of('stack/hooks/h.js', `const v = env.${OLD_DOCS};\n`).length, 1, 'the older docs-path key is a 1.x name too');
     assert.strictEqual(of('stack/hooks/h.js', `a ${OLD}\nb ${OLD_ENV}X\nc\n`).length, 2, 'every line is its own finding');
@@ -1014,10 +1026,10 @@ test('check 57: a retired 1.x name in any file is a finding, named file:line', (
 });
 
 test('check 57: the match ignores case and separator, and the old marker exempts nothing', () => {
-    const { lintLegacyNames } = require('./lint-skills.js');
-    const of = (file, text) => lintLegacyNames([{ file, text }]);
+    const { lintLegacyNames } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (file: string, text: string): string[] => lintLegacyNames([{ file, text }]);
     const [a, b] = ['claude', 'stack'];
-    for (const spelling of [`${a}-${b}`, `${a}_${b}`, `${a} ${b}`, `${a}${b}`, `${a.toUpperCase()}-${b.toUpperCase()}`, `Claude ${b[0].toUpperCase()}${b.slice(1)}`, OLD_DOCS.toLowerCase()])
+    for (const spelling of [`${a}-${b}`, `${a}_${b}`, `${a} ${b}`, `${a}${b}`, `${a.toUpperCase()}-${b.toUpperCase()}`, `Claude ${(b[0] ?? '').toUpperCase()}${b.slice(1)}`, OLD_DOCS.toLowerCase()])
         assert.strictEqual(of('docs/notes.md', `see ${spelling} here\n`).length, 1, `'${spelling}' is a finding`);
     assert.strictEqual(of('stack/hooks/h.js', `const old = env.${OLD_ENV}X; // ${MARK}\n`).length, 1, 'a marked code line is still a finding');
     assert.strictEqual(of('CLAUDE.md', `the 1.x \`${OLD}.stamp\` <!-- ${MARK} -->\n`).length, 1, 'a marked markdown line is still a finding');
@@ -1026,10 +1038,10 @@ test('check 57: the match ignores case and separator, and the old marker exempts
 });
 
 test('check 57: in the plugin manifest every line is checked - its paths included', () => {
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const { lintLegacyNames } = require('./lint-skills.js');
-    const of = (text) => lintLegacyNames([{ file: '.claude-plugin/plugin.json', text }]).map((f) => f.split(' ')[0]);
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const { lintLegacyNames } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (text: string): string[] => lintLegacyNames([{ file: '.claude-plugin/plugin.json', text }]).map((f) => f.split(' ')[0] ?? '');
     const manifest = [
         '{',
         '  "name": "alfred-code",',
@@ -1044,15 +1056,15 @@ test('check 57: in the plugin manifest every line is checked - its paths include
         '',
     ].join('\n');
     assert.deepStrictEqual(of(manifest), ['.claude-plugin/plugin.json:4', '.claude-plugin/plugin.json:7'], 'author.url and a path entry are both findings');
-    const live = fs.readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8');
+    const live = fs.readFileSync(path.join(import.meta.dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8');
     assert.deepStrictEqual(of(live), [], 'the committed manifest is clean');
 });
 
 test('check 57: the walk reads tracked text files, and the live tree carries no 1.x name', () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const path = require('node:path');
-    const { lintLegacyNames, repoTextFiles } = require('./lint-skills.js');
+    const fs = require('node:fs') as typeof import('node:fs');
+    const os = require('node:os') as typeof import('node:os');
+    const path = require('node:path') as typeof import('node:path');
+    const { lintLegacyNames, repoTextFiles } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     // A tree with no .git (the clean export the gate runs in) is walked: node_modules and binary
     // files are skipped, a text file is read.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lint57-'));
@@ -1079,7 +1091,7 @@ test('check 57: the walk reads tracked text files, and the live tree carries no 
 // its negative-case behavior"). Pin every mismatch shape the function actually checks, plus one
 // clean pass, the way check 51's test does.
 test('check 58: lintEnvironmentCatalog catches catalog/seed/command/migration drift, and a clean set passes', () => {
-    const { lintEnvironmentCatalog } = require('./lint-skills.js');
+    const { lintEnvironmentCatalog } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
 
     const commandSrcOk = { init: 'reads meta/environment.json here', configure: 'meta/environment.json', validate: 'meta/environment.json' };
     const baseRows = () => ([
@@ -1098,7 +1110,7 @@ test('check 58: lintEnvironmentCatalog catches catalog/seed/command/migration dr
     // A guided command that never reads the catalog.
     const badCommandSrc = { ...commandSrcOk, status: 'no catalog mention here' };
     assert.match(
-        lintEnvironmentCatalog({ env: baseRows() }, seedSrcOk, migrationsOk, badCommandSrc).find((f) => /^status/.test(f)),
+        lintEnvironmentCatalog({ env: baseRows() }, seedSrcOk, migrationsOk, badCommandSrc).find((f) => /^status/.test(f)) ?? '',
         /status does not read meta\/environment\.json/);
 
     // `env` is not an array at all.
@@ -1138,9 +1150,9 @@ test('check 58: lintEnvironmentCatalog catches catalog/seed/command/migration dr
         .some((f) => /ALFRED_CODE_DOCS_VERSIONING is a catalog row, but scripts\/install\/settings\.mts does not name it/.test(f)));
 
     // init asks screen B in calls of four, at most two calls (2026-10-27): five asked rows pass, nine fail.
-    const askRows = (n) => 'ABCDEFGHI'.slice(0, n).split('').map((k) => ({ key: `ALFRED_CODE_${k}`, default: '', what: k, ask: true }))
+    const askRows = (n: number): { key: string; default: string; what: string; ask?: boolean }[] => 'ABCDEFGHI'.slice(0, n).split('').map((k): { key: string; default: string; what: string; ask?: boolean } => ({ key: `ALFRED_CODE_${k}`, default: '', what: k, ask: true }))
         .concat([{ key: 'ALFRED_CODE_DOCS_VERSIONING', default: 'git', what: 'x' }, { key: 'ALFRED_CODE_HOOKS_OFF', default: '', what: 'y' }]);
-    const screenB = (n) => lintEnvironmentCatalog({ env: askRows(n) }, 'ALFRED_CODE_DOCS_VERSIONING ALFRED_CODE_HOOKS_OFF', migrationsOk, commandSrcOk)
+    const screenB = (n: number): string[] => lintEnvironmentCatalog({ env: askRows(n) }, 'ALFRED_CODE_DOCS_VERSIONING ALFRED_CODE_HOOKS_OFF', migrationsOk, commandSrcOk)
         .filter((f) => /environment screen/.test(f));
     assert.deepStrictEqual(screenB(5), [], 'five asked rows go in two calls');
     assert.deepStrictEqual(screenB(8), [], 'eight fill both calls');
@@ -1158,9 +1170,9 @@ test('check 58: lintEnvironmentCatalog catches catalog/seed/command/migration dr
 });
 
 test('lint 58 accepts a boolean seed and rejects any other value', () => {
-    const { lintEnvironmentCatalog } = require('./lint-skills.js');
+    const { lintEnvironmentCatalog } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const commandSrc = { init: 'meta/environment.json', configure: 'meta/environment.json', validate: 'meta/environment.json' };
-    const rows = (seed) => ([
+    const rows = (seed: unknown) => ([
         { key: 'ALFRED_CODE_DOCS_VERSIONING', default: 'git', what: 'docs versioning' },
         { key: 'ALFRED_CODE_HOOKS_OFF', default: '', what: 'hooks off csv' },
         { key: 'ALFRED_CODE_SWITCH', default: '1', what: 'a switch', ask: false, seed },
@@ -1179,13 +1191,13 @@ test('lint 58 accepts a boolean seed and rejects any other value', () => {
 // and the check built its pattern from today's names only - the old serena spelling passed it. The fixture lines below
 // carry the marker the check skips, which is what a deliberate old spelling in a test does.
 test('M31 check 54 flags a renamed or retired server\'s bare spelling, and skips a marked fixture line', () => {
-    const { lintMcpToolNames } = require('./lint-skills.js');
+    const { lintMcpToolNames } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     for (const text of ['x mcp__serena__find_symbol y\n', 'mcp__context7__query-docs\n', 'mcp__playwright__browser_navigate\n', // mcp-fixture
         'mcp__playwright-chrome__browser_snapshot\n', 'mcp__sentry__find_issues\n', 'mcp__alfred-navigation__find_symbol\n']) // mcp-fixture
     {
         const hit = lintMcpToolNames({ files: [{ file: 'stack/agents/a.md', text }] });
         assert.strictEqual(hit.length, 1, `${text.trim()}: ${JSON.stringify(hit)}`);
-        assert.match(hit[0], /stack\/agents\/a\.md:1 /);
+        assert.match((hit[0] ?? ''), /stack\/agents\/a\.md:1 /);
     }
     assert.deepStrictEqual(lintMcpToolNames({ files: [{ file: 'scripts/t.test.js', text: 'mcp__serena__find_symbol // mcp-fixture\n' }] }), [], 'a marked fixture line passes'); // mcp-fixture
     assert.deepStrictEqual(lintMcpToolNames(), [], 'the live tree carries none');
@@ -1195,7 +1207,7 @@ test('M31 check 54 flags a renamed or retired server\'s bare spelling, and skips
 // alias carries grant their old spellings for that window - on a seat's `tools:` / `disallowedTools:` line only.
 // Anywhere else an alias spelling is the stale one check 59 exists for.
 test('M35 check 59 lets a seat\'s grant line name a listed alias, and nothing else', () => {
-    const { lintStaleMcpToolNames } = require('./lint-skills.js');
+    const { lintStaleMcpToolNames } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const entries = [{ name: 'alfred-navigation', mcpServers: { 'alfred-navigation': {} } }];
     const aliases = [{ name: 'serena', mcpServers: { serena: {} } }];
     const grant = 'tools: mcp__plugin_alfred-navigation_alfred-navigation__find_symbol, mcp__plugin_serena_serena__find_symbol\n'; // mcp-fixture
@@ -1212,12 +1224,12 @@ test('M35 check 59 lets a seat\'s grant line name a listed alias, and nothing el
 // changed; a deliberate example carries `mcp-fixture` in a comment. Check 62 (a tool at its pin) is gone: with no
 // shipped server every concrete plugin spelling is already check 59's finding.
 test('check 67 flags an MCP tool spelling or a retired server id in a shipped body, and the live tree carries none', () => {
-    const { lintServerFreeBodies } = require('./lint-skills.js');
+    const { lintServerFreeBodies } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const names = ['alfred-memory', 'alfred-navigation', 'chrome-control'];
-    const hits = (file, text) => lintServerFreeBodies({ names, files: [{ file, text }] });
+    const hits = (file: string, text: string): string[] => lintServerFreeBodies({ names, files: [{ file, text }] });
     assert.strictEqual(hits('stack/skills/x/SKILL.md', 'Call `mcp__github__create_issue`.\n').length, 1, 'a concrete bare spelling'); // mcp-fixture
     assert.strictEqual(hits('stack/agents/a.md', 'x\nuse mcp__plugin_foo_foo__bar\n').length, 1, 'a concrete plugin spelling'); // mcp-fixture
-    assert.match(hits('stack/rules/r.md', 'the alfred-memory server\n')[0], /stack\/rules\/r\.md:1 .*alfred-memory/, 'a retired server id');
+    assert.match((hits('stack/rules/r.md', 'the alfred-memory server\n')[0] ?? ''), /stack\/rules\/r\.md:1 .*alfred-memory/, 'a retired server id');
     assert.strictEqual(hits('setup-plugin/commands/c.md', 'chrome-control drives a browser\n').length, 1, 'a command body');
     for (const text of ['per `.claude/rules/alfred-navigation.md`\n', 'the folders `.alfred-memory/` stay\n', 'a `<engine>-control/` folder\n',
         'its `mcp__plugin_<server>_<server>__<tool>` spelling, or `mcp__<server>__<tool>`\n', 'that connector\'s own `mcp__*` tools\n',
@@ -1232,7 +1244,7 @@ test('check 67 flags an MCP tool spelling or a retired server id in a shipped bo
 // `ToolSearch select:` line - a spelling check 54 cannot see, since it only bans the BARE form. The
 // stale spellings below are fixtures, so each line carries the marker the check skips.
 test('lintStaleMcpToolNames flags a plugin tool spelling no shipped server answers, and the live tree carries none', () => {
-    const { lintStaleMcpToolNames } = require('./lint-skills.js');
+    const { lintStaleMcpToolNames } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const entries = [
         { name: 'alfred-memory', mcpServers: { 'alfred-memory': {} } },
         { name: 'chrome-control', mcpServers: { 'chrome-control': {} } },
@@ -1242,9 +1254,9 @@ test('lintStaleMcpToolNames flags a plugin tool spelling no shipped server answe
     const stale = 'line one\ntools: mcp__plugin_gone_gone__find_symbol\n'; // mcp-fixture
     const hit = lintStaleMcpToolNames({ entries, files: [{ file: 'stack/agents/b.md', text: stale }] });
     assert.strictEqual(hit.length, 1, 'one stale spelling, one finding');
-    assert.match(hit[0], /stack\/agents\/b\.md:2 .*mcp__plugin_gone_gone__.*'gone'/, 'the finding names file:line, the spelling and the plugin'); // mcp-fixture
+    assert.match((hit[0] ?? ''), /stack\/agents\/b\.md:2 .*mcp__plugin_gone_gone__.*'gone'/, 'the finding names file:line, the spelling and the plugin'); // mcp-fixture
     const wrongServer = 'mcp__plugin_alfred-memory_other__x\n'; // mcp-fixture
-    assert.match(lintStaleMcpToolNames({ entries, files: [{ file: 'meta/x.json', text: wrongServer }] })[0], /'alfred-memory' carries no server 'other'/, 'a server the plugin does not declare');
+    assert.match((lintStaleMcpToolNames({ entries, files: [{ file: 'meta/x.json', text: wrongServer }] })[0] ?? ''), /'alfred-memory' carries no server 'other'/, 'a server the plugin does not declare');
     const marked = 'mcp__plugin_gone_gone__x // mcp-fixture\n'; // mcp-fixture
     assert.deepStrictEqual(lintStaleMcpToolNames({ entries, files: [{ file: 'scripts/t.test.js', text: marked }] }), [], 'a marked fixture line passes');
     assert.deepStrictEqual(lintStaleMcpToolNames(), [], 'no stale plugin tool spelling under stack/, setup-plugin/, meta/ or scripts/');
@@ -1254,17 +1266,17 @@ test('lintStaleMcpToolNames flags a plugin tool spelling no shipped server answe
 // (an unescaped double quote in a row) leaves the page blank in the browser, and no other check reads
 // the script as code. The check runs `node --check` over each inline script and names the page line.
 test('lintPageScripts flags an inline page script node --check refuses, and the live inventory page parses', () => {
-    const { lintPageScripts } = require('./lint-skills.js');
-    const page = (body) => `<!doctype html>\n<html><body>\n<p>x</p>\n<script>\n${body}\n</script>\n<script src="https://cdn.example.invalid/x.js"></script>\n</body></html>\n`;
+    const { lintPageScripts } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const page = (body: string): string => `<!doctype html>\n<html><body>\n<p>x</p>\n<script>\n${body}\n</script>\n<script src="https://cdn.example.invalid/x.js"></script>\n</body></html>\n`;
     assert.deepStrictEqual(lintPageScripts({ file: 'docs/p.html', html: page('const rows = [\n  ["a", "fine"],\n];') }), [], 'a script that parses passes');
     const broken = lintPageScripts({ file: 'docs/p.html', html: page('const rows = [\n  ["a", "says "quoted" words"],\n];') });
     assert.strictEqual(broken.length, 1, broken.join('\n'));
-    assert.match(broken[0], /docs\/p\.html:6 .*node --check.*SyntaxError/, 'the finding names the page line, the tool and the error');
+    assert.match((broken[0] ?? ''), /docs\/p\.html:6 .*node --check.*SyntaxError/, 'the finding names the page line, the tool and the error');
     assert.deepStrictEqual(lintPageScripts({ file: 'docs/p.html', html: '<html><body>no script</body></html>' }), [], 'no inline script, nothing to check');
     // R139: a raw `<word>` in a row string is an element the browser drops; the escaped form is text and passes
     const raw = lintPageScripts({ file: 'docs/p.html', html: page('const rows = [\n  ["h", "under <data root>/state and <id>"],\n];') });
     assert.strictEqual(raw.length, 2, raw.join('\n'));
-    assert.match(raw[0], /docs\/p\.html:6 .*`<data root>`.*&lt;data root&gt;/, 'the finding names the line, the token and its escape');
+    assert.match((raw[0] ?? ''), /docs\/p\.html:6 .*`<data root>`.*&lt;data root&gt;/, 'the finding names the line, the token and its escape');
     assert.deepStrictEqual(lintPageScripts({ file: 'docs/p.html', html: page('const rows = [\n  ["h", "under &lt;data root&gt;/state, <code>x</code> and <a href=\\"y\\">z</a>"],\n];') }), [], 'escaped placeholders and real tags pass');
     assert.deepStrictEqual(lintPageScripts(), [], 'docs/alfred-code.html: its script parses');
 });
@@ -1274,12 +1286,12 @@ test('lintPageScripts flags an inline page script node --check refuses, and the 
 // anything longer belongs in the agent's own body, which only a dispatched seat pays for.
 test('an agent description is capped at 300 chars', () =>
 {
-    const { lintAgentDescription } = require('./lint-skills.js');
+    const { lintAgentDescription } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintAgentDescription('agents/a.md', 'x'.repeat(299)), [], 'one under');
     assert.deepStrictEqual(lintAgentDescription('agents/a.md', 'x'.repeat(300)), [], 'at the cap');
     const over = lintAgentDescription('agents/a.md', 'x'.repeat(301));
     assert.strictEqual(over.length, 1, 'one over');
-    assert.match(over[0], /agents\/a\.md description is 301 chars \(> 300\)/);
+    assert.match((over[0] ?? ''), /agents\/a\.md description is 301 chars \(> 300\)/);
     assert.deepStrictEqual(lintAgentDescription('agents/a.md', undefined), [], 'no description is check 1\'s finding, not this one');
 });
 
@@ -1288,17 +1300,17 @@ test('an agent description is capped at 300 chars', () =>
 // dotnet-test-failure-resolver none.
 test('an agent keeps the 15b shape: a Do NOT use / Not for clause and exactly one ## Scope', () =>
 {
-    const { lintAgentShape } = require('./lint-skills.js');
+    const { lintAgentShape } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const scope = '## Scope\n\nUse when x.\n\n## Conventions\n- y\n';
     assert.deepStrictEqual(lintAgentShape('agents/a.md', 'Use when x. Do NOT use for y.', scope), [], 'the shape');
     assert.deepStrictEqual(lintAgentShape('agents/a.md', 'Use when x. Not for y.', scope), [], "'Not for' is the other form");
     const noClause = lintAgentShape('agents/a.md', 'Use when x; the capture is its caller.', scope);
     assert.strictEqual(noClause.length, 1);
-    assert.match(noClause[0], /agents\/a\.md description has no 'Do NOT use' or 'Not for' clause/);
+    assert.match((noClause[0] ?? ''), /agents\/a\.md description has no 'Do NOT use' or 'Not for' clause/);
     const none = lintAgentShape('agents/a.md', 'Use when x. Do NOT use for y.', '## Conventions\n- y\n');
-    assert.match(none[0], /agents\/a\.md has 0 '## Scope' sections \(want exactly 1\)/);
+    assert.match((none[0] ?? ''), /agents\/a\.md has 0 '## Scope' sections \(want exactly 1\)/);
     const two = lintAgentShape('agents/a.md', 'Use when x. Do NOT use for y.', `${scope}\n## Scope\n- inputs\n`);
-    assert.match(two[0], /has 2 '## Scope' sections/);
+    assert.match((two[0] ?? ''), /has 2 '## Scope' sections/);
     assert.deepStrictEqual(lintAgentShape('agents/a.md', 'Use when x. Do NOT use for y.', '### Scope\n## Scope notes\n'), [
         "agents/a.md has 0 '## Scope' sections (want exactly 1) - the 'Use when...' paragraph and what the 300-char description left out live there",
     ], 'only an exact H2 counts');
@@ -1309,18 +1321,18 @@ test('an agent keeps the 15b shape: a Do NOT use / Not for clause and exactly on
 // frontmatter moved to medium - nothing compared the page's pin badges with the seats.
 test('the inventory page shows every seat at its frontmatter pin', () =>
 {
-    const { lintHtmlSeatPins } = require('./lint-skills.js');
+    const { lintHtmlSeatPins } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const pins = new Map([['a-seat', { model: 'sonnet', effort: 'medium' }], ['b-seat', { model: 'opus', effort: 'xhigh' }]]);
-    const badge = (seat, model, text) => `<span class="agent x">${seat}<span class="role">r</span><span class="mdl ${model}">${text}</span></span>`;
-    const row = (seat, pinned) => `["${seat}", "subagent", "k", "home", "url", "Does a thing. Pinned ${pinned}. More."],`;
+    const badge = (seat: string, model: string, text: string): string => `<span class="agent x">${seat}<span class="role">r</span><span class="mdl ${model}">${text}</span></span>`;
+    const row = (seat: string, pinned: string): string => `["${seat}", "subagent", "k", "home", "url", "Does a thing. Pinned ${pinned}. More."],`;
     const good = [badge('a-seat', 'sonnet', 'sonnet · medium'), badge('b-seat', 'opus', 'opus · xhigh'), row('a-seat', 'sonnet/medium')].join('\n');
     assert.deepStrictEqual(lintHtmlSeatPins(good, pins), []);
     const stale = lintHtmlSeatPins([badge('a-seat', 'sonnet', 'sonnet · low'), badge('b-seat', 'opus', 'opus · xhigh')].join('\n'), pins);
     assert.strictEqual(stale.length, 1);
-    assert.match(stale[0], /badge for 'a-seat' reads 'sonnet · low' but its frontmatter pins sonnet · medium/);
-    assert.match(lintHtmlSeatPins(badge('b-seat', 'sonnet', 'opus · xhigh'), pins)[0], /class 'mdl sonnet'/, 'the tier class follows the model');
-    assert.match(lintHtmlSeatPins(row('a-seat', 'sonnet/low'), pins)[0], /row for 'a-seat' says 'Pinned sonnet\/low' but its frontmatter pins sonnet\/medium/);
-    assert.match(lintHtmlSeatPins(badge('ghost', 'sonnet', 'sonnet · low'), pins)[0], /names 'ghost', which is no seat/);
+    assert.match((stale[0] ?? ''), /badge for 'a-seat' reads 'sonnet · low' but its frontmatter pins sonnet · medium/);
+    assert.match((lintHtmlSeatPins(badge('b-seat', 'sonnet', 'opus · xhigh'), pins)[0] ?? ''), /class 'mdl sonnet'/, 'the tier class follows the model');
+    assert.match((lintHtmlSeatPins(row('a-seat', 'sonnet/low'), pins)[0] ?? ''), /row for 'a-seat' says 'Pinned sonnet\/low' but its frontmatter pins sonnet\/medium/);
+    assert.match((lintHtmlSeatPins(badge('ghost', 'sonnet', 'sonnet · low'), pins)[0] ?? ''), /names 'ghost', which is no seat/);
     assert.deepStrictEqual(lintHtmlSeatPins(), [], 'docs/alfred-code.html: every badge and row at its pin');
 });
 
@@ -1328,29 +1340,29 @@ test('the inventory page shows every seat at its frontmatter pin', () =>
 // both ways - a cap the row does not show, a row cap the frontmatter does not set, and a changed number.
 test('the inventory row states a seat\'s maxTurns cap exactly when the frontmatter sets one', () =>
 {
-    const { lintHtmlSeatPins } = require('./lint-skills.js');
+    const { lintHtmlSeatPins } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const pins = new Map([['a-seat', { model: 'sonnet', effort: 'medium', maxTurns: 250 }], ['b-seat', { model: 'opus', effort: 'xhigh' }]]);
-    const row = (seat, pinned) => `["${seat}", "subagent", "k", "home", "url", "Does a thing. Pinned ${pinned}. More."],`;
+    const row = (seat: string, pinned: string): string => `["${seat}", "subagent", "k", "home", "url", "Does a thing. Pinned ${pinned}. More."],`;
     assert.deepStrictEqual(lintHtmlSeatPins([row('a-seat', 'sonnet/medium, max 250 turns'), row('b-seat', 'opus/xhigh')].join('\n'), pins), []);
-    assert.match(lintHtmlSeatPins(row('a-seat', 'sonnet/medium'), pins)[0], /row for 'a-seat' shows no turn cap but its frontmatter sets maxTurns: 250/);
-    assert.match(lintHtmlSeatPins(row('a-seat', 'sonnet/medium, max 200 turns'), pins)[0], /row for 'a-seat' says 'max 200 turns' but its frontmatter sets maxTurns: 250/);
-    assert.match(lintHtmlSeatPins(row('b-seat', 'opus/xhigh, max 100 turns'), pins)[0], /row for 'b-seat' says 'max 100 turns' but its frontmatter sets no maxTurns/);
+    assert.match((lintHtmlSeatPins(row('a-seat', 'sonnet/medium'), pins)[0] ?? ''), /row for 'a-seat' shows no turn cap but its frontmatter sets maxTurns: 250/);
+    assert.match((lintHtmlSeatPins(row('a-seat', 'sonnet/medium, max 200 turns'), pins)[0] ?? ''), /row for 'a-seat' says 'max 200 turns' but its frontmatter sets maxTurns: 250/);
+    assert.match((lintHtmlSeatPins(row('b-seat', 'opus/xhigh, max 100 turns'), pins)[0] ?? ''), /row for 'b-seat' says 'max 100 turns' but its frontmatter sets no maxTurns/);
 });
 
 // 2.1.6 M59 (AG M15's check): a seat with a `## Loop` section runs until a gate turns green, so its prose bound
 // ('5 cycles', '3 attempts') gets a runaway backstop the runtime enforces - a positive integer maxTurns.
 test('a loop seat carries a positive integer maxTurns (15d)', () =>
 {
-    const { lintAgentTurnCap } = require('./lint-skills.js');
+    const { lintAgentTurnCap } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const loop = '## Scope\n\nx\n\n## Loop (bounded)\n1. build\n';
     assert.deepStrictEqual(lintAgentTurnCap('agents/a.md', { maxTurns: 250 }, loop), [], 'a loop seat with its cap');
     assert.deepStrictEqual(lintAgentTurnCap('agents/a.md', {}, '## Scope\n\nx\n## Method (bounded)\n'), [], 'no Loop section, no cap needed');
     assert.deepStrictEqual(lintAgentTurnCap('agents/a.md', { maxTurns: 100 }, '## Scope\n'), [], 'a cap on a seat with no loop is allowed');
     const missing = lintAgentTurnCap('agents/a.md', {}, loop);
     assert.strictEqual(missing.length, 1);
-    assert.match(missing[0], /agents\/a\.md has a '## Loop' section but no maxTurns/);
+    assert.match((missing[0] ?? ''), /agents\/a\.md has a '## Loop' section but no maxTurns/);
     for (const bad of [0, -5, 12.5, '250', null])
-        assert.match(lintAgentTurnCap('agents/a.md', { maxTurns: bad }, loop)[0], /agents\/a\.md maxTurns must be a positive integer/, String(bad));
+        assert.match((lintAgentTurnCap('agents/a.md', { maxTurns: bad }, loop)[0] ?? ''), /agents\/a\.md maxTurns must be a positive integer/, String(bad));
     assert.deepStrictEqual(lintAgentTurnCap('agents/a.md', {}, '### Loop\n## Loop notes\n'), [], 'only an exact `## Loop` H2 counts');
 });
 
@@ -1360,18 +1372,18 @@ test('a loop seat carries a positive integer maxTurns (15d)', () =>
 // appends to it) is capped at 160 chars; the rest lives in the skill body.
 test('a skill description plus its when_to_use is capped at 160 chars', () =>
 {
-    const { lintSkillDescription, SKILL_DESC_LIMIT } = require('./lint-skills.js');
+    const { lintSkillDescription, SKILL_DESC_LIMIT } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.strictEqual(SKILL_DESC_LIMIT, 160);
     assert.deepStrictEqual(lintSkillDescription('skills/a/SKILL.md', 'x'.repeat(159)), [], 'one under');
     assert.deepStrictEqual(lintSkillDescription('skills/a/SKILL.md', 'x'.repeat(160)), [], 'at the cap');
     const over = lintSkillDescription('skills/a/SKILL.md', 'x'.repeat(161));
     assert.strictEqual(over.length, 1, 'one over');
-    assert.match(over[0], /skills\/a\/SKILL\.md description is 161 chars \(> 160\)/);
-    assert.match(over[0], /## When to use/, 'the finding says where the rest goes');
+    assert.match((over[0] ?? ''), /skills\/a\/SKILL\.md description is 161 chars \(> 160\)/);
+    assert.match((over[0] ?? ''), /## When to use/, 'the finding says where the rest goes');
     assert.deepStrictEqual(lintSkillDescription('skills/a/SKILL.md', 'x'.repeat(100), 'y'.repeat(60)), [], 'description + when_to_use at the cap');
     const both = lintSkillDescription('skills/a/SKILL.md', 'x'.repeat(100), 'y'.repeat(61));
     assert.strictEqual(both.length, 1, 'the listing appends when_to_use, so the pair is what is capped');
-    assert.match(both[0], /description \+ when_to_use is 161 chars \(> 160\)/);
+    assert.match((both[0] ?? ''), /description \+ when_to_use is 161 chars \(> 160\)/);
     assert.deepStrictEqual(lintSkillDescription('skills/a/SKILL.md', undefined), [], 'no description is check 1\'s finding, not this one');
 });
 
@@ -1379,13 +1391,20 @@ test('a skill description plus its when_to_use is capped at 160 chars', () =>
 // room, the alternative is named.
 test('a capped agent description still names the seat to use instead', () =>
 {
-    const yaml = require('js-yaml');
-    const desc = (seat) => String(yaml.load(/^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(__dirname, '..', 'stack', 'agents', `${seat}.md`), 'utf8'))[1]).description);
-    for (const [seat, alternative] of [
+    const yaml = require('js-yaml') as Yaml;
+    const desc = (seat: string): string =>
+    {
+        const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', `${seat}.md`), 'utf8'));
+        assert.ok(fm, `${seat}: no frontmatter`);
+        const meta = yaml.load(fm[1] ?? '');
+        assert.ok(typeof meta === 'object' && meta !== null && 'description' in meta, `${seat}: no description`);
+        return String(meta.description);
+    };
+    for (const [seat, alternative] of ([
         ['console-solution-designer', 'windows-service-solution-designer'],
         ['devops-solution-designer', 'issue-diagnoser-ci'],
         ['data-implementer', "the app stack's implementer"], // audit 2026-10-14 AG03: any app stack's, never aspnet-implementer alone
-    ])
+    ] satisfies [string, string][]))
     {
         const d = desc(seat);
         assert.ok(d.slice(d.indexOf('Do NOT use')).includes(alternative), `${seat}: its Do NOT use clause names ${alternative}`);
@@ -1397,25 +1416,25 @@ test('a capped agent description still names the seat to use instead', () =>
 // disable-model-invocation, "model-only" = user-invocable false (2.1.6 M128 part 3 - review-216-ab MINOR 3: the
 // legend had no word for a skill with no / entry).
 test('check 19: the house rows\' "manual" and "model-only" flags match the frontmatter, both ways', () => {
-    const { lintInvocationFlags } = require('./lint-skills.js');
+    const { lintInvocationFlags } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const skills = { manual: new Set(['task-solve']), modelOnly: new Set(['typescript']) };
     assert.deepStrictEqual(lintInvocationFlags(skills, { houseManual: new Set(['task-solve']), houseModelOnly: new Set(['typescript']) }), []);
     const missing = lintInvocationFlags(skills, { houseManual: new Set(['task-solve']), houseModelOnly: new Set() });
     assert.strictEqual(missing.length, 1);
-    assert.match(missing[0], /'typescript' misses the "model-only" invocation flag \(its SKILL\.md sets user-invocable: false\)/);
+    assert.match((missing[0] ?? ''), /'typescript' misses the "model-only" invocation flag \(its SKILL\.md sets user-invocable: false\)/);
     const stale = lintInvocationFlags(skills, { houseManual: new Set(['task-solve']), houseModelOnly: new Set(['typescript', 'npm']) });
     assert.strictEqual(stale.length, 1);
-    assert.match(stale[0], /marks 'npm' model-only but its SKILL\.md does not set user-invocable: false/);
+    assert.match((stale[0] ?? ''), /marks 'npm' model-only but its SKILL\.md does not set user-invocable: false/);
     assert.strictEqual(lintInvocationFlags(skills, { houseManual: new Set(), houseModelOnly: new Set(['typescript']) }).length, 1, 'the manual half still holds');
 });
 
 test('check 19: the live HTML legend names the model-only state and every flagged skill\'s row carries it', () => {
-    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'alfred-code.html'), 'utf8');
+    const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'docs', 'alfred-code.html'), 'utf8');
     assert.match(html, /model-only = fires on its description, no \/-command \(user-invocable: false\)/);
-    const house = html.split('const house = {')[1].split('};')[0];
+    const house = ((html.split('const house = {')[1] ?? '').split('};')[0] ?? '');
     const flagged = [...house.matchAll(/\["([a-z0-9-]+)",[^\n]*"model-only"\]/g)].map((m) => m[1]).sort();
     // the rows follow the SKILL.md frontmatter (audit 2026-10-30 SKD-14 / S16 grew the set past the first four)
-    const skillsDir = path.join(__dirname, '..', 'stack', 'skills');
+    const skillsDir = path.join(import.meta.dirname, '..', 'stack', 'skills');
     const fromSkills = fs.readdirSync(skillsDir).filter((d) => fs.existsSync(path.join(skillsDir, d, 'SKILL.md')))
         .filter((d) => /^user-invocable:\s*false\s*$/m.test((/^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(skillsDir, d, 'SKILL.md'), 'utf8')) || [])[1] || '')).sort();
     assert.deepStrictEqual(flagged, fromSkills);
@@ -1426,16 +1445,16 @@ test('check 19: the live HTML legend names the model-only state and every flagge
 // 2.8.0 moved the hooks' state and ledgers into the data root and the flow docs under work/ and quality/
 // (stack/hooks/layout.mts LAYOUT_MOVES). A text naming an old home sends the model to a folder the update emptied.
 test('check 65 flags <docs-path>/flow/APPROVAL in a skill and passes state/approvals/APPROVAL', () => {
-    const { lintOldLocations } = require('./lint-skills.js');
-    const of = (file, text) => lintOldLocations([{ file, text }]);
+    const { lintOldLocations } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (file: string, text: string): string[] => lintOldLocations([{ file, text }]);
     const hit = of('stack/skills/x/SKILL.md', 'intro\nwrite `<docs-path>/flow/APPROVAL` first\n');
     assert.strictEqual(hit.length, 1, 'one line, one finding');
-    assert.match(hit[0], /^stack\/skills\/x\/SKILL\.md:2 names the moved location <docs-path>\/flow - use <data root>\/state\/approvals or <data root>\/state\/sessions \(stack\/hooks\/layout\.mts LAYOUT_MOVES\)$/);
+    assert.match((hit[0] ?? ''), /^stack\/skills\/x\/SKILL\.md:2 names the moved location <docs-path>\/flow - use <data root>\/state\/approvals or <data root>\/state\/sessions \(stack\/hooks\/layout\.mts LAYOUT_MOVES\)$/);
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', 'write `<data root>/state/approvals/APPROVAL` first\n'), [], 'the new home passes');
-    assert.match(of('stack/rules/r.md', 'the plan at `<docs-path>/plans/x.md`\n')[0], /<docs-path>\/plans - use <docs-path>\/work\/plans /);
-    assert.match(of('setup-plugin/references/r.md', 'see .alfred/docs/hook-blocks/s.jsonl\n')[0], /\.alfred\/docs\/hook-blocks - use <data root>\/statistics\/hook-blocks /);
-    assert.match(of('stack/agents/a.md', 'append to <docs-path>/docs-log.jsonl\n')[0], /use <data root>\/statistics\/docs-log\.jsonl /);
-    assert.match(of('stack/skills/x/SKILL.md', 'the <docs>/related-context/ drop-box\n')[0], /use <docs-path>\/work\/cross-project-tasks /);
+    assert.match((of('stack/rules/r.md', 'the plan at `<docs-path>/plans/x.md`\n')[0] ?? ''), /<docs-path>\/plans - use <docs-path>\/work\/plans /);
+    assert.match((of('setup-plugin/references/r.md', 'see .alfred/docs/hook-blocks/s.jsonl\n')[0] ?? ''), /\.alfred\/docs\/hook-blocks - use <data root>\/statistics\/hook-blocks /);
+    assert.match((of('stack/agents/a.md', 'append to <docs-path>/docs-log.jsonl\n')[0] ?? ''), /use <data root>\/statistics\/docs-log\.jsonl /);
+    assert.match((of('stack/skills/x/SKILL.md', 'the <docs>/related-context/ drop-box\n')[0] ?? ''), /use <docs-path>\/work\/cross-project-tasks /);
     assert.strictEqual(of('docs/alfred-code.html', 'writes the &lt;docs-path&gt;/flow/SECRET-READ-ALLOW receipt\n').length, 1, 'the page spells the placeholder as entities');
     assert.strictEqual(of('stack/hooks/h.js', "const d = path.resolve(root, docsRootEnv(), 'hook-blocks');\n").length, 1, 'a hook writing the old home is a finding');
     assert.strictEqual(of('stack/hooks/h.js', "const d = path.resolve(R, '.alfred/docs', 'flow', 'APPROVAL');\n").length, 1, 'the default root spelled out too');
@@ -1450,15 +1469,15 @@ test('check 65 flags <docs-path>/flow/APPROVAL in a skill and passes state/appro
 });
 
 test('lint 65 flags the old map home with its renames', () => {
-    const { lintOldLocations } = require('./lint-skills.js');
+    const { lintOldLocations } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const hit = lintOldLocations([{ file: 'stack/skills/x/SKILL.md', text: 'read `<docs-path>/architecture/ARCHITECTURE.md` first\n' }]);
     assert.deepStrictEqual(hit, ['stack/skills/x/SKILL.md:1 names the moved location <docs-path>/architecture - use <docs-path>/awareness (ARCHITECTURE.md -> ARCHITECTURE-AWARENESS.md, ORIENTATION.md -> ARCHITECTURE-ORIENTATION-AWARENESS.md, BRANCH-DELTA.md -> BRANCH-DELTA.md, references/ -> references/, history/ -> history/) (stack/hooks/layout.mts LAYOUT_MOVES)']);
     assert.deepStrictEqual(lintOldLocations([{ file: 'stack/skills/x/SKILL.md', text: 'read `<docs-path>/awareness/ARCHITECTURE-AWARENESS.md` and <docs-path>/architecture-quality/\n' }]), [], 'the new home and a longer name pass');
 });
 
 test('check 65 passes layout.mts, the migration code, the tests, the history and a hook\'s skew-window read', () => {
-    const { lintOldLocations } = require('./lint-skills.js');
-    const of = (file, text) => lintOldLocations([{ file, text }]);
+    const { lintOldLocations } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (file: string, text: string): string[] => lintOldLocations([{ file, text }]);
     const old = "path.resolve(root, docsRootEnv(), 'flow', 'APPROVAL') and <docs-path>/plans/\n";
     for (const file of ['stack/hooks/layout.mts', 'scripts/install/docs.mts', 'scripts/x.test.js', 'setup-plugin/references/update-history.md', 'docs/plugin-migration-evidence.md', 'docs/superpowers/plans/p.md', 'docs/ecc-comparison-2026-09-20.md', 'scripts/fixtures/retired-rules.js'])
         assert.deepStrictEqual(of(file, old), [], `${file} is exempt`);
@@ -1471,13 +1490,13 @@ test('check 65 passes layout.mts, the migration code, the tests, the history and
 });
 
 test('check 65: the live tree is clean', () => {
-    const { lintOldLocations, repoTextFiles } = require('./lint-skills.js');
+    const { lintOldLocations, repoTextFiles } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.deepStrictEqual(lintOldLocations(repoTextFiles()), []);
 });
 
 test('check 65: a sentence may end on an old home; an extension is another name', () => {
-    const { lintOldLocations } = require('./lint-skills.js');
-    const of = (text) => lintOldLocations([{ file: 'stack/rules/r.md', text }]);
+    const { lintOldLocations } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (text: string): string[] => lintOldLocations([{ file: 'stack/rules/r.md', text }]);
     assert.strictEqual(of('the receipts live in <docs-path>/flow.\n').length, 1, 'a full stop is punctuation');
     assert.deepStrictEqual(of('a <docs-path>/plans.md file\n'), [], 'plans.md is not the plans/ folder');
 });
@@ -1491,53 +1510,53 @@ const RETIRED_MAP = {
     umbrellaParts: { 'capture-quality': ['architecture-quality', 'code-quality', 'test-coverage-quality'] },
 };
 test('check 70 flags each retired token', () => {
-    const { lintRetiredQuality } = require('./lint-skills.js');
-    const of = (text) => lintRetiredQuality([{ file: 'stack/skills/x/SKILL.md', text }], RETIRED_MAP);
+    const { lintRetiredQuality } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (text: string): string[] => lintRetiredQuality([{ file: 'stack/skills/x/SKILL.md', text }], RETIRED_MAP);
     const hit = of('intro\nrun /old-cov-capture now\n');
     assert.strictEqual(hit.length, 1);
-    assert.match(hit[0], /^stack\/skills\/x\/SKILL\.md:2 names the retired old-cov-capture - use `capture-quality test-coverage-quality` \(check 70\)$/);
-    assert.match(of('the old-code-capture skill\n')[0], /use `capture-quality` \(check 70\)$/, 'a merged name with no topic row');
-    assert.match(of('run /old-cov-loop\n')[0], /use `loop-test-coverage-quality` \(check 70\)$/);
+    assert.match((hit[0] ?? ''), /^stack\/skills\/x\/SKILL\.md:2 names the retired old-cov-capture - use `capture-quality test-coverage-quality` \(check 70\)$/);
+    assert.match((of('the old-code-capture skill\n')[0] ?? ''), /use `capture-quality` \(check 70\)$/, 'a merged name with no topic row');
+    assert.match((of('run /old-cov-loop\n')[0] ?? ''), /use `loop-test-coverage-quality` \(check 70\)$/);
     assert.deepStrictEqual(of('run /old-other\n'), [], 'a rename into another skill is not check 70\'s');
     assert.deepStrictEqual(of('run /loop-test-coverage-quality and /capture-quality\n'), [], 'the new names pass');
     assert.strictEqual(of('writes COVERAGE.md\n').length, 1);
     assert.deepStrictEqual(of('writes COVERAGE-QUALITY.md\n'), [], 'the new doc name passes');
     assert.strictEqual(of('reads quality/test-coverage/COVERAGE\n').length, 1);
-    assert.match(of('the quality docs (`loops/`, `test-coverage/`)\n')[0], /use `quality\/COVERAGE-QUALITY\.md` and `quality\/coverage-raw\/` \(check 70\)$/, 'the old folder, backticked');
+    assert.match((of('the quality docs (`loops/`, `test-coverage/`)\n')[0] ?? ''), /use `quality\/COVERAGE-QUALITY\.md` and `quality\/coverage-raw\/` \(check 70\)$/, 'the old folder, backticked');
     assert.strictEqual(of('raw output in `<docs-path>/quality/test-coverage/raw/`\n').length, 1);
     assert.deepStrictEqual(of('the test-coverage-quality part, and test-coverage/ unquoted\n'), [], 'a bare folder word is not a path cite');
 });
 
 test('check 70 reads its skill tokens from the shipped rename map by default', () => {
-    const { lintRetiredQuality } = require('./lint-skills.js');
-    const { loadManifest } = require('./install/manifest.mts');
-    const { renamed } = loadManifest(path.join(__dirname, '..'));
-    const merged = Object.keys(renamed.skills).filter((k) => ['capture-quality', 'loop-test-coverage-quality'].includes(renamed.skills[k]));
+    const { lintRetiredQuality } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
+    const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));
+    const merged = Object.keys(renamed.skills).filter((k) => ['capture-quality', 'loop-test-coverage-quality'].includes((renamed.skills[k] ?? '')));
     assert.ok(merged.length >= 4, `the map merges the quality names: ${merged}`);
     for (const name of merged)
     {
         const hit = lintRetiredQuality([{ file: 'stack/rules/r.md', text: `run /${name}\n` }]);
         assert.strictEqual(hit.length, 1, name);
         const use = renamed.skills[name] === 'capture-quality' ? `capture-quality${renamed.topics[name] ? ` ${renamed.topics[name]}` : ''}` : 'loop-test-coverage-quality';
-        assert.ok(hit[0].endsWith(`use \`${use}\` (check 70)`), hit[0]);
+        assert.ok((hit[0] ?? '').endsWith(`use \`${use}\` (check 70)`), hit[0]);
     }
 });
 
 test('check 70 keeps the exemptions', () => {
-    const { lintRetiredQuality } = require('./lint-skills.js');
-    const of = (file, text) => lintRetiredQuality([{ file, text }], RETIRED_MAP);
+    const { lintRetiredQuality } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (file: string, text: string): string[] => lintRetiredQuality([{ file, text }], RETIRED_MAP);
     const manifest = JSON.stringify({ renamed: { skills: { 'old-cov-capture': 'capture-quality' } }, renamedTopics: { 'old-code-capture': 'code-quality' }, retired: { skills: ['old-cov-loop'] }, skills: [{ name: 'capture-quality' }] }, null, 2);
     assert.deepStrictEqual(of('meta/stack-manifest.json', manifest), [], 'the renamed, renamedTopics and retired blocks are exempt');
     const flagged = JSON.stringify({ renamed: {}, skills: [{ name: 'old-cov-capture' }] }, null, 2);
     const hit = of('meta/stack-manifest.json', flagged);
     assert.strictEqual(hit.length, 1, 'a hit under skills is flagged');
-    assert.match(hit[0], /^meta\/stack-manifest\.json:5 /, 'with its line');
+    assert.match((hit[0] ?? ''), /^meta\/stack-manifest\.json:5 /, 'with its line');
     assert.deepStrictEqual(of('meta/conformance.json', JSON.stringify({ matchers: { review_load: { text_match: 'old-code-capture|capture-quality' } } })), [], 'the review_load matcher is exempt, where the file keeps it');
     assert.strictEqual(of('meta/conformance.json', JSON.stringify({ review_load: { text_match: 'old-code-capture' } })).length, 1, 'a review_load outside matchers is not');
-    assert.deepStrictEqual(lintRetiredQuality([{ file: 'meta/conformance.json', text: fs.readFileSync(path.join(__dirname, '..', 'meta', 'conformance.json'), 'utf8') }]), [], 'the shipped file passes');
+    assert.deepStrictEqual(lintRetiredQuality([{ file: 'meta/conformance.json', text: fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'conformance.json'), 'utf8') }]), [], 'the shipped file passes');
     assert.strictEqual(of('meta/conformance.json', JSON.stringify({ claims: [{ text: 'old-code-capture' }] })).length, 1, 'the rest of conformance.json is not');
     const old = 'the old-cov-capture skill writes quality/test-coverage/COVERAGE.md\n';
-    for (const file of ['stack/hooks/layout.mts', 'setup-plugin/references/update-history.md', 'scripts/x.test.js', 'scripts/fixtures/a.md', 'docs/x-evidence.md', 'docs/report-2026-10-01.md', 'docs/superpowers/a.md', 'scripts/lint-skills.js'])
+    for (const file of ['stack/hooks/layout.mts', 'setup-plugin/references/update-history.md', 'scripts/x.test.js', 'scripts/fixtures/a.md', 'docs/x-evidence.md', 'docs/report-2026-10-01.md', 'docs/superpowers/a.md', 'scripts/lint-skills.mts'])
         assert.deepStrictEqual(of(file, old), [], `${file} is exempt`);
     for (const word of ['older copy', 'renamed', 'retired', 'layout', 'legacy'])
     {
@@ -1552,19 +1571,19 @@ test('check 70 keeps the exemptions', () => {
 // the retired marker rule, each flagged once with its new name; 'legacy' on the line, the movers and the two-name readers
 // exempt (spec 2.3).
 test('check 70\'s file tokens', () => {
-    const { lintRetiredQuality } = require('./lint-skills.js');
-    const of = (file, text) => lintRetiredQuality([{ file, text }], RETIRED_MAP);
-    for (const [file, text, use] of [
+    const { lintRetiredQuality } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (file: string, text: string): string[] => lintRetiredQuality([{ file, text }], RETIRED_MAP);
+    for (const [file, text, use] of ([
         ['stack/skills/x/SKILL.md', 'read ARCHITECTURE.md first\n', '`awareness/ARCHITECTURE-AWARENESS.md`'],
         ['stack/skills/x/SKILL.md', 'then ORIENTATION.md\n', '`awareness/ARCHITECTURE-ORIENTATION-AWARENESS.md`'],
         ['stack/rules/r.md', 'the run book is PROJECT-AWARENESS.md\n', '`awareness/RUN-AND-DEBUG-AWARENESS.md`'],
         ['stack/agents/x.md', '- At start, read `<docs-path>/architecture/ORIENTATION` first\n', '`awareness/ARCHITECTURE-ORIENTATION-AWARENESS`'],
         ['setup-plugin/references/r.md', 'the marker rule alfred-architecture.md\n', '`alfred-awareness.md`'],
-    ])
+    ] satisfies [string, string, string][]))
     {
         const hit = of(file, text);
         assert.strictEqual(hit.length, 1, `${text}: ${hit.join(' | ')}`);
-        assert.ok(hit[0].endsWith(`use ${use} (check 70)`), hit[0]);
+        assert.ok((hit[0] ?? '').endsWith(`use ${use} (check 70)`), hit[0]);
     }
     assert.strictEqual(of('stack/skills/x/SKILL.md', 'see architecture/ARCHITECTURE.md#modules\n').length, 1, 'a path is flagged once, by its folder token');
     assert.deepStrictEqual(of('stack/agents/x.md', '- `<docs-path>/awareness/ARCHITECTURE-AWARENESS.md` - ARCHITECTURE.md, the legacy home\n'), [], 'markdown saying legacy');
@@ -1579,26 +1598,26 @@ test('check 70\'s file tokens', () => {
 
 // Invented names again: `old-arch` is a prefix of `old-arch-quality`, the boundary the real pair has.
 test('check 70 reads umbrellaParts', () => {
-    const { lintRetiredQuality } = require('./lint-skills.js');
+    const { lintRetiredQuality } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const map = {
         renamedSkills: { 'old-arch': 'capture-awareness', 'old-plain-awareness': 'capture-awareness', 'old-arch-quality': 'capture-quality' },
         renamedTopics: { 'old-arch': 'architecture', 'old-arch-quality': 'architecture-quality' },
         umbrellaParts: { 'capture-quality': ['architecture-quality', 'code-quality', 'test-coverage-quality'], 'capture-awareness': ['project-code-style', 'architecture', 'project', 'agents', 'related-projects'] },
     };
-    const of = (text) => lintRetiredQuality([{ file: 'stack/skills/x/SKILL.md', text }], map);
+    const of = (text: string): string[] => lintRetiredQuality([{ file: 'stack/skills/x/SKILL.md', text }], map);
     const part = of('run /old-arch src\n');
     assert.strictEqual(part.length, 1);
-    assert.ok(part[0].endsWith('use `capture-awareness architecture` (check 70)'), part[0]);
+    assert.ok((part[0] ?? '').endsWith('use `capture-awareness architecture` (check 70)'), part[0]);
     const longer = of('run /old-arch-quality src\n');
     assert.strictEqual(longer.length, 1, 'never the shorter token too');
-    assert.ok(longer[0].endsWith('use `capture-quality architecture-quality` (check 70)'), longer[0]);
-    assert.ok(of('the old-plain-awareness skill\n')[0].endsWith('use `capture-awareness` (check 70)'), 'an older plain name');
+    assert.ok((longer[0] ?? '').endsWith('use `capture-quality architecture-quality` (check 70)'), longer[0]);
+    assert.ok((of('the old-plain-awareness skill\n')[0] ?? '').endsWith('use `capture-awareness` (check 70)'), 'an older plain name');
 });
 
 test('check 70b over two umbrellas', () => {
-    const { lintUmbrellaTopics } = require('./lint-skills.js');
-    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.mts');
-    const table = (rows) => ['| Part | Topic words | Writes |', '|---|---|---|', ...rows.map(([part, words]) => `| ${part} | ${words.map((w) => `\`${w}\``).join(', ')} | a |`)].join('\n') + '\n';
+    const { lintUmbrellaTopics } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const table = (rows: [string, readonly string[]][]): string => ['| Part | Topic words | Writes |', '|---|---|---|', ...rows.map(([part, words]) => `| ${part} | ${words.map((w) => `\`${w}\``).join(', ')} | a |`)].join('\n') + '\n';
     const qualityParts = Object.keys(topics);
     const awarenessParts = ['project-code-style', 'architecture', 'project', 'agents', 'related-projects'];
     const quality = { name: 'capture-quality', routerText: table(Object.entries(topics)), parts: qualityParts, topics };
@@ -1609,19 +1628,19 @@ test('check 70b over two umbrellas', () => {
     assert.deepStrictEqual(lintUmbrellaTopics(ok), [], 'the matching inputs');
     const noAgents = lintUmbrellaTopics({ ...ok, umbrellas: [quality, { ...awareness, routerText: table(awarenessParts.filter((p) => p !== 'agents').map((p) => [p, [p]])) }] });
     assert.strictEqual(noAgents.length, 1, 'a part with no row');
-    assert.match(noAgents[0], /capture-awareness's topic table has no row for agents .*\(check 70b\)$/);
+    assert.match((noAgents[0] ?? ''), /capture-awareness's topic table has no row for agents .*\(check 70b\)$/);
     const otherUmbrella = lintUmbrellaTopics({ ...ok, renamedTopics: { ...renamedTopics, 'old-arch-capture': 'architecture-quality' } });
     assert.strictEqual(otherUmbrella.length, 1, 'a part of the OTHER umbrella');
-    assert.match(otherUmbrella[0], /renamedTopics old-arch-capture: architecture-quality is no capture-awareness part/);
+    assert.match((otherUmbrella[0] ?? ''), /renamedTopics old-arch-capture: architecture-quality is no capture-awareness part/);
     assert.strictEqual(lintUmbrellaTopics({ ...ok, renamedSkills: { ...renamedSkills, 'old-arch-capture': 'task-solve' } }).length, 1, 'a target that is no umbrella');
     for (const f of lintUmbrellaTopics({ ...ok, renamedSkills: { ...renamedSkills, 'old-arch-capture': 'task-solve' } })) assert.ok(f.endsWith('(check 70b)'), f);
 });
 
 test('check 70b holds the router and renamedTopics to QUALITY_TOPICS', () => {
-    const { lintUmbrellaTopics } = require('./lint-skills.js');
-    const lintQualityTopics = ({ routerText, topics, renamedTopics, renamedSkills }) => lintUmbrellaTopics({ umbrellas: [{ name: 'capture-quality', routerText, parts: Object.keys(topics), topics }], renamedTopics, renamedSkills });
-    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.mts');
-    const router = (coverage) => ['| Part | Topic words | Writes | Seats |', '|---|---|---|---|',
+    const { lintUmbrellaTopics } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const lintQualityTopics = ({ routerText, topics, renamedTopics, renamedSkills }: { routerText: string; topics: Readonly<Record<string, readonly string[]>>; renamedTopics: Record<string, string>; renamedSkills: Record<string, string> }): string[] => lintUmbrellaTopics({ umbrellas: [{ name: 'capture-quality', routerText, parts: Object.keys(topics), topics }], renamedTopics, renamedSkills });
+    const { QUALITY_TOPICS: topics } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const router = (coverage: string | null): string => ['| Part | Topic words | Writes | Seats |', '|---|---|---|---|',
         '| architecture-quality | `architecture-quality`, `architecture` | a | b |',
         '| code-quality | `code-quality`, `code` | a | b |',
         ...(coverage === null ? [] : [`| test-coverage-quality | ${coverage} | a | b |`])].join('\n') + '\n';
@@ -1631,7 +1650,7 @@ test('check 70b holds the router and renamedTopics to QUALITY_TOPICS', () => {
     assert.deepStrictEqual(lintQualityTopics(ok), [], 'the matching inputs');
     const missing = lintQualityTopics({ ...ok, routerText: router('`test-coverage-quality`, `test-coverage`') });
     assert.strictEqual(missing.length, 1, 'a word missing from the router');
-    assert.match(missing[0], /test-coverage-quality/);
+    assert.match((missing[0] ?? ''), /test-coverage-quality/);
     assert.strictEqual(lintQualityTopics({ ...ok, routerText: router(null) }).length, 1, 'a part with no row');
     assert.strictEqual(lintQualityTopics({ ...ok, renamedTopics: { ...renamedTopics, 'old-cov-capture': 'test-coverage' } }).length, 1, 'a topic that is no part');
     assert.strictEqual(lintQualityTopics({ ...ok, renamedTopics: { ...renamedTopics, 'capture-x-quality': 'code-quality' } }).length, 1, 'a key that is no renamed.skills key');
@@ -1639,18 +1658,18 @@ test('check 70b holds the router and renamedTopics to QUALITY_TOPICS', () => {
 });
 
 test('check 70 is no substring match', () => {
-    const { lintRetiredQuality } = require('./lint-skills.js');
-    const of = (text) => lintRetiredQuality([{ file: 'stack/rules/r.md', text }], RETIRED_MAP);
+    const { lintRetiredQuality } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const of = (text: string): string[] => lintRetiredQuality([{ file: 'stack/rules/r.md', text }], RETIRED_MAP);
     assert.deepStrictEqual(of('preold-cov-captures and my-old-code-capture-notes, old-cov-loop-quality\n'), []);
 });
 
 // Item 7 (2026-10-25): each claim of meta/conformance.json cites the line that states its behaviour; check 68 sends a
 // claim to review when that line leaves its file.
-test('check 68: lint-skills.js runs the conformance marker check, and the live claims are clean', () => {
-    const src = fs.readFileSync(path.join(__dirname, 'lint-skills.js'), 'utf8');
+test('check 68: lint-skills.mts runs the conformance marker check, and the live claims are clean', () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, 'lint-skills.mts'), 'utf8');
     assert.match(src, /\/\/ 68\. [^\n]*meta\/conformance\.json/);
     assert.match(src, /lintConformance\(/);
-    const cf = require('./conformance.mts');
+    const cf = require('./conformance.mts') as typeof import('./conformance.mts');
     assert.deepStrictEqual(cf.lintConformance(cf.loadClaims()), []);
 });
 
@@ -1659,9 +1678,9 @@ test('check 68: lint-skills.js runs the conformance marker check, and the live c
 // init-env-more.md (ALFRED_CODE_MAXIMUM_RUN_AGENTS, AC10).
 test('check 61: init-install.md is held at 30,491 bytes, and init-env-more.md carries one ask template', () =>
 {
-    const { lintSetupAskPresence, SETUP_ASK_TEMPLATES } = require('./lint-skills.js');
+    const { lintSetupAskPresence, SETUP_ASK_TEMPLATES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const rel = 'setup-plugin/references/init-install.md';
-    const sized = (bytes) => lintSetupAskPresence([{ skill: 'setup-plugin', file: rel, text: 'x'.repeat(bytes) }])
+    const sized = (bytes: number): string[] => lintSetupAskPresence([{ skill: 'setup-plugin', file: rel, text: 'x'.repeat(bytes) }])
         .filter((f) => /bytes/.test(f));
     assert.deepStrictEqual(sized(30491), []);
     assert.ok(sized(30492).some((f) => /init-install\.md is 30492 bytes, past its pin of 30491/.test(f)));
@@ -1673,8 +1692,8 @@ test('check 61: init-install.md is held at 30,491 bytes, and init-env-more.md ca
 // each skill's scripts/ folder ships the CommonJS marker, and check 69 fails a folder of .js files without it.
 test('check 69 flags a skill script folder with no CommonJS marker', () =>
 {
-    const os = require('node:os');
-    const { checkSkillScriptMarkers } = require('./lint-skills.js');
+    const os = require('node:os') as typeof import('node:os');
+    const { checkSkillScriptMarkers } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-69-'));
     try
     {
@@ -1683,7 +1702,7 @@ test('check 69 flags a skill script folder with no CommonJS marker', () =>
         fs.writeFileSync(path.join(scripts, 'x.js'), 'module.exports = 1;\n');
         const found = checkSkillScriptMarkers(root);
         assert.strictEqual(found.length, 1, found.join(' | '));
-        assert.match(found[0], /stack\/skills\/a\/scripts\/package.json: .*check 69/);
+        assert.match((found[0] ?? ''), /stack\/skills\/a\/scripts\/package.json: .*check 69/);
         fs.writeFileSync(path.join(scripts, 'package.json'), '{"type":"commonjs"}');
         assert.strictEqual(checkSkillScriptMarkers(root).length, 1, 'other bytes are no marker');
         fs.writeFileSync(path.join(scripts, 'package.json'), '{ "type": "commonjs" }\n');
@@ -1692,7 +1711,7 @@ test('check 69 flags a skill script folder with no CommonJS marker', () =>
         fs.mkdirSync(plain, { recursive: true });
         fs.writeFileSync(path.join(plain, 'data.json'), '{}');
         assert.deepStrictEqual(checkSkillScriptMarkers(root), [], 'a folder with no .js needs no marker');
-        assert.deepStrictEqual(checkSkillScriptMarkers(path.join(__dirname, '..')), [], 'every shipped skill script folder carries it');
+        assert.deepStrictEqual(checkSkillScriptMarkers(path.join(import.meta.dirname, '..')), [], 'every shipped skill script folder carries it');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -1705,7 +1724,7 @@ const REALPATH_CALL = 'fs.realpath' + 'Sync(p)';
 
 test('nonNativeRealpathCalls counts every non-native call, two on one line twice, and never a native one', () =>
 {
-    const { nonNativeRealpathCalls } = require('./lint-skills.js');
+    const { nonNativeRealpathCalls } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     assert.strictEqual(nonNativeRealpathCalls(`a(${REALPATH_CALL}, ${REALPATH_CALL});\n`), 2);
     assert.strictEqual(nonNativeRealpathCalls('fs.realpathSync.native(p); (fs.realpathSync.native || fs.realpathSync)(p);\n'), 0);
     assert.strictEqual(nonNativeRealpathCalls(''), 0);
@@ -1713,27 +1732,27 @@ test('nonNativeRealpathCalls counts every non-native call, two on one line twice
 
 test('a test file gaining a non-native realpathSync call over its pin is flagged', () =>
 {
-    const { lintRealpathPins } = require('./lint-skills.js');
+    const { lintRealpathPins } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const files = [{ file: 'scripts/x.test.js', text: `a();\n${REALPATH_CALL};\n${REALPATH_CALL};\n` }];
     const found = lintRealpathPins(files, { 'scripts/x.test.js': 1 });
     assert.strictEqual(found.length, 1, found.join(' | '));
-    assert.match(found[0], /^scripts\/x\.test\.js:3 .*2 .*pin is 1.*samePath.*\(check 71\)$/);
+    assert.match((found[0] ?? ''), /^scripts\/x\.test\.js:3 .*2 .*pin is 1.*samePath.*\(check 71\)$/);
     assert.deepStrictEqual(lintRealpathPins(files, { 'scripts/x.test.js': 2 }), [], 'at its pin passes');
 });
 
 test('a file under its pin is told to lower it', () =>
 {
-    const { lintRealpathPins } = require('./lint-skills.js');
+    const { lintRealpathPins } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const found = lintRealpathPins([{ file: 'scripts/x.test.js', text: `${REALPATH_CALL};\n` }], { 'scripts/x.test.js': 3 });
     assert.strictEqual(found.length, 1, found.join(' | '));
-    assert.match(found[0], /^scripts\/x\.test\.js .*lower its pin from 3 to 1 .*\(check 71\)$/);
+    assert.match((found[0] ?? ''), /^scripts\/x\.test\.js .*lower its pin from 3 to 1 .*\(check 71\)$/);
     const gone = lintRealpathPins([], { 'scripts/gone.test.js': 2 });
     assert.match(gone.join(' | '), /scripts\/gone\.test\.js .*lower its pin from 2 to 0/, 'a pinned file that left the tree is told too');
 });
 
 test('a file not in the pin table holding one is flagged', () =>
 {
-    const { lintRealpathPins } = require('./lint-skills.js');
+    const { lintRealpathPins } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const files = [
         { file: 'scripts/y.test.js', text: `${REALPATH_CALL};\n` },
         { file: 'scripts/helper.js', text: `${REALPATH_CALL};\n` },
@@ -1741,12 +1760,12 @@ test('a file not in the pin table holding one is flagged', () =>
     ];
     const found = lintRealpathPins(files, {});
     assert.strictEqual(found.length, 1, found.join(' | '));
-    assert.match(found[0], /^scripts\/y\.test\.js:1 .*1 .*pin is 0.*\(check 71\)$/);
+    assert.match((found[0] ?? ''), /^scripts\/y\.test\.js:1 .*1 .*pin is 0.*\(check 71\)$/);
 });
 
 test('check 71: the pin table matches the tree, as --print-realpath-pins prints it', () =>
 {
-    const { lintRealpathPins, realpathPinsFor, REALPATH_PINS, repoTextFiles } = require('./lint-skills.js');
+    const { lintRealpathPins, realpathPinsFor, REALPATH_PINS, repoTextFiles } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const files = repoTextFiles();
     assert.deepStrictEqual(lintRealpathPins(files), []);
     assert.deepStrictEqual(realpathPinsFor(files), REALPATH_PINS);
@@ -1757,7 +1776,7 @@ test('check 71: the pin table matches the tree, as --print-realpath-pins prints 
 // file holds none itself.
 test('a comment line citing a spec, plan or sdd file under docs/superpowers is flagged', () =>
 {
-    const { lintSuperpowersCites } = require('./lint-skills.js');
+    const { lintSuperpowersCites } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const p = 'docs/super' + 'powers/';
     const files = [
         { file: 'scripts/a.js', text: `'use strict';\n// spec 4.4 of ${p}specs/2026-01-01-x-design.md\n` },
@@ -1771,54 +1790,55 @@ test('a comment line citing a spec, plan or sdd file under docs/superpowers is f
     ];
     const found = lintSuperpowersCites(files);
     assert.deepStrictEqual(found.map((f) => f.split(' ')[0]), ['scripts/a.js:2', 'stack/hooks/b.js:1', 'setup-plugin/c.sh:1']);
-    assert.match(found[0], /git-ignored.*\(check 72\)$/);
-    assert.deepStrictEqual(lintSuperpowersCites(require('./lint-skills.js').repoTextFiles()), [], 'the tree holds none');
+    assert.match((found[0] ?? ''), /git-ignored.*\(check 72\)$/);
+    assert.deepStrictEqual(lintSuperpowersCites((require('./lint-skills.mts') as typeof import('./lint-skills.mts')).repoTextFiles()), [], 'the tree holds none');
 });
 
 // Check 47 read every `❯` line above the 'Plugin directory checks' header as a finding, and Claude Code 2.1.327
 // prints a 'Provides:' block of the plugin's components with the same marker - 119 false findings. The fixture is the
 // real 2.1.327 output with the repo path as <repo> and the directory-checks block trimmed to its first row.
 function check47Fixture() {
-    const { validateFindings } = require('./lint-skills.js');
-    const lines = fs.readFileSync(path.join(__dirname, 'fixtures', 'plugin-validate-2.1.327.txt'), 'utf8').split('\n');
+    const { validateFindings } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const lines = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'plugin-validate-2.1.327.txt'), 'utf8').split('\n');
     const dirAt = lines.findIndex((l) => /^Plugin directory checks/.test(l));
     const last = lines.map((l, i) => (/^\s*\u276f/.test(l) && i < dirAt ? i : -1)).filter((i) => i >= 0).pop();
-    const insert = (at, add) => lines.slice(0, at).concat(add, lines.slice(at)).join('\n');
+    assert.ok(last !== undefined, 'the fixture has a listing row before the directory checks');
+    const insert = (at: number, add: string[]): string => lines.slice(0, at).concat(add, lines.slice(at)).join('\n');
     return { validateFindings, text: lines.join('\n'), dirAt, last, insert };
 }
 
-test('lint-skills.js check 47: the Provides listing is no warning', () => {
+test('lint-skills.mts check 47: the Provides listing is no warning', () => {
     const { validateFindings, text } = check47Fixture();
     assert.deepStrictEqual(validateFindings(text), []);
 });
 
-test('lint-skills.js check 47: a finding under any other header still counts', () => {
+test('lint-skills.mts check 47: a finding under any other header still counts', () => {
     const { validateFindings, dirAt, insert } = check47Fixture();
     const found = validateFindings(insert(dirAt, ['\u26a0 Found 1 warning:', '  \u276f name: bad', '']));
     assert.strictEqual(found.length, 1);
-    assert.match(found[0], /name: bad$/);
+    assert.match((found[0] ?? ''), /name: bad$/);
 });
 
-test('lint-skills.js check 47: a line outside the listing still counts', () => {
+test('lint-skills.mts check 47: a line outside the listing still counts', () => {
     const { validateFindings, insert } = check47Fixture();
     const found = validateFindings(insert(1, ['  \u276f stray: x']));
     assert.strictEqual(found.length, 1);
-    assert.match(found[0], /stray: x$/);
+    assert.match((found[0] ?? ''), /stray: x$/);
 });
 
-test('lint-skills.js check 47: CRLF output (Windows) reads the same: no finding in the fixture, a stray row still counts', () => {
+test('lint-skills.mts check 47: CRLF output (Windows) reads the same: no finding in the fixture, a stray row still counts', () => {
     const { validateFindings, text } = check47Fixture();
     const crlf = text.split('\n').join('\r\n');
     assert.deepStrictEqual(validateFindings(crlf), []);
     const lines = crlf.split('\r\n');
     const found = validateFindings(lines.slice(0, 1).concat('  \u276f stray: x', lines.slice(1)).join('\r\n'));
     assert.strictEqual(found.length, 1);
-    assert.match(found[0], /stray: x$/);
+    assert.match((found[0] ?? ''), /stray: x$/);
 });
 
-test('lint-skills.js check 47: a header line ends the skip', () => {
+test('lint-skills.mts check 47: a header line ends the skip', () => {
     const { validateFindings, last, insert } = check47Fixture();
     const found = validateFindings(insert(last + 1, ['\u26a0 Found 1 warning:', '  \u276f late: y']));
     assert.strictEqual(found.length, 1);
-    assert.match(found[0], /late: y$/);
+    assert.match((found[0] ?? ''), /late: y$/);
 });

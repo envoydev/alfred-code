@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { repo } from './docs-fixture.mts';
-import lintSkills from './lint-skills.js';
+import * as lintSkills from './lint-skills.mts';
 
 const { lintAskTemplates } = lintSkills;
 const require = createRequire(import.meta.url);

@@ -90,7 +90,7 @@ test('the rules audit map states lint 33 at its 80,000-char cap', () =>
     const p = (JSON.parse(read('.claude/kit/repo.json')) as { audit: { rules: { notes: string[] } } }).audit.rules.notes.join('\n');
     assert.ok(p.includes('at 80,000 chars'), 'the current cap');
     assert.ok(!p.includes('70,000'), 'the old cap');
-    assert.match(read('scripts/lint-skills.js'), /const ALWAYS_ON_MAX = 80000;/, 'the lint holds the same cap');
+    assert.match(read('scripts/lint-skills.mts'), /const ALWAYS_ON_MAX = 80000;/, 'the lint holds the same cap');
 });
 
 // Row 4 (registry half): the rule owns the budget; the hook and the analyzer restate its number.

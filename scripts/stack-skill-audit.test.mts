@@ -388,7 +388,7 @@ test('M desktop-automation: the two stops ask through AskUserQuestion, and the l
     // audit 2026-10-14 SKS10: both stops are fenced ask templates, so lint check 61 holds the (Recommended) mark
     const raw = skill('desktop-automation');
     assert.strictEqual([...raw.matchAll(/^[ \t]*```ask[ \t]*$/gm)].length, 2, 'the two stops are ask templates');
-    assert.deepStrictEqual((require('./lint-skills.js') as typeof import('./lint-skills.js')).lintAskTemplates([{ file: 'desktop-automation/SKILL.md', text: raw }]), []);
+    assert.deepStrictEqual((require('./lint-skills.mts') as typeof import('./lint-skills.mts')).lintAskTemplates([{ file: 'desktop-automation/SKILL.md', text: raw }]), []);
     assert.match(text, /- 'I have dealt with it - continue \(Recommended\)' - .*- 'Stop the task' - /);
     assert.match(text, /- 'Granted and reconnected - continue \(Recommended\)' - .*- 'Stop here' - /);
     assert.match(description('desktop-automation'), /Not for web pages or the app code\.$/);
