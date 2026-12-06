@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 'use strict';
 // THE ONE DERIVATION - what a selection means for a project, decided once.
 //
@@ -46,19 +47,35 @@ const { validItemName } = require('./install/stamp.js');
 
 const REPO = path.resolve(__dirname, '..');
 
+/** @typedef {ReturnType<typeof placement>} Place */
+/** @typedef {import('./plugin-placement.js').PluginItems} PluginItems */
+/** @typedef {import('./install/plugins.js').RouteFlags} Routes */
+/** @typedef {'skill' | 'agent' | 'rule' | 'hook'} Kind */
+/** @typedef {'skills' | 'agents'} ItemKind */
+/** @typedef {{ skills?: string[] | undefined, agents?: string[] | undefined }} Copied */
+/** @typedef {{ category: Kind, name: string, from?: string | undefined, oldOnDisk?: boolean | undefined }} Added */
+/** @typedef {{ category: Kind, name: string, verdict: string, entry: string | null, from?: string, oldOnDisk?: boolean, wasOff?: boolean, enables?: string[], copies?: string[], recommend?: string }} Row */
+/** @typedef {{ hooks: boolean, skills: boolean }} DerivedRoutes */
+/** @typedef {{ entries: string[], skipped: string[], skills: { count: number, chars: number }, agents: { count: number, denied: string[], chars: number }, chars: number }} Floor */
+/** @typedef {Record<string, (string | { name: string })[] | undefined>} Inventory */
+
 // The scoped identifier - the address S1's dispatch finding and S3's deny measurement both used.
 // `Tool(param:value)` rules exist too, but only for a direct field of the tool's input ('Match by
 // input parameter', code.claude.com/docs/en/permissions) - so a plugin named like an Agent field
 // (`model`, `isolation`) would be read as one; every stack entry starts `alfred-code`.
+/** @param {string} agent @param {string} plugin @returns {string} */
 const denySpec = (agent, plugin) => `Agent(${plugin}:${agent})`;
 
 // The seat a stack deny names, under ANY stack entry's spelling - null for a user's own entry.
 const SEAT_DENY = new RegExp(`^Agent\\(${BRAND.core}[a-z0-9-]*:([A-Za-z0-9_-]+)\\)$`);
+/** @param {unknown} spec @returns {string | null} */
 const stackSeat = (spec) => (SEAT_DENY.exec(String(spec)) || [])[1] || null;
 
 // Which plugin carries each agent - the deny spelling needs the home, not just the name.
+/** @param {Place} place @returns {Map<string, string>} */
 function agentHomes(place)
 {
+    /** @type {Map<string, string>} */
     const homes = new Map();
     for (const [plugin, items] of Object.entries(place.plugins))
         for (const agent of items.agents) if (!homes.has(agent)) homes.set(agent, plugin);
@@ -67,25 +84,28 @@ function agentHomes(place)
 
 // The two kinds selection-plugins does not read: they are copied and wired by NAME, so nothing has
 // to resolve them to a plugin.
+/** @param {unknown} text @returns {{ rules: Set<string>, hooks: Set<string> }} */
 const pickedLines = (text) =>
 {
+    /** @type {{ rules: Set<string>, hooks: Set<string> }} */
     const picked = { rules: new Set(), hooks: new Set() };
     for (const line of String(text).split('\n'))
     {
         const m = line.trim().match(/^(rule|hook)\s+(\S+)$/);
-        if (m) picked[m[1] === 'rule' ? 'rules' : 'hooks'].add(m[2].replace(/\.(md|js)$/, ''));
+        if (m) picked[m[1] === 'rule' ? 'rules' : 'hooks'].add(/** @type {string} */ (m[2]).replace(/\.(md|js)$/, ''));
     }
     return picked;
 };
 
 // `selection` is a FILE; `selectionText` is the same lines already in hand, which is what the
 // installer holds on the --installed-only route where nothing was written to disk.
+/** @param {{ selection?: string | undefined, selectionText?: string | undefined, sourceDir?: string | undefined, marketplace?: string | undefined }} [options] */
 function deriveState({ selection, selectionText, sourceDir = REPO, marketplace = 'envoydev' } = {})
 {
     // readSelection throws with the path in the message when the file is unreadable; an empty
     // install derived from a missing file is the failure mode this refuses to have.
-    const picked = selectionText === undefined ? readSelection(selection) : parseSelectionText(selectionText);
-    const flat = pickedLines(selectionText === undefined ? fs.readFileSync(selection, 'utf8') : selectionText);
+    const picked = selectionText === undefined ? readSelection(/** @type {string} */ (selection)) : parseSelectionText(selectionText);
+    const flat = pickedLines(selectionText === undefined ? fs.readFileSync(/** @type {string} */ (selection), 'utf8') : selectionText);
 
     const place = placement();
     const { plugins, copy } = pluginsFor(picked, { placement: place });
@@ -94,11 +114,12 @@ function deriveState({ selection, selectionText, sourceDir = REPO, marketplace =
     const carried = itemsOf(plugins, { placement: place });
     // No plugin carries a seat, so no seat is switched off by a deny row: an unpicked seat has no copy, and
     // the writer only removes the rows an older install left (settings.js `removeSeatDenies`).
-    const shipped = [...new Set(loadManifest(sourceDir).catalogs.hooks.map((row) => row.split('::')[0].replace(/\.js$/, '')))];
+    const shipped = [...new Set(loadManifest(sourceDir).catalogs.hooks.map((row) => /** @type {string} */ (row.split('::')[0]).replace(/\.js$/, '')))];
     // No hook line at all means every hook, exactly as the installer's copy filter reads it - a
     // selection that never reached the hooks layer answers nothing about hooks.
     const hooksAnswered = flat.hooks.size > 0;
     // The locked hooks ride every answered selection (selection.applySelection), so they are never off.
+    /** @param {string} h */
     const held = (h) => flat.hooks.has(h) || require('./install/selection.js').LOCKED_HOOKS.includes(h);
     const hooksOn = hooksAnswered ? shipped.filter(held) : shipped;
     const hooksOff = hooksAnswered ? shipped.filter((h) => !held(h)) : [];
@@ -149,16 +170,18 @@ const HOOKS_HOME = BRAND.core;
 //     migration BLOCKER), while the always skills, carried by nothing now, dropped out.
 //   - 'none' - the last run copied the seats (`seats-route: copy` or `library`): the disk decides, and
 //     the core carries no seat now (a stamp is read this way once seats left the core).
+/** @param {{ plugins?: unknown[] | undefined, deny?: unknown, hooksOff?: unknown, routes?: Routes | undefined, sourceDir?: string | undefined, core?: string | undefined, picks?: Iterable<string> | null | undefined, managedSeats?: string[] | undefined }} [options] @returns {string[]} */
 function readInstalled({ plugins = [], deny = [], hooksOff, routes = {}, sourceDir = REPO, core = 'current', picks = null, managedSeats = [] } = {})
 {
-    const names = [...new Set(plugins.map((p) => String(p).split('@')[0]))];
+    const names = [...new Set(plugins.map((p) => /** @type {string} */ (String(p).split('@')[0])))];
+    /** @type {string[]} */
     const lines = [];
     if (routes.skills)
     {
         const place = placement();
         // A `plugin` stamp's core carried every seat (formerSeats); the current placement carries none.
         const coreItems = core === 'former' ? formerCore() : core === 'none' ? { skills: [], agents: [] } : { ...place.plugins[CORE], agents: formerSeats() };
-        const read = { ...place, plugins: { ...place.plugins, [CORE]: { ...place.plugins[CORE], ...coreItems } } };
+        const read = /** @type {Place} */ ({ ...place, plugins: { ...place.plugins, [CORE]: { ...place.plugins[CORE], ...coreItems } } });
         const carried = itemsOf(names.filter((n) => read.plugins[n]), { placement: read });
         // By SEAT, under any stack entry's spelling: a release that moves a seat to another entry
         // changes its deny spelling, and the seat the user switched off must stay off across it.
@@ -172,7 +195,7 @@ function readInstalled({ plugins = [], deny = [], hooksOff, routes = {}, sourceD
     {
         // The prelude's own matcher, so the read-back honours exactly the spellings the hooks do.
         const env = { ALFRED_CODE_HOOKS_OFF: String(hooksOff || '') };
-        const shipped = [...new Set(manifest.catalogs.hooks.map((row) => row.split('::')[0].replace(/\.js$/, '')))];
+        const shipped = [...new Set(manifest.catalogs.hooks.map((row) => /** @type {string} */ (row.split('::')[0]).replace(/\.js$/, '')))];
         const on = shipped.filter((h) => !hookDisabled(h, env));
         // Every hook off is the walk's None, and reads back as it was written - no hook line at all
         // would mean 'every hook' to the next derivation. The locked hooks ride every selection, so they are no pick.
@@ -183,17 +206,20 @@ function readInstalled({ plugins = [], deny = [], hooksOff, routes = {}, sourceD
 }
 
 // The item's home entry under THIS release's placement, or null for a library item (copied, never carried).
-const homeOf = (place, kind, name) => Object.keys(place.plugins).find((p) => place.plugins[p][kind].includes(name)) || null;
+/** @param {Place} place @param {ItemKind} kind @param {string} name @returns {string | null} */
+const homeOf = (place, kind, name) => Object.keys(place.plugins).find((p) => /** @type {PluginItems} */ (place.plugins[p])[kind].includes(name)) || null;
 
 // A stamp's picked entry is `name@home` - the entry that carried it when it was stamped (plain
 // `name` for a library copy, which the disk holds and no entry carries).
-const splitPick = (entry) => { const [name, home = ''] = String(entry).split('@'); return { name, home: home || null }; };
+/** @param {unknown} entry @returns {{ name: string, home: string | null }} */
+const splitPick = (entry) => { const [name, home = ''] = /** @type {[string, string?]} */ (String(entry).split('@')); return { name, home: home || null }; };
 
 // What the LAST install carried that the current placement alone would lose: an item a release
 // MOVED out of an entry this project still has enabled, into one it has not enabled. Only a real
 // move counts - the stamped home differs from the current one, and the stamped home is still
 // enabled here (an entry the user uninstalled or parked took its items with it) - and never past
 // the user's own off-state: the new home parked, or the seat denied under any spelling.
+/** @param {{ stamp?: Record<string, unknown[] | undefined> | undefined, enabled?: string[] | undefined, parked?: string[] | undefined, deny?: unknown, routes?: Routes | undefined }} [options] @returns {string[]} */
 function stampCarried({ stamp = {}, enabled = [], parked = [], deny = [], routes = {} } = {})
 {
     if (!routes.skills) return [];
@@ -201,8 +227,9 @@ function stampCarried({ stamp = {}, enabled = [], parked = [], deny = [], routes
     const on = new Set(enabled);
     const off = new Set(parked);
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
+    /** @type {string[]} */
     const lines = [];
-    for (const [kind, line] of [['skills', 'skill'], ['agents', 'agent']])
+    for (const [kind, line] of /** @type {[ItemKind, string][]} */ ([['skills', 'skill'], ['agents', 'agent']]))
         for (const entry of stamp[kind] || [])
         {
             const { name, home: was } = splitPick(entry);
@@ -233,13 +260,15 @@ function stampCarried({ stamp = {}, enabled = [], parked = [], deny = [], routes
 // seats it attaches) split into the entries it would enable that are not enabled now, and the
 // library items it would copy that the project has not copied yet. An offer is cheap only when
 // both are empty.
+/** @param {{ category: Kind, name: string, place: Place, graph: import('./stack-select.js').Graph | null, enabled: Set<string> | null, copied: Copied | null }} options @returns {{ enables: string[], copies: string[] }} */
 function costOfTaking({ category, name, place, graph, enabled, copied })
 {
     if (!graph) return { enables: [], copies: [] };
     const { computeClosure } = require('./stack-select.js');
     const closure = computeClosure(graph, { [`${category}s`]: [name] });
-    const items = [...closure.skills.map((s) => ['skills', s]), ...closure.agents.map((a) => ['agents', a])];
-    const homes = new Set(items.map(([kind, n]) => homeOf(place, kind, n)).filter(Boolean));
+    /** @type {[ItemKind, string][]} */
+    const items = [...closure.skills.map(/** @returns {[ItemKind, string]} */ (s) => ['skills', s]), ...closure.agents.map(/** @returns {[ItemKind, string]} */ (a) => ['agents', a])];
+    const homes = /** @type {Set<string>} */ (new Set(items.map(([kind, n]) => homeOf(place, kind, n)).filter(Boolean)));
     const have = { skills: new Set((copied && copied.skills) || []), agents: new Set((copied && copied.agents) || []) };
     const copies = items
         .filter(([kind, n]) => !homeOf(place, kind, n) && !have[kind].has(n) && !(`${category}s` === kind && n === name))
@@ -262,24 +291,28 @@ function costOfTaking({ category, name, place, graph, enabled, copied })
 // matches the off-state by name, so the new name comes on and the report must say so. M8: an offer
 // whose OLD name is neither on disk nor in `picked` (the stamp's picks by kind, null when it records
 // none) was declined under that name, so it is left out - never offered as new.
+/** @param {{ added?: Added[] | undefined, plugins?: unknown[] | null | undefined, parked?: string[] | undefined, deny?: unknown, hooksOff?: unknown, noneBefore?: boolean | undefined, routes?: Routes | undefined, always?: Record<string, string[] | undefined> | undefined, hasHooks?: boolean | undefined, copied?: Copied | null | undefined, picked?: Record<string, Set<string> | undefined> | null | undefined, sourceDir?: string | undefined }} [options] @returns {Row[]} */
 function classifyNew({ added = [], plugins = [], parked = [], deny = [], hooksOff, noneBefore = false, routes = {}, always, hasHooks = true, copied = null, picked = null, sourceDir = REPO } = {})
 {
     // No always set handed in: the source's own, the one the placement and the installer read.
-    if (!always) { try { always = JSON.parse(fs.readFileSync(path.join(sourceDir, 'meta', 'recommendations.json'), 'utf8')).always || {}; } catch { always = {}; } }
+    if (!always) { try { always = /** @type {Record<string, string[] | undefined>} */ (JSON.parse(fs.readFileSync(path.join(sourceDir, 'meta', 'recommendations.json'), 'utf8')).always || {}); } catch { always = {}; } }
     const place = placement();
     const manifest = loadManifest(sourceDir);
+    /** @type {import('./stack-select.js').Graph | null} */
     let graph = null;
     try { graph = JSON.parse(fs.readFileSync(path.join(sourceDir, 'meta', 'stack-graph.json'), 'utf8')); } catch { graph = null; }
     const ships = {
-        skill: new Set(manifest.skills.map((e) => String(e).split('|').pop())),
+        skill: new Set(manifest.skills.map((e) => /** @type {string} */ (String(e).split('|').pop()))),
         agent: new Set(manifest.agents.map((e) => String(e).replace(/\.md$/, ''))),
         rule: new Set(manifest.rules.map((e) => String(e).replace(/\.md$/, ''))),
-        hook: new Set(manifest.catalogs.hooks.map((row) => row.split('::')[0].replace(/\.js$/, ''))),
+        hook: new Set(manifest.catalogs.hooks.map((row) => /** @type {string} */ (row.split('::')[0]).replace(/\.js$/, ''))),
     };
-    const enabled = plugins === null ? null : new Set(plugins.map((p) => String(p).split('@')[0]));
+    const enabled = plugins === null ? null : new Set(plugins.map((p) => /** @type {string} */ (String(p).split('@')[0])));
     const off = new Set(parked);
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
+    /** @param {string} h */
     const hookOff = (h) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(hooksOff || '') });
+    /** @type {Row[]} */
     const rows = [];
     // A skill a server brings arrives with that server (the graph's `mcps` block) - offered alone, it is
     // a skill with nothing to drive.
@@ -292,6 +325,7 @@ function classifyNew({ added = [], plugins = [], parked = [], deny = [], hooksOf
     {
         if (!ships[category] || !ships[category].has(name)) continue;
         if (category === 'skill' && brought.has(name)) continue;
+        /** @type {Row} */
         const row = { category, name, verdict: 'offer', entry: null };
         if (category === 'rule') { if ((always.rules || []).includes(name)) row.verdict = 'arrives'; }
         // A locked skill is copied into every install (install/selection.js adoptAlways), whatever the route.
@@ -337,7 +371,7 @@ function classifyNew({ added = [], plugins = [], parked = [], deny = [], hooksOf
         if (row.verdict === 'offer')
         {
             Object.assign(row, costOfTaking({ category, name, place, graph, enabled, copied }));
-            row.recommend = category === 'rule' && !row.enables.length && !row.copies.length ? 'take' : 'leave';
+            row.recommend = category === 'rule' && !(/** @type {string[]} */ (row.enables)).length && !(/** @type {string[]} */ (row.copies)).length ? 'take' : 'leave';
         }
         rows.push(row);
     }
@@ -350,6 +384,7 @@ function classifyNew({ added = [], plugins = [], parked = [], deny = [], hooksOf
 // that load through a plugin: on the copy routes absence from disk is the off-state.
 // `wired` / `shipped`: the hook names this run copies and wires, and every hook the release ships -
 // the installer passes both on the hooks copy route.
+/** @param {ReturnType<typeof deriveState> | null | undefined} state @param {{ routes?: Routes | undefined, answered?: { hooks?: boolean, agents?: boolean } | undefined, wired?: string[] | null | undefined, shipped?: string[] | undefined }} [options] */
 function writable(state, { routes = {}, answered = { hooks: true, agents: true }, wired = null, shipped = [] } = {})
 {
     const hooks = Boolean(state && state.hooks.answered && answered.hooks !== false);
@@ -361,7 +396,7 @@ function writable(state, { routes = {}, answered = { hooks: true, agents: true }
     return {
         // Otherwise written whenever the CORE is on; on the full copy route there is no core, and
         // absence is off.
-        hooksOff: besideCore ? shipped.filter((h) => !wired.includes(h)) : hooks && corePluginOn(routes) ? state.hooks.off : [],
+        hooksOff: besideCore ? shipped.filter((h) => !(/** @type {string[]} */ (wired)).includes(h)) : hooks && corePluginOn(routes) ? /** @type {NonNullable<typeof state>} */ (state).hooks.off : [],
         hooksAnswered: besideCore || hooks,
         // No seat is denied or allowed by a row any more: the seats are copies (kept in the shape for the CLI's JSON).
         agentDeny: [],
@@ -374,7 +409,9 @@ function writable(state, { routes = {}, answered = { hooks: true, agents: true }
 // skill', code.claude.com/docs/en/skills) and of each seat not denied (spike S3: a denied seat
 // leaves the Agent listing). Status reports it; before this the seats were not counted at all.
 // Read from the FRONTMATTER only: a body line or a code fence showing the key is not the flag.
+/** @param {unknown} text @returns {boolean} */
 const manualOnlyText = (text) => /^disable-model-invocation:\s*true\s*$/m.test((/^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text)) || [])[1] || '');
+/** @param {string} skill @returns {boolean} */
 const manualOnly = (skill) =>
 {
     try { return manualOnlyText(fs.readFileSync(path.join(REPO, 'stack', 'skills', skill, 'SKILL.md'), 'utf8')); }
@@ -387,16 +424,21 @@ const manualOnly = (skill) =>
 // session loads. A `skillOverrides` value other than 'on' lists no description ('name-only' lists the
 // name alone, 'user-invocable-only' and 'off' hide it - 'Override skill visibility from settings',
 // code.claude.com/docs/en/skills).
+/** @param {string | null | undefined} skillsDir @param {Record<string, unknown>} [overrides] @returns {{ name: string, chars: number }[]} */
 function copiedSkills(skillsDir, overrides = {})
 {
     if (!skillsDir) return [];
+    /** @type {Record<string, unknown>} */
     let graph = {};
     try { graph = JSON.parse(fs.readFileSync(path.join(REPO, 'meta', 'stack-graph.json'), 'utf8')).skills || {}; } catch { graph = {}; }
+    /** @type {string[]} */
     let dirs = [];
     try { dirs = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory() || d.isSymbolicLink()).map((d) => d.name); } catch { dirs = []; }
+    /** @type {{ name: string, chars: number }[]} */
     const out = [];
     for (const name of dirs.filter((n) => Object.hasOwn(graph, n)).sort())
     {
+        /** @type {string} */
         let text;
         try { text = fs.readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8'); } catch { continue; }
         const mode = overrides && typeof overrides === 'object' && typeof overrides[name] === 'string' ? overrides[name] : 'on';
@@ -410,14 +452,18 @@ function copiedSkills(skillsDir, overrides = {})
 // The project's own seat COPIES - `agentsDir`, the project's `.claude/agents`: a folder `<name>/<name>.md` (a link to one too) or
 // an older flat `<name>.md`, named for a seat the stack ships. Every one lists its description in the dispatcher's roster, read from
 // the copy's frontmatter. The core carries no seat, so these are the whole seat bill.
+/** @param {string | null | undefined} agentsDir @returns {{ name: string, chars: number }[]} */
 function copiedSeats(agentsDir)
 {
     if (!agentsDir) return [];
+    /** @type {Record<string, unknown>} */
     let graph = {};
     try { graph = JSON.parse(fs.readFileSync(path.join(REPO, 'meta', 'stack-graph.json'), 'utf8')).agents || {}; } catch { graph = {}; }
+    /** @type {{ name: string, chars: number }[]} */
     const out = [];
     for (const name of Object.keys(graph).sort())
     {
+        /** @type {string | null} */
         let text = null;
         for (const file of [path.join(agentsDir, name, `${name}.md`), path.join(agentsDir, `${name}.md`)])
         {
@@ -430,10 +476,11 @@ function copiedSeats(agentsDir)
     return out;
 }
 
+/** @param {{ plugins?: unknown[] | undefined, deny?: unknown, skillsDir?: string | null | undefined, agentsDir?: string | null | undefined, overrides?: Record<string, unknown> | undefined }} [options] @returns {Floor} */
 function floor({ plugins = [], deny = [], skillsDir = null, agentsDir = null, overrides = {} } = {})
 {
     const place = placement();
-    const named = [...new Set(plugins.map((p) => String(p).split('@')[0]).filter(Boolean))];
+    const named = [...new Set(plugins.map((p) => /** @type {string} */ (String(p).split('@')[0])).filter(Boolean))];
     const entries = named.filter((n) => place.plugins[n]).sort();
     const carried = itemsOf(entries, { placement: place });
     // The EXACT spelling Claude Code matches - the seat under its home entry. A deny left under an
@@ -445,17 +492,18 @@ function floor({ plugins = [], deny = [], skillsDir = null, agentsDir = null, ov
     const copies = copiedSkills(skillsDir, overrides);
     const seats = carried.agents.filter((a) => !denied.has(a));
     const seatCopies = copiedSeats(agentsDir);
+    /** @param {'skill' | 'agent'} kind @param {string[]} names */
     const sum = (kind, names) => names.reduce((n, name) => n + descriptionChars(kind, name), 0);
     // `skipped`: the entries this count does not cover - the MCP entries, and any other plugin. The
     // caller counts them as any other plugin; a name dropped here without a word is how a floor
     // under-reports. The core's hooks ride it, and their SessionStart injections are text a script
     // cannot size ahead - the caller counts those as the core's hooks, not here.
-    const out = {
+    const out = /** @type {Floor} */ ({
         entries,
         skipped: named.filter((n) => !place.plugins[n]).sort(),
         skills: { count: skills.length + copies.length, chars: sum('skill', skills) + copies.reduce((n, c) => n + c.chars, 0) },
         agents: { count: seats.length + seatCopies.length, denied: carried.agents.filter((a) => denied.has(a)), chars: sum('agent', seats) + seatCopies.reduce((n, c) => n + c.chars, 0) },
-    };
+    });
     out.chars = out.skills.chars + out.agents.chars;
     return out;
 }
@@ -463,6 +511,7 @@ function floor({ plugins = [], deny = [], skillsDir = null, agentsDir = null, ov
 // F18: a child's preview over what it gets, not only what it picked - the parent plan's lines (less the child's ignores)
 // the selection lacks are added, so an inherited seat reads on and an inherited hook wired. A hook line added retires
 // the selection's `hook none`.
+/** @param {string} selectionText @param {import('./install/workspace.js').PlanOut} plan @param {{ category: string, name: string }[]} ignores @returns {string} */
 function inheritedSelection(selectionText, plan, ignores)
 {
     const ws = require('./install/workspace.js');
@@ -473,8 +522,10 @@ function inheritedSelection(selectionText, plan, ignores)
     return [...kept, ...added].join('\n');
 }
 
+/** @param {string[]} argv @returns {number} */
 function main(argv)
 {
+    /** @param {string} flag @returns {string | null | undefined} */
     const arg = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : null; };
     if (argv.includes('--floor'))
     {
@@ -482,20 +533,23 @@ function main(argv)
         // scopes, so a seat switched off in any of them is off. An unreadable file denies nothing.
         // `skillOverrides` the same way, a later file over an earlier one - pass them account, project,
         // local, the order Claude Code ranks them.
+        /** @type {unknown[]} */
         const deny = [];
+        /** @type {Record<string, unknown>} */
         const overrides = {};
         argv.forEach((a, i) =>
         {
             if (a !== '--settings' || !argv[i + 1]) return;
+            /** @type {{ permissions?: { deny?: unknown }, skillOverrides?: unknown }} */
             let stored = {};
-            try { stored = JSON.parse(fs.readFileSync(argv[i + 1], 'utf8')); } catch { stored = {}; }
+            try { stored = JSON.parse(fs.readFileSync(/** @type {string} */ (argv[i + 1]), 'utf8')); } catch { stored = {}; }
             if (stored && stored.permissions && Array.isArray(stored.permissions.deny)) deny.push(...stored.permissions.deny);
             if (stored && stored.skillOverrides && typeof stored.skillOverrides === 'object' && !Array.isArray(stored.skillOverrides)) Object.assign(overrides, stored.skillOverrides);
         });
         const plugins = String(arg('--plugins') || '').split(',').map((p) => p.trim()).filter(Boolean);
-        const skillsDir = arg('--skills-dir') ? path.resolve(arg('--skills-dir')) : null;
+        const skillsDir = arg('--skills-dir') ? path.resolve(/** @type {string} */ (arg('--skills-dir'))) : null;
         // The seat copies sit beside the skill copies unless `--agents-dir` says otherwise.
-        const agentsDir = arg('--agents-dir') ? path.resolve(arg('--agents-dir')) : skillsDir ? path.join(path.dirname(skillsDir), 'agents') : null;
+        const agentsDir = arg('--agents-dir') ? path.resolve(/** @type {string} */ (arg('--agents-dir'))) : skillsDir ? path.join(path.dirname(skillsDir), 'agents') : null;
         console.log(JSON.stringify(floor({ plugins, deny, skillsDir, agentsDir, overrides }), null, 2));
         return 0;
     }
@@ -508,6 +562,7 @@ function main(argv)
     if (argv.includes('--delta'))
     {
         // One line per change, `add <line>` / `drop <line>`, each passed on as --add / --drop.
+        // @ts-expect-error - --delta without --installed passes null to path.resolve and fails with its TypeError; a usage check would remove it
         const installed = JSON.parse(fs.readFileSync(path.resolve(arg('--installed')), 'utf8'));
         const pickedFile = arg('--picked');
         const { add, drop, keptOff, keepParked } = delta({
@@ -523,21 +578,22 @@ function main(argv)
     // --inherited <parent plan json> [--ignores <file>]: a joined child's preview (F18). An unreadable plan is an error -
     // a preview missing what the child inherits is the misreport this flag exists to stop.
     const inheritedFile = arg('--inherited');
+    /** @type {string | undefined} */
     let selectionText;
     if (inheritedFile)
     {
         let plan;
         try { plan = JSON.parse(fs.readFileSync(path.resolve(inheritedFile), 'utf8')); }
-        catch (err) { console.error(`derive-state: --inherited ${inheritedFile} - ${err.code === 'ENOENT' ? 'not found' : 'does not parse'}`); return 1; }
+        catch (err) { console.error(`derive-state: --inherited ${inheritedFile} - ${/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT' ? 'not found' : 'does not parse'}`); return 1; }
         let ignoreText = '';
-        try { ignoreText = arg('--ignores') ? fs.readFileSync(path.resolve(arg('--ignores')), 'utf8') : ''; } catch { ignoreText = ''; }
-        const ignores = ignoreText.split('\n').map((l) => l.trim().split(/\s+/)).filter((p) => p.length === 2).map(([category, name]) => ({ category, name }));
+        try { ignoreText = arg('--ignores') ? fs.readFileSync(path.resolve(/** @type {string} */ (arg('--ignores'))), 'utf8') : ''; } catch { ignoreText = ''; }
+        const ignores = ignoreText.split('\n').map((l) => l.trim().split(/\s+/)).filter((p) => p.length === 2).map(([category, name]) => ({ category: /** @type {string} */ (category), name: /** @type {string} */ (name) }));
         selectionText = inheritedSelection(fs.readFileSync(path.resolve(selection), 'utf8'), plan, ignores);
     }
     const state = deriveState({
         selection: path.resolve(selection),
         selectionText,
-        sourceDir: arg('--source') ? path.resolve(arg('--source')) : REPO,
+        sourceDir: arg('--source') ? path.resolve(/** @type {string} */ (arg('--source'))) : REPO,
         marketplace: arg('--marketplace') || 'envoydev',
     });
     // What THIS environment's routes write, by the installer's own rule - so a walk reporting the
@@ -555,7 +611,7 @@ if (require.main === module)
 {
     require('../stack/hooks/hook-prelude.js').blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
-    catch (err) { console.error(String(err.message || err)); process.exit(1); }
+    catch (err) { console.error(String(/** @type {Error} */ (err).message || err)); process.exit(1); }
 }
 
 // configure and validate walk from the read-back inventory to a closed selection; what differs is
@@ -570,17 +626,24 @@ if (require.main === module)
 // And the read-back enables a parked catalog plugin like any other it finds, so every one the walk
 // did not pick is `keepParked` - passed as a --drop whenever the installer runs, but no reason on
 // its own to run it.
+/** @param {{ installed?: Inventory | undefined, selectionText: unknown, picked?: Inventory | null | undefined }} options @returns {{ add: string[], drop: string[], keptOff: string[], keepParked: string[] }} */
 function delta({ installed = {}, selectionText, picked = null })
 {
     const want = new Set(String(selectionText).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')));
     const hooksAnswered = [...want].some((l) => l.startsWith('hook '));
     const layers = { skills: 'skill', agents: 'agent', rules: 'rule', hooks: 'hook', mcps: 'mcp', plugins: 'plugin' };
+    /** @param {string | { name: string }} e @returns {string} */
     const nameOf = (e) => (e && typeof e === 'object' ? e.name : String(e));
     const chose = new Set();
     for (const [layer, cat] of Object.entries(layers))
         for (const e of (picked && picked[layer]) || []) chose.add(`${cat} ${nameOf(e)}`);
     const off = new Set([...(installed.left_out || []), ...(installed.parked_plugins || []).map((n) => `plugin ${n}`)]);
-    const add = [], drop = [], keptOff = [];
+    /** @type {string[]} */
+    const add = [];
+    /** @type {string[]} */
+    const drop = [];
+    /** @type {string[]} */
+    const keptOff = [];
     for (const [layer, cat] of Object.entries(layers))
     {
         const have = new Set((installed[layer] || []).map(nameOf));
