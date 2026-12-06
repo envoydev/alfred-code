@@ -11,7 +11,7 @@ import type { TestOptions } from 'node:test';
 import retiredRuleTexts from './fixtures/retired-rules.js';
 import { shippedText } from './install/retired-rules.mts';
 import * as library from './install/library.mts';
-import seeds from './install/seeds.js';
+import * as seeds from './install/seeds.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);

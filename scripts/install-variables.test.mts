@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
-import variablesModule from './install/variables.js';
+import * as variablesModule from './install/variables.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 type Env = Record<string, string | undefined>;
@@ -54,7 +54,7 @@ interface VariablesApi
 const variables = variablesModule as unknown as VariablesApi;
 
 const CLI = path.join(import.meta.dirname, 'variables.js');
-const MOD = path.join(import.meta.dirname, 'install', 'variables.js');
+const MOD = path.join(import.meta.dirname, 'install', 'variables.mts');
 // Built at run time: a literal of this shape in a tracked file is the staged scan's credential.
 const TOKEN = `ghp_${'Q7'.repeat(14)}`;
 

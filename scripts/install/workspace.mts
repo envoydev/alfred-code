@@ -679,7 +679,7 @@ export function layerHolding(projectRoot: string, key: string, { env = process.e
 // value that would leave in one line, so the team's file is never written from one machine.
 export function pruneChained(projectRoot: string, { env = process.env, log = () => {}, seeds = false, write = true }: { env?: Env, log?: Log, seeds?: boolean, write?: boolean } = {}): { dropped: string[], own: string[], kept?: string[] }
 {
-    const variables = require('./variables.js') as typeof import('./variables.js');
+    const variables = require('./variables.mts') as typeof import('./variables.mts');
     const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const file = variables.fileOf(projectRoot, { env });
     const values = variables.read(file).values;
@@ -736,13 +736,13 @@ export function pruneChained(projectRoot: string, { env = process.env, log = () 
 // write) names the line and removes nothing. Returns { dropped, kept }: `kept` is the value still in the file.
 export function pruneVersioningSeed(projectRoot: string, { env = process.env, advice = null, answeredEnv = [], log = () => {}, write = true }: { env?: Env, advice?: { firm?: boolean, noRepo?: boolean } | null, answeredEnv?: string[], log?: Log, write?: boolean } = {}): { dropped: boolean, kept: string | null | undefined }
 {
-    const variables = require('./variables.js') as typeof import('./variables.js');
+    const variables = require('./variables.mts') as typeof import('./variables.mts');
     const { KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
     const { seedLeaves, normaliseValue } = require('./versioning/rank.mts') as typeof import('./versioning/rank.mts');
     const file = variables.fileOf(projectRoot, { env });
     const inFile = variables.read(file).values[KEY];
     if (inFile === undefined) return { dropped: false, kept: null };
-    // The ranking (versioning/effects.js) reads the value as the key holds it - `Local` is `local`, a garbage one is none - so both callers hand seedLeaves one input.
+    // The ranking (versioning/effects.mts) reads the value as the key holds it - `Local` is `local`, a garbage one is none - so both callers hand seedLeaves one input.
     const value = normaliseValue(inFile);
     if (value === undefined) return { dropped: false, kept: inFile };
     const chain = normaliseValue(chainValues(projectRoot, { env })[KEY]);
@@ -790,7 +790,7 @@ export function versioningNotices(projectRoot: string, { scope, dataRoot = dataR
 // (its own ranking, ledger and answers, from its own stamp), or null. Reads the head line only and writes nothing.
 function laggingLine(child: string, rel: string, childEnv: Env): string | null
 {
-    const { effectiveVersioning } = require('./versioning/effects.js') as typeof import('./versioning/effects.js');
+    const { effectiveVersioning } = require('./versioning/effects.mts') as typeof import('./versioning/effects.mts');
     const { lagLine } = require('./versioning/notices.mts') as typeof import('./versioning/notices.mts');
     const copy = require('./copy.mts') as typeof import('./copy.mts');
     const dataRoot = dataRootMod.dataRootOf({ projectDir: child }).root;
@@ -808,7 +808,7 @@ function laggingLine(child: string, rel: string, childEnv: Env): string | null
 // the next update seeds them as a standalone's.
 export function keepOnLeave(projectRoot: string, { env = process.env, log = () => {}, ignored = null }: { env?: Env, log?: Log, ignored?: string | null } = {}): { written: string[], defaults: string[], carry?: ReturnType<typeof modeCarryOf>, why?: string }
 {
-    const variables = require('./variables.js') as typeof import('./variables.js');
+    const variables = require('./variables.mts') as typeof import('./variables.mts');
     const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
     const root = realOf(projectRoot);
@@ -1317,7 +1317,7 @@ export function stampedAncestors(projectRoot: string, { env = process.env, exec 
 export function ancestorExcludes(ancestorRoot: string, { childIgnores = [], nearer = [] }: { childIgnores?: Ignore[], nearer?: string[] } = {}): string[]
 {
     const { GENERATED_FILES } = require('./selection.mts') as typeof import('./selection.mts');
-    const seeds = require('./seeds.js') as typeof import('./seeds.js');
+    const seeds = require('./seeds.mts') as typeof import('./seeds.mts');
     const { hashItem } = require('./library.mts') as typeof import('./library.mts');
     const claudeDir = path.join(ancestorRoot, '.claude');
     const stampFile = path.join(claudeDir, brand.BRAND.stamp);

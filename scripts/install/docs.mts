@@ -135,7 +135,7 @@ export function docsVersioningAdvice({ projectRoot, docsPath, git, scope, child,
     if (names.some((name) => g.tracked(`${base}/${name}`)))
         return { value: 'git', reason: 'a docs domain is committed here', firm: true };
     const rel = parts.join('/');
-    const verdict = rel ? (require('./variables.js') as typeof import('./variables.js')).ignoreVerdict(projectRoot, dataRoot || (require('../../stack/mcp/data-root.mts') as typeof import('../../stack/mcp/data-root.mts')).dataRootOf({ projectDir: projectRoot }).root, `${rel}/`) : { ignored: false };
+    const verdict = rel ? (require('./variables.mts') as typeof import('./variables.mts')).ignoreVerdict(projectRoot, dataRoot || (require('../../stack/mcp/data-root.mts') as typeof import('../../stack/mcp/data-root.mts')).dataRootOf({ projectDir: projectRoot }).root, `${rel}/`) : { ignored: false };
     if (verdict.ignored && !verdict.own) return { value: 'local', reason: 'a rule of the repository keeps the docs out of git', firm: true };
     if (names.length > 0 || g.ignored(rel))
         return { value: 'local', reason: 'the docs are kept out of git here', firm: hasBranchOverlay(`${base}/.branches`) };
@@ -165,7 +165,7 @@ export function docsVersioningOnLeavingLocal({ projectRoot, dataRoot, docsPath, 
     const g = git || realGit(projectRoot);
     if (typeof g.inRepo === 'function' && !g.inRepo()) return null;
     const rel = String(docsPath || `${dataRoot}/docs`).replace(/\\/g, '/').replace(/\/+$/, '');
-    const verdict = (require('./variables.js') as typeof import('./variables.js')).ignoreVerdict(projectRoot, dataRoot, rel);
+    const verdict = (require('./variables.mts') as typeof import('./variables.mts')).ignoreVerdict(projectRoot, dataRoot, rel);
     return verdict.ignored && !verdict.own ? null : 'git';
 }
 

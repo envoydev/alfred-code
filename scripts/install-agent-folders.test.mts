@@ -14,7 +14,7 @@ import { ownNotice, trackedNotice } from './install/agent-folders/constants.mts'
 import { apply } from './install/agent-folders/effects.mts';
 import { folderPlan } from './install/agent-folders/plan.mts';
 import * as rt from './install/runtime.mts';
-import variablesModule from './install/variables.js';
+import * as variablesModule from './install/variables.mts';
 import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);

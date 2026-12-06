@@ -35,7 +35,7 @@
 //   instructions-file: <agents|claude> files=<none|agents|claude|both> answer=<agents|claude|none> local=<yes|no>
 //            update=<ask-rename|ask|ask-local|record-claude|none>
 //                                           (the instruction file's name: the install's, the files', the stamp's
-//                                           answer, a CLAUDE.local.md, and what the update does - seeds.js
+//                                           answer, a CLAUDE.local.md, and what the update does - seeds.mts
 //                                           instructionsFileLine; a project install only)
 //   env-keys: <comma-separated key names>   (or 'env-keys: none')
 //   workspace: role-ask <case> <rel>        (the tree around the project changed since its role was answered: never,
@@ -728,7 +728,7 @@ function main(): void
     {
         if (accountDir) return;
         const ws = require('./install/workspace.mts') as WorkspaceModule;
-        const seeds = require('./install/seeds.js') as typeof import('./install/seeds.js');
+        const seeds = require('./install/seeds.mts') as typeof import('./install/seeds.mts');
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
         console.log(seeds.instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
@@ -742,8 +742,8 @@ function main(): void
     {
         if (!accountDir)
         {
-            console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsLine(path.resolve(root)));
-            console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
+            console.log((require('./install/seeds.mts') as typeof import('./install/seeds.mts')).instructionsLine(path.resolve(root)));
+            console.log((require('./install/seeds.mts') as typeof import('./install/seeds.mts')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
         }
         return;
     }
@@ -811,7 +811,7 @@ function main(): void
     if (!accountDir)
     {
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
+        console.log((require('./install/seeds.mts') as typeof import('./install/seeds.mts')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
         // D5 (workspace layering): a joined child with a CLAUDE.md on its path, asked once per account.
         const ws = require('./install/workspace.mts') as WorkspaceModule;
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));

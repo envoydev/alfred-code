@@ -8,7 +8,7 @@ import path from 'node:path';
 import { STEP_MS, takeLock } from './install/file-lock.mts';
 import * as ws from './install/workspace.mts';
 import { readWorkspaceRecord } from './workspace-fixture.mts';
-import variables from './install/variables.js';
+import * as variables from './install/variables.mts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'file-lock-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

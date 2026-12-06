@@ -36,7 +36,7 @@ const settings = require('./settings.mts');
 const docs = require('./docs.mts');
 const { deriveState, writable, homeOf, splitPick, stackSeat } = require('../derive-state-command.mts');
 const { placement, readRetiredPlugins, CORE } = require('../plugin-placement.mts');
-const seeds = require('./seeds.js');
+const seeds = require('./seeds.mts');
 const pinsLayer = require('./pins.mts');
 const { seatsLine, countSeatFiles } = require('./seats-line.mts');
 const stampLayer = require('./stamp-command.mts');
@@ -62,10 +62,10 @@ const childHide = require('./child-hide.mts');
 const { takeLock, sleepMs } = require('./file-lock.mts');
 const links = require('./links.mts');
 const fixedRoot = require('./fixed-root.mts');
-const variables = require('./variables.js');
+const variables = require('./variables.mts');
 const modes = require('./modes.mts');
 const memoryDir = require('./memory-dir.mts');
-const { effectiveVersioning, chainValueOf, ownVersioningLine } = require('./versioning/effects.js');
+const { effectiveVersioning, chainValueOf, ownVersioningLine } = require('./versioning/effects.mts');
 const { normaliseValue } = require('./versioning/rank.mts');
 const agentFolders = require('./agent-folders/effects.mts');
 const { isStackText } = require('./agent-folders/plan.mts');
@@ -1001,7 +1001,7 @@ function runLayers(ctx)
             log: ctx.log, note: ctx.note,
         }) === 'moved';
     // The name question's answer (init's, configure's and update's --instructions-file): each file of the other name is
-    // renamed, a part's own included (seeds.js says why), unless a root or .claude/ file already carries the answer - before
+    // renamed, a part's own included (seeds.mts says why), unless a root or .claude/ file already carries the answer - before
     // the place move below, so a renamed file travels too.
     if (args.instructionsFile)
     {

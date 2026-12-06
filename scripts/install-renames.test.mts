@@ -664,7 +664,7 @@ test('seed update (audit F1): a ledger-held seed takes the release template and 
 // instructions), and a re-run says nothing and changes nothing.
 test('seed update --installed-only: an unedited .claude/CLAUDE.md seed moves to .claude/AGENTS.md; with a root AGENTS.md it stays; a re-run is quiet', POSIX_ONLY, () =>
 {
-    const { agentsMdBody } = require('./install/seeds.js') as typeof import('./install/seeds.js');
+    const { agentsMdBody } = require('./install/seeds.mts') as typeof import('./install/seeds.mts');
     const seed = (repo: string): string => present(agentsMdBody({ projectRoot: repo, sourceDir: ROOT }), 'the seed');
     const state = (repo: string) => ({
         claude: fs.existsSync(path.join(repo, '.claude', 'CLAUDE.md')) ? fs.readFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'utf8') : null,

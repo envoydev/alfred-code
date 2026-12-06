@@ -117,7 +117,7 @@ function decided(root: string, scope: string)
 // says why).
 function writeDecision(root: string, scope: string, value: string): string | null
 {
-    const variables = require('./install/variables.js') as Variables;
+    const variables = require('./install/variables.mts') as Variables;
     const lines: string[] = [];
     const got = variables.set(root, [`ALFRED_CODE_DOCS_VERSIONING=${value}`], { scope, team: scope !== 'local', log: (l) => lines.push(String(l)) });
     for (const l of lines) if (l.startsWith('!!')) console.log(l);

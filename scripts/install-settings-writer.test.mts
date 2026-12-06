@@ -1520,7 +1520,7 @@ test('settings-writer: the scoring reseed moves the old seed where .variables ho
         fs.writeFileSync(varsAt, 'ALFRED_CODE_SCORING=0\nALFRED_CODE_SCORING_OUTPUTS=\n');
         const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, '.variables': held }, deny: [], hooks: [] };
         const { logs } = write(file, { migrations: REAL_MIGRATIONS, variablesFile: varsAt, ledger: { prior, releaseHooks: [] } });
-        const values = (require('./install/variables.js') as typeof import('./install/variables.js')).read(varsAt).values as Hashes;
+        const values = (require('./install/variables.mts') as typeof import('./install/variables.mts')).read(varsAt).values as Hashes;
         assert.deepStrictEqual([values.ALFRED_CODE_SCORING, values.ALFRED_CODE_SCORING_OUTPUTS], want, `${label}: ${logs.filter((m: string) => /SCORING/.test(m)).join(' | ')}`);
         // the reseed line names the file the value lands in - .variables, never the settings file the pass reads it through
         const reset = logs.filter((m: string) => / reset to /.test(m));
@@ -1539,7 +1539,7 @@ test('stage 1 B9: a retired key in .variables leaves it, named, and other lines 
     fs.mkdirSync(path.dirname(varsAt), { recursive: true });
     fs.writeFileSync(varsAt, 'ALFRED_CODE_FORGE_WATCH=all\nALFRED_CODE_SCORING=1\n');
     const { data, logs } = write(file, { migrations: REAL_MIGRATIONS, variablesFile: varsAt, ledger: { prior: null, releaseHooks: [] } });
-    const values = (require('./install/variables.js') as typeof import('./install/variables.js')).read(varsAt).values as Hashes;
+    const values = (require('./install/variables.mts') as typeof import('./install/variables.mts')).read(varsAt).values as Hashes;
     assert.ok(!Object.hasOwn(values, 'ALFRED_CODE_FORGE_WATCH'), logs.join('\n'));
     assert.strictEqual(values.ALFRED_CODE_SCORING, '1');
     assert.ok(logs.includes('  .variables env: ALFRED_CODE_FORGE_WATCH removed (retired - nothing reads it)'), logs.join('\n'));

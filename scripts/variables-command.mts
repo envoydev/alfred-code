@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
-import variablesLib from './install/variables.js';
+import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
 import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';

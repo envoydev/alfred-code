@@ -579,18 +579,6 @@
         {
           "path": "stack/skills/task-solve-cross/scripts/spec-check.js",
           "reason": "a user's Node starts it by path - the task-solve-cross skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
-        },
-        {
-          "path": "scripts/install/seeds.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/install/variables.js",
-          "reason": "(c) tests replace its exports write and read (scripts/workspace.test.mts:1377, scripts/workspace-versioning.test.mts:586)"
-        },
-        {
-          "path": "scripts/install/versioning/effects.js",
-          "reason": "(c) a test replaces its export effectiveVersioning (scripts/workspace-versioning.test.mts:573)"
         }
       ]
     }

@@ -179,7 +179,7 @@ export function resolveDocsRoot(projectRoot: string, scope?: string | null | und
 // files: at local scope its three, else the two the team shares, so a personal settings.local.json value never answers
 // for the committed docs (C7). The loader reads .variables from disk, so an install reads the value its own settings
 // pass just wrote. With `ranked`, a project with no value of its own answers the way the installer does (the firm layout,
-// the workspace's value, the seed rule: versioning/effects.js). With `withSource` the answer is { value, source }, the source
+// the workspace's value, the seed rule: versioning/effects.mts). With `withSource` the answer is { value, source }, the source
 // a versioning/constants.js RANK word ('own' for a value the project's files hold), so a caller can tell an inherited
 // value from the project's own.
 export function resolveDocsVersioning(projectRoot: string, scope?: string | null | undefined, { ranked = false, withSource = false }: { ranked?: boolean, withSource?: boolean } = {}): string | null | { value: string, source: string }
@@ -191,7 +191,7 @@ export function resolveDocsVersioning(projectRoot: string, scope?: string | null
     const value = String(values.ALFRED_CODE_DOCS_VERSIONING ?? '').trim().toLowerCase();
     if (value === 'git' || value === 'local') return withSource ? { value, source: RANK.own } : value;
     if (!ranked) return null;
-    const { effectiveVersioning } = require('./versioning/effects.js') as typeof import('./versioning/effects.js');
+    const { effectiveVersioning } = require('./versioning/effects.mts') as typeof import('./versioning/effects.mts');
     const got = effectiveVersioning({ projectRoot, scope: at, docsPath: resolveDocsRoot(projectRoot, at) });
     return withSource ? { value: got.value, source: got.source } : got.value;
 }

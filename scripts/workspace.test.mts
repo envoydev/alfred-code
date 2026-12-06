@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as wfLib from '../stack/hooks/workspace-file.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as wsModule from './install/workspace.mts';
@@ -1369,20 +1370,25 @@ test('pruneChained: depth - against the nearest holder, a member\'s empty line i
     assert.deepStrictEqual(prune(both('ws/api/lib')).dropped, []);
 });
 
+// An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source,
+// so its importers and its own calls all see it. The call runs in a child that registers the hook before it loads the library.
+const pruneWithStandIn = (dir: string, appended: string): { got: { dropped: string[], own: string[] }, lines: string[] } =>
+{
+    const hook = `registerHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`;
+    const script = path.join(TMP, 'prune-stand-in.mjs');
+    fs.writeFileSync(script, `import { registerHooks } from 'node:module';\n${hook}const ws = await import(process.argv[2]);\nconst lines = [];\nconst got = ws.pruneChained(process.argv[3], { env: JSON.parse(process.argv[4]), log: (l) => lines.push(l) });\nconsole.log(JSON.stringify({ got, lines }));\n`);
+    return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, 'install', 'workspace.mts')).href, dir, JSON.stringify(ON)], { encoding: 'utf8' }));
+};
+
 test('pruneChained: a write that fails removes nothing and says so', () =>
 {
     const H = stampLib.valueHash;
     const at = w1Tree({ api: `${W1.LEVEL}=90\n${W1.HISTORY}=9\n`, stamp: `sha: x\nmanaged-env: .variables:${W1.LEVEL}=${H('90')}\n` });
-    const vars = require('./install/variables.js') as typeof import('./install/variables.js');
-    const real = vars.write;
     const [text, st] = [varsText(at('ws/api')), stampText(at('ws/api'))];
-    vars.write = () => ({ changed: false, why: 'locked' });
-    try
-    {
-        const r = prune(at('ws/api'));
-        assert.deepStrictEqual([r.dropped, r.own, r.lines], [[], [W1.HISTORY], ['!! workspace: .alfred/.variables could not be written (locked) - nothing was removed from it']]);
-    }
-    finally { vars.write = real; }
+    const before = layoutLib.variablesOf(at('ws/api'), { env: ON }).values;
+    const r = pruneWithStandIn(at('ws/api'), `\n;write = () => ({ changed: false, why: 'locked' });\n`);
+    assert.deepStrictEqual(layoutLib.variablesOf(at('ws/api'), { env: ON }).values, before, 'the read never changes');
+    assert.deepStrictEqual([r.got.dropped, r.got.own, r.lines], [[], [W1.HISTORY], ['!! workspace: .alfred/.variables could not be written (locked) - nothing was removed from it']]);
     assert.deepStrictEqual([varsText(at('ws/api')), stampText(at('ws/api'))], [text, st]);
 });
 

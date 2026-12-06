@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import seedsModule from './install/seeds.js';
+import * as seedsModule from './install/seeds.mts';
 import * as libraryLayer from './install/library.mts';
 import * as pins from './install/pins.mts';
 

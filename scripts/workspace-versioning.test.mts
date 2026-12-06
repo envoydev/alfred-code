@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import * as workspaceModule from './install/workspace.mts';
 import * as stampModule from './install/stamp-command.mts';
-import variablesModule from './install/variables.js';
+import * as variablesModule from './install/variables.mts';
 import * as selection from './install/selection.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
@@ -567,26 +567,27 @@ test('refreshBelow names no lag for a child it skips: no ledger, or a held lock'
     assert.ok(!held.some((l) => /reads versioning/.test(l)), 'locked: skipped');
 });
 
+// An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source, so
+// its importers and its own calls all see it. The call runs in a child that registers the hook before it loads the library.
+const refreshBelowWithStandIn = (root: string, appended: string): string[] =>
+{
+    const script = path.join(TMP, 'refresh-below-stand-in.mjs');
+    fs.writeFileSync(script, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/versioning/effects.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\nconst ws = await import(process.argv[2]);\nconst lines = [];\nws.refreshBelow({ projectRoot: process.argv[3], env: JSON.parse(process.argv[4]), log: (l) => lines.push(l) });\nconsole.log(JSON.stringify(lines));\n`);
+    return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, 'install', 'workspace.mts')).href, root, JSON.stringify(ON)], { encoding: 'utf8' })) as string[];
+};
+
 test('refreshBelow names a failed versioning read and goes on', () =>
 {
-    const effects = require('./install/versioning/effects.js') as typeof import('./install/versioning/effects.js');
-    const real = effects.effectiveVersioning;
-    effects.effectiveVersioning = () => { throw new Error('boom'); };
     const at = joined();
     fs.writeFileSync(path.join(at.child, '.alfred', '.gitignore'), TRACKED_HEAD('git'));
-    const lines: string[] = [];
-    try { ws.refreshBelow({ projectRoot: at.root, env: ON, log: (l) => lines.push(l) }); }
-    finally { effects.effectiveVersioning = real; }
+    const lines = refreshBelowWithStandIn(at.root, `\n;effectiveVersioning = () => { throw new Error('boom'); };\n`);
     assert.ok(lines.some((l) => /!! workspace: api - its versioning could not be read \(boom\)/.test(l)), lines.join('\n'));
 });
 
 test('ownVersioningLine throws a defect instead of hiding it', () =>
 {
-    const effects = require('./install/versioning/effects.js') as typeof import('./install/versioning/effects.js');
-    const real = variablesLib.read;
-    variablesLib.read = () => { throw new Error('boom'); };
-    try { assert.throws(() => effects.ownVersioningLine({ projectRoot: joined().child, dataRoot: '.alfred' }), /boom/); }
-    finally { variablesLib.read = real; }
+    const effects = require('./install/versioning/effects.mts') as typeof import('./install/versioning/effects.mts');
+    assert.throws(() => effects.ownVersioningLine({ projectRoot: joined().child, dataRoot: '.alfred', readVariables: () => { throw new Error('boom'); } }), /boom/);
 });
 
 // P6 (parked fixes): a run whose advice read failed has no firm mark, so the remover would judge the seed on a guess; it waits.

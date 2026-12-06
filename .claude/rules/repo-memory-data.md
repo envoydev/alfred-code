@@ -84,7 +84,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   A RUNTIME reader (a hook, a copied engine, a skill script, a repo tool) answers `.alfred` and reads no settings
   file; the env reader `layout.mts dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
   `ALFRED_CODE_DATA_PATH` (a test harness's scratch) and reads every relative value as `.alfred`. The INSTALLER
-  SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.js`, `init-plan.js`,
+  SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.mts`, `init-plan.js`,
   `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.mts dataRootOf({ projectDir, stampFile })`:
   it reads no env and finds a folder an EARLIER release left elsewhere - named by the key in either settings file or
   the stamp's `data-root:` line, and holding a stack entry (`ROOT_ENTRIES`) - so the mover can bring it in (THE MOVE

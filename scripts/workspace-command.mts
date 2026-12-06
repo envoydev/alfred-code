@@ -340,7 +340,7 @@ function status(out: Out)
     out(check && check.state && check.at ? `check: ${check.state} ${check.at}` : 'check: never');
     for (const line of ws.hintLines(root, { env })) out(line);
     // variables.js show's notes (D7): a guard key, a key never read, a key named like a credential - never a value.
-    for (const note of (require('../stack/hooks/layout.mts') as LayoutVariables).variablesOf(root, { env, dataRoot: (require('./install/variables.js') as typeof import('./install/variables.js')).rootOf(root) }).notes) out(note);
+    for (const note of (require('../stack/hooks/layout.mts') as LayoutVariables).variablesOf(root, { env, dataRoot: (require('./install/variables.mts') as typeof import('./install/variables.mts')).rootOf(root) }).notes) out(note);
     // The secrets chain by key and source - the nearest store's key wins - never a value.
     const secrets = (require('../stack/hooks/secret-chain.mts') as typeof import('../stack/hooks/secret-chain.mts')).chainOf(root, { env });
     for (const [key, rel] of Object.entries(secrets.from)) out(`secrets: ${key} ${rel === '.' ? 'own' : `from ${rel}`}`);

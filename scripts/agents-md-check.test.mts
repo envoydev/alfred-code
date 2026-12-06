@@ -508,7 +508,7 @@ test('cli --list: every CLAUDE.md with its size, the untouched seed marked, and 
 // leaves: the template's fill-in block still there, and no live section but the H1 (and an older seed's `## Rules`).
 test('the seed the installer writes reads as the unfilled template - listed as such, and a finding - until a section of the project\'s own lands', () =>
 {
-    const { agentsMdBody } = require('./install/seeds.js') as typeof import('./install/seeds.js');
+    const { agentsMdBody } = require('./install/seeds.mts') as typeof import('./install/seeds.mts');
     const root = tree({}, { git: true });
     const seed = agentsMdBody({ projectRoot: root, sourceDir: path.join(import.meta.dirname, '..') });
     assert.ok(seed !== null, 'the installer writes a seed');
@@ -534,7 +534,7 @@ test('the seed the installer writes reads as the unfilled template - listed as s
 // is the project's own; the template's own live lines, or the installer's AGENTS import, are not.
 test('I3: the seed holding the user\'s own lines under a renamed H1 is the project\'s file; the template\'s own lines or the AGENTS import keep it unfilled', () =>
 {
-    const { agentsMdBody } = require('./install/seeds.js') as typeof import('./install/seeds.js');
+    const { agentsMdBody } = require('./install/seeds.mts') as typeof import('./install/seeds.mts');
     const root = tree({ '.claude/rules/': '' }, { git: true });
     const seed = agentsMdBody({ projectRoot: root, sourceDir: path.join(import.meta.dirname, '..') });
     assert.ok(seed !== null, 'the installer writes a seed');

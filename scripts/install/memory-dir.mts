@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import './stamp.js';
-import variablesModule from './variables.js';
+import * as variablesModule from './variables.mts';
 import * as rt from './runtime.mts'; // every external command through the one Windows-safe spawn (M6)
 import * as layoutModule from '../../stack/hooks/layout.mts';
 import * as jsonFile from './json-file.mts';

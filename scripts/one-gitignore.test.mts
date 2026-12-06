@@ -57,7 +57,7 @@ interface VariablesApi { set(projectRoot: string, pairs: string[], options: { en
 const docs = require('./install/docs.mts') as DocsApi;
 const dataRoot = require('../stack/mcp/data-root.mts') as DataRootApi;
 const wsLib = require('./install/workspace.mts') as WorkspaceApi;
-const variablesLib = require('./install/variables.js') as VariablesApi;
+const variablesLib = require('./install/variables.mts') as VariablesApi;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'one-gitignore-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

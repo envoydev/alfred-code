@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import * as copyModule from './install/copy.mts';
 import * as docsModule from './install/docs.mts';
 import * as stampModule from './install/stamp-command.mts';
-import effects from './install/versioning/effects.js';
+import * as effects from './install/versioning/effects.mts';
 import * as rankModule from './install/versioning/rank.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';

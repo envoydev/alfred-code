@@ -148,7 +148,7 @@ const SUFFIX_WORDS = new Set(['template', 'tmpl', 'example', 'sample', 'dist', '
 const CMDLET = /^[A-Z][a-z]+-[A-Z][A-Za-z]+$/;
 const PLACEHOLDER = /__[A-Z][A-Z0-9_]*__/g;
 const SHINGLE = 8;
-// What the installer leaves in a file it seeded (scripts/install/seeds.js stamps the H1 with the folder
+// What the installer leaves in a file it seeded (scripts/install/seeds.mts stamps the H1 with the folder
 // name, so no placeholder is left to find): the template's fill-in block, no live section of the
 // project's own - only the H1, and an older seed's `## Rules` - and no live line outside those the template does
 // not carry itself (the seed's AGENTS import aside). A line of the user's own under the H1 makes it the

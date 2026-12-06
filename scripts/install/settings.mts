@@ -959,7 +959,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // a tracked file, a caller that names none). The file's values join the env every pass below reads, the file winning
     // (D4 step 3 over 4), so the seeds, the migrations and the window and memory passes see one view; after them the
     // moved keys leave this file for .variables, each only once it reads back equal (the one-way gate).
-    const vars = variablesFile ? (require('./variables.js') as typeof import('./variables.js')) : null;
+    const vars = variablesFile ? (require('./variables.mts') as typeof import('./variables.mts')) : null;
     const { VARIABLE_KEYS, MODE_KEYS, MEMBER_NEVER: NEVER_CHAINED } = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const MOVED = new Set(VARIABLE_KEYS);
     const renameFrom = new Set((migrations.renames || []).filter(([, to]) => MOVED.has(to)).map(([from]) => from));
@@ -1377,7 +1377,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
 // under .variables. A value .variables cannot hold (it spans lines) or that reads back otherwise stays in the settings
 // file, out of .variables (where it would win, D4 step 3), and so does every key when the file cannot be written; one
 // `!!` line names them. Returns the keys that left `env`.
-function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false }: { vars: typeof import('./variables.js'), file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean }): string[]
+function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false }: { vars: typeof import('./variables.mts'), file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean }): string[]
 {
     const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const want: Record<string, string> = {};
@@ -1482,7 +1482,7 @@ export const settingsTarget = (claudeDir: string, scope: string): string => path
 export function localUnusable(file: string): string
 {
     try { readSettings(file); } catch (e) { return /could not be read/.test((e as Error).message) ? 'not writable' : 'not valid JSON'; }
-    if ((require('./variables.js') as typeof import('./variables.js')).tracked(file)) return 'tracked by git - git rm --cached it';
+    if ((require('./variables.mts') as typeof import('./variables.mts')).tracked(file)) return 'tracked by git - git rm --cached it';
     let at = file;
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
     try { fs.accessSync(at, fs.constants.W_OK); return ''; } catch { return 'not writable'; }
@@ -1557,7 +1557,7 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     const seeded = (key: string, v: unknown): boolean => Object.hasOwn(seeds, now(key)) && ([] as unknown[]).concat(seeds[now(key)]).includes(v);
     let changed = false;
     const lifted: string[] = [];
-    const vars = variablesFile ? (require('./variables.js') as typeof import('./variables.js')) : null;
+    const vars = variablesFile ? (require('./variables.mts') as typeof import('./variables.mts')) : null;
     for (const [key, v] of Object.entries(variablesFile && vars && fs.existsSync(variablesFile) ? vars.read(variablesFile).values : {}))
     {
         if (!key.startsWith(ENV_PREFIX) || !isVar(key)) continue;
@@ -1597,7 +1597,7 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
 function removeManagedVariables({ file, rows, scope, log, note }: { file: string | null | undefined, rows: Rows, scope: string, log: Log, note: Log }): void
 {
     if (!file || !Object.keys(rows).length || !fs.existsSync(file)) return;
-    const vars = require('./variables.js') as typeof import('./variables.js');
+    const vars = require('./variables.mts') as typeof import('./variables.mts');
     if (scope === 'local' && vars.tracked(file)) return;
     const held = vars.read(file).values;
     const drop: Record<string, null> = {};
