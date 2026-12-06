@@ -226,7 +226,7 @@ function scopes({ project } = {})
 
 // A real hook, run the way the entry launches it: the file the core's command names, under a plugin
 // root. guard-protected-force-push denies (exit 2) a force-push to main.
-const dispatcher = require('../stack/hooks/shell-guards.js');
+const dispatcher = require('../stack/hooks/shell-guards-command.mts');
 function coreCommand(file)
 {
     // Exec form: the line is node plus its args - the script, then the dispatcher's guard names.
@@ -528,7 +528,7 @@ test('every non-protective hook file carries the cursorStandDown call, so a new 
     const files = [...launched];
     assert.ok(files.includes('setup-plugin/hooks/guard-layer-table.js') && files.includes('setup-plugin/hooks/library-stamp.js'), files.join(', '));
     assert.ok(files.length >= 14, `found ${files.length} launched hooks`);
-    const dispatched = [...require(path.join(HOOKS_DIR, 'shell-guards.js')).GUARDS, ...require(path.join(HOOKS_DIR, 'file-guards.js')).NAMES,
+    const dispatched = [...require(path.join(HOOKS_DIR, 'shell-guards-command.mts')).GUARDS, ...require(path.join(HOOKS_DIR, 'file-guards.js')).NAMES,
         ...require(path.join(HOOKS_DIR, 'history-session.js')).RIDERS].map((g) => `stack/hooks/${g}.js`);
     for (const f of [...new Set([...files, ...dispatched])])
     {
@@ -1695,7 +1695,7 @@ test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand 
     const secretRows = require('../meta/stack-manifest.json').hooks
         .filter((h) => h.file === 'guard-secret-value.js' && /^(?:@|\^mcp__)/.test(h.matcher)).map((h) => `guard-secret-value.js::${h.matcher}`);
     const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...secretRows]);
-    const p = twinProject({ settings: wired, files: ['shell-guards.js', 'file-guards.js', 'guard-secret-value.js', 'guard-catastrophic-rm.js',
+    const p = twinProject({ settings: wired, files: ['shell-guards.js', 'shell-guards-command.mts', 'file-guards.js', 'guard-secret-value.js', 'guard-catastrophic-rm.js',
         'guard-protected-force-push.js', 'hook-prelude.js', 'shell-writes.js'] });
     try
     {
@@ -1818,14 +1818,14 @@ test('E1-3: an in-process guard is narrowed by the dispatcher\'s session', () =>
     finally { p.done(); }
 });
 
-test('E1-3: the guards share the dispatcher\'s prelude - runGuard requires from the one module cache', () => {
+test('E1-3: the guards share the dispatcher\'s prelude - runGuard requires from the one module cache', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-share-'));
     try
     {
         const fixture = path.join(dir, 'guard-share.js');
         fs.writeFileSync(fixture, `process.stdout.write(String(require(${JSON.stringify(PRELUDE)}) === global.__E13_PRELUDE)); process.exit(0);\n`);
         global.__E13_PRELUDE = require(PRELUDE);
-        const r = require(path.join(WORKTREE_HOOKS, 'shell-guards.js')).runGuard(fixture, Buffer.from('{}'));
+        const r = await require(path.join(WORKTREE_HOOKS, 'shell-guards-command.mts')).runGuard(fixture, Buffer.from('{}'));
         assert.strictEqual(r.stdout, 'true', JSON.stringify(r));
     }
     finally { delete global.__E13_PRELUDE; fs.rmSync(dir, { recursive: true, force: true }); }

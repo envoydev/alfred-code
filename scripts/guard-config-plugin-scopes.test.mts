@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, blockText } from './hook-test-env.mts';
-import hookInprocess from './hook-inprocess.js';
+import * as hookInprocess from './hook-inprocess.mts';
 import { realLong } from './test-paths.mts';
 isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;

@@ -142,7 +142,7 @@ const NAV_CONTEXT = 'navigation-context.yml';
 // What only a COPIED hook loads - the engines inline their own helpers and a plugin hook loads these
 // from its own root - so the copy route ships them and the plugin route removes them with the hooks.
 // shell-guards.js and file-guards.js are the dispatchers the copy route wires for the picked shell and file guards (no catalog row).
-const HOOK_MODULES = ['hook-prelude.js', 'asked-calls.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'forge-lexicon.json', 'shell-guards.js',
+const HOOK_MODULES = ['hook-prelude.js', 'asked-calls.js', 'fresh-session.js', 'shell-writes.js', 'hidden-chars.mts', 'forge.mts', 'forge-lexicon.json', 'shell-guards.js', 'shell-guards-command.mts',
     'file-guards.js', 'file-guards-command.mts', 'agent-cap.js', 'agent-models.mts', 'session-status.mts', 'mode-settings.js', 'json-file.js', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'forge-session-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts'];
 // The one rule copy.stampDocsRoot rewrites in place, after copyLibrary already hashed it - its
 // bare name, matching a copyLibrary/stamp key (no .md).

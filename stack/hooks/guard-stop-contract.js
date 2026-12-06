@@ -3899,7 +3899,7 @@ if (payload.tool_name === 'AskUserQuestion') {
   // the user's answer to a waited ask is theirs: the model must not log it as an `auto:` pick (second-pass audit C4, N03)
   if (autoAskWaits) notes.push('This ask waits for the user. Their answer is their own: never report it as an auto-run pick.');
   // Set right before the denial's exit inside the try below. A real process never returns from process.exit, but a
-  // runner whose exit throws (shell-guards.js runGuard, the suites' in-process runner, scripts/hook-inprocess.js)
+  // runner whose exit throws (shell-guards.js runGuard, the suites' in-process runner, scripts/hook-inprocess.mts)
   // would have the fail-open catch swallow it and run the hook on - so the catch lets that throw through.
   let denied = false;
   try {

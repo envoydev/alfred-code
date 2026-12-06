@@ -363,7 +363,7 @@ test('several guards blocking one command: every reason, one ledger row per bloc
   assert.deepStrictEqual(hooksOf(ledgerRows(dir)), alone.map((x) => `${x.g}.js`).sort());
 });
 
-test('a guard\'s ledger detail never leaks into the next guard\'s row', () => {
+test('a guard\'s ledger detail never leaks into the next guard\'s row', async () => {
   // `global.BLOCK_DETAIL` is a process global, and runGuard put back argv, env, exit and the streams but
   // not globals: a staged-scan block chained with a cross-project write wrote the cross-project row with
   // the staged-scan detail (the 2026-09-26 hooks review).
@@ -385,7 +385,7 @@ test('a guard\'s ledger detail never leaks into the next guard\'s row', () => {
   const probe = path.join(TMP, 'detail-probe.js');
   fs.writeFileSync(probe, "process.stdout.write(global.BLOCK_DETAIL === undefined ? 'clean' : 'leaked');\nglobal.BLOCK_DETAIL = { from: 'probe' };\nprocess.exit(2);\n");
   globals.BLOCK_DETAIL = { stale: true };
-  const first = shell.runGuard(probe, Buffer.from('{}'));
+  const first = await shell.runGuard(probe, Buffer.from('{}'));
   assert.strictEqual(first.stdout, 'clean', 'a guard starts with no detail');
   assert.strictEqual(globals.BLOCK_DETAIL, undefined, 'and leaves none behind');
 });
@@ -515,7 +515,7 @@ test('an old per-guard copy still wired: the plugin dispatcher skips exactly tha
   assert.strictEqual(verdictOf(run(DISPATCH, bashPayload('git commit -am "wip"', dir), { cwd: dir, env })), 'ask', 'every other guard still runs here');
 });
 
-test('in-process, every guard\'s stand-down ends it where it stands - no exit is swallowed', () => {
+test('in-process, every guard\'s stand-down ends it where it stands - no exit is swallowed', async () => {
   const dir = project();
   const stdin = Buffer.from(JSON.stringify(bashPayload('rm -rf ~ && git commit -am "wip"', dir)));
   const saved = { ...process.env };
@@ -528,7 +528,7 @@ test('in-process, every guard\'s stand-down ends it where it stands - no exit is
     for (const [label, env] of standDowns) {
       Object.assign(process.env, env);
       for (const g of shell.GUARDS) {
-        const res = shell.runGuard(path.join(HOOKS, `${g}.js`), stdin);
+        const res = await shell.runGuard(path.join(HOOKS, `${g}.js`), stdin);
         assert.ok(!res.swallowed, `${label}: ${g} ran on past its exit`);
         const protective = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push'].includes(g);
         if (label === 'csv' || !protective) assert.deepStrictEqual([res.code, res.stdout, res.stderr], [0, '', ''], `${label}: ${g} stood down`);
@@ -541,7 +541,7 @@ test('in-process, every guard\'s stand-down ends it where it stands - no exit is
     fs.mkdirSync(path.join(home, '.claude', 'plugins', 'cache'), { recursive: true });
     for (const env of [{ ALFRED_CODE_HOOKS_OFF: shell.GUARDS.join(',') }, { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }]) {
       Object.assign(process.env, env);
-      const res = shell.runGuard(path.join(HOOKS, 'guard-cross-project-write.js'), stdin);
+      const res = await shell.runGuard(path.join(HOOKS, 'guard-cross-project-write.js'), stdin);
       assert.ok(!res.swallowed, 'the plugin half ran on past its exit');
       assert.strictEqual(verdictOf({ status: res.code, stdout: res.stdout, stderr: res.stderr }), 'ask', `the plugin half asks under ${JSON.stringify(env)}`);
       assert.match(blockText(res), /installed plugins/);
@@ -1121,7 +1121,7 @@ test('a planted cache entry anyone could write never runs: the guard compiles af
 
 // Hooks audit 2026-11-19 (B11-C3, round 2): the save writes `<entry>.<pid>.tmp` first, and a write that followed a link
 // planted at that name overwrote the link's target with V8 data. The tmp is created or the save is skipped.
-test('the cache save never writes through a link at its tmp name, and saves once the name is free', { skip: process.platform === 'win32' && 'a link needs a privilege there' }, () => {
+test('the cache save never writes through a link at its tmp name, and saves once the name is free', { skip: process.platform === 'win32' && 'a link needs a privilege there' }, async () => {
   const cacheDir = fs.mkdtempSync(path.join(TMP, 'v8-tmp-link-'));
   const probe = path.join(cacheDir, 'probe-guard.js');
   const source = 'process.exit(0);\n';
@@ -1136,11 +1136,11 @@ test('the cache save never writes through a link at its tmp name, and saves once
   for (const k of Object.keys(saved)) process.env[k] = cacheDir;
   try
   {
-    assert.equal(shell.runGuard(probe, Buffer.from('{}')).code, 0, 'the guard runs');
+    assert.equal((await shell.runGuard(probe, Buffer.from('{}'))).code, 0, 'the guard runs');
     assert.equal(fs.readFileSync(victim, 'utf8'), 'original\n', 'the link\'s target is untouched');
     assert.ok(!fs.existsSync(entry), 'and the save is skipped');
     fs.unlinkSync(tmpName);
-    assert.equal(shell.runGuard(probe, Buffer.from('{}')).code, 0, 'the guard runs again');
+    assert.equal((await shell.runGuard(probe, Buffer.from('{}'))).code, 0, 'the guard runs again');
     assert.equal(fs.lstatSync(entry).mode & 0o777, 0o600, 'with the name free the entry is written, its owner\'s alone');
   }
   finally
@@ -1500,7 +1500,7 @@ test('a Bash command a child parks is one deny and one list row', () => {
   assert.strictEqual(parkedRowsIn(dir, session).length, 1, 'one list row');
 });
 
-test('runGuard: a nested run restores ALFRED_CODE_GUARD_NESTED and reports the verdict, while the global is gone', () => {
+test('runGuard: a nested run restores ALFRED_CODE_GUARD_NESTED and reports the verdict, while the global is gone', async () => {
   const dir = project('nested-');
   const payload = Buffer.from(JSON.stringify({ ...bashPayload('cat big.ts', dir), session_id: 'nested' }));
   fs.writeFileSync(path.join(dir, 'big.ts'), 'const a = 1;\n'.repeat(500));
@@ -1510,18 +1510,18 @@ test('runGuard: a nested run restores ALFRED_CODE_GUARD_NESTED and reports the v
   process.env.CLAUDE_PROJECT_DIR = dir;
   try {
     delete process.env.ALFRED_CODE_GUARD_NESTED;
-    const first = shell.runGuard(guard, payload, { nested: true });
+    const first = await shell.runGuard(guard, payload, { nested: true });
     assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, undefined, 'unset before, unset after');
     assert.strictEqual(first.verdict && first.verdict.cls, 'route', JSON.stringify(first.verdict));
     assert.ok(first.verdict.route, 'the verdict carries the route');
     assert.strictEqual(globals.BLOCK_VERDICT, undefined);
     process.env.ALFRED_CODE_GUARD_NESTED = 'kept';
-    shell.runGuard(guard, payload, { nested: true });
+    await shell.runGuard(guard, payload, { nested: true });
     assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, 'kept', 'a value set before comes back');
-    const plain = shell.runGuard(guard, payload);
+    const plain = await shell.runGuard(guard, payload);
     assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, 'kept');
     assert.ok(plain.verdict, 'a run that is not nested reports its verdict too');
-    const quiet = shell.runGuard(guard, Buffer.from(JSON.stringify({ ...bashPayload('ls', dir), session_id: 'nested' })), { nested: true });
+    const quiet = await shell.runGuard(guard, Buffer.from(JSON.stringify({ ...bashPayload('ls', dir), session_id: 'nested' })), { nested: true });
     assert.strictEqual(quiet.verdict, null, 'no block, no verdict');
   } finally {
     const restores: [string, string | undefined][] = [['ALFRED_CODE_GUARD_NESTED', saved.nested], ['ALFRED_CODE_GUARD_LEVEL', saved.level], ['CLAUDE_PROJECT_DIR', saved.project]];

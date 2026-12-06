@@ -296,7 +296,7 @@ test('the README trust surface counts what the core entry carries', () =>
             return file;
         }));
     // A dispatcher is a runner, not a hook: the guards it runs in-process are the hooks.
-    const dispatcher = require('../stack/hooks/shell-guards.js') as typeof import('../stack/hooks/shell-guards.js');
+    const dispatcher = require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts');
     const fileDispatcher = require('../stack/hooks/file-guards-command.mts') as typeof import('../stack/hooks/file-guards-command.mts');
     const dispatched = files.delete(`stack/hooks/${dispatcher.SELF}.js`);
     if (dispatched) for (const g of dispatcher.GUARDS) files.add(`stack/hooks/${g}.js`);

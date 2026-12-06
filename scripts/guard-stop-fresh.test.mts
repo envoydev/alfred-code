@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
-import hookInprocess from './hook-inprocess.js';
+import * as hookInprocess from './hook-inprocess.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -74,7 +74,7 @@ const logEnv = (extra?: Env): LogEnv => ({ ...process.env, ALFRED_CODE_HOOK_LOG_
 
 // A close is judged from the harness's own `last_assistant_message` field, which is what the live
 // hook reads first - no transcript needed for the phrase cases.
-// In-process (hook-inprocess.js): this file's ~400 closes cost 65.7s spawned, 14.6s here. The runIn calls below stay spawned.
+// In-process (hook-inprocess.mts): this file's ~400 closes cost 65.7s spawned, 14.6s here. The runIn calls below stay spawned.
 const { runHook } = hookInprocess;
 const close = (text: string, extra?: Row) => runHook('guard-stop-contract.js',
   { hook_event_name: 'Stop', last_assistant_message: text, ...(extra || {}) }, { env: logEnv() });

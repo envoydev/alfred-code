@@ -16,7 +16,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, verdictOf, blockText, legacyBlock } from './hook-test-env.mts';
-import hookInprocess from './hook-inprocess.js';
+import * as hookInprocess from './hook-inprocess.mts';
 
 isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()

@@ -463,7 +463,7 @@ test('C25 / C31 / C07: one background command needs no Monitor, a red run is log
 {
     const gates = injected('alfred-quality-gates');
     // audit 2026-10-14 RU04: the one-command / Monitor split rides the first background call's note (shell-guards.test.mts RU04)
-    assert.match((require('../stack/hooks/shell-guards.js') as typeof import('../stack/hooks/shell-guards.js')).BACKGROUND_NOTE, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. .*a condition inside a run or across several arms takes the `Monitor` tool when you start it/);
+    assert.match((require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts')).BACKGROUND_NOTE, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. .*a condition inside a run or across several arms takes the `Monitor` tool when you start it/);
     // audit 2026-10-14 RU05: shell-guards.js blocks a foreground sleep loop (shell-guards.test.mts poll-loop), so the rule drops the clause
     assert.ok(!gates.includes('sleep loop'), 'a hook-held clause left the rule');
     assert.match(gates, /A red test or build run is captured once to a scratch log \(`<cmd> > <scratch>\/run\.log 2>&1; tail -n 60 <scratch>\/run\.log`\); every later look greps that log, never a re-run\./);

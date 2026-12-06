@@ -20,7 +20,7 @@ test('I1: every shell guard reads the shell route from shell-writes.js, and no h
     assert.doesNotMatch(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /const isShellTool = \(n\) =>/, `${f} keeps an inline shell-route copy`);
   for (const f of ['guard-cross-project-write.js', 'guard-config-protection.js', 'guard-read-whole-file.js', 'guard-secret-value.js', 'docs-session.js'])
     assert.match(fs.readFileSync(path.join(HOOKS, f), 'utf8'), /shell-writes\.js/, `${f} requires the shared module`);
-  assert.strictEqual((require(path.join(HOOKS, 'shell-guards.js')) as typeof import('../stack/hooks/shell-guards.js')).MATCHER, sw.SHELL_TOOLS.join('|'), 'the dispatcher matches the same list');
+  assert.strictEqual((require(path.join(HOOKS, 'shell-guards-command.mts')) as typeof import('../stack/hooks/shell-guards-command.mts')).MATCHER, sw.SHELL_TOOLS.join('|'), 'the dispatcher matches the same list');
   const rules = JSON.parse(read('meta/shared-rules.json'));
   assert.ok(!('shell-tool-route' in (rules.rules || rules)), 'the pin on the inline copies is retired');
 });
@@ -112,7 +112,7 @@ test('I12: CLAUDE.md names the two navigation edit tools on docs-session and che
 // are read from the tables that produce them, so the prose moves with a guard added or dropped.
 test('HK08: the dispatcher timeouts and guard counts in the prose are the ones HOOK_TIMEOUTS and the GUARDS tables give', () => {
   const { HOOK_TIMEOUTS } = require(path.join(ROOT, 'scripts', 'install', 'settings.js')) as typeof import('./install/settings.js');
-  const shellGuards = require(path.join(HOOKS, 'shell-guards.js')) as typeof import('../stack/hooks/shell-guards.js');
+  const shellGuards = require(path.join(HOOKS, 'shell-guards-command.mts')) as typeof import('../stack/hooks/shell-guards-command.mts');
   const fileGuards = require(path.join(HOOKS, 'file-guards.js')) as typeof import('../stack/hooks/file-guards.js');
   const shellSecs = HOOK_TIMEOUTS['shell-guards.js'].PreToolUse;
   const fileSecs = HOOK_TIMEOUTS['file-guards.js'].PreToolUse;

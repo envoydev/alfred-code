@@ -60,7 +60,7 @@ test('AG-10: related-project-analyzer states the guard gap that is real', () =>
 {
     const text = agent('related-project-analyzer');
     assert.match(text, /a target the shell expands at run time passes every guard/);
-    assert.match(read('stack/hooks/shell-guards.js'), /\[a-z\]\[\\w-\]\*-analyzer/, 'the gate still covers the analyzers');
+    assert.match(read('stack/hooks/shell-guards-command.mts'), /\[a-z\]\[\\w-\]\*-analyzer/, 'the gate still covers the analyzers');
 });
 
 // AG-11: the LSP is already the first rank of the navigation sentence; 'or the LSP' after it was a server-era remnant.

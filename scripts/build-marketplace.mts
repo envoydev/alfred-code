@@ -31,7 +31,7 @@ import pluginPlacement from './plugin-placement.js';
 import installSettings from './install/settings.js';
 import { loadManifest } from './install/manifest.mts';
 import hookPrelude from '../stack/hooks/hook-prelude.js';
-import shellGuards from '../stack/hooks/shell-guards.js';
+import * as shellGuards from '../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../stack/hooks/file-guards-command.mts';
 import * as historySession from '../stack/hooks/history-session-command.mts';
 import { BRAND } from './install/brand.mts';

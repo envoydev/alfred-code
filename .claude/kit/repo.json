@@ -434,7 +434,7 @@
         },
         {
           "path": "stack/hooks/shell-guards.js",
-          "reason": "a user's Node starts it by path - the plugin and the copy route launch this dispatcher as a hook: keeps its code whole as checked CommonJS, its Node floor check first - (c) re-evaluated through require.cache by scripts/hook-inprocess.js:24, which drops every stack/hooks module the in-process stop-contract and config-protection runs load"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of shell-guards-command.mts"
         },
         {
           "path": "stack/hooks/file-guards.js",
@@ -595,14 +595,6 @@
         {
           "path": "scripts/docs-engine.test.js",
           "reason": "(c) require.cache at scripts/docs-engine.test.js:83 - the row 'require.cache' has no ES module form"
-        },
-        {
-          "path": "scripts/hook-inprocess.js",
-          "reason": "(c) require.cache at scripts/hook-inprocess.js:24 - the row 'require.cache' has no ES module form"
-        },
-        {
-          "path": "scripts/hook-inprocess.test.js",
-          "reason": "(c) require.cache at scripts/hook-inprocess.test.js:75 - the row 'require.cache' has no ES module form"
         },
         {
           "path": "scripts/hook-prelude.test.js",

@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 const build = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
 const { parseHookWirings, hooksBlock, coreEntry } = build;
 
-const dispatcher = require('../stack/hooks/shell-guards.js') as typeof import('../stack/hooks/shell-guards.js');
+const dispatcher = require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts');
 const fileDispatcher = require('../stack/hooks/file-guards-command.mts') as typeof import('../stack/hooks/file-guards-command.mts');
 const historySession = require('../stack/hooks/history-session-command.mts') as typeof import('../stack/hooks/history-session-command.mts');
 

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { isolateHookSuite, foreignWords } from './hook-test-env.mts'; // foreignWords: another script's text, generated from code points
-import hookInprocess from './hook-inprocess.js';
+import * as hookInprocess from './hook-inprocess.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.js unattended()
@@ -31,7 +31,7 @@ const logEnv = () => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync
 // The remote-state note needs a git work tree (session audit B5): the asks that expect it run in one.
 const GIT_PROJECT = fs.mkdtempSync(path.join(TMP, 'git-root-'));
 spawnSync('git', ['init', '-q'], { cwd: GIT_PROJECT });
-// In-process (hook-inprocess.js); the ask runs below stay spawned, so the process boundary stays tested here too.
+// In-process (hook-inprocess.mts); the ask runs below stay spawned, so the process boundary stays tested here too.
 const { runHook } = hookInprocess;
 const run = (payload: Row) => runHook(path.basename(HOOK), { session_id: `s${++seq}`, ...payload }, { env: logEnv() });
 const transcript = (rows: Row[]): string => {
@@ -1080,7 +1080,7 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
 // 'pick one' ask attached, then the Stop hook held a clarifying close as 'a decision-shaped question in prose'. A question
 // at an open ask is answered and the turn ends: a clarifying question back passes, an offer does not, the ask waits.
 {
-  const { runHook: runAs } = require('./hook-inprocess.js') as typeof import('./hook-inprocess.js');
+  const { runHook: runAs } = require('./hook-inprocess.mts') as typeof import('./hook-inprocess.mts');
   const ASK = (id: string): Row => call(id, 'AskUserQuestion', { questions: [{ question: 'Which follow-up?', options: [{ label: 'The cache fix (Recommended)', description: 'x' }, { label: 'The docs pass', description: 'y' }] }] });
   const answered = (id: string, text: string): Row => result(id, `Your questions have been answered: "Which follow-up?"="${text}". You can now continue with these answers in mind.`, { answers: { 'Which follow-up?': text } });
   const REJECT = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";

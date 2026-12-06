@@ -1,44 +1,39 @@
-// @ts-check
-'use strict';
-// hook-inprocess.js runs a hook in this process for the suites that drive one hundreds of times. These cases hold its
+// hook-inprocess.mts runs a hook in this process for the suites that drive one hundreds of times. These cases hold its
 // answer to the spawned one, field for field, on a sample of the stop contract's routes - a pass, each kind of block, an
 // ask fixed in place, a seat's stop, garbage stdin - and pin that a run leaves this process as it found it.
-const test = require('node:test');
-require('./hook-test-env.mts').isolateHookSuite({ ownTmp: true });
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { inProcess, spawned, runHook, HOOKS } from './hook-inprocess.mts';
+
+isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { inProcess, spawned, runHook, HOOKS } = require('./hook-inprocess');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-inprocess-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
-/** @param {string} name @param {unknown[]} rows */
-const transcript = (name, rows) => {
+const transcript = (name: string, rows: unknown[]): string => {
   const p = path.join(TMP, `${name}.jsonl`);
   fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   return p;
 };
-/** @param {string} text */
-const userRow = (text) => ({ type: 'user', message: { role: 'user', content: text }, uuid: `u-${text.length}`, timestamp: '2026-11-03T00:00:00.000Z' });
-/** @param {string} id @param {string} text */
-const assistantRow = (id, text) => ({ type: 'assistant', message: { id, role: 'assistant', content: [{ type: 'text', text }], usage: { cache_read_input_tokens: 10 } } });
+const userRow = (text: string) => ({ type: 'user', message: { role: 'user', content: text }, uuid: `u-${text.length}`, timestamp: '2026-11-03T00:00:00.000Z' });
+const assistantRow = (id: string, text: string) => ({ type: 'assistant', message: { id, role: 'assistant', content: [{ type: 'text', text }], usage: { cache_read_input_tokens: 10 } } });
 // Each side gets its own log dir, so a marker one run writes never decides the other's answer.
-/** @param {string} name @param {unknown} payload */
-const both = (name, payload) => {
-  /** @param {string} side */
-  const env = (side) => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, `${name}-${side}-`)) });
-  return { inproc: inProcess('guard-stop-contract.js', payload, { env: env('in') }), spawn: spawned('guard-stop-contract.js', payload, { env: env('sp') }) };
+const both = async (name: string, payload: unknown) => {
+  const env = (side: string) => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, `${name}-${side}-`)) });
+  return { inproc: await inProcess('guard-stop-contract.js', payload, { env: env('in') }), spawn: spawned('guard-stop-contract.js', payload, { env: env('sp') }) };
 };
 
-/** @type {[string, unknown][]} */
-const CASES = [
+const CASES: [string, unknown][] = [
   ['a clean done close passes', { hook_event_name: 'Stop', session_id: 'p1', last_assistant_message: 'Done. The fix is in and its test passes.' }],
   ['a decision put in prose blocks', { hook_event_name: 'Stop', session_id: 'p2', last_assistant_message: 'The parser is fixed. Should I also refactor the lexer, or leave it for now?' }],
   ['a done close with a step still pending blocks', { hook_event_name: 'Stop', session_id: 'p3', last_assistant_message: 'Done with the parser. Next I will update the lexer and then run the suite.' }],
@@ -54,46 +49,47 @@ const CASES = [
 ];
 
 for (const [name, payload] of CASES) {
-  test(`in-process equals spawned: ${name}`, () => {
-    const { inproc, spawn } = both(name.replace(/\W+/g, '-').slice(0, 30), payload);
+  test(`in-process equals spawned: ${name}`, async () => {
+    const { inproc, spawn } = await both(name.replace(/\W+/g, '-').slice(0, 30), payload);
     assert.deepStrictEqual(inproc, spawn);
   });
 }
 
-test('the sample covers a pass, a block and an ask fixed in place, so the parity is not three passes', () => {
-  const answers = CASES.map(([name, payload]) => both(`cov-${name.length}`, payload).inproc);
+test('the sample covers a pass, a block and an ask fixed in place, so the parity is not three passes', async () => {
+  const answers = [];
+  for (const [name, payload] of CASES) answers.push((await both(`cov-${name.length}`, payload)).inproc);
   assert.ok(answers.some((r) => r.status === 0 && !r.stdout.trim()), 'a silent pass');
   assert.ok(answers.some((r) => r.status === 2 || /"decision"\s*:\s*"block"/.test(r.stdout)), 'a block');
   assert.ok(answers.some((r) => /updatedInput/.test(r.stdout)), 'an ask fixed in place');
   assert.ok(answers.some((r) => r.status === 0 && /"permissionDecision":"ask"/.test(r.stdout) && /If the user declined: Blocked: this AskUserQuestion/.test(r.stdout)), 'an ask put to the user');
 });
 
-test('a run leaves this process as it found it: env, cwd, argv, exit hooks and no stack module cached', () => {
+test('a run leaves this process as it found it: env, cwd, argv, exit hooks and no stack module cached', async () => {
   const env = { ...process.env };
   const cwd = process.cwd();
   const argv = [...process.argv];
   const exit = process.exit;
   const elsewhere = fs.mkdtempSync(path.join(TMP, 'cwd-'));
-  inProcess('guard-stop-contract.js', CASES[1]?.[1], { env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: elsewhere, EXTRA_ONLY_IN_RUN: '1' }, cwd: elsewhere });
+  await inProcess('guard-stop-contract.js', CASES[1]?.[1], { env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: elsewhere, EXTRA_ONLY_IN_RUN: '1' }, cwd: elsewhere });
   assert.deepStrictEqual({ ...process.env }, env);
   assert.strictEqual(process.cwd(), cwd);
   assert.deepStrictEqual(process.argv, argv);
   assert.strictEqual(process.exit, exit);
-  assert.deepStrictEqual(Object.keys(require.cache).filter((k) => k.startsWith(HOOKS + path.sep)), []);
+  assert.deepStrictEqual(Object.keys(createRequire(import.meta.url).cache).filter((k) => k.startsWith(HOOKS + path.sep)), []);
 });
 
-test('HOOK_TEST_SPAWN=1 spawns instead, the answer unchanged', () => {
+test('HOOK_TEST_SPAWN=1 spawns instead, the answer unchanged', async () => {
   const payload = CASES[1]?.[1];
   const env = () => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'sw-')) });
-  const inproc = runHook('guard-stop-contract.js', payload, { env: env() });
+  const inproc = await inProcess('guard-stop-contract.js', payload, { env: env() });
   process.env.HOOK_TEST_SPAWN = '1';
   try { assert.deepStrictEqual(runHook('guard-stop-contract.js', payload, { env: env() }), inproc); }
   finally { delete process.env.HOOK_TEST_SPAWN; }
 });
 
-test('a hook that throws fails the call loudly - a process would print the stack and exit 1, never pass', () => {
+test('a hook that throws fails the call loudly - a process would print the stack and exit 1, never pass', async () => {
   const bad = path.join(HOOKS, `zz-inprocess-throw-${process.pid}.js`);
   fs.writeFileSync(bad, "throw new Error('boom');\n");
-  try { assert.throws(() => inProcess(path.basename(bad), {}), /threw in-process: Error: boom/); }
+  try { await assert.rejects(inProcess(path.basename(bad), {}), /threw in-process: Error: boom/); }
   finally { fs.rmSync(bad, { force: true }); }
 });

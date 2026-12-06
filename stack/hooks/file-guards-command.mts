@@ -37,7 +37,7 @@ interface GuardResult { guard: string }
 interface Verdict { code: number; stdout: string; stderr: string }
 interface ShellGuards
 {
-    runGuard: (file: string, stdin: Buffer) => GuardResult;
+    runGuard: (file: string, stdin: Buffer) => Promise<GuardResult>;
     isDenied: (result: GuardResult) => boolean;
     combine: (results: GuardResult[]) => Verdict;
 }
@@ -109,7 +109,7 @@ export function wiringRows(rows: (string | WiringRow)[] | null | undefined, { li
 }
 
 // ---- the hook -----------------------------------------------------------------------------------
-function main()
+async function main(): Promise<void>
 {
     let stdin: Buffer;
     try { stdin = fs.readFileSync(0); }
@@ -137,12 +137,12 @@ function main()
     const named = process.argv.slice(2).filter((a) => NAMES.includes(a));
     const guards = (named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER).filter((g) => TOOLS.get(g)?.includes(tool));
     let shell: ShellGuards;
-    try { shell = require(path.join(import.meta.dirname, 'shell-guards.js')) as ShellGuards; }
+    try { shell = require(path.join(import.meta.dirname, 'shell-guards-command.mts')) as ShellGuards; }
     catch { process.exit(0); /* no runtime beside it: fail open, as a crashed hook would */ }
     const results: GuardResult[] = [];
     for (const g of guards)
     {
-        const r = shell.runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        const r = await shell.runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
         results.push(r);
         // A protective deny is a correct answer alone, so it is answered now (shell-guards.js, 2.1.5 M2); an ask is not.
         if (PROTECTIVE.has(g) && shell.isDenied(r)) break;
@@ -157,4 +157,4 @@ function main()
     if (!pending) process.exit(verdict.code);
 }
 
-if (IS_MAIN) main();
+if (IS_MAIN) main().catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
