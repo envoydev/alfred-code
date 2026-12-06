@@ -713,7 +713,7 @@ export function restoreStoodDown({ record = [], plugins = [], isOn, cli, log = (
 }
 
 // C12 (Task 8a concern 5): an install moved OFF local scope. Its settings leave settings.local.json
-// (settings.js leaveLocalScope), but a plugin row at local scope stays where only this checkout sees
+// (settings.mts leaveLocalScope), but a plugin row at local scope stays where only this checkout sees
 // it - a clone of the project-scope install got none, and every update went on updating the local
 // rows. Each spec of the run's set whose only row here is at local scope is installed at the new scope,
 // then uninstalled at local; one with a row at the new scope already loses only its local row. An item the

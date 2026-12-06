@@ -133,8 +133,8 @@
       "notes": [
         "Hook wiring is the hooks list in meta/stack-manifest.json: a row's matcher is a PreToolUse matcher, or @Event / @Event:matcher for any other event.",
         "scripts/build-marketplace.mts (mergeHooks) folds the manifest's hooks rows into the core alfred-code entry's inline hooks block in meta/plugin-entries.json and then the root plugin manifest, after the core's own inline entries (guard-layer-table.js and library-stamp.js in setup-plugin/hooks/, which are house hooks too); npm run plugin-manifest regenerates it, and lint checks 48 and 49 hold the core hooks block to the manifest's wiring table.",
-        "Hook timeouts live in the HOOK_TIMEOUTS table in scripts/install/settings.js, read by both the core-entry generator and the copy-route writer: 10 seconds by default (every hook measured under 30 ms), 60 on the Stop entries of check-turn-build.js and history-session.js, and the shell-guards.js dispatcher gets the sum of its guards' 10 s; the comment above HOOK_TIMEOUTS carries the measured spawn time.",
-        "scripts/install/settings.js also wires the hooks into a project's settings.json on the copy route (ALFRED_CODE_HOOKS_VIA_PLUGIN=false); on the default plugin route a deployed settings.json carries no stack hook entry, only ALFRED_CODE_HOOKS_OFF naming the hooks the walk did not pick, so any stack hook entry there is a leftover.",
+        "Hook timeouts live in the HOOK_TIMEOUTS table in scripts/install/settings.mts, read by both the core-entry generator and the copy-route writer: 10 seconds by default (every hook measured under 30 ms), 60 on the Stop entries of check-turn-build.js and history-session.js, and the shell-guards.js dispatcher gets the sum of its guards' 10 s; the comment above HOOK_TIMEOUTS carries the measured spawn time.",
+        "scripts/install/settings.mts also wires the hooks into a project's settings.json on the copy route (ALFRED_CODE_HOOKS_VIA_PLUGIN=false); on the default plugin route a deployed settings.json carries no stack hook entry, only ALFRED_CODE_HOOKS_OFF naming the hooks the walk did not pick, so any stack hook entry there is a leftover.",
         "The hook retirement list is retired.hooks in meta/stack-manifest.json; update prunes the retired set from a deployed settings.json, the HTML and README hook counts must agree with the manifest, and the env-gated instrument hook (instrument-tool-usage.js) is wired off by default.",
         "Child hooks to audit come from every plugin in the plugins list of meta/stack-manifest.json.",
         "Hooks are read against the root layers stack/rules, stack/skills and stack/agents.",
@@ -622,10 +622,6 @@
         },
         {
           "path": "scripts/install/seeds.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/install/settings.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         },
         {

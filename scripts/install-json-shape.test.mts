@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import * as jsonFile from './install/json-file.mts';
-import settings from './install/settings.js';
+import * as settings from './install/settings.mts';
 import workspace from './install/workspace.js';
 
 const { parseJson, formatOf, stringifyLike } = jsonFile;

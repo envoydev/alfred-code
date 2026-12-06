@@ -77,7 +77,7 @@ test('only the log-only hook runs async - the tool-usage log - so every guard ca
     assert.match(core, /instrument-tool-usage\.js"\],"timeout":10,"async":true/, 'the generated entry carries it');
     assert.strictEqual((core.match(/guard-stop-contract\.js"\],"timeout":10,"async":true/g) || []).length, 0, 'and no stop-contract half');
     // the copy route writes the same table, and backfills it onto an older blocking entry
-    const { asyncFor } = require('./install/settings.js') as typeof import('./install/settings.js');
+    const { asyncFor } = require('./install/settings.mts') as typeof import('./install/settings.mts');
     for (const event of ['Stop', 'SubagentStop', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure']) assert.ok(!asyncFor('guard-stop-contract.js', event), event);
     assert.ok(asyncFor('instrument-tool-usage.js', 'PreToolUse') && !asyncFor('shell-guards.js', 'PreToolUse'));
 });
@@ -315,7 +315,7 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
     assert.match(core, /shell-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the dispatcher');
     assert.match(core, /file-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the file dispatcher');
     assert.match(core, /guard-secret-value\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the secret guard\'s read row');
-    const { onFailureFor, writeSettings, hookCommand } = require('./install/settings.js') as typeof import('./install/settings.js');
+    const { onFailureFor, writeSettings, hookCommand } = require('./install/settings.mts') as typeof import('./install/settings.mts');
     assert.strictEqual(onFailureFor('shell-guards.js', 'PreToolUse'), 'block');
     assert.strictEqual(onFailureFor('file-guards.js', 'PreToolUse'), 'block');
     assert.strictEqual(onFailureFor('guard-secret-value.js', 'PreToolUse'), 'block');
@@ -360,7 +360,7 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
 // dispatcher still returns - while a dispatcher that cannot run is the failure the key turns into a block. The rollback is
 // dropping the table's row: an update then takes the key off an entry the table no longer flags.
 test('HK-21: the file dispatcher blocks on failure; a healthy cold one never fails, a throwing guard inside it does not either', () => {
-    const { onFailureFor, timeoutFor, writeSettings, hookCommand } = require('./install/settings.js') as typeof import('./install/settings.js');
+    const { onFailureFor, timeoutFor, writeSettings, hookCommand } = require('./install/settings.mts') as typeof import('./install/settings.mts');
     assert.strictEqual(onFailureFor('file-guards.js', 'PreToolUse'), 'block');
     const budget = timeoutFor('file-guards.js', 'PreToolUse') * 1000;
     const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-entry-hk21-')));

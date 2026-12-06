@@ -32,7 +32,7 @@ const plugins = require('./plugins-command.mts');
 const dataRoot = require('../../stack/mcp/data-root.mts');
 const mcp = require('./mcp.js');
 const copy = require('./copy.js');
-const settings = require('./settings.js');
+const settings = require('./settings.mts');
 const docs = require('./docs.js');
 const { deriveState, writable, homeOf, splitPick, stackSeat } = require('../derive-state-command.mts');
 const { placement, readRetiredPlugins, CORE } = require('../plugin-placement.mts');
@@ -106,7 +106,7 @@ const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset A
 const SECRET_DENY = ['Read(.env)', 'Read(.env.*)', 'Read(*.pem)', 'Read(*.pfx)', 'Read(*.p12)', 'Read(*.key)', 'Read(.secrets)', 'Read(.sensitive-data)'];
 // The tool denies 2.5.0 to 2.10.0 wrote: the memory server's unused tools (audit 2026-10-14 PL8) and Playwright MCP's
 // browser_run_code_unsafe (audit 2026-10-21 mcps T1-2), in both route spellings. The stack ships no MCP server since 2.10.1,
-// so no run writes one; each stays a SHIPPED deny, so the ledger pass lifts a row an earlier run wrote (settings.js).
+// so no run writes one; each stays a SHIPPED deny, so the ledger pass lifts a row an earlier run wrote (settings.mts).
 const MEMORY_SERVER = 'alfred-memory';
 function memoryToolsAtPin(dir)
 {
@@ -554,7 +554,7 @@ function main(argv, env = process.env, io = { out: (s) => process.stdout.write(s
                 keptUnpicked: unpickedKeep({ picked: lastPicked, records, skillsDir, agentsDir, renamed: manifest.renamed, seat: { records, agentsDir, sourceDir: resolved.dir, render: copyRender({ routes }, 'agent'), coreSeats: stampLayer.readSeatsRoute(stampFile) === 'plugin' } }),
                 listing, stackListing,
                 // I2 / N5: the file this run writes, or at local scope settings.local.json laid over
-                // settings.json for `env` and `permissions.deny` (settings.js readBackSettings).
+                // settings.json for `env` and `permissions.deny` (settings.mts readBackSettings).
                 settings: { ...readView, permissions: { ...readView.permissions, deny: [...[].concat((readView.permissions || {}).deny || []), ...ghost] } },
                 routes, manifest, sourceDir: resolved.dir,
                 stampHooks: readStampHooks(stampFile),
@@ -2643,9 +2643,9 @@ function installHooksAndRules(ctx)
         retiredHooks: ctx.manifest.retired.hooks.concat(ctx.routes.hooks
             ? catalogHooks
             : (ctx.args.dropApplied || []).filter((l) => l.startsWith('hook ')).map((l) => `${l.slice(5)}.js`)),
-        // `--auto-compact on|off`: setup's answer to 'offer a fresh session, or compact and go on?' (settings.js applyEnv 3d).
+        // `--auto-compact on|off`: setup's answer to 'offer a fresh session, or compact and go on?' (settings.mts applyEnv 3d).
         autoCompact: ctx.args.autoCompact ? { value: ctx.args.autoCompact === 'on' ? '1' : '0' } : null,
-        // `--memory default|custom`: init's and configure's answer to 'which memory?' (settings.js applyEnv 3e).
+        // `--memory default|custom`: init's and configure's answer to 'which memory?' (settings.mts applyEnv 3e).
         memory: ctx.args.memory ? { value: ctx.args.memory } : null,
         docsVersioning: {
             value: ctx.args.docsVersioning || ctx.docsVersioningCarry || ctx.docsReseed || '',
@@ -2672,7 +2672,7 @@ function installHooksAndRules(ctx)
         attribution: { inherited: shared().attribution },
         // R6: isolated seats branch from this HEAD; settings.json's own value stays.
         worktreeBase: { inherited: shared().worktree },
-        // The per-model auto-compact window (settings.js compactWindowSeeds), in this project's own file at every scope, never
+        // The per-model auto-compact window (settings.mts compactWindowSeeds), in this project's own file at every scope, never
         // the account's. settings.json is the sibling it never hides; the account file's own window outranks no project file,
         // so a model it names is left to it.
         compactWindows: {

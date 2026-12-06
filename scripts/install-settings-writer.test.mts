@@ -35,7 +35,7 @@ type FileHashes = Record<'settings.json' | 'settings.local.json', Hashes>;
 interface ReadBack { env: Record<string, string>; permissions: { deny: string[]; allow?: string[] }; [key: string]: unknown }
 interface Managed { env: FileHashes; settings: FileHashes; deny: { file: string; entry: string }[]; hooks: { hook: string; id: string }[] }
 interface MemberSync { rows: Hashes; changed: boolean; created: boolean; refused?: boolean }
-// The members of install/settings.js this file uses, typed by hand: the plain-JS module's inferred types do not hold here.
+// The members of install/settings.mts this file uses, typed by hand: the plain-JS module's inferred types do not hold here.
 interface SettingsLib
 {
     writeSettings: (opts: Opts) => { written: boolean; refused: boolean; managed: Managed; variablesMoved?: unknown };
@@ -59,7 +59,7 @@ function must<T>(value: T | undefined): T
     if (value === undefined) throw new assert.AssertionError({ message: 'the value the test reads is missing' });
     return value;
 }
-const settingsMod = require('./install/settings.js') as SettingsLib;
+const settingsMod = require('./install/settings.mts') as SettingsLib;
 
 const { writeSettings, applyEnv, hookCommand, HOOK_TIMEOUT, settingsTarget, readBackSettings, leaveLocalScope } = settingsMod;
 

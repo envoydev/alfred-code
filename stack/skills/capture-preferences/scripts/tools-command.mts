@@ -1124,7 +1124,7 @@ export function memoryOffIn(opts: { projectRoot: string; env?: Env; home?: strin
     return s && s.value === false ? [s.file] : [];
 }
 // The team's custom switch-off kept for a developer whose settings.local.json answers default: the team's files (the
-// project's .variables, settings.json beneath it) still say custom, so every update keeps its false (settings.js, fix-pass
+// project's .variables, settings.json beneath it) still say custom, so every update keeps its false (settings.mts, fix-pass
 // review I1) and only this developer's file can turn Claude's own memory back on.
 export function teamSwitchOff(projectRoot: string, setting: MemorySetting | null, env: Env = process.env): boolean
 {

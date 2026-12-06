@@ -390,7 +390,7 @@ for (const [label, listFails] of [['a readable listing', false], ['a failing cla
             ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_DOCS_VERSIONING: 'local',
         };
         const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
-        const { readBackSettings } = require('./install/settings.js') as typeof import('./install/settings.js');
+        const { readBackSettings } = require('./install/settings.mts') as typeof import('./install/settings.mts');
         const kept = [...new Set(loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')))]
             .filter((h) => !OFF.includes(h));
         const sharedFile = (repo: string) => path.join(repo, '.claude', 'settings.json');

@@ -2455,14 +2455,14 @@ function main()
     }
 
     // 58. The environment catalog (meta/environment.json) against what the Node seed actually
-    //     seeds - scripts/install/settings.js, the one place that writes an ALFRED_CODE_ key into
+    //     seeds - scripts/install/settings.mts, the one place that writes an ALFRED_CODE_ key into
     //     settings.json - plus the rename targets migrations.json names. (25 and 26 are the
     //     optional-cite checks CLAUDE.md names by number - do not renumber those; this was itself
     //     mislabeled 27, the suggests-edge check's own number, until F4.)
     try
     {
         const envCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8'));
-        const seedSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'settings.js'), 'utf8');
+        const seedSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'settings.mts'), 'utf8');
         let migrationsCatalog = null;
         try { migrationsCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'migrations.json'), 'utf8')); }
         catch { /* its own lint reports an unreadable migrations.json */ }
@@ -3598,8 +3598,8 @@ function lintMarketplaceSchema()
 }
 
 // The environment catalog (meta/environment.json) is the ONE list the three guided commands read
-// for the settings.json `env` block - and the Node seed (scripts/install/settings.js) is what
-// actually seeds it. Unlike the frozen twins, settings.js seeds most rows GENERICALLY, looping over
+// for the settings.json `env` block - and the Node seed (scripts/install/settings.mts) is what
+// actually seeds it. Unlike the frozen twins, settings.mts seeds most rows GENERICALLY, looping over
 // this very catalog (applyEnv's absent-only pass) - so there is nothing to compare there, that
 // direction is true by construction. The four rows it names LITERALLY - the two `written: true` keys
 // it sets outside that loop, and the two DECISIONS (docs versioning, hooks-off) it special-cases by
@@ -3635,15 +3635,15 @@ function lintEnvironmentCatalog(catalog, seedSrc, migrations, commandSrc)
         if (Object.hasOwn(row, 'seed') && typeof row.seed !== 'boolean') { out.push(`environment.json ${row.key} has a \`seed\` that is not true or false - the installers skip a row only on \`seed: false\``); }
         // A row whose answer travels as its own installer flag (`flag`) is written by that flag, never by the seed.
         if (row.seed === false && row.ask && !row.flag) { out.push(`environment.json ${row.key} is never written (seed: false), so it cannot be asked - init would write the answer nowhere`); }
-        if (row.written && !namedInSeed.has(row.key)) { out.push(`environment.json ${row.key} is marked written, but scripts/install/settings.js never names it literally - the Node seed would never set it`); }
+        if (row.written && !namedInSeed.has(row.key)) { out.push(`environment.json ${row.key} is marked written, but scripts/install/settings.mts never names it literally - the Node seed would never set it`); }
     }
     // The two DECISIONS are special-cased by literal key name, never fed through the generic loop -
     // both a catalog row and a mention in the seed's own source are required, or the special case
     // silently stops applying on one side.
     for (const key of ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HOOKS_OFF'])
     {
-        if (!keys.has(key)) { out.push(`scripts/install/settings.js special-cases ${key}, which environment.json does not list`); }
-        if (!namedInSeed.has(key)) { out.push(`${key} is a catalog row, but scripts/install/settings.js does not name it - the special case moved or was removed`); }
+        if (!keys.has(key)) { out.push(`scripts/install/settings.mts special-cases ${key}, which environment.json does not list`); }
+        if (!namedInSeed.has(key)) { out.push(`${key} is a catalog row, but scripts/install/settings.mts does not name it - the special case moved or was removed`); }
     }
     // init's install phase asks the `ask: true` rows on its environment screen, and the tool caps a call at four
     // questions; a row with `asked_with` rides along with another row's question. The screen goes in calls of four, the

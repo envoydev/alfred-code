@@ -20,8 +20,8 @@ import MIGRATIONS from '../meta/migrations.json' with { type: 'json' };
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 const require = createRequire(import.meta.url);
-// settings.js loads the hook modules, whose prelude applies the stack's variables to process.env at load: it stays a call after isolateHookSuite().
-const { applyEnv } = require('./install/settings.js') as typeof import('./install/settings.js');
+// settings.mts loads the hook modules, whose prelude applies the stack's variables to process.env at load: it stays a call after isolateHookSuite().
+const { applyEnv } = require('./install/settings.mts') as typeof import('./install/settings.mts');
 
 const ROOT = path.join(import.meta.dirname, '..');
 const DOCS_JS = path.join(ROOT, 'stack', 'hooks', 'docs.js');

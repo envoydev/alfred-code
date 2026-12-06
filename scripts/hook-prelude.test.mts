@@ -1709,10 +1709,10 @@ test('HK-02: the twin file must exist AND its entries must cover the plugin row 
     finally { d.done(); }
 });
 
-// The rows the copy route writes for these hooks, through its own writer (settings.js hookCommand / timeoutFor).
+// The rows the copy route writes for these hooks, through its own writer (settings.mts hookCommand / timeoutFor).
 function copyRouteSettings(specs: string[])
 {
-    const settings = require('./install/settings.js') as typeof import('./install/settings.js');
+    const settings = require('./install/settings.mts') as typeof import('./install/settings.mts');
     const hooks: Record<string, unknown[]> = {};
     for (const spec of specs)
     {

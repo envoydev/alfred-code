@@ -165,7 +165,7 @@ test('AG-05 / RU-16: the inventory page and the manifest follow the forge-neutra
 });
 
 // Audit 2026-10-30 HK-21, its inventory site (T2's leftover): both dispatchers carry onFailure "block" on PreToolUse
-// (settings.js BLOCK_ON_FAILURE), so the browser inventory says it of file-guards.js as well as shell-guards.js.
+// (settings.mts BLOCK_ON_FAILURE), so the browser inventory says it of file-guards.js as well as shell-guards.js.
 test('HK-21 inventory site: the HTML names onFailure block on both dispatchers', () =>
 {
     const html = read('docs/alfred-code.html');

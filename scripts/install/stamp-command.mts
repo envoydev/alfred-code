@@ -230,9 +230,9 @@ const FILE_KINDS = ['hooks', 'skills', 'agents'];
 // The copies that sit directly in .claude: the seeded AGENTS.md (a 2.1.6 ledger still names it CLAUDE.md - read, never written),
 // the full copy route's serena context (I12) and the rules canary, the one rules row.
 const ROOT_FILES = ['AGENTS.md', 'CLAUDE.md', 'navigation-context.yml', '.gitignore', 'rules/alfred-rules.md'];
-// A model id holds no dot, so its window's dotted path (settings.js compactAt) splits back into three keys; custom memory's
+// A model id holds no dot, so its window's dotted path (settings.mts compactAt) splits back into three keys; custom memory's
 // switch-off is a top-level key.
-// A workspace row is one MEMBER of an array (settings.js syncMembers), keyed by the member's own hash, so two members never
+// A workspace row is one MEMBER of an array (settings.mts syncMembers), keyed by the member's own hash, so two members never
 // share a ledger key. A key of an object (settings-keys.mts, `skillOverrides{<hash of the key>}`) is a row the same way.
 // until 4.0.0: the modelSettings.<id>.autoCompactWindow rows stay readable so a later release can take ledgered windows back.
 const SETTINGS_PATH = /^(?:attribution\.(?:commit|pr|sessionUrl)|worktree\.baseRef|modelSettings\.[a-z0-9][a-z0-9-]{0,99}\.autoCompactWindow|autoMemoryEnabled|autoMemoryDirectory|(?:claudeMdExcludes|permissions\.additionalDirectories|permissions\.deny|disabledMcpjsonServers)\[[0-9a-f]{64}\]|skillOverrides\{[0-9a-f]{64}\})$/;

@@ -10,7 +10,7 @@ import test from 'node:test';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
 import * as modesModule from './install/modes.mts';
-import settingsModule from './install/settings.js';
+import * as settingsModule from './install/settings.mts';
 import * as stampModule from './install/stamp-command.mts';
 import wsModule from './install/workspace.js';
 import { realLong } from './test-paths.mts';

@@ -22,7 +22,7 @@ export const ENUMS = {
     // to <data root>/docs only on 'move', `--docs-root-leave` naming what stays. No keep: every docs file of the stack's
     // belongs under the data root (the user's answer of 2026-10-20). Not given, nothing moves and the next update asks.
     docsRootMove: { values: ['', 'move'], text: "--docs-root-move must be 'move'" },
-    // Compact instead of offering a fresh session (ALFRED_CODE_AUTO_COMPACT, settings.js applyEnv): setup's screen-B
+    // Compact instead of offering a fresh session (ALFRED_CODE_AUTO_COMPACT, settings.mts applyEnv): setup's screen-B
     // answer, written over the value already there. Not given, the absent-only seed (`0`) stands.
     autoCompact: { values: ['', 'on', 'off'], text: "--auto-compact must be 'on' or 'off'" },
     // Claude Code's own memory: its default place, the docs root (`autoMemoryDirectory` in settings.local.json), or off

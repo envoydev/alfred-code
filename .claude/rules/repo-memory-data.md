@@ -59,7 +59,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   `alfred-code.js docsRootStep`): every run moves the stack's docs, unasked, to `<data root>/docs` - from the root a
   leftover key names (settings.local.json over settings.json, Claude Code's merge), else on a stamped install with no key
   from an older install's folder's `docs/` (the one-time move carries it) or the pre-2.0.0 `.claude/docs` - then removes the key from
-  both settings files (`settings.js applyEnv` 3b). A HAND-SET root (`handSet`: a value no release seeded - not `<data root>/docs`, `.alfred/docs`, `.claude/docs` or
+  both settings files (`settings.mts applyEnv` 3b). A HAND-SET root (`handSet`: a value no release seeded - not `<data root>/docs`, `.alfred/docs`, `.claude/docs` or
   the earlier data root's `docs/` - and no ledger row records) holding the stack's docs is the one exception (the user's
   answer of 2026-10-20 to a side note: it may be the team's own `docs/`, and the entries are picked by name): the preflight
   prints `docs-move: offer <from> -> <to> moves=<names> stack=<n> own=<names>`, update asks it naming every moving entry, and

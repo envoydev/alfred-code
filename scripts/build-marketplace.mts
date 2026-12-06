@@ -28,7 +28,7 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as pluginPlacement from './plugin-placement.mts';
-import installSettings from './install/settings.js';
+import * as installSettings from './install/settings.mts';
 import { loadManifest } from './install/manifest.mts';
 import * as hookPrelude from '../stack/hooks/hook-prelude.mts';
 import * as shellGuards from '../stack/hooks/shell-guards-command.mts';
@@ -285,10 +285,10 @@ export function hooksBlock(wirings?: Wiring[]): HooksBlock
             group = w.matcher === undefined ? { hooks: [] } : { matcher: w.matcher, hooks: [] };
             list.push(group);
         }
-        // A side-effect hook runs async, off the call's path (settings.js asyncFor). Its env gate stays inside the hook:
+        // A side-effect hook runs async, off the call's path (settings.mts asyncFor). Its env gate stays inside the hook:
         // the copy route's `[ ... ] ||` shell test fails under PowerShell, the shell form's runner where Git Bash is
         // absent (code.claude.com/docs/en/hooks, 'Exec form and shell form'), and every other plugin hook runs there.
-        // The shell-guard dispatcher blocks the call when it fails to judge it (settings.js onFailureFor, audit HK07).
+        // The shell-guard dispatcher blocks the call when it fails to judge it (settings.mts onFailureFor, audit HK07).
         group.hooks.push({ type: 'command', ...launch(`stack/hooks/${w.file}`, w.args), timeout: timeoutFor(w.file, w.event), ...(asyncFor(w.file, w.event) ? { async: true } : {}),
             ...(onFailureFor(w.file, w.event) ? { onFailure: onFailureFor(w.file, w.event) } : {}) });
     }

@@ -76,7 +76,7 @@ function scopedSettings(root: string)
     const claudeDir = path.join(root, '.claude');
     const { stampFile } = require('./install/brand.mts') as typeof import('./install/brand.mts');
     const { readStampScope } = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
-    const { settingsTarget } = require('./install/settings.js') as typeof import('./install/settings.js');
+    const { settingsTarget } = require('./install/settings.mts') as typeof import('./install/settings.mts');
     const scope = readStampScope(stampFile(claudeDir).read || '') === 'local' ? 'local' : 'project';
     return {
         file: settingsTarget(claudeDir, scope),

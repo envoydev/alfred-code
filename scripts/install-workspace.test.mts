@@ -269,7 +269,7 @@ test('a child whose settings.local.json git tracks gets no workspace row, keeps 
     assert.ok(outAt(r.outs, 1).includes('!! settings: .claude/settings.local.json is tracked by git - git rm --cached it'), outAt(r.outs, 1));
     assert.ok(freed.want.length > 0, 'the root holds a generated rule');
     for (const g of freed.want) assert.ok(freed.excludes.includes(g), `no exclude for ${g}\n${outAt(r.outs, 2)}`);
-    for (const g of freed.want) assert.ok(freed.rows.includes((require('./install/settings.js') as typeof import('./install/settings.js')).memberRow('claudeMdExcludes', g)), `no ledger row for ${g}`);
+    for (const g of freed.want) assert.ok(freed.rows.includes((require('./install/settings.mts') as typeof import('./install/settings.mts')).memberRow('claudeMdExcludes', g)), `no ledger row for ${g}`);
 });
 
 test('a tracked settings.local.json keeps the workspace rows the last run recorded', POSIX_ONLY, () =>
@@ -1768,7 +1768,7 @@ test('a memory folder equal to the child\'s own gets no deny row', POSIX_ONLY, (
 
     test('refreshBelow: every other ledger row comes back byte for byte (spec 4)', POSIX_ONLY, () =>
     {
-        const { memberRow } = require('./install/settings.js') as typeof import('./install/settings.js');
+        const { memberRow } = require('./install/settings.mts') as typeof import('./install/settings.mts');
         const deny = 'Edit(//elsewhere/**)';
         const dir = '/elsewhere';
         const extra = [`settings.json:modelSettings.claude-opus-5-5.autoCompactWindow=${'a'.repeat(64)}`,

@@ -226,7 +226,7 @@ test('memoryRowHash / memoryRowMatches: the row is the place under the project, 
     assert.ok(!layout.memoryRowMatches('/x/.alfred/docs/memory', null));
 });
 
-// P3 review finding 3: an empty settings.local.json reads as {} (settings.js readSettings, the 2026-10-20 ruling), and a
+// P3 review finding 3: an empty settings.local.json reads as {} (settings.mts readSettings, the 2026-10-20 ruling), and a
 // file that cannot be read gets its own reason, never 'not valid JSON'.
 test('docsMemoryRefusal: an empty or whitespace settings.local.json is no refusal; an unreadable one says so', { skip: process.platform === 'win32' && 'chmod' }, () =>
 {

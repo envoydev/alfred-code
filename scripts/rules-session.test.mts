@@ -64,7 +64,7 @@ test('rows: the plugin entry carries --part 1 for both start events, parts 2-5 f
 });
 
 test('rows: the copy route carries the third slot in the command', () =>
-    assert.strictEqual((require('./install/settings.js') as typeof import('./install/settings.js')).hookCommand('rules-session.js', '--part 3').command,
+    assert.strictEqual((require('./install/settings.mts') as typeof import('./install/settings.mts')).hookCommand('rules-session.js', '--part 3').command,
         '"$CLAUDE_PROJECT_DIR/.claude/hooks/rules-session.js" --part 3'));
 
 test('requiring the loader loads no prelude and no layout', () =>

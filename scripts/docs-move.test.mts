@@ -217,7 +217,7 @@ test('views: the two settings files are read apart, and an unparseable one is na
     assert.deepStrictEqual(docs.docsMoveViews({ claudeDir: path.join(root, '.claude') }), { shared: { ALFRED_CODE_DOCS_PATH: 'a' }, personal: { ALFRED_CODE_DOCS_PATH: 'b' }, broken: null });
     fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), '{ not json');
     assert.strictEqual(docs.docsMoveViews({ claudeDir: path.join(root, '.claude') }).broken, 'settings.local.json');
-    // Final review C3: settings.js reads an empty file as {} and writes it; read as broken here, it stopped every drain.
+    // Final review C3: settings.mts reads an empty file as {} and writes it; read as broken here, it stopped every drain.
     for (const blank of ['', ' \n\t\r\n'])
     {
         fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), blank);

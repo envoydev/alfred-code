@@ -1074,7 +1074,7 @@ test('check 57: the walk reads tracked text files, and the live tree carries no 
 });
 
 // Check 27. Task 12 rewrote lintEnvironmentCatalog from a twin-diff to a seed-literal-name diff
-// (settings.js's `written:true` rows plus the two special-cased decision keys), and shipped it with
+// (settings.mts's `written:true` rows plus the two special-cased decision keys), and shipped it with
 // no committed regression test (review, Minor: "a future edit to this function has nothing pinning
 // its negative-case behavior"). Pin every mismatch shape the function actually checks, plus one
 // clean pass, the way check 51's test does.
@@ -1126,16 +1126,16 @@ test('check 58: lintEnvironmentCatalog catches catalog/seed/command/migration dr
 
     // written:true but the seed's own source never names the key literally.
     assert.ok(lintEnvironmentCatalog({ env: baseRows() }, 'ALFRED_CODE_DOCS_VERSIONING ALFRED_CODE_HOOKS_OFF', migrationsOk, commandSrcOk)
-        .some((f) => /ALFRED_CODE_FOO is marked written, but scripts\/install\/settings\.js never names it literally/.test(f)));
+        .some((f) => /ALFRED_CODE_FOO is marked written, but scripts\/install\/settings\.mts never names it literally/.test(f)));
 
     // A decision key missing from the catalog.
     const noDocsVersioningRow = baseRows().filter((r) => r.key !== 'ALFRED_CODE_DOCS_VERSIONING');
     assert.ok(lintEnvironmentCatalog({ env: noDocsVersioningRow }, seedSrcOk, migrationsOk, commandSrcOk)
-        .some((f) => /settings\.js special-cases ALFRED_CODE_DOCS_VERSIONING, which environment\.json does not list/.test(f)));
+        .some((f) => /settings\.mts special-cases ALFRED_CODE_DOCS_VERSIONING, which environment\.json does not list/.test(f)));
 
     // A decision key missing from the seed's own source.
     assert.ok(lintEnvironmentCatalog({ env: baseRows() }, 'ALFRED_CODE_FOO ALFRED_CODE_HOOKS_OFF', migrationsOk, commandSrcOk)
-        .some((f) => /ALFRED_CODE_DOCS_VERSIONING is a catalog row, but scripts\/install\/settings\.js does not name it/.test(f)));
+        .some((f) => /ALFRED_CODE_DOCS_VERSIONING is a catalog row, but scripts\/install\/settings\.mts does not name it/.test(f)));
 
     // init asks screen B in calls of four, at most two calls (2026-10-27): five asked rows pass, nine fail.
     const askRows = (n) => 'ABCDEFGHI'.slice(0, n).split('').map((k) => ({ key: `ALFRED_CODE_${k}`, default: '', what: k, ask: true }))

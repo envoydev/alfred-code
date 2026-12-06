@@ -282,7 +282,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   hook to act as a gate'; the agent-sdk page's deny-on-timeout is the SDK callback family, not these; 2.1.5 M2 - every
   git call in the docs engine carries a 5s timeout),
   and the protective ones run first (`RUN_ORDER`; the messages keep the manifest's order). The dispatcher's entry
-  carries `onFailure: "block"` on both routes (`settings.js` `BLOCK_ON_FAILURE` / `onFailureFor`, read by
+  carries `onFailure: "block"` on both routes (`settings.mts` `BLOCK_ON_FAILURE` / `onFailureFor`, read by
   `build-marketplace.mts`; audit 2026-10-14 HK07, the user's ruling): on 2.1.295+ a dispatcher that cannot start, exits
   other than 0 / 2, prints invalid output or stalls past its budget blocks the call as an exit 2 would ('Block the action
   when a hook fails'), the price being that a broken install blocks every shell call until fixed. The FILE dispatcher
@@ -1328,10 +1328,10 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     which named no row, the user's report of 2026-10-21), never declared. A session with no tier - an unlisted or not yet known
     model, a window under 200k, a tier variable unset or garbage - takes `ALFRED_CODE_CONTEXT_WINDOW_DEFAULT` as the TRIGGER
     itself (seeded 180000; the user's ruling of 2026-10-21 - it was a WINDOW, seeded 300000, before, and `migrations.json`
-    moves that seed); it is never a window and never an auto-compact window (`settings.js compactWindowSeeds` seeds a
+    moves that seed); it is never a window and never an auto-compact window (`settings.mts compactWindowSeeds` seeds a
     model under 200k nothing). So the whole off switch (`FRESH_OFF`) is all four keys at `0` - the walk's fresh-session
     question carries the DEFAULT as a rider of the 1M row, and an update carries a stack-seeded or absent DEFAULT to `0` where
-    the three tiers already are (`off_settings_env`, `settings.js offWithTiers` - a typed value stays) - or
+    the three tiers already are (`off_settings_env`, `settings.mts offWithTiers` - a typed value stays) - or
     `ALFRED_CODE_AUTO_COMPACT=1`. The id is the newer of two: the `model` SessionStart and `to_model` PostModelSwitch hand
     `guard-fresh-session-start.js` (saved per session in `<data root>/state/sessions/models.json`, the newest 40; the
     only id before the first reply) and the transcript's last model row. A known window is only LOWERED by two measured facts (audit 2026-10-10 C08): the install's
@@ -1796,7 +1796,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     small read (~2.5 ms measured, 2026-11-04) even where history-session is off - the trade for no stand-down stats on
     the common prompt (final review m7, WONTFIX).
   - `instrument-tool-usage.js` - wired env-gated: skipped unless `ALFRED_CODE_INSTRUMENT` (seeded "0")
-    is exactly "1". It runs `async: true` on both routes (`settings.js asyncFor`, the one async hook since the stop contract's shell-result halves went in the deep hooks review 2026-10-16 - a log never
+    is exactly "1". It runs `async: true` on both routes (`settings.mts asyncFor`, the one async hook since the stop contract's shell-result halves went in the deep hooks review 2026-10-16 - a log never
     blocks or decides, so no call waits on its spawn; code.claude.com/docs/en/hooks, 'Run hooks in the background').
     The copy route also skips the spawn with a `[ ... ] ||` shell test; the plugin route does not, since a shell-form
     hook runs under PowerShell where Git Bash is absent ('Exec form and shell form') and the test would fail every

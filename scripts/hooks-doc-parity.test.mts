@@ -111,7 +111,7 @@ test('I12: CLAUDE.md names the two navigation edit tools on docs-session and che
 // guards and 'seven' (then 'eight') shell guards, while the generated wiring stamped 90 / 60 over nine and six. The numbers
 // are read from the tables that produce them, so the prose moves with a guard added or dropped.
 test('HK08: the dispatcher timeouts and guard counts in the prose are the ones HOOK_TIMEOUTS and the GUARDS tables give', () => {
-  const { HOOK_TIMEOUTS } = require(path.join(ROOT, 'scripts', 'install', 'settings.js')) as typeof import('./install/settings.js');
+  const { HOOK_TIMEOUTS } = require(path.join(ROOT, 'scripts', 'install', 'settings.mts')) as typeof import('./install/settings.mts');
   const shellGuards = require(path.join(HOOKS, 'shell-guards-command.mts')) as typeof import('../stack/hooks/shell-guards-command.mts');
   const fileGuards = require(path.join(HOOKS, 'file-guards.js')) as typeof import('../stack/hooks/file-guards.js');
   const shellSecs = HOOK_TIMEOUTS['shell-guards.js'].PreToolUse;

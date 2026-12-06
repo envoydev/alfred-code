@@ -2171,7 +2171,7 @@ function ensureDocsIgnore({ projectRoot, docsPath, mode, covered = false, log = 
 
 // ONE DOCS ROOT - <data root>/docs (2.8.0, the user's ruling of 2026-10-20, D7). ALFRED_CODE_DOCS_PATH is retired: no run
 // writes it, and a run that finds it moves the stack's own docs from the root it names to <data root>/docs and then takes
-// it out of the settings (alfred-code.js docsRootStep, settings.js applyEnv 3b). Only the stack's entries move - a hand-set
+// it out of the settings (alfred-code.js docsRootStep, settings.mts applyEnv 3b). Only the stack's entries move - a hand-set
 // root may be a folder the project uses too (`docs/`), so its own files stay and are named. A clash (a file at both
 // places) moves nothing and keeps the key, so the hooks keep reading where the docs are until one side is cleared. With
 // no key the root to drain is the earlier data root's docs (a data-root change), or on a stamped install the old default
@@ -2239,7 +2239,7 @@ function docsMoveViews({ claudeDir })
         try
         {
             const raw = fs.readFileSync(file, 'utf8');
-            // an empty file is no settings at all, as settings.js reads and writes it
+            // an empty file is no settings at all, as settings.mts reads and writes it
             if (!raw.trim()) return { env: {} };
             const v = parseJson(raw);
             if (!v || typeof v !== 'object' || Array.isArray(v)) return { broken: true };

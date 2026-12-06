@@ -1632,7 +1632,7 @@ function relink(child, top, rel, ignores, log, { aside = false } = {})
 /** @param {RefreshOptions} options @returns {{ refreshed: string[], current: string[], skipped: string[] }} */
 function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnignored = () => {}, maxDepth = 5, retryMs = 500, release = '', compare, aside = new Set() } = /** @type {RefreshOptions} */ ({}))
 {
-    const { syncMembers, MEMBER_PATH } = require('./settings.js');
+    const { syncMembers, MEMBER_PATH } = require('./settings.mts');
     const top = realOf(projectRoot);
     const ownData = dataRootMod.dataRootOf({ projectDir: top }).root.split('/')[0];
     /** @type {string[]} */
@@ -1903,7 +1903,7 @@ function workspaceStep(ctx)
     for (const { name, rel } of hidden.stays) ctx.log(`  workspace: rule ${name} stays loading here - ${rel} keeps it and shares this repository's settings`);
     const want = uniqSorted([...excludeGlobs(chainExcludes(ancestors, ctx.projectRoot, w.ignores), process.platform), ...hidden.ruleGlobs]);
     const prior = ((ctx.ledger && ctx.ledger.settings) || {})['settings.local.json'] || {};
-    const { syncMembers, MEMBER_PATH } = require('./settings.js');
+    const { syncMembers, MEMBER_PATH } = require('./settings.mts');
     const { carriedRows } = require('./settings-keys.mts');
     // A standalone project - nothing stamped above, nothing recorded - leaves settings.local.json alone.
     /** @param {string} arrayPath */

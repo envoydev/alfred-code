@@ -34,7 +34,7 @@ delete process.env.CLAUDE_PROJECT_DIR;
 // spawns: run from a temp dir, so this checkout's own mode switches (its local settings) never decide a case.
 process.chdir(TMP);
 const { approvalStamp, autoStampLive } = require('../stack/hooks/hook-prelude.mts');
-const settings = require('../scripts/install/settings.js');
+const settings = require('../scripts/install/settings.mts');
 const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp-command.mts');
 
 let n = 0;
@@ -1417,7 +1417,7 @@ test('auto-mode dispatch: the run\'s stamp approves its implementer seats past 8
 });
 
 // ---------------------------------------------------------------------------------------------
-// the window: settings.js compactWindowSeeds and the writer
+// the window: settings.mts compactWindowSeeds and the writer
 // ---------------------------------------------------------------------------------------------
 const CATALOG = require('../meta/environment.json').env;
 const MODELS = { 'claude-opus-5-5': 1000000, 'claude-haiku-4-5': 200000, 'claude-x-500k': 500000 };
@@ -1431,7 +1431,7 @@ test('auto-mode window: each model compacts at its window tier\'s fresh-session 
     assert.deepStrictEqual(fresh.compactWindowSeeds({ big: 1000000 }, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: 'x', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '250000' }), { big: 250000 }, 'garbage takes the default trigger');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ big: 1000000 }, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0' }), {}, '0 skips the tier');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ small: 150000 }, { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '120000' }), {}, 'a model under 200K never gets a row');
-    assert.strictEqual(require('./install/settings.js').compactWindowSeeds, undefined);
+    assert.strictEqual(require('./install/settings.mts').compactWindowSeeds, undefined);
     assert.deepStrictEqual(fresh.compactWindowSeeds(MODELS, { ...WINDOW_SEEDS, ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '350000', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: 'x' }),
         { 'claude-opus-5-5': 350000, 'claude-x-500k': 180000 }, 'the env the file applies; a tier switched off seeds nothing; garbage reads as the default trigger');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ a: 200000, b: 1000000 }, { ...WINDOW_SEEDS, ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '250000', ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '50000' }),

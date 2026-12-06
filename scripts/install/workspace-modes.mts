@@ -17,7 +17,7 @@ const plain = (o: unknown): o is Record<string, unknown> => o !== null && typeof
 // chainValues' sibling for the mode keys: the keys a member's MODE FILE wins in the loader, with the loader's own order -
 // nearest member first, a member's mode file ahead of its `.variables`, `ignore env K` lines stopping K from that member
 // on - and a mode file read only where the member owns it. Only pruneChained reads it: chainValues stays on the members'
-// `.variables`, which envPlan and settings.js applyEnv compare an answer with, and neither may read one person's
+// `.variables`, which envPlan and settings.mts applyEnv compare an answer with, and neither may read one person's
 // untracked file.
 export function chainModes(projectRoot: string, { env = process.env }: { env?: Env } = {}): Set<string>
 {

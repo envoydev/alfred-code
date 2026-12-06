@@ -120,7 +120,7 @@ function valueDir(value: unknown, home = os.homedir()): string | null
 const showValue = (value: unknown, root: string): string => { const dir = valueDir(value); return dir ? shown(dir, root) : String(value); };
 
 const isRecord = (value: unknown): value is SettingsData => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-// The local file: { state: 'absent' | 'ok' | 'garbage', data }. An empty one is {} (settings.js readSettings, the
+// The local file: { state: 'absent' | 'ok' | 'garbage', data }. An empty one is {} (settings.mts readSettings, the
 // 2026-10-20 ruling); one that cannot be read keeps the last run's row, as garbage does.
 function readLocal(file: string): LocalFile
 {

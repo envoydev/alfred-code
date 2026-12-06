@@ -1128,7 +1128,7 @@ export function docsMemoryRefusal(root: string, { wanted, tracked = () => false,
     // Asked before the file is read: one git still indexes after the update removed it is tracked too (D11).
     if (tracked(file)) return refuse('tracked');
     if (!fs.existsSync(file)) return null;
-    // An empty file reads as {} (settings.js readSettings, the 2026-10-20 ruling); one that cannot be read is no JSON error.
+    // An empty file reads as {} (settings.mts readSettings, the 2026-10-20 ruling); one that cannot be read is no JSON error.
     let text;
     try { text = readText(file); } catch { return refuse('unreadable'); }
     if (!text.trim()) return null;

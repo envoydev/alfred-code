@@ -212,12 +212,12 @@ test('the core entry launches the dispatcher once on the shell tools, with the s
   const commands = shellGroups.flatMap((g) => g.hooks.map((h) => [h.command, ...(h.args || [])].join(' ')));
   assert.deepStrictEqual(commands, ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/shell-guards.js']);
   assert.strictEqual(shellGroups[0]?.hooks[0]?.timeout, 10 * shell.GUARDS.length, 'every guard keeps the 10s it had as its own hook');
-  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
+  const settings = require('./install/settings.mts') as typeof import('./install/settings.mts');
   assert.strictEqual(settings.timeoutFor('shell-guards.js', 'PreToolUse'), 10 * shell.GUARDS.length);
 });
 
 test('copy route: the dispatcher replaces the per-guard shell rows an older install wrote, and a re-run changes nothing', () => {
-  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
+  const settings = require('./install/settings.mts') as typeof import('./install/settings.mts');
   const dir = fs.mkdtempSync(path.join(TMP, 'copy-'));
   const file = path.join(dir, 'settings.json');
   const cmd = (f: string) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
@@ -247,7 +247,7 @@ test('copy route: the dispatcher replaces the per-guard shell rows an older inst
 // I1 (2.1.4 audit): the shell route gained Monitor. A 2.1.3 copy-route install wired the dispatcher on
 // `Bash|PowerShell`; the update rewires it on the widened matcher, once, and keeps the user's own hook.
 test('copy route: a dispatcher wired on the old Bash|PowerShell matcher is rewired onto the Monitor route, once', () => {
-  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
+  const settings = require('./install/settings.mts') as typeof import('./install/settings.mts');
   const dir = fs.mkdtempSync(path.join(TMP, 'copy-monitor-'));
   const file = path.join(dir, 'settings.json');
   const cmd = (f: string) => `"$CLAUDE_PROJECT_DIR/.claude/hooks/${f}"`;
@@ -268,7 +268,7 @@ test('copy route: a dispatcher wired on the old Bash|PowerShell matcher is rewir
 });
 
 test('copy route: the ledger keeps the dispatcher wiring this run wrote', () => {
-  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
+  const settings = require('./install/settings.mts') as typeof import('./install/settings.mts');
   const dir = fs.mkdtempSync(path.join(TMP, 'ledger-'));
   const file = path.join(dir, 'settings.json');
   const specs = ['guard-catastrophic-rm.js::Bash|PowerShell|Monitor', 'guard-read-whole-file.js::Read'];
@@ -629,7 +629,7 @@ test('file-guards: the core entry launches ONE process per file-tool call, with 
   assert.deepStrictEqual(onFile('Glob'), ['node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/file-guards.js', 'node ${CLAUDE_PLUGIN_ROOT}/stack/hooks/instrument-tool-usage.js'], 'a Glob starts the dispatcher, which runs one guard on it');
   const group = preToolUse.find((g) => g.matcher === fg.MATCHER);
   assert.strictEqual(group?.hooks[0]?.timeout, 10 * fg.GUARDS.length, 'every guard keeps the 10s it had as its own hook');
-  assert.strictEqual((require('./install/settings.js') as typeof import('./install/settings.js')).timeoutFor('file-guards.js', 'PreToolUse'), 10 * fg.GUARDS.length);
+  assert.strictEqual((require('./install/settings.mts') as typeof import('./install/settings.mts')).timeoutFor('file-guards.js', 'PreToolUse'), 10 * fg.GUARDS.length);
 });
 
 test('the file dispatcher runs only guard-cross-project-write on a Glob', () => {
@@ -777,7 +777,7 @@ test('a stalled guard ahead of the secret guard in the manifest cannot drop its 
 });
 
 test('file-guards copy route: the dispatcher replaces the per-guard file rows an older install wrote, and a re-run changes nothing', () => {
-  const settings = require('./install/settings.js') as typeof import('./install/settings.js');
+  const settings = require('./install/settings.mts') as typeof import('./install/settings.mts');
   const fg = require(FILES);
   const dir = fs.mkdtempSync(path.join(TMP, 'fg-copy-'));
   const file = path.join(dir, 'settings.json');

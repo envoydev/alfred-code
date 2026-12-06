@@ -13,7 +13,7 @@
 // what changed; the marker's time says which changes are this turn's. Outside a git work tree, or with no
 // marker and no readable session start, nothing is this turn's and the check passes.
 // A missing compiler, a timeout or anything unreadable is a pass: this hook reports errors, it never
-// guesses them. It carries its OWN declared timeout (60s, install/settings.js HOOK_TIMEOUTS) - the one
+// guesses them. It carries its OWN declared timeout (60s, install/settings.mts HOOK_TIMEOUTS) - the one
 // documented exception to the 10s rule - and keeps its checks inside BUDGET_MS of it.
 import { spawnSync, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import fs, { existsSync, realpathSync } from 'node:fs';

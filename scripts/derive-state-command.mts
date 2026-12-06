@@ -112,7 +112,7 @@ export function deriveState({ selection, selectionText, sourceDir = REPO, market
 
     const carried = itemsOf(plugins, { placement: place });
     // No plugin carries a seat, so no seat is switched off by a deny row: an unpicked seat has no copy, and
-    // the writer only removes the rows an older install left (settings.js `removeSeatDenies`).
+    // the writer only removes the rows an older install left (settings.mts `removeSeatDenies`).
     const shipped = [...new Set(loadManifest(sourceDir).catalogs.hooks.map((row) => (row.split('::')[0] as string).replace(/\.js$/, '')))];
     // No hook line at all means every hook, exactly as the installer's copy filter reads it - a
     // selection that never reached the hooks layer answers nothing about hooks.

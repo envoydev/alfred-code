@@ -5,14 +5,14 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { envMigrations, type EnvMigrations } from './install/env-migrations.mts';
-import settings from './install/settings.js';
+import * as settings from './install/settings.mts';
 
 const require = createRequire(import.meta.url);
 
 type Env = Record<string, string>;
 type Say = (line: string) => void;
 interface ApplyOptions { catalog: string[]; migrations: EnvMigrations; log: Say; hooksAnswered?: boolean; hooksOff?: string[]; overlay?: Env; inherited?: Env; stackWrote?: () => boolean }
-// The one member of install/settings.js this file calls, typed by what the cases pass and read.
+// The one member of install/settings.mts this file calls, typed by what the cases pass and read.
 const applyEnv = settings.applyEnv as unknown as (env: Env, options: ApplyOptions) => boolean;
 
 const REAL = require(path.join(import.meta.dirname, '..', 'meta', 'migrations.json'));

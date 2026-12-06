@@ -170,9 +170,9 @@ function respellPreloads(text, core)
 /** @param {string} projectRoot @param {string | null | undefined} [scope] @returns {string} */
 function resolveDocsRoot(projectRoot, scope)
 {
-    // Required here, not at the top: settings.js pulls in derive-state.js, which a reader of this
+    // Required here, not at the top: settings.mts pulls in derive-state.js, which a reader of this
     // module alone never needs.
-    const { readBackSettings } = require('./settings.js');
+    const { readBackSettings } = require('./settings.mts');
     const { readStampScope } = require('./stamp-command.mts');
     const { stampFile } = require('./brand.mts');
     const claudeDir = path.join(projectRoot, '.claude');

@@ -20,7 +20,7 @@ import path from 'node:path';
 import copyModule from './copy.js';
 import linksModule from './links.js';
 import mcpModule from './mcp.js';
-import settingsModule from './settings.js';
+import * as settingsModule from './settings.mts';
 import * as stampModule from './stamp-command.mts';
 import workspaceModule from './workspace.js';
 import { ENUMS } from './args.mts';

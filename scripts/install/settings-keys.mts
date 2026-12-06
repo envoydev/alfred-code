@@ -1,7 +1,7 @@
 // The keyed rows of a settings file: the stack's keys of an object such as `skillOverrides`, each ledgered as
-// `<object>{<sha256 of the key>}` at the hash of its value. The array members of settings.js (`syncMembers`) are the twin.
+// `<object>{<sha256 of the key>}` at the hash of its value. The array members of settings.mts (`syncMembers`) are the twin.
 // A key already in the file with no row is the user's and is never claimed; a key whose value the user changed is theirs
-// too, kept, and its row leaves. settings.js is past its size limit, so this sits beside it and requires it only inside a function.
+// too, kept, and its row leaves. settings.mts is past its size limit, so this sits beside it and requires it only inside a function.
 
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -70,7 +70,7 @@ export function removeRowKey(data: Settings, row: string, hash: string): 'remove
 // file is written only when something changed. Returns { rows, changed, created, refused }.
 export function syncKeys({ file, objectPath, want, prior = {}, log = () => {}, note = () => {}, report = null }: { file: string, objectPath: string, want: Record<string, unknown>, prior?: Rows | undefined, log?: Log | undefined, note?: Log | undefined, report?: Report | null | undefined }): { rows: Rows, changed: boolean, created: boolean, refused?: boolean }
 {
-    const { readSettings, putFile } = require('./settings.js') as typeof import('./settings.js');
+    const { readSettings, putFile } = require('./settings.mts') as typeof import('./settings.mts');
     const mine = rowsOf(prior, objectPath);
     let data;
     let existed;
@@ -117,10 +117,10 @@ export function syncKeys({ file, objectPath, want, prior = {}, log = () => {}, n
 }
 
 // The key rows of `prior` that a run which does not sync the keys still keeps: those whose key holds the stack's value in the
-// file, or every one where the file cannot be read (the carry of settings.js `carryMemberRows`, for the rows of this file alone).
+// file, or every one where the file cannot be read (the carry of settings.mts `carryMemberRows`, for the rows of this file alone).
 export function carriedRows(file: string, prior: Rows | null | undefined): Rows
 {
-    const { readSettings } = require('./settings.js') as typeof import('./settings.js');
+    const { readSettings } = require('./settings.mts') as typeof import('./settings.mts');
     const mine = Object.fromEntries(Object.entries(prior || {}).filter(([row]) => KEY_PATH.test(row)));
     let data;
     try { ({ data } = readSettings(file)); }

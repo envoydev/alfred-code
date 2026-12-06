@@ -69,7 +69,7 @@ export function freshAt(key: unknown, dflt: number): number {
 // more, so a session the hook cannot place is never judged against a number past where the harness compacts.
 export const DEFAULT_SEED = 180000;
 export const DEFAULT_AT = freshAt('ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', DEFAULT_SEED);
-// The tier a window belongs to - the one rule the hooks and the installer's auto-compact seeding (settings.js
+// The tier a window belongs to - the one rule the hooks and the installer's auto-compact seeding (settings.mts
 // compactWindowSeeds) both read: 1M and up, 300K and up, 200K and up; under 200K, or unknown, no tier (null).
 export function tierKeyOf(window: unknown): TierKey | null {
   const w = Number(window) || 0;
@@ -94,7 +94,7 @@ export const FRESH_AT_200K = freshAt('ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', DEFA
 const FRESH_AT = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: FRESH_AT_1M, ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: FRESH_AT_300K, ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: FRESH_AT_200K };
 // COMPACT INSTEAD (the user's rulings, 2026-10-14 and 2026-10-16): ALFRED_CODE_AUTO_COMPACT=1 makes the project compact where
 // it would have been offered a fresh session - the installer seeds each model's autoCompactWindow at its tier's trigger
-// above (settings.js compactWindowSeeds), and every offer, ask, note and hold reads the gate as OFF: the switch, never a
+// above (settings.mts compactWindowSeeds), and every offer, ask, note and hold reads the gate as OFF: the switch, never a
 // tier set to 0, is what turns the fresh-session hook off. `0` (the seed) keeps the offers; anything but `1` reads as `0`.
 export const COMPACT_INSTEAD = String(envOf(process.env, 'AUTO_COMPACT') || '').trim() === '1';
 // `0` on all three tiers AND the DEFAULT (the trigger of a session with no tier) is the other whole off switch. The

@@ -101,7 +101,7 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     a `renamed` row (old -> new; a rule too since 2.1.6): update maps picks, denies, `skillOverrides` and selections by it.
     A hook too since 2026-10-20 (`renamed.hooks`, `guard-answer-length` -> `guard-answer`, and since 2026-11-22 both spellings -> `communication-reminder`, every old spelling straight to the new one, no chain): its old FILES are also in
     `retired.hooks` (copy and wiring go), and the read-back maps a copied file, the stamp's shipped list and a stored
-    `ALFRED_CODE_HOOKS_OFF` (`selection.mts readBack`), while `settings.js applyEnv` re-spells a stored off-list the walk did
+    `ALFRED_CODE_HOOKS_OFF` (`selection.mts readBack`), while `settings.mts applyEnv` re-spells a stored off-list the walk did
     not answer - left as it was, the prelude stopped matching it and a switched-off hook ran again (plugin route, measured).
     A retired PLUGIN also gets a
     `meta/retired-plugins.json` row (`retiredIn`, `addBack`): update uninstalls it only as
@@ -282,7 +282,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   3.12); leaving - configure's leave, or the parent's uninstall
   (`releaseChildren`) - first writes every value the child read through the chain into its own `.variables`
   (`keepOnLeave`, which now also copies the docs versioning), so nothing it reads changes. DOCS VERSIONING in a child
-  (the mechanism is in `repo-memory-data.md`): `settings.js childSeeds` seeds the key only for a FIRM answer that
+  (the mechanism is in `repo-memory-data.md`): `settings.mts childSeeds` seeds the key only for a FIRM answer that
   differs from the chain, `workspace.js pruneVersioningSeed` is the one remover (`versioning/rank.mts seedLeaves`: a
   stack seed at its ledger hash, off `answered-env:`; at `local` scope it is named, not removed), and a project outside
   any git repository gets no stack seed of it (a seed there leaves). The root's `refreshBelow` writes nothing into a

@@ -837,7 +837,7 @@ test('docs: a teammate\'s stamp (another checkout\'s run) still vouches for this
     assert.doesNotMatch(nth(r.outs, 2).replace(/^==> report: .*$/m, ''), /yours/);
 });
 
-// Finding 3: an empty settings.local.json is read as {} (settings.js readSettings), so docs mode is written into it.
+// Finding 3: an empty settings.local.json is read as {} (settings.mts readSettings), so docs mode is written into it.
 test('docs: an empty settings.local.json takes the row', POSIX_ONLY, () =>
 {
     const r = seedRun('install', SEL, { args: ['--memory', 'docs'], prepare: (repo) => writeLocal(repo, ''), inspect: docsInspect });

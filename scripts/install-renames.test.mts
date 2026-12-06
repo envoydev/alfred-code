@@ -16,7 +16,7 @@ import type { TestOptions } from 'node:test';
 import { loadManifest } from './install/manifest.mts';
 import library from './install/library.js';
 import * as selectionModule from './install/selection.mts';
-import settingsModule from './install/settings.js';
+import * as settingsModule from './install/settings.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
 // The JavaScript modules whose inferred types do not hold here (a default of `() => {}` reads as the only shape): the members this file uses.
@@ -1309,7 +1309,7 @@ const naming = (logs: string[], old: string) => logs.filter((l) => new RegExp(`s
 
 test('mergedOverride reads the umbrella\'s parts', () =>
 {
-    const { mergedOverride } = require('./install/settings.js') as typeof import('./install/settings.js');
+    const { mergedOverride } = require('./install/settings.mts') as typeof import('./install/settings.mts');
     const both = { 'old-a': 'off', 'old-b': 'off' };
     assert.strictEqual(mergedOverride(both, 'u', UMB).carry, false, 'part c has no spelling');
     assert.deepStrictEqual(mergedOverride(both, 'u', UMB2), { carry: true, value: 'off', olds: ['old-a', 'old-b'] });

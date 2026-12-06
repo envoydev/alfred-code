@@ -561,7 +561,7 @@ export function renamePicked(picked: Picked | null | undefined, opts: RenameOpti
 }
 
 // The read-back's VIEW of the settings: a stack seat deny under any stack spelling reads under the
-// new seat. The file itself is re-spelled by the writer (settings.js `renamed`). M1: `sharedOnly` -
+// new seat. The file itself is re-spelled by the writer (settings.mts `renamed`). M1: `sharedOnly` -
 // at local scope, the entries only settings.json holds - is a file that run never writes, so no
 // rename happens there: each gets a note, never a `renamed:` line.
 export function renameDeny(settings: Settings, opts: DenyOptions = {}): Settings

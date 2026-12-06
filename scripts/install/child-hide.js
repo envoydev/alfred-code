@@ -52,7 +52,7 @@ const skillNameOf = (key) => key.slice(key.lastIndexOf(':') + 1);
 /** @param {Ctx} ctx @returns {Record<string, unknown> | null} */
 function fileOverrides(ctx)
 {
-    const { readSettings } = require('./settings.js');
+    const { readSettings } = require('./settings.mts');
     try
     {
         const { data } = readSettings(path.join(ctx.claudeDir, 'settings.local.json'));

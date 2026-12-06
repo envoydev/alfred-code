@@ -99,7 +99,7 @@ import { isCore, rowOn, marketKey, stampFile as stampIn } from './install/brand.
 const require = createRequire(import.meta.url);
 const { parseJson } = jsonFile;
 
-type Settings = import('./install/settings.js').Settings;
+type Settings = import('./install/settings.mts').Settings;
 interface Detect
 {
     file_exists?: string;
@@ -715,10 +715,10 @@ function main(): void
     const { readStampScope } = require('./install/stamp-command.mts') as StampModule;
     const stampFile = arg('--stamp', stampIn(claudeDir).read || stampIn(claudeDir).write);
     // M4 (R54): the file this run WRITES is the before-state and what the migrations act on -
-    // settings.local.json when the stamp says local (settings.js settingsTarget). The new-item
+    // settings.local.json when the stamp says local (settings.mts settingsTarget). The new-item
     // classification reads the off-state the way Claude Code lays the two files: env key by key with
-    // the local file winning, deny combined (settings.js readBackSettings) - a local deny is off too.
-    const settingsLib = require('./install/settings.js') as typeof import('./install/settings.js');
+    // the local file winning, deny combined (settings.mts readBackSettings) - a local deny is off too.
+    const settingsLib = require('./install/settings.mts') as typeof import('./install/settings.mts');
     const stampScope = readStampScope(stampFile);
     const settingsFile = arg('--settings', accountDir ? path.join(claudeDir, 'settings.json') : settingsLib.settingsTarget(claudeDir, stampScope === 'local' ? 'local' : 'project'));
     const layered = arg('--settings') || accountDir ? null : settingsLib.readBackSettings(claudeDir, 'local');

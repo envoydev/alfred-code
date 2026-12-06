@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 interface SettingsFile { env?: Record<string, string>; hooks?: unknown; permissions?: { allow?: string[] }; [key: string]: unknown }
 interface HookState { off: string[]; local: string; hooks: string[] }
 interface HookRun extends HookState { wholeCopy: boolean; partCopy: boolean; wholeWired: boolean; partWired: boolean }
-// install/settings.js has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
+// install/settings.mts has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
 interface SettingsApi
 {
     dropEmptySharedSettings(input: { file: string; tracked: () => boolean; log?: () => void; note?: (message: string) => void }): boolean;
@@ -164,7 +164,7 @@ test('update over an unparseable settings.json: it stays untouched', POSIX_ONLY,
 test('dropEmptySharedSettings: a file that cannot be removed is named in a note and the run goes on', POSIX_ONLY, (t) =>
 {
     if (process.getuid && process.getuid() === 0) { t.skip('root removes a file from a read-only folder'); return; }
-    const settings = require('./install/settings.js') as SettingsApi;
+    const settings = require('./install/settings.mts') as SettingsApi;
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-shared-'));
     const file = path.join(folder, 'settings.json');
     fs.writeFileSync(file, '{}\n');
@@ -182,7 +182,7 @@ test('dropEmptySharedSettings: a file that cannot be removed is named in a note 
 // WRITTEN is the run's own record: a second run in the same process (a test calling main twice) starts with none.
 test('dropEmptySharedSettings: a write of an earlier run in the same process is not this run\'s change', () =>
 {
-    const settings = require('./install/settings.js') as SettingsApi;
+    const settings = require('./install/settings.mts') as SettingsApi;
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-shared-'));
     const file = path.join(folder, 'settings.json');
     try
