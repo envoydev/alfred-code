@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // PreToolUse gate (matchers: Write + Edit + NotebookEdit + Bash + Read + Grep + Glob, and a filesystem server's four write
 // tools under any registration name - SYS-02, below): a session belongs to ONE
@@ -57,14 +58,29 @@ const fs = require('fs');
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.js envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
+/** @param {Env} [env] @returns {string} */
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 const os = require('os');
 const path = require('path');
 
+/** @typedef {NodeJS.ProcessEnv} Env */
+/** @typedef {{ tool_name?: string | undefined, tool_input?: Record<string, unknown> | null | undefined, cwd?: string | undefined, hook_event_name?: string | undefined, agent_id?: string | undefined, tool_use_id?: string | undefined, session_id?: string | undefined, transcript_path?: string | undefined }} Payload */
+/**
+ * @typedef {object} Prelude
+ * @property {(input: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => unknown} askOrBlock
+ * @property {(input: Payload, decision: unknown) => number} blockExitCode
+ * @property {() => object} verdictFields
+ */
+/** @typedef {{ tool: string | undefined, path: string, search: boolean }} ReadHit */
+/** @typedef {{ dir: string, root: string }} MemberMemory */
+/** @typedef {{ members: MemberMemory[], own: string[] }} MemoryDirs */
+/** @typedef {typeof import('./cross-read.mjs')} CrossRead */
+
 // STACK HOOK GATES - they live in hook-prelude.js, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
+/** @type {(env: Env, suffix: string) => string | undefined} */
 let envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 // The stand-downs are read here and applied as PLUGIN-ONLY mode (THE INSTALLED PLUGINS' OWN CODE, below): every project
 // runs one installed copy of the guards, so a write into it is judged under every stand-down - a repo never set up, the
@@ -85,6 +101,7 @@ if (require.main === module) {
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (twin) process.exit(0);
 }
+/** @type {Payload} */
 let payload;
 try {
   payload = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -126,6 +143,7 @@ const INTERPRETER_PATH_WHAT = 'call on a path';
 // What the shell command reads past the boundary (THE READ HALF, below), kept until the call's own verdict: a block of the
 // write half takes it into its prompt (`blockCall`), and a call nothing else blocked asks for it when it exits. Declared
 // here, above the exit wrapper, which runs on every exit - the ones before the shell section too.
+/** @type {ReadHit[] | null} */
 let readHits = null;
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -137,8 +155,9 @@ let readHits = null;
 // telemetry never changes the verdict and never throws.
 (() => {
   let last = '';
-  const w = process.stderr.write.bind(process.stderr);
-  process.stderr.write = (chunk, ...rest) => { last = String(chunk); return w(chunk, ...rest); };
+  const w = /** @type {(chunk: string | Uint8Array, ...rest: unknown[]) => boolean} */ (/** @type {unknown} */ (process.stderr.write.bind(process.stderr)));
+  process.stderr.write = /** @type {typeof process.stderr.write} */ (/** @type {unknown} */ ((/** @type {string | Uint8Array} */ chunk, /** @type {unknown[]} */ ...rest) => { last = String(chunk); return w(chunk, ...rest); }));
+  /** @type {typeof process.exit} */
   const exit = process.exit.bind(process);
   process.exit = (code) => {
     if (code === 0 && !global.BLOCK_VERDICT && readHits && readHits.length) {
@@ -165,13 +184,13 @@ let readHits = null;
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
-          reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0].slice(0, 200),
+          reason: (global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0]?.slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return require('./hook-prelude.js').verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -180,10 +199,12 @@ let readHits = null;
 })();
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
+/** @param {Payload} input @param {string} cls @param {string} text @param {string} [route] @returns {never} */
 function blockCall(input, cls, text, route) {
+  // @ts-expect-error - crossRead is null only without cross-read.mts, and readHits is set only while it is loaded (readHalfOff); a guard here would add a branch the old code never took
   if (readHits && readHits.length) { text = crossRead.joinRead(text, readPrompt(readHits)); readHits = null; }
   let code = 2;
-  try { const p = require('./hook-prelude.js'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
+  try { const p = /** @type {Prelude} */ (/** @type {unknown} */ (require('./hook-prelude.js'))); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -192,6 +213,7 @@ function blockCall(input, cls, text, route) {
 // manual wiring, a test - the nearest ancestor of the session cwd holding a .git is the root,
 // because the cwd itself may be a SUBDIRECTORY the session cd-ed into, and taking that as the
 // root called the project's own sibling folder 'outside' (reproduced).
+/** @param {string} dir @returns {string | null} */
 function nearestRepoRoot(dir) {
   let d = path.resolve(dir);
   for (let i = 0; i < 64; i++) {
@@ -218,46 +240,54 @@ if (!root || !fs.existsSync(root)) process.exit(0); // no resolvable root - noth
 // the drive form before ANY resolution. Off Windows that same spelling is a real POSIX path and is
 // never touched.
 // The translation is shell-writes.js's one home (2.1.5 M8); without the module a path is taken as written.
+/** @type {(p: unknown) => string} */
 let nativePath = (p) => String(p);
+/** @type {((p: unknown, anchor?: string | null) => string) | null} */
 let resolveOn = null;
 try { ({ resolveOn, nativePath } = require(path.join(__dirname, 'shell-writes.js'))); } catch { /* an install without it */ }
 // The NATIVE realpath returns the on-disk letter case (and a Windows 8.3 short name in full); the JS one keeps
 // the case it is given, so `c:\...\proj\x.ts` against a root spelled `C:\...` read as outside (2.1.5 M9). A path
 // that does not exist yet has no on-disk case, so on win32 the compare below folds case as well.
+/** @param {string} p @returns {string} */
 const real = (p) => { try { return (fs.realpathSync.native || fs.realpathSync)(p); } catch { return path.resolve(p); } };
+/** @param {unknown} p @returns {string} */
 const fold = (p) => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
 // Memoised for the run: allowed() resolves a target, then inside() resolves it again against the root and every
 // allowance - about ten climbs of existsSync plus a native realpath per write, and a 245KB chain of cd steps cost 8s
 // of CPU on Windows, where each of those calls is slow (2.1.7, the windows-2025 job). Nothing on disk changes while
 // the hook judges a command that has not run.
+/** @type {Map<string, string>} */
 const realishSeen = new Map();
+/** @type {Map<string, string | null>} */
 const realExisting = new Map(); // a folder -> its real path, or null when it does not exist
 // The climb reads the cache first and touches the disk top-down from the deepest folder it already knows: a folder
 // that does not exist has no children, so `cd pkg9 && cp a b9` costs one existsSync, never one per level.
+/** @param {string} p @returns {string} */
 function realish(p) {
   const key = String(p);
-  if (realishSeen.has(key)) return realishSeen.get(key);
+  if (realishSeen.has(key)) return /** @type {string} */ (realishSeen.get(key));
   // `/` from a C: project is C:\, whatever drive this hook process started on (shell-writes.js resolveOn)
   const abs = resolveOn ? resolveOn(p, ROOT) : path.resolve(nativePath(p));
   const chain = [abs]; // abs, its parent, ... up to the deepest folder the cache knows EXISTS, or the filesystem root
+  /** @param {string} d */
   const knownReal = (d) => realExisting.has(d) && realExisting.get(d) !== null;
-  for (let i = 0; i < 64 && !knownReal(chain[chain.length - 1]); i++) {
-    const up = path.dirname(chain[chain.length - 1]);
+  for (let i = 0; i < 64 && !knownReal(/** @type {string} */ (chain[chain.length - 1])); i++) {
+    const up = path.dirname(/** @type {string} */ (chain[chain.length - 1]));
     if (up === chain[chain.length - 1]) break;
     chain.push(up);
   }
   let out = null;
   let known = -1; // the index in `chain` of the deepest folder found to exist
   for (let i = chain.length - 1; i >= 0; i--) {
-    const dir = chain[i];
+    const dir = /** @type {string} */ (chain[i]);
     if (!realExisting.has(dir)) realExisting.set(dir, fs.existsSync(dir) ? real(dir) : null);
     if (realExisting.get(dir) === null) {
-      for (let j = i - 1; j >= 0; j--) realExisting.set(chain[j], null); // below a missing folder nothing exists
+      for (let j = i - 1; j >= 0; j--) realExisting.set(/** @type {string} */ (chain[j]), null); // below a missing folder nothing exists
       break;
     }
     known = i;
   }
-  if (known >= 0) out = path.join(realExisting.get(chain[known]), ...chain.slice(0, known).reverse().map((d) => path.basename(d)));
+  if (known >= 0) out = path.join(/** @type {string} */ (realExisting.get(/** @type {string} */ (chain[known]))), ...chain.slice(0, known).reverse().map((d) => path.basename(d)));
   if (out === null) out = abs;
   realishSeen.set(key, out);
   return out;
@@ -267,6 +297,7 @@ const HOME = os.homedir() || '';
 // `~\\x` is the Windows spelling of the same thing, and ALFRED_CODE_ALLOW_WRITE_OUTSIDE is
 // where a user writes one by hand - unexpanded, the allowance stays a literal `~...` string,
 // matches no path, and the tree the project genuinely owns is blocked (measured on windows-latest).
+/** @param {string} p @returns {string} */
 const expandTilde = (p) => (p === '~' || p.startsWith('~/') || (process.platform === 'win32' && p.startsWith('~\\')))
   && HOME ? path.join(HOME, p.slice(1)) : p;
 
@@ -282,15 +313,16 @@ const expandTilde = (p) => (p === '~' || p.startsWith('~/') || (process.platform
 // scratch root (/tmp/claude-<uid>) is listed on its own so a project kept under /tmp, which drops /tmp itself by the
 // containment rule below, can still write it (audit 2026-10-08 row 37).
 const UID = typeof process.getuid === 'function' ? process.getuid() : null;
-const allowRoots = [
+const allowRoots = /** @type {string[]} */ ([
   os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/dev',
   ...(UID != null ? [`/tmp/claude-${UID}`, `/private/tmp/claude-${UID}`] : []),
   envOf(process.env, 'HOOK_LOG_DIR'),
   ...(HOME ? [path.join(HOME, '.claude')] : []),
   process.env.CLAUDE_CONFIG_DIR || '',
   ...(envOf(process.env, 'ALLOW_WRITE_OUTSIDE') || '').split(path.delimiter).map((s) => s.trim()),
-].filter(Boolean).map(expandTilde).map(realish);
+].filter(Boolean)).map(expandTilde).map(realish);
 
+/** @param {string} target @param {string} dir @returns {boolean} */
 function inside(target, dir) {
   const t = fold(realish(target));
   const d = fold(dir);
@@ -306,6 +338,7 @@ const effectiveAllow = allowRoots.filter((d) => !inside(ROOT, d));
 const SESSION_ID = typeof payload.session_id === 'string' && /^[\w-]+$/.test(payload.session_id) ? payload.session_id : null;
 const droppedScratch = UID == null ? [] : [`/tmp/claude-${UID}`, `/private/tmp/claude-${UID}`].map(realish)
   .filter((s) => !effectiveAllow.some((d) => fold(d) === fold(s)));
+/** @param {string} target @returns {boolean} */
 function sessionScratchAllowed(target) {
   if (!SESSION_ID) return false;
   const t = realish(target);
@@ -318,6 +351,7 @@ function sessionScratchAllowed(target) {
 }
 // ALFRED_CODE_ALLOW_WRITE_OUTSIDE is the permanent lever for a tree the project owns. A block asks the user through the
 // permission prompt each time it fires (hook-prelude.js askOrBlock); nothing the user typed or answered opens it.
+/** @type {typeof import('./layout.js') | null} */
 let layout = null;
 try { layout = require('./layout.js'); } catch { /* an older copy route: no layout reader */ }
 // ~/.claude-<name> account dirs (a second account's CLAUDE_CONFIG_DIR) are siblings of ~/.claude, matched by prefix.
@@ -331,6 +365,7 @@ const spaceOk = spacePrefix && !fold(ROOT).startsWith(fold(spacePrefix));
 // ended in the worktree's removal - 569.1k). Judged from the files git itself writes, no git call: the nearest folder
 // holding `.git` above the target, its `.git` FILE's `gitdir:` line, and that gitdir's `commondir` - the common git dir
 // must be this ROOT's own.
+/** @param {string} dir @returns {string | null} */
 function commonGitDir(dir) {
   try {
     const dotGit = path.join(dir, '.git');
@@ -344,6 +379,7 @@ function commonGitDir(dir) {
     return fold(real(common));
   } catch { return null; }
 }
+/** @param {string} p @returns {string | null} */
 function gitTopOf(p) {
   let dir = p;
   for (let i = 0; i < 64; i++) {
@@ -354,7 +390,9 @@ function gitTopOf(p) {
   }
   return null;
 }
+/** @type {string | null | undefined} */
 let rootCommon;
+/** @param {string} t @returns {boolean} */
 function sameRepoWorktree(t) {
   if (rootCommon === undefined) { const top = gitTopOf(ROOT); rootCommon = top ? commonGitDir(top) : null; }
   if (!rootCommon) return false;
@@ -365,7 +403,9 @@ function sameRepoWorktree(t) {
 // characters the one `-<hash>` folder Claude Code names for it (R068; on Windows every `<first 200>-*` match) - so it is
 // judged before the account-dir allowance that holds it. A folder that is also one of this
 // project's own (a shared account-level value) is its own memory, and so is one of its own nested inside a member's.
+/** @type {MemoryDirs | undefined} */
 let memoryDirs;
+/** @returns {MemoryDirs} */
 function memoryOf() {
   if (memoryDirs !== undefined) return memoryDirs;
   memoryDirs = { members: [], own: [] };
@@ -373,6 +413,7 @@ function memoryOf() {
     if (!layout || typeof layout.memoryDirsOf !== 'function' || !layout.workspaceOn({ env: process.env, projectRoot: ROOT })) return memoryDirs;
     const own = layout.memoryDirsOf(ROOT).map(realish);
     const ownKeys = new Set(own.map(fold));
+    /** @type {MemberMemory[]} */
     const members = [];
     for (const m of layout.workspaceChain(layout.chainProjectOf(ROOT)).members) {
       for (const d of layout.memoryDirsOf(m.root)) {
@@ -388,14 +429,16 @@ function memoryOf() {
 // The session's boundary past its own project: the top member of its workspace chain, or null in no workspace (the
 // switch off, a parent that does not point back, a record that cannot be read, a top member that holds the home folder -
 // each leaves the project as the boundary).
+/** @type {string | null | undefined} */
 let boundary;
+/** @returns {string | null} */
 function workspaceTop() {
   if (boundary !== undefined) return boundary;
   boundary = null;
   try {
     if (!layout || typeof layout.workspaceChain !== 'function' || !layout.workspaceOn({ env: process.env, projectRoot: ROOT })) return boundary;
     const { members } = layout.workspaceChain(layout.chainProjectOf(ROOT));
-    const top = members.length ? realish(members[members.length - 1].root) : null;
+    const top = members.length ? realish(/** @type {{ root: string }} */ (members[members.length - 1]).root) : null;
     if (top && !(HOME && inside(HOME, top))) boundary = top; // a top holding the home folder opens nothing
   } catch { boundary = null; }
   return boundary;
@@ -405,7 +448,9 @@ const SEAT = Boolean(payload.agent_id);
 // Member memory is compared case-folded on darwin too (R071): realish fixes the case only of a folder that exists, and
 // APFS opens either spelling, so `-ROOT/memory` reached a member's folder not made yet. Only this deny side folds there -
 // an allowance folded on a case-sensitive volume would open a sibling.
+/** @param {unknown} p @returns {string} */
 const memFold = (p) => (process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p));
+/** @param {string} target @param {string} dir @returns {boolean} */
 const memInside = (target, dir) => {
   const t = memFold(realish(target));
   const d = memFold(dir);
@@ -415,26 +460,32 @@ const memInside = (target, dir) => {
 // order (`*` and `?` within a segment, a `[...]` class) until the folder's run out, the rest anything - and a `**`
 // segment (bash globstar) matches any number of folders, none included (final review m5: it counted as one).
 const GLOB_CHAR = /[*?[]/;
+/** @param {string} seg @returns {RegExp} */
 const segGlob = (seg) => new RegExp(`^${seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`, 's');
+/** @param {string} target @param {string} dir @returns {boolean} */
 function globReaches(target, dir) {
   const t = memFold(realish(target)).split(path.sep);
   const d = memFold(dir).split(path.sep);
+  /** @type {Map<number, boolean>} */
   const seen = new Map();
+  /** @param {string} pat @param {string} seg @returns {boolean} */
   const segMatch = (pat, seg) => {
     if (!GLOB_CHAR.test(pat)) return pat === seg;
     try { return segGlob(pat).test(seg); } catch { return true; }
   };
+  /** @param {number} i @param {number} j @returns {boolean} */
   const reach = (i, j) => {
     if (j === d.length) return true;
     if (i === t.length) return false;
     const key = i * (d.length + 1) + j;
-    if (seen.has(key)) return seen.get(key);
-    const ok = t[i] === '**' ? reach(i + 1, j) || reach(i, j + 1) : segMatch(t[i], d[j]) && reach(i + 1, j + 1);
+    if (seen.has(key)) return /** @type {boolean} */ (seen.get(key));
+    const ok = t[i] === '**' ? reach(i + 1, j) || reach(i, j + 1) : segMatch(/** @type {string} */ (t[i]), /** @type {string} */ (d[j])) && reach(i + 1, j + 1);
     seen.set(key, ok);
     return ok;
   };
   return reach(0, 0);
 }
+/** @param {string} t @returns {MemberMemory | null} */
 function memberMemory(t) {
   const { members, own } = memoryOf();
   const hit = members.find((m) => memInside(t, m.dir)) || (GLOB_CHAR.test(String(t)) && members.find((m) => globReaches(t, m.dir)));
@@ -448,6 +499,7 @@ function memberMemory(t) {
 // = a plain file in a real `.claude` and git answering 'no match' (exit 1) with no inherited GIT_* variable steering it;
 // a tracked or staged file, no git or a timeout trusts nothing. Asked only when that file holds a valid setting the
 // managed ones do not override.
+/** @param {string} file @returns {boolean} */
 function untrackedLocal(file) {
   const dir = path.dirname(file);
   const claude = fs.lstatSync(dir, { throwIfNoEntry: false });
@@ -457,7 +509,9 @@ function untrackedLocal(file) {
 }
 // The memory folder the user's own settings name (real path), asked once: the write half's ownMemory and the read half's
 // trustedReadMemory both read it, and each ask can start git.
+/** @type {string | null | undefined} */
 let memoryFolder;
+/** @returns {string | null} */
 function trustedMemoryFolder() {
   if (memoryFolder === undefined) {
     memoryFolder = null;
@@ -468,10 +522,12 @@ function trustedMemoryFolder() {
   }
   return memoryFolder;
 }
+/** @param {string} t @returns {boolean} */
 function ownMemory(t) {
   const dir = trustedMemoryFolder();
   return dir !== null && !inside(ROOT, dir) && !(HOME && inside(HOME, dir)) && inside(t, dir);
 }
+/** @param {string} what @param {string} shown @param {MemberMemory} hit */
 function memoryBlock(what, shown, hit) {
   global.BLOCK_DETAIL = { branch: 'ancestor-memory' };
   const { own } = memoryOf();
@@ -505,7 +561,9 @@ const PLUGIN_STATE = 'data';
 // the marketplaces, the store, the registries and any name Claude Code adds later still ask.
 const CORE_NAME = (() => { try { return require('./hook-prelude.js').CORE_PLUGIN; } catch { return 'alfred-code'; } })();
 const CLAUDE_OWNED = new Set(['cache', 'marketplaces', 'data', 'store', 'synced', 'repos', '.trash'].map(fold));
+/** @type {Map<string, Set<string>>} */
 const installedNames = new Map();
+/** @param {string} tree @param {string} t @returns {boolean} */
 function pluginsOwnFolder(tree, t) {
   if (!inside(t, tree) || fold(t) === fold(tree)) return false;
   const first = t.slice(tree.length).split(path.sep).filter(Boolean)[0] || '';
@@ -520,9 +578,10 @@ function pluginsOwnFolder(tree, t) {
     } catch { /* no readable registry: no plugin's folder passes */ }
     installedNames.set(tree, names);
   }
-  return installedNames.get(tree).has(name);
+  return /** @type {Set<string>} */ (installedNames.get(tree)).has(name);
 }
 // The carved tree `t` (realish) lies in, or null.
+/** @param {string} t @returns {string | null} */
 function pluginTree(t) {
   for (const p of PLUGIN_TREES) if (inside(t, p) && !inside(t, path.join(p, PLUGIN_STATE))) return pluginsOwnFolder(p, t) ? null : p;
   if (spacePrefix && fold(t).startsWith(fold(spacePrefix))) {
@@ -535,6 +594,7 @@ function pluginTree(t) {
 }
 // The carved tree a REMOVAL of `t` takes with it: `t` holds one (`rm -rf ~/.claude`, `rm -rf ~/.claude-work`, a folder
 // above every `~/.claude-<name>`), or lies in one.
+/** @param {string} t @returns {string | null} */
 function pluginTreeRemoved(t) {
   // only a tree that exists: a home with no plugins folder holds no plugin code to lose
   const held = [...PLUGIN_TREES, ...(PLUGIN_ROOT ? [PLUGIN_ROOT] : [])].find((p) => inside(p, t) && fs.existsSync(p));
@@ -547,6 +607,7 @@ function pluginTreeRemoved(t) {
     if (name && !name.includes(path.sep) && fs.existsSync(path.join(t, 'plugins'))) return spacePrefix + name + path.sep + 'plugins';
     if (fp.startsWith(fold(t.endsWith(path.sep) ? t : t + path.sep))) {
       // a folder above them all: the first `~/.claude-<name>/plugins` that exists
+      /** @type {string[]} */
       let names = [];
       try { names = fs.readdirSync(path.dirname(spacePrefix)); } catch { names = []; }
       const base = path.basename(spacePrefix);
@@ -557,7 +618,9 @@ function pluginTreeRemoved(t) {
   return pluginTree(t);
 }
 // Whether the user's own allowances open `t` inside a carved tree.
+/** @param {string} t @param {string} tree @returns {boolean} */
 const pluginOpened = (t, tree) => OWN_ALLOW.some((d) => inside(t, d) && inside(d, tree));
+/** @param {string} target @returns {boolean} */
 function allowed(target) {
   const t = realish(target);
   if (inside(t, ROOT)) return true;
@@ -589,6 +652,7 @@ const RECORD_FILE = /\.jsonl$/i;
 const RECORDS_NEAR_ROOT = !!((TRANSCRIPT && inside(TRANSCRIPT, ROOT)) || (PROJECTS_DIR && (inside(PROJECTS_DIR, ROOT) || inside(ROOT, PROJECTS_DIR))));
 // Whether removing a folder removes a record: the payload's own transcript under it, or a `.jsonl` under projects/ - a
 // bounded walk (5,000 entries), past which it is taken to hold one.
+/** @param {string} dir @returns {boolean} */
 function holdsRecord(dir) {
   if (TRANSCRIPT && inside(TRANSCRIPT, dir)) return true;
   if (!PROJECTS_DIR) return false;
@@ -597,7 +661,8 @@ function holdsRecord(dir) {
   const stack = [start];
   let seen = 0;
   while (stack.length) {
-    const d = stack.pop();
+    const d = /** @type {string} */ (stack.pop());
+    /** @type {import('fs').Dirent[]} */
     let entries = [];
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
@@ -609,6 +674,7 @@ function holdsRecord(dir) {
   return false;
 }
 // A copy or move INTO a folder lands on `<folder>/<name>`: a record when the folder holds one directly.
+/** @param {string} dir @returns {boolean} */
 function intoRecords(dir) {
   if (TRANSCRIPT && fold(path.dirname(TRANSCRIPT)) === fold(dir)) return true;
   if (!PROJECTS_DIR || !inside(dir, PROJECTS_DIR)) return false;
@@ -616,8 +682,10 @@ function intoRecords(dir) {
 }
 // What a target does to a record: `remove` (rm, rmdir, a move's source, PowerShell's remove and move), `into` (a copy or
 // move destination) or a plain write.
+/** @param {string} what @param {unknown} [verb] @returns {'into' | 'remove' | null} */
 const recordKind = (what, verb) => (what === 'a copy/move destination' ? 'into'
   : what === 'a move OUT of another project' || /^(?:rm|rmdir|rimraf|move-item|mi|move)$/i.test(String(verb || '')) ? 'remove' : null);
+/** @param {string} target @param {string | null} kind @returns {string | null} */
 function recordAt(target, kind) {
   const t = realish(target);
   if (TRANSCRIPT && fold(t) === fold(TRANSCRIPT)) return t;
@@ -626,6 +694,7 @@ function recordAt(target, kind) {
   if (kind === 'into' && intoRecords(t)) return t;
   return null;
 }
+/** @param {string} what @param {string} shown */
 function recordBlock(what, shown) {
   global.BLOCK_DETAIL = { branch: 'transcript' };
   blockCall(payload, 'critical',
@@ -643,6 +712,7 @@ const SHELL_CWD = (() => {
   const c = typeof payload.cwd === 'string' && payload.cwd ? nativePath(payload.cwd) : '';
   return c && path.isAbsolute(c) && fs.existsSync(c) ? real(c) : ROOT;
 })();
+/** @param {string} p @param {string | null | undefined} [base] @returns {string} */
 function resolveTarget(p, base) {
   const n = nativePath(p);
   if (path.isAbsolute(n)) return n;
@@ -653,8 +723,11 @@ function resolveTarget(p, base) {
 const docsRoot = docsRootEnv();
 // Name the other PROJECT, not the file: its repo root when one is findable (the nearest
 // ancestor holding a .git), else the first path segment that diverges from this project.
+/** @type {Map<string, boolean>} */
 const gitAt = new Map(); // a folder -> whether it holds a .git, for the run
-const holdsGit = (dir) => { if (!gitAt.has(dir)) gitAt.set(dir, fs.existsSync(path.join(dir, '.git'))); return gitAt.get(dir); };
+/** @param {string} dir @returns {boolean} */
+const holdsGit = (dir) => { if (!gitAt.has(dir)) gitAt.set(dir, fs.existsSync(path.join(dir, '.git'))); return /** @type {boolean} */ (gitAt.get(dir)); };
+/** @param {string} target @returns {string} */
 function otherProjectName(target) {
   let dir = path.dirname(realish(target));
   for (let i = 0; i < 64; i++) {
@@ -679,6 +752,7 @@ function otherProjectName(target) {
 // `shown` is the token the session wrote (or the resolved path after a cd); `abs` is where it lands.
 // The plugins-tree denial: no hand-off card (the tree is no project), dropping the change recommended.
 // What a subagent is told past the boundary: a refusal that names what to report; the prompt asks the user where one can answer, and nothing the session was allowed opens it.
+/** @param {string} what @param {string} shown @param {string} where @param {string} report */
 function seatRefusal(what, shown, where, report) {
   blockCall(payload, 'critical',
     `Blocked: ${what} targets '${shown}', ${where}. A subagent never writes outside its session's\n` +
@@ -686,6 +760,7 @@ function seatRefusal(what, shown, where, report) {
     `say in your result ${report} - the main session hands it off or asks the user.`,
   );
 }
+/** @param {string} what @param {string} shown @param {string} tree */
 function pluginBlock(what, shown, tree) {
   global.BLOCK_DETAIL = { branch: 'plugin-code' };
   if (SEAT) seatRefusal(what, shown, `inside ${tree} - the installed plugins' own code and registries`, 'what you meant to change and where its source lives');
@@ -697,6 +772,7 @@ function pluginBlock(what, shown, tree) {
   );
 }
 // A removal outside the project that takes a carved tree with it (`rm -rf ~/.claude`, a move of a folder holding the cache).
+/** @param {string} abs @param {string} what @param {string} shown */
 function judgeRemoval(abs, what, shown) {
   const t = realish(abs);
   if (inside(t, ROOT)) return;
@@ -706,6 +782,7 @@ function judgeRemoval(abs, what, shown) {
 // R171: the memory folder an old start-folder settings.local.json names (Claude Code 2.1.211+ keeps the file at the
 // repository root): the guard trusts only the root file, so the denial names the move instead of the cross-project ask -
 // never for a file the repository supplies (untrackedLocal says no), and a removal where the root file sets its own key.
+/** @param {string} what @param {string} shown @param {string} abs */
 function staleLocalBlock(what, shown, abs) {
   let stale = null;
   try { stale = layout && typeof layout.staleLocalMemory === 'function' ? layout.staleLocalMemory(ROOT, { tracked: (f) => !untrackedLocal(f) }) : null; } catch { stale = null; }
@@ -722,6 +799,7 @@ function staleLocalBlock(what, shown, abs) {
       : `move the autoMemoryDirectory key into ${stale.rootFile}, remove it from ${stale.file}, then retry`,
   );
 }
+/** @param {string} what @param {string} shown @param {string} [abs] */
 function block(what, shown, abs = shown) {
   staleLocalBlock(what, shown, abs);
   const hit = memberMemory(realish(abs));
@@ -761,6 +839,8 @@ const tool = payload.tool_name;
 // this half off alone; every stand-down of the guard turns it off too.
 // The pure parts - the named values, the glob prefix, the first-segment test and the prompt text - are `cross-read.mts`
 // (HOOK_MODULES); a copy without it reads nothing past the boundary, as an older copy route did.
+// CrossRead names the module by its .mjs spelling, which resolves to it.
+/** @type {CrossRead | null} */
 let crossRead = null;
 try { crossRead = require('./cross-read.mts'); } catch { /* an older copy route: no read half */ }
 // HOME as a real path; a filesystem root (HOME=/) is no home, since every system path would be in the zone.
@@ -779,6 +859,7 @@ function readHalfOff() {
 const readBoundary = () => workspaceTop() || ROOT;
 // A path is the project's when it, or any folder on its way, resolves inside the boundary: judged AS WRITTEN first, so a
 // `node_modules/<dep>` linked to a sibling stays the project's, then by its real path.
+/** @param {string} abs @param {string} boundary @returns {boolean} */
 function reachesBoundary(abs, boundary) {
   if (inside(abs, boundary)) return true;
   const { root: top } = path.parse(abs);
@@ -791,7 +872,9 @@ function reachesBoundary(abs, boundary) {
 }
 // The roots of the session's workspace tree - this project, the chain above it and every member those records list -
 // bounded, and this project alone while the workspace is off.
+/** @type {string[] | undefined} */
 let workspaceRootList;
+/** @returns {string[]} */
 function workspaceRoots() {
   if (workspaceRootList) return workspaceRootList;
   workspaceRootList = [ROOT];
@@ -801,10 +884,10 @@ function workspaceRoots() {
     const queue = [ROOT, ...layout.workspaceChain(layout.chainProjectOf(ROOT)).members.map((m) => m.root)];
     const seen = new Set(queue.map((r) => fold(realish(r))));
     for (let i = 0; i < queue.length && queue.length < 64; i++) {
-      const read = files.readRecord(path.join(queue[i], ...layout.dataRootOf(queue[i]).split('/')));
+      const read = files.readRecord(path.join(/** @type {string} */ (queue[i]), ...layout.dataRootOf(/** @type {string} */ (queue[i])).split('/')));
       if (read.state !== 'ok') continue;
       for (const child of files.viewOf(read.record).children) {
-        const dir = realish(path.join(queue[i], ...child.split('/')));
+        const dir = realish(path.join(/** @type {string} */ (queue[i]), ...child.split('/')));
         if (!seen.has(fold(dir))) { seen.add(fold(dir)); queue.push(dir); }
       }
     }
@@ -822,7 +905,9 @@ function transcriptProjectKey() {
   return CONFIG_DIRS.some((account) => fold(path.join(account, 'projects')) === fold(parent)) ? path.basename(folder) : null;
 }
 // The memory-folder keys that are this project's or a workspace member's: the folder directly under `projects/`.
+/** @type {Set<string> | undefined} */
 let memoryKeyList;
+/** @returns {Set<string>} */
 function ownMemoryKeys() {
   if (memoryKeyList) return memoryKeyList;
   memoryKeyList = new Set();
@@ -832,12 +917,14 @@ function ownMemoryKeys() {
   if (launchKey) memoryKeyList.add(memFold(launchKey));
   try {
     for (const root of workspaceRoots())
+      // @ts-expect-error - layout is null only without layout.js, and the TypeError that gives is caught below: no layout reader, the keys read so far
       for (const dir of [...layout.memoryDirsOf(root), ...layout.defaultMemoryDirs(root)]) memoryKeyList.add(memFold(path.basename(path.dirname(dir))));
   } catch { /* no layout reader: the keys read so far */ }
   return memoryKeyList;
 }
 // The memory folder the user's own settings name under HOME (the write half's ownMemory refuses only a folder that holds the project or is HOME or above): the read half
 // opens it when it is not HOME and holds neither this project nor a member.
+/** @param {string} t @returns {boolean} */
 function trustedReadMemory(t) {
   const dir = trustedMemoryFolder();
   if (dir === null || !inside(dir, HOME_REAL) || fold(dir) === fold(HOME_REAL)) return false;
@@ -846,7 +933,9 @@ function trustedReadMemory(t) {
 // The directories the user granted Claude Code, read once: from the account settings file only. One that holds the home
 // folder opens nothing, as a plugin root that holds it does not, and neither does one that holds an account dir's `projects/`
 // (the account folder itself): other projects' transcripts and memory stay behind their own ask.
+/** @type {string[] | undefined} */
 let grantedDirList;
+/** @returns {string[]} */
 function grantedDirs() {
   if (grantedDirList) return grantedDirList;
   grantedDirList = [];
@@ -856,10 +945,12 @@ function grantedDirs() {
   } catch { /* fail closed: nothing opened */ }
   return grantedDirList;
 }
+/** @param {string} t @param {string} account @returns {boolean} */
 function foreignProjectFolder(t, account) {
   const [first, key] = path.relative(account, t).split(path.sep);
   return memFold(first) === 'projects' && (!key || !ownMemoryKeys().has(memFold(key)));
 }
+/** @param {string} absAsWritten @returns {boolean} */
 function inReadZone(absAsWritten) {
   if (!HOME_REAL) return false;
   const abs = resolveTarget(String(absAsWritten), ROOT);
@@ -872,22 +963,28 @@ function inReadZone(absAsWritten) {
   if (PLUGIN_ROOT && !inside(HOME_REAL, PLUGIN_ROOT) && inside(t, PLUGIN_ROOT)) return false;
   // The tests that need no git and no settings file first; the worktree and memory checks only for a path still in the zone.
   const account = CONFIG_DIRS.find((d) => inside(t, d));
+  // @ts-expect-error - crossRead is null only without cross-read.mts, and the read half is off then (readHalfOff), so inReadZone is never called
   if (account ? !foreignProjectFolder(t, account) : crossRead.firstSegmentApart(path.relative(HOME_REAL, t).split(path.sep), process.platform)) return false;
   return !(sameRepoWorktree(t) || ownMemory(t) || trustedReadMemory(t) || (!account && grantedDirs().some((d) => inside(t, d))));
 }
 // HOME or any folder above it, or a folder that holds an account dir's `projects/` (the account dir itself, or a folder
 // above it under HOME): a search from there reaches every other project's memory.
+/** @param {string} abs @returns {boolean} */
 function searchRootInZone(abs) {
   if (!HOME_REAL) return false;
   const resolved = resolveTarget(String(abs), ROOT);
   const real = realish(resolved);
+  /** @param {string} account */
   const reachesProjects = (account) => inside(path.join(account, 'projects'), real) && (fold(real) === fold(account) || inside(real, HOME_REAL));
   return (inside(HOME_REAL, real) || CONFIG_DIRS.some(reachesProjects)) && !reachesBoundary(resolved, readBoundary());
 }
+/** @param {unknown} value @returns {string | null} */
 const readWord = (value) => (typeof value === 'string' && value.trim() ? value : null);
 // What a Read, Grep or Glob reaches: [{ tool, path, search }] for each root past the boundary. Grep and Glob search from
 // `path`, else the working directory; a Glob pattern that leads with a path adds its fixed prefix.
+/** @returns {ReadHit[]} */
 function readHitsOf() {
+  /** @type {string[]} */
   const roots = [];
   if (tool === 'Read') {
     const file = readWord(input.file_path);
@@ -895,9 +992,11 @@ function readHitsOf() {
   } else {
     const dir = readWord(input.path);
     roots.push(resolveTarget(dir ? expandTilde(dir) : SHELL_CWD, SHELL_CWD));
+    // @ts-expect-error - crossRead is null only with the read half off (readHalfOff); input.pattern is a string once readWord accepts it, which the type cannot see
     const prefix = tool === 'Glob' && readWord(input.pattern) ? crossRead.globPrefix(input.pattern) : '';
     if (prefix) roots.push(resolveTarget(expandTilde(prefix), roots[0]));
   }
+  /** @type {ReadHit[]} */
   const hits = [];
   for (const abs of new Set(roots)) {
     const search = tool !== 'Read' && searchRootInZone(abs);
@@ -906,13 +1005,18 @@ function readHitsOf() {
   return hits;
 }
 // The prompt for what was read: the verdict of the read half, for the user and the model.
+/** @param {ReadHit[]} hits @returns {string} */
+// @ts-expect-error - crossRead is null only with the read half off (readHalfOff); readText takes a non-empty tuple, and every caller checked hits.length first
 const readPrompt = (hits) => crossRead.readText(hits, { boundary: readBoundary(), homes: [HOME, HOME_REAL], seat: SEAT, platform: process.platform });
 // One ask for the hits: the block row names the branch and the basenames, never a content.
+/** @param {ReadHit[]} hits */
 function askRead(hits) {
+  // @ts-expect-error - crossRead is null only with the read half off (readHalfOff), so askRead is never called
   const { READ_BRANCH, READ_PATHS_SHOWN } = crossRead;
   global.BLOCK_DETAIL = { branch: hits.some((h) => h.search) ? READ_BRANCH.search : READ_BRANCH.read, names: hits.slice(0, READ_PATHS_SHOWN).map((h) => path.basename(h.path)) };
   blockCall(payload, 'routine', readPrompt(hits));
 }
+// @ts-expect-error - READ_TOOLS is a Set<string> and tool is undefined when the payload names none: has(undefined) is false
 if (crossRead && crossRead.READ_TOOLS.has(tool)) {
   if (readHalfOff()) process.exit(0);
   const hits = readHitsOf();
@@ -940,6 +1044,7 @@ if (tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit' || tool === 'Not
 const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file|create_directory)$/;
 if (FS_WRITE_TOOL.test(String(tool || ''))) {
   const verb = String(tool).replace(/^mcp__.+__/, '');
+  /** @type {[unknown, string, string | null][]} */
   const ends = verb === 'move_file'
     ? [[input.source, `${verb} of a source`, 'remove'], [input.destination, `${verb} to a destination`, null]]
     : [[input.path, `${verb} of a ${verb === 'create_directory' ? 'folder' : 'file'}`, null]];
@@ -958,6 +1063,7 @@ if (FS_WRITE_TOOL.test(String(tool || ''))) {
 // guard-stop-contract.js, which counts the same targets as source edits. It ships with this hook on
 // both routes; a copy that runs before it lands judges no shell command rather than crash.
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is that module's one list.
+/** @type {typeof import('./shell-writes.js')} */
 let shell;
 try { shell = require(path.join(__dirname, 'shell-writes.js')); } catch { process.exit(0); }
 if (!shell.isShellTool(tool)) process.exit(0);
@@ -972,7 +1078,9 @@ if (!command.trim()) process.exit(0);
 
 const { isVar } = shell;
 // One normaliser per run: shell.anchorAt caches its compiled anchor by this function, so a fresh closure per write recompiled it each time.
+/** @param {string} t @returns {string} */
 const anchorNorm = (t) => nativePath(expandTilde(shell.unquote(t)));
+/** @param {number} index */
 const anchorAt = (index) => shell.anchorAt(scan.cds, index, SHELL_CWD, anchorNorm);
 // THE READ HALF on the shell route (the judging is cross-read.mts `shellReadHits`): the units are the command itself and each
 // script it carries - a heredoc or here-string into a shell, a `-c` string, a piped-in script, a script file - down to the
@@ -980,17 +1088,22 @@ const anchorAt = (index) => shell.anchorAt(scan.cds, index, SHELL_CWD, anchorNor
 // bodies a runtime is handed. All come from the one scan above (shell-writes.js `scanShell`: `cmds`, `carried` with the
 // `carried` and `runtimes` of each, `runtimes`), so no script file is read, parsed or charged to the scan budget a second time.
 function shellReadHits() {
+  // @ts-expect-error - crossRead is null only with the read half off (readHalfOff), so shellReadHits is never called
   const max = crossRead.SHELL_SCRIPTS_MAX;
+  /** @param {{ body?: unknown, index: number }[] | null | undefined} runtimes */
   const textsOf = (runtimes) => (runtimes || []).slice(0, max).map((s) => ({ text: String(s.body), index: s.index }));
   const top = { cmds: scan.cmds || [], expandVars: scan.expandVars, anchorAt, texts: textsOf(scan.runtimes), carried: scan.carried };
+  /** @param {typeof top} parent @param {NonNullable<typeof scan.carried>[number]} entry */
   const childOf = (parent, entry) => {
     const start = parent.anchorAt(Math.floor(entry.at)) || SHELL_CWD;
     return {
-      cmds: entry.cmds, expandVars: entry.expandVars, anchorAt: (index) => shell.anchorAt(entry.cds, index, start, anchorNorm),
+      cmds: entry.cmds, expandVars: entry.expandVars, anchorAt: (/** @type {number} */ index) => shell.anchorAt(entry.cds, index, start, anchorNorm),
       texts: textsOf(entry.runtimes), carried: entry.carried, key: entry.path ? `${entry.path}\0${start}` : null,
     };
   };
+  // @ts-expect-error - crossRead is null only with the read half off (readHalfOff), so shellReadHits is never called
   const units = crossRead.scriptUnits(top, childOf);
+  // @ts-expect-error - same: no read half without crossRead
   return crossRead.shellReadHits(units, {
     dequote: shell.dequote, isVar, platform: process.platform, tool, root: ROOT, cwd: SHELL_CWD,
     resolve: (word, base) => resolveTarget(nativePath(expandTilde(word)), base), exists: fs.existsSync, key: fold,
@@ -1004,6 +1117,7 @@ if (!readHalfOff()) {
 // is resolved at all - an explicitly out-of-tree spelling (absolute, ~-rooted, reaching up with
 // `..`), or any relative path once a `cd` has moved the anchor. A bare relative path with the
 // anchor still at the project root is this project's own file - the case that must never block.
+/** @param {string} rawIn @param {number} index @param {string} what @param {string} [verb] */
 function judge(rawIn, index, what, verb) {
   const raw = scan.expandVars(rawIn, index);
   if (isVar(raw)) return; // an unexpanded variable - cannot judge, don't guess
@@ -1052,10 +1166,11 @@ function judge(rawIn, index, what, verb) {
 // The database a `sqlite3` call opens: the first word that is no option (a value option takes the word after it). `{ path,
 // readOnly }`, or null for `:memory:`, a temporary database and a call that names none. A `file:` URI is read down to its
 // path; `-readonly`, `mode=ro` and `immutable=1` make the open a read, which this half leaves to the read half.
+/** @param {string[]} argv @returns {{ path: string, readOnly: boolean } | null} */
 function sqliteTarget(argv) {
   let readOnly = false;
   for (let at = 0; at < argv.length; at++) {
-    const word = argv[at];
+    const word = /** @type {string} */ (argv[at]);
     if (word === '--') return databaseOf(argv[at + 1], readOnly);
     if (!word.startsWith('-')) return databaseOf(word, readOnly);
     if (SQLITE_READ_ONLY_OPTION.test(word)) readOnly = true;
@@ -1063,11 +1178,12 @@ function sqliteTarget(argv) {
   }
   return null;
 }
+/** @param {unknown} word @param {boolean} readOnly @returns {{ path: string, readOnly: boolean } | null} */
 function databaseOf(word, readOnly) {
   if (typeof word !== 'string' || SQLITE_MEMORY_DATABASE.test(word)) return null;
   if (!SQLITE_URI_PREFIX.test(word)) return { path: word, readOnly };
   const [location, query = ''] = word.replace(SQLITE_URI_PREFIX, '').split('?', 2);
-  const filePath = location.replace(/^\/\/[^/]*(?=\/)/, '');
+  const filePath = /** @type {string} */ (location).replace(/^\/\/[^/]*(?=\/)/, '');
   let decoded = filePath;
   try { decoded = decodeURIComponent(filePath); } catch { /* the path as written */ }
   if (SQLITE_MEMORY_DATABASE.test(decoded)) return null;
@@ -1076,43 +1192,51 @@ function databaseOf(word, readOnly) {
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no
 // path and a value option of that interpreter (`-c`, `-e`: code) takes the next word; no script body is read. `exists` is
 // injected so the decision stays a pure function.
+/** @param {string[]} argv @param {string} cwd @param {Set<string>} [valueOptions] @param {(path: string) => boolean} [exists] @returns {string[] & { script?: string }} */
 function interpreterPaths(argv, cwd, valueOptions = new Set(), exists = fs.existsSync) {
-  const paths = [];
+  const paths = /** @type {string[] & { script?: string }} */ ([]);
   // L1-15 (r1): the filesystem root alone is no project path as the value of a flag (`--base=/`, `--base /`).
+  /** @param {string} word */
   const isRootValue = (word) => { const abs = resolveTarget(nativePath(expandTilde(word)), cwd); return path.parse(abs).root === abs; };
   for (let at = 0; at < argv.length; at++) {
-    const word = argv[at];
+    const word = /** @type {string} */ (argv[at]);
     if (word.startsWith('-')) {
       // L1-15: `--db=<path>` names the path as `--db <path>` does; a value option of the interpreter (`--eval=code`) stays code.
       const split = word.match(/^(--[^=\s]+)=(.+)$/s);
-      if (split && !valueOptions.has(split[1]) && !isRootValue(split[2]) && exists(resolveTarget(nativePath(expandTilde(split[2])), cwd))) paths.push(split[2]);
+      if (split && !valueOptions.has(/** @type {string} */ (split[1])) && !isRootValue(/** @type {string} */ (split[2])) && exists(resolveTarget(nativePath(expandTilde(/** @type {string} */ (split[2]))), cwd))) paths.push(/** @type {string} */ (split[2]));
       else if (valueOptions.has(word)) at++;
       continue;
     }
-    if (at > 0 && argv[at - 1].startsWith('-') && word && isRootValue(word)) continue;
+    if (at > 0 && /** @type {string} */ (argv[at - 1]).startsWith('-') && word && isRootValue(word)) continue;
     if (word && paths.script === undefined) paths.script = word;
     if (word && exists(resolveTarget(nativePath(expandTilde(word)), cwd))) paths.push(word);
   }
   return paths;
 }
-const interpreterFamily = (name) => Object.keys(INTERPRETER_FAMILY).find((family) => INTERPRETER_FAMILY[family].test(name)) || INTERPRETER_SHELL_FAMILY;
+/** @param {string} name */
+const interpreterFamily = (name) => /** @type {(keyof typeof INTERPRETER_FAMILY)[]} */ (Object.keys(INTERPRETER_FAMILY)).find((family) => INTERPRETER_FAMILY[family].test(name)) || INTERPRETER_SHELL_FAMILY;
 // A tool's own folder is no project: a system folder, and a dot-folder or toolchain folder under the home folder (the read
 // half's zone test says which folders under HOME hold projects).
 const HOOKS_DIR = realish(__dirname);
+/** @param {string} abs @returns {boolean} */
 function toolOwnedPath(abs) {
   const t = realish(abs);
   if (process.platform !== 'win32' && SYSTEM_TOOL_ROOTS.some((root) => inside(t, root))) return true;
   // the folder as the disk spells it: an environment value may name it through a link or a Windows 8.3 short name (RUNNER~1)
-  if (WINDOWS_SYSTEM_ROOT_ENV.some((name) => path.isAbsolute(process.env[name] || '') && inside(t, realish(process.env[name])))) return true;
+  if (WINDOWS_SYSTEM_ROOT_ENV.some((name) => path.isAbsolute(process.env[name] || '') && inside(t, realish(/** @type {string} */ (process.env[name]))))) return true;
   return Boolean(crossRead && HOME_REAL && inside(t, HOME_REAL) && fold(t) !== fold(HOME_REAL) && !inReadZone(t));
 }
 // The arguments a command word's own words carry, dequoted and expanded the way `judge` expands them.
+/** @typedef {NonNullable<typeof scan.cmds>[number]} ScanCommand */
+/** @typedef {ScanCommand['cands'][number]} ScanCandidate */
+/** @param {ScanCommand} cmd @param {ScanCandidate} cand @param {ScanCandidate | undefined} next @returns {string[]} */
 function argvOf(cmd, cand, next) {
   const own = cmd.words.slice(cand.at + 1, next ? next.at : cmd.words.length);
-  return own.map((word) => scan.expandVars(shell.dequote(word.raw), word.s));
+  return own.map((/** @type {{ raw: string, s: number }} */ word) => scan.expandVars(shell.dequote(word.raw), word.s));
 }
 // Whether the read half already asks about this path (a project-zone database or file): its prompt covers the call, so the
 // write ask adds none.
+/** @param {string} word @param {number} index @returns {boolean} */
 function readAsked(word, index) {
   const base = anchorAt(index);
   if (!base || !readHits || !readHits.length) return false;
