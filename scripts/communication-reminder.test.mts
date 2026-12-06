@@ -668,7 +668,7 @@ test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists a
     const real = path.dirname(HOOK);
     const dir = fs.mkdtempSync(path.join(TMP, 'old-prelude-'));
     ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(HOOK, path.join(dir, 'communication-reminder.js'));
-    for (const name of ['layout.js', 'agent-cap.js', 'session-status.mts'])
+    for (const name of ['layout.js', 'agent-cap.mts', 'session-status.mts'])
         fs.writeFileSync(path.join(dir, name), `module.exports = require(${JSON.stringify(path.join(real, name))});\n`);
     fs.writeFileSync(path.join(dir, 'hook-prelude.js'), `const { autoRunFor, ...rest } = require(${JSON.stringify(path.join(real, 'hook-prelude.js'))});\nmodule.exports = rest;\n`);
     clearStamp();

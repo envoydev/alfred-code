@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import rulesSession from '../stack/hooks/rules-session.js';
+import * as rulesSession from '../stack/hooks/rules-session-command.mts';
 
 const require = createRequire(import.meta.url);
 

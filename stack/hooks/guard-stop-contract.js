@@ -2672,10 +2672,10 @@ if (payload.hook_event_name === 'Stop') {
     const logDir = envOf(process.env, 'HOOK_LOG_DIR') || require('os').tmpdir();
     if (typeof pre.sweepStale === 'function') { pre.sweepStale(logDir, 'guard-stop-'); pre.sweepStale(logDir, 'alfred-stop-held-'); pre.capLog(require('path').join(logDir, 'guard-stop-contract.log')); }
   } catch { /* no prelude: nothing swept */ }
-  // ALFRED_CODE_MAXIMUM_RUN_AGENTS (agent-cap.js, required inside a try - a copy without it runs unchanged): the main
+  // ALFRED_CODE_MAXIMUM_RUN_AGENTS (agent-cap.mts, required inside a try - a copy without it runs unchanged): the main
   // session's Stop reconciles the agent registry against the payload's background_tasks. It never decides.
   let agentCap = null;
-  try { agentCap = require('./agent-cap.js'); } catch { /* no module: no cap */ }
+  try { agentCap = require('./agent-cap.mts'); } catch { /* no module: no cap */ }
   if (agentCap) agentCap.stopReconcile(payload, process.env);
   try { settleAskFixed(); } catch { /* the ask-fixed rows wait (below); never decides */ }
   // The scoring backstop (scoringOwed, above): a close that owes a Scored: line and lacks it is held ONCE per typed prompt

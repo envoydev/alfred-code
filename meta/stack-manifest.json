@@ -790,13 +790,13 @@
       "file": "guard-unapproved-dispatch.js",
       "matcher": "Task|Agent|SendMessage",
       "event": "",
-      "note": "block *-implementer dispatch without its plan's data-root state/approvals/<plan id>/APPROVAL gate file (APPROVED/AUTO; the brief names the plan on a plan: line) or a root AUTO; and a dispatch, or a SendMessage that resumes a stopped seat, while ALFRED_CODE_MAXIMUM_RUN_AGENTS of the session's agents run (agent-cap.js); an allowed dispatch naming no model takes the one the project's .alfred/agents.json sets for the seat (agent-models.mts); a hand-written root AUTO is spent once a completed plan, flat or folder, is newer than it (D6 over the plan list)"
+      "note": "block *-implementer dispatch without its plan's data-root state/approvals/<plan id>/APPROVAL gate file (APPROVED/AUTO; the brief names the plan on a plan: line) or a root AUTO; and a dispatch, or a SendMessage that resumes a stopped seat, while ALFRED_CODE_MAXIMUM_RUN_AGENTS of the session's agents run (agent-cap.mts); an allowed dispatch naming no model takes the one the project's .alfred/agents.json sets for the seat (agent-models.mts); a hand-written root AUTO is spent once a completed plan, flat or folder, is newer than it (D6 over the plan list)"
     },
     {
       "file": "guard-unapproved-dispatch.js",
       "matcher": "@SubagentStart",
       "event": "",
-      "note": "the agent cap's registry: a started agent is counted (agent-cap.js), and a seat is told the session's number when it is not 5"
+      "note": "the agent cap's registry: a started agent is counted (agent-cap.mts), and a seat is told the session's number when it is not 5"
     },
     {
       "file": "guard-unapproved-dispatch.js",
@@ -1305,7 +1305,8 @@
       "agent-models.js",
       "workspace-file.js",
       "json-file.js",
-      "asked-calls.js"
+      "asked-calls.js",
+      "agent-cap.js"
     ],
     "mcps": [
       "angular-cli",

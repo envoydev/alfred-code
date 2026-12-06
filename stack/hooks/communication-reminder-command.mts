@@ -585,9 +585,9 @@ function compactAt(): string {
 // The modes for this payload, once: `prompt` is the typed text (null on the compaction route - no typed line, no stack,
 // no ON line). Returns the context lines, the scoring command's `[mode]` line and the ON line's text ('' when no mode is on).
 function modesText(prompt: string | null | undefined): ModesText {
-  // The agent cap's line (agent-cap.js startLine): '' at the default 5, so a session that never set it pays nothing.
+  // The agent cap's line (agent-cap.mts startLine): '' at the default 5, so a session that never set it pays nothing.
   let cap = '';
-  try { if (!payload.agent_id) cap = (require('./agent-cap.js') as AgentCap).startLine(process.env); } catch { /* no module: no line */ }
+  try { if (!payload.agent_id) cap = (require('./agent-cap.mts') as AgentCap).startLine(process.env); } catch { /* no module: no line */ }
   cap = cap ? ` ${cap}` : '';
   const none: ModesText = { context: cap, message: '', line: '' };
   try {
@@ -645,7 +645,7 @@ if (payload.hook_event_name === 'UserPromptSubmit') {
   clearTimeoutMarker();
   // A denial the agent cap recorded lives for one typed prompt: the Stop half never continues once the user moved on.
   try {
-    const agentCap = require('./agent-cap.js') as AgentCap;
+    const agentCap = require('./agent-cap.mts') as AgentCap;
     const reg = agentCap.openRegistry(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), payload.session_id, process.env);
     if (reg) agentCap.clearDenied(reg);
   } catch { /* no module: nothing recorded */ }

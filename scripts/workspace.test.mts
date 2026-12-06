@@ -698,7 +698,7 @@ test('release: the rule loader sends a released child the names it sent before (
     const at = tree({ ws: { stamp: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     fs.mkdirSync(path.join(at('ws'), '.alfred', 'stack', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(at('ws'), '.alfred', 'stack', 'rules', 'alfred-one.md'), '# one\n');
-    const sent = () => (require('../stack/hooks/rules-session.js') as RulesSession).rulesFor(at('ws/api'), env0, { host: 'claude' }).always.map((r) => r.name);
+    const sent = () => (require('../stack/hooks/rules-session-command.mts') as RulesSession).rulesFor(at('ws/api'), env0, { host: 'claude' }).always.map((r) => r.name);
     const before = sent();
     assert.ok(before.includes('alfred-one'), JSON.stringify(before));
     // W3 Task 6: re-pointed at the mark's route - one project released, the rules it read kept as its own.

@@ -1203,7 +1203,7 @@ function resolveInventory(explicitDir, cwd, sessionLastTs, sessionFirstTs, bundl
 function chainRules(project) {
   try {
     const { pathKey } = require('../stack/hooks/layout.js');
-    const got = require('../stack/hooks/rules-session.js').rulesFor(project);
+    const got = require('../stack/hooks/rules-session-command.mts').rulesFor(project);
     return [...got.always, ...got.scoped].filter((r) => pathKey(r.root) !== pathKey(project))
       .map((r) => ({ name: `${r.name}.md`, file: r.file, globs: r.globs, alwaysOn: r.globs.length === 0 }));
   } catch { return []; }

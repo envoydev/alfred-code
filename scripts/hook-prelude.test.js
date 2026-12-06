@@ -810,7 +810,7 @@ test('sweepStale removes only its prefix\'s files past 7 days, once per dir and 
 });
 
 // A state folder inside the project that a link takes outside it was stamped and swept through the link (an end-to-end run:
-// agent-cap.js and communication-reminder.js wrote `.alfred-sweep-*` into the folder a `sessions` link pointed at).
+// agent-cap.mts and communication-reminder.js wrote `.alfred-sweep-*` into the folder a `sessions` link pointed at).
 test('sweepStale stands down on a folder inside the project that a link takes outside', () =>
 {
     const fresh = () => { delete require.cache[require.resolve(PRELUDE)]; return require(PRELUDE); };

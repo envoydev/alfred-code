@@ -922,7 +922,7 @@ function keepOnLeave(projectRoot, { env = process.env, log = () => {}, ignored =
 function keepRules(child, { env = process.env, log = () => {} } = {})
 {
     const real = realOf(child);
-    const sent = require('../../stack/hooks/rules-session.js').rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
+    const sent = require('../../stack/hooks/rules-session-command.mts').rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
     if (!sent.project || realKey(sent.project) !== realKey(real)) return [];
     const store = require('./links.js').storeOf(real, 'rules');
     const copied = [];
@@ -2124,7 +2124,7 @@ function accountPaths(env = process.env)
 /** @param {{ projectRoot: string, env?: Env }} options @returns {string[]} */
 function ruleNotes({ projectRoot, env = process.env })
 {
-    const loader = require('../../stack/hooks/rules-session.js');
+    const loader = require('../../stack/hooks/rules-session-command.mts');
     const r = loader.rulesFor(projectRoot, env);
     const out = [...r.notes, ...loader.parts(r.always, { limit: 1 }).unsent.map((u) => `not sent - ${u}`)];
     /** @type {[string, true?][]} */

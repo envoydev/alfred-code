@@ -1283,7 +1283,7 @@ test('child: a rule its root still holds natively (no store copy) stays the chil
     }, after: (ws) =>
     {
         const env = { ALFRED_CODE_WORKSPACE: '1', CLAUDE_CONFIG_DIR: path.join(path.dirname(ws), 'acct') };
-        const r = (require('../stack/hooks/rules-session.js') as RulesSessionApi).rulesFor(path.join(ws, 'api'), env);
+        const r = (require('../stack/hooks/rules-session-command.mts') as RulesSessionApi).rulesFor(path.join(ws, 'api'), env);
         return { ...kidRules(ws), sent: [...r.always, ...r.scoped].map((x) => x.name) };
     } }]);
     const got = stepAt(steps, 1);

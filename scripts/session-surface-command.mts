@@ -523,7 +523,7 @@ export function surface(projectRoot: string, options: SurfaceOptions = {}): Surf
     // The rule loader's own (the store, a workspace root's included); a native file of the same name is counted above.
     try
     {
-        const r = (require('../stack/hooks/rules-session.js') as RulesSessionApi).rulesFor(projectRoot);
+        const r = (require('../stack/hooks/rules-session-command.mts') as RulesSessionApi).rulesFor(projectRoot);
         const real = fs.realpathSync.native(projectRoot);   // the loader's spelling; Windows expands an 8.3 name the root keeps
         for (const x of [...r.always, ...r.scoped]) ruleFiles.push({ file: path.join(projectRoot, path.relative(real, x.file)), owner: ruleOwner(x.name), loader: true });
     }

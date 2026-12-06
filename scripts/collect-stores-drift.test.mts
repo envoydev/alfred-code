@@ -261,7 +261,7 @@ const PINNED: Record<string, string> = {
     'AUTO-TAKEN-': 'guard-fresh-session-start.js',
     'AUTO-SAID-': 'guard-fresh-session-start.js',
     'turn-check-': 'check-turn-build-command.mts',
-    'AGENT-CAP-': 'agent-cap.js',
+    'AGENT-CAP-': 'agent-cap.mts',
     'review-snapshot-': 'hook-prelude.js',
     'untracked-': 'docs-session.js',
     'untracked-at-start-': 'docs-session.js',
@@ -378,7 +378,7 @@ test('every name passed to the path helpers is a row or an exemption', () =>
 test('a planted statePath(root, \'sessions\', \'NEW-STORE\') turns the scan red', (t) =>
 {
     const tmp = copyRoots(t);
-    fs.appendFileSync(path.join(tmp, 'stack', 'hooks', 'agent-cap.js'), '\nfunction planted(root) { return layout.statePath(root, \'sessions\', \'NEW-STORE\'); }\n');
+    fs.appendFileSync(path.join(tmp, 'stack', 'hooks', 'agent-cap.mts'), '\nfunction planted(root) { return layout.statePath(root, \'sessions\', \'NEW-STORE\'); }\n');
     assert.deepStrictEqual(scan(rootsUnder(tmp)), ['sessions:NEW-STORE']);
 });
 
@@ -386,9 +386,9 @@ test('a renamed pinned prefix turns the test red', (t) =>
 {
     for (const prefix of Object.keys(PINNED)) assert.deepStrictEqual(pinned(prefix), [], prefix);
     const tmp = copyRoots(t);
-    const file = path.join(tmp, 'stack', 'hooks', 'agent-cap.js');
+    const file = path.join(tmp, 'stack', 'hooks', 'agent-cap.mts');
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('AGENT-CAP-').join('AGENT-LIMIT-'));
-    assert.deepStrictEqual(pinned('AGENT-CAP-', path.join(tmp, 'stack', 'hooks')), ['AGENT-CAP- missing from agent-cap.js']);
+    assert.deepStrictEqual(pinned('AGENT-CAP-', path.join(tmp, 'stack', 'hooks')), ['AGENT-CAP- missing from agent-cap.mts']);
 });
 
 test('every prefix the hooks sweep maps to a row that carries sweeps', (t) =>
@@ -400,6 +400,6 @@ test('every prefix the hooks sweep maps to a row that carries sweeps', (t) =>
         assert.ok((tmpRow.prefixes as string[]).some((x) => p.startsWith(x)), p);
     assert.ok((STORES.find((r) => r.id === 'sessions:untracked-') as StoreRow).sweeps, 'docs-session sweeps its own untracked records');
     const tmp = copyRoots(t);
-    fs.appendFileSync(path.join(tmp, 'stack', 'hooks', 'agent-cap.js'), '\nfunction planted(dir) { sweepStale(dir, \'NEWSWEEP-\'); }\n');
-    assert.deepStrictEqual(swept(rootsUnder(tmp)), ['sweepStale \'NEWSWEEP-\' (agent-cap.js) maps to no row with sweeps']);
+    fs.appendFileSync(path.join(tmp, 'stack', 'hooks', 'agent-cap.mts'), '\nfunction planted(dir) { sweepStale(dir, \'NEWSWEEP-\'); }\n');
+    assert.deepStrictEqual(swept(rootsUnder(tmp)), ['sweepStale \'NEWSWEEP-\' (agent-cap.mts) maps to no row with sweeps']);
 });

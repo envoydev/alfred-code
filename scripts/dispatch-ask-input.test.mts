@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { putWorkspace } from './workspace-fixture.mts';
-import cap from '../stack/hooks/agent-cap.js';
+import * as cap from '../stack/hooks/agent-cap.mts';
 
 isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).

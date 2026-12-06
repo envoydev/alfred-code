@@ -18,7 +18,7 @@ interface RuleLevel extends RuleCounts { root: string; name: string }
 interface ToolInput { cwd?: string; session_id?: string; agent_id?: string; tool_name?: string; tool_input?: { file_path?: string; notebook_path?: string } }
 
 const require = createRequire(import.meta.url);
-const { pathGlob, pathsOf, keyLine, mdFiles, RULE_FILES } = require(path.join(import.meta.dirname, 'rules-session.js')) as typeof import('./rules-session.js');
+const { pathGlob, pathsOf, keyLine, mdFiles, RULE_FILES } = require(path.join(import.meta.dirname, 'rules-session-command.mts')) as typeof import('./rules-session-command.mts');
 
 // THE SUMMARY LINE (card 'Layered native rules', 2026-11-23): how many native rules Claude Code holds in context, one count
 // pair per level from the topmost ancestor below the home folder down to the session folder, then each touched child's total.

@@ -472,7 +472,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
 {
     const prelude = /** @type {typeof import('../stack/hooks/hook-prelude.js') & { guardLevel: (env: Record<string, string>) => string, canAsk: (input: object, env?: Record<string, string>) => boolean }} */ (require('../stack/hooks/hook-prelude.js'));
     const history = require('../stack/hooks/history-command.mts');
-    const cap = require('../stack/hooks/agent-cap.js');
+    const cap = require('../stack/hooks/agent-cap.mts');
     const fresh = require('../stack/hooks/fresh-session.js');
     const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts');
     const installDocs = require('./install/docs.js');

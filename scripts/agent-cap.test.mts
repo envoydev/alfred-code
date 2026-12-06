@@ -30,7 +30,7 @@ type HookResult = Omit<SpawnSyncReturns<string>, 'status' | 'stderr'> & { status
 interface EntryBody { type?: string; parent?: string; transcript?: string; stop?: number }
 interface HookMatcher { matcher: string; hooks: { command: string; args?: string[] }[] }
 interface BlockRow { kind?: string; detail?: { branch?: string; byName?: boolean } }
-// agent-cap.js infers its option objects from their defaults (`{ type?, transcript?, now? }` for startAgent), which drops the
+// agent-cap.mts infers its option objects from their defaults (`{ type?, transcript?, now? }` for startAgent), which drops the
 // keys the suite passes and types openRegistry as always returning a registry; this states the parts of its API the suite calls.
 interface AgentCap
 {
@@ -47,7 +47,7 @@ interface AgentCap
     deniedOf(reg: Registry): string;
     ASKED_MS: number;
 }
-const cap = require(path.join(HOOKS, 'agent-cap.js')) as AgentCap;
+const cap = require(path.join(HOOKS, 'agent-cap.mts')) as AgentCap;
 
 test('capOf: the one parse rule (AC6)', () =>
 {
@@ -265,7 +265,7 @@ test('the lock: one whose stat fails is waited on, never broken (final review I1
     const lock = path.join(reg.dir, `AGENT-CAP-${reg.sid}.lock`);
     fs.mkdirSync(reg.dir, { recursive: true });
     fs.symlinkSync(path.join(reg.dir, 'nowhere'), lock);
-    const script = `const cap = require(${JSON.stringify(path.join(HOOKS, 'agent-cap.js'))}); let ran = false; `
+    const script = `const cap = require(${JSON.stringify(path.join(HOOKS, 'agent-cap.mts'))}); let ran = false; `
         + `const held = cap.withLock(${JSON.stringify(reg)}, () => { ran = true; }); process.stdout.write(JSON.stringify({ ok: held.ok, ran }));`;
     const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 8000 });
     assert.strictEqual(r.signal, null, 'withLock returned instead of spinning');
@@ -281,7 +281,7 @@ test('the lock: eight processes taking it 200 times each never overlap inside it
     fs.mkdirSync(reg.dir, { recursive: true });
     const sentinel = path.join(reg.dir, 'inside');
     const script = [
-        `const cap = require(${JSON.stringify(path.join(HOOKS, 'agent-cap.js'))});`,
+        `const cap = require(${JSON.stringify(path.join(HOOKS, 'agent-cap.mts'))});`,
         `const fs = require('fs');`,
         `const reg = ${JSON.stringify(reg)};`,
         `let overlaps = 0;`,
@@ -344,9 +344,9 @@ test('R086: a Subagent task in flight keeps its running file', () =>
     assert.deepStrictEqual(names(reg), ['AGENT-CAP-sess-1-R-k1']);
 });
 
-test('the copy route ships agent-cap.js beside the copied hooks (AC16)', () =>
+test('the copy route ships agent-cap.mts beside the copied hooks (AC16)', () =>
 {
-    assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('agent-cap.js'));
+    assert.ok((require('./install/alfred-code.js') as typeof import('./install/alfred-code.js')).HOOK_MODULES.includes('agent-cap.mts'));
 });
 
 test('the count stays fast: 50 running files (S7)', () =>
@@ -764,10 +764,10 @@ test('a held lock lets the dispatch through with one agent-cap-unjudged row (AC8
     assert.deepStrictEqual(blockRows(root).map((row) => row.kind), ['agent-cap-unjudged']);
 });
 
-test('without agent-cap.js beside them the hooks run unchanged (AC16)', () =>
+test('without agent-cap.mts beside them the hooks run unchanged (AC16)', () =>
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-cap.js') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-cap.mts') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
     const CRASH = /Cannot find module|TypeError|ReferenceError|SyntaxError/;
     const root = project();
     const guard = path.join(dir, 'guard-unapproved-dispatch.js');

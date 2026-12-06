@@ -44,7 +44,7 @@ declare global
   var BLOCK_DETAIL: Record<string, unknown> | undefined;
 }
 
-// The members of the payload, hook-prelude.js, layout.js and agent-cap.js this file reads; the JavaScript modules' inferred types do not hold here.
+// The members of the payload, hook-prelude.js, layout.js and agent-cap.mts this file reads; the JavaScript modules' inferred types do not hold here.
 interface ToolInput { subagent_type?: unknown; prompt?: unknown; description?: unknown; to?: unknown; model?: unknown }
 interface HookPayload
 {
@@ -234,13 +234,13 @@ function blockCall(input: HookPayload, cls: string, text: string, route: string)
 }
 
 // --- ALFRED_CODE_MAXIMUM_RUN_AGENTS (the maximum-run-agents design of 2026-10-27) --------------------------------
-// How many of a session's agents may run at once, counted in agent-cap.js's per-session registry. The module is
+// How many of a session's agents may run at once, counted in agent-cap.mts's per-session registry. The module is
 // required inside a try, so a copy without it runs every rule below unchanged. A dispatch this call's cap block passed
 // holds a pending file; a later exit 2 or deny drops it, and a later ask keeps it marked `asked` (capHold): the user may
 // approve it, so a fan-out wider than the cap cannot run over it, and the count releases it when the transcript holds
-// the call's result - a decline included (agent-cap.js count). This wrapper sits after the telemetry one and leaves it as it is.
+// the call's result - a decline included (agent-cap.mts count). This wrapper sits after the telemetry one and leaves it as it is.
 let agentCap: AgentCap | null = null;
-try { agentCap = require('./agent-cap.js') as AgentCap; } catch { /* no module: no cap */ }
+try { agentCap = require('./agent-cap.mts') as AgentCap; } catch { /* no module: no cap */ }
 let capRelease: (() => void) | null = null;
 let capHold: (() => boolean) | null = null;
 let capMarkDenied: (() => void) | null = null;

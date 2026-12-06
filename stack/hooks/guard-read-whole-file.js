@@ -830,7 +830,7 @@ let loaded;
 const ruleAt = (rule) => {
   if (loaded === undefined) {
     try {
-      const r = require('./rules-session.js').rulesFor(anchorDirs[0] || process.cwd());
+      const r = require('./rules-session-command.mts').rulesFor(anchorDirs[0] || process.cwd());
       const served = [...r.scoped, ...r.always].map((x) => /** @type {[string, string]} */ ([`${x.name}.md`, x.rel]));
       loaded = r.hasStore ? new Map([...r.natives.map((n) => /** @type {[string, string]} */ ([`${n}.md`, `.claude/rules/${n}.md`])), ...served]) : null;
     } catch { loaded = null; }
