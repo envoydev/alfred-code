@@ -20,7 +20,7 @@ const { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, 
 
 /** @typedef {{ projectRoot: string, env: NodeJS.ProcessEnv, configDir: string, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, source: { dir: string }, linkedSkills?: string[] | undefined }} Ctx - the installer run's context, as far as this file reads it */
 /** @typedef {{ want: Record<string, string>, said: string[] }} Trim */
-/** @typedef {{ evidence: Record<string, unknown>, graph: Record<string, unknown>, recommendations: Record<string, unknown> }} Catalogs */
+/** @typedef {{ evidence: Record<string, unknown>, graph: Record<string, unknown>, recommendations: Record<string, unknown> & { always?: Record<string, string[] | undefined> | undefined } }} Catalogs */
 
 /** @type {Trim} */
 const NOTHING = Object.freeze({ want: {}, said: [] });
