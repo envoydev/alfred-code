@@ -38,7 +38,7 @@ interface Opts
     approval?: boolean | undefined; seatsRoute?: string | undefined; childIgnores?: IgnoreRow[] | undefined; nearer?: unknown[] | undefined;
 }
 interface Result { ok: boolean; why?: string; changed?: boolean; wrote?: boolean; lines: string[]; view: View; [key: string]: unknown }
-type Rec = WorkspaceRecord;
+type Rec = import('../stack/hooks/workspace-file.js').WorkspaceRecord;
 type AtFn = (rel?: string) => string;
 interface RulesSession { rulesFor(root: string, env: Env, opts: { host: string }): { always: { name: string }[] } }
 interface TreeSpec { stamp?: boolean | string; git?: boolean; record?: Partial<WorkspaceRecord>; legacy?: boolean; vars?: string }
@@ -50,6 +50,7 @@ interface Overrides
     readWorkspace(root: string, opts?: Opts): WorkspaceRead;
     chain(root: string, opts?: Opts): Chain;
     roleOf(root: string, opts?: Opts): Role;
+    roleText(role: Role | null): string;
     roleAsk(root: string, opts?: Opts): Ask | null;
     rescan(root: string, opts?: Opts): string[];
     subtree(root: string, opts?: Opts): TreeRow[];
@@ -1739,6 +1740,7 @@ test('a child whose parent\'s workspace.json is garbage gets no rejoin ask, and 
     const r = ws.register(at('ws/api'), { env: ON });
     assert.deepStrictEqual([r.ok, r.code], [false, 1]);
     const last = r.lines[r.lines.length - 1];
+    assert.ok(last !== undefined);
     assert.match(last, /garbage/);
     assert.doesNotMatch(last, /could not be written/);
     assert.strictEqual(fs.readFileSync(jsonOf(at('ws')), 'utf8'), '{"children": ["api"', 'the garbage record is left as it is');
@@ -1807,7 +1809,9 @@ test('review I2: under a garbage parent record roleOf reads unknown, no role ask
     {
         const r = ws.applyRole(at('ws/api'), answer, { env: ON });
         assert.strictEqual(r.ok, false, `${answer}: ${r.lines.join('\n')}`);
-        assert.match(r.lines[r.lines.length - 1], /not valid JSON - nothing was changed/, answer);
+        const last = r.lines[r.lines.length - 1];
+        assert.ok(last !== undefined, answer);
+        assert.match(last, /not valid JSON - nothing was changed/, answer);
     }
     assert.strictEqual(fs.readFileSync(jsonOf(at('ws/api')), 'utf8'), before, 'the child keeps its parent');
 });

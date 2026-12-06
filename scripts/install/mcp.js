@@ -400,12 +400,12 @@ function removeManagedMcp({ mcpFile, managed = {}, log = () => {}, note = () => 
 // top-level `mcpServers` at user scope, `projects[<root>].mcpServers` at local scope. `absent` (no
 // file) holds nothing; `unreadable` is said by the caller and removes nothing.
 /**
- * @param {{ scope: string, mcpFile: string, accountFile: string, projectRoot: string }} input
+ * @param {{ scope: string, mcpFile: string, accountFile?: string | undefined, projectRoot: string }} input
  * @returns {Registrations}
  */
 function registrationsAt({ scope, mcpFile, accountFile, projectRoot })
 {
-    const file = scope === 'project' ? mcpFile : accountFile;
+    const file = scope === 'project' ? mcpFile : /** @type {string} */ (accountFile);
     /** @type {AccountFile | null | undefined} */
     let data;
     try { const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); data = raw.trim() ? JSON.parse(raw) : scope === 'project' ? {} : null; }

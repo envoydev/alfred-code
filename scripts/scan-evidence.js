@@ -607,7 +607,6 @@ function main(argv)
     {
         const value = arg(childValues.FLAG_CHILDREN);
         if (!value) { console.error(`usage: scan-evidence.js ${childValues.FLAG_CHILDREN} <csv|${childValues.NONE}> --root <project> --catalog <evidence.json>`); process.exit(2); }
-        // @ts-expect-error - workspace.js is not type-checked, so subtree's `log` default infers a callback that returns a boolean
         plan = children.planChildren(value, require('./install/workspace.js').subtree(root, { log: (line) => console.error(line) }));
     }
     const own = scan(root, catalog, nested, { exclude: plan ? plan.rootExclude : [] });

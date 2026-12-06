@@ -530,7 +530,7 @@ function readOwnPicks(file)
 // workspace root holds for its members (`member-picks: skill/<name>,...`). An entry of any other shape is dropped (N1).
 const linksValue = (/** @type {LinkRow[]} */ record) => record.map((e) => `${e.path}=${e.kind}${e.hash ? `@${e.hash}` : ''}`).join(',');
 const readLinks = (/** @type {string | null} */ file) => /** @type {RegExpExecArray[]} */ ((lineOf(file, 'links') || []).map((s) => /^(skills\/([^/=]+)|agents\/([^/=]+?)(?:\.md)?)=(symlink|junction|copy)(?:@([0-9a-f]{64}))?$/.exec(s))
-    .filter((m) => m && validItemName(m[2] || m[3]) && (m[4] === 'copy') === Boolean(m[5]))).map((m) => ({ path: m[1], kind: m[4], hash: m[5] || '' }));
+    .filter((m) => m && validItemName(m[2] || m[3]) && (m[4] === 'copy') === Boolean(m[5]))).map((m) => ({ path: /** @type {string} */ (m[1]), kind: /** @type {string} */ (m[4]), hash: m[5] || '' }));
 const readPickLine = (/** @type {string | null} */ file, /** @type {string} */ key) =>
 {
     const items = lineOf(file, key);

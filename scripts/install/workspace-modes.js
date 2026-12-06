@@ -70,7 +70,7 @@ function modeCarryOf(root, { env, values, from, modeUpdates })
 // The carry's write, run only after the child is unlinked: the keys go into the child's OWN mode file through the one
 // writer, never into the tracked `.variables`. A refused write (git tracks the file, or it cannot be read) keeps nothing
 // and says so; the leave goes on. Returns the keys written.
-/** @param {string} root @param {ReturnType<typeof modeCarryOf>} carry @param {{ log?: (line: string) => void }} [options] @returns {string[]} */
+/** @param {string} root @param {ReturnType<typeof modeCarryOf> | undefined} carry @param {{ log?: (line: string) => void }} [options] @returns {string[]} */
 function carryModes(root, carry, { log = () => {} } = {})
 {
     if (!carry) return [];

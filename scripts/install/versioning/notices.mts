@@ -9,10 +9,10 @@ interface NoticeInput {
     value: string;
     source: string;
     seed: string;
-    ownLine?: string;
+    ownLine?: string | undefined;
     ledgerRow?: unknown;
-    answered?: boolean;
-    chain?: string;
+    answered?: boolean | undefined;
+    chain?: string | undefined;
     said?: string[];
 }
 
