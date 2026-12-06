@@ -7,7 +7,7 @@ const { KEY } = require('./constants.mts');
 const { rankVersioning, seedLeaves, normaliseValue } = require('./rank.mts');
 const copy = require('../copy.js');
 const docs = require('../docs.js');
-const stamp = require('../stamp.js');
+const stamp = require('../stamp-command.mts');
 const workspace = require('../workspace.js');
 
 // The chain's value for the key, undefined when the workspace is off, unreadable or holds none. `stale` (an array) collects

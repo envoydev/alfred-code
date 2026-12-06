@@ -22,7 +22,7 @@ import environment from '../meta/environment.json' with { type: 'json' };
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
 import * as layout from '../stack/hooks/layout.mts';
 import { envMigrations } from './install/env-migrations.mts';
-import stamp from './install/stamp.js';
+import * as stamp from './install/stamp-command.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -1295,7 +1295,7 @@ test('settings-writer: --memory lands in settings.local.json when that file hold
 
 // CUSTOM MEMORY (spec P2): ALFRED_CODE_MEMORY=custom switches Claude's own memory off in the run's own file, ledgered, so a
 // switch back or an uninstall takes it back; a value the user set is theirs, kept and named.
-const MEM_HASH = (require('./install/stamp.js') as typeof import('./install/stamp.js')).valueHash(JSON.stringify(false));
+const MEM_HASH = (require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).valueHash(JSON.stringify(false));
 const MEM_WRITTEN = (f: string) => `  ${f}: autoMemoryEnabled: false written - ALFRED_CODE_MEMORY is custom, so Claude's own memory is off and your ranked memory tool holds the lessons`;
 const MEM_REMOVED = (f: string) => `  ${f}: autoMemoryEnabled: false removed - ALFRED_CODE_MEMORY is no longer custom, so Claude's own memory is back on`;
 const MEM_TRUE_KEPT = (f: string) => `  ${f}: autoMemoryEnabled: true kept - yours; custom memory needs it off, so Claude's own memory stays on beside your memory tool`;

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import library from './install/library.js';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 const { hashItem } = library;

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ensureToolIgnores, removeToolIgnores, prettierUsed, MARK, END } from './install/tool-ignores.mts';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 
 const { readToolIgnores } = stampModule;
 const block = (eol = '\n', ...dirs: string[]) => [MARK, ...(dirs.length ? dirs : ['/.alfred/', '/.claude/']), END].join(eol) + eol;

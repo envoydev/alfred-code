@@ -1206,7 +1206,7 @@ test('a partial --selection on install takes the locked always-on rules and skil
 test('an update over an install that lacks a newly added always skill copies it back', (require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts')).POSIX_ONLY, () =>
 {
     const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
-    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const NEW = 'habits-evaluate-proposal';
     const shipped = fs.readFileSync(path.join(ROOT_DIR, 'stack', 'skills', NEW, 'SKILL.md'), 'utf8');
     const skillAt = (repo: string): string => path.join(repo, '.claude', 'skills', NEW);

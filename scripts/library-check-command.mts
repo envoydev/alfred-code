@@ -29,7 +29,7 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import { headingOf, headingHash, pastHeadings } from './install/skill-headings.mts';
 import { stampFile } from './install/brand.mts';
 import library from './install/library.js';

@@ -326,7 +326,7 @@
         },
         {
           "path": "scripts/install/stamp.js",
-          "reason": "a user's Node starts it by path - the init, update, validate and uninstall commands and the evals README run it: keeps its code whole as checked CommonJS, its Node floor check first - (c) in the graph.json cycle of 26 with scripts/install/docs.js, scripts/install/variables.js, scripts/install/versioning/effects.js, whose exports tests replace (reason (c))"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of stamp-command.mts"
         },
         {
           "path": "scripts/install/installed-scopes.js",
@@ -666,10 +666,6 @@
         },
         {
           "path": "scripts/plugin-placement.js",
-          "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
-        },
-        {
-          "path": "scripts/redundant-ignored/effects.js",
           "reason": "(c) in a cycle with scripts/derive-state.js (graph.json cycle of 26) - the row 'require inside a cycle'"
         }
       ]

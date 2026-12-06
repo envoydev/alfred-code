@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { isDeepStrictEqual } = require('node:util');
-const { entryHash } = require('./stamp.js');
+const { entryHash } = require('./stamp-command.mts');
 // How each server shipped: the copy route's argument templates, the anchor code and the hosted documentation remote.
 const SHIPPED = require('../../stack/mcp/shipped-mcps.json');
 // The names the add-back lines register (stack/mcp/original-mcps.json): from 2.10.1 on a registration under one is the

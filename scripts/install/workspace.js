@@ -26,7 +26,7 @@ const brand = require('./brand.mts');
 const { readJson, parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { sleepMs, takeLock } = require('./file-lock.mts');
 const runtime = require('./runtime.mts');
-const stamp = require('./stamp.js');
+const stamp = require('./stamp-command.mts');
 const { chainModes, modeCarryOf, carryModes } = require('./workspace-modes.js');
 
 const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, isIgnoreName, emptyRecord, readRecord, viewOf, renderRecord } = workspaceFile;

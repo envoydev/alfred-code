@@ -14,7 +14,7 @@ import dataRootLib from '../stack/mcp/data-root.js';
 import environmentJson from '../meta/environment.json' with { type: 'json' };
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
 import * as rt from './install/runtime.mts';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import variablesLib from './install/variables.js';
 import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } from './seed-sandbox.mts';
 import { readWorkspaceRecord } from './workspace-fixture.mts';

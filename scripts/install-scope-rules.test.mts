@@ -73,7 +73,7 @@ const outAt = (outs: readonly string[], index: number): string =>
 };
 const P = require('./install/plugins.js') as PluginsApi;
 const settings = require('./install/settings.js') as SettingsApi;
-const stamp = require('./install/stamp.js') as StampApi;
+const stamp = require('./install/stamp-command.mts') as StampApi;
 const { itemScopes } = require('./install/selection.js') as SelectionApi;
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 

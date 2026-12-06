@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import copyModule from './copy.js';
 import libraryModule from './library.js';
 import seedsModule from './seeds.js';
-import stampModule from './stamp.js';
+import * as stampModule from './stamp-command.mts';
 import { FOLDER, FOLDERS, IGNORE_FILE } from './agent-folders/constants.mts';
 import { isStackText } from './agent-folders/plan.mts';
 import { OUTSIDE_WHY } from './nested-constants.mts';
@@ -322,7 +322,7 @@ if (IS_MAIN)
     (require('../../stack/hooks/hook-prelude.mts') as typeof import('../../stack/hooks/hook-prelude.mts')).blockingStdio();
     const [cmd, root = '.'] = process.argv.slice(2);
     if (cmd !== 'seed') { process.stderr.write('usage: node uninstall.js seed <project root>\n'); process.exit(2); }
-    const stamp = require('./stamp.js') as typeof import('./stamp.js');
+    const stamp = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
     const projectRoot = path.resolve(root);
     const file = stamp.stampFiles({ projectRoot }).read;
     const ledger = file ? stamp.readLedger(file) : null;

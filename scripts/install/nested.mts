@@ -21,7 +21,7 @@ import copyModule from './copy.js';
 import linksModule from './links.js';
 import mcpModule from './mcp.js';
 import settingsModule from './settings.js';
-import stampModule from './stamp.js';
+import * as stampModule from './stamp-command.mts';
 import workspaceModule from './workspace.js';
 import { ENUMS } from './args.mts';
 import * as guarding from './nested-guard.mts';

@@ -11,7 +11,7 @@ import path from 'node:path';
 import * as wfLib from '../stack/hooks/workspace-file.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import wsModule from './install/workspace.js';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import library from './install/library.js';
 import * as runtime from './install/runtime.mts';
 import { compareVersions } from './install/source.mts';

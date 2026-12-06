@@ -519,7 +519,7 @@ test('name: the fact line - the install\'s name, the files\' names, the stamp\'s
 
 test('name: the stamp keeps the answer for either name, and no line means it was never asked', () =>
 {
-    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const base = { repoUrl: 'u', ref: 'r', sha: 's', version: '1', installed: 'i', action: 'install', scope: 'project', hooks: [], alwaysRules: [], alwaysMcps: [] };
     const root = dir();
     const file = path.join(root, 'alfred-code.stamp');

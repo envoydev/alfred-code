@@ -12,7 +12,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import dataRootModule from '../stack/mcp/data-root.js';
 import * as fixed from './install/fixed-root.mts';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 
 // The JavaScript modules whose inferred types do not hold here (a name taken from a list reads as possibly absent, an `out` filled later as
 // `never[]`): the members this file uses.

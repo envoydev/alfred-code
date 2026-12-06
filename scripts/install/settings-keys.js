@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { formatOf, stringifyLike } = require('./json-file.mts');
-const { valueHash } = require('./stamp.js');
+const { valueHash } = require('./stamp-command.mts');
 const { KEY_PATH } = require('./settings-keys-constants.mts');
 
 /** @typedef {(line: string) => void} Log */

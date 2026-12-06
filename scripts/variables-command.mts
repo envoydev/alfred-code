@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import variablesLib from './install/variables.js';
-import stamp from './install/stamp.js';
+import * as stamp from './install/stamp-command.mts';
 import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
 

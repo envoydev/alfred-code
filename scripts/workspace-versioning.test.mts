@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import workspaceModule from './install/workspace.js';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 import variablesModule from './install/variables.js';
 import selection from './install/selection.js';
 import { putWorkspace } from './workspace-fixture.mts';

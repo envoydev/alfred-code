@@ -12,7 +12,7 @@ import { NAME_ONLY, ROOT_SKILLS, trimLogLine } from './install/children-only-con
 import * as rt from './install/runtime.mts';
 import settingsKeys from './install/settings-keys.js';
 import { SKILL_SHOWN } from './install/settings-keys-constants.mts';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 

@@ -340,7 +340,7 @@ function changedHere(compareLines: string[], { claudeDir, stampFile, settings, r
     const env: Record<string, unknown> = s.env && typeof s.env === 'object' ? s.env : {};
     const { stackSeat } = require('./derive-state.js') as DeriveStateModule;
     const denied = new Set((s.permissions && Array.isArray(s.permissions.deny) ? s.permissions.deny : []).map(stackSeat).filter(Boolean));
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const seatsOnCore = [null, 'plugin'].includes(stamp.readSeatsRoute(stampFile));
     const hooksRoute = stamp.readHooksRoute(stampFile);
     const hooksOnPlugin = hooksRoute ? hooksRoute === 'plugin' : Boolean(routes && routes.hooks);
@@ -459,7 +459,7 @@ function readListing(root: string, marketplace: string | undefined)
 // renamed item is never judged declined on a stamp that could not say.
 function pickedByKind(stampFile: string, splitPick: (entry: string) => { name: string })
 {
-    const picks = (require('./install/stamp.js') as StampModule).readPicked(stampFile);
+    const picks = (require('./install/stamp-command.mts') as StampModule).readPicked(stampFile);
     const names = (list: string[]) => new Set(list.map((e) => splitPick(e).name));
     return picks && { skill: names(picks.skills), agent: names(picks.agents) };
 }
@@ -618,7 +618,7 @@ function runLogMode(logFile: string): void
     const otherRelease = Boolean(running && snapshot && running !== snapshot);
     const root = arg('--root', '.');
     const stamp = arg('--stamp', stampIn(path.join(root, '.claude')).read || stampIn(root).read);
-    const hooksLive = Boolean(running) && running === snapshot && (require('./install/stamp.js') as StampModule).readHooksRoute(stamp) === 'plugin';
+    const hooksLive = Boolean(running) && running === snapshot && (require('./install/stamp-command.mts') as StampModule).readHooksRoute(stamp) === 'plugin';
     // A moved docs root: the session's loaded alfred-docs-root rule still names the old one. A folder carried into
     // .alfred (fixed-root.mts): the session's hooks still write under it.
     const docsMoved = /docs root: moved /.test(text) || /^==> +data root: moved /m.test(text);
@@ -634,7 +634,7 @@ const dataRootNow = (root: string, stampFile?: string) => (require('../stack/mcp
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {
     const docs = require('./install/docs.js') as DocsModule;
-    const stampLib = require('./install/stamp.js') as StampModule;
+    const stampLib = require('./install/stamp-command.mts') as StampModule;
     const ledger = stampLib.readLedger(stampFile);
     const ledgered = Object.values((ledger && ledger.env) || {}).map((m) => m && m.ALFRED_CODE_DOCS_PATH).filter((v): v is string => Boolean(v));
     const p = docs.docsMovePlan({
@@ -712,7 +712,7 @@ function main(): void
     const accountDir = /^\.claude(-.+)?$/.test(path.basename(path.resolve(root)))
         || (!fs.existsSync(path.join(root, '.claude')) && Boolean(stampIn(root).read));
     const claudeDir = accountDir ? path.resolve(root) : path.join(root, '.claude');
-    const { readStampScope } = require('./install/stamp.js') as StampModule;
+    const { readStampScope } = require('./install/stamp-command.mts') as StampModule;
     const stampFile = arg('--stamp', stampIn(claudeDir).read || stampIn(claudeDir).write);
     // M4 (R54): the file this run WRITES is the before-state and what the migrations act on -
     // settings.local.json when the stamp says local (settings.js settingsTarget). The new-item
@@ -730,7 +730,7 @@ function main(): void
         const ws = require('./install/workspace.js') as WorkspaceModule;
         const seeds = require('./install/seeds.js') as typeof import('./install/seeds.js');
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log(seeds.instructionsFileLine(path.resolve(root), (require('./install/stamp.js') as StampModule).readInstructionsAnswer(stampFile)));
+        console.log(seeds.instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;
@@ -743,7 +743,7 @@ function main(): void
         if (!accountDir)
         {
             console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsLine(path.resolve(root)));
-            console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsFileLine(path.resolve(root), (require('./install/stamp.js') as StampModule).readInstructionsAnswer(stampFile)));
+            console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
         }
         return;
     }
@@ -811,7 +811,7 @@ function main(): void
     if (!accountDir)
     {
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsFileLine(path.resolve(root), (require('./install/stamp.js') as StampModule).readInstructionsAnswer(stampFile)));
+        console.log((require('./install/seeds.js') as typeof import('./install/seeds.js')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
         // D5 (workspace layering): a joined child with a CLAUDE.md on its path, asked once per account.
         const ws = require('./install/workspace.js') as WorkspaceModule;
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));

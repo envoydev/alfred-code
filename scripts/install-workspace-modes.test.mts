@@ -11,7 +11,7 @@ import * as layoutModule from '../stack/hooks/layout.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
 import * as modesModule from './install/modes.mts';
 import settingsModule from './install/settings.js';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 import wsModule from './install/workspace.js';
 import { realLong } from './test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';

@@ -45,7 +45,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 // R105 / M6: an external command starts through runtime.mts, the one Windows-safe spawn (a node.cmd shim resolves there).
 import * as rt from './install/runtime.mts';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import * as jsonFile from './install/json-file.mts';
 import * as shellWrites from '../stack/hooks/shell-writes.mts';
 import { planFor, applyTargets, backupOnce, report, readDoc } from './plugin-settings-command.mts';

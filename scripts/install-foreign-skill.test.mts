@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as seedSandbox from './seed-sandbox.mts';
-import stamp from './install/stamp.js';
+import * as stamp from './install/stamp-command.mts';
 import library from './install/library.js';
 
 // seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.

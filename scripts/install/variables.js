@@ -15,7 +15,7 @@ const layout = require('../../stack/hooks/layout.mts');
 const { SECRET_SHAPE, PEM_PRIVATE } = require('../credential-shapes.mts');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { STEP_MS, sleepMs, takeLock } = require('./file-lock.mts');
-const stamp = require('./stamp.js');
+const stamp = require('./stamp-command.mts');
 const { DATA_IGNORE_HEAD, dataRootOf } = require('../../stack/mcp/data-root.js');
 const { isStackText } = require('./agent-folders/plan.mts');
 

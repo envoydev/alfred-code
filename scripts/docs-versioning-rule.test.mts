@@ -169,7 +169,7 @@ test('docsVersioningOnLeavingLocal: the stack\'s local seed takes git past the s
         fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
         const { DATA_IGNORE_HEAD } = require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js');
         fs.writeFileSync(path.join(root, '.alfred', '.gitignore'), `${DATA_IGNORE_HEAD}; the docs under it are too (ALFRED_CODE_DOCS_VERSIONING=local)\n/*\n`);
-        const seedRow = (require('./install/stamp.js') as typeof import('./install/stamp.js')).valueHash('local');
+        const seedRow = (require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).valueHash('local');
         const ask = (held: Held[], more: { git?: { inRepo: () => boolean } } = {}) => installDocs.docsVersioningOnLeavingLocal({ projectRoot: root, dataRoot: '.alfred', docsPath: '.alfred/docs', held, ...more } as Parameters<typeof installDocs.docsVersioningOnLeavingLocal>[0]);
         const rows = { ALFRED_CODE_DOCS_VERSIONING: seedRow };
         assert.strictEqual(ask([{ value: 'local', rows }, { value: undefined, rows: {} }]), 'git');

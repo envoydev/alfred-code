@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as agentModels from '../stack/hooks/agent-models.mts';
 import ws from './install/workspace.js';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
 
 const require = createRequire(import.meta.url);

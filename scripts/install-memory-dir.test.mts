@@ -11,7 +11,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import * as memoryDir from './install/memory-dir.mts';
-import stamp from './install/stamp.js';
+import * as stamp from './install/stamp-command.mts';
 import { seedRun, POSIX_ONLY, plantOlderRoot } from './seed-sandbox.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 

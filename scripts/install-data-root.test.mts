@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -792,7 +792,7 @@ test('fixed root: the stamp carries no data line', POSIX_ONLY, () =>
 {
     const { result } = seedRun('install', SELECTION, { args: ['--scope', 'project'], inspect: look });
     assert.doesNotMatch(result.stamp, /^data-(root|pending|move):/m);
-    const { readDataLines } = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const { readDataLines } = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'older-stamp-'));
     try
     {

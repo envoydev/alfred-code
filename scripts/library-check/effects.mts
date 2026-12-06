@@ -8,7 +8,7 @@ import nativeRulesLib from '../install/native-rules.js';
 import { CANARY_RULE } from '../install/native-rules-constants.mts';
 import settingsLib from '../install/settings.js';
 import workspaceLib from '../install/workspace.js';
-import stampModule from '../install/stamp.js';
+import * as stampModule from '../install/stamp-command.mts';
 import selection from '../install/selection.js';
 import { loadManifest } from '../install/manifest.mts';
 import * as jsonFile from '../install/json-file.mts';

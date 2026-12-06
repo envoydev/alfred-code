@@ -5,7 +5,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const stamp = require('./stamp.js');
+const stamp = require('./stamp-command.mts');
 const hide = require('../workspace-include/hide.mts');
 
 /** @param {string} target */

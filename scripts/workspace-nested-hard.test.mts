@@ -10,7 +10,7 @@ import path from 'node:path';
 import { POSIX_ONLY } from './seed-sandbox.mts';
 import { SOURCE, EXIT_REFUSED, treeHash, sandboxEnv, withNested } from './nested-sandbox.mts';
 import library from './install/library.js';
-import stamp from './install/stamp.js';
+import * as stamp from './install/stamp-command.mts';
 import { MARK, END } from './install/tool-ignores.mts';
 
 const require = createRequire(import.meta.url);

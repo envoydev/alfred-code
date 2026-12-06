@@ -315,7 +315,7 @@ export function leftovers(cwd: string = process.cwd()): string
     const r = rt.spawnCommand('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const top = r && r.status === 0 ? String(r.stdout || '').trim() : '';
     const projectRoot = top || cwd;
-    if ((require('./install/stamp.js') as typeof import('./install/stamp.js')).stampFiles({ projectRoot }).read) return 'none';
+    if ((require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).stampFiles({ projectRoot }).read) return 'none';
     const root = (require('../stack/mcp/data-root.js') as typeof import('../stack/mcp/data-root.js')).dataRootOf({ projectDir: projectRoot }).root;
     let names: string[] = [];
     try { names = fs.readdirSync(path.join(projectRoot, ...root.split('/'))).sort(); } catch { /* no data root */ }

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import libraryLib from './install/library.js';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import nativeRulesLib from './install/native-rules.js';
 
 const require = createRequire(import.meta.url);

@@ -436,7 +436,7 @@ test('ab-C5: a move that throws prints nothing', () =>
 
 test('ab-C5: the stamp writes, reads and drops the untrack-told line', () =>
 {
-    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const base = { repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'abc', version: '3.7.1', installed: 'now', action: 'update', scope: 'project', hooks: [], alwaysRules: [] };
     const text = stamp.renderStamp({ ...base, untrackTold: ['.alfred/state/b', '.alfred/state/a', '.alfred/state/a', 'x,y'] });
     assert.match(text, /^untrack-told: \.alfred\/state\/a,\.alfred\/state\/b$/m, 'sorted, unique, a comma-holding path never recorded');

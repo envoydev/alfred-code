@@ -484,7 +484,7 @@ test('new items: a seat is offered the same on every route, whatever settings.lo
 test('new items: a relative --root and --settings still read the stamp\'s ledgered local route (the copy route)', () => {
     const fixture = { files: [{ status: 'added', filename: 'stack/agents/evidence-gatherer.md' }] };
     const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
-    const { valueHash } = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const { valueHash } = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const { snap, install, fixtureFile } = scaffold({ fixture, settings: { env: {} }, stamp: `sha: aaa111\nversion: 0.2.60\nmanaged-env: settings.local.json:${KEY}=${valueHash('false')}\n` });
     fs.writeFileSync(path.join(install, '.claude', 'settings.local.json'), JSON.stringify({ env: { [KEY]: 'false' } }));
     const listing = path.join(install, 'listing.json');

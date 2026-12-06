@@ -12,7 +12,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import mcp from './install/mcp.js';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import SHIPPED from '../stack/mcp/shipped-mcps.json' with { type: 'json' };
 import originalMcps from '../stack/mcp/original-mcps.json' with { type: 'json' };
 
@@ -626,7 +626,7 @@ test('A6: an unreadable settings file on the first update is lifted on the next'
 
 test('A6: the stamp writes, reads and drops the memory-lift line', () =>
 {
-    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-lift-'));
     try
     {

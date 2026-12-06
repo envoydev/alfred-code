@@ -13,7 +13,7 @@ import * as layoutModule from '../stack/hooks/layout.mts';
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
 import * as rt from './install/runtime.mts';
 import selectionLib from './install/selection.js';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 import variablesModule from './install/variables.js';
 import workspaceModule from './install/workspace.js';
 import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } from './seed-sandbox.mts';

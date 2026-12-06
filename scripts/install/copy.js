@@ -173,7 +173,7 @@ function resolveDocsRoot(projectRoot, scope)
     // Required here, not at the top: settings.js pulls in derive-state.js, which a reader of this
     // module alone never needs.
     const { readBackSettings } = require('./settings.js');
-    const { readStampScope } = require('./stamp.js');
+    const { readStampScope } = require('./stamp-command.mts');
     const { stampFile } = require('./brand.mts');
     const claudeDir = path.join(projectRoot, '.claude');
     const at = scope || readStampScope(stampFile(claudeDir).read || '');
@@ -200,7 +200,7 @@ function resolveDocsRoot(projectRoot, scope)
  */
 function resolveDocsVersioning(projectRoot, scope, { ranked = false, withSource = false } = {})
 {
-    const { readStampScope } = require('./stamp.js');
+    const { readStampScope } = require('./stamp-command.mts');
     const { stampFile } = require('./brand.mts');
     const at = scope || readStampScope(stampFile(path.join(projectRoot, '.claude')).read || '');
     const { values } = require('../../stack/hooks/layout.mts').variablesOf(projectRoot, { env: {}, layers: at === 'local' ? 'files' : 'team' });

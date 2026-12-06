@@ -4,7 +4,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import wsModule from '../install/workspace.js';
-import stampModule from '../install/stamp.js';
+import * as stampModule from '../install/stamp-command.mts';
 import * as recordFileModule from '../../stack/hooks/workspace-file.mts';
 import * as select from './select.mts';
 import * as keep from './keep.mts';

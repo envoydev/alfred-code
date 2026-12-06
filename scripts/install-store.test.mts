@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import libraryLib from './install/library.js';
 import nativeRulesLib from './install/native-rules.js';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import workspaceLib from './install/workspace.js';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';

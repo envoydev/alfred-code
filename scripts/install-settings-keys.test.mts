@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import keysModule from './install/settings-keys.js';
 import settingsModule from './install/settings.js';
-import stamp from './install/stamp.js';
+import * as stamp from './install/stamp-command.mts';
 import { createReport } from './install/report.mts';
 import { realLong } from './test-paths.mts';
 

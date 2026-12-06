@@ -209,7 +209,7 @@ test('fixed root reader: two candidates that both hold data are two sources', ()
 
 test('fixed root reader: readRootLine and stamp.readDataLines agree', () =>
 {
-    const stampLayer = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stampLayer = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     for (const [text, want] of [['sha: a\ndata-root: var/data\n', 'var/data'], ['data-root: ../out\n', ''], ['data-root: .claude/x\n', ''], ['sha: a\n', ''], ['', '']] as [string, string][])
     {
         const p = fresh('reader-line');

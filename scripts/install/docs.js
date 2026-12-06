@@ -173,7 +173,7 @@ function hasBranchOverlay(dir)
 function docsVersioningOnLeavingLocal({ projectRoot, dataRoot, docsPath, held = [], git })
 {
     const KEY = 'ALFRED_CODE_DOCS_VERSIONING';
-    const local = require('./stamp.js').valueHash('local');
+    const local = require('./stamp-command.mts').valueHash('local');
     const present = held.filter((h) => h.value !== undefined);
     if (!present.length || !present.every((h) => h.value === 'local' && (!h.rows || h.rows[KEY] === local))) return null;
     const g = git || realGit(projectRoot);
@@ -2283,7 +2283,7 @@ function docsMovePlan({ projectRoot, shared = {}, personal = {}, broken = null, 
     // @ts-expect-error - keys[0] is set once keys.length > 1; a cast on each of the four reads would hide the same fact
     const shadowed = keys.length > 1 && keys[0].value && keys[0].value !== from && keys[0].value !== target ? [keys[0].value] : [];
     // `ledgered`: the hashes the stamp's ledger records for the key - a value among them is one the stack wrote.
-    const { valueHash } = require('./stamp.js');
+    const { valueHash } = require('./stamp-command.mts');
     const seeded = [target, SEEDED_DOCS_ROOT, LEGACY_DOCS_ROOT];
     const raw = keys.length ? (/** @type {DocsKey} */ (keys[keys.length - 1]).file === 'settings.json' ? shared : personal)[DOCS_KEY] : '';
     const handSet = Boolean(effective) && !seeded.includes(effective) && ![effective, raw].some((v) => ledgered.includes(valueHash(v)));

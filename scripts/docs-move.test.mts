@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
-import stamp from './install/stamp.js';
+import * as stamp from './install/stamp-command.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
 
 isolateHookSuite();

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import mcpLib from './install/mcp.js';
-import stampLib from './install/stamp.js';
+import * as stampLib from './install/stamp-command.mts';
 import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 // How 2.10.0 shipped each server - the shapes the retire path reads an older install's registrations against.
 import SHIPPED from '../stack/mcp/shipped-mcps.json' with { type: 'json' };

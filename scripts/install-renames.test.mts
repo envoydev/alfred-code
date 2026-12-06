@@ -973,7 +973,7 @@ function unstampedLegacy(repo: string)
 }
 test('seed update --installed-only over an UNSTAMPED legacy install: picks under their new names, old copies gone, the project\'s own skill untouched, and a re-run is quiet', POSIX_ONLY, () =>
 {
-    const stampLayer = require('./install/stamp.js') as StampApi;
+    const stampLayer = require('./install/stamp-command.mts') as StampApi;
     const before = { state: null as string | null };
     // The first run installs the core and the locked three, so the re-run's listing names them - with no
     // listing at all the read is blind, and a blind read carries the stamp's picks verbatim at the end.

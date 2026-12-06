@@ -84,7 +84,7 @@ function libraryWarning(input, root)
     let readLibrary, validItemName, stampFile, readSeatsRoute;
     try
     {
-        ({ readLibrary, validItemName, readSeatsRoute } = require(path.join(root, 'scripts', 'install', 'stamp.js')));
+        ({ readLibrary, validItemName, readSeatsRoute } = require(path.join(root, 'scripts', 'install', 'stamp-command.mts')));
         ({ stampFile } = require(path.join(root, 'scripts', 'install', 'brand.mts')));
     }
     catch { return ''; }

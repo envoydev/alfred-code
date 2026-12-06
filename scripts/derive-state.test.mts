@@ -498,7 +498,7 @@ test('derive-state: `hook none` - the walk\'s None at the hooks layer - switches
 
 test('derive-state CLI: the routes read a ledgered local skills route back, so configure agrees with the installer', () =>
 {
-    const { valueHash } = require('./install/stamp.js') as unknown as StampApi;
+    const { valueHash } = require('./install/stamp-command.mts') as unknown as StampApi;
     const { BRAND } = require('./install/brand.mts') as typeof import('./install/brand.mts');
     const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'derive-routes-'));

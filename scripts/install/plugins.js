@@ -33,7 +33,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseJson, formatOf, stringifyLike } = require('./json-file.mts');
 const { BRAND, alwaysOn, marketOf, marketKey } = require('./brand.mts');
-const { valueHash, readLedger } = require('./stamp.js');
+const { valueHash, readLedger } = require('./stamp-command.mts');
 const { envOf } = require('../../stack/hooks/hook-prelude.mts');
 
 /** @typedef {Record<string, string | undefined>} EnvMap */
@@ -1213,7 +1213,7 @@ if (require.main === module)
     try { const data = JSON.parse(listing); readable = Array.isArray(data) || Boolean(data && Array.isArray(data.installed)); }
     catch { readable = false; }
     if (!readable) { console.log('unreached: unknown - the plugin listing could not be read'); process.exit(0); }
-    const { accountDir } = require('./stamp.js');
+    const { accountDir } = require('./stamp-command.mts');
     const found = unreachedPlugins({ listing, projectRoot, configDir: accountDir(), marketplaces });
     for (const u of found)
     {

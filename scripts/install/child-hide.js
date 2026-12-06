@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ws = require('./workspace.js');
-const stamp = require('./stamp.js');
+const stamp = require('./stamp-command.mts');
 const childKeep = require('./child-keep.js');
 const nativeRules = require('./native-rules.js');
 const { stackSkillsOf, relOnDisk } = require('./child-skills.js');

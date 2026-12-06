@@ -35,7 +35,7 @@ delete process.env.CLAUDE_PROJECT_DIR;
 process.chdir(TMP);
 const { approvalStamp, autoStampLive } = require('../stack/hooks/hook-prelude.mts');
 const settings = require('../scripts/install/settings.js');
-const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp.js');
+const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp-command.mts');
 
 let n = 0;
 function project()

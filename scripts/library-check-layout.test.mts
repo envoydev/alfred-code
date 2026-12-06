@@ -33,7 +33,7 @@ interface ExecFailure { stdout?: unknown; status?: number | null }
 // The check's answer: what it printed and its exit status.
 interface CheckResult { out: string; code: number | null | undefined }
 const { hashItem } = require('./install/library.js') as LibraryApi;
-const stampLib = require('./install/stamp.js') as StampApi;
+const stampLib = require('./install/stamp-command.mts') as StampApi;
 const workspace = require('./install/workspace.js') as WorkspaceApi;
 const nativeRules = require('./install/native-rules.js') as NativeRulesApi;
 

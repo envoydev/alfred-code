@@ -43,7 +43,7 @@ const { loadManifest } = require('./install/manifest.mts');
 const { hookDisabled } = require('../stack/hooks/hook-prelude.mts');
 const { committedRoutesAt, ledgerEnvOf, corePluginOn } = require('./install/plugins.js');
 const { BRAND, stampFile: stampIn } = require('./install/brand.mts');
-const { validItemName } = require('./install/stamp.js');
+const { validItemName } = require('./install/stamp-command.mts');
 
 const REPO = path.resolve(__dirname, '..');
 

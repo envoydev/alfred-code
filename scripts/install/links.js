@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { hashItem } = require('./library.js');
-const { validItemName } = require('./stamp.js');
+const { validItemName } = require('./stamp-command.mts');
 /** @typedef {import('node:fs').Stats} Stats */
 /** @typedef {(line: string) => void} Log */
 /** @typedef {(label: string, name: string) => void} ReportFn */

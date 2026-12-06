@@ -76,7 +76,7 @@ export function main(argv: string[]): number
     let since: string | null | undefined = arg('--since');
     if (since === null && arg('--root') !== null)
     {
-        const stamp = require('./stamp.js') as typeof import('./stamp.js');
+        const stamp = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
         const { read } = stamp.stampFiles({ projectRoot: path.resolve(arg('--root') as string) });
         since = read ? stamp.readVersion(read) : '';
     }

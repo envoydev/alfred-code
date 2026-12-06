@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-import stampImport from './install/stamp.js';
+import * as stampImport from './install/stamp-command.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -182,7 +182,7 @@ test('install-stamp: installed-ms records the write to the millisecond; an older
     const p = project();
     const { dest, text } = write(p);
     assert.match(text, /^installed: 2026-09-22T10:00:00Z\ninstalled-ms: 1790071200000$/m);
-    const { readInstalledAt } = require('./install/stamp.js') as StampModule;
+    const { readInstalledAt } = require('./install/stamp-command.mts') as StampModule;
     assert.deepStrictEqual(readInstalledAt(dest), { ms: Date.parse('2026-09-22T10:00:00.000Z'), precise: true });
     fs.writeFileSync(dest, text.replace(/^installed-ms: .*\n/m, ''));
     assert.deepStrictEqual(readInstalledAt(dest), { ms: Date.parse('2026-09-22T10:00:00Z'), precise: false });
@@ -520,7 +520,7 @@ test('validItemName: rejects an empty name, .., ../.., ../plugins, an absolute p
 // `pending`, and so does a stamp from before the line: Claude's own memory switch says nothing since the stack ships no
 // memory server (2.10.1), and every stamp since 2.0.0 carries the line.
 test('initialised: fresh is pending, the line is carried, a pre-line stamp is pending whatever the memory switch, init marks it (I1)', () => {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const root = path.join(TMP, `init-${seq++}`);
     const claude = path.join(root, '.claude');
     fs.mkdirSync(claude, { recursive: true });
@@ -606,7 +606,7 @@ const legacyTree = ({ names = [], own = [], hooks = [], agents = [], rules = [],
     return root;
 };
 test('installState: an unstamped legacy copy-route install reads legacy-unstamped on two signatures, never on one', () => {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const { neverSetUp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
     const oldSkills = Object.keys(renamed.skills).slice(0, 3);
@@ -654,7 +654,7 @@ test('installState: an unstamped legacy copy-route install reads legacy-unstampe
 // or `javascript` is a project's own as often as the stack's, so a tree left after an uninstall (a changed stack
 // env key kept) beside the project's own such skills is no install for update to take over.
 test('M3 installState: generic catalog names are no signature - one stack env key beside the project\'s own typescript, javascript and npm reads not-installed', () => {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const env = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
     const state = (root: string) => stamp.installState(root, env);
     const leftover = { ALFRED_CODE_DOCS_PATH: 'docs' };
@@ -694,7 +694,7 @@ const worktreeOf = () =>
     return { main, wt };
 };
 test('installState: a worktree with no record of its own is a worktree of the installed checkout - the hooks still count it set up (N2, R95)', () => {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const { neverSetUp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const { main, wt } = worktreeOf();
     const env = { CLAUDE_CONFIG_DIR: path.join(main, 'no-account') };
@@ -726,7 +726,7 @@ test('installState: a worktree with no record of its own is a worktree of the in
 // Seam delta 2: an install record in a folder BETWEEN the launch folder and the git top (a package of a monorepo) is the
 // tree's own, not a worktree's main checkout - `checkoutsOf` returns those folders, so `ownCheckouts` must include them.
 test('installState: a record in a folder between the launch folder and the git top is the tree\'s own, never a worktree of an install', () => {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const top = path.join(TMP, `between-${seq++}`);
     const pkg = path.join(top, 'packages', 'app');
     const launch = path.join(pkg, 'src');
@@ -743,7 +743,7 @@ test('installState: a record in a folder between the launch folder and the git t
 // script as the state - a `global` line read as `user`, anything else (absent, hand-edited) as `project` -
 // never a grep of the file.
 test('installScope: the stamp\'s scope, `global` as user, anything else as project (M5)', () => {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const root = path.join(TMP, `scope-${seq++}`);
     const claude = path.join(root, '.claude');
     fs.mkdirSync(claude, { recursive: true });
@@ -765,7 +765,7 @@ test('installScope: the stamp\'s scope, `global` as user, anything else as proje
 // project's install - a project holding only a copied engine reads an ordinary pending install at project
 // scope beside it, and a repo never set up stays not-installed.
 test('installState / installScope: an account-dir stamp is never read as this project\'s (A-I1, N1)', () => {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const root = path.join(TMP, `acct-scope-${seq++}`);
     const claude = path.join(root, '.claude');
     const acct = path.join(root, 'acct');
@@ -808,7 +808,7 @@ test('json-file: a leading BOM is stripped before the parse, and a BOM plus garb
 // settings.json holding a stack env key is a signature hit, not an empty file.
 test('legacySignature: a stack env key in a BOM\'d settings.json counts, and a BOM plus garbage still claims nothing (V1)', () =>
 {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const raw = `\uFEFF${JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs' } })}`;
     assert.strictEqual(stamp.legacySignature(legacyTree({ hooks: ['guard-catastrophic-rm.js'], raw })), true, 'hooks + a BOM\'d env key are two hits');
     assert.strictEqual(stamp.legacySignature(legacyTree({ hooks: ['guard-catastrophic-rm.js'], raw: '\uFEFF{"env": {' })), false, 'BOM plus garbage is no hit');
@@ -837,7 +837,7 @@ test('stamp: settings.local.json:autoMemoryDirectory=<hash> survives a render an
 
 test('readDataLines reads secrets: dual <by>, a bare line as by \'\', and any other value as none (item 3)', () =>
 {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-secrets-')), 'alfred-code.stamp');
     for (const [text, want] of [['secrets: dual S1\n', { by: 'S1' }], ['secrets: dual run-1730000000000\n', { by: 'run-1730000000000' }], ['secrets: dual\n', { by: '' }], ['secrets: maybe\n', null], ['', null]])
     {
@@ -1003,7 +1003,7 @@ test('install-stamp: a second writeStamp with no new values keeps the lines', ()
 
 test('kept-only: the items a root holds only for a set-aside child read back as lines, and an entry of another shape is dropped', () =>
 {
-    const stamp = require('./install/stamp.js') as StampModule;
+    const stamp = require('./install/stamp-command.mts') as StampModule;
     const file = path.join(TMP, `kept-${seq++}.stamp`);
     fs.writeFileSync(file, 'kept-only: skill/csharp,rule/x,hook/y,agent,skill/../up\nmember-picks: skill/csharp\n');
     assert.deepStrictEqual(stamp.readKeptOnly(file), ['skill csharp', 'rule x']);

@@ -45,7 +45,7 @@ const posix = (p: string): string => p.split(path.sep).join('/');
 // A workspace child installed at `local` scope: the stamp's `scope: local` and a `parent` line in its workspace file.
 function localChild(projectRoot: string): boolean
 {
-    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     if (stamp.readStampScope(stamp.stampFiles({ projectRoot }).read) !== 'local') return false;
     return Boolean((require('./install/workspace.js') as typeof import('./install/workspace.js')).readWorkspace(projectRoot).view.parent);
 }
@@ -90,7 +90,7 @@ export function toolIgnoreOffer({ projectRoot, localChild: asked = false }: Offe
     const file = '.prettierignore';
     const none = (why: string): ToolIgnoreOffer => ({ state: 'none', file, why });
     if (!asked) return none('offered with --local-child only');
-    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     if (stamp.readToolIgnores(stamp.stampFiles({ projectRoot }).read)[file] !== 'created') return none('the run created none');
     if (!localChild(projectRoot)) return none('not a local install in a workspace');
     let top: string;
@@ -110,7 +110,7 @@ export const OWN_COMMENT = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH)
 // re-include a file under an ignored folder: the root's contents are ignored instead, the file re-included.
 const sharedScope = (projectRoot: string): boolean =>
 {
-    const stamp = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     return ['project', 'user'].includes(stamp.readStampScope(stamp.stampFiles({ projectRoot }).read));
 };
 const rootLines = (line: string, shared: boolean | undefined): string[] => (shared ? [`${line}*`, `!${line}.variables`] : [line]);

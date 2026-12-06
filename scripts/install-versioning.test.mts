@@ -9,7 +9,7 @@ import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import copyModule from './install/copy.js';
 import docsModule from './install/docs.js';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 import effects from './install/versioning/effects.js';
 import * as rankModule from './install/versioning/rank.mts';
 import * as seedSandbox from './seed-sandbox.mts';

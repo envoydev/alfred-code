@@ -7,7 +7,7 @@
 
 const path = require('node:path');
 const ws = /** @type {WorkspaceModule} */ (/** @type {unknown} */ (require('./workspace.js')));
-const stamp = require('./stamp.js');
+const stamp = require('./stamp-command.mts');
 const recordFile = require('../../stack/hooks/workspace-file.mts');
 const keep = require('../workspace-include/keep.mts');
 const select = require('../workspace-include/select.mts');

@@ -1797,7 +1797,7 @@ test('routes: at project scope a route switch only settings.local.json holds is 
 // then the run's env. The hooks key keeps the reading above.
 const SKILLS = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const HOOKS = 'ALFRED_CODE_HOOKS_VIA_PLUGIN';
-const ledgeredAt = (value: string) => ({ [SKILLS]: (require('./install/stamp.js') as typeof import('./install/stamp.js')).valueHash(value) });
+const ledgeredAt = (value: string) => ({ [SKILLS]: (require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).valueHash(value) });
 const skillsRead = (input: RoutesInput) => { const logs: string[] = []; const out = P.committedRoutes({ ...input, log: (m) => logs.push(m) }); return { skills: out.skills, skillsFrom: out.skillsFrom, logs }; };
 
 test('routes: a ledgered local false decides over an empty run env at local, project and user scope', () =>

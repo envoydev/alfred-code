@@ -2,7 +2,7 @@
 // lines - the `library-*` hash a library copy wrote, and the `managed-files` row (`skills/<n>`,
 // `agents/<n>.md`) the plugin route's ledger keeps - and every caller asks through this view.
 import path from 'node:path';
-import stampLayer from './stamp.js';
+import * as stampLayer from './stamp-command.mts';
 import libraryLayer from './library.js';
 import { RECORD_KIND, VIEW_MAP, LEDGER_ROW } from './records-constants.mts';
 import linksLayer from './links.js';

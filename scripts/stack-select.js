@@ -19,7 +19,7 @@ const { parseJson } = require('./install/json-file.mts');
 const { probeTsServer } = require('./ts-server/effects.mts');
 const { IGNORED_IN_FLAG } = require('./redundant-ignored/constants.mts');
 const { dropIgnoredRows } = require('./redundant-ignored/drop-ignored.mts');
-const { readIgnoresOf } = require('./redundant-ignored/effects.js');
+const { readIgnoresOf } = require('./redundant-ignored/effects.mts');
 
 /** @typedef {'skills' | 'agents' | 'rules' | 'hooks' | 'mcps' | 'plugins'} Layer */
 /** @typedef {'skill' | 'agent' | 'rule' | 'hook' | 'mcp' | 'plugin'} Category */

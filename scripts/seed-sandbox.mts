@@ -264,7 +264,7 @@ export const skipWithout = (tag: string) => ({ ...POSIX_ONLY, skip: POSIX_ONLY.s
 // what a 3.10.0 run with a custom root left. The next run carries R into `.alfred`.
 export function plantOlderRoot(repo: string, R = 'var/data'): string
 {
-    const { valueHash } = require('./install/stamp.js') as typeof import('./install/stamp.js');
+    const { valueHash } = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const to = path.join(repo, ...R.split('/'));
     fs.mkdirSync(path.dirname(to), { recursive: true });
     // An older release kept its copies in `.claude`: each stored item goes back over its link, and the store goes.

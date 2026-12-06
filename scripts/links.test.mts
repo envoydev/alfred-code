@@ -10,7 +10,7 @@ import test from 'node:test';
 import libraryModule from './install/library.js';
 import linksModule from './install/links.js';
 import * as runtime from './install/runtime.mts';
-import stampModule from './install/stamp.js';
+import * as stampModule from './install/stamp-command.mts';
 import { samePath } from './test-paths.mts';
 
 // The JavaScript modules whose inferred types do not hold here (a default of `[]` reads as the only shape): the members this file uses.
