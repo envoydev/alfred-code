@@ -164,7 +164,7 @@ let withoutShortLived: (text: string) => string = (text) => text; // hook-prelud
 // hook-prelude.mts unreadable - text the English lists cannot judge (30% or more of its letters outside ASCII)
 let unreadable: (text: unknown) => boolean = (text) => { const l = String(text || '').match(/\p{L}/gu) || []; return l.length > 0 && l.filter((c) => c > '\u007f').length / l.length >= 0.3; };
 // hook-prelude.mts harnessPrompt - a row the harness wrote (a task notice, a command's output, a seat's hand-back)
-let harnessPrompt: (text: unknown) => boolean = (text) => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message)\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(text || ''));
+let harnessPrompt = (text: unknown): boolean => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message)\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(text || ''));
 if (IS_MAIN) {
   try {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
@@ -361,7 +361,7 @@ function ledgerRow(row: Record<string, unknown>) {
 
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2. Not a Stop
 // hold: those stay exit 2 (Claude Code gives Stop and SubagentStop no ask).
-function blockCall(input: Payload, cls: string, text: string, route?: string): void {
+function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
   try { const p = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts'); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-stop-contract', cls, route })); }
   catch { process.stderr.write(text); }
@@ -4984,4 +4984,5 @@ function typedTurnsBeforeThisReply() {
 
 }
 
-if (IS_MAIN) Promise.resolve().then(main).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
+// the run the entry's process starts after this module is evaluated; shell-guards-command.mts runGuard awaits it for an in-process run
+export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;
