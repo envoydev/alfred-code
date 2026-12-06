@@ -60,7 +60,7 @@ const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, i
 /** @typedef {{ linked: boolean, ignored: string[], copies: string[], seeds: string[], hooksOffDrop: string[], memberEnv: Record<string, string> }} EnvPlan */
 /** @typedef {string[] & { ignored?: string | null, cut?: string[] }} Ancestors - stamped folders above a project, nearest first */
 /** @typedef {{ on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean }} Prepared - what `prepare` reads of the workspace */
-/** @typedef {{ projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.js').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
+/** @typedef {{ projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.js').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
 
 // ------------------------------------------------------------------ the mutators, on a record (workspace-file.js emptyRecord's shape)
 
@@ -1758,11 +1758,11 @@ function planDoubt(plan)
 }
 
 // The parent's plan-out as JSON, or { why } - absent, unparseable, or one whose run could not see the parent's set.
-/** @param {string} file @returns {{ why: string, plan?: undefined } | { plan: PlanOut, why?: undefined }} */
+/** @param {string | null | undefined} file @returns {{ why: string, plan?: undefined } | { plan: PlanOut, why?: undefined }} */
 function readPlan(file)
 {
     let plan;
-    try { plan = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    try { plan = JSON.parse(fs.readFileSync(/** @type {string} */ (file), 'utf8')); }
     catch (e) { return { why: /** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' ? 'no plan was written' : 'the plan does not parse' }; }
     if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return { why: 'the plan does not parse' };
     const doubt = planDoubt(plan);

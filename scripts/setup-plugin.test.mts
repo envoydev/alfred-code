@@ -514,7 +514,7 @@ test('no MCP server is seeded, proven or addable - the stack ships none, and eve
 });
 
 test('every shipped plugin is suggested somewhere - validate cannot flag what nothing suggests', () => {
-    const recs = JSON.parse(fs.readFileSync(RECS, 'utf8'));
+    const recs: { always: Record<string, string[]>; general?: Record<string, string[]>; stacks: Record<string, Record<string, string[]>> } = JSON.parse(fs.readFileSync(RECS, 'utf8'));
     // active:false rows are plugins every install carries beside the core - none since 2.2.0, when claude-hud
     // became an optional pick (recommendations.json always.plugins) - never a pick, so never part of the
     // selectable catalog a suggestion has to reach.

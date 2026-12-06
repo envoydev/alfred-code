@@ -11,13 +11,7 @@ import recommendationsJson from '../meta/recommendations.json' with { type: 'jso
 import evidenceJson from '../meta/evidence.json' with { type: 'json' };
 
 interface GraphNode { skills?: string[]; mcps?: string[]; suggests?: unknown }
-interface Graph
-{
-    agents: Record<string, GraphNode>;
-    rules: Record<string, GraphNode>;
-    skills: Record<string, GraphNode>;
-    catalog: { mcps: string[]; plugins: string[]; hooks?: string[]; dependencyPlugins?: string[] };
-}
+type Graph = import('./stack-select.js').Graph;
 interface Seeds { skills?: string[]; agents?: string[]; rules?: string[]; mcps?: string[]; plugins?: string[]; hooks?: string[] }
 interface Recommendations
 {
@@ -1413,6 +1407,7 @@ test('stack-select: withAlways joins the locked hooks, so an emitted selection c
     const { withAlways, emitSelectionFile } = require('./stack-select.js') as typeof import('./stack-select.js');
     const { LOCKED_HOOKS } = require('./install/selection.js') as typeof import('./install/selection.js');
     const joined = withAlways({ rules: [], skills: [], hooks: ['guard-ungated-commit'] }, {});
+    assert.ok(joined.hooks);
     assert.deepStrictEqual(joined.hooks.sort(), [...LOCKED_HOOKS, 'guard-ungated-commit'].sort());
     const text = emitSelectionFile(computeClosure(graph, joined), { hooksAnswered: true });
     for (const h of LOCKED_HOOKS) assert.match(text, new RegExp(`^hook ${h}$`, 'm'));

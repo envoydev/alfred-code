@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // The root's trim keys (root-children-only-picks): reads the catalogs, the children and the root's own files, and hands them
 // to the pure verdict in children-only.mts. Returns { want: { [name]: 'name-only' }, said: [line] }. A root that is no top
@@ -17,14 +18,22 @@ const { stackSkillsOf, relOnDisk } = require('./child-skills.js');
 const { signalsOf, trimmedSkills } = require('./children-only.mts');
 const { NAME_ONLY, ROOT_SKILLS, CATALOG_FILES, META_DIR, CAP_LINE, catalogLine, sameRepoLine } = require('./children-only-constants.mts');
 
+/** @typedef {{ projectRoot: string, env: NodeJS.ProcessEnv, configDir: string, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, source: { dir: string }, linkedSkills?: string[] | undefined }} Ctx - the installer run's context, as far as this file reads it */
+/** @typedef {{ want: Record<string, string>, said: string[] }} Trim */
+/** @typedef {{ evidence: Record<string, unknown>, graph: Record<string, unknown>, recommendations: Record<string, unknown> }} Catalogs */
+
+/** @type {Trim} */
 const NOTHING = Object.freeze({ want: {}, said: [] });
 const SKILL_LINE = 'skill ';
 
+/** @param {Ctx} ctx @returns {string} */
 const switchOf = (ctx) => layout.variablesOf(ctx.projectRoot, { env: { ...ctx.env, CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: ctx.dataInfo.root }).values[ROOT_SKILLS.key] || ROOT_SKILLS.own;
 
 // { evidence, graph, recommendations } from the run's snapshot, or { failed: '<meta/file>' } for the first one unreadable.
+/** @param {string} sourceDir @returns {Catalogs | { failed: string }} */
 function readCatalogs(sourceDir)
 {
+    /** @type {Record<string, Record<string, unknown>>} */
     const out = {};
     for (const [key, file] of Object.entries(CATALOG_FILES))
     {
@@ -34,11 +43,13 @@ function readCatalogs(sourceDir)
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { failed: `${META_DIR}/${file}` };
         out[key] = parsed;
     }
-    return out;
+    return /** @type {Catalogs} */ (out);
 }
 
+/** @param {string} root @param {string} file @returns {string} */
 const toPosix = (root, file) => path.relative(root, file).split(path.sep).join('/');
 
+/** @param {Ctx} ctx @returns {Trim} */
 function trimWant(ctx)
 {
     if (ctx.workspace && ctx.workspace.parent) return NOTHING;
@@ -50,7 +61,8 @@ function trimWant(ctx)
     const sharing = children.find((child) => child.sameRepo);
     if (sharing) return { want: {}, said: [sameRepoLine(sharing.rel)] };
     const catalogs = readCatalogs(ctx.source.dir);
-    if (catalogs.failed) return { want: {}, said: [catalogLine(catalogs.failed)] };
+    if ('failed' in catalogs) return { want: {}, said: [catalogLine(catalogs.failed)] };
+    /** @type {{ capped?: boolean }} */
     const walkReport = {};
     const files = scanEvidence.walk(ctx.projectRoot, null, { exclude: children.map((child) => child.rel), report: walkReport, pruneRepos: true });
     if (walkReport.capped) return { want: {}, said: [CAP_LINE] };

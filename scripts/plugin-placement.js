@@ -31,7 +31,7 @@ const CORE = 'alfred-code';
 const LIBRARY = 'library';
 
 /** @typedef {{ skills: string[], agents: string[], rules: string[], mcps: string[], plugins: string[], hooks: string[] }} Selection */
-/** @typedef {{ skills: Record<string, unknown>, agents: Record<string, unknown> }} Graph */
+/** @typedef {import('./stack-select.js').Graph} Graph */
 /** @typedef {{ always: Partial<Selection>, stacks: Record<string, Partial<Selection>> }} Recs */
 /** @typedef {{ graph?: unknown, recs?: unknown }} PlacementOptions */
 /** @typedef {{ skills: string[], agents: string[], dependencies: string[] }} PluginItems */

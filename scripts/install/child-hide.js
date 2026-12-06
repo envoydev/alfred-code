@@ -28,7 +28,7 @@ const { RULES_DIR_PARTS } = require('./native-rules-constants.mts');
 
 /** @typedef {(line: string) => void} Log */
 /** @typedef {Record<string, string>} Rows - ledger rows, a key at the hash of its value */
-/** @typedef {{ projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, dataInfo: { root: string }, linkedSkills?: string[] | undefined, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-keys.js').Report | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
+/** @typedef {{ projectRoot: string, claudeDir: string, env: NodeJS.ProcessEnv, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: { parent: unknown } | null | undefined, linkedSkills?: string[] | undefined, held?: { keepOnly: string[] } | null | undefined, lists: { rules: string[] }, localBad?: boolean | undefined, log: Log, note: Log, report?: import('./settings-keys.js').Report | null | undefined }} Ctx - the installer run's context, as far as this file reads it */
 /** @typedef {{ want: Record<string, string>, said: string[] }} SkillKeys */
 
 /** @param {string} file @returns {string} */
