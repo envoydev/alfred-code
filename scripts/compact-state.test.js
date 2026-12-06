@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 // PreCompact capture (improvement plan 2.2): guard-fresh-session-start.js writes
 // <docs-path>/flow/COMPACT-STATE before a compaction - the live plan file, the open flow stamps with
@@ -22,6 +23,7 @@ test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 // The in-process window cases read, and one writes, the account's settings.json, so they get an account of their own.
 const WINDOW_ACCOUNT = fs.mkdtempSync(path.join(TMP, 'acct-'));
+/** @type {Env} */
 const BASE_ENV = { ...process.env, CLAUDE_CONFIG_DIR: statusAccount() };   // the account enabling alfred-mods: the status gate is open
 for (const k of ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_HOOKS_OFF', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_DOCS_ASK',
     'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K', 'ALFRED_CODE_AUTO_COMPACT'])
@@ -34,6 +36,11 @@ Object.assign(BASE_ENV, WINDOW_SEEDS);
 Object.assign(process.env, WINDOW_SEEDS);
 delete process.env.ALFRED_CODE_AUTO_COMPACT;
 
+/** @typedef {NodeJS.ProcessEnv} Env */
+/** @typedef {Record<string, unknown>} Row a transcript row, a hook payload or a tool input */
+/** @typedef {{ status: 0 | 2 | 'ask' | 'deny', stdout: string, stderr: string }} HookResult what one hook run decided (verdictResult), its output as text */
+/** @typedef {ReturnType<typeof project>} Project */
+
 let seq = 0;
 function project()
 {
@@ -43,16 +50,18 @@ function project()
     // Windows, so all three are pointed at it.
     const tmpdir = fs.mkdtempSync(path.join(TMP, `tmp-${seq}-`));
     const sid = `sess-${seq}`;
-    const run = (payload, env = {}, hook = HOOK) => verdictResult(spawnSync(process.execPath, [hook], {
+    /** @param {string | Row} payload @param {Env} [env] @param {string} [hook] @returns {HookResult} */
+    const run = (payload, env = {}, hook = HOOK) => /** @type {HookResult} */ (verdictResult(spawnSync(process.execPath, [hook], {
         input: typeof payload === 'string' ? payload : JSON.stringify({ session_id: sid, cwd: root, ...payload }),
         encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_PROJECT_DIR: root, TMPDIR: tmpdir, TEMP: tmpdir, TMP: tmpdir, ...env },
-    }));
+    })));
     // 2.8.0 layout: the snapshot and the compaction record live in <data root>/state/sessions/, the stamps in
     // state/approvals/; `flow` is the pre-2.8.0 folder a 2.7.0 hook wrote all three to
     const flow = path.join(root, '.alfred', 'docs', 'flow');
     const sessions = path.join(root, '.alfred', 'state', 'sessions');
     const approvals = path.join(root, '.alfred', 'state', 'approvals');
     const state = path.join(sessions, `COMPACT-STATE-${sid}`);
+    /** @param {string} name @param {number} minutesOld @param {string} [dir] */
     const stamp = (name, minutesOld, dir = approvals) =>
     {
         fs.mkdirSync(dir, { recursive: true });
@@ -61,7 +70,9 @@ function project()
         const t = new Date(Date.now() - minutesOld * 60000);
         fs.utimesSync(f, t, t);
     };
+    /** @param {string} actor @param {string[]} paths */
     const wrote = (actor, paths) => fs.writeFileSync(path.join(tmpdir, `docs-session-${sid}--${actor}.json`), JSON.stringify({ wrote: paths }));
+    /** @param {unknown[]} rows */
     const transcript = (rows) =>
     {
         const p = path.join(root, 'transcript.jsonl');
@@ -70,6 +81,7 @@ function project()
     };
     return { root, sid, tmpdir, run, flow, sessions, approvals, state, stamp, wrote, transcript };
 }
+/** @param {string} name @param {Row} input */
 const toolUse = (name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name, input }] } });
 
 test('compact-state: PreCompact writes the live plan, the flow stamps with ages and the files this session wrote', () =>
@@ -124,7 +136,7 @@ test('compact-state: with no plan in the transcript the newest plan under the do
 
     // 2.8.0: plans live under work/plans/, read before the legacy plans/ an update has not moved yet.
     const work = project();
-    for (const [sub, f] of [[['work', 'plans'], 'd.md'], [['plans'], 'e.md']]) {
+    for (const [sub, f] of /** @type {[string[], string][]} */ ([[['work', 'plans'], 'd.md'], [['plans'], 'e.md']])) {
         fs.mkdirSync(path.join(work.root, '.alfred', 'docs', ...sub), { recursive: true });
         fs.writeFileSync(path.join(work.root, '.alfred', 'docs', ...sub, f), f);
     }
@@ -192,6 +204,7 @@ test('compact-state: the compact injection points at the snapshot of THIS sessio
 {
     const p = project();
     p.run({ hook_event_name: 'PreCompact', trigger: 'auto' });
+    /** @param {HookResult} r */
     const ctx = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
     const mine = ctx(p.run({ hook_event_name: 'SessionStart', source: 'compact' }));
     assert.match(mine, /AUTO-COMPACTED/, 'the fresh-session ask is gone');
@@ -222,9 +235,13 @@ test('compact-state: ALFRED_CODE_HOOKS_OFF naming the hook writes nothing', () =
 });
 
 // ---- audit 2026-10-10 C08 / C09 / C26: the active flow, the measured compaction point, the post-compaction hold ----
+/** @param {string} text */
 const userRow = (text) => ({ type: 'user', message: { role: 'user', content: text } });
+/** @param {string} id @param {Row} usage @param {string} [text] */
 const usageRow = (id, usage, text = 'ok') => ({ type: 'assistant', message: { id, model: 'claude-opus-5-5', content: [{ type: 'text', text }], usage } });
+/** @param {string} trigger @param {number} preTokens */
 const boundary = (trigger, preTokens) => ({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', compactMetadata: { trigger, preTokens } });
+/** @param {HookResult} r */
 const startText = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
 
 test('compact-state: a slash flow is named with its body path, and the compact start says to read it again (6ed392a5)', () =>
@@ -282,6 +299,7 @@ test('compact-state: an automatic compaction records its context, and the trigge
     const p = project();
     const fresh = require('../stack/hooks/fresh-session.js');
     // timed rows, as every real transcript's: a row with no time is an unknown gap, held for the settle pass (R133)
+    /** @param {number} ms */
     const t = (ms) => new Date(Date.now() - ms).toISOString();
     const tp = p.transcript([{ ...usageRow('f', { cache_creation_input_tokens: 90000 }), timestamp: t(5000) }, { ...usageRow('a', { cache_read_input_tokens: 316849 }), timestamp: t(2000) }]);
     p.run({ hook_event_name: 'PreCompact', trigger: 'manual', transcript_path: tp });
@@ -289,6 +307,7 @@ test('compact-state: an automatic compaction records its context, and the trigge
     p.run({ hook_event_name: 'PreCompact', trigger: 'auto', transcript_path: tp });
     fs.appendFileSync(tp, JSON.stringify({ ...boundary('auto', 317321), timestamp: t(0) }) + '\n');   // the harness writes the boundary after PreCompact
     p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp });
+    /** @type {Row[]} */
     const rows = JSON.parse(fs.readFileSync(path.join(p.sessions, 'compact-points.json'), 'utf8'));
     assert.deepStrictEqual(rows.map((r) => [r.model, r.tokens]), [['claude-opus-5-5', 316849], ['claude-opus-5-5', 317321]]);
     assert.doesNotMatch(fs.readFileSync(p.state, 'utf8'), /compact-points/, 'the record is no flow stamp');
@@ -321,6 +340,7 @@ test('compact-state: an automatic compaction records its context, and the trigge
         fresh.use({ transcript_path: tp, cwd: p.root });
         assert.strictEqual(fresh.ctxThreshold(), 360000);
         delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+        /** @param {string} file @param {unknown} json */
         const set = (file, json) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(json)); };
         set(path.join(p.root, '.claude', 'settings.json'), { modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 200000 } }, autoCompactWindow: 600000 });
         fresh.use({ transcript_path: tp, cwd: p.root });
@@ -344,7 +364,9 @@ test('compact-state: an automatic compaction records its context, and the trigge
 test('compact-state: a configured auto-compact window the compactions show was not honoured stops being quoted (audit 2026-10-20 C10)', () =>
 {
     const fresh = require('../stack/hooks/fresh-session.js');
+    /** @param {number} h */
     const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    /** @param {Project} p @param {number} mtimeHoursAgo */
     const local = (p, mtimeHoursAgo) => {
         const f = path.join(p.root, '.claude', 'settings.local.json');
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -352,8 +374,10 @@ test('compact-state: a configured auto-compact window the compactions show was n
         const t = new Date(Date.now() - mtimeHoursAgo * 3600000);
         fs.utimesSync(f, t, t);
     };
+    /** @param {number} startedH @param {number} pre */
     const rows = (startedH, pre) => [{ ...usageRow('f', { cache_creation_input_tokens: 80000 }), timestamp: ago(startedH) },
         { ...usageRow('a', { cache_read_input_tokens: pre - 300 }), timestamp: ago(0.1) }, { ...boundary('auto', pre), timestamp: ago(0.09) }];
+    /** @param {Project} p @param {string} tp @param {string} sid */
     const engine = (p, tp, sid) => { fresh.use({ transcript_path: tp, cwd: p.root, session_id: sid }); return fresh; };
     const saved = { ...process.env };
     try
@@ -422,6 +446,7 @@ test('compact-state: a configured auto-compact window the compactions show was n
 test('compact-state: a /clear-started session after the save proves nothing about the window; a launch after the save does', () =>
 {
     const fresh = require('../stack/hooks/fresh-session.js');
+    /** @param {number} h */
     const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
     const saved = { ...process.env };
     try
@@ -430,6 +455,7 @@ test('compact-state: a /clear-started session after the save proves nothing abou
         delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
         delete process.env.CLAUDE_CODE_AUTOCOMPACT_WINDOW;
         const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'acw-clear-')) };
+        /** @param {boolean} clear */
         const compacted = (clear) =>
         {
             const p = project();
@@ -459,7 +485,7 @@ test('compact-state: a /clear-started session after the save proves nothing abou
         // (the usage audit's C1a residual, closed 2026-11-19).
         const legacy = compacted(false);
         const file = path.join(legacy.p.sessions, 'compact-points.json');
-        fs.writeFileSync(file, JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).map(({ cleared, ...row }) => row)));
+        fs.writeFileSync(file, JSON.stringify(/** @type {Row[]} */ (JSON.parse(fs.readFileSync(file, 'utf8'))).map(({ cleared, ...row }) => row)));
         delete require.cache[require.resolve('../stack/hooks/fresh-session.js')];
         const reread = require('../stack/hooks/fresh-session.js');
         reread.use({ transcript_path: legacy.tp, cwd: legacy.p.root, session_id: legacy.p.sid });
@@ -474,7 +500,9 @@ test('compact-state: the first change after an automatic compaction is held once
     const env = { ALFRED_CODE_HOOK_LOG_DIR: log };
     const rows = [usageRow('f', { cache_creation_input_tokens: 40000 }), usageRow('a', { cache_read_input_tokens: 316000 }), boundary('auto', 317000),
         { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'summary ... Continue the conversation from where it left off without asking the user any further questions.' } }];
+    /** @param {string} tp @param {unknown} row */
     const after = (tp, row) => fs.appendFileSync(tp, JSON.stringify(row) + '\n');
+    /** @param {Project} p @param {string} tp @param {string} tool @param {Row} [extra] */
     const call = (p, tp, tool, extra = {}) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: {}, transcript_path: tp, ...extra }, env).status;
     const p = project();
     const tp = p.transcript(rows);
@@ -540,8 +568,10 @@ test('compact-state: every hold text names the fewer-than-payback exit, and its 
     const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'payback-')) };
     const rows = [usageRow('f', { cache_creation_input_tokens: 40000 }), usageRow('a', { cache_read_input_tokens: 316000 }), boundary('auto', 317000)];
     const EXIT = /or fewer messages than the payback, say so in one line [-(] ?'single short step: <what>' or 'fewer messages than the payback: <what>, ~N messages'/;
+    /** @param {string} tp @param {string} text */
     const after = (tp, text) => fs.appendFileSync(tp, JSON.stringify(usageRow('c', { cache_read_input_tokens: 120000 }, text)) + '\n');
     // nobody to ask (dontAsk): a deny keeps the hold standing, which these cases read; an ask is the offer and releases it
+    /** @param {{ p: Project, tp: string }} s */
     const edit = (s) => s.p.run({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: {}, transcript_path: s.tp, permission_mode: 'dontAsk' }, env);
     const armed = () =>
     {
@@ -586,6 +616,7 @@ test('compact-state: the hold reaches an edit and a shell call through their one
     const rows = [usageRow('f', { cache_creation_input_tokens: 40000 }), usageRow('a', { cache_read_input_tokens: 316000 }), boundary('auto', 317000)];
     const p = project();
     const tp = p.transcript(rows);
+    /** @param {string} hook @param {string} tool @param {Row} input @param {Row} [extra] */
     const via = (hook, tool, input, extra = {}) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp, ...extra }, env, hook);
     assert.strictEqual(via(SHELL, 'Bash', { command: 'ls' }).status, 0, 'no hold pending: the dispatcher passes');
     assert.strictEqual(via(FILES, 'Edit', { file_path: path.join(p.root, 'a.txt'), old_string: 'a', new_string: 'b' }).status, 0);
@@ -601,6 +632,7 @@ test('compact-state: the hold reaches an edit and a shell call through their one
     assert.strictEqual(via(FILES, 'Edit', { file_path: path.join(p.root, 'a.txt'), old_string: 'a', new_string: 'b' }).status, 0, 'the first ask was the offer: the other route passes');
     const q = project();
     const tq = q.transcript(rows);
+    /** @param {string} hook @param {string} tool @param {Row} input */
     const viaQ = (hook, tool, input) => q.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tq, permission_mode: 'dontAsk' }, env, hook);
     q.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tq }, env);
     fs.appendFileSync(tq, JSON.stringify(usageRow('b', { cache_read_input_tokens: 120000 })) + '\n');
@@ -615,10 +647,14 @@ test('compact-state: the prompt ending an idle gap past the clock hours is offer
 {
     const log = fs.mkdtempSync(path.join(TMP, 'idle-'));
     const env = { ALFRED_CODE_HOOK_LOG_DIR: log };
+    /** @param {number} h */
     const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    /** @param {Row} row @param {number} h */
     const at = (row, h) => ({ ...row, timestamp: ago(h) });
     // ca65b406: 19h02m idle, then a prompt at 289.9k over a 77.6k floor
+    /** @param {number} h @param {number} [carry] */
     const rows = (h, carry = 289900) => [at(usageRow('f', { cache_creation_input_tokens: 77600 }), h + 1), at(usageRow('l', { cache_read_input_tokens: carry }), h)];
+    /** @param {Project} p @param {string} tp @param {Row} [extra] @param {Env} [more] */
     const prompt = (p, tp, extra = {}, more = {}) => p.run({ hook_event_name: 'UserPromptSubmit', prompt: 'next card', transcript_path: tp, ...extra }, { ...env, ...more });
     const p = project();
     const tp = p.transcript(rows(19));
@@ -671,12 +707,15 @@ test('compact-state: the idle gap leaves a hold the first change meets, released
     const SHELL = path.join(HOOKS, 'shell-guards.js');
     const FILES = path.join(HOOKS, 'file-guards.js');
     const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'idle-hold-')) };
+    /** @param {number} h */
     const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
     const rows = (carry = 289900) => [{ ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(20) }, { ...usageRow('l', { cache_read_input_tokens: carry }), timestamp: ago(19) }];
+    /** @param {Env} [more] @param {number} [carry] */
     const setup = (more = {}, carry) => {
         const p = project();
         const tp = p.transcript(rows(carry));
         const offer = p.run({ hook_event_name: 'UserPromptSubmit', prompt: 'is the export done?', transcript_path: tp }, { ...env, ...more });
+        /** @param {string} hook @param {string} tool @param {Row} input */
         const via = (hook, tool, input) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp }, { ...env, ...more }, hook);
         return { p, tp, offer, via, edit: () => via(FILES, 'Edit', { file_path: path.join(p.root, 'a.txt'), old_string: 'a', new_string: 'b' }) };
     };
@@ -718,7 +757,9 @@ test('compact-state: an ask answered after a long gap leaves the idle hold for t
     const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
     const SHELL = path.join(HOOKS, 'shell-guards.js');
     const FILES = path.join(HOOKS, 'file-guards.js');
+    /** @param {number} h */
     const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    /** @param {number} gapH @param {number} [carry] */
     const rows = (gapH, carry = 289900) => [
         { ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(gapH + 1) },
         { type: 'assistant', timestamp: ago(gapH), message: { id: 'q', model: 'claude-opus-5-5', usage: { cache_read_input_tokens: carry },
@@ -726,10 +767,12 @@ test('compact-state: an ask answered after a long gap leaves the idle hold for t
         { type: 'user', timestamp: ago(0.01), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_ask1',
             content: 'Your questions have been answered: "Push now?"="Push (Recommended)"' }] } },
     ];
+    /** @param {number} gapH @param {Env} [more] @param {number} [carry] */
     const setup = (gapH, more = {}, carry) => {
         const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'askgap-')), ...more };
         const p = project();
         const tp = p.transcript(rows(gapH, carry));
+        /** @param {string} hook @param {string} tool @param {Row} input */
         const via = (hook, tool, input) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp }, env, hook);
         return { p, tp, via, edit: () => via(FILES, 'Edit', { file_path: path.join(p.root, 'a.txt'), old_string: 'a', new_string: 'b' }) };
     };
@@ -763,6 +806,7 @@ test('U15-1: a typed prompt after the gap answer releases the idle hold', () =>
     const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
     const SHELL = path.join(HOOKS, 'shell-guards.js');
     const FILES = path.join(HOOKS, 'file-guards.js');
+    /** @param {number} h */
     const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
     const rows = [
         { ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(5.8) },
@@ -775,7 +819,9 @@ test('U15-1: a typed prompt after the gap answer releases the idle hold', () =>
         const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'askgap-typed-')) };
         const p = project();
         const tp = p.transcript(rows);
+        /** @param {string} hook @param {string} tool @param {Row} input */
         const via = (hook, tool, input) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp }, env, hook);
+        /** @param {unknown} content */
         const user = (content) => fs.appendFileSync(tp, JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content } }) + '\n');
         return { p, tp, via, user, edit: () => via(FILES, 'Edit', { file_path: path.join(p.root, 'a.txt'), old_string: 'a', new_string: 'b' }) };
     };
@@ -803,11 +849,15 @@ test('compact-state: the idle wait follows the cache life the last reply wrote (
 {
     const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
     const FILES = path.join(HOOKS, 'file-guards.js');
+    /** @param {number} min */
     const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+    /** @param {string | null} [ttl] @param {number} [carry] */
     const life = (ttl, carry = 289900) => ({ cache_read_input_tokens: carry, cache_creation_input_tokens: 400,
         ...(ttl ? { cache_creation: { ephemeral_1h_input_tokens: ttl === '1h' ? 400 : 0, ephemeral_5m_input_tokens: ttl === '5m' ? 400 : 0 } } : {}) });
+    /** @param {number} gapMin @param {string | null} [ttl] @param {unknown[]} [extra] */
     const reply = (gapMin, ttl, extra = []) => [{ ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(gapMin + 30) },
         { ...usageRow('l', life(ttl)), timestamp: ago(gapMin) }, ...extra];
+    /** @param {unknown[]} rows @param {Env} [more] */
     const offered = (rows, more = {}) =>
     {
         const p = project();
@@ -844,6 +894,7 @@ test('compact-state: the idle wait follows the cache life the last reply wrote (
     assert.match(ledger, /"kind":"idle-gap-offer"[^\n]*"wait":"cache"[^\n]*"waitMin":5/, 'the probe row says which wait it took');
 
     // the ask-gap arm waits the life the ask's own reply wrote
+    /** @param {number} gapMin @param {string | null} ttl @returns {Row[]} */
     const askRows = (gapMin, ttl) => [
         { ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(gapMin + 60) },
         { type: 'assistant', timestamp: ago(gapMin + 1), message: { id: 'q', model: 'claude-opus-5-5', usage: life(ttl),
@@ -851,6 +902,7 @@ test('compact-state: the idle wait follows the cache life the last reply wrote (
         { type: 'user', timestamp: ago(1), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_ask1',
             content: 'Your questions have been answered: "Push now?"="Push (Recommended)"' }] } },
     ];
+    /** @param {unknown[]} rows @param {Env} [more] */
     const edit = (rows, more = {}) =>
     {
         const q = project();
@@ -884,27 +936,35 @@ test('compact-state: a declined fresh-session ask is not re-offered by the idle 
     const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
     const SHELL = path.join(HOOKS, 'shell-guards.js');
     const FILES = path.join(HOOKS, 'file-guards.js');
+    /** @param {number} min */
     const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+    /** @param {number} carry */
     const life5m = (carry) => ({ cache_read_input_tokens: carry, cache_creation_input_tokens: 400,
         cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 400 } });
     const floorRow = () => ({ ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(240) });
+    /** @param {string} id @param {number} carry @param {number} min */
     const reply = (id, carry, min) => ({ ...usageRow(id, life5m(carry)), timestamp: ago(min) });
     const FRESH = { questions: [{ question: 'This session carries ~290k tokens per message. Resume in a fresh session, or continue here?', header: 'Session',
         multiSelect: false, options: [{ label: 'Resume in a fresh session (Recommended)', description: 'restarts at ~78k' }, { label: 'Continue here', description: 'keeps the carry' }] }] };
     const PUSH = { questions: [{ question: 'Push now?', header: 'Push', multiSelect: false, options: [{ label: 'Push (Recommended)', description: 'x' }, { label: 'Hold', description: 'y' }] }] };
+    /** @param {string} id @param {Row} input @param {number} carry @param {number} min */
     const ask = (id, input, carry, min) => ({ type: 'assistant', timestamp: ago(min), message: { id: `m-${id}`, model: 'claude-opus-5-5', usage: life5m(carry),
         content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input }] } });
+    /** @param {string} id @param {string} pick @param {number} min */
     const answer = (id, pick, min) => ({ type: 'user', timestamp: ago(min), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
         content: `Your questions have been answered: ${pick}` }] } });
     const declined = (carry = 290000) => [floorRow(), reply('r0', carry - 1000, 40), ask('toolu_fresh1', FRESH, carry, 30), answer('toolu_fresh1', '"Resume?"="Continue here"', 23)];
+    /** @param {unknown[]} rows @param {Env} [more] */
     const world = (rows, more = {}) =>
     {
         const p = project();
         const tp = p.transcript(rows);
         const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'decline-')), ...more };
+        /** @param {string} hook @param {string} tool @param {Row} input */
         const via = (hook, tool, input) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp }, env, hook);
         const edit = () => via(FILES, 'Edit', { file_path: path.join(p.root, 'a.txt'), old_string: 'a', new_string: 'b' });
         const prompt = () => { const r = p.run({ hook_event_name: 'UserPromptSubmit', prompt: 'next card', transcript_path: tp }, env); assert.strictEqual(r.status, 0, r.stderr); return r.stdout ? startText(r) : ''; };
+        /** @param {unknown[]} more */
         const add = (...more) => fs.appendFileSync(tp, more.map((r) => JSON.stringify(r)).join('\n') + '\n');
         const ledger = () => { try { return fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8'); } catch { return ''; } };
         return { p, tp, env, via, edit, prompt, add, ledger, hold: holdOf({ tmpdir: env.ALFRED_CODE_HOOK_LOG_DIR }, tp) };
@@ -948,6 +1008,7 @@ test('compact-state: a declined fresh-session ask is not re-offered by the idle 
     assert.strictEqual(over.edit().status, 0, 'and the same ask never arms it twice');
     // the exact step: each usage row carries 400 written tokens beside its read, so the declined carry is 290,400 and the
     // step 435,600 - one under is no hold, at it is held
+    /** @param {number} ctx */
     const at = (ctx) => world([...declined(), reply('r1', ctx - 1400, 12), ask('toolu_push', PUSH, ctx - 400, 10), answer('toolu_push', '"Push now?"="Hold"', 3)]).edit().status;
     assert.strictEqual(at(435599), 0, 'one under the step: no hold');
     assert.strictEqual(at(435600), 'ask', 'at the step: held');
@@ -962,6 +1023,7 @@ test('compact-state: a declined fresh-session ask is not re-offered by the idle 
     assert.strictEqual(po.prompt(), '', 'once per gap');
     assert.ok(fs.existsSync(po.hold), 'the offer leaves the idle hold');
     // a second decline, at 441k, moves the step to the newest answer: 600k waits, 670k is offered
+    /** @param {number} carry */
     const twice = (carry) => [floorRow(), reply('r0', 289000, 120), ask('toolu_fresh1', FRESH, 290000, 110), answer('toolu_fresh1', '"Resume?"="Continue here"', 103),
         reply('r1', 440000, 60), ask('toolu_fresh2', FRESH, 441000, 50), answer('toolu_fresh2', '"Resume?"="Continue here"', 43), reply('r2', carry, 7)];
     assert.strictEqual(world(twice(600000)).prompt(), '', '600k is under 1.5x the 441k declined second: no offer');
@@ -989,9 +1051,11 @@ test('compact-state: a plan task ticked DONE past the trigger holds the next tas
     const HOOKS = path.join(__dirname, '..', 'stack', 'hooks');
     const SHELL = path.join(HOOKS, 'shell-guards.js');
     const FILES = path.join(HOOKS, 'file-guards.js');
+    /** @param {string[]} statuses @param {string} [resume] */
     const plan = (statuses, resume = 'next task 2') => ['# Export - plan', '', 'Asked: "export the rows"', `Resume: ${resume}`, '', '## Tasks', '',
         ...statuses.flatMap((s, i) => [`### Task ${i + 1} - slice ${i + 1}`, '', `- status: ${s}`, '- estimate: 10m', ''])].join('\n');
     const DONE = '- status: DONE (`npm test` - 12 passed)';
+    /** @param {{ statuses?: string[], carry?: number, floor?: number, env?: Env, head?: unknown[], mid?: unknown[] }} [options] */
     const setup = ({ statuses = ['IN_PROGRESS', 'TODO', 'TODO'], carry = 450000, floor = 40000, env: more = {}, head = [], mid = [] } = {}) =>
     {
         const p = project();
@@ -1000,6 +1064,7 @@ test('compact-state: a plan task ticked DONE past the trigger holds the next tas
         const file = path.join(p.root, '.alfred', 'docs', 'work', 'plans', 'export.md');
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, plan(statuses));
+        /** @param {string} hook @param {string} tool @param {Row} input @param {Row} [extra] */
         const via = (hook, tool, input, extra = {}) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp, ...extra }, env, hook);
         // the tick as a build writes it: judged at PreToolUse, then the edit lands
         const tick = (old = '- status: IN_PROGRESS', next = DONE, extra = {}) =>
@@ -1013,6 +1078,7 @@ test('compact-state: a plan task ticked DONE past the trigger holds the next tas
         const stopFile = path.join(env.ALFRED_CODE_HOOK_LOG_DIR, `guard-stop-fresh-${tp.replace(/[^a-zA-Z0-9]/g, '_').slice(-80)}.blocked`);
         return { p, tp, env, file, via, tick, edit, ledger, stopFile };
     };
+    /** @param {string} id @param {string} [q] */
     const answered = (id, q = 'Fresh?') => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: `Your questions have been answered: "${q}"="Continue here"` }] } });
 
     const s = setup();
@@ -1060,6 +1126,7 @@ test('compact-state: a plan task ticked DONE past the trigger holds the next tas
     parked.tick();
     assert.strictEqual(parked.edit().status, 'ask', "a card parked on a run (needs:) is no work in flight");
 
+    /** @param {string} label @param {ReturnType<typeof setup>} t @param {[(string | undefined)?, (string | undefined)?, Row?]} [args] */
     const none = (label, t, args = []) => { t.tick(...args); assert.strictEqual(t.edit().status, 0, label); return t; };
     none('under the trigger: no hold', setup({ carry: 300000 }));
     none('the last task: the finish step is next, no hold', setup({ statuses: ['DONE (x)', 'DONE (x)', 'IN_PROGRESS'] }));
@@ -1110,18 +1177,25 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
 {
     const F = 79000;
     const H1 = { cache_creation_input_tokens: F, cache_creation: { ephemeral_1h_input_tokens: F, ephemeral_5m_input_tokens: 0 } };
+    /** @param {number} n */
     const read = (n) => ({ cache_read_input_tokens: n });
     const PAYS = /This session carries ~250k tokens per message; with the cache warm \(1h TTL\) a turn re-reads it at 0\.05x the input price\. A fresh session restarts at ~79k, written new at 2x, and pays back in about 23 messages\./;
+    /** @param {Project} p */
     const ledgerOf = (p) => { try { return fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8'); } catch { return ''; } };
 
     // The chained run (the second typed command): judged on the verdict alone, no size floor.
+    /** @param {string} text */
     const user = (text) => ({ type: 'user', message: { role: 'user', content: text } });
     const result = () => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] } });
+    /** @param {string} id @param {Row | null} usage */
     const call = (id, usage) => ({ type: 'assistant', message: { id, model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }], ...(usage ? { usage } : {}) } });
+    /** @param {string} id @param {string} text @param {Row | null} usage */
     const said = (id, text, usage) => ({ type: 'assistant', message: { id, model: 'claude-opus-5-5', content: [{ type: 'text', text }], ...(usage ? { usage } : {}) } });
+    /** @param {number} ctx @param {boolean} [head] */
     const chain = (ctx, head) => [...(head ? [user('x'.repeat(600 * 1024))] : []), user('<command-name>/capture-awareness</command-name>'),
         call('c1', ctx ? H1 : null), result(), call('c2', ctx ? read(F) : null), result(), said('c3', 'captured', ctx ? read(F) : null),
         user('now the quality loop'), said('c4', 'ok', ctx ? read(ctx) : null), user('<command-name>/loop-code-quality</command-name>')];
+    /** @param {number} ctx @param {boolean} [head] */
     const slash = (ctx, head) => {
         const p = project();
         const r = p.run({ hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'loop-code-quality', command_args: '',
@@ -1141,6 +1215,7 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
     // The compaction hold: holds where it pays, releases where it does not, and waits out a call with no reading.
     const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'pay-hold-')) };
     const rows = [usageRow('f', H1), usageRow('a', read(316000)), boundary('auto', 317000)];
+    /** @param {Project} p @param {string} tp */
     const edit = (p, tp) => p.run({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: {}, transcript_path: tp }, env);
     const low = project();
     const tl = low.transcript(rows);
@@ -1162,7 +1237,9 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
     assert.doesNotMatch(held.stderr, /re-sends|re-writes all/);
 
     // The idle-gap offer after a 3h gap.
+    /** @param {number} h */
     const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    /** @param {number} carry */
     const idle = (carry) => {
         const p = project();
         const tp = p.transcript([{ ...usageRow('f', H1), timestamp: ago(4) }, { ...usageRow('l', read(carry)), timestamp: ago(3) }]);
@@ -1179,16 +1256,20 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
 // later with no stop; the one stop the user saw in 38 minutes was the approval.
 test('gated stops: a gated cycle\'s gate and build skills wait for a stop after the step before them (C19)', () =>
 {
+    /** @param {string} text */
     const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
     let k = 0;
+    /** @param {string} name @param {Row} input @param {string} out */
     const call = (name, input, out) => { const id = `g${++k}`; return [{ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
         { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: out }] } }]; };
+    /** @param {string} p */
     const spec = (p) => call('Bash', { command: 'node spec-check.js "add the export"' },
         `surface: no\nbehaviour: yes - export\nverified: no\nstacks: 1 - node\nsecurity: no\nspec: not full - surface; verified\npath: ${p}`);
     const design = call('Skill', { skill: 'task-design' }, 'Launching skill: task-design');
     const plan = call('Write', { file_path: 'docs/plans/2026-10-10-export.md', content: '# plan' }, 'ok');
     const answered = call('AskUserQuestion', { questions: [] }, 'Your questions have been answered: "Design done. Audit it?"="Audit (Recommended)". You can now continue.');
     const base = [typed('<command-name>/task-solve</command-name>'), ...call('Skill', { skill: 'task-solve' }, 'Its `path: gated` is final.'), ...spec('gated'), ...design, ...plan];
+    /** @param {string} s @param {Row} [extra] */
     const skillCall = (s, extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: s }, ...extra });
     const p = project();
     const tp = p.transcript(base);
@@ -1199,6 +1280,7 @@ test('gated stops: a gated cycle\'s gate and build skills wait for a stop after 
     assert.strictEqual(again.status, 0, 'held once per step call - never a loop');
     const rows = fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(rows.some((x) => x.mode === 'probe' && x.kind === 'gated-stop'), 'the pass after the deny is a row');
+    /** @param {string} name @param {unknown[]} rowsOf @param {string} [s] @param {Row} [extra] @param {Env} [env] */
     const pass = (name, rowsOf, s = 'task-verify-plan', extra = {}, env = {}) => { const q = project(); assert.strictEqual(q.run({ ...skillCall(s, extra), transcript_path: q.transcript(rowsOf) }, env).status, 0, name); };
     pass('an answered ask after the design releases it', [...base, ...answered]);
     pass('a typed prompt after the design releases it', [...base, typed('looks good, audit it')]);
@@ -1233,6 +1315,7 @@ test('compact-state: compact-points.json is read from state/sessions/, else from
     const p = project();
     const fresh = require('../stack/hooks/fresh-session.js');
     const tp = p.transcript([usageRow('f', { cache_creation_input_tokens: 90000 }), usageRow('a', { cache_read_input_tokens: 100000 })]);
+    /** @param {string} dir @param {number} tokens */
     const point = (dir, tokens) =>
     {
         fs.mkdirSync(dir, { recursive: true });
@@ -1281,6 +1364,7 @@ test('compact-state: a plan\'s stamp is listed as <plan id>/APPROVAL, an empty p
 
 // ---- loading audit 2026-10-21: G2 nested flows, G9 Skill-route bodies, G10 one snapshot per session, G3 a seat's own
 // compaction, PF-23 the personal doc's answer language ----------------------------------------------------------------
+/** @param {Project} p @param {string} name @param {number} [chars] */
 const skillFile = (p, name, chars = 100) =>
 {
     const dir = path.join(p.root, '.claude', 'skills', name);
@@ -1349,13 +1433,19 @@ test('PF-23: after a compaction the answer language follows the personal prefere
 const STATUS_JS = path.join(__dirname, '..', 'stack', 'hooks', 'session-status.mts');
 const FRESH_JS = path.join(__dirname, '..', 'stack', 'hooks', 'fresh-session.js');
 const MIN = 60000;
+/** @param {number} ms */
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
+/** @param {Row} row @param {number} msAgo @returns {Row} */
 const stamped = (row, msAgo) => ({ ...row, timestamp: ago(msAgo) });
 const IDLE_TEXT = 'Compacted while idle, before the prompt cache expired · turn off with "idleCompaction": false in settings.json';
+/** @param {number} atMs */
 const idleNotice = (atMs) => ({ type: 'system', subtype: 'informational', content: IDLE_TEXT, timestamp: new Date(atMs + 600).toISOString() });
+/** @param {number} atMs */
 const summaryRow = (atMs) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued ...' }, timestamp: new Date(atMs).toISOString() });
+/** @param {number | undefined} preTokens @param {number} atMs */
 const boundaryRow = (preTokens, atMs) => ({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', compactMetadata: { trigger: 'auto', preTokens, durationMs: 49000 }, timestamp: new Date(atMs).toISOString() });
 // the engine and the status file, read the way a hook process reads them: a child with this session's payload
+/** @param {Project} p @param {string} tp @param {string} code @param {Env} [env] */
 function engine(p, tp, code, env = {})
 {
     const script = `const S = require(${JSON.stringify(STATUS_JS)}); const F = require(${JSON.stringify(FRESH_JS)});`
@@ -1366,12 +1456,18 @@ function engine(p, tp, code, env = {})
     assert.strictEqual(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
 }
+/** @param {Project} p @param {string} tp @param {Env} [env] */
 const thresholdOf = (p, tp, env) => engine(p, tp, 'return F.ctxThreshold();', env);
+/** @param {Project} p @param {string} tp @param {Env} [env] */
 const resumeAtOf = (p, tp, env) => engine(p, tp, 'return S.buildStatus(payload, { entry: null }).resumeAt;', env);
+/** @param {Project} p @param {string} tp @param {number} now @param {Env} [env] */
 const settle = (p, tp, now, env) => engine(p, tp, `return F.settleCompactPoints({ now: ${now} });`, env);
+/** @param {Project} p @returns {Row[]} */
 const pointsOf = (p) => { try { return JSON.parse(fs.readFileSync(path.join(p.sessions, 'compact-points.json'), 'utf8')); } catch { return []; } };
+/** @param {{ tmpdir: string }} p @param {string} tp */
 const holdOf = (p, tp) => path.join(p.tmpdir, `guard-fresh-compact-${tp.replace(/[^a-zA-Z0-9]/g, '_').slice(-80)}.hold`);
 // one compaction through the real hooks: PreCompact, then the boundary and its summary, then the compact start
+/** @param {Project} p @param {unknown[]} rows @param {{ preTokens?: number, env?: Env }} [options] */
 function compaction(p, rows, { preTokens, env = {} } = {})
 {
     const tp = path.join(p.root, 'transcripts', `${p.sid}.jsonl`);
@@ -1385,6 +1481,7 @@ function compaction(p, rows, { preTokens, env = {} } = {})
     return { tp, bAt, before, start, state: fs.readFileSync(p.state, 'utf8'),
         after: { threshold: thresholdOf(p, tp, env), resumeAt: resumeAtOf(p, tp, env) } };
 }
+/** @param {number} tokens @param {number} msAgo @param {string} [id] */
 const reply = (tokens, msAgo, id = 'r1') => stamped(usageRow(id, { cache_read_input_tokens: tokens }), msAgo);
 
 test('idle compaction: an idle compaction leaves the threshold and resumeAt unchanged', () =>
@@ -1408,7 +1505,7 @@ test('idle compaction: an idle compaction leaves the threshold and resumeAt unch
 test('idle compaction: a compaction after a prompt that follows a long break is still recorded', () =>
 {
     const toolUse60 = { ...stamped(usageRow('t1', { cache_read_input_tokens: 230000 }), 60 * MIN) };
-    toolUse60.message = { ...toolUse60.message, content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'sleep 3600' } }] };
+    toolUse60.message = { .../** @type {Row} */ (toolUse60.message), content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'sleep 3600' } }] };
     const cases = {
         prompt: [reply(230000, 55 * MIN), stamped(userRow('next step please'), 1 * MIN)],
         notification: [reply(230000, 55 * MIN), stamped(userRow('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>'), 1 * MIN)],
@@ -1524,6 +1621,7 @@ test('idle compaction: a transcript with no reply, or none on disk (R133)', () =
 
 // ---- the settle pass: each pending point confirmed against its own transcript (2026-10-30) ----
 // A project whose points belong to other sessions, their transcripts beside the payload's own.
+/** @param {Record<string, unknown[] | null>} rowsBySession @param {{ own?: string }} [options] */
 function history(rowsBySession, { own = 'cur-0' } = {})
 {
     const p = project();
@@ -1531,14 +1629,18 @@ function history(rowsBySession, { own = 'cur-0' } = {})
     fs.mkdirSync(dir, { recursive: true });
     const tp = path.join(dir, `${own}.jsonl`);
     fs.writeFileSync(tp, JSON.stringify(stamped(usageRow('c', { cache_read_input_tokens: 1000 }), 1000)) + '\n');
+    /** @param {string} sid @param {unknown[]} rows */
     const write = (sid, rows) => fs.writeFileSync(path.join(dir, `${sid}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     for (const [sid, rows] of Object.entries(rowsBySession)) if (rows) write(sid, rows);
+    /** @param {unknown[]} rows */
     const points = (rows) => { fs.mkdirSync(p.sessions, { recursive: true }); fs.writeFileSync(path.join(p.sessions, 'compact-points.json'), JSON.stringify(rows, null, 1) + '\n'); };
     return { p, dir, tp, write, points, file: path.join(p.sessions, 'compact-points.json') };
 }
+/** @param {string} session @param {number} tokens @param {number} atMs @param {Row} [extra] */
 const point = (session, tokens, atMs, extra = {}) => ({ at: new Date(atMs).toISOString(), session, model: 'claude-opus-5-5', tokens, ...extra });
 const DAY = 86400000;
 // in a child, counting the bytes read from (and the opens of) files whose name holds `watch`
+/** @param {string} watch @param {string} call */
 const counted = (watch, call) => `const fs = require('fs'); const fds = new Set(); let bytes = 0, opens = 0; const oo = fs.openSync, rs = fs.readSync;`
     + ` fs.openSync = function (f, ...a) { const fd = oo.call(fs, f, ...a); if (String(f).includes(${JSON.stringify(watch)})) { fds.add(fd); opens++; } return fd; };`
     + ` fs.readSync = function (fd, ...a) { const n = rs.call(fs, fd, ...a); if (fds.has(fd)) bytes += n; return n; };`
@@ -1678,6 +1780,7 @@ test('settle: the VS Code and desktop notice drops an idle point too', () =>
 });
 
 // a transcript of 1 KB rows `stepMs` apart, with an auto boundary after each index in `at`; rows past `rows` none
+/** @param {string} file @param {{ t0: number, rows: number, stepMs: number, at?: number[], row?: (index: number, timestamp: string) => Row }} options @returns {number[]} */
 function spaced(file, { t0, rows, stepMs, at = [], row = (_, ts) => ({ type: 'user', message: { role: 'user', content: 'x'.repeat(900) }, timestamp: ts }) })
 {
     const out = [];
@@ -1696,6 +1799,7 @@ test('settle: points hours apart in one transcript each get their own window', (
     const h = history({});
     const t0 = Date.now() - 2 * DAY;
     const [b1, b2] = spaced(path.join(h.dir, 'llll-1.jsonl'), { t0, rows: 8000, stepMs: 10000, at: [200, 7800] });
+    assert.ok(b1 !== undefined && b2 !== undefined);
     assert.ok(b2 - b1 > 20 * 3600000 && fs.statSync(path.join(h.dir, 'llll-1.jsonl')).size > 7.5 * 1024 * 1024);
     h.points([point('llll-1', 260200, b1 - 49000), point('llll-1', 260200, b1 + 600), point('llll-1', 267800, b2 - 49000), point('llll-1', 267800, b2 + 600)]);
     const p = Object.assign(h.p, { sid: 'cur-0' });
@@ -1713,6 +1817,7 @@ test('settle: a read cut short never settles a point whose notice it did not rea
     fs.writeFileSync(file, [JSON.stringify(boundaryRow(240000, bAt)), ...filler, JSON.stringify(idleNotice(bAt))].join('\n') + '\n');
     h.points([point('mmmm-1', 240000, bAt + 600, { held: true })]);
     const p = Object.assign(h.p, { sid: 'cur-0' });
+    /** @param {number} now */
     const call = (now) => engine(p, h.tp, `return F.settleCompactPoints({ now: ${now}, capBytes: 1024 * 1024 });`);
     assert.deepStrictEqual(call(bAt + 31000), { dropped: 0, settled: 0 }, 'the notice lies past the cap: wait');
     assert.deepStrictEqual(pointsOf(p).map((r) => r.held), [true]);
@@ -1725,8 +1830,10 @@ test('settle: a row longer than one probe still lands the search at its window',
     const file = path.join(h.dir, 'nnnn-1.jsonl');
     const t0 = Date.now() - 2 * DAY;
     // rows of 1.2 MB, 30 min apart, the timestamp the last key - a probe inside one finds none ahead within 1 MB
+    /** @param {number} _ @param {string} ts */
     const huge = (_, ts) => ({ type: 'user', message: { role: 'user', content: 'z'.repeat(1200 * 1024) }, timestamp: ts });
     const [bAt] = spaced(file, { t0, rows: 12, stepMs: 30 * MIN, at: [8], row: huge });
+    assert.ok(bAt !== undefined);
     h.points([point('nnnn-1', 260008, bAt + 600)]);
     const p = Object.assign(h.p, { sid: 'cur-0' });
     const r = engine(p, h.tp, counted('nnnn-1', `return F.settleCompactPoints({ now: ${Date.now()}, capBytes: 4 * 1024 * 1024 });`));
@@ -1790,19 +1897,24 @@ test('R132: a row naming a Windows device (CON, nul) is kept and never read', ()
 
 // ---- PF1 plan 2: a plan-status call sets the session plan and arms the tick hold on done; the hold passes plan calls ----
 const { planFolder, PLANS: PLAN_ROOT } = require('./plan-folder-fixture.mts');
+/** @typedef {NonNullable<Parameters<typeof planFolder>[2]>} PlanOpts */
 const ENGINE = 'node .claude/hooks/plan-status.js';
 const HOOKS_DIR = path.join(__dirname, '..', 'stack', 'hooks');
 const SHELL = path.join(HOOKS_DIR, 'shell-guards.js');
 const FILES = path.join(HOOKS_DIR, 'file-guards.js');
+/** @param {string} verb @param {string} rest @param {string} body */
 const heredoc = (verb, rest, body) => `${ENGINE} ${verb} ${rest} <<'EOF'\n${body}\nEOF`;
 // setup() of the U13 tick test with a folder plan in place of export.md: the carry past the trigger, the hooks fed
 // PreToolUse payloads. more.hold writes a hold file of that route before the first call.
+/** @param {PlanOpts} [planOpts] @param {{ carry?: number, hold?: string }} [more] */
 function folderSetup(planOpts = {}, more = {})
 {
     const p = project();
+    /** @type {Env & { ALFRED_CODE_HOOK_LOG_DIR: string }} */
     const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'pf-tick-')) };
     const tp = p.transcript([usageRow('f', { cache_creation_input_tokens: 40000 }), usageRow('a', { cache_read_input_tokens: more.carry || 450000 })]);
     const plan = planFolder(p.root, 'csv', { session: p.sid, ...planOpts });
+    /** @param {string} hook @param {string} tool @param {Row} input @param {Row} [extra] */
     const via = (hook, tool, input, extra = {}) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp, ...extra }, env, hook);
     const edit = () => via(FILES, 'Edit', { file_path: path.join(p.root, 'src.js'), old_string: 'a', new_string: 'b' });
     const ledger = () => { try { return fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8'); } catch { return ''; } };
@@ -1810,6 +1922,7 @@ function folderSetup(planOpts = {}, more = {})
     const resetStatus = () => fs.rmSync(statusFile(), { force: true });
     if (more.hold)
     {
+        /** @type {Row} */
         const hold = { at: new Date().toISOString(), size: 0, denied: 0, route: more.hold, ctx: 450000 };
         if (more.hold === 'idle') hold.gapMs = 3 * 3600 * 1000;
         if (more.hold === 'tick')
@@ -1842,6 +1955,7 @@ test('PF1 tick: a done call past the trigger holds the next task\'s first change
 
 test('PF1 tick: not armed on the last task, with another task in flight, under the trigger, or for a seat', () =>
 {
+    /** @param {PlanOpts & { tick?: string }} opts @param {{ payload?: Row }} [extra] @param {{ carry?: number, hold?: string }} [more] */
     const arms = (opts, extra = {}, more = {}) =>
     {
         const s = folderSetup({ approve: true, start: ['1'], ...opts }, more);
@@ -1871,6 +1985,7 @@ test('PF1 tick: a done that did not land leaves no hold (R27); unreadable status
 
 test('the status gate: the mod enabled in the account settings writes the file, neither route writes none', () =>
 {
+    /** @param {Row | null} settings */
     const call = (settings) =>
     {
         const account = fs.mkdtempSync(path.join(TMP, 'gate-acct-'));
@@ -1923,16 +2038,21 @@ test('PF1: the hold passes every plan call on its three routes, and still holds 
 // slash command ends the walk. `flowEndStep` itself does not change.
 test('flowEndStep: /alfred-tools:update opens a walk as /alfred-code:update does, and the next typed slash command ends it', () =>
 {
-    const { flowEndStep } = require('../stack/hooks/hook-prelude.js');
+    // hook-prelude.js is not type-checked and adds flowEndStep with Object.assign, so the module is typed here once
+    const prelude = /** @type {{ flowEndStep: (track: Row, row: Row) => string }} */ (/** @type {unknown} */ (require('../stack/hooks/hook-prelude.js')));
+    const { flowEndStep } = prelude;
+    /** @param {string} text */
     const typed = (text) => ({ type: 'user', message: { role: 'user', content: text } });
     for (const walk of ['/alfred-code:update', '/alfred-tools:update', '/alfred-tools:install', '/acme-kit:setup acme-app'])
     {
+        /** @type {Row} */
         const track = {};
         assert.strictEqual(flowEndStep(track, typed(walk)), 'end', `${walk}: a typed command ends the flow before it`);
         assert.strictEqual(track.slash, false, `${walk}: a walk is no slash command that ends one`);
         assert.strictEqual(flowEndStep(track, typed('/task-solve x')), 'end', `${walk}: the next typed slash command ends the walk`);
         assert.strictEqual(track.slash, true, 'an ordinary slash command ends one');
     }
+    /** @type {Row} */
     const track = {};
     flowEndStep(track, typed('/alfred-tools:update'));
     assert.strictEqual(flowEndStep(track, typed('/alfred-code:mode:auto-run on')), '', 'a mode switch leaves the walk');
