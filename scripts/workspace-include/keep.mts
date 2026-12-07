@@ -1,6 +1,6 @@
 // workspace-include: the lines a root keeps for a child it set aside. Pure, like select.mts.
 
-import { STORE_KINDS, KEPT_LINE_RE, MARKDOWN_SUFFIX_RE, MARKDOWN_KINDS } from './constants.mts';
+import { STORE_KINDS, KEPT_LINE_RE, MARKDOWN_SUFFIX_RE, MARKDOWN_KINDS, RULE_CATEGORY } from './constants.mts';
 import { asWritten, ownValue, setAsideRels, keptForJoined, type ChildView, type Fold } from './select.mts';
 
 type KeptFor = Record<string, string[]>;
@@ -140,8 +140,8 @@ export function inheritKept(parentLines: string[], kept: string[], renamed: Rena
 // The member lines a root holds when the keep is read, and which of them a member picked itself. `priorOnly` are the lines the
 // last stamp held for a keep alone. A run that holds the store lock reads the members afresh (`lines` already is that read),
 // a run the lock refused (`locked` false) drops the keep-only lines it carried so the keep is read again, and a run that read
-// no record (`locked` neither true nor false) carries the stamp's lines as they were.
-export function splitMemberLines({ lines, priorOnly, locked }: { lines: string[]; priorOnly: string[]; locked?: boolean | null | undefined }): { lines: string[]; memberOwn: Set<string> }
+// no record (`locked` neither true nor false: 'off', null or absent) carries the stamp's lines as they were.
+export function splitMemberLines({ lines, priorOnly, locked }: { lines: string[]; priorOnly: string[]; locked?: boolean | 'off' | null | undefined }): { lines: string[]; memberOwn: Set<string> }
 {
     const kept = (line: string): boolean => priorOnly.includes(line);
     if (locked === true) return { lines, memberOwn: new Set(lines) };
@@ -153,12 +153,12 @@ export function splitMemberLines({ lines, priorOnly, locked }: { lines: string[]
 export const keepOnlyLines = (heldLines: string[], keptStore: string[], memberOwn: ReadonlySet<string>): string[] => heldLines.filter((line) => keptStore.includes(line) && !memberOwn.has(line));
 
 // The rule names among the kept store lines. The root keeps each one's native file: the set-aside child loads it from there.
-export const keptRuleNames = (keptStore: string[]): string[] => keptStore.filter((line) => categoryOf(line) === 'rule').map(nameOf);
+export const keptRuleNames = (keptStore: string[]): string[] => keptStore.filter((line) => categoryOf(line) === RULE_CATEGORY).map(nameOf);
 
 // The rules the root holds for members that only a member uses (no native file at the root), less the ones a keep holds.
 export const memberOnlyRules = (heldRules: string[], keptRules: string[]): string[] => heldRules.filter((name) => !keptRules.includes(name));
 
 // The rules the last run held for a member or a keep that no held line and no own pick names now: their store copies go.
-export const goneRuleNames = (was: string[], heldLines: string[], listedRules: string[]): string[] => was.filter((line) => categoryOf(line) === 'rule' && !heldLines.includes(line)).map(nameOf).filter((name) => !listedRules.includes(name));
+export const goneRuleNames = (was: string[], heldLines: string[], listedRules: string[]): string[] => was.filter((line) => categoryOf(line) === RULE_CATEGORY && !heldLines.includes(line)).map(nameOf).filter((name) => !listedRules.includes(name));
 
 export const keepLines = (line: string, kept: string[], ignoring: string[]): string[] => [...kept.map((rel) => `include: kept ${line} for ${rel}`), ...ignoring.map((rel) => `include: ${rel} ignores ${line} - not kept`)];

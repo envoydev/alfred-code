@@ -4,7 +4,6 @@ export const STATE = Object.freeze({ included: 'included', setAside: 'set-aside'
 // The `subtree()` row state of a listed child whose folder is gone.
 export const ROW_GONE = 'gone';
 export const FLAG = Object.freeze({ include: '--include', setAside: '--set-aside', keep: '--keep' });
-export const NONE = 'none';
 export const STORE_KINDS = Object.freeze(['skill', 'agent', 'rule']);
 
 export const EXIT = Object.freeze({ ok: 0, failed: 1, usage: 2, locked: 3 });

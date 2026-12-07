@@ -36,7 +36,7 @@ interface WorkspaceOptions
 export const LEGACY_DEFAULT = false;
 
 // The old line format by the line-to-key table.
-export function legacyText(record: Partial<WorkspaceRecord>): string
+function legacyText(record: Partial<WorkspaceRecord>): string
 {
     const lines: string[] = [];
     if (record.parent) lines.push(`parent ${record.parent}`);

@@ -222,7 +222,6 @@ test('splitMemberLines reads the member lines by the lock state: fresh when lock
     const priorOnly = ['skill kept'];
     assert.deepStrictEqual(splitMemberLines({ lines, priorOnly, locked: true }), { lines, memberOwn: new Set(lines) });
     assert.deepStrictEqual(splitMemberLines({ lines, priorOnly, locked: false }), { lines: ['skill a', 'rule r'], memberOwn: new Set(['skill a', 'rule r']) });
-    // @ts-expect-error - the test hands 'off' where the type says boolean: the third lock state; typing `locked` as boolean | 'off' in keep.mts would remove it
     assert.deepStrictEqual(splitMemberLines({ lines, priorOnly, locked: 'off' }), { lines, memberOwn: new Set(['skill a', 'rule r']) });
 });
 

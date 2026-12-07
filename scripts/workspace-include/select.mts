@@ -1,7 +1,7 @@
 // workspace-include: which joined children a root includes, which it has set aside and which it has not asked about.
 // Pure: values in, values out. The installer requires this file, so it requires nothing but its own constants.
 
-import { STATE, ROW_GONE, FLAG, TOP_RELS, CHILD_DEPTH } from './constants.mts';
+import { STATE, ROW_GONE, FLAG, TOP_RELS, CHILD_DEPTH, LINE } from './constants.mts';
 
 export type Fold = (text: string) => string;
 type RowKey = string | null | undefined;
@@ -12,7 +12,7 @@ export interface ChildView
     includeAsked?: string[];
     keptFor?: Record<string, string[]>;
 }
-export interface IncludeRecord
+interface IncludeRecord
 {
     children: string[];
     includedChildren: string[];
@@ -24,7 +24,7 @@ export interface ChildState
     rel: string;
     state: string;
 }
-export interface SubtreeRow
+interface SubtreeRow
 {
     rel: string;
     state: string;
@@ -119,7 +119,7 @@ export function lines(states: ChildState[], below: string[], saved = false): str
 {
     const count = (state: string): number => states.filter((child) => child.state === state).length;
     const counts = `${count(STATE.included)} included, ${count(STATE.setAside)} set aside, ${count(STATE.unasked)} unasked`;
-    return [...states.map(({ rel, state }) => `${state}: ${rel}`), `include: ${saved ? 'saved ' : ''}${counts}`, ...below.map((rel) => `below: ${rel}`)];
+    return [...states.map(({ rel, state }) => `${state}: ${rel}`), `include: ${saved ? 'saved ' : ''}${counts}`, ...below.map((rel) => `${LINE.below}: ${rel}`)];
 }
 
 export const csvOf = (text: unknown): string[] => String(text ?? '').split(',').map((word) => word.trim()).filter(Boolean);

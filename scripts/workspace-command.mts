@@ -25,120 +25,48 @@
 
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as wsModule from './install/workspace.mts';
-import * as stampModule from './install/stamp-command.mts';
-import { STATE, ROW_GONE } from './workspace-include/constants.mts';
+import * as ws from './install/workspace.mts';
+import * as stamp from './install/stamp-command.mts';
+import { STATE, ROW_GONE, FLAG } from './workspace-include/constants.mts';
+import * as includeFx from './workspace-include/effects.mts';
 import * as rt from './install/runtime.mts';
 import { parseArgs } from './install/args.mts';
 import { REPORT_LINE_AT_TOP } from './install/report-constants.mts';
 import { BRAND } from './install/brand.mts';
+import { checkLinks } from './install/links.mts';
+import { rootOf } from './install/variables.mts';
+import { compareVersions } from './install/source.mts';
+import * as models from '../stack/hooks/agent-models.mts';
+import * as lay from '../stack/hooks/layout.mts';
+import { chainOf } from '../stack/hooks/secret-chain.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./workspace.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-const require = createRequire(import.meta.url);
 const { setAside: ASIDE_STATE } = STATE;
+// How long each spawned run may take: a read-back of the plan, the preflight's asks, a whole update.
+const PLAN_TIMEOUT_MS = 120000;
+const PREFLIGHT_TIMEOUT_MS = 60000;
+const UPDATE_TIMEOUT_MS = 600000;
+// A usage error and a record another run holds locked exit apart from every other failure, so a caller can tell them.
+const EXIT_CODE = Object.freeze({ failed: 1, usage: 2, locked: 3 });
+const exitFor = (why: string | undefined) => (why === 'locked' ? EXIT_CODE.locked : EXIT_CODE.failed);
 
-type Env = NodeJS.ProcessEnv;
 type Out = (line: string) => void;
-type Exec = typeof rt.execCommand;
-interface IgnoreRow { category: string; name: string }
-interface WorkspaceView { ignores: IgnoreRow[]; ignoredChildren: string[] }
-interface WorkspaceRead { state: string; file: string | undefined; view: WorkspaceView }
-interface Member { root: string; rel: string; ignores?: IgnoreRow[] | undefined; view?: { ignores?: IgnoreRow[] | undefined } | undefined }
-interface Chain { notes: string[]; members: Member[] }
-interface TopRow { root: string; rel: string; depth: 0; parentRel: null; state: string }
-interface BelowRow { root: string; rel: string; depth: number; parentRel: string; state: string }
-type TreeRow = TopRow | BelowRow
-// Only the top row sits at depth 0 and has no parent.
-const isBelow = (row: TreeRow): row is BelowRow => row.depth !== 0;
-interface JoinVerdict { ok: boolean; why?: string; parent?: { rel: string } | null }
-interface LibraryResult { ok: boolean; lines: string[]; code: number }
-interface WriteResult { ok: boolean; why?: string; changed?: boolean }
-interface RoleAsk { why?: string; options: string[]; answers: string[] }
-interface Plan { before?: unknown }
-interface PlanRead { plan?: Plan | null; why?: string }
+type IgnoreRow = ReturnType<typeof ws.readWorkspace>['view']['ignores'][number];
+type TreeRow = ReturnType<typeof ws.subtree>[number];
+type Plan = NonNullable<ReturnType<typeof ws.readPlan>['plan']>;
+type Carry = ReturnType<typeof ws.keepOnLeave>['carry'];
 interface PlanEntry { rel: string; scope: string; version: string; add: string; drop: string; asks: string[] }
-interface BackRead { file?: string; plan?: Plan; why?: string | undefined }
-interface LeaveResult { left?: boolean; why?: string; line?: string }
-interface KeepResult { why?: string; carry?: unknown }
-interface CheckedNested { why?: string | undefined }
-interface NestedModule
-{
-    check(opts: { root: string; rel: string | undefined; exec: Exec }): CheckedNested;
-    removeNested(opts: CheckedNested & { sourceDir: string; shippedDeny: readonly string[]; out: Out }): number;
-}
-interface LinksModule { checkLinks(opts: { projectRoot: string; record: unknown; members: Member[]; rt: typeof rt }): { path: string; state: string }[] }
-interface LayoutVariables { variablesOf(root: string, opts: { env: Env; dataRoot: string }): { notes: string[] } }
-interface LedgerRead { account?: Record<string, Record<string, string> | undefined> }
-interface Stamp
-{
-    installScope(root: string): string;
-    stampFiles(opts: { projectRoot: string }): { read: string | null | undefined };
-    markLine(file: string, key: string, value: string | null): boolean;
-    readLedger(file: string): LedgerRead | null;
-    readLinks(file: string): unknown[];
-    readMemberPicks(file: string): string[] | null;
-    readOwnPicks(file: string): string[] | null;
-    readVersion(file: string | null | undefined): string | null;
-}
-// What this file calls of the plain-JavaScript library modules, typed once where each is bound: their inferred option objects drop the keys passed here.
-interface Workspace
-{
-    joinVerdict(root: string, opts: { env: Env; exec: Exec }): JoinVerdict;
-    nameOfRel(root: string, rel: string): string | null | undefined;
-    register(root: string, opts: { env: Env; exec: Exec }): LibraryResult;
-    leaveParent(opts: { projectRoot: string; env: Env; log: Out }): LeaveResult;
-    applyRole(root: string, role: string, opts: { env: Env; exec: Exec }): LibraryResult;
-    workspaceOn(opts: { env: Env; projectRoot: string }): boolean;
-    roleText(role: unknown): string;
-    roleOf(root: string, opts: { env: Env; log: Out }): unknown;
-    roleAsk(root: string, opts: { env: Env; exec: Exec; when: string; log: Out }): RoleAsk | null;
-    emptyRecord(): unknown;
-    addIgnore(model: unknown, category: string | undefined, name: string): unknown;
-    removeIgnore(model: unknown, category: string | undefined, name: string): unknown;
-    writeWorkspace(root: string, edit: (model: unknown) => unknown, opts: { env?: Env; log?: Out; runRoot?: string }): WriteResult;
-    subtree(root: string, opts: { env: Env; log?: Out }): TreeRow[];
-    readWorkspace(root: string, opts: { env: Env }): WorkspaceRead;
-    sayGarbage(file: string | undefined, root: string, out: Out): void;
-    chain(root: string, opts: { env?: Env; maxDepth?: number }): Chain;
-    stampedAncestors(root: string, opts: { env: Env }): unknown[];
-    ruleNotes(opts: { projectRoot: string; env: Env }): string[];
-    accountPaths(env: Env): { configDir: string; accountFile: string };
-    readPlan(file: string): PlanRead;
-    planLines(plan: Plan): string[];
-    hintLines(root: string, opts: { env: Env }): string[];
-    INSTRUCTION_KEY: string;
-    instructionsBothState(opts: { projectRoot: string | undefined; env: Env; configDir: string; accountFile: string }): string;
-    applyAccountInstructions(opts: { configDir: string }): { written?: boolean; why?: string; hash: string };
-    removeAccountInstructions(opts: { configDir: string; hash: string }): { removed?: boolean; why: string };
-    rescan(root: string, opts: { env: Env }): string[];
-    nestedInstalls(root: string, opts: { env: Env }): string[];
-    sameRepo(a: string, b: string, opts: { exec: Exec }): boolean;
-    removeChild(model: unknown, line: string): unknown;
-    realKey(root: string): string;
-    markRefusal(root: string, rel: string, opts: { env: Env; exec: Exec }): string | null;
-    keepOnLeave(root: string, opts: { env: Env; log: Out }): KeepResult;
-    keepRules(root: string, opts: { env: Env; log: Out }): unknown;
-    addIgnoredChild(model: unknown, rel: string, folds: unknown): unknown;
-    diskFolds(root: string): unknown;
-    carryModes(root: string, carry: unknown, opts: { log: Out }): unknown;
-    stampedUnder(root: string, folder: string): string[];
-    checkLoads(opts: { projectRoot: string; env: Env; claudeBin: string; managedFile: string }): { state: string; why?: string; misses: string[] };
-    managedSettingsFile(): string;
-    olderProjectLines(opts: { conversions: unknown; release: unknown; compare: unknown; env: Env }): string[];
-    takeConversions(): unknown;
-}
-const ws = wsModule as unknown as Workspace;
-const stamp = stampModule as unknown as Stamp;
-// Lazy, and workspace.js must never require settings.mts, copy.mts or uninstall.js at the top either: they reach `hook-prelude.mts`
-// (settings.mts -> derive-state.js -> hook-prelude.mts, and copy.mts), whose line 67 runs `layout.applyVariables(<cwd project>)` at load
-// and changes `process.env`, which `role --answer leave` then reads (AC15, AC24 of install-workspace.test.mts).
-const nestedMod = () => require('./install/nested.mts') as NestedModule;
-const includeFx = () => require('./workspace-include/effects.mts') as typeof import('./workspace-include/effects.mts');
+type BackRead = { file: string; plan: Plan; why?: undefined } | { why: string | undefined; file?: undefined; plan?: undefined };
+interface LibraryResult { ok: boolean; lines: string[]; code: number }
+// Loaded only where a verb needs them, never at the top: install/nested.mts and install/alfred-code-command.mts reach
+// stack/hooks/hook-prelude.mts, whose load applies the cwd project's variables to `process.env`, which `role --answer
+// leave` then reads (AC15, AC24 of install-workspace.test.mts).
+const nestedModule = () => import('./install/nested.mts');
+const installerModule = () => import('./install/alfred-code-command.mts');
 
 // This CLI's own flags stop at `--`; what follows is `answer`'s installer arguments.
 const own = process.argv.indexOf('--') < 0 ? process.argv : process.argv.slice(0, process.argv.indexOf('--'));
@@ -163,7 +91,7 @@ class Exit extends Error
 }
 const isUsageError = (e: unknown): e is Error & { usage: unknown } => e instanceof Error && 'usage' in e;
 const codeOf = (e: unknown): unknown => (e instanceof Error && 'code' in e ? e.code : undefined);
-const bad = (line: string) => new Exit(2, `!! workspace: ${line}`);
+const bad = (line: string) => new Exit(EXIT_CODE.usage, `!! workspace: ${line}`);
 
 const env = process.env;
 const exec = rt.execCommand;
@@ -212,7 +140,7 @@ function register(out: Out)
 function unregister(out: Out)
 {
     const r = ws.leaveParent({ projectRoot: rootArg(), env, log: out });
-    if (r.why) throw new Exit(r.why === 'locked' ? 3 : 1, `!! ${r.line}`);
+    if (r.why) throw new Exit(exitFor(r.why), `!! ${r.line}`);
     if (!r.left) out('workspace: no parent line - nothing to remove');
 }
 
@@ -246,12 +174,12 @@ function ignore(out: Out)
     const remove = arg('--remove');
     if ((add === undefined) === (remove === undefined)) throw bad("ignore takes one of --add or --remove '<category> <name>'");
     const [category, name, ...rest] = String(add ?? remove).trim().split(/\s+/);
-    if (!name || rest.length) throw bad(`'${add ?? remove}' is not '<category> <name>'`);
+    if (!category || !name || rest.length) throw bad(`'${add ?? remove}' is not '<category> <name>'`);
     // The mutators throw on a bad line; writeWorkspace would read that as an unwritable file.
     try { ws.addIgnore(ws.emptyRecord(), category, name); }
     catch (e) { throw bad((e instanceof Error ? e.message : String(e)).replace(/^workspace: /, '')); }
     const r = ws.writeWorkspace(root, (m) => (add !== undefined ? ws.addIgnore(m, category, name) : ws.removeIgnore(m, category, name)), { env, log: out });
-    if (!r.ok) throw new Exit(r.why === 'locked' ? 3 : 1, `!! workspace: this project's workspace file could not be written (${r.why})`);
+    if (!r.ok) throw new Exit(exitFor(r.why), `!! workspace: this project's workspace file could not be written (${r.why})`);
     out(`workspace: ignore ${category} ${name} ${add !== undefined ? (r.changed ? 'added' : 'kept') : (r.changed ? 'removed' : 'not there')}`);
 }
 
@@ -265,7 +193,6 @@ const list = (lines: string[]) => (lines.length ? lines.join(', ') : '-');
 function status(out: Out)
 {
     const root = rootArg();
-    const models = require('../stack/hooks/agent-models.mts') as typeof import('../stack/hooks/agent-models.mts');
     const host = arg('--host', 'claude');
     if (!models.HOSTS.includes(host)) throw bad(`--host takes ${models.HOSTS.join(' or ')}`);
     out(`role: ${ws.roleText(ws.workspaceOn({ env, projectRoot: root }) ? ws.roleOf(root, { env, log: out }) : null)}`);
@@ -287,7 +214,7 @@ function status(out: Out)
     if (own.view.ignoredChildren.length) out(`ignored-children: ${own.view.ignoredChildren.join(', ')}`);
     // The stage 3 links: whole, or each entry that is not, then the picks this root holds for a member below.
     const record = stampFile ? stamp.readLinks(stampFile) : [];
-    const broken = (require('./install/links.mts') as LinksModule).checkLinks({ projectRoot: root, record, members: linked.members, rt }).filter((c) => c.state !== 'ok');
+    const broken = checkLinks({ projectRoot: root, record, members: linked.members, rt }).filter((c) => c.state !== 'ok');
     if (record.length) out(broken.length ? broken.map((c) => `  !! link ${c.path}: ${c.state}`).join('\n') : `links: ${record.length} whole`);
     const held = (stampFile && stamp.readMemberPicks(stampFile)) || [];
     if (held.length) out(`held for members: ${held.sort().join(', ')}`);
@@ -297,7 +224,7 @@ function status(out: Out)
     const read = models.entries({ start: root, env, host });
     let stored: string | undefined = '';
     try { const configs: Record<string, { options: { hook_profile: string } }> = JSON.parse(fs.readFileSync(path.join(ws.accountPaths(env).configDir, 'settings.json'), 'utf8')).pluginConfigs; stored = Object.entries(configs).find(([id]) => id.split('@')[0] === BRAND.core)?.[1].options.hook_profile; } catch { /* none stored */ }
-    const guardOff = /(^|,)\s*guard-unapproved-dispatch(\.js)?\s*(,|$)/i.test([env.ALFRED_CODE_HOOKS_OFF, (require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).hooksOffOf(root, { env })].join(',')) ? 'the off-list' : String(env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE || stored).trim().toLowerCase() === 'minimal' ? 'the minimal profile' : '';
+    const guardOff = /(^|,)\s*guard-unapproved-dispatch(\.js)?\s*(,|$)/i.test([env.ALFRED_CODE_HOOKS_OFF, lay.hooksOffOf(root, { env })].join(',')) ? 'the off-list' : String(env.CLAUDE_PLUGIN_OPTION_HOOK_PROFILE || stored).trim().toLowerCase() === 'minimal' ? 'the minimal profile' : '';
     if (guardOff) out(`models: not applied - guard-unapproved-dispatch is off (${guardOff})`);
     else if (!read.applied.length) out('models: none');
     else for (const row of read.applied) out(`models: ${row.kind} ${row.name} = ${row.model} (${row.from})`);
@@ -319,11 +246,10 @@ function status(out: Out)
     // workspace root's memory index - or `ignored` where its own file, or a nearer member's for the memory, takes them out.
     if (parent && ws.workspaceOn({ env, projectRoot: root }))
     {
-        const lay = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
         const drops = (ignores: IgnoreRow[] | undefined, what: string) => (ignores || []).some((i) => i.category === what && i.name === 'root');
         const docs = lay.ancestorPrefsDirs(root, { env }).map((e) => path.dirname(e.dir)).filter((d) => fs.existsSync(d));
         out(`docs: ${drops(own.view.ignores, 'docs') ? 'ignored' : list(docs)}`);
-        const nearer = linked.members.slice(0, -1).map((m) => m.ignores || (m.view && m.view.ignores));
+        const nearer = linked.members.slice(0, -1).map((m) => m.view.ignores);
         let index = '-';
         if ([own.view.ignores, ...nearer].some((i) => drops(i, 'memory'))) index = 'ignored';
         else
@@ -340,16 +266,17 @@ function status(out: Out)
     out(check && check.state && check.at ? `check: ${check.state} ${check.at}` : 'check: never');
     for (const line of ws.hintLines(root, { env })) out(line);
     // variables.js show's notes (D7): a guard key, a key never read, a key named like a credential - never a value.
-    for (const note of (require('../stack/hooks/layout.mts') as LayoutVariables).variablesOf(root, { env, dataRoot: (require('./install/variables.mts') as typeof import('./install/variables.mts')).rootOf(root) }).notes) out(note);
+    for (const note of lay.variablesOf(root, { env, dataRoot: rootOf(root) }).notes) out(note);
     // The secrets chain by key and source - the nearest store's key wins - never a value.
-    const secrets = (require('../stack/hooks/secret-chain.mts') as typeof import('../stack/hooks/secret-chain.mts')).chainOf(root, { env });
+    const secrets = chainOf(root, { env });
     for (const [key, rel] of Object.entries(secrets.from)) out(`secrets: ${key} ${rel === '.' ? 'own' : `from ${rel}`}`);
 }
 
 function accountInstructions(out: Out)
 {
     const roots = args('--root');
-    if (!roots.length) throw bad('--root <dir> is required');
+    const [first] = roots;
+    if (first === undefined) throw bad('--root <dir> is required');
     for (const r of roots) if (!fs.existsSync(r)) throw bad(`--root ${r} does not exist`);
     const real = roots.map(realOf);
     const modes = ['--check', '--apply', '--decline', '--remove'].filter(has);
@@ -370,7 +297,7 @@ function accountInstructions(out: Out)
     const row = (hash: string) => `settings.json:${ws.INSTRUCTION_KEY}=${hash}`;
     if (modes[0] === '--check')
     {
-        out(`instructions-both: ${ws.instructionsBothState({ projectRoot: real[0], env, configDir, accountFile })}`);
+        out(`instructions-both: ${ws.instructionsBothState({ projectRoot: realOf(first), env, configDir, accountFile })}`);
         return;
     }
     if (modes[0] === '--decline')
@@ -381,11 +308,11 @@ function accountInstructions(out: Out)
     if (modes[0] === '--apply')
     {
         const r = ws.applyAccountInstructions({ configDir });
-        if (!r.written)
+        if (!r.written || r.hash === undefined)
         {
             // Already set is the user's value or an earlier run's - recorded by whichever stamp wrote it, never claimed here.
             if (r.why === 'already set') { out('instructions-both: set - already in the account, not recorded as the stack\'s'); return; }
-            throw new Exit(1, `!! workspace: the account key was not written - ${r.why}`);
+            throw new Exit(EXIT_CODE.failed, `!! workspace: the account key was not written - ${r.why}`);
         }
         out(`instructions-both: set - recorded in ${markAll('managed-account', row(r.hash))} stamp(s)`);
         return;
@@ -400,7 +327,7 @@ function accountInstructions(out: Out)
         return;
     }
     const r = ws.removeAccountInstructions({ configDir, hash: held });
-    if (!r.removed && /not valid JSON|could not be written/.test(r.why)) throw new Exit(1, `!! workspace: the account key was not removed - ${r.why}`);
+    if (!r.removed && /not valid JSON|could not be written/.test(r.why ?? '')) throw new Exit(EXIT_CODE.failed, `!! workspace: the account key was not removed - ${r.why}`);
     // Removed, already gone or changed since (the user's now): either way no stamp records it any more.
     markAll('managed-account', null);
     out(r.removed ? 'instructions-both: removed' : `instructions-both: not removed - ${r.why}`);
@@ -424,7 +351,7 @@ const installer = (source: string) => path.join(source, 'scripts', 'install', 'a
 function readBack(root: string, source: string, file: string, parentPlan: string | null | undefined): BackRead
 {
     const r = rt.spawnCommand(process.execPath, [installer(source), 'update', '--source', source, '--scope', stamp.installScope(root), '--installed-only',
-        '--print-plan', '--plan-out', file, ...(parentPlan ? ['--parent-plan', parentPlan] : [])], { cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: 120000 });
+        '--print-plan', '--plan-out', file, ...(parentPlan ? ['--parent-plan', parentPlan] : [])], { cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: PLAN_TIMEOUT_MS });
     if (r.error || r.status !== 0) return { why: r.error ? r.error.message : `the read-back exited ${r.status}` };
     const read = ws.readPlan(file);
     return read.plan ? { file, plan: read.plan } : { why: read.why };
@@ -435,7 +362,7 @@ const ASK = [/^docs-move: offer /, /^instructions-file: .*\bupdate=ask/, /^instr
 // The project's own asks, as update-preflight prints them for it.
 function asksOf(root: string)
 {
-    const r = rt.spawnCommand(process.execPath, [path.join(import.meta.dirname, 'update-preflight.js'), '--asks', '--root', root], { cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: 60000 });
+    const r = rt.spawnCommand(process.execPath, [path.join(import.meta.dirname, 'update-preflight.js'), '--asks', '--root', root], { cwd: root, encoding: 'utf8', stdio: 'pipe', timeout: PREFLIGHT_TIMEOUT_MS });
     return String(r.stdout || '').split('\n').filter((l) => ASK.some((re) => re.test(l)));
 }
 
@@ -466,14 +393,14 @@ function planVerb(out: Out)
     const rows = ws.subtree(top, { env });
     // A listed child that lost its own `.git` is part of this repository now: no project row, only a `nested:` one.
     // A child the root set aside, and every row below it, runs nothing: it is named once, as `set-aside:`, and never as `nested:`.
-    const aside = includeFx().readSkipped(top, rows, { env });
+    const aside = includeFx.readSkipped(top, rows, { env });
     const joinedNested = new Set(rows.filter((r) => isSameRepoChild(r, top) && !aside.skipped.has(r.rel)).map((r) => r.rel));
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-plan-'));
     try
     {
         out(`workspace-plan: ${rows.filter((r) => r.state === 'ok' && !joinedNested.has(r.rel) && !aside.skipped.has(r.rel)).length} projects`);
         const entries: PlanEntry[] = [];
-        const plans = new Map();
+        const plans = new Map<string, string>();
         const parents = new Set(rows.map((r) => r.parentRel).filter((r) => r !== null));
         for (const [i, row] of rows.entries())
         {
@@ -534,11 +461,13 @@ function planVerb(out: Out)
 const ANSWER_FLAGS = ['--docs-root-move', '--docs-root-leave', '--instructions-file', '--instructions-at', '--add'];
 const projectRel = (rel: string) => rel === '.' || (/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(rel) && rel.split('/').every((p) => p !== '.' && p !== '..'));
 
+const isStringList = (list: unknown): list is string[] => Array.isArray(list) && list.every((v) => typeof v === 'string');
+
 // [flag, value, ...] checked as the installer checks it; the line that refuses it, or null.
 function answersRefused(list: unknown)
 {
-    if (!Array.isArray(list) || list.length % 2 || list.some((v) => typeof v !== 'string')) return 'is not <flag> <value> pairs';
-    for (let i = 0; i < list.length; i += 2) if (!ANSWER_FLAGS.includes(list[i])) return `hold ${list[i]} - not an answer the cascade passes`;
+    if (!isStringList(list) || list.length % 2) return 'is not <flag> <value> pairs';
+    for (const [i, flag] of list.entries()) if (i % 2 === 0 && !ANSWER_FLAGS.includes(flag)) return `hold ${flag} - not an answer the cascade passes`;
     // As the cascade passes them: after --installed-only, which an --add needs.
     try { parseArgs(['update', '--installed-only', ...list]); }
     catch (e) { if (isUsageError(e) && e.usage) return e.message; throw e; }
@@ -634,6 +563,14 @@ function treeHash(root: string)
 }
 
 const FAILED_LINE = /^(?:==>)?\s*\d+ step\(s\) reported a failure above/m;
+// The update's own !! reasons, then why the run itself stopped, as the cascade prints them.
+function failureLines(run: { error?: Error | undefined; status: number | null }, said: string): string[]
+{
+    const why = said.split('\n').filter((line) => /^==>\s+!! /.test(line)).map((line) => `  ${line.replace(/^==>\s+/, '')}`);
+    if (run.error) why.push(`  !! ${run.error.message}`);
+    else if (run.status !== 0) why.push(`  !! the run exited ${run.status}`);
+    return why;
+}
 // ignore-child's three closing lines (W3 Task 7).
 const IGNORED_RELEASED = (rel: string) => `workspace: ${rel} ignored - nothing of this workspace reaches it`;
 const IGNORED_STAMPED = (rel: string) => `workspace: ${rel} ignored - its exclude rows are written at this root's next update, its disabled-server rows at its own`;
@@ -662,7 +599,7 @@ function cascade(out: Out)
     {
         // A gone row is no project to update later, only its line: it is named apart and left out of the count.
         const all = ws.subtree(top, { env });
-        const { skipped } = includeFx().readSkipped(top, all, { env });
+        const { skipped } = includeFx.readSkipped(top, all, { env });
         const below = all.filter((r) => r.depth > 0);
         const heldState = (r: TreeRow) => (skipped.has(r.rel) ? ASIDE_STATE : r.state === ROW_GONE ? 'gone-kept' : 'held');
         for (const r of below) out(`cascade: ${field(r.rel)}\t${heldState(r)}`);
@@ -672,12 +609,12 @@ function cascade(out: Out)
     }
     const source = sourceArg();
     const rows = ws.subtree(top, { env });
-    const { skipped } = includeFx().readSkipped(top, rows, { env });
+    const { skipped } = includeFx.readSkipped(top, rows, { env });
     const byRel = new Map<string | null, TreeRow>(rows.map((r) => [r.rel, r]));
     const hasChildren = new Set(rows.map((r) => r.parentRel).filter((r) => r !== null));
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-cascade-'));
-    const plans = new Map();
-    const blocked = new Set();
+    const plans = new Map<string, string>();
+    const blocked = new Set<string>();
     const count: Record<string, number> = { updated: 0, failed: 0, skipped: 0, nested: 0, [ASIDE_STATE]: 0 };
     const row = (rel: string, state: string) => { out(`cascade: ${field(rel)}\t${state}`); if (state in count) count[state] = (count[state] ?? 0) + 1; };
     try
@@ -692,7 +629,7 @@ function cascade(out: Out)
         }
         for (const [i, r] of rows.entries())
         {
-            if (!isBelow(r)) continue;
+            if (r.parentRel === null) continue;
             if (skipped.has(r.rel)) { row(r.rel, ASIDE_STATE); continue; }
             if (blocked.has(r.parentRel)) { blocked.add(r.rel); row(r.rel, 'skipped'); continue; }
             const parent = byRel.get(r.parentRel);
@@ -721,25 +658,25 @@ function cascade(out: Out)
             }
             const given = answers[r.rel] === undefined ? [] : answers[r.rel];
             const refused = answersRefused(given);
-            if (refused)
+            if (refused || !isStringList(given))
             {
                 out(`!! cascade: the answers for ${r.rel} ${refused}; skipped`);
                 blocked.add(r.rel);
                 row(r.rel, 'skipped');
                 continue;
             }
+            const parentPlan = plans.get(r.parentRel);
+            if (parentPlan === undefined) throw new Error(`cascade: ${r.rel} runs before its parent ${r.parentRel} has a read-back`);
             const before = treeHash(r.root);
             const run = rt.spawnCommand(process.execPath, [installer(source), 'update', '--source', source, '--scope', stamp.installScope(r.root), '--installed-only', '--keep-pins',
-                '--parent-plan', plans.get(r.parentRel), ...(given as string[])], { cwd: r.root, encoding: 'utf8', stdio: 'pipe', timeout: 600000 });
+                '--parent-plan', parentPlan, ...given], { cwd: r.root, encoding: 'utf8', stdio: 'pipe', timeout: UPDATE_TIMEOUT_MS });
             const said = String(run.stdout || '');
             let failed = Boolean(run.error) || run.status !== 0 || FAILED_LINE.test(said);
             let why: string[] = [];
-            if (failed) why = said.split('\n').filter((l) => /^==>\s+!! /.test(l)).map((l) => `  ${l.replace(/^==>\s+/, '')}`);
-            if (run.error) why.push(`  !! ${run.error.message}`);
-            else if (run.status !== 0) why.push(`  !! the run exited ${run.status}`);
+            if (failed) why = failureLines(run, said);
             if (!failed && hasChildren.has(r.rel))
             {
-                const back = readBack(r.root, source, path.join(tmp, `${i}.json`), plans.get(r.parentRel));
+                const back = readBack(r.root, source, path.join(tmp, `${i}.json`), parentPlan);
                 if (back.plan) plans.set(r.rel, back.file);
                 else { failed = true; why = [`  !! the read-back after the run failed (${back.why})`]; }
             }
@@ -775,39 +712,35 @@ function ignoreChild(out: Out)
         .filter((r) => { const first = ws.chain(r.root, { env, maxDepth: 1 }).members[0]; return first && ws.realKey(first.root) === ws.realKey(root); });
     const source = joinedRows.length ? sourceArg() : '';
     const childEnv = { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR };
-    const carries: [TreeRow, unknown, Out][] = [];
+    const carries: [TreeRow, Carry, Out][] = [];
     for (const r of joinedRows)
     {
         const say = (l: string) => out(l.replace(/^workspace: /, `workspace: ${r.rel}: `));
         const kept = ws.keepOnLeave(r.root, { env: childEnv, log: say });
-        if (kept.why) throw new Exit(1, `!! workspace: ${r.rel} could not keep its values (${kept.why}) - nothing marked`);
+        if (kept.why) throw new Exit(EXIT_CODE.failed, `!! workspace: ${r.rel} could not keep its values (${kept.why}) - nothing marked`);
         carries.push([r, kept.carry, say]);
         ws.keepRules(r.root, { env: childEnv, log: say });
     }
     const w = ws.writeWorkspace(root, (m) => ws.addIgnoredChild(m, rel, ws.diskFolds(root)), { env, log: out });
-    if (!w.ok) throw new Exit(w.why === 'locked' ? 3 : 1, `!! workspace: this project's workspace file could not be written (${w.why})`);
+    if (!w.ok) throw new Exit(exitFor(w.why), `!! workspace: this project's workspace file could not be written (${w.why})`);
     // The mark holds: the loader reads no member for these children now, so what they inherited from a member's mode file is carried into their own.
     for (const [r, carry, say] of carries) ws.carryModes(r.root, carry, { log: say });
     let failed = false;
     for (const r of joinedRows)
     {
         const run = rt.spawnCommand(process.execPath, [installer(source), 'update', '--source', source, '--scope', stamp.installScope(r.root), '--installed-only', '--keep-pins'],
-            { cwd: r.root, encoding: 'utf8', stdio: 'pipe', timeout: 600000 });
+            { cwd: r.root, encoding: 'utf8', stdio: 'pipe', timeout: UPDATE_TIMEOUT_MS });
         const said = String(run.stdout || '');
         if (run.error || run.status !== 0 || FAILED_LINE.test(said))
         {
-            // The update's own !! reasons, as the cascade prints them.
-            const why = said.split('\n').filter((l) => /^==>\s+!! /.test(l)).map((l) => `  ${l.replace(/^==>\s+/, '')}`);
-            if (run.error) why.push(`  !! ${run.error.message}`);
-            else if (run.status !== 0) why.push(`  !! the run exited ${run.status}`);
-            for (const l of why.slice(0, 5)) out(l);
+            for (const l of failureLines(run, said).slice(0, 5)) out(l);
             failed = true;
             out(`!! workspace: ${r.rel} is ignored but its own update did not finish - run /alfred-code:update there`);
             continue;
         }
         // A switch at 0 freezes the workspace part of that update: nothing was released, and nothing below runs.
         if (!ws.workspaceOn({ env, projectRoot: r.root })) { out(IGNORED_SWITCH_OFF(r.rel)); continue; }
-        const below = rt.spawnCommand(process.execPath, [ENTRY_FILE, 'cascade', '--root', r.root, '--source', source], { encoding: 'utf8', stdio: 'pipe', timeout: 600000, env });
+        const below = rt.spawnCommand(process.execPath, [ENTRY_FILE, 'cascade', '--root', r.root, '--source', source], { encoding: 'utf8', stdio: 'pipe', timeout: UPDATE_TIMEOUT_MS, env });
         const cascadeSaid = String(below.stdout || '');
         for (const l of cascadeSaid.split('\n').filter(Boolean)) out(l);
         const short = CASCADE_SHORT.exec(cascadeSaid);
@@ -822,7 +755,7 @@ function ignoreChild(out: Out)
         if (stamped.length) for (const s of stamped) out(IGNORED_STAMPED(s));
         else out(IGNORED_NO_INSTALL(rel));
     }
-    if (failed) throw new Exit(1, '');
+    if (failed) throw new Exit(EXIT_CODE.failed, '');
 }
 
 // --claude and --managed-file are the tests' seams; a real run takes `claude` from PATH and the OS's managed file.
@@ -839,31 +772,30 @@ function checkLoadsVerb(out: Out)
 }
 
 // The stack's own files out of an install nested in the root's repository; the checks and the steps are install/nested.mts.
-function removeNestedVerb(out: Out)
+async function removeNestedVerb(out: Out)
 {
     const root = rootArg();
     const rel = arg('--path');
-    const nested = nestedMod();
+    const nested = await nestedModule();
     const checked = nested.check({ root, rel, exec });
-    if (checked.why) throw bad(checked.why);
-    const { SHIPPED_DENY } = require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts');
+    if (checked.why !== undefined) throw bad(checked.why);
+    const { SHIPPED_DENY } = await installerModule();
     const code = nested.removeNested({ ...checked, sourceDir: path.join(import.meta.dirname, '..'), shippedDeny: SHIPPED_DENY, out });
     if (code) throw new Exit(code, '');
 }
 
 // The feature's own folder holds the rules and the reads and writes (project-structure); this only hands it the command line.
-function includeVerb(out: Out)
+async function includeVerb(out: Out)
 {
-    const { FLAG } = require('./workspace-include/constants.mts') as typeof import('./workspace-include/constants.mts');
     const given = Object.values(FLAG).filter(has);
-    const result = (require('./workspace-include/effects.mts') as typeof import('./workspace-include/effects.mts')).runInclude({ root: rootArg(), values: Object.fromEntries(given.map((flag) => [flag, arg(flag)])) }, { env, out });
+    const result = await includeFx.runInclude({ root: rootArg(), values: Object.fromEntries(given.map((flag) => [flag, arg(flag)])) }, { env, out });
     if (result.code) throw new Exit(result.code, result.line);
 }
 
-const VERBS: Record<string, (out: Out) => void> = { parent: parentVerb, register, unregister, join, role: roleVerb, ignore, children, status, 'account-instructions': accountInstructions, plan: planVerb, answer, cascade, 'check-loads': checkLoadsVerb, 'ignore-child': ignoreChild, include: includeVerb, 'remove-nested': removeNestedVerb };
+const VERBS: Record<string, (out: Out) => void | Promise<void>> = { parent: parentVerb, register, unregister, join, role: roleVerb, ignore, children, status, 'account-instructions': accountInstructions, plan: planVerb, answer, cascade, 'check-loads': checkLoadsVerb, 'ignore-child': ignoreChild, include: includeVerb, 'remove-nested': removeNestedVerb };
 
 // Each line is written as it is made: a cascade that outruns its caller's budget leaves the rows it finished.
-export function main(): number
+export async function main(): Promise<number>
 {
     const out: Out = (line) => process.stdout.write(`${line}\n`);
     let code = 0;
@@ -871,7 +803,7 @@ export function main(): number
     {
         const verb = VERBS[process.argv[2] ?? ''];
         if (!verb) throw bad(`unknown verb '${process.argv[2] ?? ''}' - one of ${Object.keys(VERBS).join(', ')}`);
-        verb(out);
+        await verb(out);
     }
     catch (e)
     {
@@ -881,10 +813,10 @@ export function main(): number
     }
     // workspace.json: each project an older release would now misread, the records this verb converted - against the
     // snapshot the CLI runs from.
-    const { releaseVersion } = require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts');
-    const { compareVersions } = require('./install/source.mts') as typeof import('./install/source.mts');
+    const { releaseVersion } = await installerModule();
     for (const line of ws.olderProjectLines({ conversions: ws.takeConversions(), release: releaseVersion(path.join(import.meta.dirname, '..')), compare: compareVersions, env })) out(line);
     return code;
 }
 
-if (IS_MAIN) process.exitCode = main();
+// A failure other than an Exit rejects, and Node prints it and exits 1, as the uncaught throw did.
+if (IS_MAIN) void main().then((code) => { process.exitCode = code; });

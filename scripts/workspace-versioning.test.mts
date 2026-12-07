@@ -331,7 +331,11 @@ const olderDocsRoot = (work: string) =>
     fs.writeFileSync(stampAt(child), fs.readFileSync(stampAt(child), 'utf8').replace(/^managed-env: ?(.*)$/m, (_, rest) => `managed-env: ${rest ? `${rest},` : ''}settings.json:ALFRED_CODE_DOCS_PATH=${hashOf('docs-ext')}`));
     fs.writeFileSync(rule, fs.readFileSync(rule, 'utf8').replace(/This install's root: `[^`]*`/, 'This install\'s root: `docs-ext`'));
     fs.rmSync(path.join(child, '.alfred', 'docs'), { recursive: true, force: true });
-    for (const rel of ['architecture/ARCHITECTURE.md', 'ORIENTATION.md']) fs.mkdirSync(path.dirname(path.join(child, 'docs-ext', rel)), { recursive: true }) || fs.writeFileSync(path.join(child, 'docs-ext', rel), '# x\n');
+    for (const rel of ['architecture/ARCHITECTURE.md', 'ORIENTATION.md'])
+    {
+        fs.mkdirSync(path.dirname(path.join(child, 'docs-ext', rel)), { recursive: true });
+        fs.writeFileSync(path.join(child, 'docs-ext', rel), '# x\n');
+    }
 };
 
 test('a carried local is recorded and stays', POSIX_ONLY, () =>

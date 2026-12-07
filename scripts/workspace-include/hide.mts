@@ -4,7 +4,7 @@
 
 import { ROW_GONE, TOP_RELS, SKILL_KEY_JOIN, SKILL_LINK_PREFIX, REL_JOIN, RULE_CATEGORY } from './constants.mts';
 
-export interface StampLink
+interface StampLink
 {
     path: string;
     kind?: string;
@@ -17,7 +17,7 @@ interface Keeper
 }
 
 const unique = <Item,>(list: Item[]): Item[] => [...new Set(list)];
-export const joinRel = (base: string, rel: string): string => (TOP_RELS.includes(base) ? rel : `${base}${REL_JOIN}${rel}`);
+const joinRel = (base: string, rel: string): string => (TOP_RELS.includes(base) ? rel : `${base}${REL_JOIN}${rel}`);
 
 // The `subtree()` rows of the projects below the top that still hold an install. An ignored project is no row: the record's
 // view leaves it out of `children`, so the walk never reaches it.
