@@ -1,8 +1,8 @@
-// shell-writes.mts - what a shell command WRITES, read from its literal text. Shared by
-// guard-cross-project-write.js (which judges where each target lands) and guard-stop-contract.js's
-// done gate (which counts a target inside the project as a source edit). A module, copied beside the
-// hooks on the copy route and never wired (the fresh-session.mts pattern): both hooks require it
-// through __dirname, so the plugin cache and a copied install find it the same way.
+// shell-writes.mts - what a shell command WRITES, read from its literal text. Shared by every hook that reads a shell
+// command - the shell guards and their dispatcher, the session hooks, and guard-stop-contract's done gate (which
+// counts a target inside the project as a source edit). A module, copied beside the hooks on the copy route and never
+// wired (the fresh-session.mts pattern): each reader loads it from its own directory, so the plugin cache and a copied
+// install find it the same way.
 // It only PARSES - it never resolves a path against a root or decides anything. The targets come
 // back in the order the command runs them.
 //
@@ -13,15 +13,13 @@
 // `$((y<<shift))`, a heredoc opener with no terminator, nested `cd`s, a run of redirects - and the git option regexes
 // backtracked exponentially: 36 x ' -c' before a push took 67s, 24 x ' --git-dir' timed out, and on a hook timeout
 // the call is never judged. What is read is also bounded: the scan budget (hook-prelude.mts, the one home) caps the
-// bytes and the time a scan spends, and the depth of scripts nested in scripts; past it the rest is UNREAD, and every
-// caller judges unread text conservatively - the cross-project guard asks, the commit guard gates.
+// bytes a scan reads - a count of work, never time - and the depth of scripts nested in scripts; past it the rest is
+// UNREAD, and every caller judges unread text conservatively - the cross-project guard asks, the commit guard gates.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import fs, { type Stats } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-const require = createRequire(import.meta.url);
-const { scanBudget } = require(path.join(import.meta.dirname, 'hook-prelude.mts')) as typeof import('./hook-prelude.mts');
+import { scanBudget } from './hook-prelude.mts';
 
 export type Span = [number, number];
 export interface Heredoc { index: number; delim: string; strip: boolean; quoted: boolean; openEnd: number; lineStart: number; lineEnd: number; bodyStart: number; bodyEnd: number; end: number }
@@ -57,7 +55,7 @@ export interface UnzipPlan { archive: string | null; dir: string | null; junk: b
 export interface CopyPlan { sources: string[]; dest: string | null | undefined; intoDir: boolean; fileDest: boolean; recursive: boolean; parents: boolean; symbolic: boolean }
 export interface CommandWord { at: number; name: string; argv: string[]; via: string | null; chain: readonly string[]; cmd: Cmd; cand: Cand }
 export interface RuntimeScript { body: string; index: number; runtime: string; shellExpands: boolean | undefined; argv?: string[] }
-export type Budget = ReturnType<(typeof import('./hook-prelude.mts'))['scanBudget']>;
+export type Budget = ReturnType<typeof scanBudget>;
 export interface Unread { at: number; why: string; path: string | null; force?: boolean }
 export interface ScriptText { text: string; unread?: undefined; why?: undefined; path?: undefined }
 export interface UnreadFile { unread: true; path: string; why: string; text?: undefined }
@@ -1080,13 +1078,11 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
       continue;
     }
     if (c === '<' || c === '>') {
-      let fdWord = false;
       if (wStart >= 0) {
         let digits = true;
         for (let k = wStart; k < i; k++) if ((command[k] as string) < '0' || (command[k] as string) > '9') { digits = false; break; }
-        if (digits && i - wStart <= 4) { fdWord = true; wStart = -1; } else endWord(i);
+        if (digits && i - wStart <= 4) wStart = -1; else endWord(i); // a short digit word is the redirect's fd
       }
-      void fdWord;
       const d = command[i + 1];
       if (d === '(') { open(c === '<' ? '<(' : '>(', i, 2); i++; continue; } // a process substitution
       let op = c;
@@ -1934,8 +1930,8 @@ export function commandWords(text: unknown, P?: Parsed | null): CommandWord[] {
 // An INTERPRETER with an inline script is a write route the rules above CANNOT see, and the reason is structural: a
 // script body is always inside quotes (`node -e "…"`) or inside a heredoc, whose body is blanked as data. So it is read
 // HERE, on the raw text. Measured as a blocked/allowed PAIR on one operation five seconds apart in the same session -
-// the shell `rm -f "$B"/*/x` denied, the identical unlink through `python3 - <<'PY' … f.unlink()` allowed. Mirrors
-// guard-read-whole-file.js's `runtimeDump`. Only a body actually FED to an interpreter is read: a heredoc going to
+// the shell `rm -f "$B"/*/x` denied, the identical unlink through `python3 - <<'PY' … f.unlink()` allowed. Only a
+// body actually FED to an interpreter is read: a heredoc going to
 // `cat > plan.md` stays inert prose. And only a LITERAL path is taken - an interpolated or computed one is left alone.
 // The words after a command's name as the shell hands them over, each substitution kept whole - what echo and printf
 // print (`wordsFrom` ended a double-quoted word at a quote inside its substitution, the eighth fuzz pass)
@@ -2090,7 +2086,7 @@ function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], scripts
   const events = P.assignEvents || [];
   const shellValue = (name: string, at: number): string | null => {
     let v: string | null = null;
-    for (const e of events) if (e.kind === 'set' && e.name === name && e.at < at) v = /[$`]/.test(String(e.value)) || !e.value ? null : e.value;
+    for (const e of events) if (e.kind === 'set' && !e.prefix && e.name === name && e.at < at) v = /[$`]/.test(String(e.value)) || !e.value ? null : e.value;
     return v;
   };
   const out: WriteTarget[] = [];
@@ -2777,11 +2773,11 @@ function writtenScripts(P: Parsed, raw: string, heredocs: Heredoc[], anchor: (at
         const args = c.argv.filter((a) => a && !a.startsWith('-'));
         if (args.length >= 2) {
           const dest = args[args.length - 1] as string;
-          const destAbs = absOf(dest, at) as string;
+          const destAbs = absOf(dest, at);
           let toDir;
           for (const src of args.slice(0, -1)) {
             const text = destAbs ? readOf(src, at) : null;
-            if (!text) continue; // only a script copied somewhere can run from there
+            if (!text || !destAbs) continue; // only a script copied somewhere can run from there
             if (toDir === undefined) toDir = dest.endsWith('/') || isDir(run, destAbs);
             const target = toDir ? path.join(destAbs, path.basename(normPath(src))) : destAbs;
             out.set(target, { at, text });
