@@ -8,7 +8,8 @@ import { buildTable } from './run-dir-gate/table.mts';
 import { approvesForms } from './run-dir-gate/forms.mts';
 import { decide } from './run-dir-gate/verdict.mts';
 import { RESOLVE_LINE } from './run-dir-gate/constants.mts';
-import { D, MARKER, BODY_FILE, readBodies, bodyOf, ctx, stamp, alfred, own, foreign, SHIPPED, shippedCtx } from './run-dir-gate-fixture.mts';
+import { inlineSkillsIn } from './run-dir-gate/calls.mts';
+import { ROOT, D, MARKER, BODY_FILE, readBodies, bodyOf, ctx, stamp, alfred, own, foreign, SHIPPED, shippedCtx } from './run-dir-gate-fixture.mts';
 
 const base = { command: `${stamp} state .`, table: { resolves: [], scripts: {} }, sessionId: 's1', dirs: [own], marker: null, ctx };
 
@@ -216,6 +217,8 @@ test('buildTable writes a template per script and mode from the calls the four w
 test('the shipped table is what the generator writes now, and every template in it is a known kind', () =>
 {
     assert.deepEqual(buildTable(readBodies()).scripts, SHIPPED.scripts);
+    const walkBodies = readBodies().filter(({ file }) => file.startsWith('setup-plugin/'));
+    for (const skill of new Set(walkBodies.flatMap(({ text }) => inlineSkillsIn(text)))) assert.ok(fs.existsSync(path.join(ROOT, skill)), `a walk body follows ${skill}, which the tree lacks`);
     const kinds = new Set(['literal', 'word', 'phrase', 'runDir', 'cwdPath', 'accountDir']);
     let count = 0;
     for (const [name, modes] of Object.entries(SHIPPED.scripts))

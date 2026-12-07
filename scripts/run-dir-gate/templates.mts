@@ -68,7 +68,7 @@ const product = (lists: Template[][]): Template[][] => lists.reduce<Template[][]
 // One call's arguments (the words after the script): { mode, sequences, flags, required } - `flags` maps a flag to the templates
 // of its value, `true` for the flag with none, and `required` holds the flags this call writes outside a `[...]` part. The words
 // after a `--` are the data of that flag.
-export function shapeOfCall(words: readonly CallWord[]): CallShape
+function shapeOfCall(words: readonly CallWord[]): CallShape
 {
     const [first] = words;
     const hasMode = first && first.quote === QUOTE.none && !first.placeholder && ARG.modeWord.test(first.value);

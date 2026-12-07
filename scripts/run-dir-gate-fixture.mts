@@ -3,33 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildTable, type BodyFile, type Table } from './run-dir-gate/table.mts';
 import { RESOLVE_LINE } from './run-dir-gate/constants.mts';
-import { inlineSkillsIn, stackText } from './run-dir-gate/calls.mts';
+import { readBodies as readBodiesUnder } from './run-dir-gate/effects.mts';
 import type { GateContext } from './run-dir-gate/state.mts';
 
 export const ROOT = path.join(import.meta.dirname, '..');
 export const BODY_FILE = 'setup-plugin/commands/init.md';
 export const D = '/t/alfred-code.AbC123';
 export const MARKER = '/m/alfred-code-run.x.path';
-export const PLUGIN_ROOT = '/plug';
-export const PROJECT = '/p';
+const PLUGIN_ROOT = '/plug';
+const PROJECT = '/p';
 
-export function readBodies(): BodyFile[]
-{
-    const files: BodyFile[] = [];
-    const walk = (dir: string): void =>
-    {
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true }))
-        {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) walk(full);
-            else if (entry.name.endsWith('.md')) files.push({ file: path.relative(ROOT, full).split(path.sep).join('/'), text: fs.readFileSync(full, 'utf8') });
-        }
-    };
-    walk(path.join(ROOT, 'setup-plugin/commands'));
-    walk(path.join(ROOT, 'setup-plugin/references'));
-    for (const skill of new Set(files.flatMap(({ text }) => inlineSkillsIn(text)))) files.push({ file: skill, text: stackText(fs.readFileSync(path.join(ROOT, skill), 'utf8')) });
-    return files;
-}
+// This tree's walk bodies, read the way the table writer reads them.
+export const readBodies = (): BodyFile[] => readBodiesUnder(ROOT);
 
 export const call = (script: string, args: string): string => `node "$TMP/repo/${script}" ${args}`;
 const resolveFence = `\`\`\`bash\n${RESOLVE_LINE}\n\`\`\``;
@@ -37,7 +22,7 @@ export const bodyOf = (lines: readonly string[]): string => [resolveFence, '```b
 export const tableOf = (lines: readonly string[]): Table => buildTable([{ file: BODY_FILE, text: bodyOf(lines) }]);
 
 // What a walk body writes for the scripts the gate tests call.
-export const LINES = [
+const LINES = [
     call('scripts/install/stamp.js', 'scope .'),
     call('scripts/install/stamp.js', 'state .'),
     call('scripts/install/stamp.js', 'mark .'),

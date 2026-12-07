@@ -106,7 +106,7 @@ export function readRunDir(dirPath: string): RunDirRead | null
 
 const quiet = (command: string, args: readonly string[], options: SpawnSyncOptions = {}) => spawnSync(command, args, { encoding: EFFECTS.textEncoding, windowsHide: true, timeout: EFFECTS.toolTimeoutMs, ...options });
 
-export function cygpathW(text: string): string | null
+function cygpathW(text: string): string | null
 {
     try
     {
@@ -130,7 +130,7 @@ function markerRoot(cwd: string, env: Env): string
     catch { return cwd; }
 }
 
-export function markerPathFor(cwd: string, env: Env): string
+function markerPathFor(cwd: string, env: Env): string
 {
     const temp = String(env[EFFECTS.tempDirKey] || EFFECTS.tempFallback).replace(/\/$/, '');
     return `${temp}/${markerName(markerRoot(cwd, env))}`;
@@ -194,7 +194,7 @@ const dataRootOf = (env: Env): string =>
 };
 
 // One block row in the hook-blocks ledger, in the shape guard-layer-table.js writes. Best-effort: telemetry never breaks the gate.
-export function appendBlockRow(payload: HookPayload, reason: string, env: Env, fields: Record<string, unknown> = {}): void
+function appendBlockRow(payload: HookPayload, reason: string, env: Env, fields: Record<string, unknown> = {}): void
 {
     try
     {

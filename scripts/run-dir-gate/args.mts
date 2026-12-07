@@ -80,7 +80,7 @@ export function checkArgs(modes: Map<string, ModeShape>, args: Word[], base: str
 }
 
 // The script a word names under the run dir's snapshot, as the table spells it, or null.
-export function scriptNameOf(word: Word, base: string, state: GateState): string | null
+function scriptNameOf(word: Word, base: string, state: GateState): string | null
 {
     const script = resolveIn(word, base, state);
     const prefix = `${state.repoDir}${sepOf(state.win)}`;

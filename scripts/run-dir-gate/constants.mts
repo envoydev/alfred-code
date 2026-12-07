@@ -1,6 +1,6 @@
 // The run-dir gate's named values: the hook's name, the patterns that find and read a run dir, the reason texts, and the
 // closed sets the walk's command forms are made of.
-export const HOOK_NAME = 'run-dir-gate';
+const HOOK_NAME = 'run-dir-gate';
 export const OFF_SWITCH = `ALFRED_CODE_HOOKS_OFF=${HOOK_NAME}`;
 export const TABLE_FILE = 'setup-plugin/hooks/protocol-blocks.json';
 export const GENERATED_BY = 'scripts/protocol-blocks.mts';

@@ -4,19 +4,16 @@
 // meta/evidence.json, and emit the `found` map the selection engine and
 // the guided commands consume. Text over checked-in files only - no restore, no network.
 // The conclusions are computed per run; the catalog ships only signal DEFINITIONS.
-import fs from 'fs';
-import path from 'path';
-import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
+import { readWorkspace, subtree } from './install/workspace.mts';
 import * as children from './scan-evidence-children/merge.mts';
 import * as childValues from './scan-evidence-children/constants.mts';
-import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./scan-evidence.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-const require = createRequire(import.meta.url);
+const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
-// The data root's default (`.alfred`: the stack's docs and its servers' data) holds no manifest of the project's.
 type Layer = 'skills' | 'mcps' | 'plugins';
 // a signal entry of meta/evidence.json
 type Entry = { packages?: string[], files?: string[], csprojContent?: { regex: string, label?: string }[], content?: { regex: string, glob: string, label?: string }[] };
@@ -25,6 +22,7 @@ type Found = Record<Layer, Record<string, string>>;
 // a package a manifest names
 type Declared = { pkg: string, rel: string, version?: unknown };
 type Report = { capped?: boolean };
+// `.alfred`, the data root's default (the stack's docs and its servers' data), holds no manifest of the project's.
 const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'out', '.serena', '.claude', '.alfred']);
 const MAX_DEPTH = 6;
 const MAX_CONTENT_BYTES = 512 * 1024;
@@ -54,9 +52,9 @@ function leavesOut(dir: string, pruneRepos: boolean): boolean
 // or folder past the depth cap was left out, so a caller can tell a cut tree from a whole one.
 export function walk(root: string, nested: string[] | null = null, { exclude = [], report = null, pruneRepos = false }: { exclude?: string[] | undefined, report?: Report | null | undefined, pruneRepos?: boolean | undefined } = {}): string[]
 {
-    const r = rt.spawnCommand('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    const listing = rt.spawnCommand('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 });
-    const listed = r && r.status === 0 ? String(r.stdout || '').split('\0').filter(Boolean) : [];
+    const listed = listing && listing.status === 0 ? String(listing.stdout || '').split('\0').filter(Boolean) : [];
     if (listed.length)
     {
         return listed.filter(rel =>
@@ -77,11 +75,11 @@ export function walk(root: string, nested: string[] | null = null, { exclude = [
         const holdsRepo = depth > 0 && entries.some(e => e.name === '.git');
         if (nested && holdsRepo) nested.push(relPosix(root, dir));
         if (holdsRepo && pruneRepos) return;
-        for (const e of entries)
+        for (const entry of entries)
         {
-            if (!e.isDirectory()) { files.push(path.join(dir, e.name)); continue; }
-            if (SKIP_DIRS.has(e.name)) continue;
-            const below = path.join(dir, e.name);
+            if (!entry.isDirectory()) { files.push(path.join(dir, entry.name)); continue; }
+            if (SKIP_DIRS.has(entry.name)) continue;
+            const below = path.join(dir, entry.name);
             if (children.underAny(relPosix(root, below), exclude))
             {
                 if (nested && fs.existsSync(path.join(below, '.git'))) nested.push(relPosix(root, below));
@@ -105,13 +103,13 @@ function readCapped(file: string): string | null
 }
 
 // A trailing '.' (NuGet namespace) or '/' (npm scope) marks a prefix; anything else is exact.
-export function matchesPackage(signal: string, pkg: string): boolean
+function matchesPackage(signal: string, pkg: string): boolean
 {
     return signal.endsWith('.') || signal.endsWith('/') ? pkg.startsWith(signal) : pkg === signal;
 }
 
 // Basename glob with '*' only (the catalog's file/content globs are basename patterns).
-export function basenameMatches(glob: string, file: string): boolean
+function basenameMatches(glob: string, file: string): boolean
 {
     const pattern = glob.replace(/^\*\*\//, '');
     const re = new RegExp(`^${pattern.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
@@ -145,11 +143,11 @@ function collectPackages(root: string, files: string[]): Declared[]
             // PackageReference ONLY - under central package management a Directory.Packages.props
             // <PackageVersion> pin can exist for a package no project references, so a pin alone
             // is never usage; the version-less CPM PackageReference carries the name.
-            for (const t of text.matchAll(/<PackageReference\b[^>]*>/g))
+            for (const tag of text.matchAll(/<PackageReference\b[^>]*>/g))
             {
-                const inc = /Include="([^"]+)"/.exec(t[0]);
+                const inc = /Include="([^"]+)"/.exec(tag[0]);
                 if (!inc) continue;
-                const ver = /Version="([^"]+)"/.exec(t[0]);
+                const ver = /Version="([^"]+)"/.exec(tag[0]);
                 out.push({ pkg: (inc[1] as string), rel, version: ver ? ver[1] : undefined });
             }
         }
@@ -174,7 +172,7 @@ function collectPackages(root: string, files: string[]): Declared[]
 function safeRegex(source: string, where: string): RegExp | null
 {
     try { return new RegExp(source); }
-    catch (e) { console.error(`scan-evidence: skipping ${where} - invalid regex /${source}/ (${(e as Error).message})`); return null; }
+    catch (error) { console.error(`scan-evidence: skipping ${where} - invalid regex /${source}/ (${error instanceof Error ? error.message : String(error)})`); return null; }
 }
 
 // `exclude`: folders (relative to root) whose files are dropped before anything is read - the projects below a root.
@@ -193,27 +191,27 @@ export function scan(root: string, catalog: Catalog, nested: string[] | null = n
             let hit: string | null = null;
             for (const signal of entry.packages || [])
             {
-                const p = packages.find(x => matchesPackage(signal, x.pkg));
-                if (p) { hit = `${p.pkg} in ${p.rel}`; break; }
+                const declared = packages.find(x => matchesPackage(signal, x.pkg));
+                if (declared) { hit = `${declared.pkg} in ${declared.rel}`; break; }
             }
             if (!hit) for (const glob of entry.files || [])
             {
-                const f = files.find(x => basenameMatches(glob, x));
-                if (f) { hit = `${relPosix(root, f)} present`; break; }
+                const file = files.find(x => basenameMatches(glob, x));
+                if (file) { hit = `${relPosix(root, file)} present`; break; }
             }
-            if (!hit) for (const c of entry.csprojContent || [])
+            if (!hit) for (const check of entry.csprojContent || [])
             {
-                const re = safeRegex(c.regex, `${layer} ${name} csprojContent`);
+                const re = safeRegex(check.regex, `${layer} ${name} csprojContent`);
                 if (!re) continue;
-                const f = dotnetManifests.find(x => { const t = readCapped(x); return t !== null && re.test(t); });
-                if (f) { hit = `${c.label || c.regex} in ${relPosix(root, f)}`; break; }
+                const file = dotnetManifests.find(x => { const t = readCapped(x); return t !== null && re.test(t); });
+                if (file) { hit = `${check.label || check.regex} in ${relPosix(root, file)}`; break; }
             }
-            if (!hit) for (const c of entry.content || [])
+            if (!hit) for (const check of entry.content || [])
             {
-                const re = safeRegex(c.regex, `${layer} ${name} content`);
+                const re = safeRegex(check.regex, `${layer} ${name} content`);
                 if (!re) continue;
-                const f = files.find(x => basenameMatches(c.glob, x) && (t => t !== null && re.test(t))(readCapped(x)));
-                if (f) { hit = `${c.label || c.regex} in ${relPosix(root, f)}`; break; }
+                const file = files.find(x => basenameMatches(check.glob, x) && (t => t !== null && re.test(t))(readCapped(x)));
+                if (file) { hit = `${check.label || check.regex} in ${relPosix(root, file)}`; break; }
             }
             if (hit) found[layer][name] = hit;
         }
@@ -222,25 +220,25 @@ export function scan(root: string, catalog: Catalog, nested: string[] | null = n
 }
 
 // First integer in a version string ('^16.2.0' -> 16); null when none is parseable.
-export function majorOf(version: unknown): number | null
+function majorOf(version: unknown): number | null
 {
-    const m = /\d+/.exec(String(version || ''));
-    return m ? parseInt(m[0], 10) : null;
+    const match = /\d+/.exec(String(version || ''));
+    return match ? parseInt(match[0], 10) : null;
 }
 
 // Component of the judgment catalog the scan can decide deterministically: an item whose
 // guidance targets a newer major than the project runs. No version found = no claim.
-export function findVersionConflicts(root: string, judgment: { versionConflicts?: { item: string, package: string, below: string, conflict: unknown, survives: unknown }[] }): { item: string, package: string, version: unknown, below: string, conflict: unknown, survives: unknown, rel: string }[]
+function findVersionConflicts(root: string, judgment: { versionConflicts?: { item: string, package: string, below: string, conflict: unknown, survives: unknown }[] }): { item: string, package: string, version: unknown, below: string, conflict: unknown, survives: unknown, rel: string }[]
 {
     const packages = collectPackages(root, walk(root));
     const out: { item: string, package: string, version: unknown, below: string, conflict: unknown, survives: unknown, rel: string }[] = [];
-    for (const c of judgment.versionConflicts || [])
+    for (const rule of judgment.versionConflicts || [])
     {
-        const p = packages.find(x => x.pkg === c.package && majorOf(x.version) !== null);
-        const major = p ? majorOf(p.version) : null;
-        if (p && major !== null && major < parseInt(c.below, 10))
+        const declared = packages.find(x => x.pkg === rule.package && majorOf(x.version) !== null);
+        const major = declared ? majorOf(declared.version) : null;
+        if (declared && major !== null && major < parseInt(rule.below, 10))
         {
-            out.push({ item: c.item, package: c.package, version: p.version, below: c.below, conflict: c.conflict, survives: c.survives, rel: p.rel });
+            out.push({ item: rule.item, package: rule.package, version: declared.version, below: rule.below, conflict: rule.conflict, survives: rule.survives, rel: declared.rel });
         }
     }
     return out;
@@ -251,19 +249,19 @@ export function findVersionConflicts(root: string, judgment: { versionConflicts?
 // and the entry points - printed as a PROVISIONAL orientation block, so a project with no architecture capture still
 // starts every session with a map, for the price of one script run instead of the capture's. Every row is read from
 // a manifest or from a file a manifest names that exists on disk; a convention nothing declares is never guessed.
-// The marker below is what the docs engine (stack/hooks/docs.js) keys on to treat the file as stale by definition.
-export const PROVISIONAL = 'provisional - replaced by the architecture capture';
+// The marker below is what the docs engine (stack/hooks/docs-command.mts, its PROVISIONAL pattern) keys on to treat the file as stale by definition.
+const PROVISIONAL = 'provisional - replaced by the architecture capture';
 const ORIENTATION_CAP = 4096;
 const TEST_PACKAGE = /^(Microsoft\.NET\.Test\.Sdk|xunit(\.v3)?|NUnit|MSTest(\.TestFramework)?|TUnit)$/i;
 const NPM_PLACEHOLDER_TEST = /no test specified/;
 
 function tfmLabel(tfm: string): string
 {
-    let m;
-    if ((m = /^net(\d{2,})\.\d/.exec(tfm)) || (m = /^net([5-9])\.\d/.exec(tfm))) return `.NET ${m[1]}`;
-    if ((m = /^netcoreapp(\d+\.\d+)/.exec(tfm))) return `.NET Core ${m[1]}`;
-    if ((m = /^netstandard(\d+\.\d+)/.exec(tfm))) return `.NET Standard ${m[1]}`;
-    if ((m = /^net(\d)(\d)(\d?)$/.exec(tfm))) return `.NET Framework ${m[1]}.${m[2]}${m[3] ? `.${m[3]}` : ''}`;
+    let match;
+    if ((match = /^net(\d{2,})\.\d/.exec(tfm)) || (match = /^net([5-9])\.\d/.exec(tfm))) return `.NET ${match[1]}`;
+    if ((match = /^netcoreapp(\d+\.\d+)/.exec(tfm))) return `.NET Core ${match[1]}`;
+    if ((match = /^netstandard(\d+\.\d+)/.exec(tfm))) return `.NET Standard ${match[1]}`;
+    if ((match = /^net(\d)(\d)(\d?)$/.exec(tfm))) return `.NET Framework ${match[1]}.${match[2]}${match[3] ? `.${match[3]}` : ''}`;
     return tfm;
 }
 
@@ -271,13 +269,13 @@ function dotnetProjects(root: string, files: string[])
 {
     const props = files.filter(f => path.basename(f) === 'Directory.Build.props').map(readCapped).filter(Boolean).join('\n');
     const inherited = /<TargetFrameworks?>([^<]+)</.exec(props);
-    return files.filter(f => f.endsWith('.csproj')).map(f =>
+    return files.filter(file => file.endsWith('.csproj')).map(file =>
     {
-        const text = readCapped(f) || '';
-        const dir = relPosix(root, path.dirname(f)) || '.';
+        const text = readCapped(file) || '';
+        const dir = relPosix(root, path.dirname(file)) || '.';
         const sdk = (/<Project[^>]*\bSdk="([^"]+)"/.exec(text) || [])[1] || '';
         const tfms = ((/<TargetFrameworks?>([^<]+)</.exec(text) || inherited || [])[1] || '').split(';').map(t => t.trim()).filter(Boolean);
-        const refs = ([...text.matchAll(/<PackageReference\b[^>]*\bInclude="([^"]+)"/g)].map(m => m[1]) as string[]);
+        const refs = [...text.matchAll(/<PackageReference\b[^>]*\bInclude="([^"]+)"/g)].map(m => m[1]).filter((name): name is string => name !== undefined);
         const exe = /<OutputType>\s*(Win)?Exe\s*</i.test(text);
         const flag = (name: string): boolean => new RegExp(`<${name}>\\s*true\\s*<`, 'i').test(text);
         const test = flag('IsTestProject') || /^MSTest\.Sdk/i.test(sdk) || refs.some(r => TEST_PACKAGE.test(r));
@@ -285,8 +283,8 @@ function dotnetProjects(root: string, files: string[])
         const kind = test ? 'test' : aspire ? 'aspire-host' : flag('UseWPF') ? 'wpf' : flag('UseWindowsForms') ? 'winforms'
             : /\.Sdk\.Web$/i.test(sdk) ? 'web' : /\.Sdk\.Worker$/i.test(sdk) ? 'worker' : /\.Sdk\.BlazorWebAssembly$/i.test(sdk) ? 'blazor' : exe ? 'exe' : 'library';
         const runnable = !test && (exe || ['aspire-host', 'web', 'worker', 'blazor'].includes(kind));
-        const entry = runnable ? ['Program.cs', 'App.xaml'].map(n => path.join(path.dirname(f), n)).find(p => fs.existsSync(p)) : null;
-        return { rel: relPosix(root, f), dir, kind, tfms, runnable, entry: entry ? relPosix(root, entry) : null };
+        const entry = runnable ? ['Program.cs', 'App.xaml'].map(n => path.join(path.dirname(file), n)).find(p => fs.existsSync(p)) : null;
+        return { rel: relPosix(root, file), dir, kind, tfms, runnable, entry: entry ? relPosix(root, entry) : null };
     });
 }
 
@@ -306,16 +304,16 @@ function packageManager(root: string, dir: string, json: { packageManager?: unkn
 
 function nodePackages(root: string, files: string[])
 {
-    return files.filter(f => path.basename(f) === 'package.json').map(f =>
+    return files.filter(file => path.basename(file) === 'package.json').map(file =>
     {
         let json;
-        try { json = JSON.parse(readCapped(f) ?? 'null'); }
+        try { json = JSON.parse(readCapped(file) ?? 'null'); }
         catch { return null; }
         if (!json || typeof json !== 'object') return null;
-        const abs = path.dirname(f);
+        const abs = path.dirname(file);
         const dir = relPosix(root, abs);
         const deps = { ...(json.dependencies || {}), ...(json.devDependencies || {}) };
-        const major = (name: string): string => { const v = majorOf(deps[name]); return v === null ? '' : ` ${v}`; };
+        const major = (name: string): string => { const found = majorOf(deps[name]); return found === null ? '' : ` ${found}`; };
         const frameworks = ([
             ['@angular/core', `Angular${major('@angular/core')}`], ['@ionic/angular', 'Ionic'], ['next', 'Next.js'],
             ['react', `React${major('react')}`], ['vue', 'Vue'], ['@nestjs/core', 'NestJS'], ['express', 'Express'], ['electron', 'Electron'],
@@ -332,8 +330,8 @@ function nodePackages(root: string, files: string[])
         catch { ng = null; }
         for (const project of Object.values((ng && ng.projects) || {}))
         {
-            const o = (((project || {}).architect || {}).build || {}).options || {};
-            entries.push(o.browser || o.main);
+            const options = (((project || {}).architect || {}).build || {}).options || {};
+            entries.push(options.browser || options.main);
         }
         entries.push(...(typeof json.bin === 'string' ? [json.bin] : Object.values(json.bin || {})), json.main);
         return {
@@ -349,19 +347,19 @@ function nodePackages(root: string, files: string[])
 // A browser extension declares its entries in manifest.json (manifest_version is what tells it from any other).
 function extensions(root: string, files: string[])
 {
-    return files.filter(f => path.basename(f) === 'manifest.json').map(f =>
+    return files.filter(file => path.basename(file) === 'manifest.json').map(file =>
     {
-        let j;
-        try { j = JSON.parse(readCapped(f) ?? 'null'); }
+        let manifest;
+        try { manifest = JSON.parse(readCapped(file) ?? 'null'); }
         catch { return null; }
-        if (!j || typeof j.manifest_version !== 'number') return null;
-        const abs = path.dirname(f);
-        const bg = j.background || {};
-        const popup = (j.action || j.browser_action || {}).default_popup;
-        const content = ((j.content_scripts || [])[0] || {}).js || [];
+        if (!manifest || typeof manifest.manifest_version !== 'number') return null;
+        const abs = path.dirname(file);
+        const bg = manifest.background || {};
+        const popup = (manifest.action || manifest.browser_action || {}).default_popup;
+        const content = ((manifest.content_scripts || [])[0] || {}).js || [];
         const entries = [bg.service_worker, ...(bg.scripts || []), popup, content[0]]
             .filter(e => typeof e === 'string' && e).map(e => path.join(abs, e)).filter(p => fs.existsSync(p)).map(p => relPosix(root, p));
-        return { dir: relPosix(root, abs), version: j.manifest_version, entries };
+        return { dir: relPosix(root, abs), version: manifest.manifest_version, entries };
     }).filter(p => p !== null);
 }
 
@@ -375,20 +373,20 @@ function nxProjects(root: string, files: string[])
     try { rootPkg = JSON.parse(readCapped(path.join(root, 'package.json')) ?? 'null') || {}; }
     catch { rootPkg = {}; }
     const runner = ({ npm: 'npx nx', pnpm: 'pnpm nx', yarn: 'yarn nx', bun: 'bunx nx' } as Record<string, string>)[packageManager(root, root, rootPkg)] || 'npx nx';
-    const projects = files.filter(f => path.basename(f) === 'project.json').map(f =>
+    const projects = files.filter(file => path.basename(file) === 'project.json').map(file =>
     {
-        let j;
-        try { j = JSON.parse(readCapped(f) ?? 'null'); }
+        let project;
+        try { project = JSON.parse(readCapped(file) ?? 'null'); }
         catch { return null; }
-        if (!j || typeof j !== 'object') return null;
-        const abs = path.dirname(f);
+        if (!project || typeof project !== 'object') return null;
+        const abs = path.dirname(file);
         const dir = relPosix(root, abs) || '.';
-        const targets = j.targets && typeof j.targets === 'object' ? j.targets : {};
-        const o = ((targets.build || {}).options) || {};
-        const entry = [o.browser, o.main].filter(e => typeof e === 'string' && e)
+        const targets = project.targets && typeof project.targets === 'object' ? project.targets : {};
+        const buildOptions = ((targets.build || {}).options) || {};
+        const entry = [buildOptions.browser, buildOptions.main].filter(e => typeof e === 'string' && e)
             .map(e => e.replace(/\{projectRoot\}/g, dir).replace(/\{workspaceRoot\}\/?/g, ''))
             .flatMap(e => [path.join(root, e), path.join(abs, e)]).find(p => fs.existsSync(p));
-        return { dir, name: typeof j.name === 'string' && j.name ? j.name : path.basename(abs), type: j.projectType || 'project', targets: Object.keys(targets), entry: entry ? relPosix(root, entry) : null };
+        return { dir, name: typeof project.name === 'string' && project.name ? project.name : path.basename(abs), type: project.projectType || 'project', targets: Object.keys(targets), entry: entry ? relPosix(root, entry) : null };
     }).filter(p => p !== null);
     // applications first, then by folder
     projects.sort((a, b) => (a.type === 'application' ? 0 : 1) - (b.type === 'application' ? 0 : 1) || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
@@ -399,14 +397,14 @@ function nxProjects(root: string, files: string[])
 function captureLine(root: string): string
 {
     const git = (...args: string[]): string | null => { try { return rt.execCommand('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
-    const d = new Date();
-    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     if (git('rev-parse', '--git-dir') === null) return `Captured: no git, ${date}`;
     // symbolic-ref, not rev-parse --abbrev-ref: a fresh repo has a branch before it has a commit to resolve.
-    const b = git('symbolic-ref', '--short', '-q', 'HEAD');
+    const branch = git('symbolic-ref', '--short', '-q', 'HEAD');
     const sha = git('rev-parse', '--short', 'HEAD');
     const dirty = git('status', '--porcelain') ? '+dirty' : '';
-    return `Captured: ${b || 'detached'}@${sha || 'no-commits'}${dirty}, ${date}`;
+    return `Captured: ${branch || 'detached'}@${sha || 'no-commits'}${dirty}, ${date}`;
 }
 
 // The document, or null when no manifest here is one this scan reads. Each list is capped and the rest counted; the
@@ -511,17 +509,17 @@ function orientationMain(argv: string[], arg: (name: string) => string | null | 
 // manifests with no word of it. The scan names the root it read, and warns when it sits below a repo's top or read into
 // a nested repo (not in a workspace root, whose child projects are its own to read). Both paths are compared real and
 // '/'-separated, case-folded on Windows - Git for Windows prints `C:/...`.
-const realOf = (p: string): string => { let r = p; try { r = fs.realpathSync.native(p); } catch { /* as given */ } return r; };
+const realOf = (p: string): string => { let resolved = p; try { resolved = fs.realpathSync.native(p); } catch { /* as given */ } return resolved; };
 const samePath = (a: string, b: string): boolean =>
 {
-    const norm = (p: string): string => { const r = realOf(p).split(path.sep).join('/').replace(/\/+$/, ''); return process.platform === 'win32' ? r.toLowerCase() : r; };
+    const norm = (p: string): string => { const text = realOf(p).split(path.sep).join('/').replace(/\/+$/, ''); return process.platform === 'win32' ? text.toLowerCase() : text; };
     return norm(a) === norm(b);
 };
 function isWorkspaceRoot(root: string): boolean
 {
     try
     {
-        const { view } = (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).readWorkspace(root, { env: process.env });
+        const { view } = readWorkspace(root, { env: process.env });
         return view.role === 'root' || (view.children || []).length > 0;
     }
     catch { return false; }
@@ -532,24 +530,27 @@ function rootLines(root: string, nested: string[], role: string = ''): string[]
 {
     const real = realOf(root);
     const lines = [`root: ${real}`];
-    const r = rt.spawnCommand('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const top = r && r.status === 0 ? String(r.stdout || '').trim() : '';
+    const topLevel = rt.spawnCommand('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const top = topLevel && topLevel.status === 0 ? String(topLevel.stdout || '').trim() : '';
     if (top && !samePath(top, root)) lines.push(`!! scan-evidence: ${real} is below the repo ${top} - is --root the project?`);
     if (nested.length && role !== 'root' && !isWorkspaceRoot(root))
         lines.push(`!! scan-evidence: signals from nested repos ${nested.join(', ')} - each is its own project; check --root`);
     return lines;
 }
 
+// What a failed read says: the error's code where it has one (ENOENT), else its message.
+const failureOf = (error: unknown): string => (error instanceof Error ? ('code' in error && typeof error.code === 'string' && error.code !== '' ? error.code : error.message) : String(error));
+
 function main(argv: string[]): void
 {
-    const arg = (name: string): string | null | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
+    const arg = (name: string): string | null | undefined => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] : null; };
     if (argv.includes('--orientation')) return orientationMain(argv, arg);
     const root = arg('--root');
     const catalogPath = arg('--catalog');
     if (!root || !catalogPath) { console.error('usage: scan-evidence.js --root <project> --catalog <evidence.json> [--out <file>] [--role root] [--children <csv|none>] | --orientation --root <project> [--out <file>]'); process.exit(2); }
     let catalog;
     try { catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')); }
-    catch (e) { console.error(`scan-evidence: cannot read catalog ${catalogPath}: ${(e as NodeJS.ErrnoException).code || (e as Error).message}`); process.exit(1); }
+    catch (error) { console.error(`scan-evidence: cannot read catalog ${catalogPath}: ${failureOf(error)}`); process.exit(1); }
     if (!fs.existsSync(root)) { console.error(`scan-evidence: no such root ${root}`); process.exit(1); }
 
     const nested: string[] = [];
@@ -558,7 +559,7 @@ function main(argv: string[]): void
     {
         const value = arg(childValues.FLAG_CHILDREN);
         if (!value) { console.error(`usage: scan-evidence.js ${childValues.FLAG_CHILDREN} <csv|${childValues.NONE}> --root <project> --catalog <evidence.json>`); process.exit(2); }
-        plan = children.planChildren(value, (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).subtree(root, { log: (line) => console.error(line) }));
+        plan = children.planChildren(value, subtree(root, { log: (line) => console.error(line) }));
     }
     const own = scan(root, catalog, nested, { exclude: plan ? plan.rootExclude : [] });
     const payload: { found: unknown, judgment?: unknown } = { found: plan ? children.mergeFound(own, plan.reads.map(({ rel, root: childRoot, exclude }) =>
@@ -577,7 +578,7 @@ function main(argv: string[]): void
     {
         let judgment;
         try { judgment = JSON.parse(fs.readFileSync(judgmentPath, 'utf8')); }
-        catch (e) { console.error(`scan-evidence: cannot read judgment catalog ${judgmentPath}: ${(e as NodeJS.ErrnoException).code || (e as Error).message}`); process.exit(1); }
+        catch (error) { console.error(`scan-evidence: cannot read judgment catalog ${judgmentPath}: ${failureOf(error)}`); process.exit(1); }
         payload.judgment = { versionConflicts: findVersionConflicts(root, judgment) };
     }
 
@@ -588,8 +589,8 @@ function main(argv: string[]): void
     else { process.stdout.write(result + '\n'); process.stderr.write(said.join('\n') + '\n'); }
 }
 
-if (IS_MAIN) Promise.resolve().then(() =>
+if (IS_MAIN) Promise.resolve().then(async () =>
 {
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    (await import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     main(process.argv.slice(2));
 }).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });

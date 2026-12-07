@@ -47,7 +47,7 @@ export function reachableFiles(walk: string, texts: ReadonlyMap<string, string>)
 export const walkFilesOf = (texts: ReadonlyMap<string, string>): string[] => [...new Set(WALKS.flatMap((walk) => [...reachableFiles(walk, texts)]))].filter((file) => texts.has(file)).sort();
 
 // Each 'in ONE Bash `cat`' sentence is a call that reads the plugin-root paths named before it in the same paragraph or item.
-export function proseReads(text: string): string[]
+function proseReads(text: string): string[]
 {
     const reads: string[] = [];
     for (const match of text.matchAll(COLLECT.proseCat))
