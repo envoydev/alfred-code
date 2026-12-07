@@ -1,9 +1,7 @@
-// THE SETTINGS.JSON WRITER OF THE NODE SEED - Phase 7, T2.
+// THE SETTINGS.JSON WRITER OF THE NODE SEED.
 //
-// `scripts/installer-settings.test.js` drives the shell twins against real projects and proves the
-// same rules end to end; this is the unit counterpart, so a rule change fails in milliseconds.
-//
-// The rules are the shell's, unchanged. The three that cost the most when they were wrong:
+// The unit tests of install/settings.mts, so a rule change fails in milliseconds. The three rules that cost the most
+// when they were wrong:
 //   - a settings.json that does not parse is LEFT UNTOUCHED, because falling back to {} replaces
 //     the project's whole file with just the stack's entries;
 //   - a hook file wired on two tools is TWO entries, keyed on (matcher, command) - keying on the
@@ -35,7 +33,6 @@ type FileHashes = Record<'settings.json' | 'settings.local.json', Hashes>;
 interface ReadBack { env: Record<string, string>; permissions: { deny: string[]; allow?: string[] }; [key: string]: unknown }
 interface Managed { env: FileHashes; settings: FileHashes; deny: { file: string; entry: string }[]; hooks: { hook: string; id: string }[] }
 interface MemberSync { rows: Hashes; changed: boolean; created: boolean; refused?: boolean }
-// The members of install/settings.mts this file uses, typed by hand: the plain-JS module's inferred types do not hold here.
 interface SettingsLib
 {
     writeSettings: (opts: Opts) => { written: boolean; refused: boolean; managed: Managed; variablesMoved?: unknown };
@@ -294,9 +291,9 @@ test('settings-writer: the write is IDEMPOTENT - a second run changes nothing', 
 {
     const file = settingsFile({});
     const specs = [HOOK('a.js', 'Bash'), HOOK('b.js', '@Stop')];
-    write(file, { hookSpecs: specs, denySpecs: ['Read(./.env)'], mcpNames: ['serena'] });
+    write(file, { hookSpecs: specs, denySpecs: ['Read(./.env)'] });
     const first = fs.readFileSync(file, 'utf8');
-    const { result } = write(file, { hookSpecs: specs, denySpecs: ['Read(./.env)'], mcpNames: ['serena'] });
+    const { result } = write(file, { hookSpecs: specs, denySpecs: ['Read(./.env)'] });
     assert.strictEqual(result.written, false, 'a no-change run rewrote the file');
     assert.strictEqual(fs.readFileSync(file, 'utf8'), first);
 });
@@ -740,7 +737,7 @@ test('settings-writer: every log line names the file the run writes (M6)', () =>
     const logs: string[] = [];
     writeSettings({
         file: path.join(dir, 'settings.local.json'), catalog: CATALOG, migrations: MIGRATIONS,
-        agentDeny: ['Agent(alfred-code:evidence-gatherer)'], memoryDb: '/db', log: (m: string) => logs.push(m),
+        log: (m: string) => logs.push(m),
     });
     assert.ok(logs.length > 3, logs.join('\n'));
     assert.deepStrictEqual(logs.filter((l) => /settings\.json/.test(l)), [], 'a line names settings.json at local scope');
@@ -865,9 +862,6 @@ function pair(shared?: object, local?: object)
     const read = (f: string) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : undefined);
     return { dir, sharedFile, localFile, shared: () => read(sharedFile), local: () => read(localFile) };
 }
-
-// C6 (R101 N7, a stack key the local file held still seeded into settings.json) is deleted: mode v2 stage 2 removed the
-// two-file write - no run seeds settings.json, and a seed is absent-only against the one file the run writes.
 
 // C4 (R133 N1), rewritten for mode v2 stage 2: `--add agent X` for a seat denied in settings.local.json takes it out of
 // that file - the run's own now - with a line; a deny in settings.json is the team's and is left.
@@ -1061,13 +1055,6 @@ test('settings-ledger: a deny the ledger recorded in settings.local.json never c
     const { result } = write(file, { denySpecs: ['Read(.env)'], ledger: { prior, releaseHooks: [] } });
     assert.deepStrictEqual(result.managed.deny, []);
 });
-
-// Review finding 5 (an unreadable settings.local.json beside the written settings.json keeps its ledgered deny rows) is
-// deleted: mode v2 stage 2 removed the second file. The local file is the run's own now; an unusable one stops every
-// settings row at the installer's gate (settings.localUnusable), and the stamp then keeps the last run's rows as recorded.
-
-// 'leaveLocalScope: the ledger's moved denies follow them into settings.json...' (review finding 1, refileDeny) is deleted:
-// mode v2 stage 2, Task 6 - a move off local carries no deny row into settings.json, so no ledger row follows one.
 
 test('settings-ledger: a key the run writes into settings.local.json is managed there, the user\'s local key is not (R10, mode v2 stage 2)', () =>
 {
@@ -1295,7 +1282,7 @@ test('settings-writer: --memory lands in settings.local.json when that file hold
 
 // CUSTOM MEMORY (spec P2): ALFRED_CODE_MEMORY=custom switches Claude's own memory off in the run's own file, ledgered, so a
 // switch back or an uninstall takes it back; a value the user set is theirs, kept and named.
-const MEM_HASH = (require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).valueHash(JSON.stringify(false));
+const MEM_HASH = valueHash(JSON.stringify(false));
 const MEM_WRITTEN = (f: string) => `  ${f}: autoMemoryEnabled: false written - ALFRED_CODE_MEMORY is custom, so Claude's own memory is off and your ranked memory tool holds the lessons`;
 const MEM_REMOVED = (f: string) => `  ${f}: autoMemoryEnabled: false removed - ALFRED_CODE_MEMORY is no longer custom, so Claude's own memory is back on`;
 const MEM_TRUE_KEPT = (f: string) => `  ${f}: autoMemoryEnabled: true kept - yours; custom memory needs it off, so Claude's own memory stays on beside your memory tool`;
@@ -1376,14 +1363,6 @@ test('settings-writer: an unreadable settings file under custom writes nothing, 
     assert.match(notes[0] || '', /not valid JSON/, notes.join('\n'));
 });
 
-// 'an unreadable settings.local.json is left as it is; the switch-off follows settings.json's custom' is deleted: mode v2
-// stage 2 removed the second file - the switch-off is written in the run's own file (the local one), and an unusable local
-// file stops every settings row at the installer's gate (settings.localUnusable). settings.json's custom read beneath the
-// local file is the inheritedEnv case of 'custom memory writes autoMemoryEnabled false into the run's own file'.
-
-// 'leaveLocalScope: a ledgered switch-off moves with the stack's rows, an unledgered one stays' is deleted: mode v2 stage 2,
-// Task 6 - the switch-off is a row of the stack's file at every scope, so a move off local leaves it where it is.
-
 // Final review I1: a custom choice held in settings.local.json is the user's own, so the switch-off goes there - the
 // committed settings.json would switch every teammate's memory off with their mode still default.
 // Rewritten for mode v2 stage 2: the run writes settings.local.json, so the switch-off goes there - the shared
@@ -1418,11 +1397,6 @@ test('settings-writer: the stack\'s switch-off left in settings.json goes once s
     assert.strictEqual(next.result.managed.settings['settings.local.json'].autoMemoryEnabled, MEM_HASH);
     assert.ok(!Object.hasOwn(next.result.managed.settings['settings.json'] || {}, 'autoMemoryEnabled'));
 });
-
-// Fix-pass review I1 ('a personal answer in settings.local.json keeps the team's switch-off while settings.json says custom')
-// is deleted: Ruling 13 of mode v2 stage 2 decides the switch-off from the merged view, the override first, in the one
-// file the run writes - a native-memory override keeps it out (the tail's 'custom memory writes its switch-off in the one
-// file; a native-memory override keeps it out'), and settings.json is never written.
 
 // Mode v2 stage 2 (Task 6): the custom choice is the user's override and stays; its switch-off is the stack's row in its
 // own file and stays beside it, unsaid.
@@ -1564,7 +1538,6 @@ test('the scoring catalog rows: seed 1 and designer-plan; the old seeds are rese
 
 // ------------------------------------------------------------------ workspace layering: array members (spec 2.3)
 
-const { valueHash: vh } = stamp;
 const memberDir = () => fs.mkdtempSync(path.join(TMP, 'members-'));
 const readFile = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const sync = (file: string, want: string[], prior: Hashes = {}, arrayPath = 'claudeMdExcludes') =>
@@ -1582,8 +1555,8 @@ test('syncMembers adds the wanted members and ledgers each by its own hash', () 
     assert.strictEqual(got.changed, true);
     assert.deepStrictEqual(readFile(file), { claudeMdExcludes: ['/ws/.claude/rules/a.md', '/ws/.claude/AGENTS.md'] });
     assert.deepStrictEqual(got.rows, {
-        [`claudeMdExcludes[${vh('/ws/.claude/rules/a.md')}]`]: vh('/ws/.claude/rules/a.md'),
-        [`claudeMdExcludes[${vh('/ws/.claude/AGENTS.md')}]`]: vh('/ws/.claude/AGENTS.md'),
+        [`claudeMdExcludes[${valueHash('/ws/.claude/rules/a.md')}]`]: valueHash('/ws/.claude/rules/a.md'),
+        [`claudeMdExcludes[${valueHash('/ws/.claude/AGENTS.md')}]`]: valueHash('/ws/.claude/AGENTS.md'),
     });
     assert.ok(settingsMod.MEMBER_PATH.test(settingsMod.memberRow('claudeMdExcludes', 'x')));
     const again = sync(file, ['/ws/.claude/rules/a.md', '/ws/.claude/AGENTS.md'], got.rows);
@@ -1598,7 +1571,7 @@ test('R070: a non-array permissions.deny is left byte-identical and named', () =
         const file = path.join(memberDir(), 'settings.local.json');
         const text = `${JSON.stringify({ permissions: { deny: value, allow: ['Read'] } }, null, 2)}\n`;
         fs.writeFileSync(file, text);
-        const prior = { [`permissions.deny[${vh('Edit(//old/**)')}]`]: vh('Edit(//old/**)') };
+        const prior = { [`permissions.deny[${valueHash('Edit(//old/**)')}]`]: valueHash('Edit(//old/**)') };
         const got = sync(file, ['Edit(//ws/.alfred/docs/**)'], prior, 'permissions.deny');
         assert.strictEqual(fs.readFileSync(file, 'utf8'), text, `${JSON.stringify(value)}: byte-identical`);
         assert.strictEqual(got.changed, false);
@@ -1620,7 +1593,7 @@ test('R070: the main writer leaves a permissions or permissions.deny that is not
         const text = fs.readFileSync(file, 'utf8');
         const prior = { deny: [{ file: 'settings.json', entry: 'Read(./.env)' }, { file: 'settings.json', entry: 'Agent(alfred-code:old-seat)' }] };
         let got!: ReturnType<typeof write>; // assigned inside doesNotThrow, which runs its callback at once
-        assert.doesNotThrow(() => { got = write(file, { denySpecs: ['Read(./.env)'], retiredDeny: ['Read(./old)'], agentDeny: ['Agent(alfred-code:security-auditor)'], agentAllow: ['Agent(alfred-code:old-seat)'], ledger: { prior, releaseHooks: [] } }); }, JSON.stringify(initial));
+        assert.doesNotThrow(() => { got = write(file, { denySpecs: ['Read(./.env)'], retiredDeny: ['Read(./old)'], ledger: { prior, releaseHooks: [] } }); }, JSON.stringify(initial));
         assert.deepStrictEqual(got.data.permissions, initial.permissions, `${JSON.stringify(initial.permissions)}: left as it is`);
         assert.ok(got.notes.some((n: string) => /^settings\.json: permissions(\.deny)? is not (a list|an object) - left as it is/.test(n)), `${JSON.stringify(initial.permissions)}: named - ${got.notes.join(' | ')}`);
         assert.ok(!got.logs.some((l: string) => /agent denied|agent allowed again|dropped retired deny/.test(l)), `${JSON.stringify(initial.permissions)}: no deny line claims a write - ${got.logs.join(' | ')}`);
@@ -1643,7 +1616,7 @@ test('a member already there with no row is the user\'s: not claimed, not double
     fs.writeFileSync(file, JSON.stringify({ claudeMdExcludes: ['/mine/**'], model: 'x' }, null, 2) + '\n');
     const got = sync(file, ['/mine/**', '/ws/r.md']);
     assert.deepStrictEqual(readFile(file), { claudeMdExcludes: ['/mine/**', '/ws/r.md'], model: 'x' });
-    assert.deepStrictEqual(Object.keys(got.rows), [`claudeMdExcludes[${vh('/ws/r.md')}]`]);
+    assert.deepStrictEqual(Object.keys(got.rows), [`claudeMdExcludes[${valueHash('/ws/r.md')}]`]);
     const dropped = sync(file, [], got.rows);
     assert.deepStrictEqual(readFile(file), { claudeMdExcludes: ['/mine/**'], model: 'x' }, 'the user\'s member stays');
     assert.deepStrictEqual(dropped.rows, {});
@@ -1658,14 +1631,14 @@ test('a prior row no longer wanted removes its member; a row whose member is gon
     fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
     const got = sync(file, ['/ws/c.md'], first.rows);
     assert.deepStrictEqual(readFile(file), { claudeMdExcludes: ['/ws/c.md'] });
-    assert.deepStrictEqual(Object.keys(got.rows), [`claudeMdExcludes[${vh('/ws/c.md')}]`]);
+    assert.deepStrictEqual(Object.keys(got.rows), [`claudeMdExcludes[${valueHash('/ws/c.md')}]`]);
 });
 
 test('an unreadable file keeps the prior rows and writes nothing', () =>
 {
     const file = path.join(memberDir(), 'settings.local.json');
     fs.writeFileSync(file, '{ not json');
-    const prior = { [`claudeMdExcludes[${vh('/ws/a.md')}]`]: vh('/ws/a.md') };
+    const prior = { [`claudeMdExcludes[${valueHash('/ws/a.md')}]`]: valueHash('/ws/a.md') };
     const got = sync(file, ['/ws/b.md'], prior);
     assert.deepStrictEqual([got.refused, got.changed], [true, false]);
     assert.deepStrictEqual(got.rows, prior);
@@ -1692,7 +1665,7 @@ test('removeManagedSettings removes a ledgered member by hash wherever it sits a
     const dir = memberDir();
     const file = path.join(dir, 'settings.local.json');
     fs.writeFileSync(file, JSON.stringify({ claudeMdExcludes: ['/mine/**', '/ws/a.md'], model: 'x' }, null, 2) + '\n');
-    const ledger = { settings: { 'settings.local.json': { [`claudeMdExcludes[${vh('/ws/a.md')}]`]: vh('/ws/a.md') } } };
+    const ledger = { settings: { 'settings.local.json': { [`claudeMdExcludes[${valueHash('/ws/a.md')}]`]: valueHash('/ws/a.md') } } };
     settingsMod.removeManagedSettings({ claudeDir: dir, ledger });
     assert.deepStrictEqual(readFile(file), { claudeMdExcludes: ['/mine/**'], model: 'x' });
 });
@@ -1702,14 +1675,14 @@ test('carryMemberRows: the step\'s rows win for settings.local.json; without the
     const dir = memberDir();
     const file = path.join(dir, 'settings.local.json');
     fs.writeFileSync(file, JSON.stringify({ claudeMdExcludes: ['/ws/a.md'] }, null, 2) + '\n');
-    const rowA = `claudeMdExcludes[${vh('/ws/a.md')}]`;
-    const rowB = `claudeMdExcludes[${vh('/ws/b.md')}]`;
-    const prior = { 'settings.local.json': { [rowA]: vh('/ws/a.md'), [rowB]: vh('/ws/b.md'), 'attribution.commit': vh('"x"') } };
-    assert.deepStrictEqual(settingsMod.carryMemberRows({ claudeDir: dir, priorSettings: prior }), { 'settings.local.json': { [rowA]: vh('/ws/a.md') } });
-    const fresh = { [rowB]: vh('/ws/b.md') };
+    const rowA = `claudeMdExcludes[${valueHash('/ws/a.md')}]`;
+    const rowB = `claudeMdExcludes[${valueHash('/ws/b.md')}]`;
+    const prior = { 'settings.local.json': { [rowA]: valueHash('/ws/a.md'), [rowB]: valueHash('/ws/b.md'), 'attribution.commit': valueHash('"x"') } };
+    assert.deepStrictEqual(settingsMod.carryMemberRows({ claudeDir: dir, priorSettings: prior }), { 'settings.local.json': { [rowA]: valueHash('/ws/a.md') } });
+    const fresh = { [rowB]: valueHash('/ws/b.md') };
     assert.deepStrictEqual(settingsMod.carryMemberRows({ claudeDir: dir, priorSettings: prior, workspaceRows: fresh }), { 'settings.local.json': fresh });
     fs.writeFileSync(file, '{ broken');
-    assert.deepStrictEqual(settingsMod.carryMemberRows({ claudeDir: dir, priorSettings: prior }), { 'settings.local.json': { [rowA]: vh('/ws/a.md'), [rowB]: vh('/ws/b.md') } }, 'an unreadable file keeps every recorded member row');
+    assert.deepStrictEqual(settingsMod.carryMemberRows({ claudeDir: dir, priorSettings: prior }), { 'settings.local.json': { [rowA]: valueHash('/ws/a.md'), [rowB]: valueHash('/ws/b.md') } }, 'an unreadable file keeps every recorded member row');
 });
 
 test('until 4.0.0: a stored scorer part is re-spelled, also when the walk answered the hooks layer', () =>

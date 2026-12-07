@@ -10,76 +10,22 @@ import assert from 'node:assert';
 import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-import * as stampImport from './install/stamp-command.mts';
+import { neverSetUp } from '../stack/hooks/hook-prelude.mts';
+import { parseJson, readJson, stripBom } from './install/json-file.mts';
+import { loadManifest } from './install/manifest.mts';
+import * as stamp from './install/stamp-command.mts';
+import type { LedgerRead, StampSource, WriteStampOptions } from './install/stamp-command.mts';
 
-const require = createRequire(import.meta.url);
-
-interface StampSource { dir: string; sha: string; ref: string; repoUrl: string }
-interface HookEntry { file: string; matcher: string }
-interface StampAt { scope: string; configDir: string; projectRoot: string }
-interface WriteStampOptions
-{
-    source: StampSource | null; action: string; scope: string; configDir: string; projectRoot: string; mcpFile: string;
-    hooksCatalog: HookEntry[]; picked: unknown; library: unknown; ledger: unknown; hooksRoute: string | undefined;
-    ownPicks: readonly string[] | null | undefined; ownEnv: readonly string[] | null | undefined; instructionsBoth: string | undefined;
-    answeredEnv: readonly string[] | undefined; toldTracked: readonly string[] | undefined; createdDirs: readonly string[] | undefined;
-    version: string; now: Date; log: (message: string) => void; note: (message: string) => void;
-}
-type LedgerRecord = Record<string, unknown>;
-type StampFile = string | null;
-
-// The members of ./install/stamp.js this file uses, typed by hand: the module is plain JavaScript whose inferred types
-// do not hold in a test that feeds it hostile and partial input.
-interface StampModule
-{
-    writeStamp(options: WriteStampOptions): string | null;
-    stampPath(at: StampAt): string;
-    stampFiles(at: StampAt): { read: string | null; write: string };
-    renderStamp(fields: Record<string, unknown>): string;
-    shippedHooks(catalog: HookEntry[]): string[];
-    installedAlways(options: { recommendations: string; rulesDir: string | string[] }): { rules: string[] };
-    readPicked(file: StampFile): { skills: string[]; agents: string[] } | null;
-    readLibrary(file: StampFile): { version: string; skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string>; invalid: number } | null;
-    readLedger(file: StampFile): LedgerRecord | null;
-    emptyLedger(): LedgerRecord;
-    valueHash(value: unknown): string;
-    readStampScope(file: StampFile): string;
-    readHooksRoute(file: StampFile): string | null;
-    markHooksRoute(file: StampFile, route: string): boolean;
-    validItemName(name: string, dir: string): boolean;
-    readInstalledAt(file: StampFile): { ms: number; precise: boolean };
-    readDataLines(file: StampFile): { root: string; pending: unknown[]; secrets: { by: string } | null };
-    installState(projectRoot: string, env?: Record<string, string>): string;
-    installScope(projectRoot: string, env?: Record<string, string>): string;
-    legacySignature(projectRoot: string): boolean;
-    legacyUnstamped(projectRoot: string): boolean;
-    worktreeMain(projectRoot: string): string | null;
-    initialisedValue(options: { claudeDir: string; now?: Date }): string;
-    markInitialised(claudeDir: string, now?: Date): boolean;
-    readKeptOnly(file: StampFile): string[] | null;
-    readMemberPicks(file: StampFile): string[] | null;
-    readOwnPicks(file: StampFile): string[] | null;
-    readOwnEnv(file: StampFile): string[] | null;
-    readInstructionsBoth(file: StampFile): string;
-    markLine(file: string, key: string, value: string | null): boolean;
-    readAnsweredEnv(file: string): string[];
-    readToldTracked(file: string): string[];
-    readCreatedDirs(file: string): string[];
-}
-
-const stampLib = stampImport as StampModule;
-
-const { writeStamp, shippedHooks, installedAlways, readPicked, readLibrary, readHooksRoute, markHooksRoute, stampPath, stampFiles, readStampScope, validItemName, readLedger, valueHash, emptyLedger } = stampLib;
+const { writeStamp, shippedHooks, installedAlways, readPicked, readLibrary, readHooksRoute, markHooksRoute, stampPath, stampFiles, readStampScope, validItemName, readLedger, valueHash, emptyLedger } = stamp;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-stamp-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
-interface Project { base: string; src: string; mcpFile: string }
+interface Project { base: string; src: string }
 interface ProjectOptions { rules?: string[]; servers?: Record<string, unknown>; plugins?: Record<string, unknown>; always?: { rules: string[]; mcps: string[] } }
 
 function project({ rules = [], servers = {}, plugins = {}, always }: ProjectOptions = {}): Project
@@ -96,21 +42,15 @@ function project({ rules = [], servers = {}, plugins = {}, always }: ProjectOpti
     fs.writeFileSync(path.join(src, 'meta', 'recommendations.json'), JSON.stringify({
         always: always || { rules: ['alfred-interaction', 'alfred-security'], mcps: ['alfred-navigation', 'alfred-documentation', 'alfred-memory'] },
     }));
-    return { base, src, mcpFile: path.join(base, '.mcp.json') };
+    return { base, src };
 }
 
 const SOURCE = (dir: string): StampSource => ({ dir, sha: 'f'.repeat(40), ref: 'main', repoUrl: 'https://example.invalid/envoydev/alfred-code' });
 
-interface WriteOptions
-{
-    source?: StampSource | null; action?: string; scope?: string; configDir?: string; hooksCatalog?: HookEntry[];
-    picked?: unknown; library?: unknown; ledger?: unknown; hooksRoute?: string | undefined;
-    ownPicks?: readonly string[] | null; ownEnv?: readonly string[] | null; instructionsBoth?: string;
-    answeredEnv?: readonly string[]; toldTracked?: readonly string[]; createdDirs?: readonly string[]; version?: string;
-}
+type WriteOptions = Partial<Omit<WriteStampOptions, 'projectRoot' | 'now' | 'log' | 'note'>>;
 interface WriteResult<Dest> { dest: Dest; logs: string[]; text: string }
 
-function ledgerAt(file: string): LedgerRecord
+function ledgerAt(file: string): LedgerRead
 {
     const ledger = readLedger(file);
     assert.ok(ledger, `no ledger in ${file}`);
@@ -128,7 +68,6 @@ function write(p: Project, opts: WriteOptions = {}): WriteResult<string | null>
         scope: opts.scope || 'project',
         configDir: opts.configDir || path.join(p.base, 'acct'),
         projectRoot: p.base,
-        mcpFile: p.mcpFile,
         hooksCatalog: opts.hooksCatalog || [],
         picked: opts.picked,
         library: opts.library,
@@ -182,11 +121,10 @@ test('install-stamp: installed-ms records the write to the millisecond; an older
     const p = project();
     const { dest, text } = write(p);
     assert.match(text, /^installed: 2026-09-22T10:00:00Z\ninstalled-ms: 1790071200000$/m);
-    const { readInstalledAt } = require('./install/stamp-command.mts') as StampModule;
-    assert.deepStrictEqual(readInstalledAt(dest), { ms: Date.parse('2026-09-22T10:00:00.000Z'), precise: true });
+    assert.deepStrictEqual(stamp.readInstalledAt(dest), { ms: Date.parse('2026-09-22T10:00:00.000Z'), precise: true });
     fs.writeFileSync(dest, text.replace(/^installed-ms: .*\n/m, ''));
-    assert.deepStrictEqual(readInstalledAt(dest), { ms: Date.parse('2026-09-22T10:00:00Z'), precise: false });
-    assert.deepStrictEqual(readInstalledAt(path.join(p.base, 'absent.stamp')), { ms: NaN, precise: false });
+    assert.deepStrictEqual(stamp.readInstalledAt(dest), { ms: Date.parse('2026-09-22T10:00:00Z'), precise: false });
+    assert.deepStrictEqual(stamp.readInstalledAt(path.join(p.base, 'absent.stamp')), { ms: NaN, precise: false });
 });
 
 // The stack ships no MCP server since 2.10.1: the lines its server layer wrote - the held picks, the engines, the denied
@@ -322,7 +260,7 @@ test('install-stamp: markHooksRoute patches only the hooks-route line, leaving e
     assert.ok(markHooksRoute(dest2, 'copy'));
     assert.match(fs.readFileSync(dest2, 'utf8'), /^shipped-hooks: .*\nhooks-route: copy$/m);
 
-    assert.strictEqual(markHooksRoute(null, 'copy'), false, 'no file to patch - a fresh install with no prior stamp');
+    assert.strictEqual(markHooksRoute('', 'copy'), false, 'no file to patch - a fresh install with no prior stamp');
     assert.strictEqual(markHooksRoute(path.join(p.base, 'absent.stamp'), 'copy'), false, 'a missing file is reported, never crashed on');
 });
 
@@ -515,12 +453,11 @@ test('validItemName: rejects an empty name, .., ../.., ../plugins, an absolute p
     assert.strictEqual(validItemName('dotnet-data-access', dir), true);
 });
 
-// I1 (Task 18a review): 'initialised' is a line only /alfred-code:init writes (its memory step,
-// `memory.js init`, on success). Every other run carries it forward. A fresh install writes
+// I1 (Task 18a review): 'initialised' is a line only /alfred-code:init writes (`stamp.js mark`, at its
+// close). Every other run carries it forward. A fresh install writes
 // `pending`, and so does a stamp from before the line: Claude's own memory switch says nothing since the stack ships no
 // memory server (2.10.1), and every stamp since 2.0.0 carries the line.
 test('initialised: fresh is pending, the line is carried, a pre-line stamp is pending whatever the memory switch, init marks it (I1)', () => {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
     const root = path.join(TMP, `init-${seq++}`);
     const claude = path.join(root, '.claude');
     fs.mkdirSync(claude, { recursive: true });
@@ -529,16 +466,16 @@ test('initialised: fresh is pending, the line is carried, a pre-line stamp is pe
     const setMemory = (value: boolean | undefined, name = 'settings.json') => fs.writeFileSync(path.join(claude, name), JSON.stringify(value === undefined ? {} : { autoMemoryEnabled: value }));
 
     assert.strictEqual(stamp.installState(root), 'not-installed');
-    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude, now }), 'pending', 'no stamp yet - a fresh install');
+    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude }), 'pending', 'no stamp yet - a fresh install');
 
     fs.writeFileSync(file, 'version: 2.0.0\ninitialised: pending\n');
     setMemory(false);   // the user's own switch-off, before any init
     assert.strictEqual(stamp.installState(root), 'installed', 'pending wins over a switch the user set themselves');
-    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude, now }), 'pending', 'carried');
+    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude }), 'pending', 'carried');
 
     fs.writeFileSync(file, 'version: 1.3.0\nscope: project\n');   // a stamp from before the line
     assert.strictEqual(stamp.installState(root), 'installed', 'a pre-line install whose memory is off still owes init');
-    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude, now }), 'pending');
+    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude }), 'pending');
     setMemory(undefined);
     setMemory(false, 'settings.local.json');
     assert.strictEqual(stamp.installState(root), 'installed', 'the local file says nothing either');
@@ -550,7 +487,7 @@ test('initialised: fresh is pending, the line is carried, a pre-line stamp is pe
     fs.writeFileSync(file, 'version: 2.0.0\ninitialised: pending\nlibrary-rules: \n');
     stamp.markInitialised(claude, now);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), 'version: 2.0.0\ninitialised: 2026-09-25T10:00:00Z\nlibrary-rules: \n', 'replaced in place');
-    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude, now: new Date() }), '2026-09-25T10:00:00Z', 'a later run carries the date');
+    assert.strictEqual(stamp.initialisedValue({ claudeDir: claude }), '2026-09-25T10:00:00Z', 'a later run carries the date');
 
     fs.rmSync(file);
     fs.mkdirSync(path.join(claude, 'hooks'));
@@ -606,14 +543,12 @@ const legacyTree = ({ names = [], own = [], hooks = [], agents = [], rules = [],
     return root;
 };
 test('installState: an unstamped legacy copy-route install reads legacy-unstamped on two signatures, never on one', () => {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
-    const { neverSetUp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
-    const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
+    const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));
     const oldSkills = Object.keys(renamed.skills).slice(0, 3);
     const oldSeat = `${Object.keys(renamed.agents)[0]}.md`;
     const legacyKey = { ALFRED_CODE_DOCS_PATH: '.claude/docs' };
     const env = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
-    const state = (root: string) => stamp.installState(root, env);
+    const state = (root: string) => stamp.installState(root);
 
     const full = legacyTree({ names: oldSkills, own: ['my-own-helper'], hooks: ['guard-catastrophic-rm.js', 'hook-prelude.mts'], agents: [oldSeat], rules: ['alfred-security.md'], env: { ...legacyKey, MY_OWN_VAR: '1' } });
     assert.strictEqual(state(full), 'legacy-unstamped');
@@ -654,16 +589,14 @@ test('installState: an unstamped legacy copy-route install reads legacy-unstampe
 // or `javascript` is a project's own as often as the stack's, so a tree left after an uninstall (a changed stack
 // env key kept) beside the project's own such skills is no install for update to take over.
 test('M3 installState: generic catalog names are no signature - one stack env key beside the project\'s own typescript, javascript and npm reads not-installed', () => {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
-    const env = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account') };
-    const state = (root: string) => stamp.installState(root, env);
+    const state = (root: string) => stamp.installState(root);
     const leftover = { ALFRED_CODE_DOCS_PATH: 'docs' };
     const own = legacyTree({ own: ['typescript', 'javascript', 'npm', 'markdown-style', 'devops'], agents: ['security-auditor.md'], rules: ['markdown-docs.md'], env: leftover });
     for (const n of ['typescript', 'javascript', 'npm']) fs.writeFileSync(path.join(own, '.claude', 'skills', n, 'SKILL.md'), `---\nname: ${n}\ndescription: our team's ${n} notes\n---\nOurs.\n`);
     assert.strictEqual(state(own), 'not-installed');
     assert.strictEqual(stamp.legacySignature(own), false);
     // Positive control: names only the stack uses - its prefixes, a renamed item's old name - still count.
-    const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
+    const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));
     const olds = Object.keys(renamed.skills);
     const prefixed = olds.find((n) => /^project-/.test(n));
     const bareOld = olds.find((n) => !/^(alfred|project)-/.test(n));
@@ -682,7 +615,7 @@ const worktreeOf = () =>
 {
     const main = path.join(TMP, `wt-main-${seq++}`);
     fs.mkdirSync(main, { recursive: true });
-    const git = (...a: string[]) => execFileSync('git', ['-C', main, ...a], { stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    const git = (...a: string[]) => execFileSync('git', ['-C', main, '-c', 'commit.gpgsign=false', ...a], { stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
     git('init', '-q');
     fs.writeFileSync(path.join(main, 'README.md'), 'x\n');
     git('add', 'README.md');
@@ -694,39 +627,40 @@ const worktreeOf = () =>
     return { main, wt };
 };
 test('installState: a worktree with no record of its own is a worktree of the installed checkout - the hooks still count it set up (N2, R95)', () => {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
-    const { neverSetUp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const { main, wt } = worktreeOf();
     const env = { CLAUDE_CONFIG_DIR: path.join(main, 'no-account') };
-    const real = (p: string | null | undefined) => fs.realpathSync.native(p as string);      // the file system's own letter case, as git names it
-    assert.strictEqual(stamp.installState(wt, env), 'worktree-of-installed', 'never the main checkout\'s own state');
+    const real = (p: string | null | undefined): string =>       // the file system's own letter case, as git names it
+    {
+        assert.ok(p, 'a path is named');
+        return fs.realpathSync.native(p);
+    };
+    assert.strictEqual(stamp.installState(wt), 'worktree-of-installed', 'never the main checkout\'s own state');
     assert.strictEqual(real(stamp.worktreeMain(wt)), real(main), 'the main checkout is named');
-    assert.strictEqual(stamp.installState(path.join(wt), env), 'worktree-of-installed');
+    assert.strictEqual(stamp.installState(path.join(wt)), 'worktree-of-installed');
     assert.strictEqual(neverSetUp({ CLAUDE_PLUGIN_ROOT: '/x', CLAUDE_PROJECT_DIR: wt }), false, 'the hooks keep counting it set up');
     const cli = spawnSync(process.execPath, [path.join(import.meta.dirname, 'install', 'stamp.js'), 'state', wt], { encoding: 'utf8', env: { ...process.env, ...env } });
     const [word, at] = cli.stdout.trim().split(' ');
     assert.strictEqual(word, 'worktree-of-installed', cli.stderr);
     assert.strictEqual(real(at), real(main), 'the CLI carries the main path');
     fs.writeFileSync(path.join(main, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\ninitialised: pending\n');
-    assert.strictEqual(stamp.installState(wt, env), 'worktree-of-installed', 'initialised or not, the install is the main checkout\'s');
-    assert.strictEqual(stamp.installState(main, env), 'installed', 'the main checkout reads its own state');
+    assert.strictEqual(stamp.installState(wt), 'worktree-of-installed', 'initialised or not, the install is the main checkout\'s');
+    assert.strictEqual(stamp.installState(main), 'installed', 'the main checkout reads its own state');
     assert.strictEqual(stamp.worktreeMain(main), null);
     fs.rmSync(path.join(main, '.claude', 'alfred-code.stamp'));
-    assert.strictEqual(stamp.installState(wt, env), 'not-installed');
+    assert.strictEqual(stamp.installState(wt), 'not-installed');
     assert.strictEqual(stamp.worktreeMain(wt), null);
     assert.strictEqual(neverSetUp({ CLAUDE_PLUGIN_ROOT: '/x', CLAUDE_PROJECT_DIR: wt }), true, 'and agree again');
     // A worktree that holds its OWN record is an install of its own.
     fs.writeFileSync(path.join(main, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\ninitialised: pending\n');
     fs.mkdirSync(path.join(wt, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(wt, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\ninitialised: 2026-09-25T10:00:00Z\n');
-    assert.strictEqual(stamp.installState(wt, env), 'initialised');
+    assert.strictEqual(stamp.installState(wt), 'initialised');
     assert.strictEqual(stamp.worktreeMain(wt), null);
 });
 
 // Seam delta 2: an install record in a folder BETWEEN the launch folder and the git top (a package of a monorepo) is the
 // tree's own, not a worktree's main checkout - `checkoutsOf` returns those folders, so `ownCheckouts` must include them.
 test('installState: a record in a folder between the launch folder and the git top is the tree\'s own, never a worktree of an install', () => {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
     const top = path.join(TMP, `between-${seq++}`);
     const pkg = path.join(top, 'packages', 'app');
     const launch = path.join(pkg, 'src');
@@ -734,16 +668,14 @@ test('installState: a record in a folder between the launch folder and the git t
     execFileSync('git', ['-C', top, 'init', '-q'], { stdio: 'ignore' });
     fs.mkdirSync(path.join(pkg, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(pkg, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\ninitialised: 2026-09-25T10:00:00Z\n');
-    const env = { CLAUDE_CONFIG_DIR: path.join(top, 'no-account') };
     assert.strictEqual(stamp.worktreeMain(launch), null, 'no worktree main is named');
-    assert.strictEqual(stamp.installState(launch, env), 'initialised');
+    assert.strictEqual(stamp.installState(launch), 'initialised');
 });
 
 // M5 (Task 18b fix round 1): the scope validate passes to every installer call is read by the same
 // script as the state - a `global` line read as `user`, anything else (absent, hand-edited) as `project` -
 // never a grep of the file.
 test('installScope: the stamp\'s scope, `global` as user, anything else as project (M5)', () => {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
     const root = path.join(TMP, `scope-${seq++}`);
     const claude = path.join(root, '.claude');
     fs.mkdirSync(claude, { recursive: true });
@@ -765,7 +697,6 @@ test('installScope: the stamp\'s scope, `global` as user, anything else as proje
 // project's install - a project holding only a copied engine reads an ordinary pending install at project
 // scope beside it, and a repo never set up stays not-installed.
 test('installState / installScope: an account-dir stamp is never read as this project\'s (A-I1, N1)', () => {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
     const root = path.join(TMP, `acct-scope-${seq++}`);
     const claude = path.join(root, '.claude');
     const acct = path.join(root, 'acct');
@@ -773,25 +704,23 @@ test('installState / installScope: an account-dir stamp is never read as this pr
     fs.mkdirSync(acct, { recursive: true });
     fs.writeFileSync(path.join(claude, 'hooks', 'docs.js'), '');
     fs.writeFileSync(path.join(acct, 'alfred-code.stamp'), 'sha: abc\nversion: 1.3.0\nscope: global\n');
-    const env = { CLAUDE_CONFIG_DIR: acct };
-    assert.strictEqual(stamp.installState(root, env), 'installed', 'a copied engine is an ordinary pending install');
-    assert.strictEqual(stamp.installScope(root, env), 'project', 'the account stamp\'s scope is not this project\'s');
+    assert.strictEqual(stamp.installState(root), 'installed', 'a copied engine is an ordinary pending install');
+    assert.strictEqual(stamp.installScope(root), 'project', 'the account stamp\'s scope is not this project\'s');
     const cli = spawnSync(process.execPath, [path.join(import.meta.dirname, 'install', 'stamp.js'), 'scope', root], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: acct } });
     assert.strictEqual(cli.stdout, 'project\n', cli.stderr);
 
     const bare = path.join(TMP, `acct-scope-bare-${seq++}`);
     fs.mkdirSync(bare, { recursive: true });
-    assert.strictEqual(stamp.installState(bare, env), 'not-installed');
-    assert.strictEqual(stamp.installScope(bare, env), 'project');
+    assert.strictEqual(stamp.installState(bare), 'not-installed');
+    assert.strictEqual(stamp.installScope(bare), 'project');
 
     fs.writeFileSync(path.join(claude, 'alfred-code.stamp'), 'version: 2.0.0\nscope: local\n');
-    assert.strictEqual(stamp.installScope(root, env), 'local', 'the project\'s own stamp is the one read');
+    assert.strictEqual(stamp.installScope(root), 'local', 'the project\'s own stamp is the one read');
 });
 // Matrix FAIL F-BOM (2.1.6): ONE reader for every JSON file a person may have edited. A leading BOM is stripped; a BOM
 // plus garbage is still unreadable.
 test('json-file: a leading BOM is stripped before the parse, and a BOM plus garbage is still unreadable (matrix F-BOM)', () =>
 {
-    const { parseJson, readJson, stripBom } = require('./install/json-file.mts') as typeof import('./install/json-file.mts');
     const dir = fs.mkdtempSync(path.join(TMP, 'jf-'));
     const write = (name: string, text: string) => { const f = path.join(dir, name); fs.writeFileSync(f, text); return f; };
     assert.deepStrictEqual(parseJson('\uFEFF{"a":1}'), { a: 1 });
@@ -808,7 +737,6 @@ test('json-file: a leading BOM is stripped before the parse, and a BOM plus garb
 // settings.json holding a stack env key is a signature hit, not an empty file.
 test('legacySignature: a stack env key in a BOM\'d settings.json counts, and a BOM plus garbage still claims nothing (V1)', () =>
 {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
     const raw = `\uFEFF${JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs' } })}`;
     assert.strictEqual(stamp.legacySignature(legacyTree({ hooks: ['guard-catastrophic-rm.js'], raw })), true, 'hooks + a BOM\'d env key are two hits');
     assert.strictEqual(stamp.legacySignature(legacyTree({ hooks: ['guard-catastrophic-rm.js'], raw: '\uFEFF{"env": {' })), false, 'BOM plus garbage is no hit');
@@ -837,8 +765,7 @@ test('stamp: settings.local.json:autoMemoryDirectory=<hash> survives a render an
 
 test('readDataLines reads secrets: dual <by>, a bare line as by \'\', and any other value as none (item 3)', () =>
 {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-secrets-')), 'alfred-code.stamp');
+    const file = path.join(fs.mkdtempSync(path.join(TMP, 'stamp-secrets-')), 'alfred-code.stamp');
     for (const [text, want] of [['secrets: dual S1\n', { by: 'S1' }], ['secrets: dual run-1730000000000\n', { by: 'run-1730000000000' }], ['secrets: dual\n', { by: '' }], ['secrets: maybe\n', null], ['', null]])
     {
         fs.writeFileSync(file, `data-root: .alfred\n${text}`);
@@ -848,7 +775,6 @@ test('readDataLines reads secrets: dual <by>, a bare line as by \'\', and any ot
 
 // ------------------------------------------------------------------ workspace layering (spec 2.2)
 
-const stampMod = stampLib;
 const HASH = (c: string) => c.repeat(64);
 
 test('install-stamp: own-picks and own-env round-trip; an empty line differs from no line', () =>
@@ -858,25 +784,25 @@ test('install-stamp: own-picks and own-env round-trip; an empty line differs fro
     assert.match(text, /^own-env: ALFRED_CODE_SCORING$/m);
     assert.match(text, /^instructions-both: declined$/m);
     assert.ok(text.indexOf('own-picks:') < text.indexOf('library-skills:'), 'the own lines sit before the library lines');
-    assert.deepStrictEqual(stampMod.readOwnPicks(dest), ['agent planner', 'skill typescript']);
-    assert.deepStrictEqual(stampMod.readOwnEnv(dest), ['ALFRED_CODE_SCORING']);
-    assert.strictEqual(stampMod.readInstructionsBoth(dest), 'declined');
+    assert.deepStrictEqual(stamp.readOwnPicks(dest), ['agent planner', 'skill typescript']);
+    assert.deepStrictEqual(stamp.readOwnEnv(dest), ['ALFRED_CODE_SCORING']);
+    assert.strictEqual(stamp.readInstructionsBoth(dest), 'declined');
     const empty = write(project(), { ownPicks: [], ownEnv: [] });
     assert.match(empty.text, /^own-picks: $/m);
-    assert.deepStrictEqual(stampMod.readOwnPicks(empty.dest), []);
-    assert.deepStrictEqual(stampMod.readOwnEnv(empty.dest), []);
+    assert.deepStrictEqual(stamp.readOwnPicks(empty.dest), []);
+    assert.deepStrictEqual(stamp.readOwnEnv(empty.dest), []);
     const none = write(project());
-    assert.strictEqual(stampMod.readOwnPicks(none.dest), null);
-    assert.strictEqual(stampMod.readOwnEnv(none.dest), null);
-    assert.strictEqual(stampMod.readInstructionsBoth(none.dest), '');
+    assert.strictEqual(stamp.readOwnPicks(none.dest), null);
+    assert.strictEqual(stamp.readOwnEnv(none.dest), null);
+    assert.strictEqual(stamp.readInstructionsBoth(none.dest), '');
 });
 
 test('install-stamp: an own-picks entry of any other shape is dropped (the N1 rule)', () =>
 {
     const file = path.join(project().base, 'odd.stamp');
     fs.writeFileSync(file, 'sha: x\nown-picks: skill/ok,skill/../x,colour/red,agent/a b\nown-env: ALFRED_CODE_A,not-a-key\n');
-    assert.deepStrictEqual(stampMod.readOwnPicks(file), ['skill ok']);
-    assert.deepStrictEqual(stampMod.readOwnEnv(file), ['ALFRED_CODE_A']);
+    assert.deepStrictEqual(stamp.readOwnPicks(file), ['skill ok']);
+    assert.deepStrictEqual(stamp.readOwnEnv(file), ['ALFRED_CODE_A']);
 });
 
 test('install-stamp: readLedger keeps a stamp holding only managed-account or workspace-mcp rows and validates their keys', () =>
@@ -937,18 +863,18 @@ test('install-stamp: markLine adds, replaces and removes one line and leaves the
 {
     const { dest } = write(project(), { ledger: emptyLedger() });
     const original = fs.readFileSync(dest, 'utf8');
-    assert.strictEqual(stampMod.markLine(dest, 'instructions-both', 'declined'), true);
+    assert.strictEqual(stamp.markLine(dest, 'instructions-both', 'declined'), true);
     const added = fs.readFileSync(dest, 'utf8');
     assert.ok(added.indexOf('instructions-both: declined\n') < added.indexOf('library-skills:'));
     assert.strictEqual(added.replace('instructions-both: declined\n', ''), original, 'nothing else moved');
-    assert.strictEqual(stampMod.markLine(dest, 'instructions-both', 'declined'), false, 'the same value changes nothing');
-    stampMod.markLine(dest, 'managed-account', `settings.json:k=${HASH('a')}`);
-    stampMod.markLine(dest, 'managed-account', `settings.json:k=${HASH('b')}`);
+    assert.strictEqual(stamp.markLine(dest, 'instructions-both', 'declined'), false, 'the same value changes nothing');
+    stamp.markLine(dest, 'managed-account', `settings.json:k=${HASH('a')}`);
+    stamp.markLine(dest, 'managed-account', `settings.json:k=${HASH('b')}`);
     assert.strictEqual((fs.readFileSync(dest, 'utf8').match(/^managed-account:/gm) || []).length, 1);
-    stampMod.markLine(dest, 'instructions-both', null);
-    stampMod.markLine(dest, 'managed-account', null);
+    stamp.markLine(dest, 'instructions-both', null);
+    stamp.markLine(dest, 'managed-account', null);
     assert.strictEqual(fs.readFileSync(dest, 'utf8'), original);
-    assert.strictEqual(stampMod.markLine(path.join(TMP, 'no-such.stamp'), 'x', 'y'), false);
+    assert.strictEqual(stamp.markLine(path.join(TMP, 'no-such.stamp'), 'x', 'y'), false);
 });
 
 interface RecordLine { field: 'answeredEnv' | 'toldTracked' | 'createdDirs'; key: string; read: 'readAnsweredEnv' | 'readToldTracked' | 'readCreatedDirs'; raw: string[]; line: string }
@@ -963,9 +889,9 @@ test('install-stamp: the three lines render sorted and deduped, none when empty'
     const base = { repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'abc', version: '1.0.0', installed: 'now', action: 'update', scope: 'project', hooks: [], alwaysRules: [] };
     for (const { field, key, raw, line } of RECORD_LINES)
     {
-        assert.ok(stampMod.renderStamp({ ...base, [field]: raw }).split('\n').includes(line), `${key}: sorted and unique`);
-        assert.doesNotMatch(stampMod.renderStamp({ ...base, [field]: [] }), new RegExp(`^${key}:`, 'm'), `${key}: no line when empty`);
-        assert.doesNotMatch(stampMod.renderStamp(base), new RegExp(`^${key}:`, 'm'), `${key}: no line when absent`);
+        assert.ok(stamp.renderStamp({ ...base, [field]: raw }).split('\n').includes(line), `${key}: sorted and unique`);
+        assert.doesNotMatch(stamp.renderStamp({ ...base, [field]: [] }), new RegExp(`^${key}:`, 'm'), `${key}: no line when empty`);
+        assert.doesNotMatch(stamp.renderStamp(base), new RegExp(`^${key}:`, 'm'), `${key}: no line when absent`);
     }
 });
 
@@ -974,7 +900,7 @@ test('install-stamp: a set holding only unwritable values writes no line, not an
     const base = { repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'abc', version: '1.0.0', installed: 'now', action: 'update', scope: 'project', hooks: [], alwaysRules: [] };
     for (const { field, key } of RECORD_LINES)
         for (const values of [[''], [null, ''], ['a,b'], ['a\nb']])
-            assert.doesNotMatch(stampMod.renderStamp({ ...base, [field]: values }), new RegExp(`^${key}:`, 'm'), `${key}: ${JSON.stringify(values)}`);
+            assert.doesNotMatch(stamp.renderStamp({ ...base, [field]: values }), new RegExp(`^${key}:`, 'm'), `${key}: ${JSON.stringify(values)}`);
 });
 
 test('install-stamp: each reader returns [] with no line', () =>
@@ -983,8 +909,8 @@ test('install-stamp: each reader returns [] with no line', () =>
     const { dest } = write(p);
     for (const { read } of RECORD_LINES)
     {
-        assert.deepStrictEqual(stampMod[read](dest), [], `${read}: a stamp with no line`);
-        assert.deepStrictEqual(stampMod[read](path.join(TMP, 'no-such.stamp')), [], `${read}: no stamp file`);
+        assert.deepStrictEqual(stamp[read](dest), [], `${read}: a stamp with no line`);
+        assert.deepStrictEqual(stamp[read](path.join(TMP, 'no-such.stamp')), [], `${read}: no stamp file`);
     }
 });
 
@@ -993,7 +919,7 @@ test('install-stamp: a second writeStamp with no new values keeps the lines', ()
     const p = project();
     const first = write(p, { answeredEnv: RECORD_LINES[0].raw, toldTracked: RECORD_LINES[1].raw, createdDirs: RECORD_LINES[2].raw });
     for (const { line } of RECORD_LINES) assert.ok(first.text.split('\n').includes(line), line);
-    const carried = Object.fromEntries(RECORD_LINES.map(({ field, read }) => [field, stampMod[read](first.dest)]));
+    const carried = Object.fromEntries(RECORD_LINES.map(({ field, read }) => [field, stamp[read](first.dest)]));
     assert.deepStrictEqual(carried.answeredEnv, ['ALFRED_CODE_A', 'ALFRED_CODE_Z']);
     assert.deepStrictEqual(carried.toldTracked, ['.claude', '.cursor']);
     assert.deepStrictEqual(carried.createdDirs, ['.claude', '.cursor']);
@@ -1003,7 +929,6 @@ test('install-stamp: a second writeStamp with no new values keeps the lines', ()
 
 test('kept-only: the items a root holds only for a set-aside child read back as lines, and an entry of another shape is dropped', () =>
 {
-    const stamp = require('./install/stamp-command.mts') as StampModule;
     const file = path.join(TMP, `kept-${seq++}.stamp`);
     fs.writeFileSync(file, 'kept-only: skill/csharp,rule/x,hook/y,agent,skill/../up\nmember-picks: skill/csharp\n');
     assert.deepStrictEqual(stamp.readKeptOnly(file), ['skill csharp', 'rule x']);
