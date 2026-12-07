@@ -32,8 +32,9 @@ on:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    # A hung test holds the runner until GitHub's 6-hour cap: the 2.4.0 macOS leg did (361 minutes).
-    timeout-minutes: 25
+    # A hung test holds the runner until GitHub's 6-hour cap: the 2.4.0 macOS leg did (361 minutes). 40, not 25: a green
+    # macOS shard took 24.5 minutes and a slow runner then passed 25 with no test failed (run 47928899290, 2026-12-07).
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
