@@ -10,4 +10,6 @@
         process.exit(1);
     }
 }
+// Node's compile cache keeps the type-stripped, compiled TypeScript between runs: a hook run took 98 ms without it, 40 ms with it (2026-12-07).
+try { require('node:module').enableCompileCache(require('node:path').join(require('node:os').tmpdir(), 'alfred-v8-modules')); } catch { /* a dir it cannot write: the entry loads uncached */ }
 module.exports = require('./check-turn-build-command.mts');
