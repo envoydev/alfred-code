@@ -280,3 +280,11 @@ test('the user-command hand-off needs a step only the user can do, and keeps the
     assert.ok(holds(`${login}Then say 'done', and I publish to npm - or to the private registry if you prefer.`), 'a choice after a dash holds');
     assert.ok(passes(`${login}Then say 'done', and I publish to npm.`), 'control: the plain hand-off passes');
 });
+
+test('the user-command hand-off: the step it unblocks, a plain \'or\' and \'log in\' as words (review round 3, 2026-12-07)', () =>
+{
+    const login = 'Please log in to npm in your own terminal, since it asks for your password:\n\n```bash\nnpm login\n```\n\n';
+    assert.ok(passes(`The release build is done. It is not pushed yet: npm needs your login.\n\n${login}Then say 'done', and I publish.`), 'the pending publish waits on the login itself');
+    assert.ok(passes(`The package is built.\n\n${login}Then say 'done', and I publish, which takes a minute or two.`), 'an \'or\' later in the sentence is no choice');
+    assert.ok(holds('The fix is in.\n\nRun this in your own terminal to watch the log in real time:\n\n```bash\ntail -f build.log\n```\n\nThen say \'done\', and I commit.'), '\'log in real time\' is no login');
+});

@@ -587,7 +587,7 @@ const USER_RUN_RE = /\b(?:run|create|type|enter|execute|log\s?in|sign\s+in)\b[^.
 const QUESTION_NOISE_RE = /`[^`\n]*`|\bhttps?:\/\/\S+/g;
 // ...and only a step the model's tools cannot do: a password, a login, a code or an interactive terminal named in the lead
 // or the block ('run the tests in your own terminal' is the model's own step, review 2026-12-07).
-const USER_ONLY_RE = /\b(?:password|passphrase|sudo|log\s?in|sign\s+in|2fa|otp|one-time|verification code|interactive|tty)\b|(?:^|\s)-it\b/i;
+const USER_ONLY_RE = /\b(?:password|passphrase|sudo|log-?in|log\s+in(?:to|\s+to)|sign\s+in|2fa|otp|one-time|verification code|interactive|tty)\b|(?:^|\s)-it\b/i;
 // The close's text before the hand-off's lead paragraph, fences blanked: the done-close exemption reads its pending items there.
 let userStepRest = '';
 function userCommandHandoff(text: string): boolean {
@@ -609,9 +609,9 @@ function userCommandHandoff(text: string): boolean {
 // The hand-off's own wait for the user's report ('Then say 'done', and I run the import', 'tell me when it is done') is
 // blanked before the prose-ask read; every other ask in the close is still read ('or tell me which registry you want').
 const USER_DONE_RE = /\b(?:(?:then\s+)?say\s+['"‘’“”]?(?:done|finished|ready)['"‘’“”]?|(?:tell|let)\s+me\s+(?:know\s+)?(?:when|once)\s+(?:it(?:'s|\s+is|\s+has)?|that(?:'s|\s+is)?|you(?:'ve|\s+have)?)\s+(?:done|finished|ran|run|created)\b)(?:(?!\s+or\s|\s+-\s)[^,.;?\n])*(?:,?\s+(?:and|then)\s+I\b(?:(?!\s+or\s|\s+-\s)[^,.;?\n])*)?/gi;
-// A sentence that offers another choice beside the wait ('..., or 'skip' and I stop here', '- or to the private registry if
+// A sentence that offers another choice right after the wait ('or' first, 'which takes a minute or two' is no choice) ('..., or 'skip' and I stop here', '- or to the private registry if
 // you prefer') is a decision: its wait is kept for the prose-ask read.
-const USER_CHOICE_RE = /\bor\b|\bif you (?:prefer|want|like|rather)\b/i;
+const USER_CHOICE_RE = /^\s*(?:,\s*)?(?:-\s+)?or\b|\bif you (?:prefer|want|like|rather)\b/i;
 function blankUserDone(text: string): string {
   return text.replace(USER_DONE_RE, (m: string, at: number, all: string) => {
     const rest = all.slice(at + m.length).split(/[.!?\n]/)[0] ?? '';
@@ -2964,7 +2964,8 @@ if (payload.hook_event_name === 'Stop') {
   const handed = doneBase && handsBack(closeTail);
   const DONE_EXEMPTIONS: Array<[string, () => boolean]> = [
     // A command only the user can run, handed to them (userCommandHandoff), is their step, not the model's pending move.
-    ['user-command', () => userStepClose && !PENDING_RE.test(userStepRest)],
+    // the step the hand-off unblocks ('not pushed yet: npm needs your login') is no other pending item
+    ['user-command', () => userStepClose && !userStepRest.split(/(?<=[.!?])\s+|\n/).some((x) => PENDING_RE.test(x) && !USER_ONLY_RE.test(x))],
     // A background job the user has no say over is a status line, not a pending decision -
     // blocking it forced an AskUserQuestion over 'tests are still running in CI' (reproduced).
     // ...and the harness's own idiom for a backgrounded job is part of that shape. Without these
