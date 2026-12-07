@@ -251,7 +251,9 @@ test("a cut quote with many parts against a long typed turn is refused at once, 
   const took = Date.now() - started;
   assert.equal(r.status, 2, 'the push is held');
   assert.match(String(r.stderr), NOT_TYPED);
-  assert.ok(took < baseline + 500, `took ${took}ms against ${baseline}ms for a short turn`);
+  // A search of every placement runs into the 20s timeout; a spawn on a loaded Windows runner varies by more than 500ms
+  // (CI run 47935387188: 2390ms against 1747ms), so the bound is twice the baseline and a second.
+  assert.ok(took < baseline * 2 + 1000, `took ${took}ms against ${baseline}ms for a short turn`);
 });
 
 // The COMMIT-GATE receipt reads the same quote: a change past the trivial bar needs the receipt.
