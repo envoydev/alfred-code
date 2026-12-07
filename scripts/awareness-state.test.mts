@@ -5,12 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-
-const require = createRequire(import.meta.url);
+import { RUN_BOOK_NAMES, runBookOf } from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
+import { runBookKey } from '../stack/hooks/layout.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(ROOT, 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js');
@@ -172,8 +171,8 @@ test('no docs engine: presence alone, each part line ending (no docs engine)', (
     put(root, 'src/a.js', 'b\n');
     git(root, 'commit', '-qam', 'covered change');
     const s = lines(root);
-    for (const part of PARTS.slice(0, 4)) assert.match(s[part] as string, /\(no docs engine\)$/, part);
-    assert.match(s['related-projects'] as string, /^current main@[0-9a-f]+ \(no docs engine\)$/);
+    for (const part of PARTS.slice(0, 4)) assert.match(s[part] ?? '', /\(no docs engine\)$/, part);
+    assert.match(s['related-projects'] ?? '', /^current main@[0-9a-f]+ \(no docs engine\)$/);
     assert.strictEqual(s.architecture, 'current (no docs engine)');
     assert.strictEqual(s.project, 'absent (no docs engine)');
     assert.strictEqual(s.agents, 'run');
@@ -181,7 +180,6 @@ test('no docs engine: presence alone, each part line ending (no docs engine)', (
 
 test('RUN_BOOK_NAMES and runBookOf: the first that exists, else the first', () =>
 {
-    const { RUN_BOOK_NAMES, runBookOf } = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
     assert.deepStrictEqual(RUN_BOOK_NAMES, ['RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md']);
     const root = repo();
     const docs = path.join(root, '.alfred/docs');
@@ -196,13 +194,11 @@ test('RUN_BOOK_NAMES and runBookOf: the first that exists, else the first', () =
 // held here to layout.runBookKey over runBookKey's own five states.
 test('the two-name list is runBookKey\'s', () =>
 {
-    const { runBookOf } = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
-    const layout = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
     const states = [['RUN-AND-DEBUG-AWARENESS'], ['PROJECT-AWARENESS'], ['RUN-AND-DEBUG-AWARENESS', 'PROJECT-AWARENESS'], [], ['PROJECT-INFO-AWARENESS']];
     for (const files of states)
     {
         const dir = path.join(TMP, `runbook-${seq++}`);
         for (const f of files) put(dir, `awareness/${f}.md`, 'x');
-        assert.strictEqual(runBookOf(dir), `${layout.runBookKey(dir)}.md`, `with ${files.join(' + ') || 'neither'}`);
+        assert.strictEqual(runBookOf(dir), `${runBookKey(dir)}.md`, `with ${files.join(' + ') || 'neither'}`);
     }
 });

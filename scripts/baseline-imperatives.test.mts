@@ -22,7 +22,10 @@ test('the always-on rules keep the imperatives the pilot-3 trim dropped', () =>
 test('the stamped usage policy keeps the slash-only imperative, and the evidence doc no longer holds it', () =>
 {
     const skill = squash('stack/skills/capture-awareness/references/agents.md');
-    const policy = skill.slice(skill.indexOf('<!-- policy-rev:'), skill.indexOf('## Orchestration skills (slash-only - invisible until invoked) <the script'));
+    const start = skill.indexOf('<!-- policy-rev:');
+    const end = skill.indexOf('## Orchestration skills (slash-only - invisible until invoked) <the script');
+    assert.ok(start >= 0 && end > start, 'the policy block opens on its policy-rev line and ends at the orchestration heading');
+    const policy = skill.slice(start, end);
     assert.ok(policy.includes('never spend the turn explaining that you cannot'), 'the policy block carries it');
     assert.ok(!squash('docs/baseline-rules-evidence.md').includes('never spend the turn explaining that you cannot'), 'an imperative is not a story');
 });

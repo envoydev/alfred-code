@@ -1,11 +1,12 @@
-// auto-run (the mode-commands spec, 2026-11-12; stack-modes before it, 2026-10-27; was auto-mode, the user's ruling of
-// 2026-10-14): `/alfred-code:mode:auto-run on`, typed alone on its line, turns auto-run on for the SESSION. The
-// fresh-session hook writes the AUTO stamp naming the session, and each typed family command under it opens a run marker;
-// the stop contract answers each ask that marks one Recommended option and sends a Stop back while the marker stands,
-// until the run's close deletes it. `/alfred-code:mode:auto-run off` alone ends the mode. The installer seeds each
-// model's auto-compact window at its fresh-session trigger, because Claude Code reads that key at session start only
-// (measured 2026-10-14: written mid-session it changed nothing; set before the start it compacted at 76k of a 100k
-// window). Every hook case runs through the hook's real entry.
+// auto-run (the mode-commands spec, 2026-11-12, and its v2 stage 3; stack-modes before it, 2026-10-27; was auto-mode, the
+// user's ruling of 2026-10-14): `/alfred-code:mode:auto-run on`, typed alone on its line, saves ALFRED_CODE_AUTO_RUN=1 in the
+// project's .claude/settings.local.json, so auto-run holds for the checkout, new sessions included, and no stamp is written;
+// a typed /mode-auto-run <request> still writes the AUTO stamp naming its session. Each typed family command under the mode
+// opens a run marker; the stop contract answers each ask that marks one Recommended option and sends a Stop back while the
+// marker stands, until the run's close - the Stop hook then removes the marker. `/alfred-code:mode:auto-run off` alone ends
+// the mode. Saving ALFRED_CODE_AUTO_COMPACT=1 seeds each model's auto-compact window (writeModes, stack/hooks/mode-settings.mts),
+// because Claude Code reads that key when claude launches (measured 2026-10-14: written mid-session it changed nothing; set
+// before the start it compacted at 76k of a 100k window). Every hook case runs through the hook's real entry.
 import test from 'node:test';
 import { isolateHookSuite, foreignWords, verdictResult } from './hook-test-env.mts'; // another script's text, generated from code points
 import assert from 'node:assert';
@@ -21,22 +22,18 @@ import { randomUUID } from 'node:crypto';
 import environment from '../meta/environment.json' with { type: 'json' };
 const require = createRequire(import.meta.url);
 isolateHookSuite();
-for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-delete process.env.CLAUDE_PLUGIN_ROOT;
-delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-mode-'));
 // Out of TMP first: Windows refuses to remove the folder a process stands in (EBUSY).
 test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
-delete process.env.CLAUDE_PROJECT_DIR;
 // With no project dir the prelude reads the variables of the project the cwd sits in, at load and in every hook it
 // spawns: run from a temp dir, so this checkout's own mode switches (its local settings) never decide a case.
 process.chdir(TMP);
-const { approvalStamp, autoStampLive } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+const { approvalStamp, autoStampLive, autoRunFor, AWAY_AFTER_MS, pluginWalkNow, pluginWalkOf, unattended } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 const settings = require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts');
 const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp-command.mts') as typeof import('../scripts/install/stamp-command.mts');
 
@@ -80,6 +77,8 @@ const run = (hook: string, payload: Row, env: Env = {}): Result =>
 {
     const spawned = spawnSync(process.execPath, [path.join(HOOKS, hook)],
         { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...WINDOW_SEEDS, ALFRED_CODE_HOOK_LOG_DIR: env.ALFRED_CODE_HOOK_LOG_DIR || fs.mkdtempSync(path.join(TMP, 'log-')), ...env } });
+    // A hook answers with exit 0 or 2; verdictResult reads any other exit - a crash included - as a silent 0.
+    assert.ok(spawned.status === 0 || spawned.status === 2, `${hook} exited ${String(spawned.status)}: ${spawned.stderr}`);
     const verdict = verdictResult(spawned);
     return { ...verdict, stdout: spawned.stdout, stderr: String(verdict.stderr) };
 };
@@ -99,7 +98,6 @@ const sub = (p: Project, sid: string, prompt: string, t: string, env: Env = {}, 
 // 28 s to 74 s after the user typed. A live stamp reads as away only once the newest typed prompt is 10 minutes old.
 test('unattended: a live auto-run stamp is no absence while the user typed in the last 10 minutes (A11)', () =>
 {
-    const { unattended, AWAY_AFTER_MS } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const p = project();
     const env = { CLAUDE_PROJECT_DIR: p.root };
     const typedAt = (ms: number) => { const t = transcript(); const rows: Row[] = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -158,10 +156,7 @@ test('auto-mode stamp: a hand-written stamp a 2.7.0 skill copy put in the legacy
 // ---------------------------------------------------------------------------------------------
 // the start: guard-fresh-session-start.js
 // ---------------------------------------------------------------------------------------------
-const expand = (p: Project, sid: string, prompt: string, t: string, extra: Row = {}) => run('guard-fresh-session-start.js', {
-    hook_event_name: 'UserPromptExpansion', session_id: sid, cwd: p.root, transcript_path: t, expansion_type: 'slash_command',
-    command_name: prompt.slice(1).split(' ')[0], command_args: prompt.split(' ').slice(1).join(' '), prompt, prompt_id: randomUUID(), ...extra,
-}, { CLAUDE_PROJECT_DIR: p.root });
+const expand = (p: Project, sid: string, prompt: string, t: string, extra: Row = {}) => typedRun(p, sid, prompt, t, {}, extra);
 const context = (r: { stdout: string }): string => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
 
 test('auto-run start: after the mode command a typed flow command opens the run marker and gets the contract, and the fresh-session offer never fires', () =>
@@ -523,7 +518,6 @@ test('auto-mode asks: the walk of another plugin (alfred-tools update, install) 
 
 test('pluginWalkOf: another plugin\'s walk is read, and a compaction summary naming it keeps it open', () =>
 {
-    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const summary = (t: string) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
     assert.strictEqual(pluginWalkOf([pluginCommand('alfred-tools', 'update')]), 'update', 'a typed alfred-tools command');
     assert.strictEqual(pluginWalkOf([walkRow('/acme-kit:setup acme-app')]), 'setup', 'the typed spelling');
@@ -1459,7 +1453,7 @@ test('auto-mode window: each model compacts at its window tier\'s fresh-session 
     assert.deepStrictEqual(fresh.compactWindowSeeds({ big: 1000000 }, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: 'x', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '250000' }), { big: 250000 }, 'garbage takes the default trigger');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ big: 1000000 }, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0' }), {}, '0 skips the tier');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ small: 150000 }, { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '120000' }), {}, 'a model under 200K never gets a row');
-    assert.strictEqual((require('./install/settings.mts') as typeof import('./install/settings.mts') & Record<string, unknown>).compactWindowSeeds, undefined);
+    assert.strictEqual('compactWindowSeeds' in settings, false, 'the settings writer exports no compactWindowSeeds');
     assert.deepStrictEqual(fresh.compactWindowSeeds(MODELS, { ...WINDOW_SEEDS, ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '350000', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: 'x' }),
         { 'claude-opus-5-5': 350000, 'claude-x-500k': 180000 }, 'the env the file applies; a tier switched off seeds nothing; garbage reads as the default trigger');
     assert.deepStrictEqual(fresh.compactWindowSeeds({ a: 200000, b: 1000000 }, { ...WINDOW_SEEDS, ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '250000', ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '50000' }),
@@ -2072,7 +2066,7 @@ const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off
 const autoOn = (p: Project, sid: string, t: string, env?: Env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
 const TYPE_ALONE = '[mode] type the command alone on its line, then on or off';
 const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);
-// A transcript with no row that turns auto-run on: the stamp a mode command writes is proven by its own typed row alone.
+// A transcript with no typed row that turns auto-run on: the mode command's saved variable needs none, and a stamp file needs one (R5).
 function bareTranscript()
 {
     const p = path.join(TMP, `bare-${++n}.jsonl`);
@@ -2318,12 +2312,11 @@ test('old flag: a stamp whose only on-row is a retired flag is not live (R5)', (
     typedRow(t, '/task-solve --mode-auto-run-on X');
     fs.writeFileSync(p.gate, 'AUTO - "/task-solve --mode-auto-run-on X"\nsession: o6\nskill: task-solve\ntranscript-size: 0\n');
     const env = { CLAUDE_PROJECT_DIR: p.root };
-    const pre = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
-    assert.strictEqual(pre.autoRunFor({ session_id: 'o6', transcript_path: t, cwd: p.root }, env, null), false);
+    assert.strictEqual(autoRunFor({ session_id: 'o6', transcript_path: t, cwd: p.root }, env, null), false);
     const said = JSON.parse(run('communication-reminder.js', { hook_event_name: 'UserPromptSubmit', session_id: 'o6', cwd: p.root, transcript_path: t, prompt: 'go on' }, env).stdout || '{}');
     assert.doesNotMatch(String(said.systemMessage || ''), /auto-run/, 'the ON line lists no auto-run');
     typedRow(t, `${AUTO_CMD} on`);
-    assert.strictEqual(pre.autoRunFor({ session_id: 'o6', transcript_path: t, cwd: p.root }, env, null), true, 'the mode command\'s row proves it');
+    assert.strictEqual(autoRunFor({ session_id: 'o6', transcript_path: t, cwd: p.root }, env, null), true, 'the mode command\'s row proves it');
 });
 
 test('old flag: the answer hook\'s scoring switch and ON line read no retired flag (AC7, AC9)', () =>
@@ -2485,15 +2478,14 @@ function gitProject()
 }
 const liveTranscript = (p: Project, sid: string) => fs.writeFileSync(path.join(TMP, `${sid}.jsonl`), '');
 const sessionFiles = (p: Project): string[] => { try { return fs.readdirSync(path.join(p.root, '.alfred', 'state', 'sessions')); } catch { return []; } };
-const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option. auto-compact is ON with it';
 
 test('v2 auto-run on: both keys, both Claude Code keys, no stamp file', () => { const p = project(); const r = sub(p, 'A', '/alfred-code:mode:auto-run on', transcript());
-    assert.strictEqual(line(r), AUTO_ON); assert.deepStrictEqual(modeOf(p).env, { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_COMPACT: '1' });
+    assert.strictEqual(line(r), AUTO_ON_LINE); assert.deepStrictEqual(modeOf(p).env, { ALFRED_CODE_AUTO_RUN: '1', ALFRED_CODE_AUTO_COMPACT: '1' });
     assert.strictEqual(modeOf(p).autoCompactEnabled, true); assert.ok(!fs.existsSync(p.gate)); assert.strictEqual(rows(p, 'A').filter((x) => x.kind === 'auto-start').length, 1); });
 test('v2 the same command twice changes no byte and says the same line', () => { const p = project(); sub(p, 'A', '/alfred-code:mode:auto-run on', transcript()); const b = rawMode(p);
-    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON); assert.strictEqual(rawMode(p), b); });
+    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON_LINE); assert.strictEqual(rawMode(p), b); });
 test('v2 auto-run on while another session holds a live stamped run: not refused (D4)', () => { const p = project(); autoStamp(p, 'B'); liveTranscript(p, 'B');
-    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON); });
+    assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run on', transcript())), AUTO_ON_LINE); });
 test('v2 auto-run off ends it for the checkout: the variable 0, another session\'s stamp gone, a hand-written stamp kept (D7)', () => { const p = project();
     sub(p, 'A', '/alfred-code:mode:auto-run on', transcript()); autoStamp(p, 'B');
     assert.strictEqual(line(sub(p, 'A', '/alfred-code:mode:auto-run off', transcript())), '[mode] auto-run is OFF - auto-compact stays ON until /alfred-code:mode:auto-compact off');
@@ -2606,7 +2598,6 @@ test('auto-mode asks: UTF-8, SHA-256, ISO-8601, RFC-9110 and X-1 are no ticket k
 
 test('pluginWalkOf: the newest typed slash command decides; a compaction, a meta row and a harness row never open a walk', () =>
 {
-    const { pluginWalkOf } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     assert.strictEqual(pluginWalkOf([]), null, 'no row decides');
     assert.strictEqual(pluginWalkOf([walkCommand('validate')]), 'validate');
     assert.strictEqual(pluginWalkOf([walkRow('/alfred-code:configure skills')]), 'configure', 'the typed spelling');
@@ -2623,7 +2614,6 @@ test('pluginWalkOf: the newest typed slash command decides; a compaction, a meta
 // the text still reads as typed.
 test('pluginWalkOf: the walk keeps through a compaction, a built-in command and a mode command, and ends at its close', () =>
 {
-    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const said = (blocks: Row[]) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
     const text = (t: string) => said([{ type: 'text', text: t }]);
     const summary = (t: string) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
@@ -2657,7 +2647,6 @@ test('pluginWalkOf: the walk keeps through a compaction, a built-in command and 
 // closed hours before, went to the user as a walk ask. The one flow-end rule: the rows before the summary decide.
 test('pluginWalkOf: a summary naming a walk that closed before the compaction keeps nothing (A12)', () =>
 {
-    const { pluginWalkOf, pluginWalkNow } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const said = (blocks: Row[]) => ({ type: 'assistant', message: { role: 'assistant', content: blocks } });
     const text = (t: string) => said([{ type: 'text', text: t }]);
     const summary = (t: string) => ({ type: 'user', isCompactSummary: true, message: { role: 'user', content: t } });
