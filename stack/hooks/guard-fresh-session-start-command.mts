@@ -1,6 +1,6 @@
 // Three routes into ONE decision: a DELIBERATE orchestration run - a capture, a loop, a solve
 // flow - must start in a session that is not already carrying a finished run's history.
-//   PreToolUse (Skill)      - the run arrives as a Skill call. Blocks (exit 2).
+//   PreToolUse (Skill)      - the run arrives as a Skill call. Blocks it (blockCall below).
 //   UserPromptExpansion     - the run arrives as a SLASH COMMAND, which emits NO Skill event at
 //                             all: measured 4 of 4 runs slash-injected, ZERO Skill tool_use events
 //                             in 45 messages, two captures entered at 150k and 164k, both ungated.
@@ -34,10 +34,14 @@
 // and then EITHER trigger is enough: the session's context is already past the threshold, or - on
 // the slash route only - this session has already made one typed run (see priorOrchestrationRun
 // below, which is what reaches the chained case the size trigger structurally cannot).
-// exit 2 = block (stderr fed back); exit 0 = allow. Fail-open on anything unparseable.
+// A block goes through blockCall: hook-prelude.mts askOrBlock asks, or denies where nobody can answer, and the hook
+// exits 2 only on a Cursor deny or park, or with no prelude; every other exit it makes is 0. Fail-open on anything unparseable.
+import { createHash } from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import nodePath from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-fresh-session-start.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -66,42 +70,9 @@ type Payload = {
   model?: string,
   to_model?: string,
 };
-type ModeFlags = { commands: string[], family: boolean, run: string[], request: string, autoRun: string | null, scoring: string | null, compact: string | null, guardLevel: string | null, mode: string | null, extra: boolean, flagOnly: boolean, old: string[], level: unknown, rounds: unknown };
-type ApprovalStamp = { file: string, first: string, session: string, skill: string, live: boolean, mtimeMs: number };
-/** What the hook reads of hook-prelude.mts, whose Object.assign members the compiler cannot see. */
-interface Prelude
-{
-  envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
-  unattended?: (input?: Payload, env?: NodeJS.ProcessEnv) => boolean;
-  harnessPrompt?: (prompt: unknown) => boolean;
-  flowEndStep?: (track: Record<string, unknown>, row: unknown) => string;
-  standDown: (hook: string) => boolean;
-  cursorStandDown: (input: Payload, file: string) => boolean;
-  verdictFields: () => object;
-  askOrBlock: (input: Payload, reason: string, options: { guard: string, cls: string, route: string, env?: NodeJS.ProcessEnv }) => unknown;
-  blockExitCode: (input: Payload, decision: unknown) => number;
-  codeReviewCall: (tool: string, name: unknown) => boolean;
-  briefTargets: (prompt: unknown, base: string) => unknown;
-  reviewTargets: (name: unknown, args: unknown, base: string) => unknown;
-  snapshotReview: (root: string, sessionId: string | undefined, options: { toolUseId: string | undefined, targets: unknown }) => unknown;
-  sweepStale: (dir: string, prefix: string) => unknown;
-  writeTwinSnapshot: (root: string, sessionId: string) => unknown;
-  COMPACT_SAID: Record<string, string>;
-  compactCause: (input: Payload, env: NodeJS.ProcessEnv | undefined, flags: ModeFlags | null) => string;
-  modeFlags: (text: unknown) => ModeFlags;
-  partOff: (hook: string, part: string) => boolean;
-  oursLoadable: (root: string, ours: string) => boolean;
-  skillCopyState: (root: string, name: string) => string;
-  autoLasts: (root: string) => string;
-  autoRunStanding: (root: string) => boolean;
-  runMarkerFile: (root: string, sessionId: string) => string | null;
-  runMarkerSkill: (flags: ModeFlags) => string;
-  writeRunMarker: (root: string, sessionId: string, skill: string, promptText: string, env: NodeJS.ProcessEnv | undefined, promptId: string | undefined) => boolean;
-  approvalStamp: (input: Payload) => ApprovalStamp | null;
-  autoRunRefusal: (input: Payload, env: NodeJS.ProcessEnv | undefined, flags: ModeFlags) => string;
-  autoRunFor: (input: Payload, env: NodeJS.ProcessEnv | undefined, flags: ModeFlags) => boolean;
-  MODE_LIKE_RE: RegExp;
-}
+type Prelude = typeof import('./hook-prelude.mts');
+type ModeFlags = ReturnType<Prelude['modeFlags']>;
+type ApprovalStamp = NonNullable<ReturnType<Prelude['approvalStamp']>>;
 type AnsweredAsk = { id: string, at: number, usage: Usage | null, input: unknown };
 type ContentBlock = { type?: string, name?: string, id?: string, input?: unknown, text?: unknown, tool_use_id?: string };
 /** One open run the compact pointer names. */
@@ -136,10 +107,10 @@ let unattended: (input?: Payload, env?: NodeJS.ProcessEnv) => boolean = () => fa
 // hook-prelude.mts harnessPrompt - a prompt the harness wrote (a task notice, a command's output, a seat's hand-back).
 let harnessPrompt: (prompt: unknown) => boolean = (prompt) => /^\s*<(?:task-notification|local-command-stdout|local-command-caveat)>/.test(String(prompt || ''));
 // hook-prelude.mts flowEndStep - the one flow-end rule (card items 5, 7, 12); without the prelude a flow never ends, as before
-let flowEndStep: (track: Record<string, unknown>, row: unknown) => string = () => '';
+let flowEndStep: Prelude['flowEndStep'] = () => '';
 if (IS_MAIN) {
   try {
-    const prelude = (require('./hook-prelude.mts') as unknown as Prelude);
+    const prelude = (require('./hook-prelude.mts') as Prelude);
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
     harnessPrompt = prelude.harnessPrompt || harnessPrompt;
@@ -161,7 +132,7 @@ try {
 if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
 // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = (require('./hook-prelude.mts') as unknown as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -220,7 +191,7 @@ let askedOffer: (() => void) | null = null;
 function blockCall(input: Payload, cls: string, text: string, route: string, denyOnly?: boolean) {
   let code = 2;
   try {
-    const p = (require('./hook-prelude.mts') as unknown as Prelude);
+    const p = (require('./hook-prelude.mts') as Prelude);
     const decision = p.askOrBlock(input, text, { guard: 'guard-fresh-session-start', cls, route, ...(denyOnly ? { env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } } : {}) });
     if (decision === 'ask' && askedOffer) { try { askedOffer(); } catch { /* state is best effort */ } }
     code = p.blockExitCode(input, decision);
@@ -265,7 +236,7 @@ const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(payload.tool_name || '')) && (EVEN
     : /^(?:Agent|Task)$/.test(String(payload.tool_name || '')) && (EVENT === 'PreToolUse' || !EVENT) ? ['Agent', input.subagent_type, input.prompt]
       : EVENT === 'UserPromptExpansion' ? ['Skill', payload.command_name, typedArgs()] : null;
   try {
-    const pre = (require('./hook-prelude.mts') as unknown as Prelude);
+    const pre = (require('./hook-prelude.mts') as Prelude);
     const project = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
     if (call && pre.codeReviewCall(call[0], call[1])) {
       const base = payload.cwd || project;
@@ -276,7 +247,7 @@ const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(payload.tool_name || '')) && (EVEN
 }
 function compactHoldFile() {
   const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-fresh-compact-${key}.hold`);
+  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compact-${key}.hold`);
 }
 // THE ASK-GAP ARM (audit 2026-10-20 C49, 8a1fb350): an ask answered after a long idle never reached the idle-gap offer -
 // that route reads the gap since the last reply at a TYPED prompt, and here the gap sat inside the ask (posted 01:09,
@@ -331,7 +302,7 @@ function askGapArm() {
     const wait = idleWaitOf(ask.usage);
     if (!wait || !(wait.ms > 0) || gapMs < wait.ms) return null;
     const key = String(p || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-    const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-fresh-askgap-${key}.armed`);
+    const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-askgap-${key}.armed`);
     try { if (fs.readFileSync(marker, 'utf8').trim() === ask.id) return null; } catch { /* not armed for this ask */ }
     return { id: ask.id, gapH: Math.round(gapMs / 360000) / 10, gapMs, wait, marker };
   } catch { return null; }
@@ -383,7 +354,7 @@ const PLAN_CALL = IS_HOLD_CALL && !IS_SKILL_CALL ? planCall() : null;
 if (PLAN_CALL && (PLAN_CALL.verb === 'resume' || (planStatusEngine()?.VERBS.write.includes(PLAN_CALL.verb) && PLAN_CALL.verb !== 'complete'))) {
   try {
     let gate = () => true;
-    try { const prelude = (require('./hook-prelude.mts') as unknown as Prelude); gate = () => !prelude.standDown('history-session'); } catch { /* no prelude: the write stands */ }
+    try { const prelude = (require('./hook-prelude.mts') as Prelude); gate = () => !prelude.standDown('history-session'); } catch { /* no prelude: the write stands */ }
     (require('./session-status.mts') as typeof import('./session-status.mts')).onPlan(payload, PLAN_CALL.dir, gate);
   } catch { /* the Stop's fallback sets it */ }
 }
@@ -399,7 +370,7 @@ if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmi
 // guard-stop-contract.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
 let fresh: Fresh;
-try { fresh = require((require('path') as typeof import('path')).join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
+try { fresh = require(nodePath.join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
   // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
   fresh = {
     use() {}, freshAt: (k: unknown, d: unknown) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
@@ -420,7 +391,7 @@ if (EVENT === 'SessionStart' && payload.agent_id) process.exit(0);
 // E1-3: the copied twins wired as this session begins - a twin written later is not yielded to (hook-prelude.mts
 // writeTwinSnapshot). A compaction is the same session and wiring, so its start leaves the file.
 if (EVENT === 'SessionStart' && String(payload.source || '') !== 'compact' && payload.session_id) {
-  try { (require('./hook-prelude.mts') as unknown as Prelude).writeTwinSnapshot(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), String(payload.session_id)); }
+  try { (require('./hook-prelude.mts') as Prelude).writeTwinSnapshot(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), String(payload.session_id)); }
   catch { /* an install without the prelude keeps today's yield */ }
 }
 if (EVENT === 'SessionStart' || EVENT === 'PostModelSwitch') {
@@ -431,7 +402,7 @@ const { ctxThreshold } = fresh;
 // No fresh-session ask where the session compacts instead (hook-prelude.mts compactCause: the project's variable, this
 // session's auto-run, its own switch - this prompt's typed line first). An older prelude keeps the engine's constants.
 const COMPACT_WHY = (() => {
-  try { const pre = (require('./hook-prelude.mts') as unknown as Prelude); return pre.COMPACT_SAID[pre.compactCause(payload, undefined, EVENT === 'UserPromptSubmit' ? pre.modeFlags(payload.prompt) : null)] || ''; }
+  try { const pre = (require('./hook-prelude.mts') as Prelude); return pre.COMPACT_SAID[pre.compactCause(payload, undefined, EVENT === 'UserPromptSubmit' ? pre.modeFlags(payload.prompt) : null)] || ''; }
   catch { return fresh.COMPACT_INSTEAD ? 'ALFRED_CODE_AUTO_COMPACT=1' : ''; }
 })();
 const COMPACT_INSTEAD = Boolean(COMPACT_WHY);
@@ -705,7 +676,7 @@ function samePath(a: unknown, b: unknown) {
 // engine's re-offer step, as the Stop branch's own offer does.
 function tickOfferFile() {
   const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-fresh-tick-${key}.ctx`);
+  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-tick-${key}.ctx`);
 }
 const tickOfferCtx = () => { try { return parseInt(fs.readFileSync(tickOfferFile(), 'utf8'), 10) || 0; } catch { return 0; } };
 // The tick arm, judged on the edit that writes the tick (PreToolUse: the plan on disk is the text before it). No arm on
@@ -823,7 +794,7 @@ function idleGapOffer() {
   const ctx = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
   if (!(ctx > 0)) return;
   const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-fresh-idle-${key}.offered`);
+  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-idle-${key}.offered`);
   try { if (fs.readFileSync(marker, 'utf8').trim() === String(last.at)) return; } catch { /* not offered for this gap */ }
   if (!grownSinceAnswer(ctx) || !paysAt('idle-gap', ctx)) return;
   const floor = fresh.coldFloor();
@@ -906,6 +877,8 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
     return word ? `[mode] '${word}' is not on or off - type \`${flags.commands[0]} on\` or \`off\`` : '[mode] type the command alone on its line, then on or off';
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
+  // required on use, never imported at the top: an update that runs this hook before mode-settings.mts lands (as with
+  // fresh-session.mts above) still answers every other route
   const ms = require('./mode-settings.mts') as typeof import('./mode-settings.mts');
   const [input, held, envIs] = [{ ...payload, cwd: root }, ms.autoRunHeld(root), (k: string) => String(pre.envOf(process.env, k) ?? '').trim()];
   const inherited = flags.mode === 'auto-run' && !held ? ms.autoRunInherited(root, process.env) : null;   // D2: read before the write below, which it never sees
@@ -960,7 +933,7 @@ function modePrompt() {
   const prompt = String(payload.prompt || '');
   if (!sid || payload.agent_id || harnessPrompt(prompt)) return false;
   let pre;
-  try { pre = (require('./hook-prelude.mts') as unknown as Prelude); } catch { return false; }
+  try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return false; }
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const markerFile = pre.runMarkerFile(root, sid);
   if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-']) pre.sweepStale(nodePath.dirname(markerFile), prefix);
@@ -1033,8 +1006,7 @@ function livePlan() {
     const start = Math.max(0, size - 2 * 1024 * 1024);
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     const lines = buf.toString('utf8').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       const row = (lines[i] as string);
@@ -1111,7 +1083,6 @@ function flowStamps() {
   return [...seen].map(([f, age]) => ({ f, age })).sort((a, b) => a.f.localeCompare(b.f));
 }
 function sessionWrites() {
-  const os = require('os') as typeof import('os');
   const prefix = `docs-session-${String(payload.session_id || 'none').replace(/[^\w-]/g, '')}--`;
   const out = new Set();
   try {
@@ -1232,7 +1203,7 @@ function activeFlow(): Flow | null {
     // The one flow-end rule (hook-prelude.mts flowEndStep): a run the user's later prompt closed is no open flow (card item 5,
     // fecb88be: a validate run that closed hours before was named open). The newest assistant row is parsed only when a
     // typed row needs it, so the whole-transcript read stays cheap.
-    const track: Record<string, unknown> = {};
+    const track: Parameters<Prelude['flowEndStep']>[0] = {};
     let lastAssistant: string | null = null;
     let ended: { found: Flow | null, chain: Flow[] } | null = null;
     try {
@@ -1355,7 +1326,7 @@ if (EVENT === 'PreCompact') {
     ];
     fs.mkdirSync(nodePath.dirname(COMPACT_STATE()), { recursive: true });
     fs.writeFileSync(COMPACT_STATE(), lines.join('\n') + '\n');
-    try { (require('./hook-prelude.mts') as unknown as Prelude).sweepStale(nodePath.dirname(COMPACT_STATE()), 'COMPACT-STATE-'); } catch { /* no prelude: no sweep */ }
+    try { (require('./hook-prelude.mts') as Prelude).sweepStale(nodePath.dirname(COMPACT_STATE()), 'COMPACT-STATE-'); } catch { /* no prelude: no sweep */ }
   } catch { /* a snapshot that cannot be written never stands in the compaction's way */ }
   process.exit(0);
 }
@@ -1399,8 +1370,8 @@ if (IS_SKILL_CALL && skill) {
       let fd;
       try { fd = fs.openSync(file, 'r'); } catch { continue; }
       const buf = Buffer.alloc(4096);
-      const n = fs.readSync(fd, buf, 0, 4096, 0);
-      fs.closeSync(fd);
+      let n: number;
+      try { n = fs.readSync(fd, buf, 0, 4096, 0); } finally { fs.closeSync(fd); }
       head = (buf.toString('utf8', 0, n).split(/^---\s*$/m)[1] || '');
       break;
     }
@@ -1428,11 +1399,11 @@ if (IS_SKILL_CALL && skill) {
 const BUILTIN_REVIEW = { 'code-review': '/review-code', 'security-review': '/review-security' };
 type BuiltinReview = keyof typeof BUILTIN_REVIEW;
 // The copy and skillOverrides read live in the prelude (skillCopyState, shared with the scoring); no prelude skips the deny.
-const oursLoadable = (root: string, ours: string) => { try { return (require('./hook-prelude.mts') as unknown as Prelude).oursLoadable(root, ours); } catch { return false; } };
+const oursLoadable = (root: string, ours: string) => { try { return (require('./hook-prelude.mts') as Prelude).oursLoadable(root, ours); } catch { return false; } };
 if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, skill.trim().replace(/^\//, ''))) {
   const name = (skill.trim().replace(/^\//, '') as BuiltinReview);   // the hasOwnProperty test above
   let off = false;
-  try { off = (require('./hook-prelude.mts') as unknown as Prelude).partOff('guard-fresh-session-start', 'builtin-review'); } catch { /* no prelude: the part is on */ }
+  try { off = (require('./hook-prelude.mts') as Prelude).partOff('guard-fresh-session-start', 'builtin-review'); } catch { /* no prelude: the part is on */ }
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   if (!off && !skillHeads(root, name).some((f) => fs.existsSync(f)) && oursLoadable(root, BUILTIN_REVIEW[name].slice(1))) {
     global.BLOCK_DETAIL = { branch: 'builtin-review', skill: name };
@@ -1461,7 +1432,7 @@ function transcriptLines(each: (line: string) => void) {
   const size = fs.statSync(p).size;
   const fd = fs.openSync(p, 'r');
   try {
-    const dec = new ((require('string_decoder') as typeof import('string_decoder')).StringDecoder)('utf8');   // a chunk edge never splits a character
+    const dec = new StringDecoder('utf8');   // a chunk edge never splits a character
     let at = 0;
     let carry = '';
     while (at < size) {
@@ -1520,7 +1491,7 @@ function gatedStepHold() {
   } catch { return; }   // unreadable - never held
   if (!gated || !stepId || stopped) return;
   const key = String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_');
-  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-fresh-gated-${key}-${(stepId as string).replace(/[^\w-]/g, '_').slice(-40)}.denied`);
+  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-gated-${key}-${(stepId as string).replace(/[^\w-]/g, '_').slice(-40)}.denied`);
   if (fs.existsSync(marker)) {
     ledgerRow({ mode: 'probe', kind: 'gated-stop', reason: 'probe: a gated step ran after its once-deny with no stop', detail: { skill: name, after: prev } });
     return;
@@ -1564,7 +1535,7 @@ function autoModeStart() {
   const sid = String(payload.session_id || '');
   if (!sid || payload.agent_id || !AUTO_SKILL_RE.test(skill)) return null;
   let pre;
-  try { pre = (require('./hook-prelude.mts') as unknown as Prelude); } catch { return null; }   // no prelude: the run asks as it always has
+  try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return null; }   // no prelude: the run asks as it always has
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const flags = pre.modeFlags(typedLine());
   const current = pre.approvalStamp({ ...payload, cwd: root });
@@ -1617,7 +1588,7 @@ function acwIgnoredNote() {
     const ig = typeof fresh.compactWindowIgnored === 'function' ? fresh.compactWindowIgnored() : null;
     if (!ig || payload.agent_id) return '';
     const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-    const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-fresh-acw-${key}.said`);
+    const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-acw-${key}.said`);
     if (fs.existsSync(marker)) return '';
     fs.writeFileSync(marker, String(ig.seen));
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
@@ -1625,7 +1596,7 @@ function acwIgnoredNote() {
     // in git's spelling on every platform, so a Windows session reads the same path the docs and the user's own commands use
     // A user-scope file outside the project reads `~/`-relative, `/` on every platform too (audit 2026-10-20, the hooks
     // track's minor list: the account settings path printed whole, with the home folder's name and Windows separators).
-    const home = (require('os') as typeof import('os')).homedir();
+    const home = os.homedir();
     const fromHome = home ? nodePath.relative(home, ig.source) : '';
     const where = /^CLAUDE_CODE_/.test(ig.source) ? ig.source
       : rel && !rel.startsWith('..') && !nodePath.isAbsolute(rel) ? rel.split(nodePath.sep).join('/')
@@ -1638,11 +1609,11 @@ function acwIgnoredNote() {
 }
 // How long auto-run lasts here (hook-prelude.mts autoLasts); with no prelude, the session wording.
 const PROJECT_ROOT = () => process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-const lasts = () => { try { return (require('./hook-prelude.mts') as unknown as Prelude).autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
-const standingHere = () => { try { return (require('./hook-prelude.mts') as unknown as Prelude).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
+const lasts = () => { try { return (require('./hook-prelude.mts') as Prelude).autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
+const standingHere = () => { try { return (require('./hook-prelude.mts') as Prelude).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
 // Where the standing auto-run is held, for the run contract: this folder's own mode file, or - mode inheritance D3 - the member's it inherits.
 const standingFile = () => {
-  try { const i = require('./mode-settings.mts').autoRunInherited(PROJECT_ROOT(), process.env);
+  try { const i = (require('./mode-settings.mts') as typeof import('./mode-settings.mts')).autoRunInherited(PROJECT_ROOT(), process.env);
     if (i && i.held === 'own') return `${i.from}/.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1 - this folder inherits it`; } catch { /* the own file's wording */ }
   return '.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1';
 };
@@ -1700,13 +1671,13 @@ function firstExpansion() {
   if (EVENT !== 'UserPromptExpansion' || payload.agent_id || !BANNER_RE.test(skill)) return true;
   const sid = String(payload.session_id || '');
   let pre;
-  try { pre = (require('./hook-prelude.mts') as unknown as Prelude); } catch { return true; }
+  try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return true; }
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const runFile = sid ? pre.runMarkerFile(root, sid) : null;
   if (!runFile) return true;
   const file = nodePath.join(nodePath.dirname(runFile), nodePath.basename(runFile).replace(/^AUTO-RUN-/, 'AUTO-SAID-'));
   const id = String(payload.prompt_id || '').replace(/[^\w-]/g, '').slice(0, 64);
-  const key = id ? `id: ${id}` : `sha1: ${(require('node:crypto') as typeof import('node:crypto')).createHash('sha1').update(String(payload.prompt || typedLine())).digest('hex').slice(0, 12)}`;
+  const key = id ? `id: ${id}` : `sha1: ${createHash('sha1').update(String(payload.prompt || typedLine())).digest('hex').slice(0, 12)}`;
   try {
     if (fs.readFileSync(file, 'utf8').trim() === key && (id || Date.now() - fs.statSync(file).mtimeMs < SAID_FALLBACK_MS)) return false;
   } catch { /* none yet */ }
@@ -1731,7 +1702,7 @@ function leave() {
 function solveFlowLine() {
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   let state = 'absent';
-  try { state = (require('./hook-prelude.mts') as unknown as Prelude).skillCopyState(root, 'task-solve'); } catch { /* no prelude: none named */ }
+  try { state = (require('./hook-prelude.mts') as Prelude).skillCopyState(root, 'task-solve'); } catch { /* no prelude: none named */ }
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
   const file = state === 'on' || state === 'user-invocable-only'
     ? [nodePath.join(cfg, 'skills', 'task-solve', 'SKILL.md'), nodePath.join(root, '.claude', 'skills', 'task-solve', 'SKILL.md')].find((f) => fs.existsSync(f))
@@ -1851,8 +1822,7 @@ function lastUsage(tail = 512 * 1024) {
     const start = Math.max(0, size - tail);
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     let usage = null;
     for (const line of buf.toString('utf8').split('\n')) {
       // the usage above a compaction boundary is the pre-compaction context (audit 2026-10-10 C08)
@@ -1901,8 +1871,7 @@ function priorOrchestrationRun() {
     const start = Math.max(0, size - CHAIN_TAIL);
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     // A RUN is what the user typed: the slash route's `<command-name>` marker in a HUMAN turn's own
     // prompt. The marker as text anywhere else is not a run - measured 2026-09-15, 28 of 73 markers
     // in the corpus sat in tool results (a `sed` over a test file, a transcript dump), and one
@@ -1960,10 +1929,9 @@ function priorOrchestrationRun() {
 // question again.
 function compactNoteFile() {
   const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-fresh-compactnote-${key}.said`);
+  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compactnote-${key}.said`);
 }
 function chainedOfferFile() {
-  const os = require('os') as typeof import('os');
   const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
   return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-chained-${key}.offered`;
 }
@@ -1989,7 +1957,6 @@ function chainedOfferSpent() {
 // new question, because the number the offer is about has changed.
 const REOFFER_GROWTH = 1.5;
 function sizeOfferFile() {
-  const os = require('os') as typeof import('os');
   const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
   return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-size-${key}.offered`;
 }
@@ -2012,8 +1979,8 @@ function recordSizeOffer(ctx: number) {
 // State hygiene when an offer is written (hook-prelude.mts sweepStale, audit 2026-10-08 S9): offers past 7 days go.
 function sweepOffers() {
   try {
-    const pre = (require('./hook-prelude.mts') as unknown as Prelude);
-    if (typeof pre.sweepStale === 'function') pre.sweepStale(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), 'guard-fresh-');
+    const pre = (require('./hook-prelude.mts') as Prelude);
+    if (typeof pre.sweepStale === 'function') pre.sweepStale(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), 'guard-fresh-');
   } catch { /* no prelude: nothing swept */ }
 }
 

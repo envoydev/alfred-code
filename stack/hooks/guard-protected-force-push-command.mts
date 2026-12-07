@@ -2,8 +2,8 @@
 // PreToolUse gate: block a force-push or deletion of a protected branch (main / master /
 // develop). It is a deterministic, catastrophic, irreversible event - so it is enforced by a
 // hook with no prose copy to consult (the git preferences doc only prefers --force-with-lease), never left to
-// prose the model can skip. Reads the tool-call JSON on stdin; exit 2 blocks
-// (stderr fed back to the model), exit 0 allows.
+// prose the model can skip. Reads the tool-call JSON on stdin; a block goes through hook-prelude.mts askOrBlock - an
+// ask, or a deny where nobody can answer - and exits 2 only on a Cursor deny or park, or with no prelude; exit 0 allows.
 //
 // Scope is deliberately narrow - it fires ~never in normal work. The command is read by shell-writes.mts's
 // `gitText`, the one reader every git guard shares (2.1.6 seam review M3): a `git push` counts only as a COMMAND WORD
@@ -30,6 +30,7 @@
 import fs, { existsSync, realpathSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-protected-force-push.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -419,7 +420,6 @@ function readPreviousBranch(cwd: string): string | null
 // One HEAD per checkout: the nearest folder holding `.git` (a linked worktree's `.git` file is its own checkout).
 function checkoutOf(dir: string): string
 {
-    const path = require('path') as typeof import('path');
     let d = dir;
     for (let i = 0; i < 64; i++)
     {
