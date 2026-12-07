@@ -36,9 +36,10 @@ On any non-trivial diff, before committing or presenting, in order:
 5. **Ask.** No commit words from the user this conversation: name the paths (the scope derived fresh,
    `git diff HEAD --stat; git ls-files -o --exclude-standard`, which never moves the index) and anything still owed (a gate
    not run, a review skipped), then put ONE AskUserQuestion - after steps 1-4, since an answer given before the review ran
-   is void; a picked
+   is void once a file the commit takes in changed after it; a picked
    option is the receipt's `answered:` line. Words the user already typed for THIS commit skip it -
-   they are the `authorized:` line. The local commit takes the mark - it stays on this machine and
+   they are the `authorized:` line. So does a pick of theirs that approved this commit, a series holding it included,
+   before a review that changed no file - never ask for it again. The local commit takes the mark - it stays on this machine and
    `git reset --soft HEAD~1` undoes it; when the question names anything still owed, 'Show the diff first'
    takes the mark instead, listed first:
 

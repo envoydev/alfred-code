@@ -1432,6 +1432,23 @@ const proseFile = (file: unknown) => {
   return PROSE_EXTENSIONS.includes(extension);
 };
 const proseOnly = (files: string[]) => files.every(proseFile);
+// The files the commit takes in that changed after `at` - prose too, since the user's pick approved the whole diff - with
+// the receipt check's 2s slack; a file gone from the tree whose index stages a version of its own counts, its time unknown.
+function changedSince(at: number): string[] {
+  const set = commitSet();
+  let top = set.top;
+  try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
+  const out: string[] = [];
+  for (const rel of [...set.tracked.keys(), ...set.untracked]) {
+    let changed;
+    try { changed = fs.statSync(path.join(top, rel)).mtimeMs; } catch {
+      if (!stagedBlob(top, rel)) continue;
+      changed = Infinity;
+    }
+    if (changed > at + 2000) out.push(rel);
+  }
+  return out;
+}
 function editedAfterReview() {
   const set = commitSet();
   let top = set.top;
@@ -1594,13 +1611,16 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
       r.problem = `the answered: line names no option${answerHint()}`;
       return r;
     }
-    // The ask must come AFTER a review: a commit ask answered before any review ran consented on 'suite and format pass'
-    // alone, the review then running behind the answer (audit 2026-10-10, session a3d497f8). Judged only when the answer
-    // and a review are both in the transcript; a review that ran before the answer passes, a re-review after it too.
+    // A commit ask answered before any review ran consented on 'suite and format pass' alone, the review then running
+    // behind the answer (audit 2026-10-10, session a3d497f8). It stands while the commit is the diff the user approved: no
+    // file it takes in changed after the answer, so the review found nothing to fix. A file changed after it - a review
+    // fix - asks again (feedback 2026-12-07: a publish the user had approved asked again for its commit after a clean
+    // review). Judged only when the answer and a review are both in the transcript; a review before the answer passes.
     const at = answeredAt(answered);
     const reviews = transcriptScan().reviews.filter((t) => t > 0);
-    if (at && reviews.length && Math.min(...reviews) > at) {
-      r.problem = `the answered: ask (${answered.slice(0, 60)}) was answered before any review ran in this session - the commit ask comes after the review and names anything still owed; ask again now that the review has run`;
+    const changed = at && reviews.length && Math.min(...reviews) > at ? changedSince(at) : [];
+    if (changed.length) {
+      r.problem = `the answered: ask (${answered.slice(0, 60)}) was answered before any review ran in this session, and ${changed.slice(0, 3).join(', ')} changed after it - ask again, naming what changed since the user's pick`;
       return r;
     }
   } else {
