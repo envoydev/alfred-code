@@ -1,9 +1,10 @@
-// Behavior tests for stack/hooks/communication-reminder.js - the answer budget it injects, the correction streak it
-// names, the typed-answer note after an ask, and the Stop silence the 2026-10-20 ruling left (it never blocks).
+// Behavior tests for stack/hooks/communication-reminder.js - the answer budget it injects with the rules summary line,
+// the last-reply note, the correction streak and nudge, the typed-answer note and the idle-timeout marker after an ask,
+// the Stop silence the 2026-10-20 ruling left (it never blocks), the scoring, auto-run and guard-level mode lines, the
+// Modes ON message and the session status file.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -11,10 +12,8 @@ import { pathToFileURL } from 'node:url';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 import { isolateHookSuite, statusAccount } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
-const require = createRequire(import.meta.url);
+import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
-for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k]; // C19: the session's own stack env never decides a case
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'communication-reminder.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'answer-hook-'));
@@ -161,10 +160,9 @@ test('the SessionStart compaction route carries no note, and the table sentence 
 // The user's ruling 2026-10-20: the answer budget is the interaction rule's and is injected, never enforced - the
 // length cap and the em-dash block at Stop are gone. A Stop payload, wired by hand or by an old install, is silent.
 test('no Stop wiring, and a Stop payload is silent: no block, no output, whatever the answer holds', () => {
-    const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
-    const rows = manifest.hooks.filter((h: { file: string }) => h.file === path.basename(HOOK));
+    const rows = stackManifest.hooks.filter((h) => h.file === path.basename(HOOK));
     assert.ok(rows.length > 0, 'the hook is still wired for its other events');
-    assert.ok(!rows.some((h: { matcher: string }) => /@Stop$/.test(h.matcher)), 'no Stop row');
+    assert.ok(!rows.some((h) => /@Stop$/.test(h.matcher)), 'no Stop row');
     const dashes = WALL + ' \u2014 an em-dash \u2014 '.repeat(5);
     for (const [name, ask, text] of [['wall', 'did the build pass?', WALL], ['dash', 'status?', dashes], ['short', 'status?', SHORT]] as [string, string, string][]) {
         const r = run({ hook_event_name: 'Stop', transcript_path: transcript(name, ask, [{ type: 'text', text }]), last_assistant_message: text });
@@ -380,7 +378,7 @@ test('a task notice arriving as a prompt gets no budget and no correction row', 
 // Ruling S3 (2026-10-20): Claude Code closes an idle AskUserQuestion itself - `afkTimeoutMs` on the result and 'No
 // response after <N>s - the user may be away from keyboard' in its text. That is no answer: the hook writes the session's
 // timeout marker, one `ask-timeout` row and a note; an answered ask or a typed prompt clears the marker.
-test('S3: an ask the idle timeout closed is no answer - marker, row and note; an answer or a typed prompt clears it', () => {
+test('S3: an ask the idle timeout closed is no answer - marker, row and note; an answer or a typed prompt clears it', async () => {
     const logDir = fs.mkdtempSync(path.join(TMP, 's3-'));
     const env = { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: logDir };
     const sid = 's3-sess';
@@ -400,7 +398,7 @@ test('S3: an ask the idle timeout closed is no answer - marker, row and note; an
     assert.ok(fs.existsSync(marker));
     spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid, prompt: 'back - go on' }), encoding: 'utf8', env });
     assert.ok(!fs.existsSync(marker), 'a typed prompt clears it');
-    const prelude = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const prelude = await import('../stack/hooks/hook-prelude.mts');
     assert.strictEqual(prelude.askTimedOut({ answers: { a: 'b' } }), false, 'a human-resolved result has no afkTimeoutMs');
     assert.strictEqual(prelude.askTimedOut('Your questions have been answered: "a"="b".'), false);
 });
@@ -432,7 +430,7 @@ const ctxOf = (result: { stdout: string }) => JSON.parse(result.stdout).hookSpec
 const msgOf = (sid: string, text: string, env: NodeJS.ProcessEnv = {}, extra: Record<string, unknown> = {}) => JSON.parse(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid, ...extra }, { ...SCORING_CFG, ...env }).stdout).systemMessage;
 const prompt = (sid: string, text: string, env: NodeJS.ProcessEnv = {}) => ctxOf(run({ hook_event_name: 'UserPromptSubmit', prompt: text, session_id: sid }, { ...SCORING_CFG, ...env }));
 const said = (payload: Record<string, unknown>, env: NodeJS.ProcessEnv = {}) => run(payload, { ...SCORING_CFG, ...env }).stdout;
-const stateOf = () => { try { return fs.readFileSync(settingsLocal, 'utf8'); } catch { return null; } };   // the mode file (v2): null while none was written
+
 const scoringRows = (kind: string) => {
     const dir = path.join(ROOT, '.alfred', 'statistics', 'hook-blocks');
     let names = [];
@@ -449,10 +447,10 @@ const APPROVAL = path.join(ROOT, '.alfred', 'state', 'approvals', 'APPROVAL');
 const autoStamp = (sid: string) => { fs.mkdirSync(path.dirname(APPROVAL), { recursive: true }); fs.writeFileSync(APPROVAL, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\n`); };
 // mode commands v2 (stage 3): a scoring command writes the project's mode file, which every later session reads and which
 // outranks the launch env - so each test starts with none, and with the skill copy in place
-const rawMode = (_root?: string) => { try { return fs.readFileSync(settingsLocal, 'utf8'); } catch { return null; } };
-const modeOf = (_root?: string) => JSON.parse(String(rawMode()));
-const putRawMode = (_root: string, text: string) => { fs.mkdirSync(path.dirname(settingsLocal), { recursive: true }); fs.writeFileSync(settingsLocal, text); };
-const putMode = (root: string, obj: unknown) => putRawMode(root, JSON.stringify(obj));
+const rawMode = () => { try { return fs.readFileSync(settingsLocal, 'utf8'); } catch { return null; } };
+const modeOf = () => JSON.parse(String(rawMode()));
+const putRawMode = (text: string) => { fs.mkdirSync(path.dirname(settingsLocal), { recursive: true }); fs.writeFileSync(settingsLocal, text); };
+const putMode = (obj: unknown) => putRawMode(JSON.stringify(obj));
 const clearMode = () => fs.rmSync(settingsLocal, { force: true });
 const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const switchFileOf = (sid: string) => path.join(ROOT, '.alfred', 'state', 'sessions', `SCORING-${sid}`);
@@ -471,7 +469,7 @@ test('scoring: all four keys unset read the catalog defaults - on, level 80, rou
     assert.ok(prompt('a1b', 'plan it').endsWith(` scoring: on (level 80, rounds 3, env)${PLAN_LINE}`));
     assert.ok(prompt('a1b', 'plan it', { ALFRED_CODE_SCORING_OUTPUTS: '' }).endsWith(` scoring: on (level 80, rounds 3, env)${PLAN_LINE}`), 'set empty: unset, plan files only');
     assert.strictEqual(msgOf('a1b', 'plan it'), 'Modes ON: scoring (level 80 rounds 3)');
-    assert.strictEqual(stateOf(), null, 'the default writes no mode file');
+    assert.strictEqual(rawMode(), null, 'the default writes no mode file');
 });
 test('mode command: scoring on writes the mode file and says the [mode] line; off writes 0 (AC7)', () => {
     const on = JSON.parse(said({ hook_event_name: 'UserPromptSubmit', prompt: `${SCORING} on`, session_id: 'a2' }, OFF));
@@ -501,7 +499,7 @@ test('mode command: a bare scoring command reports and writes nothing; anything 
     for (const text of [`${SCORING} yes`, `${SCORING} on now`, `${SCORING} on off`, `${SCORING} /task-solve x`, `go ${SCORING} on`, `what does \`${SCORING} on\` do`,
         `${AUTO_CMD} on`, '/alfred-code:mode:auto-compact on', '/alfred-code:mode:scoring-x on'])
         assert.doesNotMatch(prompt('a5', text, OFF), /scoring: on|\[mode\]/, text);
-    assert.strictEqual(stateOf(), null);
+    assert.strictEqual(rawMode(), null);
 });
 test('mode command: scoring where the scoring skill cannot be used writes nothing and says why', () => {
     fs.rmSync(SKILL_COPY, { recursive: true });
@@ -513,7 +511,7 @@ test('mode command: scoring where the scoring skill cannot be used writes nothin
     try { assert.ok(prompt('a7', `${SCORING} on`, ON).startsWith('[mode] scoring is not available here: the scoring skill is switched off in this project\n')); }
     finally { clearOverride(); }
     assert.ok(prompt('a7', `${SCORING} on`, { ...ON, ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:scoring' }).startsWith('[mode] scoring is not available here: a scoring hook is switched off\n'));
-    assert.strictEqual(stateOf(), null, 'no mode written');
+    assert.strictEqual(rawMode(), null, 'no mode written');
 });
 test('scoring: a mode command line is no stack; a stacked request still is (AC7)', () => {
     assert.doesNotMatch(prompt('a5b', `${SCORING} on`), /scoring: stacked/);
@@ -550,7 +548,7 @@ test('scoring: a typed stack with the switch off injects the stacked line; the n
         assert.ok(prompt('c1', t, OFF).endsWith(` ${STACKED}`), t);
     for (const t of ['what does `/mode-output-scoring` do', '> /mode-output-scoring x'])
         assert.doesNotMatch(prompt('c1', t, OFF), /scoring:/, t);
-    assert.strictEqual(stateOf(), null, 'a stack writes no mode');
+    assert.strictEqual(rawMode(), null, 'a stack writes no mode');
 });
 test('scoring: the bare name in a question is talk - only the slash form or a usage word stacks it (final review 4)', () => {
     assert.doesNotMatch(prompt('c2', 'why did mode-output-scoring not run?'), /scoring: stacked for this request/);
@@ -582,7 +580,7 @@ test('scoring: a payload with agent_id, a harness prompt, and the switch at 0 - 
     assert.ok(!said({ hook_event_name: 'UserPromptSubmit', prompt: `<task-notification>done</task-notification> ${SCORING} on`, session_id: 'd1' }).includes('scoring:'));
     assert.doesNotMatch(prompt('d1', 'plain', OFF), /scoring:/);
     assert.strictEqual(msgOf('d1', 'plain', OFF), undefined);
-    assert.strictEqual(stateOf(), null);
+    assert.strictEqual(rawMode(), null);
 });
 test('scoring: a v1 session file left behind is not read and leaves no row', () => {
     fs.mkdirSync(path.dirname(switchFileOf('d2')), { recursive: true }); fs.writeFileSync(switchFileOf('d2'), 'garbage');
@@ -653,7 +651,7 @@ test('ON line: auto-compact is listed for the variable, auto-run and a typed on;
     assert.strictEqual(msgOf('p1', `${COMPACT} on`, OFF), 'Modes ON: auto-compact', 'on the very prompt that types it, before the write');
     assert.strictEqual(msgOf('p1', `${COMPACT} on`, { ...OFF, ALFRED_CODE_HOOKS_OFF: 'guard-fresh-session-start' }), undefined, 'the writer is off: nothing is stored');
     assert.strictEqual(msgOf('p1', `${COMPACT} off`, { ...OFF, ALFRED_CODE_AUTO_COMPACT: '1' }), undefined, 'the typed off, before the write');
-    putMode(ROOT, { env: { ALFRED_CODE_AUTO_COMPACT: '1' } });
+    putMode({ env: { ALFRED_CODE_AUTO_COMPACT: '1' } });
     assert.strictEqual(msgOf('p3', 'next', OFF), 'Modes ON: auto-compact', 'every session reads the mode file');
     assert.ok(!fs.existsSync(path.join(ROOT, '.alfred', 'state', 'sessions', 'AUTO-COMPACT-p1')), 'no session file');
 });
@@ -665,14 +663,16 @@ test('ON line: with the start hook switched off a typed on claims no auto-run, s
     assert.strictEqual(msgOf('r92', `${AUTO_CMD} on`, startOff), 'Modes ON: auto-run, auto-compact', 'a live stamp still reads');
     clearStamp();
 });
-test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists auto-run and carries its line', () => {
+test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists auto-run and carries its line', async () => {
     const real = path.dirname(HOOK);
     const dir = fs.mkdtempSync(path.join(TMP, 'old-prelude-'));
     ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(HOOK, path.join(dir, 'communication-reminder.js'));
-    for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts'])
-        fs.writeFileSync(path.join(dir, name), `module.exports = require(${JSON.stringify(path.join(real, name))});\n`);
+    for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts']) {
+        fs.writeFileSync(path.join(dir, name), `export * from ${JSON.stringify(pathToFileURL(path.join(real, name)).href)};\n`);
+        assert.ok(Object.keys(await import(pathToFileURL(path.join(dir, name)).href)).length > 0, `the ${name} stand-in loads`);
+    }
     const realPrelude = path.join(real, 'hook-prelude.mts');
-    const kept = Object.keys(require(realPrelude)).filter((name) => name !== 'autoRunFor');
+    const kept = Object.keys(await import(pathToFileURL(realPrelude).href)).filter((name) => name !== 'autoRunFor');
     fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), `export { ${kept.join(', ')} } from ${JSON.stringify(pathToFileURL(realPrelude).href)};\n`);
     clearStamp();
     autoStamp('e7');
@@ -813,16 +813,16 @@ test('T5 scoring at the prompt', () => {
 // mode commands v2 (stage 3, Task 6): scoring writes the mode block; the level rides the command
 // ---------------------------------------------------------------------------------------------
 test('v2 scoring on 75: both keys stored, the line and the ON line say the level', () => { seedSkillCopy(); const m = outOf('s1', '/alfred-code:mode:scoring on 75');
-    assert.deepStrictEqual(pick(modeOf(ROOT).env, ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL']), { ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '75' });
+    assert.deepStrictEqual(pick(modeOf().env, ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL']), { ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '75' });
     assert.match(lineOf(m), /^\[mode\] scoring is ON \(level 75, rounds 3\)$/); assert.match(m.systemMessage, /Modes ON: .*scoring \(level 75 rounds 3\)/); });
 test('v2 scoring off 85, then on: off at 85 kept, then on at 85', () => { assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring off 85')), /^\[mode\] scoring is OFF \(level 85, rounds 3 kept\)$/);
     assert.match(lineOf(outOf('s2', '/alfred-code:mode:scoring on')), /^\[mode\] scoring is ON \(level 85, rounds 3\)$/); });
-for (const n of ['59', '101']) test(`v2 scoring on ${n}: nothing changes`, () => { const before = rawMode(ROOT);
-    assert.strictEqual(lineOf(outOf('s1', `/alfred-code:mode:scoring on ${n}`)), '[mode] the level is a whole number from 60 to 100 - nothing changed'); assert.strictEqual(rawMode(ROOT), before); });
-for (const n of ['60', '100']) test(`v2 scoring on ${n} is stored`, () => { outOf('s1', `/alfred-code:mode:scoring on ${n}`); assert.strictEqual(modeOf(ROOT).env.ALFRED_CODE_SCORING_LEVEL, n); });
-test('v2 the level is stored canonical, a number past the range is refused', () => { outOf('s1', '/alfred-code:mode:scoring on 080'); assert.strictEqual(modeOf(ROOT).env.ALFRED_CODE_SCORING_LEVEL, '80');
-    outOf('s1', '/alfred-code:mode:scoring on 0075'); assert.strictEqual(modeOf(ROOT).env.ALFRED_CODE_SCORING_LEVEL, '75');
-    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on 99999999999999999999')), /nothing changed$/); assert.strictEqual(modeOf(ROOT).env.ALFRED_CODE_SCORING_LEVEL, '75'); });
+for (const n of ['59', '101']) test(`v2 scoring on ${n}: nothing changes`, () => { const before = rawMode();
+    assert.strictEqual(lineOf(outOf('s1', `/alfred-code:mode:scoring on ${n}`)), '[mode] the level is a whole number from 60 to 100 - nothing changed'); assert.strictEqual(rawMode(), before); });
+for (const n of ['60', '100']) test(`v2 scoring on ${n} is stored`, () => { outOf('s1', `/alfred-code:mode:scoring on ${n}`); assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_LEVEL, n); });
+test('v2 the level is stored canonical, a number past the range is refused', () => { outOf('s1', '/alfred-code:mode:scoring on 080'); assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_LEVEL, '80');
+    outOf('s1', '/alfred-code:mode:scoring on 0075'); assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_LEVEL, '75');
+    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on 99999999999999999999')), /nothing changed$/); assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_LEVEL, '75'); });
 const ROUNDS_LINE = '[mode] the rounds are a whole number from 1 to 10 - nothing changed';
 test('v2 scoring on 90 3: level and rounds stored, the line and the next prompt say both', () => { seedSkillCopy(); const m = outOf('s1', '/alfred-code:mode:scoring on 90 3');
     assert.deepStrictEqual(pick(modeOf().env, ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS']), { ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '90', ALFRED_CODE_SCORING_ROUNDS: '3' });
@@ -849,12 +849,12 @@ test('v2 a new session reads the mode with no command typed in it', () => { outO
 test('v2 no switch file is written, and one left by v1 is not read', () => { outOf('s1', '/alfred-code:mode:scoring off'); assert.ok(!fs.existsSync(switchFileOf('s1')));
     outOf('s1', '/alfred-code:mode:scoring on'); fs.mkdirSync(path.dirname(switchFileOf('s3')), { recursive: true }); fs.writeFileSync(switchFileOf('s3'), 'off\n');
     assert.match(outOf('s3', 'hello').systemMessage, /scoring/); });
-test('v2 scoring where the copy is absent: the not-available line, nothing written', () => { removeSkillCopy(); const before = rawMode(ROOT);
-    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on 75')), /^\[mode\] scoring is not available here: /); assert.strictEqual(rawMode(ROOT), before); });
-test('v2 a failed save says why', () => { putRawMode(ROOT, '{ bad'); assert.strictEqual(lineOf(outOf('s1', '/alfred-code:mode:scoring on')), '[mode] scoring could not be saved: the file is not valid JSON - nothing changed'); });
-test('v2 the ON line: auto-compact for either cause, with the window when it is known', () => { putMode(ROOT, { env: { ALFRED_CODE_AUTO_COMPACT: '1' }, modelSettings: { [MODEL]: { autoCompactWindow: 400000 } } });
+test('v2 scoring where the copy is absent: the not-available line, nothing written', () => { removeSkillCopy(); const before = rawMode();
+    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on 75')), /^\[mode\] scoring is not available here: /); assert.strictEqual(rawMode(), before); });
+test('v2 a failed save says why', () => { putRawMode('{ bad'); assert.strictEqual(lineOf(outOf('s1', '/alfred-code:mode:scoring on')), '[mode] scoring could not be saved: the file is not valid JSON - nothing changed'); });
+test('v2 the ON line: auto-compact for either cause, with the window when it is known', () => { putMode({ env: { ALFRED_CODE_AUTO_COMPACT: '1' }, modelSettings: { [MODEL]: { autoCompactWindow: 400000 } } });
     assert.match(outOf('s1', 'hello', {}, { transcript_path: transcriptFor(MODEL) }).systemMessage, /^Modes ON: .*auto-compact \(at 400k\)$/);
-    putMode(ROOT, { env: { ALFRED_CODE_AUTO_COMPACT: '1' } }); assert.match(outOf('s1', 'hello').systemMessage, /auto-compact$/); });
+    putMode({ env: { ALFRED_CODE_AUTO_COMPACT: '1' } }); assert.match(outOf('s1', 'hello').systemMessage, /auto-compact$/); });
 
 // the guard level (guard prompt classes, 2026-12-03): /alfred-code:mode:guard-level high|medium|low saves ALFRED_CODE_GUARD_LEVEL
 const GUARD_LEVEL = '/alfred-code:mode:guard-level';
@@ -866,21 +866,21 @@ test('guard level: low and high write the key and say the [mode] line', () => {
     assert.strictEqual(modeOf().env[GUARD_KEY], 'high');
 });
 test('guard level: medium removes the key, the default, and keeps the user\'s other env key', () => {
-    putMode(ROOT, { env: { [GUARD_KEY]: 'low', MY_KEY: 'keep' } });
+    putMode({ env: { [GUARD_KEY]: 'low', MY_KEY: 'keep' } });
     assert.strictEqual(lineOf(outOf('gl2', `${GUARD_LEVEL} medium`)), '[mode] guard level is MEDIUM');
     assert.deepStrictEqual(modeOf().env, { MY_KEY: 'keep' });
 });
 test('guard level: a word other than the three changes nothing', () => {
-    putMode(ROOT, { env: { [GUARD_KEY]: 'low' } });
+    putMode({ env: { [GUARD_KEY]: 'low' } });
     const before = rawMode();
     assert.strictEqual(lineOf(outOf('gl3', `${GUARD_LEVEL} loud`)), '[mode] the guard level is high, medium or low - nothing changed');
     assert.strictEqual(lineOf(outOf('gl3', `${GUARD_LEVEL} on`)), '[mode] the guard level is high, medium or low - nothing changed');
     assert.strictEqual(rawMode(), before);
 });
-test('guard level: the loader carries the saved key into a hook env', () => {
+test('guard level: the loader carries the saved key into a hook env', async () => {
     outOf('gl4', `${GUARD_LEVEL} low`);
     const env: Record<string, string | undefined> = { CLAUDE_PROJECT_DIR: ROOT };
-    (require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).applyVariables(ROOT, env);
+    (await import('../stack/hooks/layout.mts')).applyVariables(ROOT, env);
     assert.strictEqual(env[GUARD_KEY], 'low');
 });
 test('guard level: the next prompt reads the saved level, and the Modes ON line lists it unless medium', () => {

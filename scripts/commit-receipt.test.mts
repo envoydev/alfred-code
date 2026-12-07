@@ -15,6 +15,7 @@ const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-c
 const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-receipt-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 // the session ran a review: the guard refuses a VERIFIED receipt with none since 2026-10-22
 // and the user typed each quote the receipts below carry: an authorized: quote counts only as the user's own words (C3)
 const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });
