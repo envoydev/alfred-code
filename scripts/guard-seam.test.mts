@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
-isolateHookSuite();
+isolateHookSuite({ ownTmp: true }); // TMP below and the hooks' temp state sit in a dir the suite removes after the run
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 // The shell-writes.mts and hook-prelude.mts loads stay at the places that read them.

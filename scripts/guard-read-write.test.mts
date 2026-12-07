@@ -8,7 +8,6 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite, legacyBlock, verdictOf } from './hook-test-env.mts';
@@ -16,8 +15,8 @@ import { isolateHookSuite, legacyBlock, verdictOf } from './hook-test-env.mts';
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-// The shell-writes.mts loads stay lazy, at the cases that read it.
-const require = createRequire(import.meta.url);
+// shell-writes.mts loads hook-prelude.mts, which applies the stack's variables as it loads: the two cases that read it
+// import it there, after the env lines above.
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const READ = path.join(HOOKS, 'guard-read-whole-file.js');
@@ -217,8 +216,8 @@ test('guard-read-whole-file: an oversized binary or minified file is answered wi
 });
 
 test('audit 2026-10-08: a screenshot Read and a PDF Read naming its pages pass; any extension case is gated', () => {
-  // The issue-diagnoser reads a screenshot, and a rendered image costs its pixels (at most 4,784 visual tokens,
-  // platform.claude.com/docs/en/build-with-claude/vision) - every PNG over 60KB was blocked, and so was a paged PDF.
+  // The issue-diagnoser reads a screenshot, and a rendered image costs visual tokens by its pixel dimensions (at most
+  // 4,784, platform.claude.com/docs/en/build-with-claude/vision) - every PNG over 60KB was blocked, and so was a paged PDF.
   const dir = fs.mkdtempSync(path.join(TMP, 'shots-'));
   const read = (file_path: string, extra: Payload = {}) => run(READ, { tool_name: 'Read', tool_input: { file_path, ...extra } }).status;
   for (const name of ['shot.png', 'photo.JPG', 'anim.gif', 'pic.webp']) {
@@ -324,7 +323,7 @@ test('guard-cross-project-write: a comment is not shell - an apostrophe in one n
   assert.equal(xp(`echo \${#X} > ${path.join(other, 'f.txt')}`), 2, 'a length expansion is no comment');
 });
 
-test('guard-cross-project-write: a PowerShell <# #> block comment ends at #>, and blanking never hides more than base did', () => {
+test('guard-cross-project-write: a PowerShell <# #> block comment ends at #>, and blanking never hides more than base did', async () => {
   // Review A, M1: a `#` after `<` started a line comment, so `<# note #> echo x > <outside>` lost its redirect on the
   // PowerShell route (denied at base). A block comment is blanked as its own span; a `#` after `<` starts no line comment.
   const other = fs.mkdtempSync(path.join(TMP, 'projD-'));
@@ -336,7 +335,7 @@ test('guard-cross-project-write: a PowerShell <# #> block comment ends at #>, an
   assert.equal(ps(`<# it's a note > ${target} #>\necho ok`), 0, 'a redirect INSIDE the block comment writes nothing');
   // Bash ANSI-C quoting: `$'it\'s # x'` is ONE quoted word, so the `#` in it starts no comment - the command
   // reaches the quote parse exactly as it did at base, nothing blanked.
-  const { scanShell } = require('../stack/hooks/shell-writes.mts') as typeof import('../stack/hooks/shell-writes.mts');
+  const { scanShell } = await import('../stack/hooks/shell-writes.mts');
   const ansi = `echo $'it\\'s # x' > ${target}`;
   assert.strictEqual(scanShell(ansi).command, ansi, 'an ANSI-C string blanks nothing');
 });
@@ -351,10 +350,10 @@ test('guard-read-whole-file: a shell write to any delivery surface devops-conven
     assert.doesNotMatch(announce(`printf x > ${target}`, sid()), /devops-conventions\.md/, target);
 });
 
-test('the Git Bash mount-path translation has ONE home, shell-writes.mts, which every path-resolving guard requires (2.1.5 M8)', () => {
+test('the Git Bash mount-path translation has ONE home, shell-writes.mts, which every path-resolving guard requires (2.1.5 M8)', async () => {
   // It was inlined in five guards and pinned as a shared rule on the premise that 'each hook is a standalone
   // file with no shared module' - shell-writes.mts, hook-prelude.mts and hidden-chars.mts are exactly such modules.
-  const sw = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
+  const sw = await import('../stack/hooks/shell-writes.mts');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/c/Users/a/x.ts', 'win32')), 'C:\\Users\\a\\x.ts', 'a drive mount');
   assert.strictEqual(path.win32.normalize(sw.nativePath('/cygdrive/d/work', 'win32')), 'D:\\work', 'a Cygwin mount');
   assert.strictEqual(sw.nativePath('/c/Users/a', 'darwin'), '/c/Users/a', 'off Windows the spelling is a real POSIX path');
@@ -660,7 +659,9 @@ test('deep review: the whole-file threshold is 400 lines, and the range cap bind
   assert.equal(shellAt(dir, 'cat f400.ts', sid()).status, 0, 'the shell route at the line');
   assert.equal(shellAt(dir, 'cat f401.ts', sid()).status, 2, 'and one over');
   const r = readAt(path.join(dir, 'f401.ts'), undefined, undefined, sid());
-  assert.ok(r.stderr.length < 900, `the whole-file denial stays short: ${r.stderr.length} chars`);
+  // The denial quotes the file's path, as long as the temp dir it sits in, so the bound counts the text around it.
+  const said = r.stderr.split(path.join(dir, 'f401.ts')).join('');
+  assert.ok(said.length < 680, `the whole-file denial stays short: ${said.length} chars besides the path`);
 });
 
 // Audit 2026-10-20 H7: a find naming ONE file by a literal name skipped the sweep gate and then the size gate - `find src
