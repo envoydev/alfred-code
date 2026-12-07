@@ -1,7 +1,8 @@
 // The installer under the Node floor: every action (install, update and uninstall alike) prints the floor line and
 // stops before it writes anything, so an install stays as it was, and the entry checks the floor before it requires
-// any other module, since those modules become TypeScript a Node under the floor cannot load. The version is handed in
-// through the `io` seam, or faked in a spawned entry by a preload.
+// any other module, since those modules are TypeScript, which a Node without type stripping cannot load (Node's
+// 'Modules: TypeScript' page names the release that turned it on). The version is handed in through the `io` seam, or
+// faked in a spawned entry by a preload.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
