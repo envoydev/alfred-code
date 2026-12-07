@@ -111,6 +111,15 @@ test('a snapshot with no RELEASE-SOURCE and no git compares from its plugin vers
     assert.match(out, /^modified\tstack\/skills\/csharp\/SKILL\.md$/m);
 });
 
+// No RELEASE-SOURCE, git HEAD or version tag: no head to compare, so the refresh-only signal, never a request for '<sha>...undefined'.
+test('a snapshot with no head revision is compare-unreachable and reads no compare', () => {
+    const { snap, stampFile, fixtureFile } = makeDirs({ stamp: 'sha: aaa111\nversion: 0.2.60\n', releaseSource: null, fixture: FIXTURE });
+    const { out, code } = run(['--snapshot', snap, '--stamp', stampFile, '--fixture', fixtureFile]);
+    assert.strictEqual(code, 3, out);
+    assert.match(out, /^compare-unreachable$/m);
+    assert.doesNotMatch(out, /^modified\t/m, 'the fixture stands in for the API and is never read');
+});
+
 // The commands branch on exit 2 = no-stamp; a usage error must never masquerade as that signal.
 test('usage error exits 1 and prints no signal line', () => {
     const { out, code } = run([]);

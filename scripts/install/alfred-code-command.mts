@@ -5,8 +5,7 @@
 // and removes the twin-parity tax: a bug gets fixed once, a flag gets added once, and a Windows
 // path is the same code path as a macOS one rather than a second implementation of it.
 //
-// This file is the ORDER and nothing else. Every decision lives in a layer module beside it, every
-// side effect arrives as an injected function, and the sequence below is the shell's own - the one
+// This file holds the ORDER: the sequence below is the shell's own - the one
 // property a rewrite must not quietly change, because each step depends on what the previous one
 // left on disk (the plugins are enabled before the copied files they replace are pruned; the stamp
 // is written after every copy step, so it only ever names a revision that fully landed).
@@ -20,6 +19,7 @@ import nodeFloor from './node-floor.js';
 import fs from 'node:fs';
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -76,7 +76,11 @@ import { RUN_SESSION_FILE, SESSION_ENV } from './run-session-constants.mts';
 import { readJson, formatOf, stringifyLike } from './json-file.mts';
 import { envMigrations } from './env-migrations.mts';
 import { BRAND, marketOf, movedCatalog } from './brand.mts';
-import { envOf, hookDisabled } from '../../stack/hooks/hook-prelude.mts';
+import { blockingStdio, envOf, hookDisabled } from '../../stack/hooks/hook-prelude.mts';
+import * as layout from '../../stack/hooks/layout.mts';
+import { computeClosure } from '../stack-select-command.mts';
+import { rewriteOwnLine } from '../git-hygiene-command.mts';
+import { findFiles } from '../agents-md-check-command.mts';
 
 const { nodeFloorLine } = nodeFloor;
 const require = createRequire(import.meta.url);
@@ -160,11 +164,12 @@ type MainIo = { out: (s: string) => unknown, err: (s: string) => unknown, nodeVe
 type PickLists = { skills: string[], agents: string[] };
 type SecretsRecord = { by: string | null, fresh?: boolean };
 type UnpickedKeepOptions = { picked: ReturnType<typeof stampLayer.readPicked>, records: Records, skillsDir: string, agentsDir: string, renamed: Manifest['renamed'], seat: Parameters<typeof ownSeatFile>[0] };
-type UninstallOptions = { dataInfo: DataInfo, projectRoot: string, claudeDir: string, configDir: string, accountFile: string, accountUnread: boolean, backupDirs: string[], env: Env, hasClaude: boolean, claudeBroken: string | null, cli: Cli, readRaw: () => string, readMarkets: () => unknown[], instructionsSeed?: string | undefined, log: Log, note: Log, err: (s: string) => unknown, failures: () => number };
+type UninstallStamp = { file: string, ledger: Ledger };
+type UninstallOptions = { stamp: UninstallStamp, dataInfo: DataInfo, projectRoot: string, claudeDir: string, configDir: string, accountFile: string, accountUnread: boolean, backupDirs: string[], env: Env, hasClaude: boolean, claudeBroken: string | null, cli: Cli, readRaw: () => string, readMarkets: () => unknown[], instructionsSeed?: string | undefined, log: Log, note: Log, err: (s: string) => unknown, failures: () => number };
 type DroppedByDropOptions = { kept: string[], closed: string[], stackListing: Effective, sourceDir: string, drop: string[], routes: Routes, market: string, log: Log };
 type LiftOptions = { sourceDir: string, stampFile: string | null, legacyUnstamped?: boolean, claudeDir: string, scope: string, ledger?: Ledger | null, memory?: string | null, writerFollows?: boolean, log: Log, note: Log };
 
-export const USAGE = `alfred-code - install or update the Claude Code stack into a project.
+const USAGE = `alfred-code - install or update the Claude Code stack into a project.
 
 Usage: node ${path.basename(ENTRY_FILE)} <install|update|uninstall> [flags]
 
@@ -179,7 +184,7 @@ What each flag does is documented where it is set: the guided /alfred-code:init,
 :configure and :validate commands (setup-plugin/commands/) name every flag they pass inline, and
 the repo's AGENTS.md covers the install surface end to end.`;
 
-export const { CORE_DEP_PLUGINS } = plugins;
+const { CORE_DEP_PLUGINS } = plugins;
 // D1: the frozen twins are gone; the setting that chose them refuses.
 const SHELL_SEED_RETIRED = 'the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer';
 // permissions.deny, the Read-tool half of the credential gate. A bare name matches at any depth (gitignore semantics,
@@ -213,7 +218,7 @@ const browserDenyShipped = (dir: string): string[] => ['chrome', 'msedge', 'fire
 // R10: every deny entry a release has written into a project's settings besides the seat denies - the
 // ledger removes no other, since a stamp is project text. A release that stops writing one keeps it here.
 export const SHIPPED_DENY = [...SECRET_DENY, ...memoryDenyShipped(path.join(import.meta.dirname, '..', '..')), ...browserDenyShipped(path.join(import.meta.dirname, '..', '..'))];
-export const RETIRED_DENY = [
+const RETIRED_DENY = [
     'Read(~/.claude/settings.json)', 'Read(~/.claude/settings.local.json)',
     'Read(~/.claude-*/settings.json)', 'Read(~/.claude-*/settings.local.json)',
 ];
@@ -229,7 +234,7 @@ const NAV_CONTEXT = 'navigation-context.yml';
 // from its own root - so the copy route ships them and the plugin route removes them with the hooks.
 // shell-guards.js and file-guards.js are the dispatchers the copy route wires for the picked shell and file guards (no catalog row).
 export const HOOK_MODULES = ['hook-prelude.mts', 'asked-calls.mts', 'fresh-session.mts', 'shell-writes.mts', 'hidden-chars.mts', 'forge.mts', 'forge-lexicon.json', 'shell-guards.js', 'shell-guards-command.mts',
-    'file-guards.js', 'file-guards-command.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'forge-session-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts'];
+    'file-guards.js', 'file-guards-command.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'rules-session-read.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'forge-session-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts'];
 // The one rule copy.stampDocsRoot rewrites in place, after copyLibrary already hashed it - its
 // bare name, matching a copyLibrary/stamp key (no .md).
 const DOCS_ROOT_RULE = 'alfred-docs-root';
@@ -301,15 +306,18 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
     }
     // R10: uninstall reads the stamp's ledger and nothing else - no stamp, or one from before the
     // ledger, is refused here, before any call is made or anything is written.
+    let uninstallStamp: UninstallStamp | null = null;
     if (args.action === 'uninstall')
     {
         const stamped = stampLayer.stampFiles({ projectRoot }).read;
         if (!stamped) { err(`error: no alfred-code install here - ${claudeDir} holds no stamp, so there is nothing to uninstall\n`); return 1; }
-        if (!stampLayer.readLedger(stamped))
+        const ledger = stampLayer.readLedger(stamped);
+        if (!ledger)
         {
             err('error: this install\'s stamp predates the install ledger, so what the stack wrote here cannot be told apart from what you did - run /alfred-code:update once (it records the ledger), then uninstall\n');
             return 1;
         }
+        uninstallStamp = { file: stamped, ledger };
     }
     const mcpFile = path.join(projectRoot, '.mcp.json');
     // THE DATA ROOT (stack/mcp/data-root.mts): the one folder this run lays the project's data under - the docs, the hooks'
@@ -378,8 +386,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
     let marketSeen: Ctx['marketSeen'] = { listing: [], marketplaces: [] };
     let rawListing: string | null = null;
 
-    if (args.action === 'uninstall')
-        return runUninstall({ dataInfo, projectRoot, claudeDir, configDir, accountFile, accountUnread, backupDirs, env, hasClaude, claudeBroken, cli, readRaw, readMarkets, instructionsSeed: args.instructionsSeed, log, note, err, failures: () => failures });
+    if (uninstallStamp)
+        return runUninstall({ stamp: uninstallStamp, dataInfo, projectRoot, claudeDir, configDir, accountFile, accountUnread, backupDirs, env, hasClaude, claudeBroken, cli, readRaw, readMarkets, instructionsSeed: args.instructionsSeed, log, note, err, failures: () => failures });
 
     try
     {
@@ -561,7 +569,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             agentRecord = agentFolders.apply({ projectRoot, claudeDir, scope: args.scope, log, rt: rt as unknown as AgentFoldersRt,
                 told: stampFile ? stampLayer.readToldTracked(stampFile) : [], created: stampFile ? stampLayer.readCreatedDirs(stampFile) : [] }, { versioning: early });
         }
-        const homes = Object.fromEntries(KINDS.map((k) => [k, links.homeOf(projectRoot, k, { rt, write: writes })])) as Homes;
+        const homes: Homes = { skills: links.homeOf(projectRoot, 'skills', { rt, write: writes }), agents: links.homeOf(projectRoot, 'agents', { rt, write: writes }) };
         // What this run's writers add, update, remove or keep as the user's own (report.mts), and the user's-file lines already said.
         const report = createReport();
         const said = new Set<string>();
@@ -718,7 +726,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             // A deny row an older install left stands for 'never picked' until this run removes it - a seat an --add
             // REQUIRES is taken with it (the add is the user's newest word); the closure over the kept
             // picks still leaves a denied seat out.
-            const addSeats = new Set<string | null>(graph.catalog && args.add.length ? (require('../stack-select-command.mts') as typeof import('../stack-select-command.mts')).computeClosure(graph, {
+            const addSeats = new Set<string | null>(graph.catalog && args.add.length ? computeClosure(graph, {
                 skills: args.add.filter((l) => l.startsWith('skill ')).map((l) => l.slice(6)), agents: args.add.filter((l) => l.startsWith('agent ')).map((l) => l.slice(6)),
                 rules: args.add.filter((l) => l.startsWith('rule ')).map((l) => l.slice(5)), mcps: [], plugins: [],
             }).agents : []);
@@ -984,7 +992,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             if (nvmLine) log(`  ${nvmLine}`);
         }
         if (args.action === 'install' || args.action === 'update') for (const line of [ctx.report.line(TOP_REL), ...(ctx.report.changedSessionItems() ? [NEW_SESSION_LINE] : [])]) log(line);
-        return failures ? 0 : 0;   // fail-soft by design: a step that failed is REPORTED, never fatal
+        return 0;   // fail-soft by design: a step that failed is REPORTED, never fatal
     }
     catch (e)
     {
@@ -994,7 +1002,6 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
     finally { source.cleanup(); }
 }
 
-// The shell's own order. Every step depends on what the one before it left on disk.
 // The clone's own exclude file, when the project is a git checkout - a re-include there follows a rename too.
 function excludeFileOf(ctx: Ctx): string[]
 {
@@ -1006,6 +1013,7 @@ function excludeFileOf(ctx: Ctx): string[]
     catch { return []; }
 }
 
+// The shell's own order. Every step depends on what the one before it left on disk.
 function runLayers(ctx: Ctx): void
 {
     const { args } = ctx;
@@ -1200,11 +1208,6 @@ function adoptCredentialsAt(ctx: Ctx, root: string, docsPath: string): void
     else if (r.state === 'blocked' || r.state === 'failed') log(`  !! sensitive data: ${r.from} not moved (${r.why}) - the next run tries again`);
 }
 
-// THE ONE .gitignore (the user's ruling of 2026-10-13): the data root's file carries the docs rules too
-// (docs.ensureDataIgnore), so the docs root's own file goes when it is the stack's text, and so do the nested ones an
-// earlier release wrote (docs.pruneNestedIgnores). A docs root outside the data root, or a data root whose file is the
-// project's own, keeps the docs root's own file (docs.ensureDocsIgnore). ctx.dataIgnoreOk gates what may land under
-// the root only once git keeps it out (the sensitive data).
 const STACK_IGNORE: readonly (string | null)[] = ['written', 'replaced', 'current'];
 // D2: the ONE ranked docs versioning answer of this run, computed once the carry is known (docsRootStep) and before the
 // settings pass, the ignore step and the notices read it as `ctx.versioning`. `ctx.docsRoot` is the docs root the hooks read
@@ -1250,6 +1253,11 @@ function versioningNoticeStep(ctx: Ctx, dataIgnoreBefore: string | null): void
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(told)].sort() };
 }
 
+// THE ONE .gitignore (the user's ruling of 2026-10-13): the data root's file carries the docs rules too
+// (docs.ensureDataIgnore), so the docs root's own file goes when it is the stack's text, and so do the nested ones an
+// earlier release wrote (docs.pruneNestedIgnores). A docs root outside the data root, or a data root whose file is the
+// project's own, keeps the docs root's own file (docs.ensureDocsIgnore). ctx.dataIgnoreOk gates what may land under
+// the root only once git keeps it out (the sensitive data).
 function ignoreStep(ctx: Ctx, docsPath: string): void
 {
     const { projectRoot, log, note } = ctx;
@@ -1268,19 +1276,12 @@ function ignoreStep(ctx: Ctx, docsPath: string): void
     catch (err) { note(`${docsPath}/.gitignore could not be written (${(err as Error).message}) - add the docs root's machine state to the repo's own .gitignore`); }
     // A local install whose folder's own file now hides it whole needs no line in the clone's exclude file (git-hygiene.js).
     if (ctx.args.scope === 'local' && dataCovered && !/^!\//m.test(readOrNull(path.join(projectRoot, ...root.split('/'), '.gitignore')) || '!/'))
-        for (const f of (require('../git-hygiene-command.mts') as typeof import('../git-hygiene-command.mts')).rewriteOwnLine({ projectRoot, root, drop: true })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`);
+        for (const f of rewriteOwnLine({ projectRoot, root, drop: true })) log(`  ${path.basename(f)}: the data root's line removed - ${root}/.gitignore hides the folder now`);
     const docsCovered = (dataCovered && Boolean(dataRoot.docsInsideRoot({ root, docsPath }))) || STACK_IGNORE.includes(own);
     try { docs.pruneNestedIgnores({ projectRoot, root, docsPath, docsCovered, dataCovered, log }); }
     catch (err) { note(`the nested .gitignore files could not be checked (${(err as Error).message}) - they stay as they are`); }
 }
 
-// THE STACK'S VARIABLES (workspace roles and variables, D5 / D6), before the settings pass: where this run keeps them.
-// At project and user scope git must track `<data root>/.variables`: an earlier git-hygiene line becomes its pair, then
-// `git check-ignore -q` decides - ignored by any rule but the data root's own .gitignore (which ignoreStep re-includes
-// the file in), the keys stay in settings.json and one line names the rule. At local scope the file stays under the data root's ignore, and
-// one git tracks (a teammate's project-scope install committed it) is never written: its values count as set, and a flag
-// that differs is named and not written. Sets ctx.variablesFile (null: no move) and ctx.variablesHeld (values the settings
-// pass must not seed over), and the child's env plan (workspace.js envPlan).
 // until 4.0.0: the session state the grader wrote under its old names (SCORER-*, the sweep stamp, the scorer/ folder) is dead.
 function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'projectRoot' | 'dataInfo' | 'log' | 'note'>): void
 {
@@ -1289,6 +1290,13 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
     for (const n of names) try { fs.rmSync(path.join(dir, n), { recursive: true, force: true }); } catch (e) { note(`state: ${n} could not be removed (${(e as Error).message})`); }
     if (names.length) log(`  state: scoring session entries from before the rename removed: ${names.length}`);
 }
+// THE STACK'S VARIABLES (workspace roles and variables, D5 / D6), before the settings pass: where this run keeps them.
+// At project and user scope git must track `<data root>/.variables`: an earlier git-hygiene line becomes its pair, then
+// `git check-ignore -q` decides - ignored by any rule but the data root's own .gitignore (which ignoreStep re-includes
+// the file in), the keys stay in settings.json and one line names the rule. At local scope the file stays under the data root's ignore, and
+// one git tracks (a teammate's project-scope install committed it) is never written: its values count as set, and a flag
+// that differs is named and not written. Sets ctx.variablesFile (null: no move) and ctx.variablesHeld (values the settings
+// pass must not seed over), and the child's env plan (workspace.js envPlan).
 function variablesStep(ctx: Ctx): void
 {
     ctx.variablesFile = null;
@@ -1301,7 +1309,7 @@ function variablesStep(ctx: Ctx): void
         if (!fs.existsSync(file) || !variables.tracked(file)) { ctx.variablesFile = file; return; }
         const held = variables.read(file).values;
         ctx.variablesHeld = held;
-        const now = layout().variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: root }).values;
+        const now = layout.variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: root }).values;
         const catalog: EnvRow[] = readJson(path.join(ctx.source.dir, 'meta', 'environment.json')).env || [];
         // The docs versioning is held only against the tracked file's own valid line: the file the team shares answers for a key it holds.
         const current = (key: string) => (key === DOCS_VERSIONING_KEY
@@ -1318,7 +1326,7 @@ function variablesStep(ctx: Ctx): void
         }
         return;
     }
-    try { for (const f of (require('../git-hygiene.js') as typeof import('../git-hygiene.js')).rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - /${root}/ rewritten as /${root}/* and !/${root}/.variables, so git tracks the stack's variables`); }
+    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - /${root}/ rewritten as /${root}/* and !/${root}/.variables, so git tracks the stack's variables`); }
     catch (err) { ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`); }
     // The data root's own .gitignore is the stack's: the ignore pass after the settings writes re-includes the file there.
     const verdict = variables.ignoreVerdict(ctx.projectRoot, root);
@@ -1331,8 +1339,6 @@ function variablesStep(ctx: Ctx): void
     }
     ctx.variablesFile = file;
 }
-let layoutModule = null;
-const layout = () => (layoutModule ??= (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')));
 
 // The project's sensitive data exists from the first install on (data-root.mts ensureSensitiveFile): one comment line,
 // written only where git keeps it out; a store git would commit is said, never made.
@@ -1546,19 +1552,17 @@ function rehashKind(map: Record<string, string | null> | undefined, dir: string)
     for (const name of Object.keys(map)) map[name] = library.hashItem(links.agentDir(dir, name));
 }
 
-// Remove each named copy the stack itself shipped. A file no list names is the project's own and is
-// never touched.
-// A copy git tracks is the project's own commit, not a stale stack copy - this repo keeps its
-// plugin-authoring skill in .claude/skills after the catalog retired it. Outside a work tree, or with
-// git missing, nothing counts as tracked.
 // Each part's own instruction file (`web/AGENTS.md`) the AGENTS.md check finds - git's tracked and unignored files, or a
 // walk outside git; dependency folders and nested repositories are skipped. The root and .claude/ ones are not parts.
 function instructionParts(ctx: Ctx): string[]
 {
-    try { return (require('../agents-md-check-command.mts') as typeof import('../agents-md-check-command.mts')).findFiles(ctx.projectRoot).filter((rel) => rel.includes('/') && !rel.startsWith('.claude/')); }
+    try { return findFiles(ctx.projectRoot).filter((rel) => rel.includes('/') && !rel.startsWith('.claude/')); }
     catch { return []; }
 }
 
+// A copy git tracks is the project's own commit, not a stale stack copy - this repo keeps its
+// plugin-authoring skill in .claude/skills after the catalog retired it. Outside a work tree, or with
+// git missing, nothing counts as tracked.
 function gitTracks(ctx: Ctx, target: string): boolean
 {
     const r = ctx.rt.spawnCommand('git', ['ls-files', '-z', '--', target], { cwd: path.dirname(target), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -1573,6 +1577,8 @@ function gitIgnores(ctx: Ctx, target: string): boolean
     return r.status === 0;
 }
 
+// Remove each named copy the stack itself shipped. A file no list names is the project's own and is
+// never touched.
 function pruneCopies(ctx: Ctx, dir: string, names: string[], label: string, why: string, { keepTracked = false, keep = null }: { keepTracked?: boolean, keep?: ((name: string) => Kept) | null } = {}): void
 {
     for (const name of names)
@@ -1944,7 +1950,6 @@ function childAway(ctx: Ctx, kind: string, names: string[], copyOne: (name: stri
             from: ctx.projectRoot, log: ctx.log })))));
 }
 
-// The child's own copies of what went away: an unchanged one goes, one edited since its record stays as the child's own.
 // The skills and seats in `.claude` that nothing of the stack accounts for - no link record, no stamp record, no copy or pick of this
 // run: the user's own, left alone and named in the report as kept.
 function nameUsersItems(ctx: Ctx, linkRecord: ReturnType<typeof links.syncLinks>): void
@@ -1964,6 +1969,7 @@ function nameUsersItems(ctx: Ctx, linkRecord: ReturnType<typeof links.syncLinks>
     }
 }
 
+// The child's own copies of what went away: an unchanged one goes, one edited since its record stays as the child's own.
 function pruneAway(ctx: Ctx, away: Record<string, Set<string>>): void
 {
     const lib: Partial<LibRead> = stampLayer.readLibrary(ctx.stampFile) || {};
@@ -2271,6 +2277,7 @@ export function forgeCliStep(ctx: ForgeCtx): void
     let plan;
     try
     {
+        // Loaded here, on the flag alone: importing forge-session-command.mts loads the forge engine and turns on blocking stdio.
         const fsn = (require('../../stack/hooks/forge-session-command.mts') as typeof import('../../stack/hooks/forge-session-command.mts'));
         plan = fsn.cliPlan(fsn.profile(ctx.projectRoot, { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.projectRoot }), { platform: ctx.rt.platform || process.platform, hasBrew: Boolean(ctx.rt.which('brew', { env: ctx.env })), env: ctx.env });
     }
@@ -2433,7 +2440,7 @@ function retireMcps(ctx: Ctx): void
         if (held.servers.playwright) ctx.mcpForeign.set('playwright', 'project');
         const names = retired.filter((name) => name !== 'playwright');
         // An unreadable file is said once (registrationOf's line) and nothing in it is removed.
-        if (held.state === 'unreadable') registrationOf(ctx, names[0] as string, 'project');
+        if (held.state === 'unreadable') registrationOf(ctx, names[0] ?? '', 'project');
         for (const name of names)
             if (held.servers[name] && mayPrune(name, 'project')) prune(name, 'project');
     }
@@ -2665,7 +2672,7 @@ function installHooksAndRules(ctx: Ctx): void
     pruneCopies(ctx, path.join(ctx.claudeDir, 'hooks'), ctx.manifest.retired.hooks, 'hook', 'retired upstream', { keep: retiredKeep(ctx, 'hook', path.join(ctx.claudeDir, 'hooks')) });
     if (ctx.routes.hooks) pruneCopies(ctx, path.join(ctx.claudeDir, 'hooks'), catalogHooks.concat(HOOK_MODULES), 'hook', 'now carried by a plugin');
 
-    // Only the three ENGINES and the window table are copied; the hooks themselves ride their plugin.
+    // On the plugin route only HOOK_ENGINES is copied; the hooks themselves ride their plugin.
     const hookFiles = ctx.routes.hooks
         ? HOOK_ENGINES
         : [...new Set(ctx.lists.hooks.map((e) => e.split('::')[0] ?? ''))].concat(HOOK_ENGINES, HOOK_MODULES);
@@ -3026,13 +3033,11 @@ function navContextUser(ctx: Ctx)
 // THE UNINSTALL ORDER (uninstall.js holds the decisions): plugin rows, then .mcp.json and the local- and
 // user-scope registrations, then the settings entries, then the copies, then the stamp - last, and only
 // when nothing failed.
-function runUninstall({ dataInfo, projectRoot, claudeDir, configDir, accountFile, accountUnread, backupDirs, env, hasClaude, claudeBroken, cli, readRaw, readMarkets, instructionsSeed = '', log, note, err, failures }: UninstallOptions): number
+function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDir, accountFile, accountUnread, backupDirs, env, hasClaude, claudeBroken, cli, readRaw, readMarkets, instructionsSeed = '', log, note, err, failures }: UninstallOptions): number
 {
-    const file = stampLayer.stampFiles({ projectRoot }).read;
+    const { file, ledger } = stamp;
     const raw = stampLayer.readStampScope(file).toLowerCase();
     const scope = raw === 'global' ? 'user' : ENUMS.scope.values.includes(raw) ? raw : 'project';
-    // Null when the stamp holds no ledger line: the reads below then throw, as they did before the types (a finding for the audit).
-    const ledger = stampLayer.readLedger(file) as Ledger;
     log(`action: uninstall [scope=${scope}, account=${configDir}]`);
     // Review finding 3: a listing that did not answer is no empty list - acted on, it removes no plugin
     // row and then deletes the stamp that lists them. Refused before any change, so a retry finishes.
@@ -3131,14 +3136,14 @@ function runUninstall({ dataInfo, projectRoot, claudeDir, configDir, accountFile
     const stillOff = ['settings.json', 'settings.local.json'].filter((n) => (readJson(path.join(claudeDir, n)) || {}).autoMemoryEnabled === false);
     // Docs memory (P3): the folder is the user's lessons, kept whole; with the row gone Claude Code reads its default place.
     const memoryAt = path.resolve(projectRoot, docsPath, 'memory');
-    const memoryKept = layout().memoryFiles(memoryAt).length ? `, the docs memory ${path.relative(projectRoot, memoryAt).split(path.sep).join('/')}/ (Claude Code reads its default place again)` : '';
+    const memoryKept = layout.memoryFiles(memoryAt).length ? `, the docs memory ${path.relative(projectRoot, memoryAt).split(path.sep).join('/')}/ (Claude Code reads its default place again)` : '';
     // R169 (burn-down 2026-11-04): a .variables still holding the user's own values after the stack's rows went is named.
-    const varsLeft = Object.keys((layout().readDotenv(variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot })) || {}).values || {}).length;
+    const varsLeft = Object.keys((layout.readDotenv(variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot })) || {}).values || {}).length;
     const varsKept = varsLeft ? `, ${keptRoot}/.variables (${varsLeft} of your keys - nothing reads them once the stack is gone)` : '';
     log(`  kept, yours or your data: the instruction file (AGENTS.md or CLAUDE.md) if you filled it in or kept it, and the data root ${keptRoot}/ - the docs${memoryKept}${varsKept}, and whatever an earlier release's servers left there${stillOff.length ? `; autoMemoryEnabled: false stays in ${stillOff.join(' and ')} - yours, so Claude's own memory stays off until you remove it` : ''}`);
-    if (failures()) { log(`  stamp kept - ${path.basename(file as string)} still lists what is left; run uninstall again to finish`); return 0; }
-    fs.rmSync(file as string, { force: true });   // `file` is set here: a stamp with no ledger line threw at the ledger read above
-    log(`  stamp removed: ${path.basename(file as string)} - every item the ledger listed is gone, or named above as kept`);
+    if (failures()) { log(`  stamp kept - ${path.basename(file)} still lists what is left; run uninstall again to finish`); return 0; }
+    fs.rmSync(file, { force: true });
+    log(`  stamp removed: ${path.basename(file)} - every item the ledger listed is gone, or named above as kept`);
     try { if (!fs.readdirSync(claudeDir).length) fs.rmdirSync(claudeDir); } catch { /* the project's own .claude stays */ }
     return 0;
 }
@@ -3185,14 +3190,11 @@ function summarise(ctx: Ctx, failures: number): void
 function stampPickLists(lists: Lists, picks: Set<string> | null, carried: PickLists | null = null): PickLists
 {
     const place = placement();
-    const out: Partial<PickLists> = {};
-    const stampKinds: [Kind, Kind, string][] = [['skills', 'skills', 'skill'], ['agents', 'agents', 'agent']];
-    for (const [key, kind, line] of stampKinds)
-        out[key] = lists[key].map(selection.CATEGORY[key].name)
-            .filter((name: string) => !picks || picks.has(`${line} ${name}`))
-            .map((name: string) => { const home = homeOf(place, kind, name); return home ? `${name}@${home}` : name; })
-            .concat(carried ? carried[key] : []);
-    return out as PickLists;   // both keys are set by the loop above
+    const pickLine = (kind: Kind, line: string): string[] => lists[kind].map(selection.CATEGORY[kind].name)
+        .filter((name: string) => !picks || picks.has(`${line} ${name}`))
+        .map((name: string) => { const home = homeOf(place, kind, name); return home ? `${name}@${home}` : name; })
+        .concat(carried ? carried[kind] : []);
+    return { skills: pickLine('skills', 'skill'), agents: pickLine('agents', 'agent') };
 }
 
 function readStampHooks(file: string | null | undefined)
@@ -3229,33 +3231,35 @@ function droppedByDrop({ kept, closed, stackListing, sourceDir, drop, routes, ma
     return selection.droppedEntries({ before: setOf(kept), after: setOf(closed), listing: stackListing as unknown as DroppedListing, deps, marketplace: market });
 }
 
-// A path inside the project as the project-relative path it is (forward slashes), '' for one outside it. Compared by real
-// path through the nearest folder that exists - a database not created yet under a symlinked root (macOS /var -> /private/var)
-// still reads as inside, never as a '../..' climb (re-verify 2 R3).
 const pinFiles = (ctx: Ctx) => pinsLayer.pinFiles({
     projectRoot: ctx.projectRoot, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir,
     agents: ctx.lists.agents, skills: ctx.lists.skills,
 });
 
-function runSelectionPlugins(ctx: Ctx)
+// The plugin route's closure, from the snapshot's selection-plugins.js over this run's picks; the selection file's temp folder goes on every path.
+export function runSelectionPlugins(ctx: Pick<Ctx, 'routes' | 'market' | 'projectRoot' | 'env'> & { source: Pick<Resolved, 'dir'>, lists: Pick<Lists, 'skills' | 'agents'>, rt: Pick<Rt, 'runNode' | 'lines'> })
 {
     const script = path.join(ctx.source.dir, 'scripts', 'selection-plugins.js');
     if (!fs.existsSync(script)) throw new Error('selection-plugins.js is not in this source');
     const lines = plugins.selectionLines({
         routes: ctx.routes, skills: ctx.lists.skills, agents: ctx.lists.agents,
     });
-    const file = path.join(fs.mkdtempSync(path.join((require('node:os') as typeof import('node:os')).tmpdir(), 'stack-sel-')), 'selection.txt');
-    fs.writeFileSync(file, `${lines.join('\n')}\n`);
-    const entries = ctx.rt.runNode(script, ['--selection', file, '--marketplace', ctx.market], { cwd: ctx.projectRoot, env: ctx.env });
-    if (!entries.ok) throw new Error(`plugin set not computed (${entries.stderr.split('\n')[0]})`);
-    const copyList = ctx.rt.runNode(script, ['--selection', file, '--copy', '--marketplace', ctx.market], { cwd: ctx.projectRoot, env: ctx.env });
-    fs.rmSync(path.dirname(file), { recursive: true, force: true });
-    return { entries: ctx.rt.lines(entries.stdout), copy: ctx.rt.lines(copyList.stdout) };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-sel-'));
+    try
+    {
+        const file = path.join(dir, 'selection.txt');
+        fs.writeFileSync(file, `${lines.join('\n')}\n`);
+        const entries = ctx.rt.runNode(script, ['--selection', file, '--marketplace', ctx.market], { cwd: ctx.projectRoot, env: ctx.env });
+        if (!entries.ok) throw new Error(`plugin set not computed (${entries.stderr.split('\n')[0]})`);
+        const copyList = ctx.rt.runNode(script, ['--selection', file, '--copy', '--marketplace', ctx.market], { cwd: ctx.projectRoot, env: ctx.env });
+        return { entries: ctx.rt.lines(entries.stdout), copy: ctx.rt.lines(copyList.stdout) };
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 if (IS_MAIN) Promise.resolve().then(() =>
 {
-    (require('../../stack/hooks/hook-prelude.mts') as typeof import('../../stack/hooks/hook-prelude.mts')).blockingStdio();
+    blockingStdio();
     process.exitCode = main(process.argv.slice(2), process.env, {
         out: (s: string) => process.stdout.write(s),
         err: (s: string) => process.stderr.write(s),

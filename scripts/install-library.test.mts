@@ -1,31 +1,17 @@
 // The library copy (install/library.mts): every skill and agent outside the core is copied into the
 // project per pick, and the stamp keeps the hash of what was written so a hand edit is visible.
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { ruleAt } from './install/copy.mts';
 import * as libraryModule from './install/library.mts';
 import { check } from './library-check-command.mts';
-import * as seedSandbox from './seed-sandbox.mts';
+import { POSIX_ONLY, seedRun, outAt, present, stepAt } from './seed-sandbox.mts';
 
-const require = createRequire(import.meta.url);
-
-// seed-sandbox.mts and install/library.mts have inferred types that do not hold here (a default of `() => null` reads as the only
-// shape, `stamped = null` as the only value): the members this file uses.
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; env?: Record<string, string | undefined>; source?: string | string[]; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
+// install/library.mts types copyLibrary narrower than these cases call it (each folder required where a case picks no item
+// of its kind, `stamped` taking only the string hashes it returns nullable): the members this file uses.
 interface Hashes { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string> }
 interface CopyInput
 {
@@ -40,31 +26,14 @@ interface LibraryApi
     renderSkillFile(rel: string, text: string): string;
 }
 const { hashItem, hashBuffer, copyLibrary, renderSkillFile } = libraryModule as unknown as LibraryApi;
-interface CopyApi { ruleAt(repo: string, name: string): string }
 
-// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what = 'the value'): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
+// Every fixture sits under one folder the suite removes, so a case that fails before its own cleanup leaves nothing behind.
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-library-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 function fixture()
 {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lib-'));
+    const root = fs.mkdtempSync(path.join(TMP, 'lib-'));
     const src = path.join(root, 'src');
     fs.mkdirSync(path.join(src, 'stack/skills/demo/references'), { recursive: true });
     fs.writeFileSync(path.join(src, 'stack/skills/demo/SKILL.md'), '---\nname: demo\ndescription: d\n---\nbody\n');
@@ -234,7 +203,7 @@ test('hashBuffer matches hashItem for the same name and bytes', () =>
 
 // --keep-pins restores a local agent pin AFTER copyLibrary already hashed the refreshed file, so
 // the stamp must re-hash what it just restored - end to end, through the real Node seed, because
-// the bug lives in the ORDER of two calls inside alfred-code.js's main(), not in either layer alone.
+// the bug lives in the ORDER of two calls inside the installer's main() (install/alfred-code-command.mts), not in either layer alone.
 // All three tests below run through seed-sandbox.mts's seedRun - the same throwaway-project,
 // recording-`claude`-stub sandbox every other seed-level test file already uses - rather than
 // hand-rolling the bin stubs, env and legacy-name scrub again.
@@ -298,7 +267,7 @@ test('a fresh install records alfred-docs-root\'s hash AFTER the placeholder sub
     const { result } = seedRun('install', 'skill markdown-style\nrule alfred-docs-root\nmcp serena\nmcp context7\nmcp memory\n', {
         inspect: (repo) =>
         {
-            const rulePath = (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+            const rulePath = ruleAt(repo, 'alfred-docs-root');
             const content = fs.readFileSync(rulePath, 'utf8');
             const stamp = fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8');
             const row = present(check({ project: repo, source: ROOT, configDir: undefined })).rows.find((r) => r.name === 'alfred-docs-root');
@@ -315,21 +284,15 @@ test('a fresh install records alfred-docs-root\'s hash AFTER the placeholder sub
     assert.strictEqual(result.state, 'ok', `alfred-docs-root read as ${result.state} right after the install that wrote it`);
 });
 
-// On the FULL copy route (no plugin runs), a registered server answers its BARE tool name, so
-// downconvertToolNames re-spells every `mcp__plugin_<n>_<n>__` occurrence in a copied rule's body -
-// alfred-navigation.md's own ToolSearch line is real, shipped content that does exactly this (alfred-memory.md carried one
-// until audit 2026-10-14 RU10 moved it into the hook). The
-// rewrite lands AFTER copyLibrary already hashed the rule, so the stamp must be re-hashed too. Since 2026-10-24 no rule
-// names a server, so there is nothing to re-spell: the rule is the source's text and its recorded hash matches it.
+// On the FULL copy route (no plugin runs) a rule is copied as the source holds it: since 2026-10-24 no rule names a
+// server, so nothing in it is re-spelled, and its recorded hash is the hash of the source's text.
 test('the copy-route rule carries no MCP tool name and is hashed as written - it never reads as drift', POSIX_ONLY, () =>
 {
-    // The FULL copy route: no plugin runs, so a registered server answers its bare tool name and
-    // downconvertToolNames has real work to do.
     const { result } = seedRun('install', 'skill markdown-style\nrule alfred-navigation\nmcp navigation\n', {
         env: { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' },
         inspect: (repo) =>
         {
-            const rulePath = (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-navigation');
+            const rulePath = ruleAt(repo, 'alfred-navigation');
             const content = fs.readFileSync(rulePath, 'utf8');
             const stamp = fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8');
             return {
@@ -351,7 +314,7 @@ test('the copy-route rule carries no MCP tool name and is hashed as written - it
 test('alfred-docs-root is logged as rewritten only when its content changed', POSIX_ONLY, () =>
 {
     // The docs root is always .alfred/docs, so the changed content here is a rule left naming another root.
-    const rulePath = (repo: string): string => (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+    const rulePath = (repo: string): string => ruleAt(repo, 'alfred-docs-root');
     const { outs, steps } = seedRun(['install', 'update', 'update'], 'skill markdown-style\nrule alfred-docs-root\nmcp serena\nmcp context7\nmcp memory\n', {
         args: [[], [], []],
         each: (repo, i) =>
@@ -377,10 +340,15 @@ test('alfred-docs-root is logged as rewritten only when its content changed', PO
 test('copy route: a rule is logged as rewritten only when its content changed (R111)', POSIX_ONLY, () =>
 {
     const env = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false', ALFRED_CODE_MCPS_VIA_PLUGIN: 'false' };
-    const rule = (repo: string): string => (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-navigation');
+    const rule = (repo: string): string => ruleAt(repo, 'alfred-navigation');
     const { outs, steps } = seedRun(['install', 'update', 'update'], 'skill markdown-style\nrule alfred-navigation\nrule alfred-quality-gates\nmcp serena\nmcp context7\nmcp memory\n', {
         env,
-        each: (repo, i) => { const text = fs.readFileSync(rule(repo), 'utf8'); if (i === 1) fs.appendFileSync(rule(repo), '\na hand edit\n'); return text; },
+        each: (repo, i) =>
+        {
+            const text = fs.readFileSync(rule(repo), 'utf8');
+            if (i === 1) fs.appendFileSync(rule(repo), '\na hand edit\n');
+            return text;
+        },
     });
     const logged = (out: string): string[] => out.split('\n').filter((l) => /rule \[library\]: /.test(l)).map((l) => l.replace(/^.*rule \[library\]: /, ''));
     assert.doesNotMatch(stepAt(steps, 0), /mcp__/, 'the rule names no MCP tool');
@@ -460,7 +428,7 @@ test('library-check on the full copy route: a fresh install is clean, an edited 
             fs.appendFileSync(path.join(newer, 'stack', 'rules', 'alfred-quality-gates.md'), '\n- a line a newer release added.\n');
             out.newer = states(newer);
             // A really edited copy.
-            fs.appendFileSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-navigation'), '\nedited here\n');
+            fs.appendFileSync(ruleAt(repo, 'alfred-navigation'), '\nedited here\n');
             out.edited = states(ROOT);
             return out;
         },

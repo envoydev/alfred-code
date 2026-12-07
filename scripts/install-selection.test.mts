@@ -6,104 +6,30 @@
 // pulls in that the target never asked for, and what it deliberately does not.
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { loadManifest } from './install/manifest.mts';
-import type { Manifest, StackNames } from './install/manifest.mts';
-import * as selection from './install/selection.mts';
-import * as placement from './plugin-placement.mts';
-import * as stackSelect from './stack-select-command.mts';
+import { ruleAt } from './install/copy.mts';
+import { loadManifest, stackNames } from './install/manifest.mts';
+import type { Manifest } from './install/manifest.mts';
+import * as sel from './install/selection.mts';
+import type { Lists, Picked, ReadBack, Routes, Settings } from './install/selection.mts';
+import { compareVersions } from './install/source.mts';
+import { stampPath } from './install/stamp-command.mts';
+import { formerCore, placement } from './plugin-placement.mts';
+import { POSIX_ONLY, seedRun, stepAt as itemAt } from './seed-sandbox.mts';
+import { computeClosure, emitSelectionFile } from './stack-select-command.mts';
+import type { Graph } from './stack-select-command.mts';
+import recommendations from '../meta/recommendations.json' with { type: 'json' };
 import graphJson from '../meta/stack-graph.json' with { type: 'json' };
-
-const require = createRequire(import.meta.url);
+import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
 
 type Log = (message: string) => void;
-// The selection lists, the routes, the always set and a plugin listing row, with the members this file sets.
-interface Lists { skills?: string[]; plugins?: string[]; mcps?: string[]; agents?: string[]; rules?: string[]; hooks?: string[] }
-interface Routes { skills?: boolean; hooks?: boolean; mcps?: boolean }
-interface Always { skills?: string[]; agents?: string[]; rules?: string[]; mcps?: string[] }
+// The always set of meta/recommendations.json, as the selection reads it.
+type Always = Record<string, string[] | undefined>;
+// A plugin listing row as `claude plugin list --json` writes it, every field set.
 interface ListingRow { name: string; marketplace: string; scope: string; version?: string; enabled: boolean }
-interface StampPicked { skills: string[]; agents: string[] }
-// A settings.json as the read-back sees it: a malformed block is `unknown` on purpose.
-interface Settings { permissions?: { deny?: unknown }; env?: unknown; hooks?: unknown }
-// The dependency graph: the parts this file reads and rewrites.
-interface StackGraph
-{
-    skills: Record<string, Record<string, unknown>>;
-    agents: Record<string, Record<string, unknown>>;
-    rules: Record<string, { agents: string[] } | undefined>;
-    [key: string]: unknown;
-}
-interface Closure { agents: string[]; mcps: string[] }
-interface ReadBackInput
-{
-    claudeDir: string; mcpServers?: string[]; listing?: ListingRow[]; settings: Settings; routes?: Routes; manifest: Manifest; sourceDir: string;
-    always?: Always; stampPicked?: StampPicked | null | undefined; stampHooks?: string[] | undefined; lastHooksRoute?: string | null | undefined;
-    marketplace?: string | undefined; seatsRoute?: string | null | undefined; log?: Log | undefined; scope?: string; isOn?: (() => boolean) | undefined;
-    ledgerSeats?: string[];
-}
-interface ReadBack
-{
-    lines: string[]; closeFrom: string[]; parked: string[]; deny: string[]; offCopies: string[]; installed: boolean;
-    answered: { hooks: boolean; agents: boolean }; blind: boolean;
-}
-interface Inventory
-{
-    skills: string[]; agents: string[]; rules: string[]; hooks: string[]; mcps: string[]; plugins: { name: string; scope: string }[]; plugins_disabled: string[];
-    parked_plugins: string[]; left_out: string[]; scopes: Record<string, string>; answered: Record<string, boolean>;
-}
-interface RenameOptions { renamed: Partial<Manifest['renamed']>; log?: Log; said?: Set<string> }
-interface FormerPicksInput { lines?: string[]; listing?: ListingRow[]; lastVersion?: string; compare?: (a: string, b: string) => number; log?: Log; said?: Set<string> }
-// install/selection.mts and the other CommonJS modules have inferred types that do not hold here (a default of `[]` reads as
-// `never[]`): the members this file uses.
-interface SelectionApi
-{
-    LOCKED_HOOKS: string[];
-    parseSelection(text: string): unknown;
-    applySelection(lists: Lists, picked: unknown): Lists;
-    renderPlan(lists: Lists): string[];
-    deriveFromDisk(input: { claudeDir: string; skillsDir?: string; mcpServers?: string[]; plugins?: string[]; knownPlugins?: string[]; shippedHooks?: string[]; known?: StackNames }): string[];
-    hasInstall(lines: string[]): boolean;
-    adoptHooks(input: { lines: string[]; catalog: string[]; shippedBefore?: string[]; log?: Log }): string[];
-    adoptAlways(input: { lines: string[]; always: Always; deny?: string[]; coreOn?: boolean; log?: Log }): string[];
-    readBack(input: ReadBackInput): ReadBack;
-    addLines(lines: string[], add: string[], log?: Log): string[];
-    closeLines(lines: string[], options: { from: string[]; graph: StackGraph | null; parked?: string[]; deny?: string[]; log?: Log }): string[];
-    closeSelection(lines: string[], options: { graph: StackGraph | null; log: Log }): string[];
-    dropLines(lines: string[], drop: string[], log?: Log): string[];
-    planInventory(input: { lists: Lists; listing?: ListingRow[]; answered?: Record<string, boolean>; pluginCatalog?: string[]; leftOut?: string[] }): Inventory;
-    leftOut(input: { parked?: string[]; deny?: string[] }): string[];
-    droppedEntries(input: { before: string[]; after: string[]; listing: ListingRow[]; deps: Record<string, string[]>; marketplace: string }): ListingRow[];
-    dropFormerPicks(input: FormerPicksInput): string[];
-    renameLines(lines: string[], options: RenameOptions): string[];
-    lockedLines(always: unknown): Set<string>;
-    respellRosterSeats(input: { projectRoot: string; core: string }): number;
-}
-interface StackSelectApi
-{
-    computeClosure(graph: StackGraph, picks: Record<string, string[]>): Closure & { skills: string[]; rules: string[] };
-    emitSelectionFile(closure: unknown, options: { hooksAnswered: boolean }): string;
-}
-interface PlacementApi
-{
-    formerCore(): { skills: string[]; agents: string[] };
-    placement(): { plugins: Record<string, { skills: string[]; agents: string[] }> };
-}
-// One entry of a list a test reads: a failure where there is none.
-const itemAt = <Item,>(items: readonly Item[], index: number): Item =>
-{
-    const item = items[index];
-    assert.ok(item !== undefined, `entry ${index} exists`);
-    return item;
-};
-// The typed result of install/copy.mts ruleAt: its `find` always answers, since its last candidate passes on its index alone.
-interface CopyApi { ruleAt(projectRoot: string, name: string): string }
-const sel = selection as unknown as SelectionApi;
-const { computeClosure } = stackSelect as unknown as StackSelectApi;
-const { formerCore } = placement as unknown as PlacementApi;
-const GRAPH: StackGraph = graphJson;
+const GRAPH: Graph = graphJson;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-selection-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -244,8 +170,7 @@ test('derive: with the shipped catalog, only a stack hook is a hook item - a use
 // item: a project's own skill was read back as a pick, and alone it made --installed-only claim an install.
 test('derive: with the stack\'s names, a project\'s own skill, seat or rule is no item - old and retired names still are', () =>
 {
-    const { stackNames, loadManifest: load } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
-    const known = stackNames(load(path.join(import.meta.dirname, '..')));
+    const known = stackNames(MANIFEST);
     const oldSkill = Object.keys(known.renamedSkills)[0];
     assert.ok(oldSkill !== undefined, 'the manifest renames a skill');
     const dir = target({ skills: ['markdown-style', oldSkill, 'my-own-helper'], agents: ['security-auditor', 'my-own-seat'], rules: ['alfred-security', 'my-own-rule'] });
@@ -260,7 +185,7 @@ test('derive: with the stack\'s names, a project\'s own skill, seat or rule is n
 test('read-back: a project holding only its own skill is no install', () =>
 {
     const claudeDir = target({ skills: ['my-own-helper'] });
-    const r = sel.readBack({ claudeDir, mcpServers: [], listing: [], settings: {}, routes: { skills: true, hooks: true, mcps: true }, manifest: (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..')), sourceDir: path.join(import.meta.dirname, '..'), always: {} });
+    const r = sel.readBack({ claudeDir, listing: [], settings: {}, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {} });
     assert.strictEqual(r.installed, false, r.lines.join(', '));
 });
 
@@ -273,13 +198,14 @@ test('derive: a skill folder without a SKILL.md is not a skill', () =>
 });
 
 // Until 2.10.1 a registered server read back as an `mcp` line (the four engines folded onto `browser`); the stack ships no
-// server since, so a registration - the stack's old one or the user's own - is no selection line.
+// server since, so the read takes no server list, and a server's plugin row - the stack's old one or the user's own - is no
+// plugin the manifest knows.
 test('derive: a registered MCP server is no selection line', () =>
 {
     const lines = sel.deriveFromDisk({
         claudeDir: target({ skills: ['x'] }),
-        mcpServers: ['alfred-navigation', 'chrome-control', 'firefox-control', 'my-own'],
-        knownPlugins: [],
+        plugins: ['alfred-navigation@envoydev', 'chrome-control@envoydev', 'firefox-control@envoydev', 'my-own@y'],
+        knownPlugins: MANIFEST.plugins,
     });
     assert.deepStrictEqual(lines, ['skill x']);
 });
@@ -368,7 +294,11 @@ test('adopt-always: a layer this install does not carry at all stays absent', ()
 // once turned into all thirteen hooks switched off and the eight core seats denied, for good.
 const ROOT_DIR = path.join(import.meta.dirname, '..');
 const MANIFEST = loadManifest(ROOT_DIR);
-const ALL: Routes = { skills: true, hooks: true, mcps: true };
+const ALL: Routes = { skills: true, hooks: true };
+// The hooks copy route beside plugin-carried skills (the mixed route), and the full copy route.
+const MIXED: Routes = { hooks: false, skills: true };
+const FULL_COPY: Routes = { hooks: false, skills: false };
+const ALWAYS: Always = recommendations.always;
 // The hook names the manifest ships, with no extension and each once.
 const shippedHooks = (manifest: Manifest): string[] => [...new Set(manifest.catalogs.hooks.map((entry) => entry.replace(/::.*$/s, '').replace(/\.js$/, '')))];
 const row = (id: string, extra: Partial<ListingRow> = {}): ListingRow =>
@@ -376,17 +306,19 @@ const row = (id: string, extra: Partial<ListingRow> = {}): ListingRow =>
     const [name = '', marketplace = ''] = id.split('@');
     return { name, marketplace, scope: 'project', version: '1', enabled: true, ...extra };
 };
+// The hook lines of a read-back, in its order.
+const hookLines = (r: ReadBack): string[] => r.lines.filter((l) => l.startsWith('hook '));
 
 interface ReadBackCaseOptions
 {
-    listing?: ListingRow[]; settings?: Settings; routes?: Routes; hooks?: string[]; stampPicked?: StampPicked | null; stampHooks?: string[];
+    listing?: ListingRow[]; settings?: Settings; routes?: Routes; hooks?: string[]; stampPicked?: Picked | null; stampHooks?: string[];
     lastHooksRoute?: string | null; marketplace?: string; seatsRoute?: string | null; log?: Log;
 }
 function readBackCase({ listing = [], settings = {}, routes = ALL, hooks = [], stampPicked, stampHooks = [], lastHooksRoute = null, marketplace, seatsRoute, log }: ReadBackCaseOptions = {}): ReadBack
 {
     const claudeDir = target({ rules: ['alfred-security'], hooks });
     return sel.readBack({
-        claudeDir, mcpServers: [], listing, settings, routes, manifest: MANIFEST, sourceDir: ROOT_DIR,
+        claudeDir, listing, settings, routes, manifest: MANIFEST, sourceDir: ROOT_DIR,
         stampHooks, lastHooksRoute, always: {}, stampPicked, marketplace, seatsRoute, log,
     });
 }
@@ -408,7 +340,7 @@ test('read-back: a healthy listing reads seats and hooks back, an older release\
 test('read-back: an EMPTY listing (the CLI failed) answers neither surface of a 2.1 install - nothing is switched off', () =>
 {
     const claudeDir = target({ rules: ['alfred-security'] });
-    const r = sel.readBack({ claudeDir, mcpServers: [], listing: [], settings: {}, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: ALWAYS,
+    const r = sel.readBack({ claudeDir, listing: [], settings: {}, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: ALWAYS,
         stampPicked: { skills: [], agents: ['aspnet-implementer@alfred-code'] }, seatsRoute: 'plugin' });
     assert.ok(r.installed, 'the rules on disk still prove an install');
     assert.deepStrictEqual(r.answered, { hooks: false, agents: false }, 'its seats ride the core - on no disk');
@@ -423,7 +355,7 @@ test('read-back: a plugin-route install with nothing on disk is still an install
     // Every pick carried by an entry and no rule copied (a hand selection) left `.claude/` empty of
     // skills, seats, rules and hooks, and the update refused with 'found nothing installed'.
     const bare = (listing: ListingRow[]): ReadBack => sel.readBack({
-        claudeDir: target({}), mcpServers: [], listing, settings: {}, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
+        claudeDir: target({}), listing, settings: {}, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
     });
     const project = bare([row('alfred-code@envoydev'), row('alfred-navigation@envoydev')]);
     assert.ok(project.installed, 'the project-scoped entries were not read as an install');
@@ -457,7 +389,7 @@ test('read-back: a PARKED core still answers the hooks, and an older release\'s 
 test('read-back: the core reads as enabled whatever the listing flag says (S22) - only an item\'s own off-switch holds', () =>
 {
     // No `seats-route:` in the stamp: a 2.0.x install, whose core carried the always closure.
-    const core = (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts')).formerCore();
+    const core = formerCore();
     const seat = 'code-style-analyzer';
     assert.ok(core.agents.includes(seat) && core.skills.includes('markdown-style'), 'fixture: the core carries both');
     const stale = { enabled: false };
@@ -478,7 +410,7 @@ test('read-back: the core reads as enabled whatever the listing flag says (S22) 
 test('read-back: a claude-hud the user disabled stays parked for configure, and validate proposes no enable for it', () =>
 {
     const off = { enabled: false };
-    const inv = sel.planInventory({ lists: {}, listing: [row('claude-hud@claude-hud', off), row('csharp-lsp@claude-plugins-official', off)], answered: {}, pluginCatalog: ['claude-hud', 'csharp-lsp'] });
+    const inv = sel.planInventory({ lists: {}, listing: [row('claude-hud@claude-hud', off), row('csharp-lsp@claude-plugins-official', off)], answered: { hooks: false, agents: false }, pluginCatalog: ['claude-hud', 'csharp-lsp'] });
     assert.deepStrictEqual(inv.plugins_disabled, ['csharp-lsp'], 'no DISABLED row - its accept action would be an enable');
     assert.deepStrictEqual(inv.parked_plugins, ['claude-hud', 'csharp-lsp'], 'configure keeps it parked (derive-state keep-parked)');
     assert.ok(!inv.plugins.some((p) => p.name === 'claude-hud'), 'never read back as installed');
@@ -493,7 +425,9 @@ test('read-back: another marketplace\'s same-named plugin is never read as a sta
 
 test('read-back: a malformed deny or env block reads as absent, never aborts the update', () =>
 {
-    const r = readBackCase({ listing: [row('alfred-code@envoydev')], settings: { permissions: { deny: { oops: 1 } }, env: 'x' } });
+    // The block as a hand-edited file can hold it: Settings names the env block's well-formed shape only.
+    const malformed = { permissions: { deny: { oops: 1 } }, env: 'x' } as unknown as Settings;
+    const r = readBackCase({ listing: [row('alfred-code@envoydev')], settings: malformed });
     assert.ok(r.lines.includes('agent security-auditor'));
 });
 
@@ -536,10 +470,10 @@ test('closeLines: a picked rule pulls in what it requires, logged as required', 
 test('closeLines: a skill an entry merely CARRIES pulls in nothing, and hook lines pass through untouched', () =>
 {
     // No shipped skill needs a server since 2026-10-24, so the fixture graph gives one an edge.
-    const graph: StackGraph = structuredClone(GRAPH);
-    const needy = Object.keys(graph.skills)[0];
-    assert.ok(needy !== undefined, 'the graph holds a skill');
-    graph.skills[needy] = { ...graph.skills[needy], mcps: ['some-server'] };
+    const graph: Graph = structuredClone(GRAPH);
+    const [needy, node] = Object.entries(graph.skills)[0] ?? [];
+    assert.ok(needy !== undefined && node !== undefined, 'the graph holds a skill');
+    graph.skills[needy] = { ...node, mcps: ['some-server'] };
     assert.ok(computeClosure(graph, { skills: [needy] }).mcps.length > 0, 'the fixture skill needs an MCP');
     const lines = [`skill ${needy}`, 'hook none', 'skill my-own-skill'];
     const out = sel.closeLines(lines, { from: ['hook none', 'skill my-own-skill'], graph });
@@ -556,7 +490,7 @@ test('closeLines: no graph is a logged no-op, never a crash', () =>
 test('read-back: closeFrom is the picked set - disk and the stamp - never an item the core merely carries', () =>
 {
     const claudeDir = target({ skills: ['markdown-style'], rules: ['alfred-security'] });
-    const r = sel.readBack({ claudeDir, mcpServers: [], listing: [row('alfred-code@envoydev')], settings: {}, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
+    const r = sel.readBack({ claudeDir, listing: [row('alfred-code@envoydev')], settings: {}, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
         stampPicked: { skills: ['markdown-style'], agents: ['security-auditor@alfred-code'] }, seatsRoute: 'plugin' });
     assert.ok(r.closeFrom.includes('rule alfred-security') && r.closeFrom.includes('skill markdown-style'), 'disk');
     assert.ok(r.closeFrom.includes('agent security-auditor'), 'the stamp');
@@ -596,9 +530,8 @@ test('read-back: after the walk\'s None, a hook a new release adds stays off too
 // wiring go, the off-list as the route writes it). Measured on the copy routes and over v3.14.2: the copy was a pick, the list went empty.
 test('read-back: a copied hook the stored off-list names whole reads as off - a part entry or another hook changes nothing', () =>
 {
-    const copy = { hooks: false, skills: true, mcps: true };
+    const copy = MIXED;
     const core = row('alfred-code@envoydev');
-    const hookLines = (r: ReadBack): string[] => r.lines.filter((l) => l.startsWith('hook '));
     const messages: string[] = [];
     const whole = readBackCase({ listing: [core], routes: copy, hooks: ['guard-read-whole-file', 'docs-session'], stampHooks: ['guard-read-whole-file', 'docs-session'],
         lastHooksRoute: 'copy', settings: { env: { ALFRED_CODE_HOOKS_OFF: 'guard-read-whole-file' } }, log: (m) => messages.push(m) });
@@ -633,8 +566,7 @@ test('read-back: a copy-route install that kept no hook reads back `hook none` o
 {
     const shipped = shippedHooks(MANIFEST);
     const core = row('alfred-code@envoydev');
-    const hookLines = (r: ReadBack): string[] => r.lines.filter((l) => l.startsWith('hook '));
-    for (const routes of [{ hooks: false, skills: true, mcps: true }, { hooks: false, skills: false, mcps: false }])
+    for (const routes of [MIXED, FULL_COPY])
     {
         const r = readBackCase({ listing: [core], routes, hooks: ['hook-prelude'], stampHooks: shipped, lastHooksRoute: 'copy' });
         assert.deepStrictEqual(hookLines(r), ['hook none'], JSON.stringify(routes));
@@ -642,7 +574,7 @@ test('read-back: a copy-route install that kept no hook reads back `hook none` o
         const newer = readBackCase({ listing: [core], routes, stampHooks: shipped.slice(1), lastHooksRoute: 'copy' });
         assert.deepStrictEqual(hookLines(newer), ['hook none'], 'a hook this release added stays off with the rest');
     }
-    const copy = { hooks: false, skills: true, mcps: true };
+    const copy = MIXED;
     for (const lastHooksRoute of [null, 'plugin'])
     {
         const bare = readBackCase({ listing: [core], routes: copy, hooks: ['hook-prelude', 'fresh-session'], stampHooks: shipped, lastHooksRoute });
@@ -664,8 +596,7 @@ test('read-back: a stored copy-route switch under a stamp with no hooks route ne
 {
     const shipped = shippedHooks(MANIFEST);
     const core = row('alfred-code@envoydev');
-    const hookLines = (r: ReadBack): string[] => r.lines.filter((l) => l.startsWith('hook '));
-    for (const routes of [{ hooks: false, skills: true, mcps: true }, { hooks: false, skills: false, mcps: false }])
+    for (const routes of [MIXED, FULL_COPY])
     {
         const r = readBackCase({ listing: [core], routes, hooks: ['hook-prelude'], stampHooks: shipped, lastHooksRoute: null, settings: { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' } } });
         assert.deepStrictEqual(hookLines(r), [], 'ALFRED_CODE_HOOKS_VIA_PLUGIN=false, no route line: nothing stored is every hook, never a None');
@@ -685,40 +616,40 @@ test('read-back: a partial hook folder is no pick unless the copy route made it 
     const shipped = shippedHooks(MANIFEST);
     const partial = shipped.slice(0, 5);
     const core = row('alfred-code@envoydev');
-    const hookLines = (r: ReadBack): string[] => r.lines.filter((l) => l.startsWith('hook ')).sort();
+    const sortedHooks = (r: ReadBack): string[] => hookLines(r).sort();
     const offOne = shipped.filter((h) => h !== 'communication-reminder').map((h) => `hook ${h}`).sort();
     const wiring = (names: string[]) => ({ PreToolUse: names.map((h) => ({ matcher: 'Bash', hooks: [{ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${h}.js"`, timeout: 10 }] })) });
-    for (const copy of [{ hooks: false, skills: true, mcps: true }, { hooks: false, skills: false, mcps: false }])
+    for (const copy of [MIXED, FULL_COPY])
     {
         const route = copy.skills ? 'mixed' : 'full copy';
         for (const lastHooksRoute of ['plugin', null])
         {
             const at = `${route}, ${lastHooksRoute}`;
             const bare = readBackCase({ listing: [core], routes: copy, hooks: partial, stampHooks: shipped, lastHooksRoute });
-            assert.deepStrictEqual(hookLines(bare), [], `${at}, nothing stored: every hook stays on`);
+            assert.deepStrictEqual(sortedHooks(bare), [], `${at}, nothing stored: every hook stays on`);
             assert.ok(!bare.closeFrom.some((l) => l.startsWith('hook ')), `${at}: a set-aside file never reaches the closure`);
             const stored = readBackCase({ listing: [core], routes: copy, hooks: partial, stampHooks: shipped, lastHooksRoute,
                 settings: { env: { ALFRED_CODE_HOOKS_OFF: 'communication-reminder' } } });
-            assert.deepStrictEqual(hookLines(stored), offOne, `${at}: the stored list`);
+            assert.deepStrictEqual(sortedHooks(stored), offOne, `${at}: the stored list`);
         }
         const disk = partial.map((h) => `hook ${h}`).sort();
         const copyStamp = readBackCase({ listing: [core], routes: copy, hooks: partial, stampHooks: shipped, lastHooksRoute: 'copy' });
-        assert.deepStrictEqual(hookLines(copyStamp), disk, `${route}, copy: the disk is the record`);
+        assert.deepStrictEqual(sortedHooks(copyStamp), disk, `${route}, copy: the disk is the record`);
         const switchOff = readBackCase({ listing: [core], routes: copy, hooks: partial, stampHooks: shipped, lastHooksRoute: null, settings: { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' } } });
-        assert.deepStrictEqual(hookLines(switchOff), disk, `${route}, no line, ALFRED_CODE_HOOKS_VIA_PLUGIN=false stored: the copy route ran - the disk is the record`);
+        assert.deepStrictEqual(sortedHooks(switchOff), disk, `${route}, no line, ALFRED_CODE_HOOKS_VIA_PLUGIN=false stored: the copy route ran - the disk is the record`);
         const wired = readBackCase({ listing: [core], routes: copy, hooks: partial, stampHooks: shipped, lastHooksRoute: null, settings: { hooks: wiring(partial) } });
-        assert.deepStrictEqual(hookLines(wired), disk, `${route}, no line, the folder wired as copies: the disk is the record`);
+        assert.deepStrictEqual(sortedHooks(wired), disk, `${route}, no line, the folder wired as copies: the disk is the record`);
         const userWired = readBackCase({ listing: [core], routes: copy, hooks: partial, stampHooks: shipped, lastHooksRoute: null, settings: { hooks: wiring(['my-own-check']) } });
-        assert.deepStrictEqual(hookLines(userWired), [], `${route}, no line, only the user's own hook wired: no copy-route evidence`);
+        assert.deepStrictEqual(sortedHooks(userWired), [], `${route}, no line, only the user's own hook wired: no copy-route evidence`);
     }
     // The R56 probe the review measured: no line, ONE stack hook left in the folder, the stored off list,
     // the run on the hooks copy route - every hook but the one named off stays on, never the one left in the folder alone.
-    const probe = readBackCase({ listing: [core], routes: { hooks: false, skills: true, mcps: true }, hooks: ['guard-secret-value'], stampHooks: shipped, lastHooksRoute: null,
+    const probe = readBackCase({ listing: [core], routes: MIXED, hooks: ['guard-secret-value'], stampHooks: shipped, lastHooksRoute: null,
         settings: { env: { ALFRED_CODE_HOOKS_OFF: 'communication-reminder' } } });
-    assert.strictEqual(hookLines(probe).length, shipped.length - 1, hookLines(probe).join(', '));
-    assert.deepStrictEqual(hookLines(probe), offOne);
+    assert.strictEqual(sortedHooks(probe).length, shipped.length - 1, sortedHooks(probe).join(', '));
+    assert.deepStrictEqual(sortedHooks(probe), offOne);
     const said: string[] = [];
-    readBackCase({ listing: [core], routes: { hooks: false, skills: true, mcps: true }, hooks: ['guard-secret-value'], stampHooks: shipped, lastHooksRoute: null, log: (m) => said.push(m) });
+    readBackCase({ listing: [core], routes: MIXED, hooks: ['guard-secret-value'], stampHooks: shipped, lastHooksRoute: null, log: (m) => said.push(m) });
     assert.ok(said.some((m) => /the stamp names no hooks route, and nothing stored or wired says the copy route made the hooks copied here/.test(m)), said.join('\n'));
 });
 
@@ -735,11 +666,11 @@ test('read-back: a user\'s own hook file never answers the hooks layer - a blind
         assert.strictEqual(r.answered.hooks, false);
     }
     // On the copy route, beside no stack hook, it is no 'every hook' either: the stored list, else nothing.
-    const copy = readBackCase({ listing: [row('alfred-code@envoydev')], routes: { hooks: false, skills: true, mcps: true }, hooks: ['my-own-check'], lastHooksRoute: 'copy' });
+    const copy = readBackCase({ listing: [row('alfred-code@envoydev')], routes: MIXED, hooks: ['my-own-check'], lastHooksRoute: 'copy' });
     assert.deepStrictEqual(copy.lines.filter((l) => l.startsWith('hook ')), ['hook none'], 'the copy route kept no stack hook - the user file does not change that');
     // No `hooks-route:` line: a folder holding the user's own file and a leftover prelude is no record
     // of the picks either - the stored list decides, and with none stored nothing is answered.
-    const copyRoute = { hooks: false, skills: true, mcps: true };
+    const copyRoute = MIXED;
     const unknown = readBackCase({ listing: [row('alfred-code@envoydev')], routes: copyRoute, hooks: ['my-own-check', 'hook-prelude'], lastHooksRoute: null });
     assert.deepStrictEqual(unknown.lines.filter((l) => l.startsWith('hook ')), [], unknown.lines.join(', '));
     assert.strictEqual(unknown.answered.hooks, false);
@@ -755,7 +686,7 @@ test('read-back: a user\'s own hook file never answers the hooks layer - a blind
 test('read-back: a flip to the hooks copy route carries the plugin route\'s ALFRED_CODE_HOOKS_OFF across', () =>
 {
     const shipped = shippedHooks(MANIFEST);
-    const copy = { hooks: false, skills: true, mcps: true };
+    const copy = MIXED;
     const off = shipped.slice(0, 2);
     const r = readBackCase({ listing: [row('alfred-code@envoydev')], routes: copy, stampHooks: shipped, settings: { env: { ALFRED_CODE_HOOKS_OFF: off.join(',') } } });
     assert.deepStrictEqual(r.lines.filter((l) => l.startsWith('hook ')).sort(), shipped.slice(2).map((h) => `hook ${h}`).sort());
@@ -773,10 +704,10 @@ test('read-back: a flip to the hooks copy route carries the plugin route\'s ALFR
 test('read-back: a switch onto the full copy route reads back what the core still ON at this scope carried - an off or other-scope core adds nothing (R116)', () =>
 {
     // No `seats-route:` in the stamp: a 2.0.x install, whose core carried the always closure.
-    const core = (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts')).formerCore();
+    const core = formerCore();
     const seat = 'code-style-analyzer';
     const back = ({ listing, isOn, scope = 'project', settings = {} }: { listing: ListingRow[]; isOn?: () => boolean; scope?: string; settings?: Settings }): ReadBack => sel.readBack({
-        claudeDir: target({ rules: ['alfred-security'] }), mcpServers: [], listing, settings, routes: {}, manifest: MANIFEST,
+        claudeDir: target({ rules: ['alfred-security'] }), listing, settings, routes: {}, manifest: MANIFEST,
         sourceDir: ROOT_DIR, always: {}, stampPicked: { skills: ['markdown-style@alfred-code'], agents: [] }, marketplace: 'envoydev', scope, isOn,
     });
     const items = (r: ReadBack): string[] => r.lines.filter((l) => /^(skill|agent) /.test(l));
@@ -791,27 +722,26 @@ test('read-back: a switch onto the full copy route reads back what the core stil
     assert.deepStrictEqual(items(off), [], 'a core already off (a switched install re-run) adds nothing');
     const elsewhere = back({ listing: [row('alfred-code@envoydev', { scope: 'user' })] });
     assert.deepStrictEqual(items(elsewhere), [], 'a core at another scope keeps running there - nothing to carry across');
-    const plugin = sel.readBack({ claudeDir: target({ rules: ['alfred-security'] }), mcpServers: [], listing: [row('alfred-code@envoydev')], settings: {},
-        routes: { skills: false, hooks: true, mcps: false }, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {}, stampPicked: { skills: [], agents: [] }, marketplace: 'envoydev', scope: 'project' });
+    const plugin = sel.readBack({ claudeDir: target({ rules: ['alfred-security'] }), listing: [row('alfred-code@envoydev')], settings: {},
+        routes: { skills: false, hooks: true }, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {}, stampPicked: { skills: [], agents: [] }, marketplace: 'envoydev', scope: 'project' });
     assert.ok(!plugin.lines.includes('skill capture-awareness'), 'a partial copy route keeps the core on - it carries its own items');
 });
 
 test('capture-first-look is retired: no stack row, in retired.skills, no rename points at it (item 1)', () =>
 {
-    const raw = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'meta', 'stack-manifest.json'), 'utf8')) as { skills: { name: string }[]; retired: { skills: string[] }; renamed: { skills: Record<string, string> } };
-    assert.ok(!raw.skills.some((s) => s.name === 'capture-first-look'));
-    assert.ok(raw.retired.skills.includes('capture-first-look'));
-    assert.ok(!Object.values(raw.renamed.skills).includes('capture-first-look'));
-    const rec = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'meta', 'recommendations.json'), 'utf8'));
-    assert.ok(!rec.always.skills.includes('capture-first-look'));
+    assert.ok(!stackManifest.skills.some((s) => s.name === 'capture-first-look'));
+    assert.ok(stackManifest.retired.skills.includes('capture-first-look'));
+    assert.ok(!Object.values(stackManifest.renamed.skills).includes('capture-first-look'));
+    assert.ok(!recommendations.always.skills.includes('capture-first-look'));
 });
 
 test('closeLines: what a LEFT-OUT item requires is not pulled in either', () =>
 {
     // A fixture graph: one seat the rule requires needs a server nothing else in the closure needs.
     const seat = GRAPH.rules['dotnet-repair-agents']?.agents[0];
-    assert.ok(seat !== undefined, 'the graph holds the rule and its seat');
-    const graph = { ...GRAPH, agents: { ...GRAPH.agents, [seat]: { ...GRAPH.agents[seat], mcps: ['alfred-documentation'] } } };
+    const seatNode = seat === undefined ? undefined : GRAPH.agents[seat];
+    assert.ok(seat !== undefined && seatNode !== undefined, 'the graph holds the rule and its seat');
+    const graph: Graph = { ...GRAPH, agents: { ...GRAPH.agents, [seat]: { ...seatNode, mcps: ['alfred-documentation'] } } };
     assert.ok(!computeClosure(GRAPH, { rules: ['dotnet-repair-agents'] }).mcps.includes('alfred-documentation'), 'the real closure does not need the server');
     const from = { from: ['rule dotnet-repair-agents'], graph };
     assert.ok(sel.closeLines(['rule dotnet-repair-agents'], from).includes('mcp alfred-documentation'), 'the fixture seat pulls the server in');
@@ -880,7 +810,7 @@ test('leftOut: every item a parked entry carries (none for the core), and every 
 {
     const deny = ['Agent(alfred-code:evidence-gatherer)', 'Agent(alfred-code-x:security-auditor)', 'Agent(my-own-seat)', 'Bash(curl:*)'];
     assert.deepStrictEqual(sel.leftOut({ parked: ['not-an-entry'], deny }).sort(), ['agent evidence-gatherer', 'agent security-auditor']);
-    const core = (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts')).placement().plugins['alfred-code'];
+    const core = placement().plugins['alfred-code'];
     assert.deepStrictEqual([core.skills, core.agents], [[], []], 'the core carries no seat and no skill');
     assert.deepStrictEqual(sel.leftOut({ parked: ['alfred-code'], deny }).sort(), ['agent evidence-gatherer', 'agent security-auditor'], 'a parked core leaves out nothing of its own - only the seats a leftover deny row names');
 });
@@ -930,7 +860,6 @@ test('read-back: an install under another marketplace key is the same install, a
 // install picked is named on the first update past the release that dropped it only.
 test('former picks: dropped from the lines with one line, the listed copy named only past its release', () =>
 {
-    const { compareVersions } = require('./install/source.mts') as typeof import('./install/source.mts');
     const said = new Set<string>();
     const logs: string[] = [];
     const log = (m: string) => logs.push(m);
@@ -965,7 +894,7 @@ test('read-back: an older install\'s server entries, under any name, read back a
     assert.ok(!r.lines.some((l) => l.startsWith('mcp ')), r.lines.join(','));
     // A copy-route install's .mcp.json names them the old way too.
     const claudeDir = target({ rules: ['alfred-security'] });
-    const copy = sel.readBack({ claudeDir, mcpServers: ['serena', 'playwright-firefox', 'mine'], listing: [], settings: {}, routes: { hooks: false, skills: false, mcps: false },
+    const copy = sel.readBack({ claudeDir, listing: [], settings: {}, routes: FULL_COPY,
         manifest: MANIFEST, sourceDir: ROOT_DIR, stampHooks: [], always: {} });
     assert.ok(!copy.lines.some((l) => l.startsWith('mcp ')), copy.lines.join(','));
 });
@@ -986,7 +915,6 @@ test('selection lines: an older walk\'s mcp serena / context7 / playwright read 
 // flip brings: a 2.0.0 install read as 'what the core carries minus what is denied' reads all 44 seats
 // as picked (its unpicked stack seats were library, never denied) and loses its always skills (carried
 // by nothing now). Its stamp has no `seats-route:` line, so its core is read as the always closure.
-const ALWAYS = (JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'meta', 'recommendations.json'), 'utf8')) as { always: Always }).always;
 
 test('read-back (2.1.0 BLOCKER): a 2.0.0 install keeps its picks - always skills as copies, library seats off disk, no other seat', () =>
 {
@@ -994,7 +922,7 @@ test('read-back (2.1.0 BLOCKER): a 2.0.0 install keeps its picks - always skills
     const former = formerCore();
     const stampPicked = { skills: [...former.skills.map((s) => `${s}@alfred-code`), 'csharp'], agents: ['security-auditor@alfred-code', 'evidence-gatherer@alfred-code', 'aspnet-implementer'] };
     const r = sel.readBack({
-        claudeDir, mcpServers: [], listing: [row('alfred-code@envoydev'), row('alfred-navigation@envoydev')],
+        claudeDir, listing: [row('alfred-code@envoydev'), row('alfred-navigation@envoydev')],
         settings: { permissions: { deny: ['Agent(alfred-code:code-style-analyzer)'] } }, routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR,
         always: ALWAYS, stampPicked, seatsRoute: null, ledgerSeats: ['code-style-analyzer'],
     });
@@ -1010,7 +938,7 @@ test('read-back (2.1.0): a 2.1 install reads its seats off the core minus denied
 {
     const claudeDir = target({ skills: ['csharp', 'habits-done-gate'], rules: ['alfred-security'] });
     const r = sel.readBack({
-        claudeDir, mcpServers: [], listing: [row('alfred-code@envoydev')], routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
+        claudeDir, listing: [row('alfred-code@envoydev')], routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
         settings: { permissions: { deny: ['Agent(alfred-code:web-angular-implementer)'] } },
         stampPicked: { skills: ['csharp', 'habits-done-gate'], agents: ['security-auditor@alfred-code', 'aspnet-implementer@alfred-code'] },
         seatsRoute: 'plugin', ledgerSeats: ['web-angular-implementer', 'aspnet-verifier'],
@@ -1026,7 +954,7 @@ test('read-back (2.1.0): after a run that copied the seats, they are read off th
 {
     const claudeDir = target({ skills: ['csharp'], agents: ['aspnet-implementer'], rules: ['alfred-security'] });
     const r = sel.readBack({
-        claudeDir, mcpServers: [], listing: [row('alfred-code@envoydev')], routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
+        claudeDir, listing: [row('alfred-code@envoydev')], routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: {},
         settings: {}, stampPicked: { skills: ['csharp'], agents: ['aspnet-implementer@alfred-code'] }, seatsRoute: 'copy',
     });
     assert.deepStrictEqual(r.lines.filter((l) => l.startsWith('agent ')), ['agent aspnet-implementer']);
@@ -1046,7 +974,7 @@ test('read-back (2.1.0): a stamp missing its `seats-route:` line never reads a s
 {
     const claudeDir = target({ skills: ['csharp'], rules: ['alfred-security'] });
     const r = sel.readBack({
-        claudeDir, mcpServers: [], listing: [row('alfred-code@envoydev')], routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: ALWAYS,
+        claudeDir, listing: [row('alfred-code@envoydev')], routes: ALL, manifest: MANIFEST, sourceDir: ROOT_DIR, always: ALWAYS,
         settings: { permissions: { deny: ['Agent(alfred-code:aspnet-verifier)'] } },
         stampPicked: { skills: ['csharp'], agents: ['aspnet-implementer@alfred-code', 'aspnet-verifier@alfred-code', 'no-such-seat@alfred-code', 'web-angular-verifier'] },
         seatsRoute: null,
@@ -1061,7 +989,8 @@ test('planInventory: scopes - global for a user row, project and local as such, 
 {
     const r = (name: string, scope: string, version = '1.0.0'): ListingRow => ({ name, marketplace: 'm', version, scope, enabled: true });
     const inv = sel.planInventory({ lists: {}, listing: [r('claude-hud', 'user'), r('claude-hud', 'project'), r('csharp-lsp', 'local'), r('typescript-lsp', 'user'),
-        r('webkit-control', 'local'), r('windows-control', 'user'), r('alfred-navigation', 'user'), r('alfred-code', 'user'), r('typescript-lsp', 'project', '')] });
+        r('webkit-control', 'local'), r('windows-control', 'user'), r('alfred-navigation', 'user'), r('alfred-code', 'user'), r('typescript-lsp', 'project', '')],
+        answered: { hooks: false, agents: false } });
     assert.deepStrictEqual(inv.scopes, { 'claude-hud': 'project', 'csharp-lsp': 'local', 'typescript-lsp': 'global' }, 'a row with no version is not installed');
 });
 
@@ -1074,7 +1003,7 @@ test('renamed hooks: a hook line is re-spelled once, and the read-back reads the
     assert.deepStrictEqual(sel.renameLines(['hook guard-answer-length', 'hook guard-a', 'skill x'], renaming), ['hook communication-reminder', 'hook guard-a', 'skill x']);
     sel.renameLines(['hook guard-answer-length'], renaming);
     assert.deepStrictEqual(logs, ['renamed: hook guard-answer-length -> communication-reminder'], 'one line per rename per run');
-    const manifest = loadManifest(path.join(import.meta.dirname, '..'));
+    const manifest = MANIFEST;
     assert.strictEqual(manifest.renamed.hooks['guard-answer-length'], 'communication-reminder', 'the manifest carries the rename');
     assert.ok(manifest.retired.hooks.includes('guard-answer-length.js'), 'and retires the old file, so its copy and wiring go');
     assert.ok(manifest.catalogs.hooks.some((e) => e.startsWith('communication-reminder.js::')) && !manifest.catalogs.hooks.some((e) => e.startsWith('guard-answer-length.js::')));
@@ -1085,7 +1014,7 @@ test('renamed hooks: a hook line is re-spelled once, and the read-back reads the
         fs.mkdirSync(path.join(claudeDir, 'hooks'), { recursive: true });
         fs.writeFileSync(path.join(claudeDir, 'hooks', 'guard-answer-length.js'), '// v2.5.0 copy\n');
         const back = sel.readBack({ claudeDir, settings: {}, routes: { hooks: false }, manifest,
-            sourceDir: path.join(import.meta.dirname, '..'), stampHooks: ['guard-answer-length'], lastHooksRoute: 'copy', log: () => {} });
+            sourceDir: ROOT_DIR, stampHooks: ['guard-answer-length'], lastHooksRoute: 'copy', log: () => {} });
         assert.ok(back.lines.includes('hook communication-reminder') && !back.lines.includes('hook guard-answer-length'), back.lines.filter((l) => l.startsWith('hook ')).join(', '));
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -1095,7 +1024,7 @@ test('renamed hooks: a hook line is re-spelled once, and the read-back reads the
 // either old spelling read back as the new hook, switched off or kept, and the manifest retires both old files.
 test('renamed hooks: guard-answer reads back as communication-reminder - a copy, the stamp and a stored off-list (2026-11-22)', () =>
 {
-    const manifest = loadManifest(path.join(import.meta.dirname, '..'));
+    const manifest = MANIFEST;
     assert.strictEqual(manifest.renamed.hooks['guard-answer'], 'communication-reminder');
     assert.strictEqual(manifest.renamed.hooks['guard-answer-length'], 'communication-reminder', 'straight to the new name, no chain');
     assert.ok(manifest.retired.hooks.includes('guard-answer.js') && manifest.retired.hooks.includes('guard-answer-length.js'));
@@ -1108,7 +1037,7 @@ test('renamed hooks: guard-answer reads back as communication-reminder - a copy,
         fs.mkdirSync(path.join(claudeDir, 'hooks'), { recursive: true });
         fs.writeFileSync(path.join(claudeDir, 'hooks', 'guard-answer.js'), '// 3.15.1 copy\n');
         const read = (off: string): string[] => sel.readBack({ claudeDir, settings: { env: off ? { ALFRED_CODE_HOOKS_OFF: off } : {} }, routes: { hooks: false }, manifest,
-            sourceDir: path.join(import.meta.dirname, '..'), stampHooks: ['guard-answer'], lastHooksRoute: 'copy', log: () => {} }).lines;
+            sourceDir: ROOT_DIR, stampHooks: ['guard-answer'], lastHooksRoute: 'copy', log: () => {} }).lines;
         const kept = read('');
         assert.ok(kept.includes('hook communication-reminder') && !kept.includes('hook guard-answer'), kept.filter((l) => l.startsWith('hook ')).join(', '));
     }
@@ -1129,7 +1058,7 @@ test('renamed hooks: guard-answer reads back as communication-reminder - a copy,
 // name - no selection line takes it and the shipped list does not gain the old name.
 test('B-m6: a part-qualified rename value is no selection line', () =>
 {
-    const manifest = loadManifest(path.join(import.meta.dirname, '..'));
+    const manifest = MANIFEST;
     assert.strictEqual(manifest.renamed.hooks['memory-session'], 'preferences-session:host', 'the manifest carries the part rename');
     assert.deepStrictEqual(sel.renameLines(['hook memory-session'], { renamed: manifest.renamed }), ['hook memory-session']);
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-part-rename-'));
@@ -1139,7 +1068,7 @@ test('B-m6: a part-qualified rename value is no selection line', () =>
         fs.mkdirSync(path.join(claudeDir, 'hooks'), { recursive: true });
         fs.writeFileSync(path.join(claudeDir, 'hooks', 'memory-session.js'), '// v2.10.0 copy\n');
         const back = sel.readBack({ claudeDir, settings: { env: { ALFRED_CODE_HOOKS_OFF: 'memory-session' } }, routes: { hooks: false }, manifest,
-            sourceDir: path.join(import.meta.dirname, '..'), stampHooks: ['memory-session', 'docs-session'], lastHooksRoute: 'copy', log: () => {} });
+            sourceDir: ROOT_DIR, stampHooks: ['memory-session', 'docs-session'], lastHooksRoute: 'copy', log: () => {} });
         const hooks = back.lines.filter((l) => l.startsWith('hook '));
         assert.ok(!hooks.some((l) => l.includes(':')), hooks.join(', '));
         assert.ok(!hooks.includes('hook memory-session'), `a retired hook read as shipped: ${hooks.join(', ')}`);
@@ -1153,15 +1082,15 @@ test('lockedLines: the always rules and skills and the locked hooks, nothing els
     const hooks = sel.LOCKED_HOOKS.map((h) => `hook ${h}`);
     assert.deepStrictEqual(sel.lockedLines({ rules: ['a'], skills: ['b'], agents: ['c'] }), new Set(['rule a', 'skill b', ...hooks]));
     assert.strictEqual(sel.lockedLines(undefined).size, hooks.length);
-    assert.strictEqual(sel.lockedLines({ rules: 'a' }).size, hooks.length);
+    // A malformed set as a hand-edited file can hold it: Always names the well-formed shape only.
+    assert.strictEqual(sel.lockedLines({ rules: 'a' } as unknown as Always).size, hooks.length);
 });
 
 // E-batch O4: a hand-written partial --selection on install was applied as given - its closure came only at the next
 // update. The install route closes it (closeLines, labelled 'selection'); the walk's own closed selection is unchanged.
 test('O4: a partial --selection on install is closed', () =>
 {
-    const graph = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), 'utf8'));
-    const { computeClosure, emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const graph = GRAPH;
     const logs: string[] = [];
     const partial = ['agent angular-test-resolver', 'hook none'];
     const closed = sel.closeSelection(partial, { graph, log: (m: string) => logs.push(m) });
@@ -1179,12 +1108,11 @@ test('O4: a partial --selection on install is closed', () =>
 // Burn-down Task 5's finding: a hand-written partial --selection on install left out the locked always-on rules and
 // skills, which the first update then adopted - the install and its first update disagreed. The install adopts them as
 // the update does (labelled 'selection'); an always seat stays the selection's word, since its off-switch is the deny.
-test('a partial --selection on install takes the locked always-on rules and skills, and the first update adds none', (require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts')).POSIX_ONLY, () =>
+test('a partial --selection on install takes the locked always-on rules and skills, and the first update adds none', POSIX_ONLY, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
-    const always = (JSON.parse(fs.readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8')) as { always: { rules: string[]; skills: string[] } }).always;
+    const { always } = recommendations;
     const missing = (repo: string): string[] => [
-        ...always.rules.filter((n) => !fs.existsSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, n))).map((n) => `rule ${n}`),
+        ...always.rules.filter((n) => !fs.existsSync(ruleAt(repo, n))).map((n) => `rule ${n}`),
         ...always.skills.filter((n) => !fs.existsSync(path.join(repo, '.claude', 'skills', n, 'SKILL.md'))).map((n) => `skill ${n}`),
     ];
     const { steps, outs } = seedRun(['install', 'update'], 'skill csharp\nrule markdown-docs\nhook none\n', {
@@ -1203,14 +1131,12 @@ test('a partial --selection on install takes the locked always-on rules and skil
 // Session audit 2 (C8): habits-evaluate-proposal is a new always skill. An install of the last release holds neither
 // its folder nor its name in the stamp's picked-skills and library-skills lines, so the update must add it: an install,
 // the skill dropped from disk and from both stamp lines (what an older install looks like), then the update.
-test('an update over an install that lacks a newly added always skill copies it back', (require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts')).POSIX_ONLY, () =>
+test('an update over an install that lacks a newly added always skill copies it back', POSIX_ONLY, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
-    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const NEW = 'habits-evaluate-proposal';
     const shipped = fs.readFileSync(path.join(ROOT_DIR, 'stack', 'skills', NEW, 'SKILL.md'), 'utf8');
     const skillAt = (repo: string): string => path.join(repo, '.claude', 'skills', NEW);
-    const stampOf = (repo: string): string => stamp.stampPath({ scope: 'project', projectRoot: repo });
+    const stampOf = (repo: string): string => stampPath({ scope: 'project', projectRoot: repo });
     const copied = (repo: string): boolean => { try { return fs.readFileSync(path.join(skillAt(repo), 'SKILL.md'), 'utf8') === shipped; } catch { return false; } };
     const named = (repo: string): number => fs.readFileSync(stampOf(repo), 'utf8').split('\n').filter((l) => /^(picked-skills|library-skills):/.test(l) && l.includes(NEW)).length;
     const state: { copied: boolean; named: number }[] = [];

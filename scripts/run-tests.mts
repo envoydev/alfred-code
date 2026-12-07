@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import * as prelude from '../stack/hooks/hook-prelude.mts';
-import { checkoutLedgers, ledgerSnapshot, ledgerGrowth } from './hook-test-env.mts';
+import { checkoutLedgers, ledgerSnapshot, ledgerGrowth, testGitEnv } from './hook-test-env.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PATTERNS = ['scripts/**/*.test.js', 'scripts/**/*.test.mts', 'tests/**/*.test.mts'];
@@ -47,7 +47,8 @@ if (!args.some(isTarget) && !TEST_ROOTS.some((name) => hasTestFile(path.join(ROO
     process.exit(1);
 }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'at-'));
-const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp };
+// Every test file's git runs with no caller repository and no caller config pin (testGitEnv, hook-test-env.mts).
+const env = testGitEnv({ ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp });
 // A run that writes into the checkout's own hook-blocks ledger fails whatever its tests did (bug 2 of the complexity
 // audit, 2026-11-10): a hook spawned with the checkout as its project left 213 rows there that read as sessions.
 const ledgersBefore = ledgerSnapshot(checkoutLedgers(ROOT));

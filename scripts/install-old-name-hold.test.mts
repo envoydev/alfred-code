@@ -14,6 +14,7 @@ import { scanOldNameReferences } from './install/old-name-hold/effects.mts';
 import { installedPaths } from './install/old-name-hold/installed.mts';
 import { oldNameReferences, holdsRename, holdLines } from './install/old-name-hold/references.mts';
 import { MARKER } from './install/native-rules-constants.mts';
+import { outAt, stepAt } from './seed-sandbox.mts';
 
 // The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`): the
 // members this file uses.
@@ -26,19 +27,6 @@ interface SeedSandbox
     seedRun<Step = null>(action: string[], selection: string, options?: SeedRunOptions<Step>): { outs: string[]; steps: Step[] };
     POSIX_ONLY: TestOptions;
 }
-// One step's output or answer of a seeded run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
 
 const require = createRequire(import.meta.url);
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;

@@ -8555,6 +8555,19 @@
         }
       ]
     },
+    "close-label-shape": {
+      "_note": "The close-label line shape (a list marker or table cell, bold or underscore marks, any case) the stop contract reads its fixed close labels with. reply-budget.mts, the module communication-reminder loads for the reply check, keeps the same two lines, so a close's field lines leave the budget exactly where the stop contract reads a label. Each hook loads alone, so the shape is copied: a change is two edits.",
+      "owner": {
+        "file": "stack/hooks/guard-stop-contract-command.mts",
+        "marker": "const LABEL_HEAD = String.raw`^[ \\t]*(?:[-*+][ \\t]+|\\d+[.)][ \\t]+|\\|[ \\t]*)?(?:\\*\\*|__)?`;\nconst LABEL_TAIL = String.raw`(?:\\*\\*|__)?[ \\t]*:(?:\\*\\*|__)?[ \\t]*`;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/reply-budget.mts",
+          "marker": "const LABEL_HEAD = String.raw`^[ \\t]*(?:[-*+][ \\t]+|\\d+[.)][ \\t]+|\\|[ \\t]*)?(?:\\*\\*|__)?`;\nconst LABEL_TAIL = String.raw`(?:\\*\\*|__)?[ \\t]*:(?:\\*\\*|__)?[ \\t]*`;"
+        }
+      ]
+    },
     "data-path-setting": {
       "_note": "How a script outside a session reads an ALFRED_CODE_ setting (env, then the project's settings.local.json, settings.json, the account) - data-root.mts's settingFrom, copied byte for byte into the hooks' layout.js for the workspace chain (release 2), which cannot require stack/mcp/.",
       "owner": {

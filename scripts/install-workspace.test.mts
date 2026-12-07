@@ -1,7 +1,7 @@
 // Workspace layering, release 1, the installer half (plan Task 9): a child project under a stamped root installs and
 // updates against the root's set - the delta, the excludes, the env pass-down and the own-picks line - and every case
 // reads the files the run left. The tree is `work/ws` (a plain folder) with `ws/api` and `ws/web` as git repos and
-// `ws/api/tool` as a git repo inside `api`. A child joins through the workspace library (the CLI lands in Task 11).
+// `ws/api/tool` as a git repo inside `api`. A child joins through the workspace library; a `cli` step runs a workspace.js verb.
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,72 +9,31 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import * as layoutModule from '../stack/hooks/layout.mts';
+import * as layoutLib from '../stack/hooks/layout.mts';
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
+import { cleanExport } from './clean-export.mts';
+import { envMigrations } from './install/env-migrations.mts';
+import { inherited } from './install/links.mts';
 import * as rt from './install/runtime.mts';
 import * as selectionLib from './install/selection.mts';
-import * as stampModule from './install/stamp-command.mts';
-import * as variablesModule from './install/variables.mts';
-import * as workspaceModule from './install/workspace.mts';
-import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } from './seed-sandbox.mts';
+import { memberRow } from './install/settings.mts';
+import { compareVersions } from './install/source.mts';
+import * as stampLib from './install/stamp-command.mts';
+import * as variablesLib from './install/variables.mts';
+import * as wsLib from './install/workspace.mts';
+import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot, outAt, present, stepAt, treeHash } from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues } from './workspace-fixture.mts';
 
 const require = createRequire(import.meta.url);
 
 type EnvVars = Record<string, string | undefined>;
-// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
-interface RoleAsk { case: string; options: string[]; answers: string[] }
-interface WorkspaceApi
+// The workspace library of the v2.12.0 export, which the 2.12.0 cases load by path: the members they call.
+interface OlderWorkspaceApi
 {
-    writeWorkspace(projectRoot: string, change: (record: Record<string, unknown>) => unknown, options?: { env?: Record<string, string>; dataRoot?: string | undefined; plural?: boolean }): { ok: boolean };
+    writeWorkspace(projectRoot: string, change: (record: Record<string, unknown>) => unknown, options: { env: Record<string, string> }): { ok: boolean };
     setParent(record: unknown, parent: string): unknown;
     addChild(record: unknown, child: string): unknown;
-    removeChild(record: unknown, child: string): unknown;
-    addIgnore(record: unknown, category: string, name: string): unknown;
-    removeIgnore(record: unknown, category: string, name: string): unknown;
-    addIgnoredChild(record: unknown, child: string): unknown;
-    setRole(record: unknown, role: string): unknown;
-    roleAsk(projectRoot: string, options: { env: Record<string, string>; when: string }): RoleAsk | null;
-    editDenyRule(folder: string, platform: string): string;
-    excludeGlobs(paths: string[], platform: string): string[];
-    ancestorAccess(context: { projectRoot: string; env: Record<string, string> }, chain: { ignores: string[]; members: { root: string; dataRoot: string; view: { ignores: string[] } }[] }): { deny: string[]; dirs: string[] };
-    ancestorExcludes(root: string, options: { childIgnores: string[]; nearer: string[] }): string[];
-    stampedAncestors(projectRoot: string, options: { env: Record<string, string> }): string[];
-    refreshBelow(options: { projectRoot: string; env: Record<string, string>; log: (line: string) => void; release: string; compare: (a: string, b: string) => number }): unknown;
-    WIDE: string[];
 }
-interface LayoutApi
-{
-    readDotenv(file: string): { values?: Record<string, string> } | null;
-    variablesOf(projectRoot: string, options: { env: EnvVars }): { values: Record<string, string>; from: Record<string, string> };
-    hooksOffOf(projectRoot: string, options: { env: EnvVars }): string;
-    docsRootOf(projectRoot: string, options: { env: EnvVars }): string;
-    memoryDirsOf(projectRoot: string, options: { env: EnvVars; home: string }): string[];
-    workspaceChain(projectRoot: string, options: { env: EnvVars }): { members: unknown[] };
-    MODE_KEYS: string[];
-    VARIABLE_KEYS: string[];
-    MEMBER_NEVER: Set<string>;
-    CHAIN_PRUNE_NEVER: Set<string>;
-}
-interface VariablesApi
-{
-    set(projectRoot: string, assignments: string[], options: { env: Record<string, string>; log: (line: string) => void }): { refused: string[] };
-    show(projectRoot: string, options: { env: Record<string, string> }): { key: string; value: string }[];
-    write(file: string, values: Record<string, string | null>): unknown;
-}
-interface StampApi
-{
-    entryHash(entry: unknown): string;
-    markLine(file: string, key: string, value: string | null): boolean;
-    valueHash(value: string): string;
-    readLedger(file: string): { settings: Record<string, Record<string, unknown> | undefined> | null } | null;
-    readLinks(file: string): { path: string; kind: string; hash: string }[];
-    ACCOUNT_KEYS: string[];
-}
-const wsLib = workspaceModule as unknown as WorkspaceApi;
-const layoutLib = layoutModule as unknown as LayoutApi;
-const variablesLib = variablesModule as unknown as VariablesApi;
-const stampLib = stampModule as unknown as StampApi;
 
 const SEED = path.join(import.meta.dirname, 'install', 'alfred-code.js');
 const CLI = path.join(import.meta.dirname, 'workspace.js');
@@ -89,25 +48,17 @@ interface JsonFile
     [key: string]: unknown;
 }
 
-// A value a step read that may be absent: a failure where it is.
-const present = <Value,>(value: Value, what: string): NonNullable<Value> =>
-{
-    if (value === null || value === undefined) assert.fail(`${what} exists`);
-    return value;
-};
-// The output or the answer of run `index` of a seeded run: a failure where the run has none.
-const outAt = (outs: readonly string[], index: number): string => present(outs[index], `run ${index + 1} printed`);
-const stepAt = <Steps extends readonly unknown[], Index extends number>(steps: Steps, index: Index): NonNullable<Steps[Index]> => present(steps[index], `run ${index + 1} answered`);
-
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 const ROOT_SEL = 'skill javascript\nrule alfred-security\nrule alfred-navigation\n';
 const X = 'sqlite';   // outside the closure of the root's always rules (markdown-docs pulls markdown-style and docs-as-code)
 const OWN = 'npm';
 const SC = 'ALFRED_CODE_SCORING';
+const LEVEL = 'ALFRED_CODE_SCORING_LEVEL';
+const NUDGE = 'ALFRED_CODE_CORRECTION_NUDGE';
 // [key, the stack's old seed, the value it resets to] - the env pass's reseed list (meta/migrations.json): an update moves
 // the stack's own old seeds (U16's idle wait, B1's scoring pair), and every other value an older install holds stays.
-const RESEEDS = (require('./install/env-migrations.mts') as typeof import('./install/env-migrations.mts')).envMigrations(migrationsJson).reseed;
-const reseeded = (env: Record<string, string>) => { const out = { ...env }; for (const [k, bad, to] of RESEEDS) if (out[k] === bad) out[k] = to; return out; };
+const RESEEDS = envMigrations(migrationsJson).reseed;
+const reseeded = (env: Record<string, unknown>) => { const out = { ...env }; for (const [k, bad, to] of RESEEDS) if (out[k] === bad) out[k] = to; return out; };
 
 const at = (work: string, rel = '.') => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
 // The workspace is on by default since 3.0.0 (D9); every case here still pins it, so a launch 0 in the caller's env cannot freeze it - the kill-switch cases at 0.
@@ -123,7 +74,7 @@ const envOf = (work: string, rel: string, file = 'settings.json'): Record<string
 // The stack's variables (D5): a project's own `.variables`, a value set through the CLI's library, and what a project reads.
 const varsOf = (work: string, rel: string): Record<string, string> => ((layoutLib.readDotenv(path.join(at(work, rel), '.alfred', '.variables')) || {}).values || {});
 const setVar = (work: string, rel: string, values: Record<string, string>) => assert.deepStrictEqual(variablesLib.set(at(work, rel), Object.entries(values).map(([k, v]) => `${k}=${v}`), { env: acct(work), log: () => {} }).refused, []);
-const effectiveOf = (work: string, rel: string): Record<string, string> => Object.fromEntries(variablesLib.show(at(work, rel), { env: acct(work) }).map((r) => [r.key, r.value]));
+const effectiveOf = (work: string, rel: string): Record<string, unknown> => Object.fromEntries(variablesLib.show(at(work, rel), { env: acct(work) }).map((r) => [r.key, r.value]));
 const excludesOf = (work: string, rel: string): string[] => (json(path.join(at(work, rel), '.claude', 'settings.local.json')) || {}).claudeMdExcludes || [];
 // Workspace stage 4c: a moved folder's library rules are sent by the loader and get no row; a generated rule in its
 // .claude/rules still does, so these cases plant one and read the rows of what sits natively there.
@@ -166,7 +117,7 @@ function join(work: string, rel: string, { dataRoot, parent = '.' }: { dataRoot?
     const childRel = parent === '.' ? rel : rel.slice(parent.length + 1);
     assert.ok(wsLib.writeWorkspace(at(work, parent), (m) => wsLib.addChild(m, childRel), { env: acct(work) }).ok);
 }
-const edit = (work: string, rel: string, mutate: (record: Record<string, unknown>) => unknown, dataRoot?: string) => assert.ok(wsLib.writeWorkspace(at(work, rel), mutate, { env: acct(work), dataRoot }).ok);
+const edit = (work: string, rel: string, mutate: Parameters<typeof wsLib.writeWorkspace>[1], dataRoot?: string) => assert.ok(wsLib.writeWorkspace(at(work, rel), mutate, { env: acct(work), dataRoot }).ok);
 // The record's own text is the subject: a key the reader does not know, added by hand to workspace.json.
 const addKey = (work: string, rel: string, key: string, value: unknown): void =>
 {
@@ -209,28 +160,8 @@ const update = <Answer = null,>(rel: string, extra: Step<Answer> = {}): Step<Ans
 const planStep = (file: string) => update('.', { args: (work: string) => ['--print-plan', '--plan-out', path.join(work, file)] });
 // A workspace.js verb run as a step: seedRun hands it --source <this tree>, and the verb ignores --selection.
 const cli = <Answer = null,>(verb: string, extra: Step<Answer> = {}): Step<Answer> => ({ at: '.', seed: CLI, act: verb, ...extra, args: (work: string) => ['--root', '.', ...(typeof extra.args === 'function' ? extra.args(work) : extra.args || [])] });
-
-// Every file under `dir` with its size and sha256, a stamp read without its two run times.
-function treeHash(dir: string, skip: string[] = []): string
-{
-    const rows: string[] = [];
-    const walk = (d: string): void =>
-    {
-        for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)))
-        {
-            const p = path.join(d, e.name);
-            if (e.name === '.git' || skip.includes(p)) continue;
-            if (e.isDirectory()) { walk(p); continue; }
-            // A link (a skill or agent in the store, workspace stage 3) is its target, never read as a file.
-            if (e.isSymbolicLink()) { rows.push(`${path.relative(dir, p)} -> ${fs.readlinkSync(p)}`); continue; }
-            let body = fs.readFileSync(p);
-            if (e.name === 'alfred-code.stamp') body = Buffer.from(String(body).replace(/^installed(-ms)?: .*$/gm, ''));
-            rows.push(`${path.relative(dir, p)} ${body.length} ${crypto.createHash('sha256').update(body).digest('hex')}`);
-        }
-    };
-    walk(dir);
-    return rows.join('\n');
-}
+// The seed and the source of an older release's export, as a step takes them; none where this checkout lacks its tag.
+const olderRelease = (old: string | null): Pick<Step<unknown>, 'seed' | 'source'> => (old === null ? {} : { seed: path.join(old, 'scripts', 'install', 'alfred-code.js'), source: old });
 
 test('a child install writes its excludes and keeps the root\'s set (AC1)', POSIX_ONLY, () =>
 {
@@ -269,7 +200,7 @@ test('a child whose settings.local.json git tracks gets no workspace row, keeps 
     assert.ok(outAt(r.outs, 1).includes('!! settings: .claude/settings.local.json is tracked by git - git rm --cached it'), outAt(r.outs, 1));
     assert.ok(freed.want.length > 0, 'the root holds a generated rule');
     for (const g of freed.want) assert.ok(freed.excludes.includes(g), `no exclude for ${g}\n${outAt(r.outs, 2)}`);
-    for (const g of freed.want) assert.ok(freed.rows.includes((require('./install/settings.mts') as typeof import('./install/settings.mts')).memberRow('claudeMdExcludes', g)), `no ledger row for ${g}`);
+    for (const g of freed.want) assert.ok(freed.rows.includes(memberRow('claudeMdExcludes', g)), `no ledger row for ${g}`);
 });
 
 test('a tracked settings.local.json keeps the workspace rows the last run recorded', POSIX_ONLY, () =>
@@ -391,9 +322,8 @@ test('env: the root\'s ALFRED_CODE_SCORING=1 reaches a local-scope child through
 test('a 2.12.0 tree with the switch at 1: own-env keys land in the child\'s file, copies leave its settings, the own-env line goes, HOOKS_OFF keeps only the child\'s entries, every effective value unchanged but the release\'s reseeds, and the parent\'s guard-ungated-commit:push still stands down there (AC14)', skipWithout('v2.12.0'), () =>
 {
     const old = releaseExport('v2.12.0');
-    const oldWs = old === null ? null : (require(path.join(old, 'scripts', 'install', 'workspace.js')) as WorkspaceApi);
-    const OLD = old === null ? {} : { seed: path.join(old, 'scripts', 'install', 'alfred-code.js'), source: old };
-    const LEVEL = 'ALFRED_CODE_SCORING_LEVEL';
+    const oldWs: OlderWorkspaceApi | null = old === null ? null : require(path.join(old, 'scripts', 'install', 'workspace.js'));
+    const OLD = olderRelease(old);
     // v2.12.0 writes and records the names 3.11.0 renamed: its side of the scenario spells them
     const [OLD_SC, OLD_LEVEL] = ['ALFRED_CODE_SCORER', 'ALFRED_CODE_SCORER_LEVEL'];
     const OFF = 'ALFRED_CODE_HOOKS_OFF';
@@ -440,7 +370,6 @@ test('a 2.12.0 tree with the switch at 1: own-env keys land in the child\'s file
 // next update seeds them as a standalone's.
 test('AC15: leaving keeps every effective value; with ws deleted the child is seeded as standalone and names the keys that went to defaults', POSIX_ONLY, () =>
 {
-    const LEVEL = 'ALFRED_CODE_SCORING_LEVEL';
     const read = (work: string) => ({ effective: effectiveOf(work, 'api'), vars: varsOf(work, 'api'), from: layoutLib.variablesOf(at(work, 'api'), { env: acct(work) }).from, ws: readWorkspaceValues(at(work, 'api')) });
     const r = scenario([
         { at: '.', after: (work: string) => { setVar(work, '.', { [LEVEL]: '90' }); join(work, 'api'); } },
@@ -483,9 +412,7 @@ test('AC15: leaving keeps every effective value; with ws deleted the child is se
 test('AC24: a 2.12.0 standalone joined at update and through configure reads SCORING_LEVEL=90 from ws, keeps its typed CORRECTION_NUDGE=inject, holds no other seeded key, keeps DOCS_VERSIONING; leaving writes SCORING_LEVEL=90 back', skipWithout('v2.12.0'), () =>
 {
     const old = releaseExport('v2.12.0');
-    const OLD = old === null ? {} : { seed: path.join(old, 'scripts', 'install', 'alfred-code.js'), source: old };
-    const LEVEL = 'ALFRED_CODE_SCORING_LEVEL';
-    const NUDGE = 'ALFRED_CODE_CORRECTION_NUDGE';
+    const OLD = olderRelease(old);
     const read = (work: string) => ({ effective: effectiveOf(work, 'api'), vars: varsOf(work, 'api'), from: layoutLib.variablesOf(at(work, 'api'), { env: acct(work) }).from, settings: envOf(work, 'api') });
     for (const when of ['update', 'configure'])
     {
@@ -526,9 +453,7 @@ test('AC24: a 2.12.0 standalone joined at update and through configure reads SCO
 test('AC24: answered before the update moves its values, a 2.12.0 standalone still holds only its typed key, and its docs seed leaves', skipWithout('v2.12.0'), () =>
 {
     const old = releaseExport('v2.12.0');
-    const OLD = old === null ? {} : { seed: path.join(old, 'scripts', 'install', 'alfred-code.js'), source: old };
-    const LEVEL = 'ALFRED_CODE_SCORING_LEVEL';
-    const NUDGE = 'ALFRED_CODE_CORRECTION_NUDGE';
+    const OLD = olderRelease(old);
     const read = (work: string) => ({ effective: effectiveOf(work, 'api'), vars: varsOf(work, 'api'), from: layoutLib.variablesOf(at(work, 'api'), { env: acct(work) }).from, settings: readOr(path.join(at(work, 'api'), '.claude', 'settings.json')), local: envOf(work, 'api', 'settings.local.json'), stamp: stampOf(work, 'api') });
     const r = scenario([
         { at: '.', ...OLD },
@@ -560,8 +485,7 @@ test('AC24: answered before the update moves its values, a 2.12.0 standalone sti
 test('a 2.12.0 child registered with the switch off keeps every value through the update - no join prune without a join', skipWithout('v2.12.0'), () =>
 {
     const old = releaseExport('v2.12.0');
-    const OLD = old === null ? {} : { seed: path.join(old, 'scripts', 'install', 'alfred-code.js'), source: old };
-    const LEVEL = 'ALFRED_CODE_SCORING_LEVEL';
+    const OLD = olderRelease(old);
     const r = scenario([
         { at: '.', ...OLD },
         { at: 'api', ...OLD, args: ['--auto-compact', 'on'], after: (work: string) => join(work, 'api') },
@@ -761,7 +685,6 @@ test('a child reading AUTO_COMPACT=1 and MEMORY=custom from its root gets the au
 // AC19: on by default, and a launch 0 still freezes - the child reads a chain of one and an install there removes nothing.
 test('AC19: a launch 0 in ws/api reads a chain of one and an install there removes nothing', POSIX_ONLY, () =>
 {
-    const LEVEL = 'ALFRED_CODE_SCORING_LEVEL';
     const files = (work: string) => ['.', 'api'].flatMap((rel: string) => ['workspace', '.variables'].map((f) => readOr(path.join(at(work, rel), '.alfred', f))));
     const r = scenario([
         { at: '.', env: { ALFRED_CODE_WORKSPACE: '' }, after: (work: string) => { setVar(work, '.', { [LEVEL]: '90' }); join(work, 'api'); } },
@@ -934,9 +857,16 @@ test('a parent print-plan with a failure note, or with an unparseable settings.j
     assert.match(outAt(r.outs, 5), /!! workspace: the read-back of \.\. failed \([^)]*settings\.json/);
 });
 
-test('a parent read-back with no claude on PATH is blind and gives parentLines null', POSIX_ONLY, () =>
+// node's own folder can hold a global `claude` (an `npm i -g` beside node), which would answer the read-back: the run
+// reaches node through a folder of its own, and a claude in the system folders skips the case.
+const SYSTEM_BIN = ['/usr/bin', '/bin'];
+const SYSTEM_CLAUDE = SYSTEM_BIN.some((dir) => fs.existsSync(path.join(dir, 'claude')));
+test('a parent read-back with no claude on PATH is blind and gives parentLines null', { skip: POSIX_ONLY.skip || (SYSTEM_CLAUDE && 'a claude in /usr/bin or /bin would answer the read-back') }, (t) =>
 {
-    const noClaude = { PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter) };
+    const nodeOnly = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-node-only-'));
+    t.after(() => fs.rmSync(nodeOnly, { recursive: true, force: true }));
+    fs.symlinkSync(process.execPath, path.join(nodeOnly, 'node'));
+    const noClaude = { PATH: [nodeOnly, ...SYSTEM_BIN].join(path.delimiter) };
     const r = scenario([
         { at: '.', after: (work: string) => join(work, 'api') },
         { at: 'api' },
@@ -1530,7 +1460,7 @@ const permsOf = (work: string, rel: string): Permissions =>
     if (Array.isArray(perms.deny) && !perms.deny.length) delete perms.deny;
     return perms;
 };
-const ledgerRowsOf = (work: string, rel: string, arrayPath: string): string[] => Object.keys((stampLib.readLedger(path.join(at(work, rel), '.claude', 'alfred-code.stamp')) || { settings: {} }).settings?.['settings.local.json'] || {})
+const ledgerRowsOf = (work: string, rel: string, arrayPath: string): string[] => Object.keys(stampLib.readLedger(path.join(at(work, rel), '.claude', 'alfred-code.stamp'))?.settings?.['settings.local.json'] ?? {})
     .filter((r) => r.startsWith(`${arrayPath}[`));
 const denyFor = (p: string) => wsLib.editDenyRule(p, process.platform);
 const docsOf = (work: string, rel: string) => layoutLib.docsRootOf(fs.realpathSync(at(work, rel)), { env: acct(work) });
@@ -1554,7 +1484,10 @@ const accessTree = (local: Record<string, unknown>) =>
         fs.writeFileSync(path.join(at(work, rel), '.claude', 'settings.local.json'), JSON.stringify(o));
     }
     const env = acct(work);
-    const access = wsLib.ancestorAccess({ projectRoot: at(work, 'api'), env }, { ignores: [], members: [{ root: at(work), dataRoot: '.alfred', view: { ignores: [] } }] });
+    // ancestorAccess reads only these fields, while its parameters name the installer's whole context and chain.
+    const context = { projectRoot: at(work, 'api'), env } as unknown as Parameters<typeof wsLib.ancestorAccess>[0];
+    const chain = { ignores: [], members: [{ root: at(work), dataRoot: '.alfred', view: { ignores: [] } }] } as unknown as Parameters<typeof wsLib.ancestorAccess>[1];
+    const access = wsLib.ancestorAccess(context, chain);
     fs.rmSync(work, { recursive: true, force: true });
     return { work, access, covers: (file: string) => access.deny.some((rule) => (file + '/').startsWith(rule.slice('Edit(/'.length, -'**)'.length))) };
 };
@@ -1768,7 +1701,6 @@ test('a memory folder equal to the child\'s own gets no deny row', POSIX_ONLY, (
 
     test('refreshBelow: every other ledger row comes back byte for byte (spec 4)', POSIX_ONLY, () =>
     {
-        const { memberRow } = require('./install/settings.mts') as typeof import('./install/settings.mts');
         const deny = 'Edit(//elsewhere/**)';
         const dir = '/elsewhere';
         const extra = [`settings.json:modelSettings.claude-opus-5-5.autoCompactWindow=${'a'.repeat(64)}`,
@@ -1892,9 +1824,8 @@ test('fixed root: a child\'s run reads its parent\'s unmoved folder', POSIX_ONLY
 // refreshBelow called as the update calls it, on a root holding a stamp and a record; a project below is a folder with a
 // stamp naming its release. The launch 0 keeps each project below out of the excludes pass, which is not the subject.
 {
-    const { compareVersions } = require('./install/source.mts') as typeof import('./install/source.mts');
     const HOLD = (rel: string, version: string) => `  workspace.json keeps its singular keys: ${rel} is at ${version}`;
-    const tree = (t: TestContext, record: unknown) =>
+    const pluralTree = (t: TestContext, record: unknown) =>
     {
         const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-plural-')));
         t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -1919,7 +1850,7 @@ test('fixed root: a child\'s run reads its parent\'s unmoved folder', POSIX_ONLY
 
     test('Section 7: an update rewrites singular ignore keys once, and a second run changes nothing', (t) =>
     {
-        const w = tree(t, { role: 'root', ignore: { rule: ['a'], env: ['E'] } });
+        const w = pluralTree(t, { role: 'root', ignore: { rule: ['a'], env: ['E'] } });
         assert.deepStrictEqual(w.run('3.11.0'), []);
         assert.deepStrictEqual(w.json(), { role: 'root', ignore: { rules: ['a'], env: ['E'] } });
         const after = w.text();
@@ -1933,7 +1864,7 @@ test('fixed root: a child\'s run reads its parent\'s unmoved folder', POSIX_ONLY
 
     test('Section 7: the rewrite is held while a project below is stamped by an older release, the line names it, and it is made once that project is updated', (t) =>
     {
-        const w = tree(t, { ignore: { rule: ['a'] } });
+        const w = pluralTree(t, { ignore: { rule: ['a'] } });
         const before = w.text();
         w.stamp('below/api', '3.10.0');
         w.stamp('below/bare', null);
@@ -1944,7 +1875,7 @@ test('fixed root: a child\'s run reads its parent\'s unmoved folder', POSIX_ONLY
         assert.deepStrictEqual(w.json(), { ignore: { rules: ['a'] } });
 
         // a tree not yet at PLURAL_SINCE compares with its own release, as JSON_SINCE does
-        const early = tree(t, { ignore: { hook: ['h'] } });
+        const early = pluralTree(t, { ignore: { hook: ['h'] } });
         early.stamp('kid', '3.9.2');
         assert.deepStrictEqual(early.run('3.10.0'), [HOLD('kid', '3.9.2')]);
         early.stamp('kid', '3.10.0');
@@ -1962,7 +1893,7 @@ test('fixed root: a child\'s run reads its parent\'s unmoved folder', POSIX_ONLY
         ];
         for (const [record, release] of leftAlone)
         {
-            const w = tree(t, record);
+            const w = pluralTree(t, record);
             w.stamp('below/api', '3.10.0');
             const before = w.text();
             assert.deepStrictEqual(w.run(release), [], JSON.stringify(record));
@@ -2070,7 +2001,7 @@ const apiState = (work: string) =>
         local: readOr(LOCAL(work, 'api')),
         store: fs.existsSync(store) ? treeHash(store) : '',
         links: lineOf(stampOf(work, 'api'), 'links'),
-        inherited: (require('./install/links.mts') as typeof import('./install/links.mts')).inherited(at(work, 'api'), stampLib.readLinks(stampFile)).length,
+        inherited: inherited(at(work, 'api'), stampLib.readLinks(stampFile)).length,
         canary: fs.existsSync(path.join(at(work, 'api'), '.claude', 'rules', 'alfred-rules.md')),
         rulesRow: wsLib.excludeGlobs([`${path.join(fs.realpathSync.native(at(work)), '.claude', 'rules')}${path.sep}`], process.platform)[0],
     };
@@ -2134,7 +2065,7 @@ test('the switch at 0, and a same-repository entry, release nothing', POSIX_ONLY
 // The keep, child side (workspace-child-stacks, Task 5): the root's `keptFor` entry for a child is read as one more inherited
 // set whatever the child's state, and a root's run adds no link to a set-aside child.
 const LOCAL_ARGS = ['--scope', 'local'];   // a local install is where the store and its links exist
-const Y = 'npm';   // a second skill outside the closure of the root's always rules
+const Y = OWN;   // a second skill outside the closure of the root's always rules
 const keepFor = (rel: string, lines: string[], { setAside = true } = {}) => (work: string) => edit(work, '.', (m) =>
 {
     m.includeAsked = [rel];
@@ -2186,7 +2117,7 @@ test('child: a kept line is read through the manifest - renamed to its new name,
     const source = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-child-source-'));
     try
     {
-        (require('./clean-export.mts') as typeof import('./clean-export.mts')).cleanExport(path.join(import.meta.dirname, '..'), source);
+        cleanExport(path.join(import.meta.dirname, '..'), source);
         const file = path.join(source, 'meta', 'stack-manifest.json');
         const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
         manifest.renamed.skills = { ...manifest.renamed.skills, [`${X}-old`]: X };
@@ -2219,5 +2150,6 @@ test('refreshBelow adds no link to a set-aside child and removes its link to a d
     assert.deepStrictEqual(stepAt(r.steps, 1), { js: true, x: false, y: true }, outAt(r.outs, 1));
     const got = stepAt(r.steps, 2);
     assert.deepStrictEqual([got.js, got.x, got.y], [true, false, false], outAt(r.outs, 2));
+    assert.ok(got.want.length > 0, 'the root holds a generated rule');
     for (const g of got.want) assert.ok(got.excludes.includes(g), `no exclude for ${g}`);
 });

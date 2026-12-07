@@ -4,60 +4,24 @@
 // order, and the update runs that prune a 2.10.0 row while keeping the user's own beside it.
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as mcpLib from './install/mcp.mts';
+import { loadManifest } from './install/manifest.mts';
+import * as mcp from './install/mcp.mts';
+import { compareVersions } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, stepAt } from './seed-sandbox.mts';
+import { shippedRow } from './shipped-mcp-fixture.mts';
+import type { McpEntry } from './shipped-mcp-fixture.mts';
+// Loaded before any case, as the installer loads it: the keepMcpOrder case below needs it in place.
+import { computeClosure } from './stack-select-command.mts';
 // How 2.10.0 shipped each server - the shapes the retire path reads an older install's registrations against.
 import SHIPPED from '../stack/mcp/shipped-mcps.json' with { type: 'json' };
 
-const require = createRequire(import.meta.url);
-
-// A registration as the CLI, the account file and `.mcp.json` hold it.
-interface McpEntry { type?: string; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }
 // A settings or `.mcp.json` file: the keys this file reads.
 interface JsonFile { mcpServers?: Record<string, McpEntry>; enabledMcpjsonServers?: string[]; [key: string]: unknown }
 type Servers = Record<string, unknown>;
-interface ExactOptions { catalog?: string[]; remotes?: unknown; projectRoot?: string; boots?: string[] }
-interface AccountLossInput
-{
-    unreadable?: boolean; stamped?: { ms: number; precise: boolean }; recorded?: Record<string, string>; held?: Record<string, unknown>;
-    backups?: { file: string; ms: number }[]; entry?: boolean; started?: string;
-}
-// install/mcp.mts has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
-interface McpApi
-{
-    mcpArgv(words: string, tokens?: Record<string, string>): string[];
-    dueRetired(input: { names: string[]; rows: { name: string; retiredIn: string; addBack: string }[]; lastVersion: string; compare: (a: string, b: string) => number }): string[];
-    pwArgsFor(args: string, engine: string): string;
-    expectShape(input: { name: string; args: string; remotes: unknown; tokens: Record<string, string> }): unknown;
-    wantFor(shape: unknown): unknown;
-    identityOf(entry: McpEntry | null): string;
-    stackIdentities(input: { retiredRows: unknown; renamed?: Record<string, string> }): Record<string, Set<string>>;
-    registrationsAt(input: { scope: string; accountFile?: string; mcpFile?: string; projectRoot: string }): { state: string; [key: string]: unknown };
-    accountLoss(input: AccountLossInput): { lost: boolean; why: string; backup?: string };
-    accountBackups(dirs: string[], kind?: string): { file: string; ms: number }[];
-    exactStack(name: string, entry: McpEntry | null, options: ExactOptions): boolean;
-    managedMcp(input: { servers: Record<string, McpEntry>; prior: Record<string, string> | null; written: string[]; adopt: (name: string) => boolean }): Record<string, string>;
-    removeManagedMcp(input: { mcpFile: string; managed: Record<string, string>; log?: (message: string) => void; note?: (message: string) => void }): { removed: string[] };
-    PW_ENGINES: string[];
-    currentMcp(name: string, renamed: Record<string, string>): string;
-    renamedFrom(renamed: Record<string, string>): string[];
-    retiredMcps(input: { authored: string[]; legacy?: string[] }): string[];
-    snapshotMcp(file: string): unknown;
-    keepMcpOrder(input: { mcpFile: string; before: unknown }): string;
-}
-const mcp = mcpLib as unknown as McpApi;
-// One step's answer of a seeded run, and one engine's identities: a failure where there is none.
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
 const identitiesOf = (ids: Record<string, Set<string>>, name: string): Set<string> =>
 {
     const found = ids[name];
@@ -101,7 +65,6 @@ const RETIRED_ROWS = [{ name: 'angular-cli', retiredIn: '2.0.0', addBack: 'claud
 
 test('retired servers: pruned while the last install predates the retirement, never after', () =>
 {
-    const { compareVersions } = require('./install/source.mts') as typeof import('./install/source.mts');
     const due = (lastVersion: string) => mcp.dueRetired({ names: ['angular-cli', 'old-server'], rows: RETIRED_ROWS, lastVersion, compare: compareVersions });
     assert.deepStrictEqual(due('1.3.0'), ['angular-cli', 'old-server'], 'a 1.x install still carries the stack\'s registration');
     assert.deepStrictEqual(due('1.10.0'), ['angular-cli', 'old-server'], 'compared as versions, not strings');
@@ -138,10 +101,7 @@ const pwProject = (repo: string): void =>
 
 const jsonAt = (repo: string, rel: string): JsonFile => { try { return JSON.parse(fs.readFileSync(path.join(repo, rel), 'utf8')); } catch { return {}; } };
 
-// R124 (Task 8a concern m): enabledMcpjsonServers pre-approves the .mcp.json servers THIS run registered,
-// and nothing else - never the locked three on a route where they ride the plugins, never an engine it
-// names in disabledMcpjsonServers, and nothing at local or user scope, where no server lands in .mcp.json.
-// A name the user put there is theirs.
+// The .mcp.json servers a settings file pre-approves (enabledMcpjsonServers): a name the user put there is theirs.
 const trusted = (repo: string, file = 'settings.json'): string[] | undefined => jsonAt(repo, `.claude/${file}`).enabledMcpjsonServers;
 const stepCalls = (repo: string): string[] =>
 {
@@ -168,24 +128,6 @@ const MCPJSON_CLI = ['printf \'%s\\n\' "$*" >> "$CLAUDE_STUB_LOG"',
     'exit 0'].join('\n');
 
 const LEFT_BY_C10 = ['alfred-documentation', 'alfred-memory', 'alfred-navigation', 'chrome-control'];
-// A project-scope row exactly as 2.10.0's copy route wrote it, from the record of how it shipped (stack/mcp/shipped-mcps.json).
-const SHIPPED_TOKENS = { SERENA_HOME: '.alfred/serena/home', ROOT_BOOT: SHIPPED.rootBoot, UV_PYTHON: '3.13', UV_EXCLUDE_FLAG: '--exclude-newer',
-    UV_EXCLUDE_NEWER: '2026-10-20T23:59:59Z', SERENA_PIN: '@2.1.0', SERENA_CONTEXT: '.claude/navigation-context.yml', SERENA_PROJECT_FLAG: '--project-from-cwd',
-    SERENA_PROJECT_DIR: '', MEMORY_BACKEND: 'sqlite_vec', MEMORY_DB_PATH: '~/.alfred-memory/memory.db', MEMORY_PIN: '==12.1.1', PW_PIN: '@0.0.83' };
-// The copy-route arguments the record holds for a server: a failure where it holds none under that name.
-const copyArgsOf = (name: string): string =>
-{
-    const row = (SHIPPED.copy as Record<string, { args: string }>)[name];
-    assert.ok(row !== undefined, `the record holds a copy row for ${name}`);
-    return row.args;
-};
-const shippedRow = (name: string) =>
-{
-    const engine = (/^(chrome|msedge|firefox|webkit)-control$/.exec(name) || [])[1];
-    const args = engine ? mcp.pwArgsFor(SHIPPED.copy.browser.args, engine) : copyArgsOf(name);
-    const tokens = engine ? { ...SHIPPED_TOKENS, [`BROWSER_DIR_${engine.toUpperCase()}`]: `.alfred/${engine}-control` } : SHIPPED_TOKENS;
-    return mcp.wantFor(mcp.expectShape({ name, args, remotes: SHIPPED.remotes, tokens }));
-};
 
 // After the full copy route's run, the user adds a server of their own to .mcp.json and approves it.
 const handAdded = (repo: string): void =>
@@ -355,18 +297,11 @@ test('identityOf / stackIdentities: a registration is the stack\'s by the packag
     assert.deepStrictEqual([...identitiesOf(ids, 'sentry')], ['http:https://mcp.sentry.dev/mcp/${SENTRY_SLUG}'], 'the add-back url is the user\'s, never the stack\'s');
     // Every retired server names what the stack registered, or its prune could never tell its own from the user's -
     // `browser` excepted: a selection token, never a registration name (T5 ruling).
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     for (const name of loadManifest(path.join(import.meta.dirname, '..')).retired.mcps.filter((n) => n !== 'browser'))
         assert.ok(ids[name]?.size, `${name}: no registration row in meta/retired-plugins.json`);
     assert.strictEqual(ids.browser, undefined, 'browser is no registration name');
 });
 
-// Plugins audit (2026-09-26): Claude Code connects to a server ONCE, from the highest source - local,
-// project, user, then plugins - and matches a plugin server against those by ENDPOINT. Measured on
-// 2.1.282 through the session's init row: a user- or project-scope registration of the context7 url,
-// under `documentation` or any other name, left the context7 plugin out of the session, so every
-// `mcp__plugin_alfred-documentation_alfred-documentation__` spelling the stack ships resolved nothing. A stdio server matches on (mcp-fixture)
-// command AND args, which a launcher-started plugin never shares - a same-NAMED one runs beside it.
 // Review 2.1.6 B1: the account file is whole only as an object - the CLI replaces a 0-byte one as corrupt and rewrites an
 // array in place (measured on 2.1.284), so either reads as unreadable there; .mcp.json keeps its old reading.
 test('registrationsAt: a 0-byte or non-object ACCOUNT file is unreadable; an empty .mcp.json still reads as none', () =>
@@ -374,11 +309,11 @@ test('registrationsAt: a 0-byte or non-object ACCOUNT file is unreadable; an emp
     for (const body of ['', '  \n', '[1,2]', '7', 'null'])
     {
         const file = mcpFile(body);
-        assert.strictEqual(mcp.registrationsAt({ scope: 'local', accountFile: file, projectRoot: '/p' }).state, 'unreadable', JSON.stringify(body));
-        assert.strictEqual(mcp.registrationsAt({ scope: 'user', accountFile: file, projectRoot: '/p' }).state, 'unreadable', JSON.stringify(body));
+        assert.strictEqual(mcp.registrationsAt({ scope: 'local', mcpFile: mcpFile(), accountFile: file, projectRoot: '/p' }).state, 'unreadable', JSON.stringify(body));
+        assert.strictEqual(mcp.registrationsAt({ scope: 'user', mcpFile: mcpFile(), accountFile: file, projectRoot: '/p' }).state, 'unreadable', JSON.stringify(body));
     }
     assert.deepStrictEqual(mcp.registrationsAt({ scope: 'project', mcpFile: mcpFile(''), projectRoot: '/p' }).state, 'read');
-    assert.strictEqual(mcp.registrationsAt({ scope: 'user', accountFile: mcpFile('{}'), projectRoot: '/p' }).state, 'read');
+    assert.strictEqual(mcp.registrationsAt({ scope: 'user', mcpFile: mcpFile(), accountFile: mcpFile('{}'), projectRoot: '/p' }).state, 'read');
 });
 
 // Review 2.1.6 B1: whether the stack's registrations left the account file, decided from the stamp - each reason alone.
@@ -416,9 +351,9 @@ test('registrationsAt: the account file says whether it holds this project\'s en
     const root = path.join(TMP, `proj-${seq++}`);
     fs.mkdirSync(root);
     const file = mcpFile(JSON.stringify({ firstStartTime: '2026-01-01T00:00:00Z', projects: { [root]: { allowedTools: [] } } }));
-    assert.deepStrictEqual(mcp.registrationsAt({ scope: 'local', accountFile: file, projectRoot: root }), { state: 'read', servers: {}, file, entry: true, started: '2026-01-01T00:00:00Z' });
+    assert.deepStrictEqual(mcp.registrationsAt({ scope: 'local', mcpFile: mcpFile(), accountFile: file, projectRoot: root }), { state: 'read', servers: {}, file, entry: true, started: '2026-01-01T00:00:00Z' });
     const fresh = mcpFile('{"opusProMigrationComplete": true}');
-    assert.deepStrictEqual(mcp.registrationsAt({ scope: 'local', accountFile: fresh, projectRoot: root }), { state: 'read', servers: {}, file: fresh, entry: false, started: '' });
+    assert.deepStrictEqual(mcp.registrationsAt({ scope: 'local', mcpFile: mcpFile(), accountFile: fresh, projectRoot: root }), { state: 'read', servers: {}, file: fresh, entry: false, started: '' });
 });
 
 // Re-verify 3 S1 / S4 / S7: a registration the ledger does not vouch for is the stack's only in the release template's EXACT
@@ -615,7 +550,6 @@ test('seed install + re-run (full copy route): copies hold no server and bare pr
 // seat has no copy and no row; the stamp records how the seats came (`seats-route: library`).
 test('seed install (plugin route): the skills and the picked seat are copies, and no seat is denied', POSIX_ONLY, () =>
 {
-    const { computeClosure } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const graph = JSON.parse(fs.readFileSync(new URL('../meta/stack-graph.json', import.meta.url), 'utf8'));
     const closed = computeClosure(graph, { skills: ['markdown-style'], rules: ['markdown-docs'], agents: ['angular-test-resolver'] });
     const selection = [...closed.skills.map((x) => `skill ${x}`), ...closed.rules.map((x) => `rule ${x}`), ...closed.agents.map((x) => `agent ${x}`)].join('\n') + '\n';
@@ -688,7 +622,7 @@ test('mcp ledger: removeManaged takes a recorded unchanged entry, keeps an edite
 // --- the 2.0.0 rename (navigation, documentation, browser) ----------------------------------------
 // An older install names the servers serena, context7 and playwright-<engine> (2.3.x: browser-<engine>). The
 // manifest's `renamed.mcps` is the one table, each engine's old names a row of their own.
-const RENAMED = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(import.meta.dirname + '/..').renamed.mcps;
+const RENAMED = loadManifest(import.meta.dirname + '/..').renamed.mcps;
 
 test('rename: an old MCP name reads as its new one, an engine by its own row, anything else as it is', () =>
 {
@@ -781,7 +715,6 @@ test('keepMcpOrder: the file keeps its key order and formatting, a new entry goe
 // loaded first, as in the installer.
 test('keepMcpOrder: a CRLF or BOM file keeps its line ends, BOM and indent, and the top-level keys the CLI dropped come back in place - with stack-select.js loaded first (re-verify 4 T4)', () =>
 {
-    require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const dir = path.join(TMP, 'order-t4');
     fs.mkdirSync(dir, { recursive: true });
     let n = 0;

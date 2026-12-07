@@ -13,7 +13,7 @@ import * as rt from './install/runtime.mts';
 import * as settingsKeys from './install/settings-keys.mts';
 import { SKILL_SHOWN } from './install/settings-keys-constants.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 const SELECTION = 'skill javascript\n';
@@ -37,40 +37,15 @@ interface LayOptions { kids?: Record<string, KidOptions>; shared?: string[] }
 interface RunOptions<Step>
 {
     env?: Record<string, string | undefined> | Record<string, string | undefined>[]; args?: (string[] | null)[]; lay?: LayOptions;
-    after?: (repo: string, step: number) => Step;
+    after: (repo: string, step: number) => Step;
 }
-// What trimWant and skillKeys take and give: the members of the run's context this file sets.
-interface TrimContext
-{
-    workspace: { on: boolean; parent?: string }; projectRoot: string; env: Record<string, string>; configDir: string; dataInfo: { root: string };
-    source: { dir: string } | null; linkedSkills: string[]; claudeDir?: string;
-}
-interface TrimWant { want: Record<string, string>; said: string[] }
-// install/ JavaScript modules have inferred types that do not hold here (the ledger's `settings` reads as `null`): the members this file uses.
-interface StampApi { readLedger(file: string): { settings: Record<string, Record<string, string> | undefined> } | null }
-interface SettingsKeysApi { keyRow(key: string, name: string): string }
-interface ChildrenOnlyApi { trimWant(ctx: TrimContext): TrimWant }
-interface ChildHideApi { skillKeys(ctx: TrimContext): TrimWant }
-const stamp = stampLib as unknown as StampApi;
-const keys = settingsKeys as unknown as SettingsKeysApi;
-const trimmer = childrenOnly as unknown as ChildrenOnlyApi;
-const hider = childHide as unknown as ChildHideApi;
-
-// One step's answer of a seeded run, and one step's output: a failure where there is none.
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
-const outAt = (outs: readonly string[], index: number): string => stepAt(outs, index);
 
 const localOf = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
 const stampOf = (repo: string): string => path.join(repo, '.claude', 'alfred-code.stamp');
 const readJson = (file: string): LocalSettings | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as LocalSettings; } catch { return null; } };
 const overrides = (repo: string): Record<string, string> => (readJson(localOf(repo)) || {}).skillOverrides || {};
-const ledgerRows = (repo: string): string[] => Object.keys((stamp.readLedger(stampOf(repo)) || { settings: {} }).settings['settings.local.json'] || {});
-const hasRow = (repo: string, name: string): boolean => ledgerRows(repo).includes(keys.keyRow('skillOverrides', name));
+const ledgerRows = (repo: string): string[] => Object.keys(stampLib.readLedger(stampOf(repo))?.settings?.['settings.local.json'] || {});
+const hasRow = (repo: string, name: string): boolean => ledgerRows(repo).includes(settingsKeys.keyRow('skillOverrides', name));
 const trimKeys = (over: Record<string, string>): string[] => Object.keys(over).filter((key) => over[key] === NAME_ONLY).sort();
 const rootLinks = (repo: string): string[] => fs.readdirSync(path.join(repo, '.claude', 'skills'));
 
@@ -96,7 +71,7 @@ function layChildren(repo: string, options: LayOptions = {}): void
 }
 
 const seen = (repo: string): Seen => ({ over: overrides(repo), rows: ledgerRows(repo).filter((row) => row.startsWith('skillOverrides{')) });
-const run = <Step = Seen,>(actions: string[], { env = ON, args = [], lay = {}, after = seen as unknown as (repo: string, step: number) => Step }: RunOptions<Step> = {}) =>
+const run = <Step,>(actions: string[], { env = ON, args = [], lay = {}, after }: RunOptions<Step>) =>
     seedRun<null, Step>(actions, SELECTION, {
         args: [SCOPE, ...actions.slice(1).map((_, i) => args[i] || UPDATE)], env,
         each: (repo: string, i: number) => { if (i === 0) layChildren(repo, lay); return after(repo, i); },
@@ -154,7 +129,7 @@ const childKeyOf = (name: string): string => `${name in Object.fromEntries(API_S
 
 test('ALFRED_CODE_ROOT_SKILLS=all after a trim removes exactly the trim keys, keeps every <rel>:<name> key, and puts the trimmed skills\' child keys back to off', POSIX_ONLY, () =>
 {
-    const { outs, steps } = run(['install', 'update', 'update'], { env: [ON, ON, { ...ON, [ROOT_SKILLS.key]: ROOT_SKILLS.all }] });
+    const { outs, steps } = run(['install', 'update', 'update'], { env: [ON, ON, { ...ON, [ROOT_SKILLS.key]: ROOT_SKILLS.all }], after: seen });
     assert.deepStrictEqual(trimKeys(stepAt(steps, 1).over).filter((name) => TRIMMED.includes(name)), [...TRIMMED].sort());
     assert.deepStrictEqual(trimKeys(stepAt(steps, 2).over), [], outAt(outs, 2));
     assert.deepStrictEqual(childKeysOf(stepAt(steps, 2).over), childKeysOf(stepAt(steps, 1).over), 'the <rel>:<name> keys stay');
@@ -171,7 +146,7 @@ test('ALFRED_CODE_ROOT_SKILLS=all after a trim removes exactly the trim keys, ke
 test('a trimmed skill\'s child key is on and goes back to off with the all switch, and to on again without it', POSIX_ONLY, () =>
 {
     const key = childKeyOf('typescript');
-    const { steps } = run(['install', 'update', 'update', 'update'], { env: [ON, ON, { ...ON, [ROOT_SKILLS.key]: ROOT_SKILLS.all }, ON] });
+    const { steps } = run(['install', 'update', 'update', 'update'], { env: [ON, ON, { ...ON, [ROOT_SKILLS.key]: ROOT_SKILLS.all }, ON], after: seen });
     assert.deepStrictEqual(steps.slice(1).map((step) => step.over[key]), [SKILL_SHOWN, OFF, SKILL_SHOWN]);
     assert.ok(stepAt(steps, 1).rows.includes(settingsKeys.keyRow('skillOverrides', key)));
     assert.deepStrictEqual(stepAt(steps, 3), stepAt(steps, 1), 'the round trip leaves the file and its rows as the first trim wrote them');
@@ -236,7 +211,7 @@ test('a garbage settings.local.json gets no write', POSIX_ONLY, () =>
 
 test('a same-repository child stops every trim key: its sessions read the root\'s bare keys', POSIX_ONLY, () =>
 {
-    const { outs, steps } = run(['install', 'update'], { lay: { shared: [API] } });
+    const { outs, steps } = run(['install', 'update'], { lay: { shared: [API] }, after: seen });
     assert.deepStrictEqual(trimKeys(stepAt(steps, 1).over), [], `${JSON.stringify(stepAt(steps, 1).over)}`);
     assert.match(outAt(outs, 1), new RegExp(`  skills: nothing listed by name at the root - ${API} shares its repository`));
     assert.strictEqual(stepAt(steps, 1).over[`${WEB}:typescript`], OFF, 'the hide keys are written all the same');
@@ -244,7 +219,7 @@ test('a same-repository child stops every trim key: its sessions read the root\'
 
 test('a child, run on its own, writes no trim key', () =>
 {
-    const wanted = trimmer.trimWant({ workspace: { parent: '..', on: true }, projectRoot: '/none', env: {}, configDir: '/none', dataInfo: { root: '/none' }, source: { dir: '/none' }, linkedSkills: TRIMMED });
+    const wanted = childrenOnly.trimWant({ workspace: { parent: '..' }, projectRoot: '/none', env: {}, configDir: '/none', dataInfo: { root: '/none' }, source: { dir: '/none' }, linkedSkills: TRIMMED });
     assert.deepStrictEqual(wanted, { want: {}, said: [] });
 });
 
@@ -259,8 +234,8 @@ function bareRoot(options: LayOptions = {}): { work: string; repo: string }
     layChildren(repo, options);
     return { work, repo };
 }
-const ctxOf = (repo: string, work: string, sourceDir: string): TrimContext => ({
-    workspace: { on: true }, projectRoot: repo, env: { CLAUDE_CONFIG_DIR: path.join(work, 'acct') }, configDir: path.join(work, 'acct'),
+const ctxOf = (repo: string, work: string, sourceDir: string): childHide.Ctx => ({
+    projectRoot: repo, env: { CLAUDE_CONFIG_DIR: path.join(work, 'acct') }, configDir: path.join(work, 'acct'), lists: { rules: [] }, log: () => {}, note: () => {},
     dataInfo: { root: path.join(repo, '.alfred') }, source: { dir: sourceDir }, linkedSkills: TRIMMED, claudeDir: path.join(repo, '.claude'),
 });
 const REPO_ROOT = path.join(import.meta.dirname, '..');
@@ -270,13 +245,13 @@ test('trimWant reads the run\'s snapshot: the shipped one trims, one with no cat
     const { work, repo } = bareRoot();
     try
     {
-        assert.deepStrictEqual(Object.keys(trimmer.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...TRIMMED].sort());
+        assert.deepStrictEqual(Object.keys(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...TRIMMED].sort());
         const empty = path.join(work, 'snapshot');
         fs.mkdirSync(path.join(empty, 'meta'), { recursive: true });
         fs.copyFileSync(path.join(REPO_ROOT, 'meta', 'evidence.json'), path.join(empty, 'meta', 'evidence.json'));
-        assert.deepStrictEqual(trimmer.trimWant(ctxOf(repo, work, empty)), { want: {}, said: ['!! workspace: meta/stack-graph.json could not be read - no skill is trimmed to its name this run'] });
+        assert.deepStrictEqual(childrenOnly.trimWant(ctxOf(repo, work, empty)), { want: {}, said: ['!! workspace: meta/stack-graph.json could not be read - no skill is trimmed to its name this run'] });
         fs.writeFileSync(path.join(empty, 'meta', 'stack-graph.json'), '{ not json');
-        const [said] = trimmer.trimWant(ctxOf(repo, work, empty)).said;
+        const [said] = childrenOnly.trimWant(ctxOf(repo, work, empty)).said;
         assert.ok(said !== undefined, 'the run says why');
         assert.match(said, /meta\/stack-graph\.json could not be read/);
     }
@@ -290,7 +265,7 @@ test('a root whose own files hold a .ts file under src/ keeps typescript and ang
     {
         fs.mkdirSync(path.join(repo, 'src', 'app'), { recursive: true });
         fs.writeFileSync(path.join(repo, 'src', 'app', 'main.ts'), '');
-        assert.deepStrictEqual(Object.keys(trimmer.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...API_SKILLS].sort());
+        assert.deepStrictEqual(Object.keys(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...API_SKILLS].sort());
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
@@ -302,9 +277,9 @@ test('a file past the depth cap in the root\'s own tree trims nothing and says s
     {
         const deep = (base: string): void => { fs.mkdirSync(path.join(base, 'a', 'b', 'c', 'd', 'e', 'f'), { recursive: true }); fs.writeFileSync(path.join(base, 'a', 'b', 'c', 'd', 'e', 'f', 'g.ts'), ''); };
         deep(path.join(repo, WEB));
-        assert.strictEqual(Object.keys(trimmer.trimWant(ctxOf(repo, work, REPO_ROOT)).want).length, TRIMMED.length, 'inside a child the depth is the child\'s own');
+        assert.strictEqual(Object.keys(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)).want).length, TRIMMED.length, 'inside a child the depth is the child\'s own');
         deep(path.join(repo, 'tools'));
-        assert.deepStrictEqual(trimmer.trimWant(ctxOf(repo, work, REPO_ROOT)), { want: {}, said: ['!! workspace: the root\'s file walk stopped at depth 6 - no skill is trimmed to its name this run'] });
+        assert.deepStrictEqual(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)), { want: {}, said: ['!! workspace: the root\'s file walk stopped at depth 6 - no skill is trimmed to its name this run'] });
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
@@ -318,9 +293,9 @@ test('a deep clone of its own below the root leaves the root\'s cap and signals 
         fs.mkdirSync(path.join(clone, 'a', 'b', 'c', 'd', 'e', 'f'), { recursive: true });
         fs.writeFileSync(path.join(clone, 'a', 'b', 'c', 'd', 'e', 'f', 'g.ts'), '');
         rt.execCommand('git', ['init', '-q', clone]);
-        assert.deepStrictEqual(Object.keys(trimmer.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...TRIMMED].sort());
+        assert.deepStrictEqual(Object.keys(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...TRIMMED].sort());
         fs.rmSync(path.join(repo, '.git'), { recursive: true, force: true });
-        assert.deepStrictEqual(Object.keys(trimmer.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...TRIMMED].sort(), 'the same with no git at the root');
+        assert.deepStrictEqual(Object.keys(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)).want).sort(), [...TRIMMED].sort(), 'the same with no git at the root');
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
@@ -349,7 +324,7 @@ test('a catalog that parses to the wrong shape trims nothing, says which file, a
         const wrongShapes: [string, string][] = [['recommendations.json', 'null'], ['evidence.json', 'null'], ['stack-graph.json', '[]'], ['evidence.json', '"x"']];
         for (const [file, text] of wrongShapes)
         {
-            const got = hider.skillKeys(ctxOf(repo, work, snapshotWith(work, { [file]: text })));
+            const got = childHide.skillKeys(ctxOf(repo, work, snapshotWith(work, { [file]: text })));
             assert.deepStrictEqual(trimKeys(got.want), [], `${file} = ${text}`);
             assert.deepStrictEqual(got.said, [`!! workspace: meta/${file} could not be read - no skill is trimmed to its name this run`]);
             assert.strictEqual(got.want[`${WEB}:typescript`], OFF, 'the hide keys are still wanted');
@@ -369,7 +344,7 @@ test('a rule whose paths is not an array is skipped: no throw, the skill that on
         assert.ok(angular !== undefined && csharp !== undefined, 'the shipped graph holds both rules');
         angular.paths = '**/*.ts';
         csharp.skills = 'csharp';
-        const got = hider.skillKeys(ctxOf(repo, work, snapshotWith(work, { 'stack-graph.json': JSON.stringify(graph) })));
+        const got = childHide.skillKeys(ctxOf(repo, work, snapshotWith(work, { 'stack-graph.json': JSON.stringify(graph) })));
         assert.strictEqual(got.want['angular-conventions'], undefined, 'its only signal was the broken rule');
         assert.strictEqual(got.want.typescript, NAME_ONLY, 'a skill with a sound rule is still trimmed');
         assert.strictEqual(got.want[`${WEB}:typescript`], SKILL_SHOWN);
@@ -383,7 +358,7 @@ test('a throw inside the trim step gives an empty trim want, one !! line, and th
     const { work, repo } = bareRoot();
     try
     {
-        const got = hider.skillKeys({ ...ctxOf(repo, work, REPO_ROOT), source: null });
+        const got = childHide.skillKeys({ ...ctxOf(repo, work, REPO_ROOT), source: { get dir(): string { throw new Error('the snapshot cannot be read'); } } });
         assert.deepStrictEqual(trimKeys(got.want), []);
         assert.strictEqual(got.said.length, 1);
         const [first] = got.said;
@@ -399,7 +374,7 @@ test('a same-repository child and a git child linking csharp: no trim key, and t
     const { work, repo } = bareRoot({ shared: [API] });
     try
     {
-        assert.deepStrictEqual(trimmer.trimWant(ctxOf(repo, work, REPO_ROOT)), { want: {}, said: [`skills: nothing listed by name at the root - ${API} shares its repository`] });
+        assert.deepStrictEqual(childrenOnly.trimWant(ctxOf(repo, work, REPO_ROOT)), { want: {}, said: [`skills: nothing listed by name at the root - ${API} shares its repository`] });
     }
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 });

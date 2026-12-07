@@ -7,69 +7,29 @@
 // (2.8.0): a leftover ALFRED_CODE_DOCS_PATH is drained unasked - the stack's docs move from the root it names, the
 // project's own files there stay, the key goes.
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import * as stampLib from './install/stamp-command.mts';
-import * as seedSandbox from './seed-sandbox.mts';
-
-const require = createRequire(import.meta.url);
-const { valueHash } = stampLib;
-
-// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; env?: Record<string, string>; plugins?: string; failOk?: boolean;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; out: string; outs: string[]; steps: Step[]; code: number };
-    POSIX_ONLY: TestOptions;
-    plantOlderRoot(repo: string, root?: string): string;
-    plantSharedInstall(repo: string): string;
-}
-const { seedRun, POSIX_ONLY, plantOlderRoot, plantSharedInstall } = seedSandbox as unknown as SeedSandbox;
+import { readDotenv } from '../stack/hooks/layout.mts';
+import { resolveDocsRoot, ruleAt } from './install/copy.mts';
+import { readDataLines, valueHash } from './install/stamp-command.mts';
+import { POSIX_ONLY, plantOlderRoot, plantSharedInstall, seedRun, outAt, present, stepAt } from './seed-sandbox.mts';
 
 // The settings and manifest files these cases read back, and one repository snapshot.
 interface JsonFile { env: Record<string, string>; permissions?: { deny?: string[] }; version: string }
 type Snapshot = Map<string, string | null>;
-// The two modules this file loads where it uses them, whose inferred types do not hold: the members it uses.
-interface CopyApi { ruleAt(repo: string, name: string): string; resolveDocsRoot(repo: string, scope: string): string }
-interface LayoutApi { readDotenv(file: string): { values?: Record<string, string> } | null }
 interface Look
 {
     env: Record<string, string>; local: Record<string, string>; stamp: string; rule: string | undefined; ignore: string | null;
     has(rel: string): boolean; text(rel: string): string | null; repo: string;
 }
-// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
 
 const COPY_ENV = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
 const SELECTION = 'rule alfred-docs-root\n';
 const read = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const json = (file: string): JsonFile => JSON.parse(read(file) || '{}') as JsonFile;
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what = 'the value'): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
 const readOk = (file: string): string => present(read(file), file);
 const put = (file: string, text = 'x'): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const ignored = (repo: string, rel: string): boolean => { try { execFileSync('git', ['check-ignore', '-q', rel], { cwd: repo, stdio: 'ignore' }); return true; } catch { return false; } };
@@ -97,7 +57,7 @@ const look = (repo: string): Look =>
         env: json(path.join(repo, '.claude', 'settings.json')).env || {},
         local: json(path.join(repo, '.claude', 'settings.local.json')).env || {},
         stamp: read(path.join(repo, '.claude', 'alfred-code.stamp')) || '',
-        rule: (/This install's root: `([^`]*)`/.exec(read((require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root')) || '') || [])[1],
+        rule: (/This install's root: `([^`]*)`/.exec(read(ruleAt(repo, 'alfred-docs-root')) || '') || [])[1],
         ignore: read(path.join(repo, '.alfred', '.gitignore')),
         has: (rel: string) => files.has(rel) || files.has(`${rel}/`),
         text: (rel: string) => files.get(rel) ?? null,
@@ -122,7 +82,7 @@ function twoZeroLayout(repo: string): null
     delete settings.env.ALFRED_CODE_DATA_PATH;
     settings.env.ALFRED_CODE_DOCS_PATH = '.claude/docs';
     // Before 3.0.0 the stack's variables sat in settings.json, ledgered there (workspace roles and variables, D5).
-    Object.assign(settings.env, ((require('../stack/hooks/layout.mts') as LayoutApi).readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {});
+    Object.assign(settings.env, readDotenv(path.join(repo, '.alfred', '.variables'))?.values ?? {});
     fs.writeFileSync(path.join(claude, 'settings.json'), JSON.stringify(settings, null, 2));
     const stampFile = path.join(claude, 'alfred-code.stamp');
     const stamp = readOk(stampFile)
@@ -320,7 +280,7 @@ test('M11 a data move re-stamps every generated rule that names the docs root - 
             if (i === 0)
             {
                 plantR(repo);
-                const rule = (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+                const rule = ruleAt(repo, 'alfred-docs-root');
                 fs.writeFileSync(rule, readOk(rule).split('.alfred/docs').join('var/data/docs'));   // as the older run stamped it
                 writePointers(repo, 'var/data/docs');
             }
@@ -342,7 +302,7 @@ test('M11 a data move re-stamps every generated rule that names the docs root - 
         {
             if (i !== 0) return null;
             twoZeroLayout(repo);
-            const rule = (require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root');
+            const rule = ruleAt(repo, 'alfred-docs-root');
             fs.writeFileSync(rule, readOk(rule).split('.alfred/docs').join('.claude/docs'));   // as 2.0.0 stamped it
             writePointers(repo, '.claude/docs');
             return null;
@@ -696,7 +656,7 @@ test('fixed root: validate\'s checks, init\'s plan and --print-plan over a custo
         {
             if (i === 0) plantR(repo);
             // library-check, agents-md-check, init-plan, the preflight and stamp-docs-root all resolve through this one.
-            return (require('./install/copy.mts') as CopyApi).resolveDocsRoot(repo, 'project');
+            return resolveDocsRoot(repo, 'project');
         },
     });
     assert.deepStrictEqual(steps, ['var/data/docs', 'var/data/docs']);
@@ -792,7 +752,6 @@ test('fixed root: the stamp carries no data line', POSIX_ONLY, () =>
 {
     const { result } = seedRun('install', SELECTION, { args: ['--scope', 'project'], inspect: look });
     assert.doesNotMatch(result.stamp, /^data-(root|pending|move):/m);
-    const { readDataLines } = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'older-stamp-'));
     try
     {

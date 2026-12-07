@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { keyLine, mdFiles, pathGlob, pathsOf, RULE_FILES } from './rules-session-read.mts';
 
 type Env = Record<string, string | undefined>;
 type PathModule = Pick<typeof path, 'relative' | 'sep' | 'isAbsolute'>;
@@ -18,7 +19,6 @@ interface RuleLevel extends RuleCounts { root: string; name: string }
 interface ToolInput { cwd?: string; session_id?: string; agent_id?: string; tool_name?: string; tool_input?: { file_path?: string; notebook_path?: string } }
 
 const require = createRequire(import.meta.url);
-const { pathGlob, pathsOf, keyLine, mdFiles, RULE_FILES } = require(path.join(import.meta.dirname, 'rules-session-command.mts')) as typeof import('./rules-session-command.mts');
 
 // THE SUMMARY LINE (card 'Layered native rules', 2026-11-23): how many native rules Claude Code holds in context, one count
 // pair per level from the topmost ancestor below the home folder down to the session folder, then each touched child's total.
@@ -44,7 +44,8 @@ function excludesOf(folders: readonly string[]): RegExp[]
 {
     const patterns = folders.flatMap((dir) => SETTINGS_FILES.flatMap((f) =>
     {
-        const list = ((readJson(path.join(dir, '.claude', f)) || {}) as { claudeMdExcludes?: unknown }).claudeMdExcludes;
+        const doc = readJson(path.join(dir, '.claude', f));
+        const list = doc && typeof doc === 'object' && 'claudeMdExcludes' in doc ? doc.claudeMdExcludes : undefined;
         return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
     }));
     return patterns.map(pathGlob).filter((re): re is RegExp => Boolean(re));

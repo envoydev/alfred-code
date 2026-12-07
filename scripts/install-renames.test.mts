@@ -7,70 +7,37 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 
+import { ruleAt } from './install/copy.mts';
 import { loadManifest } from './install/manifest.mts';
 import * as library from './install/library.mts';
-import * as selectionModule from './install/selection.mts';
-import * as settingsModule from './install/settings.mts';
-import * as seedSandbox from './seed-sandbox.mts';
+import { openingOf, openingHash, pastOpenings } from './install/rule-openings.mts';
+import { agentsMdBody } from './install/seeds.mts';
+import * as selection from './install/selection.mts';
+import { writeSettings, mergedOverride } from './install/settings.mts';
+import { headingOf, headingHash, pastHeadings } from './install/skill-headings.mts';
+import { installState } from './install/stamp-command.mts';
+import { seedRun, POSIX_ONLY, outAt, present, stepAt } from './seed-sandbox.mts';
 
-// The JavaScript modules whose inferred types do not hold here (a default of `() => {}` reads as the only shape): the members this file uses.
+// The renamed map a case hands the settings writer: the manifest's own, or one the case makes up.
 interface RenamedMap
 {
     skills: Record<string, string>; agents: Record<string, string>; rules?: Record<string, string>; mcps?: Record<string, string>; hooks?: Record<string, string>;
     topics?: Record<string, string>; parts?: Record<string, string[]>;
 }
-interface RenameOptions { renamed: RenamedMap; log?: (message: string) => void; said?: Set<string> }
-interface Picked { skills: string[]; agents: string[] }
-interface RespellOptions
-{
-    projectRoot: string; renamed: RenamedMap; owned?: (rel: string) => boolean; onWrite?: (rel: string) => void; log: (message: string) => void; note: (message: string) => void;
-}
-interface Selection
-{
-    renameLines(lines: string[], options: RenameOptions): string[];
-    renamePicked(picked: Picked | null, options: RenameOptions): Picked | null;
-    renameDeny(settings: object, options: RenameOptions): { permissions?: { deny: string[] } };
-    respellRenamed(options: RespellOptions): number;
-    respellOwnPlan(options: { projectRoot: string; renamed: RenamedMap }): { line: number; after: string; names: string[][] }[];
-}
-interface WriteSettingsOptions
-{
-    file: string; sharedFile?: string; renamed: RenamedMap; inheritedOverrides?: Record<string, string>; log: (message: string) => void; note: (message: string) => void;
-}
-interface SettingsApi { writeSettings(options: WriteSettingsOptions): { written: boolean } }
-interface SeedRunOptions<Result, Step>
-{
-    plugins?: string; env?: Record<string, string>; args?: string[] | (string[] | string)[]; failOk?: boolean;
-    prepare?: (repo: string) => void; inspect?: (repo: string) => Result; each?: (repo: string, step: number) => Step;
-}
-interface SeedRunResult<Result, Step> { out: string; outs: string[]; steps: Step[]; result: Result; code: number; err: string }
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): SeedRunResult<Result, Step>;
-    POSIX_ONLY: TestOptions;
-}
 // A settings file's keys this file reads: the shared one, and the personal one the run writes.
 interface SettingsJson { env: Record<string, string>; permissions?: { deny?: string[] }; skillOverrides?: Record<string, string>; hooks?: unknown }
 interface LocalSettingsJson { permissions: { deny: string[] }; MY_LOCAL_KEY?: unknown; skillOverrides?: Record<string, string> }
 // What `inspect` reads back from a run's project.
-interface CopyApi { ruleAt(repo: string, name: string): string }
-interface StampApi { installState(projectRoot: string, env?: Record<string, string>): string }
 interface Inspected
 {
     pickedSkills: string[]; pickedAgents: string[]; librarySkills: string[]; skills: string[]; agents: string[]; settings: SettingsJson; local: LocalSettingsJson;
 }
 
-const require = createRequire(import.meta.url);
-const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
 const { hashItem } = library;
-const { writeSettings } = settingsModule as SettingsApi;
-const selection = selectionModule as Selection;
 
 const ROOT = path.join(import.meta.dirname, '..');
 const RENAMED = loadManifest(ROOT).renamed;
@@ -82,25 +49,6 @@ const write = (repo: string, rel: string, text = 'x\n') =>
     fs.writeFileSync(path.join(repo, rel), text);
 };
 const skill = (name: string) => `---\nname: ${name}\ndescription: "Use when testing."\n---\n\nbody\n`;
-// One step's output or answer of a seeded run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what: string): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
-const stepAt = <Step,>(steps: readonly Step[], index: number): NonNullable<Step> =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
 const renamedLines = (out: unknown) => String(out).split('\n').filter((l) => /^==> renamed: /.test(l));
 
 // The installed state, read back after a run: the new stamp's picks and library lines, the copies
@@ -664,7 +612,6 @@ test('seed update (audit F1): a ledger-held seed takes the release template and 
 // instructions), and a re-run says nothing and changes nothing.
 test('seed update --installed-only: an unedited .claude/CLAUDE.md seed moves to .claude/AGENTS.md; with a root AGENTS.md it stays; a re-run is quiet', POSIX_ONLY, () =>
 {
-    const { agentsMdBody } = require('./install/seeds.mts') as typeof import('./install/seeds.mts');
     const seed = (repo: string): string => present(agentsMdBody({ projectRoot: repo, sourceDir: ROOT }), 'the seed');
     const state = (repo: string) => ({
         claude: fs.existsSync(path.join(repo, '.claude', 'CLAUDE.md')) ? fs.readFileSync(path.join(repo, '.claude', 'CLAUDE.md'), 'utf8') : null,
@@ -854,7 +801,6 @@ test('seed update: a retired skill name whose copy is git-tracked is kept and na
 const OLD_JAVASCRIPT = '---\nname: javascript\ndescription: "JavaScript language conventions, framework-agnostic - the base layer for all JS-family code. Load before writing or editing any .js, .jsx, .mjs, or .cjs file in any runtime - browser, Node, build script, service worker, extension. Covers ES modules only, named exports and boundary barrels, async/await discipline with cancellation, the two failure channels (returned result vs thrown Error), modern-feature adoption (structuredClone, iterator helpers, Temporal), untrusted-input rules, naming and shape. The type layer (TypeScript, and checked JS via JSDoc) stacks on this baseline in the type-conventions skill where the project has one; frameworks add their own layer above that. Not for C#/.NET or other languages."\n---\n\nan older body that names context7\n';
 test('seed update: an unrecorded skill copy under an OLDER stack heading is taken over and recorded; the project\'s own is kept (M3)', POSIX_ONLY, () =>
 {
-    const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.mts') as typeof import('./install/skill-headings.mts');
     assert.ok(pastHeadings(ROOT).get('javascript')?.has(headingHash(present(headingOf(OLD_JAVASCRIPT), 'the heading'))), 'the old heading is in meta/skill-headings.json');
     const own = skill('typescript');
     const unrecord = (stamp: string) => fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^(library-skills|picked-skills): (.*)$/gm,
@@ -890,12 +836,11 @@ test('seed update: an unrecorded skill copy under an OLDER stack heading is take
 const OLD_MARKDOWN_DOCS = '---\ndescription: Trigger patch - a content edit to any .md misses the doc skills\' keyword triggers, so this glob routes it.\npaths: ["**/*.md"]\n---\n\nAuthoring or restructuring any .md (README, ADR, runbook) - the FIRST action after this rule attaches is the `markdown-style` Skill call, before the write lands (measured: one session regenerated a generated doc with this rule attached and never loaded it) - skip only when it is already in context this session; its\nan older body\n';
 test('seed update: an unrecorded rule copy under an OLDER stack opening is taken over and recorded; the project\'s own rule is kept (C23)', POSIX_ONLY, () =>
 {
-    const { openingOf, openingHash, pastOpenings } = require('./install/rule-openings.mts') as typeof import('./install/rule-openings.mts');
     assert.ok(pastOpenings(ROOT).get('markdown-docs')?.has(openingHash(present(openingOf(OLD_MARKDOWN_DOCS), 'the opening'))), 'the old opening is in meta/rule-openings.json');
     const own = '---\npaths: ["**/Dockerfile"]\n---\n\nOur own container notes: pin every base image by digest.\n';
     // The state this case protects: a stamp from before library rules, which has no `library-rules:` line at all.
     const unrecord = (stamp: string) => fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^library-rules: .*\r?\n/m, ''));
-    const rule = (repo: string, name: string) => { try { return fs.readFileSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, name), 'utf8'); } catch { return null; } };
+    const rule = (repo: string, name: string) => { try { return fs.readFileSync(ruleAt(repo, name), 'utf8'); } catch { return null; } };
     const libraryRules = (repo: string) => ((/^library-rules: (.*)$/m.exec(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8')) || [])[1] || '').split(',').map((e) => e.split('=')[0]);
     const each = (repo: string, i: number) =>
     {
@@ -973,20 +918,19 @@ function unstampedLegacy(repo: string)
 }
 test('seed update --installed-only over an UNSTAMPED legacy install: picks under their new names, old copies gone, the project\'s own skill untouched, and a re-run is quiet', POSIX_ONLY, () =>
 {
-    const stampLayer = require('./install/stamp-command.mts') as StampApi;
     const before = { state: null as string | null };
     // The first run installs the core and the locked three, so the re-run's listing names them - with no
     // listing at all the read is blind, and a blind read carries the stamp's picks verbatim at the end.
     const listed = JSON.stringify(['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory'].map((n) => ({ id: `${n}@envoydev`, version: '2.1.0', scope: 'project', enabled: true })));
     const { steps, outs } = seedRun(['update', 'update'], '', {
         args: ['--installed-only'],
-        prepare: (repo: string) => { unstampedLegacy(repo); before.state = stampLayer.installState(repo, { CLAUDE_CONFIG_DIR: path.join(repo, 'no-account') }); },
+        prepare: (repo: string) => { unstampedLegacy(repo); before.state = installState(repo); },
         each: (repo: string, i: number) =>
         {
             if (i === 0) fs.writeFileSync(path.join(path.dirname(repo), 'plugins.json'), listed);
             return { ...inspect(repo), mine: fs.readFileSync(path.join(repo, '.claude', 'skills', 'my-own-helper', 'SKILL.md'), 'utf8'),
                 markdownStyle: fs.readFileSync(path.join(repo, '.claude', 'skills', 'markdown-style', 'SKILL.md'), 'utf8'),
-                state: stampLayer.installState(repo, { CLAUDE_CONFIG_DIR: path.join(repo, 'no-account') }) };
+                state: installState(repo) };
         },
     });
     assert.strictEqual(before.state, 'legacy-unstamped');
@@ -1309,7 +1253,6 @@ const naming = (logs: string[], old: string) => logs.filter((l) => new RegExp(`s
 
 test('mergedOverride reads the umbrella\'s parts', () =>
 {
-    const { mergedOverride } = require('./install/settings.mts') as typeof import('./install/settings.mts');
     const both = { 'old-a': 'off', 'old-b': 'off' };
     assert.strictEqual(mergedOverride(both, 'u', UMB).carry, false, 'part c has no spelling');
     assert.deepStrictEqual(mergedOverride(both, 'u', UMB2), { carry: true, value: 'off', olds: ['old-a', 'old-b'] });
@@ -1376,9 +1319,9 @@ test('the umbrella rule holds on the local inherited path', () =>
 
 // Spec A4: beside an older skill copy the hooks read an old capture name by its words, never from a list - this file is
 // the test home allowed to spell the names.
-test('qualityPart reads every old capture spelling by its words, and agrees with the manifest\'s renamedTopics', () =>
+test('qualityPart reads every old capture spelling by its words, and agrees with the manifest\'s renamedTopics', async () =>
 {
-    const { qualityPart } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const { qualityPart } = await import('../stack/hooks/hook-prelude.mts');
     for (const [old, part] of Object.entries(QUALITY_TOPICS_OF))
     {
         assert.strictEqual(qualityPart(old, 'anything'), part, old);
@@ -1393,9 +1336,9 @@ test('qualityPart reads every old capture spelling by its words, and agrees with
 });
 
 // The coverage loop's first name, on an older copy, is the same review: one kind, one result-line proof (spec 4).
-test('the coverage loop\'s old name shares its new name\'s review kind and proof', () =>
+test('the coverage loop\'s old name shares its new name\'s review kind and proof', async () =>
 {
-    const { reviewKind, reviewProof, REVIEW_SKILL } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const { reviewKind, reviewProof, REVIEW_SKILL } = await import('../stack/hooks/hook-prelude.mts');
     const olds = Object.keys(RENAMED.skills).filter((k) => RENAMED.skills[k] === 'loop-test-coverage-quality' && !/^(alfred|project)-/.test(k));
     assert.ok(olds.length >= 1, 'the map renames the loop');
     for (const old of olds)

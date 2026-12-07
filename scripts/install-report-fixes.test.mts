@@ -5,17 +5,10 @@ import assert from 'node:assert';
 import test from 'node:test';
 import { TOP, CHILD, join, demote, runSteps } from './child-world-fixture.mts';
 import { NEW_SESSION_LINE } from './install/report-constants.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt } from './seed-sandbox.mts';
 
 const SEL = 'skill markdown-style\nskill javascript\nrule alfred-security\nagent evidence-gatherer\n';
 const REPORT = /^==> report: \.: added (\d+)(?: \((.*?)\))?, updated (\d+)(?: \((.*?)\))?, removed (\d+)(?: \((.*?)\))?, kept, yours (\d+)/m;
-// One step's output of a seeded run: a failure where there is none.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} answered`);
-    return out;
-};
 const reportOf = (out: string) =>
 {
     const m = REPORT.exec(out);

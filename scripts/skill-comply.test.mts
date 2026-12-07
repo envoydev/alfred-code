@@ -867,6 +867,7 @@ test('replay --live against a stub claude installs, scaffolds, records and grade
         assert.strictEqual(execFileSync('git', ['-C', proj, 'log', '--format=%s'], { encoding: 'utf8' }).trim(), 'baseline');
         assert.strictEqual(execFileSync('git', ['-C', proj, 'status', '--porcelain'], { encoding: 'utf8' }).trim(), '');
         assert.strictEqual(fs.readFileSync(path.join(out, 'csharp', 'plain', 'transcript.jsonl'), 'utf8'), fs.readFileSync(canned, 'utf8'));
+        assert.strictEqual(spawnSync(path.join(out, 'bin', 'security'), ['find-generic-password', '-s', 'x']).status, 44, 'the stub answers a find with not-found');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -968,6 +969,9 @@ test('replay --dry-run with --effort and --token-keychain reads the keychain ins
         const plain = cli(['replay', '--dry-run', '--skill', 'csharp', '--level', 'plain', '--source', path.join(import.meta.dirname, '..'), '--out', path.join(dir, 'run')]);
         assert.doesNotMatch(plain.out, /--effort|security find|ANTHROPIC_API_KEY/);
         assert.strictEqual(cli(['replay', '--dry-run', '--effort', 'loud']).code, 2, 'an effort outside the CLI\'s levels is refused');
+        const ultracode = cli(['replay', '--dry-run', '--skill', 'csharp', '--level', 'plain', '--source', path.join(import.meta.dirname, '..'), '--out', path.join(dir, 'run'), '--effort', 'ultracode']);
+        assert.strictEqual(ultracode.code, 0, ultracode.err);
+        assert.match(ultracode.out, / --effort ultracode /, 'ultracode is a level the CLI takes');
         assert.strictEqual(cli(['replay', '--dry-run', '--token-keychain', 'a b']).code, 2, 'a keychain item is one plain word');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }

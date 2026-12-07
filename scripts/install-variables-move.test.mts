@@ -5,21 +5,19 @@
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as layoutLib from '../stack/hooks/layout.mts';
-import * as dataRootLib from '../stack/mcp/data-root.mts';
+import * as layout from '../stack/hooks/layout.mts';
+import { DATA_IGNORE_HEAD, ensureRootIgnore } from '../stack/mcp/data-root.mts';
 import environmentJson from '../meta/environment.json' with { type: 'json' };
 import migrationsJson from '../meta/migrations.json' with { type: 'json' };
+import { envMigrations } from './install/env-migrations.mts';
 import * as rt from './install/runtime.mts';
-import * as stampLib from './install/stamp-command.mts';
-import * as variablesLib from './install/variables.mts';
-import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot } from './seed-sandbox.mts';
+import * as stamp from './install/stamp-command.mts';
+import * as variables from './install/variables.mts';
+import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot, stepAt as itemAt, present, treeHash } from './seed-sandbox.mts';
 import { readWorkspaceRecord } from './workspace-fixture.mts';
-
-const require = createRequire(import.meta.url);
 
 // A settings file: the keys this file reads.
 interface SettingsFile
@@ -27,41 +25,9 @@ interface SettingsFile
     env?: Record<string, string>; hooks?: Record<string, { hooks?: { command: string }[] }[]>; permissions?: { deny?: string[] };
     attribution?: unknown; worktree?: unknown; modelSettings?: Record<string, unknown>; autoMemoryEnabled?: boolean; [key: string]: unknown;
 }
-interface Ledger { env: Record<string, Record<string, string> | undefined> | null; settings: Record<string, Record<string, string> | undefined> | null }
-interface IgnoreVerdict { ignored: boolean; source?: string; line?: number; own?: boolean }
-// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
-interface LayoutApi { MODE_KEYS: string[]; readDotenv(file: string): { values?: Record<string, string> } | null }
-interface VariablesApi
-{
-    show(repo: string, options: { env: Record<string, string> }): { key: string; value: string }[];
-    write(file: string, values: Record<string, string | null>): void;
-    set(dir: string, assignments: string[], options: { scope?: string; env?: Record<string, string>; log: (line: string) => void }): { toSettings: string[]; toLocal: string[]; written: string[] };
-    ignoreVerdict(dir: string, root: string): IgnoreVerdict;
-    ignoredLine(root: string, verdict: IgnoreVerdict): string;
-}
-interface StampApi { readLedger(file: string): Ledger | null; valueHash(value: unknown): string }
-interface DataRootApi { DATA_IGNORE_HEAD: string; ensureRootIgnore(input: { projectDir: string; root: string; env: Record<string, string> }): string }
 // meta/environment.json: the rows this file reads.
 interface EnvironmentFile { env: { key: string; default?: unknown; seed?: boolean }[] }
-const layout = layoutLib as unknown as LayoutApi;
-const variables = variablesLib as unknown as VariablesApi;
-const stamp = stampLib as unknown as StampApi;
-const { DATA_IGNORE_HEAD } = dataRootLib as unknown as DataRootApi;
 const environment: EnvironmentFile = environmentJson;
-
-// One step's answer of a seeded run, and one step's output: a failure where there is none.
-const itemAt = <Item,>(items: readonly Item[], index: number): Item =>
-{
-    const item = items[index];
-    assert.ok(item !== undefined, `entry ${index} exists`);
-    return item;
-};
-// A value a step read that may be absent: a failure where it is.
-const present = <Value,>(value: Value | null | undefined, what: string): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} exists`);
-    return value;
-};
 
 // A settings file the run must have written, and its env block: a failure where there is none.
 const jsonOf = (file: string): SettingsFile => present(json(file), file);
@@ -71,7 +37,7 @@ const SEL = 'skill markdown-style\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'local', enabled: true }]);
 const CATALOG = environment.env.map((r) => r.key);
 // [key, the stack's old seed, the value it resets to] - the env pass's reseed list
-const { reseed: RESEEDS, retired: RETIRED, renames: RENAMES } = (require('./install/env-migrations.mts') as typeof import('./install/env-migrations.mts')).envMigrations(migrationsJson);
+const { reseed: RESEEDS, retired: RETIRED, renames: RENAMES } = envMigrations(migrationsJson);
 const SETTINGS_KEYS = ['ALFRED_CODE_HOOKS_OFF'];
 // A `seed: false` row (WORKSPACE, FRESH_SESSION_PAYBACK) is never written into a project, so it never moves either.
 const UNSEEDED = environment.env.filter((r) => r.seed === false).map((r) => r.key);
@@ -110,39 +76,17 @@ const json = (file: string): SettingsFile | null => { try { return JSON.parse(fs
 const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const envIn = (repo: string, name: string): Record<string, string> => ((json(path.join(repo, '.claude', name)) || {}).env || {});
 const varsFile = (repo: string): string => path.join(repo, '.alfred', '.variables');
-const varsOf = (repo: string): Record<string, string> => ((layout.readDotenv(varsFile(repo)) || {}).values || {});
+const varsOf = (repo: string): Record<string, string> => layout.readDotenv(varsFile(repo))?.values ?? {};
 const ignoredExit = (repo: string, rel: string): number | null => rt.spawnCommand('git', ['check-ignore', '-q', '--', rel], { cwd: repo, stdio: 'ignore' }).status;
 const acctEnv = (repo: string): Record<string, string> => ({ CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') });
-const effective = (repo: string): Record<string, string> => Object.fromEntries(variables.show(repo, { env: acctEnv(repo) }).map((r) => [r.key, r.value]));
-const ledgerOf = (repo: string): Partial<Ledger> => stamp.readLedger(path.join(repo, '.claude', 'alfred-code.stamp')) || {};
+const effective = (repo: string): Record<string, string> => Object.fromEntries(variables.show(repo, { env: acctEnv(repo) }).map((r) => [r.key, String(r.value)]));
+const ledgerOf = (repo: string): Partial<stamp.LedgerRead> => stamp.readLedger(path.join(repo, '.claude', 'alfred-code.stamp')) || {};
 const settingsName = (scope: string): string => (scope === 'local' ? 'settings.local.json' : 'settings.json');
 const catalogIn = (env: Record<string, string>): string[] => Object.keys(env).filter((k) => CATALOG.includes(k)).sort();
 // The instrumentation hook's wired command lines, read from both settings files' hooks - an older release wired them in
 // settings.json, this one in settings.local.json at every scope (mode v2 stage 2), so an entry left in either counts.
 const instrumentCommands = (repo: string): string[] => ['settings.local.json', 'settings.json'].flatMap((name) => Object.values((json(path.join(repo, '.claude', name)) || {}).hooks || {}))
     .flat().flatMap((entry) => entry.hooks || []).map((h) => h.command).filter((c) => /instrument-tool-usage/.test(c));
-
-// Every file under the repo but .git, with its sha256 - the stamp read without its two run times.
-function treeHash(dir: string): string
-{
-    const rows: string[] = [];
-    const walk = (d: string): void =>
-    {
-        for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)))
-        {
-            const p = path.join(d, e.name);
-            if (e.name === '.git') continue;
-            if (e.isDirectory()) { walk(p); continue; }
-            // A link (a skill or agent in the store, workspace stage 3) is its target, never read as a file.
-            if (e.isSymbolicLink()) { rows.push(`${path.relative(dir, p)} -> ${fs.readlinkSync(p)}`); continue; }
-            let body = fs.readFileSync(p);
-            if (e.name === 'alfred-code.stamp') body = Buffer.from(String(body).replace(/^installed(-ms)?: .*$/gm, ''));
-            rows.push(`${path.relative(dir, p)} ${crypto.createHash('sha256').update(body).digest('hex')}`);
-        }
-    };
-    walk(dir);
-    return rows.join('\n');
-}
 
 for (const scope of ['project', 'user', 'local'])
 {
@@ -573,8 +517,7 @@ test('ensureRootIgnore writes no !/.variables', () =>
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'root-ignore-'));
     try
     {
-        const dataRoot = require('../stack/mcp/data-root.mts') as DataRootApi;
-        assert.strictEqual(dataRoot.ensureRootIgnore({ projectDir: dir, root: '.alfred', env: { CLAUDE_CONFIG_DIR: path.join(dir, 'acct') } }), 'written');
+        assert.strictEqual(ensureRootIgnore({ projectDir: dir, root: '.alfred', env: { CLAUDE_CONFIG_DIR: path.join(dir, 'acct') } }), 'written');
         assert.doesNotMatch(fs.readFileSync(path.join(dir, '.alfred', '.gitignore'), 'utf8'), /\.variables/);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -651,7 +594,7 @@ test('variables.ignoreVerdict reads -q for the verdict and -v only for the rule\
 test('the one-time move of an older data root carries .variables to .alfred with its values; a re-run changes nothing', POSIX_ONLY, () =>
 {
     const update = ['--scope', 'project', '--installed-only'];
-    const level = (repo: string, rel: string): string | undefined => ((layout.readDotenv(path.join(repo, ...rel.split('/'), '.variables')) || {}).values || {}).ALFRED_CODE_SCORING_LEVEL;
+    const level = (repo: string, rel: string): string | undefined => layout.readDotenv(path.join(repo, ...rel.split('/'), '.variables'))?.values.ALFRED_CODE_SCORING_LEVEL;
     const { outs, steps } = seedRun(['install', 'update', 'update'], SEL, {
         plugins: PLUGINS, args: [['--scope', 'project'], update, update],
         each: (repo, i) =>

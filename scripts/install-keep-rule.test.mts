@@ -9,6 +9,7 @@ import path from 'node:path';
 import * as nativeRules from './install/native-rules.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
+import { outAt, stepAt } from './seed-sandbox.mts';
 
 // seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
 interface SeedRunOptions<Result, Step>
@@ -22,20 +23,6 @@ interface SeedSandbox
     POSIX_ONLY: TestOptions;
 }
 const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
-
-// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
 
 const RULE = 'angular-conventions';
 const KEPT_LINE = `rule ${RULE}`;

@@ -24,7 +24,7 @@ interface Note { name: string; text: string; at?: string }
 interface Result { code: number; out?: string; err?: string }
 interface Options { cwd?: string | undefined }
 
-export const NOTE_CAP = 4000;
+const NOTE_CAP = 4000;
 const TEXT_FLAG = '--text';
 const NO_TEXT = `handoff: no note text - pass it as ${TEXT_FLAG} '<the note>'`;
 // A run's whole list is cut at LIST_CAP, the oldest notes first (E-batch mcp-B-m4c: twelve full notes printed 48k).
@@ -32,14 +32,14 @@ export const LIST_CAP = 40000;
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // A Windows device name, with or without an extension, opens the device and never a file; a trailing dot is dropped by
 // Windows, so `a.` and `a` would be one store (E-batch mcp-B-m4b). Refused on every OS, so a name works on each.
-const DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i;
-const segmentOk = (p: string): boolean => SEGMENT.test(p) && !DEVICE.test(p) && !p.endsWith('.');
+// The names are layout.mts PLAN_DEVICE, the plan folders' rule.
+const segmentOk = (p: string): boolean => SEGMENT.test(p) && !layout.PLAN_DEVICE.test(p) && !p.endsWith('.');
 const NAME_HELP = 'handoff: a note name is <feature>/<contract_version>/<seat>[/<task>], each part letters, digits, . _ -';
 
 // What a caught value carries when it is a system error.
 const failureOf = (err: unknown): { code?: unknown; name?: unknown } => (typeof err === 'object' && err !== null ? err : {});
 
-export const storeDir = (cwd: string = process.cwd()): string => layout.statePath(layout.projectRootOf(cwd).project, 'handoff', '');
+const storeDir = (cwd: string = process.cwd()): string => layout.statePath(layout.projectRootOf(cwd).project, 'handoff', '');
 const fileOf = (dir: string, feature: string | undefined): string => path.join(dir, `${feature}.jsonl`);
 const segments = (name: unknown, min: number, max: number): string[] | null => {
   const parts = String(name || '').split('/');
@@ -64,7 +64,7 @@ function latest(notes: Note[]): (Note & { i: number })[] {
   return [...byName.values()].sort((a, b) => b.i - a.i);
 }
 
-export function put(name: string | undefined, text: unknown, { cwd }: Options = {}): Result {
+function put(name: string | undefined, text: unknown, { cwd }: Options = {}): Result {
   const parts = segments(name, 3, 4);
   if (!parts) return { code: 2, err: NAME_HELP }; // guard-ask: CLI usage
   let body = String(text || '').replace(/\s+$/, '');
@@ -79,7 +79,7 @@ export function put(name: string | undefined, text: unknown, { cwd }: Options = 
 
 // A run (<feature>/<contract_version>) lists every note of it; a note's own name lists that note alone - a designer's
 // or a resolver's earlier pass, never the whole run.
-export function list(run: string | undefined, { cwd }: Options = {}): Result {
+function list(run: string | undefined, { cwd }: Options = {}): Result {
   const parts = segments(run, 2, 4);
   if (!parts) return { code: 2, err: 'handoff: list takes <feature>/<contract_version> or one note name' }; // guard-ask: CLI usage
   const prefix = `${run}/`;
@@ -99,7 +99,7 @@ export function list(run: string | undefined, { cwd }: Options = {}): Result {
   return { code: 0, out: blocks.join('\n\n') + (cut ? `\n[${cut} more notes cut]` : '') };
 }
 
-export function left(feature: string | undefined, { cwd }: Options = {}): Result {
+function left(feature: string | undefined, { cwd }: Options = {}): Result {
   if (feature && !segments(feature, 1, 1)) return { code: 2, err: 'handoff: left takes a <feature> or nothing' }; // guard-ask: CLI usage
   const dir = storeDir(cwd);
   let files: string[] = [];
@@ -112,7 +112,7 @@ export function left(feature: string | undefined, { cwd }: Options = {}): Result
   return { code: 0, out: [String(names.length), ...names.map((n) => `note ${n}`)].join('\n') };
 }
 
-export function purge(feature: string | undefined, { cwd }: Options = {}): Result {
+function purge(feature: string | undefined, { cwd }: Options = {}): Result {
   if (!segments(feature, 1, 1)) return { code: 2, err: 'handoff: purge takes a <feature>' }; // guard-ask: CLI usage
   const file = fileOf(storeDir(cwd), feature);
   const names = latest(readNotes(file)).map((n) => n.name).sort();

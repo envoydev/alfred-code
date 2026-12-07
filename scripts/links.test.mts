@@ -2,68 +2,24 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import * as libraryModule from './install/library.mts';
-import * as linksModule from './install/links.mts';
+import { hashItem as hashOrNull } from './install/library.mts';
+import * as links from './install/links.mts';
+import type { Log, Runtime, Want } from './install/links.mts';
 import * as runtime from './install/runtime.mts';
-import * as stampModule from './install/stamp-command.mts';
+import * as stamp from './install/stamp-command.mts';
+import { copyIn } from './install/workspace.mts';
 import { samePath } from './test-paths.mts';
+import { present } from './seed-sandbox.mts';
 
-// The JavaScript modules whose inferred types do not hold here (a default of `[]` reads as the only shape): the members this file uses.
-interface LinkEntry { path: string; kind: string; hash: string }
-interface Member { root: string; rel: string }
-interface Want { kind: string; name: string }
-interface Home { dir: string; store: boolean; state?: string }
-type Logger = (line: string) => void;
-type LineLog = Logger & { out: string[] };
-interface GitSeam
-{
-    spawnCommand(bin: string, argv: readonly string[], opts?: runtime.CommandOptions): { status: number | null; stdout: string | Buffer; error?: Error | undefined };
-}
-interface SyncOptions
-{
-    members?: Member[]; want?: Want[]; prior?: LinkEntry[]; keep?: boolean; platform?: string; agentJunction?: boolean; rt?: GitSeam;
-    symlink?: (target: string, linkPath: string, type?: 'dir' | 'file' | 'junction') => void;
-}
-interface Links
-{
-    AGENT_JUNCTION_ON_WIN32: boolean;
-    gitState(dir: string, options: { rt: GitSeam }): string;
-    homeOf(projectRoot: string, kind: string, options: { rt: GitSeam; write?: boolean }): Home;
-    fileOf(kind: string, name: string): string;
-    storeOf(root: string, kind: string): string;
-    inherited(projectRoot: string, record: LinkEntry[]): LinkEntry[];
-    syncLinks(options: SyncOptions & { projectRoot: string; log: Logger }): LinkEntry[];
-    removeLinks(options: { projectRoot: string; record: LinkEntry[]; log: Logger }): void;
-    checkLinks(options: { projectRoot: string; record: LinkEntry[]; members?: Member[]; rt?: GitSeam }): { path: string; state: string }[];
-    migrateFlatAgents(options: { projectRoot: string; home: Home; hashes: Record<string, string[]>; log: Logger }): void;
-    holderOf(options: { projectRoot: string; members: Member[]; kind: string; name: string; rt: GitSeam }): string | null;
-    moveIn(options: { projectRoot: string; kind: string; names: string[]; home: Home; log: Logger }): { moved: string[]; failed: string[] };
-}
-interface StampApi
-{
-    renderStamp(fields: Record<string, unknown>): string;
-    readLinks(file: string): LinkEntry[];
-    readMemberPicks(file: string): string[] | null;
-    markLine(file: string, key: string, value: string | null): void;
-    linksValue(record: LinkEntry[]): string;
-}
+type LineLog = Log & { out: string[] };
+type SyncOptions = Omit<Parameters<typeof links.syncLinks>[0], 'projectRoot' | 'log'>;
 
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what: string): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
-
-const require = createRequire(import.meta.url);
-const links = linksModule as Links;
-const stamp = stampModule as StampApi;
-const { hashItem } = libraryModule as { hashItem(item: string): string };
+// The hash of an item the case made: a failure where there is none.
+const hashItem = (item: string): string => present(hashOrNull(item), `the hash of ${item}`);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'links-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -71,8 +27,8 @@ let n = 0;
 const fresh = (name: string = `p${n += 1}`) => { const d = path.join(TMP, name); fs.mkdirSync(d, { recursive: true }); return d; };
 const gitEnv = { PATH: process.env.PATH, HOME: TMP, GIT_CONFIG_GLOBAL: path.join(TMP, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: TMP };
 fs.writeFileSync(path.join(TMP, 'gitconfig'), '');
-const rt: GitSeam = { spawnCommand: (bin: string, argv: readonly string[], opts?: runtime.CommandOptions) => runtime.spawnCommand(bin, argv, { ...opts, env: gitEnv }) };
-const noGit: GitSeam = { spawnCommand: () => ({ status: null, stdout: '', error: new Error('git not found') }) };
+const rt: Runtime = { spawnCommand: (bin, argv, opts) => runtime.spawnCommand(bin, argv, { ...opts, env: gitEnv }) };
+const noGit: Runtime = { spawnCommand: () => ({ status: null, stdout: '', error: new Error('git not found') }) };
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: gitEnv, stdio: 'pipe' });
 function repo(ignore: string | null = '.claude/\n')
 {
@@ -207,7 +163,7 @@ test('links: a released child keeps an agent the stamp lists as a copy (Windows,
     fs.mkdirSync(at(kid, 'agents/x'), { recursive: true });
     fs.writeFileSync(at(kid, 'agents/x/x.md'), '# x\n');
     fs.writeFileSync(at(kid, 'alfred-code.stamp'), `links: agents/x=copy@${hashItem(at(kid, 'agents/x'))}\n`);
-    (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).copyIn(kid);
+    copyIn(kid);
     assert.strictEqual(fs.readFileSync(at(kid, 'agents/x/x.md'), 'utf8'), '# x\n');
     assert.strictEqual(fs.readFileSync(path.join(kid, '.alfred', 'stack', 'agents', 'x', 'x.md'), 'utf8'), '# x\n');
     assert.strictEqual(stamp.readLinks(at(kid, 'alfred-code.stamp')).length, 1);
@@ -240,8 +196,8 @@ test('links: on win32 a skill is a junction and an agent a folder copy at its ha
 {
     assert.strictEqual(links.AGENT_JUNCTION_ON_WIN32, true);
     const p = store(fresh(), { skills: ['a'], agents: ['x'] });
-    const types: (string | undefined)[] = [];
-    const symlink = (target: string, linkPath: string, type?: 'dir' | 'file' | 'junction') => { types.push(type); fs.symlinkSync(target, linkPath, process.platform === 'win32' ? type : 'dir'); };
+    const types: (fs.symlink.Type | null | undefined)[] = [];
+    const symlink: typeof fs.symlinkSync = (target, linkPath, type) => { types.push(type); fs.symlinkSync(target, linkPath, process.platform === 'win32' ? type : 'dir'); };
     const { record, log } = sync(p, { want: want(['a'], ['x']), platform: 'win32', symlink, agentJunction: false });
     const agent = record.find((e) => e.path === 'agents/x');
     assert.strictEqual(present(record.find((e) => e.path === 'skills/a'), 'the skill entry').kind, 'junction');
@@ -265,7 +221,7 @@ test('links: on win32 a skill is a junction and an agent a folder copy at its ha
     // The constant true: the agent is a junction like the skill.
     const q = store(fresh(), { agents: ['x'] });
     const junctioned: string[] = [];
-    const asJunction = (target: string, linkPath: string, type?: 'dir' | 'file' | 'junction') => { junctioned.push(String(type)); fs.symlinkSync(target, linkPath, process.platform === 'win32' ? type : 'dir'); };
+    const asJunction: typeof fs.symlinkSync = (target, linkPath, type) => { junctioned.push(String(type)); fs.symlinkSync(target, linkPath, process.platform === 'win32' ? type : 'dir'); };
     const on = sync(q, { want: want([], ['x']), platform: 'win32', symlink: asJunction, agentJunction: true });
     assert.deepStrictEqual(on.record, [{ path: 'agents/x', kind: 'junction', hash: '' }]);
     assert.deepStrictEqual(junctioned, ['junction']);
@@ -274,7 +230,7 @@ test('links: on win32 a skill is a junction and an agent a folder copy at its ha
 test('links: on win32 an agent copy at its recorded hash becomes a junction once agent junctions are on, and an edited one stays yours', () =>
 {
     const p = store(fresh(), { agents: ['x', 'y'] });
-    const asJunction = (target: string, linkPath: string, type?: 'dir' | 'file' | 'junction') => fs.symlinkSync(target, linkPath, process.platform === 'win32' ? type : 'dir');
+    const asJunction: typeof fs.symlinkSync = (target, linkPath, type) => fs.symlinkSync(target, linkPath, process.platform === 'win32' ? type : 'dir');
     const copies = sync(p, { want: want([], ['x', 'y']), platform: 'win32', symlink: asJunction, agentJunction: false }).record;
     assert.deepStrictEqual(copies.map((e) => e.kind), ['copy', 'copy']);
     fs.writeFileSync(at(p, 'agents/y/y.md'), '# mine\n');
@@ -379,26 +335,26 @@ test('links: a moved target is re-pointed; a missing target is removed and named
 {
     const root = store(fresh(), { skills: ['a', 'b'] });
     const child = fresh();
-    const members = [{ root, rel: '..' }];
+    const members = [{ root }];
     const first = sync(child, { members, want: want(['a', 'b']) }).record;
     assert.strictEqual(first.length, 2);
     // The workspace moved: the holder is now elsewhere, so the listed link is re-pointed.
     const moved = path.join(TMP, `moved-${n += 1}`);
     fs.renameSync(root, moved);
-    const second = sync(child, { members: [{ root: moved, rel: '..' }], want: want(['a', 'b']), prior: first });
+    const second = sync(child, { members: [{ root: moved }], want: want(['a', 'b']), prior: first });
     assert.ok(second.log.includes('link re-pointed: .claude/skills/a'), second.log.join('\n'));
     assert.ok(samePath(fs.realpathSync.native(at(child, 'skills/a')), path.join(moved, '.alfred', 'stack', 'skills', 'a')));
     // The target of b is gone: the link goes, named.
     fs.rmSync(path.join(moved, '.alfred', 'stack', 'skills', 'b'), { recursive: true });
-    const third = sync(child, { members: [{ root: moved, rel: '..' }], want: want(['a', 'b']), prior: second.record });
+    const third = sync(child, { members: [{ root: moved }], want: want(['a', 'b']), prior: second.record });
     assert.ok(third.log.includes('link removed: .claude/skills/b - its target is gone'), third.log.join('\n'));
     assert.ok(!fs.existsSync(at(child, 'skills/b')) && !third.record.some((e) => e.path === 'skills/b'));
     // Not wanted any more: unlinked, the target whole. removeLinks: the same.
-    const fourth = sync(child, { members: [{ root: moved, rel: '..' }], want: [], prior: third.record });
+    const fourth = sync(child, { members: [{ root: moved }], want: [], prior: third.record });
     assert.deepStrictEqual(fourth.record, []);
     assert.ok(!fs.existsSync(at(child, 'skills/a')));
     assert.strictEqual(fs.readFileSync(path.join(moved, '.alfred', 'stack', 'skills', 'a', 'SKILL.md'), 'utf8'), '# a\n');
-    const again = sync(child, { members: [{ root: moved, rel: '..' }], want: want(['a']) }).record;
+    const again = sync(child, { members: [{ root: moved }], want: want(['a']) }).record;
     links.removeLinks({ projectRoot: child, record: again, log: () => {} });
     assert.ok(!fs.existsSync(at(child, 'skills/a')));
     assert.strictEqual(fs.readFileSync(path.join(moved, '.alfred', 'stack', 'skills', 'a', 'SKILL.md'), 'utf8'), '# a\n');
@@ -426,7 +382,7 @@ test('links: three levels - the nearest holder wins, a member\'s link is never a
     fs.mkdirSync(at(visible, 'skills/c'), { recursive: true });
     fs.writeFileSync(at(visible, 'skills/c/SKILL.md'), '# c\n');
     const leaf = fresh();
-    const members = [{ root: mid, rel: '..' }, { root: visible, rel: '../..' }, { root, rel: '../../..' }];
+    const members = [{ root: mid }, { root: visible }, { root }];
     sync(leaf, { members, want: want(['a', 'b', 'c']) });
     assert.ok(samePath(fs.realpathSync.native(at(leaf, 'skills/a')), path.join(root, '.alfred', 'stack', 'skills', 'a')));
     assert.ok(samePath(fs.realpathSync.native(at(leaf, 'skills/b')), path.join(mid, '.alfred', 'stack', 'skills', 'b')));
@@ -455,9 +411,9 @@ test('links: a path with a space and a non-ASCII letter', () =>
     const name = `a b${String.fromCodePoint(0xe9)}(1)`;
     const root = store(fresh(name), { skills: ['a'] });
     const child = fresh(path.join(name, `c${String.fromCodePoint(0x0436)} d`));
-    sync(child, { members: [{ root, rel: '..' }], want: want(['a']) });
+    sync(child, { members: [{ root }], want: want(['a']) });
     assert.strictEqual(fs.readFileSync(at(child, 'skills/a/SKILL.md'), 'utf8'), '# a\n');
-    assert.deepStrictEqual(links.checkLinks({ projectRoot: child, record: [{ path: 'skills/a', kind: 'symlink', hash: '' }], members: [{ root, rel: '..' }], rt }), [{ path: 'skills/a', state: 'ok' }]);
+    assert.deepStrictEqual(links.checkLinks({ projectRoot: child, record: [{ path: 'skills/a', kind: 'symlink', hash: '' }], members: [{ root }], rt }), [{ path: 'skills/a', state: 'ok' }]);
 });
 
 test('links: checkLinks names every state', () =>

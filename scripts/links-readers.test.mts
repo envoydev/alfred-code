@@ -17,8 +17,7 @@ after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const put = (p: string, text: string): string => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
 const skillMd = (name: string): string => `---\nname: ${name}\ndescription: Use when ${name} is asked for.\n---\n\n# ${name}\n`;
 const agentMd = (name: string): string => `---\nname: ${name}\ndescription: Use when ${name} is dispatched.\n---\n\nYou are ${name}.\n`;
-// A link the way links.mts makes one: a directory symlink (a junction on Windows) for a skill, a file symlink for an
-// agent (a hard link on Windows).
+// A link the way links.mts makes one: a directory symlink (a junction on Windows) for a skill and for an agent's folder.
 function linkSkill(proj: string, name: string): void
 {
     const at = path.join(proj, '.claude', 'skills', name);
@@ -29,18 +28,18 @@ function linkSkill(proj: string, name: string): void
 }
 function linkAgent(proj: string, name: string): void
 {
-    const at = path.join(proj, '.claude', 'agents', `${name}.md`);
+    const at = path.join(proj, '.claude', 'agents', name);
     fs.mkdirSync(path.dirname(at), { recursive: true });
-    const target = path.join(proj, '.alfred', 'stack', 'agents', `${name}.md`);
-    if (process.platform === 'win32') fs.linkSync(target, at);
-    else fs.symlinkSync(path.relative(path.dirname(at), target), at, 'file');
+    const target = path.join(proj, '.alfred', 'stack', 'agents', name);
+    if (process.platform === 'win32') fs.symlinkSync(target, at, 'junction');
+    else fs.symlinkSync(path.relative(path.dirname(at), target), at, 'dir');
 }
 // A project whose one skill and one agent live in its store, reached only through links.
 function linkedProject(label: string): string
 {
     const proj = path.join(TMP, label);
     put(path.join(proj, '.alfred', 'stack', 'skills', 'linked-skill', 'SKILL.md'), skillMd('linked-skill'));
-    put(path.join(proj, '.alfred', 'stack', 'agents', 'linked-seat.md'), agentMd('linked-seat'));
+    put(path.join(proj, '.alfred', 'stack', 'agents', 'linked-seat', 'linked-seat.md'), agentMd('linked-seat'));
     linkSkill(proj, 'linked-skill');
     linkAgent(proj, 'linked-seat');
     return proj;

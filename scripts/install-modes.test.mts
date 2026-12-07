@@ -10,7 +10,7 @@ import test from 'node:test';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import modelWindows from '../stack/hooks/model-windows.json' with { type: 'json' };
 import * as rt from './install/runtime.mts';
-import { seedRun, POSIX_ONLY, releaseExport, skipWithout } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, releaseExport, skipWithout, stepAt as nth, stepAt } from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -30,20 +30,6 @@ interface LayoutApi
     readDotenv(file: string): { values?: Record<string, string> } | null;
 }
 const layout = layoutModule as unknown as LayoutApi;
-// The result `each` read after a step, which the check asserts is there.
-function stepAt<T>(steps: readonly (T | null | undefined)[], index: number): T
-{
-    const step = steps[index];
-    assert.ok(step !== null && step !== undefined, `the result of step ${index} is there`);
-    return step;
-}
-// The item at an index, which the check asserts is there.
-function nth<T>(list: readonly T[], index: number): T
-{
-    const item = list[index];
-    assert.ok(item !== undefined, `item ${index} of the list exists`);
-    return item;
-}
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SEL = 'skill markdown-style\n';

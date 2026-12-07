@@ -6,36 +6,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import * as rt from './install/runtime.mts';
-import * as stampLib from './install/stamp-command.mts';
+import { readLedger as readLedgerRaw, readLibrary as readLibraryRaw, readSeatsRoute, type LedgerRead } from './install/stamp-command.mts';
 import * as placement from './plugin-placement.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 // A settings file: the keys this file reads.
 interface SettingsFile { env?: Record<string, string>; permissions?: { deny?: string[] } }
 // What a run leaves of the route key: its value in settings.local.json, and whether the ledger holds its row.
 interface RouteSeen { value: string | undefined; ledgered: boolean }
-// install/stamp.js has inferred types that do not hold here (a ledger kind reads as `null`): the members this file uses.
-interface Ledger { env: Record<string, Record<string, string> | undefined> | null; files: Record<string, unknown> | null; deny: { file: string; entry: string }[] | null }
-interface StampApi
-{
-    readLedger(file: string): Ledger | null;
-    readLibrary(file: string): { agents: Record<string, unknown> } | null;
-    readSeatsRoute(file: string): string | null;
-}
-const { readLedger: readLedgerRaw, readLibrary: readLibraryRaw, readSeatsRoute } = stampLib as unknown as StampApi;
 const { CORE } = placement;
 
-// One step's answer of a seeded run, and one step's output: a failure where there is none.
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
-const outAt = (outs: readonly string[], index: number): string => stepAt(outs, index);
 // The ledger a stamp holds: a failure where there is none.
-const readLedger = (file: string): Ledger =>
+const readLedger = (file: string): LedgerRead =>
 {
     const ledger = readLedgerRaw(file);
     assert.ok(ledger !== null, `${file} holds a ledger`);
@@ -385,5 +368,5 @@ test('a hand-written row for a shipped seat is taken out by the first run, which
     const { steps } = switchRun(['install', 'update', 'update'], PICKED, [ROUTE.plugin, ROUTE.copy, ROUTE.plugin],
         (repo) => ({ ledger: [...denyOf(repo)].sort(), file: seatDeny(repo) }),
         { prepare: (repo) => { fs.mkdirSync(claudeFile(repo, ''), { recursive: true }); fs.writeFileSync(claudeFile(repo, LOCAL_FILE), JSON.stringify({ permissions: { deny: [HAND_ROW] } })); } });
-    for (const [i, step] of steps.entries()) assert.deepEqual(step, { ledger: stepAt(steps, 0).ledger.filter((d) => !/Agent\(/.test(String(d))), file: [] }, `after run ${i + 1}`);
+    for (const [i, step] of steps.entries()) assert.deepEqual(step, { ledger: stepAt(steps, 0).ledger.filter((d) => !/Agent\(/.test(d.entry)), file: [] }, `after run ${i + 1}`);
 });

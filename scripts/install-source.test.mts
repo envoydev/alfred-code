@@ -22,13 +22,8 @@ import test from 'node:test';
 
 import { fetchArchive, cloneMain } from './install/runtime.mts';
 import { createSource, isValidSource } from './install/source.mts';
+import { present } from './seed-sandbox.mts';
 
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what: string): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
 interface StackDirOptions { releaseSource?: string; pluginVersion?: string; valid?: boolean }
 interface SourceCase
 {
@@ -281,7 +276,7 @@ test('install-source: an unreachable archive returns null and leaves NOTHING beh
 
 test('install-source: the clone fallback takes MAIN and reports the revision it landed', () =>
 {
-    const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+    const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
     const origin = stackDir('clone-origin');
     git(origin, 'init', '-q', '-b', 'develop');
     git(origin, 'config', 'user.email', 't@example.invalid');

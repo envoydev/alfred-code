@@ -208,6 +208,19 @@ test('a higher settings file decides: managed and this project\'s files are neve
     const managedOn = world({ known: KNOWN(), managed: { extraKnownMarketplaces: { envoydev: { source: STACK, autoUpdate: true } } } });
     assert.strictEqual(au.autoUpdateState(opts(managedOn)).state, 'on');
 
+    // Claude Code reads every visible *.json in managed-settings.d after the file, in name order, and ignores hidden files.
+    const hidden = world({ known: KNOWN() });
+    const hiddenDir = path.join(path.dirname(hidden.managedFile), 'managed-settings.d');
+    fs.mkdirSync(hiddenDir, { recursive: true });
+    fs.writeFileSync(path.join(hiddenDir, '.10-old.json'), JSON.stringify({ extraKnownMarketplaces: { envoydev: { source: STACK } } }));
+    assert.strictEqual(au.autoUpdateState(opts(hidden)).state, 'ask', 'a hidden drop-in is not read');
+    const dropIns = world({ known: KNOWN(), managed: { extraKnownMarketplaces: { envoydev: { source: STACK, autoUpdate: true } } } });
+    const dropDir = path.join(path.dirname(dropIns.managedFile), 'managed-settings.d');
+    fs.mkdirSync(dropDir, { recursive: true });
+    fs.writeFileSync(path.join(dropDir, '10-a.json'), JSON.stringify({ extraKnownMarketplaces: { envoydev: { source: STACK, autoUpdate: true } } }));
+    fs.writeFileSync(path.join(dropDir, '20-b.json'), JSON.stringify({ extraKnownMarketplaces: { envoydev: { source: STACK, autoUpdate: false } } }));
+    assert.strictEqual(au.autoUpdateState(opts(dropIns)).state, 'off', 'the last drop-in in name order outranks the file and the earlier drop-ins');
+
     const proj = world({ known: KNOWN(), user: { extraKnownMarketplaces: { envoydev: { source: STACK, autoUpdate: true } } }, project: { extraKnownMarketplaces: { envoydev: { source: STACK } } } });
     const p = au.autoUpdateState(opts(proj));
     assert.strictEqual(p.state, 'not-asked', 'the project entry, without autoUpdate, replaces the account one whole');
@@ -281,7 +294,7 @@ test('D10: the marketplace the core is installed from is the stack\'s, whatever 
     reg(w, { 'alfred-code@alfred-dev': [{ scope: 'user', installPath: '/x', version: '3.7.0' }] });
     assert.strictEqual(keyOf(w), 'alfred-dev', 'the user-scope install names the folder marketplace');
     assert.strictEqual(au.stateLine(au.autoUpdateState(opts(w))), 'auto-update: ask alfred-dev');
-    const applied = spawnSync(process.execPath, [SCRIPT, '--apply', '--root', w.root], { encoding: 'utf8', env: { ...process.env, ...w.env } });
+    const applied = spawnSync(process.execPath, [SCRIPT, '--apply', '--root', w.root], { encoding: 'utf8', env: { ...process.env, ...w.env, DISABLE_UPDATES: '', DISABLE_AUTOUPDATER: '', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' } });
     assert.strictEqual(applied.status, 0, applied.stderr);
     assert.deepStrictEqual(json(w.userFile).extraKnownMarketplaces['alfred-dev'], { source: LOCAL['alfred-dev'].source, autoUpdate: true }, 'a yes writes the folder source verbatim');
     assert.strictEqual(au.autoUpdateState(opts(w)).state, 'on', 'and a re-run reads it on, asking nothing');

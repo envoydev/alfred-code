@@ -22,6 +22,7 @@ interface CheckLoadsOptions
     claudeBin?: string;
     managedFile: string;
     now?: () => Date;
+    platform?: NodeJS.Platform;
 }
 interface LoadsCheck
 {
@@ -47,6 +48,8 @@ const at = (flag) => a[a.indexOf(flag) + 1];
 fs.mkdirSync(cfg.dump, { recursive: true });
 fs.writeFileSync(path.join(cfg.dump, 'env.json'), JSON.stringify(process.env));
 fs.writeFileSync(path.join(cfg.dump, 'argv.json'), JSON.stringify(a));
+const first = (process.env.PATH || '').split(path.delimiter)[0];
+try { fs.writeFileSync(path.join(cfg.dump, 'security.json'), JSON.stringify({ text: fs.readFileSync(path.join(first, 'security'), 'utf8'), mode: fs.statSync(path.join(first, 'security')).mode & 0o777 })); } catch {}
 const settings = JSON.parse(fs.readFileSync(at('--settings'), 'utf8'));
 fs.writeFileSync(path.join(cfg.dump, 'settings.json'), JSON.stringify(settings));
 const log = [];
@@ -115,7 +118,7 @@ function setup({ events = () => [], agents = null, noCreds = true, found = null 
     const configDir = path.join(top, 'acct');
     const managedFile = path.join(top, 'managed', 'managed-settings.json');
     const env = { PATH: process.env.PATH, HOME: path.join(top, 'caller-home'), CLAUDE_CONFIG_DIR: configDir, TMPDIR: process.env.TMPDIR };
-    const check = (extra: Record<string, string> = {}) => checkLoads({ projectRoot: child, env: { ...env, ...extra }, configDir, claudeBin: bin, managedFile, now: () => new Date('2026-10-26T12:00:00Z') });
+    const check = (extra: Record<string, string> = {}, platform: NodeJS.Platform = 'linux') => checkLoads({ projectRoot: child, env: { ...env, ...extra }, configDir, claudeBin: bin, managedFile, now: () => new Date('2026-10-26T12:00:00Z'), platform });
     const ran = () => fs.existsSync(path.join(dump, 'env.json'));
     const dumped = <T,>(name: string): T => JSON.parse(fs.readFileSync(path.join(dump, name), 'utf8'));
     const record = (): { at: string; state: string; misses: string[] } => JSON.parse(fs.readFileSync(path.join(child, '.alfred', 'state', 'workspace-check.json'), 'utf8'));
@@ -218,6 +221,18 @@ test('the probe\'s environment is the allow-list: ANTHROPIC_API_KEY, ANTHROPIC_A
     assert.strictEqual(env.PATH, process.env.PATH);
     assert.notStrictEqual(env.CLAUDE_CONFIG_DIR, s.configDir, 'the probe runs in a throwaway account, never the caller\'s');
     assert.match(s.dumped<string[]>('argv.json').join(' '), /^-p hi --debug --debug-file \S+ --settings \S+$/);
+});
+
+test('on macOS the probe finds a security stub first on its PATH, so its throwaway HOME opens no keychain dialog', () =>
+{
+    const s = setup();
+    s.check({}, 'darwin');
+    const [first, ...rest] = String(s.dumped<Record<string, string>>('env.json').PATH).split(path.delimiter);
+    assert.strictEqual(rest.join(path.delimiter), process.env.PATH, 'the caller\'s PATH follows the stub folder');
+    assert.match(path.basename(path.dirname(String(first))), /^alfred-check-loads-/);
+    const stub = s.dumped<{ text: string; mode: number }>('security.json');
+    assert.strictEqual(stub.text, '#!/bin/sh\ncase "$1" in find-*) exit 44;; esac\nexit 1\n');
+    if (process.platform !== 'win32') assert.strictEqual(stub.mode & 0o111, 0o111, 'the stub is executable');
 });
 
 test('a project apiKeyHelper is skipped without a run (AC30)', () =>

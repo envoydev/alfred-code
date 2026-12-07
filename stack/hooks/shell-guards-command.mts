@@ -1092,8 +1092,13 @@ async function main(): Promise<void>
         }
     }
     catch { /* telemetry never changes a verdict */ }
-    const verdict = combine(results.sort((a, b) => GUARDS.indexOf(a.guard.replace(/\.js$/, '')) - GUARDS.indexOf(b.guard.replace(/\.js$/, ''))));
-    // Exit only once both streams have flushed: a pipe write can still be pending on macOS.
+    exitWithVerdict(combine(results.sort((a, b) => GUARDS.indexOf(a.guard.replace(/\.js$/, '')) - GUARDS.indexOf(b.guard.replace(/\.js$/, '')))));
+}
+
+// Writes a dispatcher's combined answer and exits with its code once both streams have flushed: a pipe write can still be
+// pending on macOS. The file dispatcher ends through it too.
+export function exitWithVerdict(verdict: Combined): void
+{
     let pending = 0;
     const done = () => { if (--pending <= 0) process.exit(verdict.code); };
     const outputs: Array<[NodeJS.WriteStream, string]> = [[process.stdout, verdict.stdout], [process.stderr, verdict.stderr]];

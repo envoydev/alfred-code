@@ -5,7 +5,9 @@
 // pypi.org unless a case hands in its own stub. The unit tests prove what each layer does with what it
 // is handed; these prove the seed hands it. A shell-script stub cannot be spawned without a shell on
 // Windows, so callers pass POSIX_ONLY as the test options.
+import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -172,7 +174,12 @@ export function seedRun<Result = null, Step = null>(action: string | string[], s
         else fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     }
     const absent = Object.values(tools).some((body) => body === null);
-    const searchPath = absent ? [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter) : bin + path.delimiter + process.env.PATH;
+    // A case that removes a tool runs on the system folders and node alone. node's own folder can hold a global `claude`
+    // (an `npm i -g` beside node, as nvm lays it out), which would then run under this throwaway HOME with no `security`
+    // stub - the keychain dialog of B48-IW-5 - so off Windows node is reached through a folder of the sandbox's own.
+    const nodeDir = process.platform === 'win32' ? path.dirname(process.execPath) : path.join(work, 'node-only');
+    if (absent && process.platform !== 'win32') { fs.mkdirSync(nodeDir); fs.symlinkSync(process.execPath, path.join(nodeDir, 'node')); }
+    const searchPath = absent ? [bin, nodeDir, '/usr/bin', '/bin'].join(path.delimiter) : bin + path.delimiter + process.env.PATH;
     fs.writeFileSync(path.join(work, 'sel.txt'), selection);
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), PATH: searchPath,
         CLAUDE_STUB_LOG: log, CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json') };
@@ -316,4 +323,48 @@ export function updateInstalled(repo: string, { env: extra = {}, source = ROOT, 
         PATH: path.join(work, 'bin') + path.delimiter + process.env.PATH, CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'),
         CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'), ALFRED_CODE_MEMORY_WARM: '0', ...extra };
     return execFileSync(process.execPath, [seed, 'update', '--installed-only', '--source', source], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+// Helpers the seeded-run suites share (S15-1, S38-1 and S47-1 of the 2026-12-04 code audit: each suite kept its own copy).
+// One step's answer of a seeded run, or any list a case reads by index: a failure where there is no such step or it
+// answered nothing. A tuple keeps each index's own type.
+export const stepAt = <Steps extends readonly unknown[], Index extends number>(steps: Steps, index: Index): NonNullable<Steps[Index]> =>
+{
+    const step = steps[index];
+    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
+    return step;
+};
+// One step's output of a seeded run: a failure where the run has no such step.
+export const outAt = (outs: readonly string[], index: number): string =>
+{
+    const out = outs[index];
+    assert.ok(out !== undefined, `step ${index} printed`);
+    return out;
+};
+// A value the case needs: a failure where it is missing.
+export const present = <Value,>(value: Value, what = 'the value'): NonNullable<Value> =>
+{
+    assert.ok(value !== null && value !== undefined, `${what} is there`);
+    return value;
+};
+// Every file under `dir` with its size and sha256, a stamp read without its two run times.
+export function treeHash(dir: string, skip: string[] = []): string
+{
+    const rows: string[] = [];
+    const walk = (d: string): void =>
+    {
+        for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)))
+        {
+            const p = path.join(d, e.name);
+            if (e.name === '.git' || skip.includes(p)) continue;
+            if (e.isDirectory()) { walk(p); continue; }
+            // A link (a skill or agent in the store, workspace stage 3) is its target, never read as a file.
+            if (e.isSymbolicLink()) { rows.push(`${path.relative(dir, p)} -> ${fs.readlinkSync(p)}`); continue; }
+            let body = fs.readFileSync(p);
+            if (e.name === 'alfred-code.stamp') body = Buffer.from(String(body).replace(/^installed(-ms)?: .*$/gm, ''));
+            rows.push(`${path.relative(dir, p)} ${body.length} ${crypto.createHash('sha256').update(body).digest('hex')}`);
+        }
+    };
+    walk(dir);
+    return rows.join('\n');
 }

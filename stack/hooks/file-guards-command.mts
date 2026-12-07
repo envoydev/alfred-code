@@ -148,14 +148,7 @@ async function main(): Promise<void>
         // A protective deny is a correct answer alone, so it is answered now (shell-guards.js, 2.1.5 M2); an ask is not.
         if (PROTECTIVE.has(g) && shell.isDenied(r)) break;
     }
-    const verdict = shell.combine(results.sort((a, b) => NAMES.indexOf(a.guard.replace(/\.js$/, '')) - NAMES.indexOf(b.guard.replace(/\.js$/, ''))));
-    // Exit only once both streams have flushed: a pipe write can still be pending on macOS.
-    let pending = 0;
-    const done = () => { if (--pending <= 0) process.exit(verdict.code); };
-    const outputs: [NodeJS.WriteStream, string][] = [[process.stdout, verdict.stdout], [process.stderr, verdict.stderr]];
-    for (const [stream, text] of outputs)
-        if (text) { pending++; stream.write(text, done); }
-    if (!pending) process.exit(verdict.code);
+    shell.exitWithVerdict(shell.combine(results.sort((a, b) => NAMES.indexOf(a.guard.replace(/\.js$/, '')) - NAMES.indexOf(b.guard.replace(/\.js$/, '')))));
 }
 
 if (IS_MAIN) main().catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });

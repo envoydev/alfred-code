@@ -81,9 +81,10 @@ function managedFiles(managedFile: string): string[]
 {
     const dir = path.join(path.dirname(managedFile), 'managed-settings.d');
     let drops: string[] = [];
-    try { drops = fs.readdirSync(dir).filter((n) => n.endsWith('.json')).sort().map((n) => path.join(dir, n)); }
+    try { drops = fs.readdirSync(dir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().reverse().map((n) => path.join(dir, n)); }
     catch { /* no drop-in folder */ }
-    return [managedFile, ...drops];
+    // Claude Code merges the file first and then each drop-in in name order, ignoring hidden files: the last drop-in outranks the rest.
+    return [...drops, managedFile];
 }
 
 function defaultManagedFile(env: NodeJS.ProcessEnv): string

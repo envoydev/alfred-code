@@ -2198,3 +2198,12 @@ test('markRefusal: taken', () =>
     assert.strictEqual(ws.markRefusal(at('ws'), 'apps', own), null, 'a plain folder holding two projects');
     assert.strictEqual(ws.markRefusal(at('ws'), 'mid/p', own), null, 'its record names the root while mid is stamped between');
 });
+
+test('a mutator that refuses its value throws to the caller, and the record and its lock stay as they were', () =>
+{
+    const root = project({ children: ['api'] });
+    const before = fs.readFileSync(jsonOf(root), 'utf8');
+    assert.throws(() => ws.writeWorkspace(root, (m) => ws.setParent(m, 'up/down')), /workspace: parent up\/down is not a run of \.\. segments/);
+    assert.strictEqual(fs.readFileSync(jsonOf(root), 'utf8'), before);
+    assert.ok(!fs.existsSync(path.join(root, '.alfred', 'workspace.lock')), 'the lock is released');
+});

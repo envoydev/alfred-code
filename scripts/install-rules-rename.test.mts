@@ -4,40 +4,16 @@
 // generated file with its content kept - its capture never re-runs by itself. End to end against the seed.
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import retiredRuleTexts from './fixtures/retired-rules.js';
 import { shippedText } from './install/retired-rules.mts';
 import * as library from './install/library.mts';
 import * as seeds from './install/seeds.mts';
-import * as seedSandbox from './seed-sandbox.mts';
+import { GENERATED_RULES, RULE_EXCLUDE } from './install/selection.mts';
+import { seedRun, POSIX_ONLY, outAt } from './seed-sandbox.mts';
 
-const require = createRequire(import.meta.url);
 const { hashItem } = library;
-
-// The one JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-// `Steps` is the tuple of what each step's `each` answered, one element per action.
-interface SeedRunOptions<Result, Steps extends readonly unknown[]>
-{
-    args?: string[][]; failOk?: boolean; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Steps[number]; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Steps extends readonly unknown[] = unknown[]>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Steps>):
-        { result: Result; out: string; outs: string[]; steps: Steps; code: number };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
-// One step's output of a run, or one rule file's text: a failure where the run had no such step or the snapshot no such file.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
 const textOf = (files: Record<string, string>, name: string): string =>
 {
     const text = files[name];
@@ -147,7 +123,7 @@ for (const scope of ['project', 'user', 'local'])
             assert.strictEqual(r.files[`${NOW[g]}.md`], body(g), `${NOW[g]}.md is not the old content`);
         }
         assert.strictEqual(r.files['baseline-mine.md'], 'my own rule\n', "the user's own baseline- file was touched");
-    assert.strictEqual(r.files['baseline-project-notes.md'], 'my own project rule\n', "the user's own baseline-project- file was moved or touched");
+        assert.strictEqual(r.files['baseline-project-notes.md'], 'my own project rule\n', "the user's own baseline-project- file was moved or touched");
         assert.strictEqual(r.files['project-code-style.md'], body('code-style'));
         assert.ok(!/not found in the stack source|drift|unlisted/.test(out), `noise from the update: ${out}`);
         assert.ok(/rule pruned \(retired upstream\): baseline-git\.md/.test(out), `no prune line: ${out}`);
@@ -245,7 +221,7 @@ function make220(repo: string, { edit = [], crlf = [], unrecord = [] }: { edit?:
     fs.writeFileSync(stampOf(repo), text.replace(/^library-rules: .*$/m, `library-rules: ${kept.map(([n, h]) => `${n}=${h}`).join(',')}`));
 }
 
-test('retired-rules.js knows a shipped old text, line endings aside, and nothing else', () =>
+test('install/retired-rules.mts knows a shipped old text, line endings aside, and nothing else', () =>
 {
     for (const [name, text] of Object.entries(SHIPPED_OLD))
     {
@@ -390,7 +366,7 @@ test('a seeded AGENTS.md the ledger still holds is rewritten from this release\'
         fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/AGENTS\.md=[0-9a-f]+/, `AGENTS.md=${hashItem(seedAt(repo))}`));
     };
     const template = (repo: string) => seeds.agentsMdBody({ projectRoot: repo, sourceDir: path.join(import.meta.dirname, '..') });
-    const ours = seedRun<null, [SeedState, SeedState, SeedState]>(['install', 'update', 'update'], SEL, {
+    const ours = seedRun<null, SeedState>(['install', 'update', 'update'], SEL, {
         args: [[], UPDATE(), UPDATE()],
         each: (repo, i) =>
         {
@@ -399,13 +375,14 @@ test('a seeded AGENTS.md the ledger still holds is rewritten from this release\'
         },
     });
     const [, a, b] = ours.steps;
+    assert.ok(a !== undefined && b !== undefined, 'both updates answered');
     assert.strictEqual(a.text, a.template, 'the held seed is not the release template after the update');
     assert.ok(!/baseline-|alfred-(agent-awareness|related-context|project-awareness)\.md/.test(a.text), 'an old name survived the refresh');
     assert.strictEqual(a.ledgered, a.hash, 'the ledger does not hold the refreshed seed');
     assert.match(outAt(ours.outs, 1), /AGENTS\.md: the unfilled seed refreshed from this release's template/);
     assert.strictEqual(b.text, a.text);
     assert.ok(!/AGENTS\.md: the unfilled seed refreshed/.test(outAt(ours.outs, 2)), 'the re-run refreshed again');
-    const yours = seedRun<null, [string, string, string]>(['install', 'update', 'update'], SEL, {
+    const yours = seedRun<null, string>(['install', 'update', 'update'], SEL, {
         args: [[], UPDATE(), UPDATE()],
         each: (repo, i) =>
         {
@@ -413,10 +390,12 @@ test('a seeded AGENTS.md the ledger still holds is rewritten from this release\'
             return agentsMd(repo);
         },
     });
-    assert.strictEqual(yours.steps[1], yours.steps[0], 'an edited seed was changed');
-    assert.ok(yours.steps[1].includes('.claude/rules/baseline-mine.md') && yours.steps[1].includes('.claude/rules/baseline-git.md'), 'an edited seed lost its rows');
+    const [installed, updated, again] = yours.steps;
+    assert.ok(updated !== undefined, 'the first update answered');
+    assert.strictEqual(updated, installed, 'an edited seed was changed');
+    assert.ok(updated.includes('.claude/rules/baseline-mine.md') && updated.includes('.claude/rules/baseline-git.md'), 'an edited seed lost its rows');
     assert.ok(!/unfilled seed refreshed/.test(outAt(yours.outs, 1)), 'an edited seed was refreshed');
-    assert.strictEqual(yours.steps[2], yours.steps[1]);
+    assert.strictEqual(again, updated);
 });
 
 test('an unreadable settings file on the migrating run keeps the root the OLD docs-root rule was stamped with', POSIX_ONLY, () =>
@@ -538,7 +517,6 @@ test('a project holding both legacy spellings: the 2.3.x file moves, the older 2
 
 test('the generated set is named, never a prefix: no shipped rule takes a generated name, and every generated name is excluded', () =>
 {
-    const { GENERATED_RULES, RULE_EXCLUDE } = require('./install/selection.mts') as typeof import('./install/selection.mts');
     assert.deepStrictEqual(GENERATED_RULES, NOW);
     for (const f of fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'rules')))
         assert.ok(!RULE_EXCLUDE.test(f.replace(/\.md$/, '')), `${f} is a shipped rule under a generated name`);

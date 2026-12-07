@@ -6,29 +6,18 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
-import * as mcp from './install/mcp.mts';
+import * as installer from './install/alfred-code-command.mts';
+import { hashItem } from './install/library.mts';
 import * as stampLib from './install/stamp-command.mts';
+import { POSIX_ONLY, seedRun, outAt, stepAt } from './seed-sandbox.mts';
+import { shippedRow } from './shipped-mcp-fixture.mts';
+import type { McpEntry } from './shipped-mcp-fixture.mts';
 import SHIPPED from '../stack/mcp/shipped-mcps.json' with { type: 'json' };
 import originalMcps from '../stack/mcp/original-mcps.json' with { type: 'json' };
 
-// The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`, a default
-// of `[]` as `never[]`): the members this file uses.
-interface SeedRunOptions<Step>
-{
-    args?: string[][]; account?: boolean; tools?: Record<string, string | null>; each?: (repo: string, step: number) => Step;
-}
-interface SeedSandbox
-{
-    seedRun<Step = null>(action: string[], selection: string, options?: SeedRunOptions<Step>): { calls: string[]; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-// A server row as the CLI, the account file and `.mcp.json` hold it.
-interface McpEntry { type?: string; command?: string; args?: string[]; env?: Record<string, string>; url?: string }
 // A settings, account or `.mcp.json` file: the keys this file reads, whatever else it holds.
 interface JsonFile
 {
@@ -41,23 +30,8 @@ interface JsonFile
     autoMemoryEnabled?: boolean;
     [key: string]: unknown;
 }
-// One step's output or answer of a seeded run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
 
-const require = createRequire(import.meta.url);
 const { entryHash } = stampLib;
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 const RECORD: Record<string, McpEntry> = originalMcps.mcpServers;
 // A server the record holds: a failure where it has none of that name.
 const recordOf = (name: string): McpEntry =>
@@ -90,21 +64,6 @@ const groupsOf = (match: RegExpExecArray | null): string[] =>
 };
 const putJson = (file: string, data: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`); };
 const editSettings = (repo: string, name: string, edit: (data: JsonFile) => void) => { const file = path.join(repo, '.claude', name); const data = jsonAt(file) || {}; edit(data); putJson(file, data); };
-
-// A row exactly as 2.10.0's copy route registered it, from the record of how it shipped (stack/mcp/shipped-mcps.json).
-const TOKENS: Record<string, string> = { SERENA_HOME: '.alfred/serena/home', ROOT_BOOT: SHIPPED.rootBoot, UV_PYTHON: '3.13', UV_EXCLUDE_FLAG: '--exclude-newer',
-    UV_EXCLUDE_NEWER: '2026-10-20T23:59:59Z', SERENA_PIN: '@2.1.0', SERENA_CONTEXT: '.claude/navigation-context.yml', SERENA_PROJECT_FLAG: '--project-from-cwd',
-    SERENA_PROJECT_DIR: '', MEMORY_BACKEND: 'sqlite_vec', MEMORY_DB_PATH: '~/.alfred-memory/memory.db', MEMORY_PIN: '==12.1.1', PW_PIN: '@0.0.83' };
-const shippedRow = (name: string): McpEntry =>
-{
-    const engine = (/^(chrome|msedge|firefox|webkit)-control$/.exec(name) || [])[1];
-    const copy: Record<string, { args: string }> = SHIPPED.copy;
-    const row = copy[name];
-    assert.ok(engine !== undefined || row !== undefined, `${name} is a shipped server`);
-    const args = engine ? mcp.pwArgsFor(SHIPPED.copy.browser.args, engine) : row?.args;
-    const tokens = engine ? { ...TOKENS, [`BROWSER_DIR_${engine.toUpperCase()}`]: `.alfred/${engine}-control` } : TOKENS;
-    return mcp.wantFor(mcp.expectShape({ name, args, remotes: SHIPPED.remotes, tokens })) as McpEntry;
-};
 
 // The plugin listing the recording CLI answers with - a project or local row names this project by its real path.
 const listing = (work: string, repo: string, rows: string[][]) => fs.writeFileSync(path.join(work, 'plugins.json'), JSON.stringify(rows.map(([id, scope]) =>
@@ -501,7 +460,6 @@ test('update keeps the navigation context file while a kept registration still l
             {
                 putJson(mcpJson, { mcpServers: { 'alfred-navigation': edited } });
                 fs.writeFileSync(context, SHIPPED.navigationContext);
-                const { hashItem } = require('./install/library.mts') as typeof import('./install/library.mts');
                 olderStamp(repo, { lines: { 'managed-mcp': `alfred-navigation=${entryHash(shippedRow('alfred-navigation'))}`, 'managed-files': `navigation-context.yml=${hashItem(context)}` } });
             }
             const state = { context: fs.existsSync(context), kept: Object.keys((jsonAt(mcpJson) || {}).mcpServers || {}) };
@@ -626,7 +584,6 @@ test('A6: an unreadable settings file on the first update is lifted on the next'
 
 test('A6: the stamp writes, reads and drops the memory-lift line', () =>
 {
-    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-lift-'));
     try
     {
@@ -636,9 +593,9 @@ test('A6: the stamp writes, reads and drops the memory-lift line', () =>
         for (const [text, want] of lines)
         {
             fs.writeFileSync(file, text);
-            assert.strictEqual(stamp.readMemoryLift(file), want, text);
+            assert.strictEqual(stampLib.readMemoryLift(file), want, text);
         }
-        assert.strictEqual(stamp.readMemoryLift(path.join(dir, 'none')), '');
+        assert.strictEqual(stampLib.readMemoryLift(path.join(dir, 'none')), '');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -646,7 +603,7 @@ test('A6: the stamp writes, reads and drops the memory-lift line', () =>
 // E-batch mcp-A7c: the browser servers left in 2.10.1, and nothing outside the installer reads the list.
 test('A7c: BROWSER_TOOLS_OFF is not exported', () =>
 {
-    assert.strictEqual((require('./install/alfred-code-command.mts') as { BROWSER_TOOLS_OFF?: unknown }).BROWSER_TOOLS_OFF, undefined);
+    assert.strictEqual(Object.hasOwn(installer, 'BROWSER_TOOLS_OFF'), false);
 });
 
 // E-batch mcp-A7e: the env pass drops ALFRED_CODE_MEMORY_DB at every scope, but the scope move runs before it - and the move

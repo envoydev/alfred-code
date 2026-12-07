@@ -12,42 +12,20 @@
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
+import environment from '../meta/environment.json' with { type: 'json' };
+import { variablesOf } from '../stack/hooks/layout.mts';
+import { ruleAt } from './install/copy.mts';
+import * as docs from './install/docs.mts';
 import * as stamp from './install/stamp-command.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
+import { POSIX_ONLY, seedRun, stepAt } from './seed-sandbox.mts';
 
-isolateHookSuite();
-const require = createRequire(import.meta.url);
+isolateHookSuite({ ownTmp: true });
 const { valueHash } = stamp;
 
-// The two JavaScript modules whose inferred types do not hold here (a default of `[]` reads as `never[]`, a `() => null` hook
-// as the only shape): the members this file uses.
-interface MovePlan
-{
-    state: string; why?: string; from: string | null; handSet: boolean; shadowed: string[]; conflicts: string[];
-    keys: { file: string; value: string }[]; tracked: string[]; untracked: string[]; moves: string[]; left: string[]; unknown: string[];
-}
-interface DocsApi
-{
-    docsMovePlan(options: object): MovePlan;
-    docsMoveViews(options: { claudeDir: string }): { shared: object; personal: object; broken: string | null };
-    moveDocsRoot(options: { projectRoot: string; plan: MovePlan }): { ok: boolean; moved: number; gitMoved: number; error: string };
-}
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; failOk?: boolean; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-interface HookLayout { variablesOf(root: string, options: object): { values: Record<string, string> } }
 // A capture group the pattern always fills, or one step's output: its text, a failure where it is missing.
 const partAt = (parts: readonly (string | undefined)[], index = 1): string =>
 {
@@ -55,15 +33,6 @@ const partAt = (parts: readonly (string | undefined)[], index = 1): string =>
     assert.ok(part !== undefined, `part ${index} of the match is there`);
     return part;
 };
-// One step's answer of a seeded run: a failure where the run has no such step, or the step answered nothing.
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
-const docs = require('./install/docs.mts') as DocsApi;
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-move-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -91,12 +60,11 @@ const EXT: Record<string, string> = {
     'docs-ext/README.md': '# the project\'s own\n',
     'docs-ext/guides/setup.md': '# setup\n',
 };
-const plan = (root: string, over: object = {}) => docs.docsMovePlan({ projectRoot: root, shared: { ALFRED_CODE_DOCS_PATH: 'docs-ext' }, personal: {}, scope: 'project', stamped: true, to: '.alfred/docs', ...over });
+const plan = (root: string, over: Partial<Parameters<typeof docs.docsMovePlan>[0]> = {}) => docs.docsMovePlan({ projectRoot: root, shared: { ALFRED_CODE_DOCS_PATH: 'docs-ext' }, personal: {}, scope: 'project', stamped: true, to: '.alfred/docs', ...over });
 
 test('the catalog no longer carries ALFRED_CODE_DOCS_PATH - no run seeds it', () =>
 {
-    const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
-    assert.strictEqual(rows.find((r: { key: string }) => r.key === 'ALFRED_CODE_DOCS_PATH'), undefined);
+    assert.strictEqual(environment.env.find((row) => row.key === 'ALFRED_CODE_DOCS_PATH'), undefined);
 });
 
 test('plan: a key equal to <data root>/docs is a drop with nothing moved', () =>
@@ -228,7 +196,9 @@ test('views: the two settings files are read apart, and an unparseable one is na
 test('move: tracked files go through git mv (staged as renames), the rest by rename, the project\'s own files stay', () =>
 {
     const root = repo(EXT, { commit: ['docs-ext/architecture/ARCHITECTURE.md'] });
-    const r = docs.moveDocsRoot({ projectRoot: root, plan: plan(root) });
+    const p = plan(root);
+    assert.ok(p.from !== null, 'the plan names the root to move');
+    const r = docs.moveDocsRoot({ projectRoot: root, plan: { ...p, from: p.from } });
     assert.deepStrictEqual({ ok: r.ok, moved: r.moved, gitMoved: r.gitMoved }, { ok: true, moved: 5, gitMoved: 1 });
     assert.strictEqual(fs.readFileSync(path.join(root, '.alfred', 'docs', 'architecture', 'ARCHITECTURE.md'), 'utf8'), '# arch\n');
     assert.ok(fs.existsSync(path.join(root, '.alfred', 'docs', 'mydomain', 'NOTES.md')), 'a folder holding a watch.json is a domain, the stack\'s');
@@ -241,12 +211,14 @@ test('move: a failure part way puts every file back where it was', POSIX_ONLY, (
 {
     const root = repo({ ...EXT, 'docs-ext/zz/watch.json': '{}\n', 'docs-ext/zz/last.md': 'z\n' }, { commit: ['docs-ext/architecture/ARCHITECTURE.md'] });
     const p = plan(root);
+    assert.ok(p.from !== null, 'the plan names the root to move');
     fs.mkdirSync(path.join(root, '.alfred', 'docs', 'zz'), { recursive: true });
     fs.chmodSync(path.join(root, '.alfred', 'docs', 'zz'), 0o500);
     try
     {
-        const r = docs.moveDocsRoot({ projectRoot: root, plan: p });
+        const r = docs.moveDocsRoot({ projectRoot: root, plan: { ...p, from: p.from } });
         assert.strictEqual(r.ok, false);
+        assert.ok(r.error !== undefined, 'the failure names the file it stopped at');
         assert.match(r.error, /zz\/(last\.md|watch\.json)/);
     }
     finally { fs.chmodSync(path.join(root, '.alfred', 'docs', 'zz'), 0o700); }
@@ -268,8 +240,7 @@ function olderInstall(repoDir: string, { value = 'docs-ext', files = EXT, file =
     const stamp = path.join(claude, 'alfred-code.stamp');
     const row = `${file}:ALFRED_CODE_DOCS_PATH=${valueHash(ledgered)}`;
     fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^managed-env: ?(.*)$/m, (_, rest) => `managed-env: ${rest ? `${rest},` : ''}${row}`));
-    const rule = (require('./install/copy.mts') as typeof import('./install/copy.mts')).ruleAt(repoDir, 'alfred-docs-root');
-    assert.ok(rule !== undefined, 'the install carries the docs-root rule');
+    const rule = ruleAt(repoDir, 'alfred-docs-root');
     fs.writeFileSync(rule, fs.readFileSync(rule, 'utf8').replace(/This install's root: `[^`]*`/, `This install's root: \`${value}\``));
     fs.rmSync(path.join(repoDir, '.alfred', 'docs'), { recursive: true, force: true });
     for (const [rel, body] of Object.entries(files)) put(repoDir, rel, body);
@@ -279,7 +250,7 @@ const envOf = (repoDir: string, file: string) => { try { return JSON.parse(fs.re
 const look = (repoDir: string) => ({
     key: (envOf(repoDir, 'settings.json') || {}).ALFRED_CODE_DOCS_PATH,
     local: (envOf(repoDir, 'settings.local.json') || {}).ALFRED_CODE_DOCS_PATH,
-    rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.mts').ruleAt(repoDir, 'alfred-docs-root'), 'utf8')) ?? []),
+    rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(ruleAt(repoDir, 'alfred-docs-root'), 'utf8')) ?? []),
     ledger: /ALFRED_CODE_DOCS_PATH/.test(fs.readFileSync(path.join(repoDir, '.claude', 'alfred-code.stamp'), 'utf8')),
     // the map arrives at the awareness home: the same update's architecture move (docs.migrateArchitecture) carries it on
     moved: ['awareness/ARCHITECTURE-AWARENESS.md', 'ORIENTATION.md', 'mydomain/NOTES.md'].filter((rel) => fs.existsSync(path.join(repoDir, '.alfred', 'docs', ...rel.split('/')))),
@@ -443,7 +414,7 @@ test('installer: a settings file that does not parse moves nothing and leaves th
             fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\}\s*$/, ',}'));
             return null;
         },
-        inspect: (r) => ({ rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(require('./install/copy.mts').ruleAt(r, 'alfred-docs-root'), 'utf8')) ?? []), ext: fs.existsSync(path.join(r, 'docs-ext', 'architecture')) }),
+        inspect: (r) => ({ rule: partAt(/This install's root: `([^`]*)`/.exec(fs.readFileSync(ruleAt(r, 'alfred-docs-root'), 'utf8')) ?? []), ext: fs.existsSync(path.join(r, 'docs-ext', 'architecture')) }),
     });
     assert.doesNotMatch(partAt(outs, 1), /docs root: moved/);
     assert.deepStrictEqual(result, { rule: 'docs-ext', ext: true });
@@ -472,7 +443,7 @@ test('installer: tracked docs move as staged renames, and an ignored old root st
             fs.writeFileSync(f, JSON.stringify(st, null, 2));
             return null;
         },
-        inspect: (r) => ({ versioning: (require('../stack/hooks/layout.mts') as HookLayout).variablesOf(r, { env: { CLAUDE_CONFIG_DIR: path.join(path.dirname(r), 'acct') } }).values.ALFRED_CODE_DOCS_VERSIONING, status: git(r, 'status', '--porcelain', '--untracked-files=all', '--', '.alfred/docs') }),
+        inspect: (r) => ({ versioning: variablesOf(r, { env: { CLAUDE_CONFIG_DIR: path.join(path.dirname(r), 'acct') } }).values.ALFRED_CODE_DOCS_VERSIONING, status: git(r, 'status', '--porcelain', '--untracked-files=all', '--', '.alfred/docs') }),
     });
     assert.match(partAt(ignored.outs, 1), /ALFRED_CODE_DOCS_VERSIONING 'git' -> 'local' \(the old root was kept out of git\)/, partAt(ignored.outs, 1));
     assert.deepStrictEqual(ignored.result, { versioning: 'local', status: '' });

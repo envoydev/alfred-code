@@ -1,44 +1,17 @@
 // Edges of the agents route switch the whole-branch review found: a flag against a shared key still lets a shell export
-// stand, the plan's seats-switch reason, a missing seat source, a relative --root, and an own seat equal to the render.
+// stand, a missing seat source, and an own seat equal to the render.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import { cleanExport } from './clean-export.mts';
-import * as plugins from './install/plugins-command.mts';
-import * as stamp from './install/stamp-command.mts';
-import * as seedSandbox from './seed-sandbox.mts';
+import { committedRoutes } from './install/plugins-command.mts';
+import { readLedger } from './install/stamp-command.mts';
+import { seedRun, POSIX_ONLY, outAt } from './seed-sandbox.mts';
 
-// The JavaScript modules whose inferred types do not hold here (a default of `() => null` reads as the only shape, a `log` default
-// as the only shape of one): the members this file uses.
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
 type Json = ReturnType<typeof JSON.parse>;
-interface RoutesInput { env?: Record<string, string>; shared?: Record<string, string>; personal?: Record<string, string>; scope?: string; flag?: string; log?: (message: string) => unknown }
-interface PluginsApi { committedRoutes(input: RoutesInput): { skills: boolean; skillsFrom?: string } }
-interface StampApi { readLedger(file: string): { env?: Record<string, Record<string, unknown>>; files?: Record<string, unknown> } }
-interface SeedRunOptions<Result, Step>
-{
-    plugins?: string; args?: string[] | string[][]; env?: Record<string, string>; source?: string[];
-    prepare?: (repo: string) => unknown; each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>):
-        { result: Result; out: string; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-const P = plugins as PluginsApi;
-const { readLedger } = stamp as unknown as StampApi;
-const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
-// One step's output of a run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
 
 const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const SCOPE = ['--scope', 'project'];
@@ -49,7 +22,7 @@ const readJson = (file: string): Json => JSON.parse(fs.readFileSync(file, 'utf8'
 test('routes: --seats-route against a settings.json key still lets a shell export the local file does not hold stand', () =>
 {
     const logs: string[] = [];
-    const out = P.committedRoutes({ env: { [KEY]: 'false' }, shared: { [KEY]: 'true' }, personal: {}, scope: 'project', flag: 'copy', log: (message) => logs.push(message) });
+    const out = committedRoutes({ env: { [KEY]: 'false' }, shared: { [KEY]: 'true' }, personal: {}, scope: 'project', flag: 'copy', log: (message) => logs.push(message) });
     assert.deepStrictEqual({ skills: out.skills, skillsFrom: out.skillsFrom }, { skills: false, skillsFrom: 'env' });
     assert.deepStrictEqual(logs, [`!! seats route: settings.json sets ${KEY}=true for everyone - change it there`]);
 });
@@ -62,7 +35,9 @@ test('install: --seats-route copy against a settings.json key and a shell false 
         inspect: (repo) =>
         {
             const local = path.join(repo, '.claude', 'settings.local.json');
-            return { key: fs.existsSync(local) ? (readJson(local).env || {})[KEY] : undefined, ledgered: Object.keys((readLedger(path.join(repo, '.claude', 'alfred-code.stamp')).env || {})['settings.local.json'] || {}).includes(KEY) };
+            const ledger = readLedger(path.join(repo, '.claude', 'alfred-code.stamp'));
+            assert.ok(ledger !== null, 'the stamp holds a ledger');
+            return { key: fs.existsSync(local) ? (readJson(local).env || {})[KEY] : undefined, ledgered: Object.keys((ledger.env || {})['settings.local.json'] || {}).includes(KEY) };
         },
     });
     assert.ok(out.includes(`!! seats route: settings.json sets ${KEY}=true for everyone - change it there`), out);
@@ -115,7 +90,12 @@ test('copy route: an unrecorded seat file that equals the stack\'s text is refre
     const { outs, result } = seedRun(['install', 'update'], 'skill csharp\n', {
         env: { [KEY]: 'false' }, args: [SCOPE, SCOPE],
         each: (repo, i) => { if (i === 0) { plantStackSeat(repo); fs.writeFileSync(path.join(repo, '..', 'sel.txt'), `skill csharp\nagent ${SEAT}\n`); } },
-        inspect: (repo) => (readLedger(path.join(repo, '.claude', 'alfred-code.stamp')).files || {})[`agents/${SEAT}.md`] || null,
+        inspect: (repo) =>
+        {
+            const ledger = readLedger(path.join(repo, '.claude', 'alfred-code.stamp'));
+            assert.ok(ledger !== null, 'the stamp holds a ledger');
+            return (ledger.files || {})[`agents/${SEAT}.md`] || null;
+        },
     });
     assert.doesNotMatch(outAt(outs, 1), OWN_LINE);
     assert.ok(result, 'the seat is recorded in managed-files');

@@ -7,31 +7,18 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import * as status from '../stack/hooks/session-status.mts';
 import * as inventory from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
+import { ruleAt } from './install/copy.mts';
 import * as libraryModule from './install/library.mts';
+import * as plugins from './install/plugins-command.mts';
 import * as stampModule from './install/stamp-command.mts';
 import * as uninstall from './install/uninstall-command.mts';
-import { seedRun, POSIX_ONLY, plantOlderRoot } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, plantOlderRoot, stepAt as nth, stepAt } from './seed-sandbox.mts';
 
-const require = createRequire(import.meta.url);
-// The result `each` read after a step, which the check asserts is there.
-function stepAt<T>(steps: readonly (T | null | undefined)[], index: number): T
-{
-    const step = steps[index];
-    assert.ok(step !== null && step !== undefined, `the result of step ${index} is there`);
-    return step;
-}
-// The item at an index, which the check asserts is there.
-function nth<T>(list: readonly T[], index: number): T
-{
-    const item = list[index];
-    assert.ok(item !== undefined, `item ${index} of the list exists`);
-    return item;
-}
 const { hashItem } = libraryModule;
 const { entryHash } = stampModule;
 // The hash of a file the test has just written, which the check asserts is there.
@@ -220,7 +207,6 @@ test('removePlugins: the stack\'s rows at project or local scope are uninstalled
 // core, the folded hooks entry and every retired plugin; anything else under the key is foreign.
 test('removePlugins: a foreign entry under the stack key stays installed; foreignEntries names the stack\'s own from the snapshot', () =>
 {
-    const plugins = require('./install/plugins-command.mts') as typeof import('./install/plugins-command.mts');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-'));
     try
     {
@@ -298,7 +284,6 @@ test('uninstall: every stack file and managed entry goes, the user\'s own hook, 
 // the user's own exclude lines and a file of session-inspector's own beside status/ stay.
 test('uninstall: the session status files and the exclude line the stack added go, the user\'s own lines and session-inspector\'s files stay', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
     const { result, outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING,
         each: (repo, i) =>
@@ -387,7 +372,6 @@ test('uninstall leaves status files behind a data-root link that leaves the proj
 // their bases, and says so: the stamp stays and uninstall can be run again.
 test('uninstall: past the exclude time limit the pairs and the list stay, and one line says to run it again', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
     const repo = path.join(TMP, `late-${seq++}`);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'pipe' });
@@ -414,7 +398,6 @@ test('uninstall: past the exclude time limit the pairs and the list stay, and on
 // repository with no status folder and no pair has nothing to be late for.
 test('uninstall: the installer\'s own uptime is no deadline - a run past 8 s of process age still takes the pair and the list', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
     const repo = path.join(TMP, `age-${seq++}`);
     fs.mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'pipe' });
@@ -449,7 +432,6 @@ test('uninstall: a fresh repository with no status folder and no pair is never l
 // folder is still there (another project's, in use) stays whole.
 test('uninstall: a dropped base\'s exclude pair is swept, a pair in use stays', POSIX_ONLY, () =>
 {
-    const status = require('../stack/hooks/session-status.mts') as typeof import('../stack/hooks/session-status.mts');
     const pair = (rel: string): string => `${status.EXCLUDE_COMMENT}\n/${rel}/.claude/session-inspector/status/\n`;
     const { result, outs } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING,
@@ -517,7 +499,7 @@ test('uninstall: a stamp from before the ledger is refused with the route to tak
             const stamp = path.join(repo, '.claude', 'alfred-code.stamp');
             fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').split('\n').filter((l) => !l.startsWith('managed-')).join('\n'));
         },
-        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync((require('./install/copy.mts') as { ruleAt(projectRoot: string, name: string): string }).ruleAt(repo, 'markdown-docs')) }),
+        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync(ruleAt(repo, 'markdown-docs')) }),
     });
     assert.strictEqual(code, 1);
     assert.match(err, /predates the install ledger.*run \/alfred-code:update once .*then uninstall/);
@@ -570,7 +552,7 @@ test('uninstall with an unreadable plugin listing refuses before any change', PO
     const { code, err, calls, result } = seedRun(['install', 'uninstall'], 'rule markdown-docs\n', {
         plugins: LISTING, failOk: true,
         each: (repo, i) => { if (i === 0) fs.writeFileSync(path.join(path.dirname(repo), 'plugins.json'), 'Error: not logged in'); },
-        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync((require('./install/copy.mts') as { ruleAt(projectRoot: string, name: string): string }).ruleAt(repo, 'markdown-docs')) }),
+        inspect: (repo) => ({ stamp: fs.existsSync(path.join(repo, '.claude', 'alfred-code.stamp')), rule: fs.existsSync(ruleAt(repo, 'markdown-docs')) }),
     });
     assert.strictEqual(code, 1);
     assert.match(err, /claude plugin list --json.*run uninstall again/);

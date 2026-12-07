@@ -101,7 +101,7 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         {
             const { text } = plan;
             const done = writeText({ folder, dir, file, have, text, log });
-            changed = fs.existsSync(file);
+            changed = done.wrote;
             if (!done.wrote) { failed.push(folder); failedWant[folder] = text; }
             if (done.made && folder === FOLDER.cursor) createdNow.add(folder);
         }

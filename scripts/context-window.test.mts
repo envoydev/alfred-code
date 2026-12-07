@@ -322,6 +322,7 @@ test('the trigger names what lowered it: an auto-compact window, a recorded comp
   const WHY = "329k (the 400k tier, lowered by this project's auto-compact window of 366k)";
   const tp = session('claude-opus-5-5', carry(100000));
   assert.strictEqual(textOf(tp, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '366000' }), WHY);
+  assert.strictEqual(textOf(tp, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '366k' }), WHY, 'the env value takes a k suffix');
   assert.strictEqual(textOf(tp), '400k', 'nothing lowered it');
   const root = fs.mkdtempSync(path.join(TMP, 'root-points-'));
   fs.mkdirSync(path.join(root, '.alfred', 'state', 'sessions'), { recursive: true });

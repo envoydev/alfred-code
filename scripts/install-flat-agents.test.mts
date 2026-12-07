@@ -2,44 +2,10 @@
 // recorded hash, at the stack's own text, or - in a home git sees - for a seat this run picks on a stamp with no ledger.
 // Anything else is the user's and stays, whichever route and picks line the stamp holds.
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as seedSandbox from './seed-sandbox.mts';
-
-// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; env?: Record<string, string | undefined>; plugins?: string; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; out: string; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
-
-// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what = 'the value'): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
+import { seedRun, POSIX_ONLY, present } from './seed-sandbox.mts';
 
 const COPY = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
 const SEAT = 'security-auditor';

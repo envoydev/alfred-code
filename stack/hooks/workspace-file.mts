@@ -76,7 +76,9 @@ const SINGULAR = { __proto__: null, ...Object.fromEntries(Object.entries(PLURAL)
 export const PARENT_RE = /^\.\.(\/\.\.)*$/;
 const NAME_RE = /^[A-Za-z0-9._-]+$/;
 const KEPT_PREFIX = 'keptFor.';
-const CHILD_LISTS: Readonly<Record<string, string>> = Object.freeze({ children: 'child', ignoredChildren: 'ignored child', includedChildren: 'included child', includeAsked: 'include-asked child' });
+const CHILD_LISTS: Readonly<Record<ChildListKey, string>> = Object.freeze({ children: 'child', ignoredChildren: 'ignored child', includedChildren: 'included child', includeAsked: 'include-asked child' });
+// An OWN key of CHILD_LISTS: a JSON key `constructor` or `__proto__` would else read the inherited member.
+const isChildListKey = (key: string): key is ChildListKey => Object.hasOwn(CHILD_LISTS, key);
 const PATH_NAME_RE = /^[A-Za-z0-9._\/-]+$/;
 const segmentsOk = (value: string): boolean => value.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
 
@@ -213,10 +215,10 @@ function fromObject(obj: Record<string, unknown>): ObjectRead
         if (key === 'parent') { if (isParent(value)) record.parent = value; else bad('parent', value, 'parent'); }
         else if (key === 'role') { if (isRole(value)) record.role = value; else bad('role', value, 'role'); }
         else if (key === 'above') { if (isAbove(value)) record.above = value; else bad('above', value, 'above'); }
-        else if (CHILD_LISTS[key])
+        else if (isChildListKey(key))
         {
             // W3: the paths below a root the workspace ignores read by the children's rules
-            const [list, label] = [record[key as ChildListKey], CHILD_LISTS[key] as string];
+            const [list, label] = [record[key], CHILD_LISTS[key]];
             if (!Array.isArray(value)) { bad(key, value, `${key} (not a list)`); continue; }
             for (const child of value)
             {
@@ -256,7 +258,7 @@ function fromObject(obj: Record<string, unknown>): ObjectRead
                 }
             }
         }
-        else { unknown[key] = value; problems.push(`unknown key '${key}' kept`); }
+        else { setOwn(unknown, key, value); problems.push(`unknown key '${key}' kept`); }
     }
     return { record, unknown, invalid, problems, plural: Object.keys(obj.ignore || {}).some((key) => SINGULAR[key]) };
 }
@@ -438,6 +440,6 @@ export function renderRecord(record: RecordLike, unknown: Record<string, unknown
         }
         if (Object.keys(ignore).length) out.ignore = singular ? ignore : Object.fromEntries(Object.entries(ignore).map(([k, v]) => [PLURAL[k as keyof typeof PLURAL] || k, v]));
     }
-    for (const [key, value] of Object.entries(unknown)) out[key] = value;
+    for (const [key, value] of Object.entries(unknown)) setOwn(out, key, value);
     return out;
 }

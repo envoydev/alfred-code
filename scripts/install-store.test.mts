@@ -7,56 +7,19 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as libraryLib from './install/library.mts';
-import * as nativeRulesLib from './install/native-rules.mts';
-import * as stampLib from './install/stamp-command.mts';
-import * as workspaceLib from './install/workspace.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { rulesFor } from '../stack/hooks/rules-session-command.mts';
+import { cleanExport } from './clean-export.mts';
+import { ruleAt } from './install/copy.mts';
+import { hashItem } from './install/library.mts';
+import { gitState } from './install/links.mts';
+import * as nativeRules from './install/native-rules.mts';
+import { execCommand } from './install/runtime.mts';
+import * as stamp from './install/stamp-command.mts';
+import * as workspace from './install/workspace.mts';
+import { seedRun, POSIX_ONLY, outAt, present, stepAt } from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
-
 type EnvVars = Record<string, string | undefined>;
-interface LinkRecord { path: string; kind: string; hash: string }
-interface Library { version: string; skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string>; invalid: number }
-// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
-interface StampApi
-{
-    readLibrary(file: string): Library | null;
-    readLinks(file: string): LinkRecord[];
-    readLedger(file: string): { files: Record<string, string> | null } | null;
-    readPicked(file: string): { skills: string[]; agents: string[] } | null;
-    readSeatsRoute(file: string): string | null;
-    markLine(file: string, key: string, value: string | null): boolean;
-    linksValue(record: LinkRecord[]): string;
-}
-interface WorkspaceApi
-{
-    writeWorkspace(projectRoot: string, change: (record: unknown) => unknown, options?: { env: Record<string, string> }): { ok: boolean };
-    setParent(record: unknown, parent: string): unknown;
-    addChild(record: unknown, child: string): unknown;
-    removeChild(record: unknown, child: string): unknown;
-    addIgnore(record: unknown, category: string, name: string): unknown;
-    locate(projectRoot: string): { lock: string };
-    applyRole(projectRoot: string, answer: string, options: { env: Record<string, string> }): { ok: boolean };
-}
-// What the rule loader's `rulesFor` answers: the rules it sends, by name.
-interface RulesSessionApi { rulesFor(start: string, env: EnvVars): { always: { name: string }[]; scoped: { name: string }[] } }
-interface NativeRulesApi { withMarker(text: string): string; hasMarker(text: string): boolean }
-const stamp = stampLib as unknown as StampApi;
-const workspace = workspaceLib as unknown as WorkspaceApi;
-const nativeRules = nativeRulesLib as unknown as NativeRulesApi;
-const { hashItem } = libraryLib as unknown as { hashItem(path: string): string | null };
-
-// A value a step read that may be absent: a failure where it is.
-const present = <Value,>(value: Value, what: string): NonNullable<Value> =>
-{
-    if (value === null || value === undefined) assert.fail(`${what} exists`);
-    return value;
-};
-// The output or the answer of run `index` of a seeded run: a failure where the run has none.
-const outAt = (outs: readonly string[], index: number): string => present(outs[index], `run ${index + 1} printed`);
-const stepAt = <Steps extends readonly unknown[], Index extends number>(steps: Steps, index: Index): NonNullable<Steps[Index]> => present(steps[index], `run ${index + 1} answered`);
 
 const SELECTION = 'skill markdown-style\nskill javascript\nagent evidence-gatherer\n';
 const COPY: EnvVars = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
@@ -71,7 +34,7 @@ const lstat = (p: string): fs.Stats | null => { try { return fs.lstatSync(p); } 
 // An entry the run must have left in a folder: a failure where there is none.
 const statOf = (p: string): fs.Stats => present(lstat(p), `${p} exists`);
 const ledgerFiles = (repo: string): Record<string, string> => present(stamp.readLedger(stampOf(repo)), 'the ledger').files ?? {};
-const libraryOf = (repo: string): Library => present(stamp.readLibrary(stampOf(repo)), 'the library record');
+const libraryOf = (repo: string) => present(stamp.readLibrary(stampOf(repo)), 'the library record');
 const ignoreClaude = (repo: string) => fs.writeFileSync(path.join(repo, '.gitignore'), '.claude/\n');
 // The tree's state: every file's hash under .claude/skills, .claude/agents and the store, links read as links.
 function tree(repo: string)
@@ -556,7 +519,7 @@ test('root: a renamed kept skill is held under its new name and written back; a 
     const source = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-source-'));
     try
     {
-        (require('./clean-export.mts') as typeof import('./clean-export.mts')).cleanExport(path.join(import.meta.dirname, '..'), source);
+        cleanExport(path.join(import.meta.dirname, '..'), source);
         const file = path.join(source, 'meta', 'stack-manifest.json');
         const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
         manifest.renamed.skills = { ...manifest.renamed.skills, 'csharp-old': 'csharp' };
@@ -710,7 +673,7 @@ test('root: a run with the workspace switched off keeps what it kept for a set-a
 // the root, and `ws/api` a child below it in its own repository; every run is at local scope. A step: { at, act, sel, args, before(ws), after(ws) }.
 const KID_SEL = 'skill javascript\nrule alfred-security\n';
 // A joined child is its own repository (workspace.js joinVerdict refuses a same-repository or a plain folder).
-const gitInit = (dir: string): void => { fs.mkdirSync(dir, { recursive: true }); (require('./install/runtime.mts') as typeof import('./install/runtime.mts')).execCommand('git', ['init', '-q', dir]); };
+const gitInit = (dir: string): void => { fs.mkdirSync(dir, { recursive: true }); execCommand('git', ['init', '-q', dir]); };
 // A step of `child`: where it runs (`at`), what (`act`), its selection, env and flags, a hook before the run and what it answers after.
 interface ChildStep<Answer>
 {
@@ -740,11 +703,10 @@ function child(steps: ChildStep<unknown>[], { prepare = () => {} }: ChildOptions
         each: (repo, i) => { const after = steps[i]?.after; return after ? after(path.join(path.dirname(repo), 'ws')) : null; },
     });
 }
-const joinTo = (rel: string) => (ws: string, work: string): void =>
+const joinTo = (rel: string) => (ws: string): void =>
 {
-    const env = { CLAUDE_CONFIG_DIR: path.join(work, 'acct') };
-    assert.ok(workspace.writeWorkspace(path.join(ws, rel), (m) => workspace.setParent(m, '..'), { env }).ok);
-    assert.ok(workspace.writeWorkspace(ws, (m) => workspace.addChild(m, rel), { env }).ok);
+    assert.ok(workspace.writeWorkspace(path.join(ws, rel), (m) => workspace.setParent(m, '..')).ok);
+    assert.ok(workspace.writeWorkspace(ws, (m) => workspace.addChild(m, rel)).ok);
 };
 const joinApi = joinTo('api');
 const linkOf = (dir: string, kind: string, name: string): string | null => { const st = lstat(claude(dir, kind, name)); return st && st.isSymbolicLink() ? fs.realpathSync.native(claude(dir, kind, name)) : null; };
@@ -796,7 +758,7 @@ test('child: unlisted, then its root uninstalled, it keeps its picks as items of
     const { outs, steps } = child([
         { at: '.' },
         { at: 'api', sel: `${KID_SEL}skill ${OWN_PICK}\n`, before: joinApi },
-        { at: '.', act: 'uninstall', before: (ws, work) => assert.ok(workspace.writeWorkspace(ws, (m) => workspace.removeChild(m, 'api'), { env: acct(work) }).ok) },
+        { at: '.', act: 'uninstall', before: (ws) => assert.ok(workspace.writeWorkspace(ws, (m) => workspace.removeChild(m, 'api')).ok) },
         { at: 'api', act: 'update', after: kidState },
     ]);
     const got = stepAt(steps, 3);
@@ -838,7 +800,7 @@ test('child: a leave that fails on the root\'s lock leaves every link pointing a
         { at: '.' },
         { at: 'api', before: joinApi, after: (ws) =>
         {
-            const lock = workspace.locate(ws).lock;
+            const lock = present(workspace.locate(ws).lock, 'the root\'s workspace lock');
             fs.mkdirSync(path.dirname(lock), { recursive: true });
             fs.writeFileSync(lock, String(process.pid));
             const left = workspace.applyRole(path.join(ws, 'api'), 'leave:standalone', { env: acct(path.dirname(ws)) });
@@ -876,7 +838,7 @@ test('child: an inherited skill the child edited stays in its own store, linked 
 {
     const { outs, steps } = child([
         { at: '.', args: [], env: {} },
-        { at: 'api', before: (ws, work) => { joinApi(ws, work); }, after: (ws) => linkOf(path.join(ws, 'api'), 'skills', 'javascript') },
+        { at: 'api', before: (ws) => { joinApi(ws); }, after: (ws) => linkOf(path.join(ws, 'api'), 'skills', 'javascript') },
         { at: 'api', act: 'update', before: (ws) =>
         {
             // The child's copy from an older release, edited by hand: put back as a real folder with its stamped hash.
@@ -900,7 +862,7 @@ test('child: a root locked by another run leaves the add for the next run, the p
 {
     const { outs, steps } = child([
         { at: '.' },
-        { at: 'api', sel: `${KID_SEL}skill ${OWN_PICK}\n`, before: (ws, work) => { joinApi(ws, work); fs.writeFileSync(path.join(ws, '.alfred', 'workspace.lock'), String(process.pid)); },
+        { at: 'api', sel: `${KID_SEL}skill ${OWN_PICK}\n`, before: (ws) => { joinApi(ws); fs.writeFileSync(path.join(ws, '.alfred', 'workspace.lock'), String(process.pid)); },
             after: (ws) => { fs.rmSync(path.join(ws, '.alfred', 'workspace.lock'), { force: true }); return linkOf(path.join(ws, 'api'), 'skills', OWN_PICK); } },
         { at: 'api', act: 'update', after: (ws) => ({ link: linkOf(path.join(ws, 'api'), 'skills', OWN_PICK), root: lineOf(fs.readFileSync(stampOf(ws), 'utf8'), 'member-picks') }) },
     ]);
@@ -919,10 +881,9 @@ test('child: an ignored root skill is not linked and gets no row', POSIX_ONLY, (
     const { outs, steps } = child([
         { at: '.', sel: ROOT_TWO },
         { at: 'api', sel: ROOT_TWO, before: joinApi, after: (ws) => linkOf(path.join(ws, 'api'), 'skills', 'javascript') },
-        { at: 'api', act: 'update', before: (ws, work) =>
+        { at: 'api', act: 'update', before: (ws) =>
         {
-            const env = { CLAUDE_CONFIG_DIR: path.join(work, 'acct') };
-            assert.ok(workspace.writeWorkspace(path.join(ws, 'api'), (m) => workspace.addIgnore(m, 'skill', 'javascript'), { env }).ok);
+            assert.ok(workspace.writeWorkspace(path.join(ws, 'api'), (m) => workspace.addIgnore(m, 'skill', 'javascript')).ok);
         }, after: (ws) => ({ js: lstat(claude(path.join(ws, 'api'), 'skills', 'javascript')), npm: linkOf(path.join(ws, 'api'), 'skills', OWN_PICK), over: localOf(path.join(ws, 'api')).skillOverrides }) },
     ]);
     assert.ok(stepAt(steps, 1), outAt(outs, 1));
@@ -949,7 +910,7 @@ test('child: a skill the root adds later is linked by the root\'s run alone, nev
     const { outs, steps } = child([
         { at: '.' },
         { at: 'api', before: joinApi },
-        { at: 'web', before: (ws, work) => { joinTo('web')(ws, work); assert.ok(workspace.writeWorkspace(path.join(ws, 'web'), (m) => workspace.addIgnore(m, 'skill', OWN_PICK), { env: { CLAUDE_CONFIG_DIR: path.join(work, 'acct') } }).ok); } },
+        { at: 'web', before: (ws) => { joinTo('web')(ws); assert.ok(workspace.writeWorkspace(path.join(ws, 'web'), (m) => workspace.addIgnore(m, 'skill', OWN_PICK)).ok); } },
         { at: 'old', before: joinTo('old'), after: (ws) => { const f = stampOf(path.join(ws, 'old')); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/^links:.*\n/m, '')); } },
         { at: '.', act: 'update', args: ['--add', `skill ${OWN_PICK}`], after: (ws) => ({
             api: linkOf(path.join(ws, 'api'), 'skills', OWN_PICK), web: lstat(claude(path.join(ws, 'web'), 'skills', OWN_PICK)), old: lstat(claude(path.join(ws, 'old'), 'skills', OWN_PICK)),
@@ -1210,7 +1171,6 @@ test('rules: the read-back lists the rules found in the store', () =>
 
 test('copy: ruleAt names the store file when it exists, else the .claude/rules one', () =>
 {
-    const { ruleAt } = require('./install/copy.mts') as typeof import('./install/copy.mts');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rule-at-'));
     try
     {
@@ -1240,8 +1200,8 @@ const trackRules = (ws: string): void =>
     fs.writeFileSync(path.join(ws, '.gitignore'), '.claude/*\n!.claude/rules/\n.alfred/\napi/\n');
     fs.mkdirSync(claude(ws, 'rules'), { recursive: true });
     fs.writeFileSync(claude(ws, 'rules', 'team.md'), '# the team rule\n');
-    (require('./install/runtime.mts') as typeof import('./install/runtime.mts')).execCommand('git', ['-C', ws, 'add', '-f', '.gitignore', '.claude/rules/team.md']);
-    assert.strictEqual((require('./install/links.mts') as typeof import('./install/links.mts')).gitState(claude(ws, 'rules')), 'visible', 'the fixture puts .claude/rules in git\'s view');
+    execCommand('git', ['-C', ws, 'add', '-f', '.gitignore', '.claude/rules/team.md']);
+    assert.strictEqual(gitState(claude(ws, 'rules')), 'visible', 'the fixture puts .claude/rules in git\'s view');
 };
 
 test('child: a joined child copies no rule its parent holds', POSIX_ONLY, () =>
@@ -1275,15 +1235,15 @@ test('child: an update writes the root\'s picked rules to .claude/rules with the
 test('child: a rule its root still holds natively (no store copy) stays the child\'s own', POSIX_ONLY, () =>
 {
     // 4c review I2: a child in its own repository is never sent the root's .claude/rules, only a member's store.
-    const { outs, steps } = child([{ at: '.' }, { at: 'api', before: (ws, work) =>
+    const { outs, steps } = child([{ at: '.' }, { at: 'api', before: (ws) =>
     {
         fs.mkdirSync(claude(ws, 'rules'), { recursive: true });
         fs.renameSync(store(ws, 'rules', 'alfred-security.md'), claude(ws, 'rules', 'alfred-security.md'));
-        joinApi(ws, work);
+        joinApi(ws);
     }, after: (ws) =>
     {
         const env = { ALFRED_CODE_WORKSPACE: '1', CLAUDE_CONFIG_DIR: path.join(path.dirname(ws), 'acct') };
-        const r = (require('../stack/hooks/rules-session-command.mts') as RulesSessionApi).rulesFor(path.join(ws, 'api'), env);
+        const r = rulesFor(path.join(ws, 'api'), env);
         return { ...kidRules(ws), sent: [...r.always, ...r.scoped].map((x) => x.name) };
     } }]);
     const got = stepAt(steps, 1);
@@ -1298,7 +1258,7 @@ for (const tracked of [false, true])
     {
         const { outs, steps } = child([
             { at: '.' },
-            { at: 'api', sel: `${KID_SEL}rule ${RULE_PICK}\n`, before: (ws, work) => { if (tracked) trackRules(ws); joinApi(ws, work); }, after: kidRules },
+            { at: 'api', sel: `${KID_SEL}rule ${RULE_PICK}\n`, before: (ws) => { if (tracked) trackRules(ws); joinApi(ws); }, after: kidRules },
             { at: '.', act: 'update', after: kidRules },
         ]);
         const got = stepAt(steps, 1);
@@ -1336,7 +1296,7 @@ test('child: a locked root leaves the child\'s own rule pick in the child\'s sto
 {
     const { outs, steps } = child([
         { at: '.' },
-        { at: 'api', sel: `${KID_SEL}rule ${RULE_PICK}\n`, before: (ws, work) => { joinApi(ws, work); fs.writeFileSync(path.join(ws, '.alfred', 'workspace.lock'), String(process.pid)); },
+        { at: 'api', sel: `${KID_SEL}rule ${RULE_PICK}\n`, before: (ws) => { joinApi(ws); fs.writeFileSync(path.join(ws, '.alfred', 'workspace.lock'), String(process.pid)); },
             after: (ws) => { fs.rmSync(path.join(ws, '.alfred', 'workspace.lock'), { force: true }); return kidRules(ws); } },
     ]);
     assert.match(outAt(outs, 1), new RegExp(`!! store: \\.\\. is locked - rules/${RULE_PICK} is added at the next run`));
@@ -1371,9 +1331,9 @@ test('child: the two rendered rules stay the child\'s own when its docs root dif
 {
     const { outs, steps } = child([
         { at: '.' },
-        { at: 'api', before: (ws, work) =>
+        { at: 'api', before: (ws) =>
         {
-            joinApi(ws, work);
+            joinApi(ws);
             const f = store(ws, 'rules', 'alfred-docs-root.md');
             fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/This install's root: `[^`]*`/, 'This install\'s root: `elsewhere/docs`'));
         }, after: (ws) => ({ ...kidRules(ws), text: fs.readFileSync(store(path.join(ws, 'api'), 'rules', 'alfred-docs-root.md'), 'utf8') }) },
@@ -1411,6 +1371,13 @@ const SEAT_PICKS = 'skill markdown-style\nagent evidence-gatherer\nagent securit
 const CORE_LISTING = JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.17.0', scope: 'local', enabled: true }]);
 const readText = (p: string): string | null => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
 const jsonOf = (repo: string, name: string): SettingsFile | null => { try { return JSON.parse(fs.readFileSync(path.join(repo, '.claude', name), 'utf8')); } catch { return null; } };
+// The read-back's `left_out` list in a --plan-out file: a failure where the file holds none.
+const leftOutOf = (file: string): string[] =>
+{
+    const plan: unknown = JSON.parse(present(readText(file), file));
+    assert.ok(typeof plan === 'object' && plan !== null && 'left_out' in plan && Array.isArray(plan.left_out), `${file} holds a left_out list`);
+    return plan.left_out.map(String);
+};
 const denyOf = (repo: string, name: string): string[] => (((jsonOf(repo, name) || {}).permissions || {}).deny || []);
 const agentDenies = (repo: string): string[] => ['settings.json', 'settings.local.json'].flatMap((name) => denyOf(repo, name).filter((d) => d.startsWith('Agent(')));
 const stampText = (repo: string) => fs.readFileSync(stampOf(repo), 'utf8').replace(/^(#.*|action: .*|installed: .*|installed-ms: .*|sha: .*)$/gm, '');
@@ -1553,14 +1520,14 @@ test('at local scope a seat deny row only settings.json holds is no off-switch o
         each: (repo, i) =>
         {
             if (i === 0) { fs.writeFileSync(claude(repo, 'settings.json'), SHARED); return null; }
-            return { shared: readText(claude(repo, 'settings.json')), plan: i === 2 ? JSON.parse(present(readText(path.join(repo, 'plan.json')), 'plan.json')) : null, picked: stampLine(repo, 'picked-agents') };
+            return { shared: readText(claude(repo, 'settings.json')), leftOut: i === 2 ? leftOutOf(path.join(repo, 'plan.json')) : null, picked: stampLine(repo, 'picked-agents') };
         },
     });
-    const [update, plan] = [stepAt(steps, 1), stepAt(steps, 2)];
+    const [update, planned] = [stepAt(steps, 1), stepAt(steps, 2)];
     assert.strictEqual(update.shared, SHARED, 'a local run never writes settings.json');
     assert.strictEqual((outAt(outs, 1).match(/settings\.json still holds 1 seat deny row\(s\) \(aspnet-verifier\) that do nothing now/g) || []).length, 1, outAt(outs, 1));
-    // @ts-expect-error - `plan` here is the run's step, which has no `left_out`: the check always passes; the plan file is `plan.plan`
-    assert.ok(!(plan.left_out || []).includes('agent aspnet-verifier'), `the seat is not read as left out: ${JSON.stringify(plan.left_out)}`);
+    const leftOut = present(planned.leftOut, 'the plan file\'s left_out');
+    assert.ok(!leftOut.includes('agent aspnet-verifier'), `the seat is not read as left out: ${JSON.stringify(leftOut)}`);
     assert.deepStrictEqual(update.picked.split(',').sort(), ['evidence-gatherer', 'security-auditor'], 'the picks come from the stamp');
 });
 

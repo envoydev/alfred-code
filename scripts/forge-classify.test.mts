@@ -399,3 +399,13 @@ test('stage 1 B9: the push-target reader left with the act ledger', () => {
   const rule = fs.readFileSync(path.join(import.meta.dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
   assert.doesNotMatch(rule, /`pushTargets`/);
 });
+
+test('a curl config named after a leading cd is read where the cd leaves the shell', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-cd-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.writeFileSync(path.join(dir, 'sub', 'merge.cfg'), 'request = PUT\nurl = "https://api.github.com/repos/o/r/pulls/7/merge"\n');
+    const r = forge.classify({ tool_name: 'Bash', tool_input: { command: 'cd sub && curl -K merge.cfg' }, cwd: dir }, { forgeServers: [] });
+    assert.strictEqual(r && r.strength, 'known');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

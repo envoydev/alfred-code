@@ -1,99 +1,36 @@
 // THE PLUGIN LAYER OF THE NODE SEED - Phase 7, T3.
 //
 // The plugins ARE the delivery from Phase 3 onward, so these decisions are the install: which
-// entries, at which scope, and what comes back out. The twin sandbox tests in mcp-verify.test.js
-// keep proving the shell route, which still ships for one release (R1).
+// entries, at which scope, and what comes back out.
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { isolateHookSuite } from './hook-test-env.mts';
-import type { TestOptions } from 'node:test';
+import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import type { IsOn, RouteFlags } from './install/plugins-command.mts';
+import { outAt, stepAt } from './seed-sandbox.mts';
 
 // 2.1.5 M5: two seed cases spawn the copied engines and the rm guard - no inherited stack env, entrypoint or project
 // dir reaches them, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
-const require = createRequire(import.meta.url);
+// Loaded after the containment above: a static import would run these modules before it.
+const P = await import('./install/plugins-command.mts');
+const { loadManifest } = await import('./install/manifest.mts');
+const { LOCKED_HOOKS } = await import('./install/selection.mts');
+const { HOOK_MODULES, main } = await import('./install/alfred-code-command.mts');
+const { valueHash } = await import('./install/stamp-command.mts');
+const { seedRun, POSIX_ONLY } = await import('./seed-sandbox.mts');
 
 const ROOT = path.join(import.meta.dirname, '..');
 
-// The JavaScript modules whose inferred types do not hold here (a default of `[]` reads as `never[]`, a `() => {}` log as the
-// only shape of one): the members this file uses.
-interface PluginRow { name: string; marketplace?: string; version?: string; scope: string; enabled?: boolean }
-interface RetiredRow { name: string; marketplace?: string; retiredIn?: string; addBack?: string }
-interface MarketplaceRow { name: string; source: string; repo?: string; path?: string; installLocation?: string }
-interface Routes { hooks: boolean; skills: boolean }
-interface CommittedRoutes extends Routes { skillsFrom?: string }
-type Log = (message: string) => unknown;
-type IsOn = (spec: string, scope: string) => boolean | undefined;
-type CliFn = (argv: string[], options?: { expect?: string }) => boolean;
-type Recorder = CliFn & { calls: string[]; expectOf(pattern: RegExp): (string | undefined)[]; matching(pattern: RegExp): string[] };
-interface PassOptions
-{
-    plugins: string[]; scope: string; scopes?: Record<string, string>; marketplaces?: string[]; before?: PluginRow[]; rows?: PluginRow[];
-    after?: PluginRow[] | (() => PluginRow[]); fresh?: string[]; refreshed?: Set<string>; release?: { market: string; version: string } | null;
-    isOn?: IsOn | undefined; cli: CliFn; log?: Log; note?: Log; engines?: object;
-}
-interface RoutesInput
-{
-    env?: Record<string, string>; shared?: Record<string, string>; personal?: Record<string, string>; scope?: string;
-    ledgerEnv?: Record<string, string> | null; flag?: string; log?: Log; claudeDir?: string;
-}
-interface PluginsApi
-{
-    OFFICIAL_MARKETPLACE: string;
-    pluginRoutes(env: Record<string, string>): Routes;
-    committedRoutes(input: RoutesInput): CommittedRoutes;
-    committedRoutesAt(input: RoutesInput): CommittedRoutes;
-    corePluginOn(routes: Routes): boolean;
-    parsePluginList(json: string, projectRoot: string, options?: { marketplace?: string; byMarketplace?: boolean; everyScope?: boolean }): PluginRow[];
-    fieldOf(rows: PluginRow[], spec: string, field: string): string;
-    selectionLines(input: { routes: Routes; skills?: string[]; agents?: string[] }): string[];
-    resolveStackPlugins(input: { routes: Routes; selection?: string; runSelection: () => { entries: string[]; copy: string[] }; log?: Log }):
-        { entries: string[]; extraSkills: string[]; extraAgents: string[]; routes: Routes };
-    pluginSet(input: { routes: Routes; thirdParty?: string[]; stackEntries?: string[]; coreDeps?: string[]; market?: string }): string[];
-    scopeFor(spec: string, installScope: string, listing: PluginRow[], scopes?: Record<string, string>): string;
-    extraMarketplaces(rows: { id: string; marketplace?: string }[] | undefined, set: string[]): string[];
-    installPlugins(options: PassOptions): unknown;
-    updatePlugins(options: PassOptions): string[];
-    moveScoped(options: { plugins: string[]; rows: PluginRow[]; scope: string; scopes?: Record<string, string>; cli: CliFn; log?: Log; note?: Log }): { spec: string; scope: string }[];
-    prunedRetired(options: { rows: PluginRow[]; retired: string[]; retiredRows?: RetiredRow[]; market: string; scope: string; cli: CliFn; log?: Log; note?: Log }): string[];
-    refreshStackSource(options: { listing?: PluginRow[]; marketplaces?: MarketplaceRow[]; readMarketplaces?: () => MarketplaceRow[]; cli: CliFn; refreshed?: Set<string> }): string;
-    atRelease(rows: PluginRow[], spec: string, scope: string, release: { market: string; version: string }): boolean;
-    retirementDue(options: { name: string; rows: RetiredRow[]; lastVersion: string; compare: (a: string, b: string) => number }): boolean;
-    pluginFloors(sourceDir: string): Record<string, { version: string } | undefined>;
-    floorLines(input: { rows?: PluginRow[]; floors?: Record<string, { version: string } | undefined> }): string[];
-    unreachedPlugins(input: { listing: string; projectRoot: string; configDir: string; marketplaces?: string | unknown[] }): { spec: string; file: string; elsewhere: number }[];
-}
-interface SeedRunOptions<Result, Step>
-{
-    args?: string[] | string[][]; env?: Record<string, string> | Record<string, string>[]; plugins?: string; source?: string | null; tools?: Record<string, string | null>;
-    prepare?: ((repo: string, work: string) => void) | undefined; inspect?: (repo: string) => Result; each?: (repo: string, step: number) => Step;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>):
-        { calls: string[]; out: string; outs: string[]; steps: Step[]; result: Result };
-    POSIX_ONLY: TestOptions;
-}
-// One step's output or answer of a seeded run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
-
-const P = require('./install/plugins-command.mts') as PluginsApi;
+// The row shapes the plugins module keeps to itself, taken from the signatures that carry them.
+type PluginRow = NonNullable<Parameters<typeof P.scopeFor>[2]>[number];
+type RetiredRow = NonNullable<Parameters<typeof P.prunedRetired>[0]['retiredRows']>[number];
+type RoutesInput = Parameters<typeof P.committedRoutes>[0];
+type Cli = Parameters<typeof P.installPlugins>[0]['cli'];
+type Recorder = Cli & { calls: string[]; expectOf(pattern: RegExp): (string | RegExp | undefined)[]; matching(pattern: RegExp): string[] };
 
 // The hook name a manifest catalog row spells (`name.js::...`), without its extension.
 const hookNameOf = (row: string): string => (row.split('::')[0] ?? '').replace(/\.js$/, '');
@@ -104,8 +41,8 @@ const PROBES: [string, string][] = [['docs.js', 'status'], ['history.js', 'rulin
 function cli(fails: string[] = []): Recorder
 {
     const calls: string[] = [];
-    const expects: (string | undefined)[] = [];
-    const run = (argv: string[], opts: { expect?: string } = {}): boolean =>
+    const expects: (string | RegExp | undefined)[] = [];
+    const run = (argv: string[], opts: { expect?: string | RegExp } = {}): boolean =>
     {
         calls.push(argv.join(' '));
         expects.push(opts.expect);
@@ -113,12 +50,12 @@ function cli(fails: string[] = []): Recorder
     };
     run.calls = calls;
     // What each call told the runner to expect of a failure (R105): undefined means the runner prints it.
-    run.expectOf = (re: RegExp) => calls.map((c, i): [string, string | undefined] => [c, expects[i]]).filter(([c]) => re.test(c)).map(([, e]) => e);
+    run.expectOf = (re: RegExp) => calls.map((c, i): [string, string | RegExp | undefined] => [c, expects[i]]).filter(([c]) => re.test(c)).map(([, e]) => e);
     run.matching = (re: RegExp) => calls.filter((c) => re.test(c));
     return run;
 }
 
-const ROUTES = (over: Partial<Routes> = {}): Routes => ({ hooks: true, skills: true, ...over });
+const ROUTES = (over: RouteFlags = {}): RouteFlags => ({ hooks: true, skills: true, ...over });
 const COPY = ROUTES({ hooks: false, skills: false });
 // A companion from another marketplace - a fixture: which plugin that is changes with the release (R72).
 const CORE_DEPS = ['companion@elsewhere'];
@@ -212,6 +149,7 @@ test('closure: a failure to compute it drops the skills route to copy, loudly', 
     const logs: string[] = [];
     const out = P.resolveStackPlugins({
         routes: ROUTES(),
+        selection: undefined,
         runSelection: () => { throw new Error('selection-plugins.js is not in this source'); },
         log: (m) => logs.push(m),
     });
@@ -224,6 +162,7 @@ test('closure: the entries come back with the extras split into skills and agent
 {
     const out = P.resolveStackPlugins({
         routes: ROUTES(),
+        selection: undefined,
         runSelection: () => ({ entries: ['alfred-code@envoydev', 'web-angular@envoydev', ''], copy: ['skill project-extra', 'agent lone-analyzer', 'noise'] }),
     });
     assert.deepStrictEqual(out.entries, ['alfred-code@envoydev', 'web-angular@envoydev']);
@@ -233,7 +172,7 @@ test('closure: the entries come back with the extras split into skills and agent
 
 test('closure: the full copy route asks for no closure at all', () =>
 {
-    const out = P.resolveStackPlugins({ routes: COPY, runSelection: () => assert.fail('the copy route computed a closure') });
+    const out = P.resolveStackPlugins({ routes: COPY, selection: undefined, runSelection: () => assert.fail('the copy route computed a closure') });
     assert.deepStrictEqual(out.entries, []);
 });
 
@@ -400,7 +339,7 @@ test('install: a LOCAL run reads what is on here - a narrower off outranks a bro
     const core = { name: 'alfred-code', marketplace: 'envoydev', version: '3.10.0', enabled: true };
     const SPEC = 'alfred-code@envoydev';
     const local = [`plugin install ${SPEC} --scope local -y`];
-    const run = (rows: PluginRow[], isOn?: IsOn) =>
+    const run = (rows: PluginRow[], isOn: IsOn = () => undefined) =>
     {
         const c = cli();
         const logs: string[] = [];
@@ -412,10 +351,10 @@ test('install: a LOCAL run reads what is on here - a narrower off outranks a bro
     // a project row that is off is never skipped to reach the user row: the project file's false keeps the core off here
     assert.deepStrictEqual(run([projectOff, user]).installs, local, 'a project row off above a user row on');
     // settings.local.json says off (the user's own disable, a stand-down) with no local row: the user row does not serve
-    assert.deepStrictEqual(run([user], (spec: string, scope: string) => (scope === 'local' ? false : undefined)).installs, local, 'a local false with no local row');
-    assert.deepStrictEqual(run([user], (spec: string, scope: string) => (scope === 'project' ? false : scope === 'user' ? true : undefined)).installs, local, 'a project false over a user true');
+    assert.deepStrictEqual(run([user], (spec, scope) => (scope === 'local' ? false : undefined)).installs, local, 'a local false with no local row');
+    assert.deepStrictEqual(run([user], (spec, scope) => (scope === 'project' ? false : scope === 'user' ? true : undefined)).installs, local, 'a project false over a user true');
     // the settings file's word over a stale listing flag (S22): a running project-scope core listed off still serves
-    const stale = run([projectOff], (spec: string, scope: string) => (scope === 'project' ? true : undefined));
+    const stale = run([projectOff], (spec, scope) => (scope === 'project' ? true : undefined));
     assert.deepStrictEqual(stale.installs, [], stale.logs);
     assert.match(stale.logs, /already installed at project scope/);
     // both on: the narrowest broader row is the one named
@@ -460,7 +399,7 @@ test('install and update: a local row beside a broader one is named with the com
     // said only where dropping the local row changes nothing here: one row alone, a local row that is off (it is what
     // keeps the core off, and the uninstall would switch it on), a settings file that says off, and a run at another
     // scope (the local row may be a pin of the user's own) say nothing
-    const said = (rows: PluginRow[], scope = 'local', isOn?: IsOn) =>
+    const said = (rows: PluginRow[], scope = 'local', isOn: IsOn = () => undefined) =>
     {
         const out: string[] = [];
         P.updatePlugins({ plugins: ['alfred-code@envoydev'], scope, before: rows.slice(0, 1), rows, after: rows.slice(0, 1), isOn, cli: cli(), log: (m) => out.push(m) });
@@ -468,7 +407,7 @@ test('install and update: a local row beside a broader one is named with the com
     };
     assert.strictEqual(said([user]), false, 'one row alone');
     assert.strictEqual(said([{ ...local, enabled: false }, user]), false, 'a local row that is off');
-    assert.strictEqual(said([local, user], 'local', (spec: string, scope: string) => (scope === 'local' ? false : undefined)), false, 'settings.local.json says off');
+    assert.strictEqual(said([local, user], 'local', (spec, scope) => (scope === 'local' ? false : undefined)), false, 'settings.local.json says off');
     assert.strictEqual(said([local, user], 'project'), false, 'a project-scope run');
     assert.strictEqual(said([local, { ...user, enabled: false }]), false, 'a broader row that is off');
 });
@@ -612,7 +551,7 @@ test('R105: a call whose failure the caller notes itself is marked reported; one
 {
     const notes: string[] = [];
     const run = cli(['plugin install', 'plugin disable']);
-    P.installPlugins({ plugins: ['x@mp', 'webkit-control@envoydev'], scope: 'project', engines: { specs: [], present: [], presentScope: {}, off: ['webkit-control@envoydev'], on: null, isOn: () => undefined }, cli: run, note: (m) => notes.push(m) });
+    P.installPlugins({ plugins: ['x@mp', 'webkit-control@envoydev'], scope: 'project', cli: run, note: (m) => notes.push(m) });
     assert.deepStrictEqual(run.expectOf(/^plugin install /), ['reported', 'reported']);
     assert.deepStrictEqual(run.expectOf(/^plugin marketplace (add|update) /).filter(Boolean), [], 'a marketplace call is never silenced');
     assert.deepStrictEqual(notes, ['plugin x@mp failed', 'plugin webkit-control@envoydev failed']);
@@ -785,7 +724,6 @@ test('update: a third-party marketplace is registered before an absent plugin fr
 // The cases above prove what each function does with what it is HANDED; these prove the seed hands
 // it. Measured on the 1.0.0 release check: the seed called installPlugins with no marketplaces, so a
 // fresh account failed claude-hud with 'not found in marketplace' while every unit case stayed green.
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 
 const HUD_SELECTION = 'skill markdown-style\nrule markdown-docs\nplugin claude-hud\n';
 
@@ -1273,7 +1211,6 @@ function hooksOffOf(repo: string): string[]
 // first update must name each hook the project does not wire, and a None must not come back.
 test('seed update --installed-only: a pre-11b hooks-copy-route install - its picks stay wired, the rest are named off, a None holds', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     // `off`: a plugin-route install flipped to the copies - no prelude, no hook on disk, the off-state
@@ -1297,7 +1234,7 @@ test('seed update --installed-only: a pre-11b hooks-copy-route install - its pic
     });
     const run = (kept: string[], off?: string[], route?: string) => seedRun('update', 'skill markdown-style\n', { env: { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' }, plugins: listing, args: ['--installed-only'], prepare: layout(kept, off, route), inspect }).result;
     const kept = ['guard-protected-force-push', 'guard-secret-value'];
-    const locked = (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
+    const locked = LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
     const two = run(kept);
     const held = [...kept, ...locked];
     assert.deepStrictEqual(two.onDisk, held.map((h) => `${h}.js`).sort(), 'the picked hooks and the locked two stay copied');
@@ -1324,7 +1261,6 @@ test('seed update --installed-only: a pre-11b hooks-copy-route install - its pic
 // every hook but the one named off ends on, never the one left in the folder with every other one named off.
 test('seed update --installed-only: an unwired stack hook under a stamp with no hooks route is no pick - every hook but the one named off stays on (R94)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const { result } = seedRun('update', 'skill markdown-style\n', {
@@ -1354,18 +1290,17 @@ test('seed update --installed-only: an unwired stack hook under a stamp with no 
 // removes them with the hooks, so copy -> plugin -> copy comes back with the plugin route's answer.
 test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a None', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const copies = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
     // The installer's own list, so a module added there is never a stack hook here.
-    const MODULES = (require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts')).HOOK_MODULES;
+    const MODULES = HOOK_MODULES;
     for (const f of ['mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts']) assert.ok(MODULES.includes(f) && fs.existsSync(path.join(ROOT, 'stack', 'hooks', f)), f);
     const read = (repo: string) => ({
         files: fs.readdirSync(path.join(repo, '.claude', 'hooks')),
         off: hooksOffOf(repo),
     });
-    const trip = (selection: string, prepare?: (repo: string) => void) => seedRun(['install', 'update', 'update'], selection, {
+    const trip = (selection: string, prepare: (repo: string) => void = () => {}) => seedRun(['install', 'update', 'update'], selection, {
         plugins: listing, env: [copies, {}, copies], args: [[], ['--installed-only'], ['--installed-only']], each: read, prepare });
     // The user's own hook file beside the stack's is read back as a `hook` line too - no evidence of
     // what the STACK kept, so it must not turn the flip into 'every stack hook was dropped'.
@@ -1377,7 +1312,7 @@ test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a
     assert.ok(MODULES.every((m) => stepAt(two.steps, 0).files.includes(m)), 'the copy route copies its modules');
     assert.deepStrictEqual(stepAt(two.steps, 1).files.filter((f) => MODULES.includes(f) || shipped.includes(f.replace(/\.js$/, ''))), [],
         'the plugin route leaves no copied hook and no copy-route module behind');
-    const held = [...kept, ...(require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS];   // stage 4c: the locked hooks ride every selection
+    const held = [...kept, ...LOCKED_HOOKS];   // stage 4c: the locked hooks ride every selection
     assert.deepStrictEqual(hooksIn(stepAt(two.steps, 2)), held.map((h) => `${h}.js`).sort(), 'back on the copies: the hooks the plugin route ran');
     assert.deepStrictEqual(stepAt(two.steps, 2).off, shipped.filter((h) => !held.includes(h)).sort(), 'and the rest stay named off');
 
@@ -1392,7 +1327,7 @@ test('seed: copy -> plugin -> copy hands the plugin route\'s hooks back, never a
     {
         const none = seedRun(actions, 'skill markdown-style\nhook none\n', { plugins: listing, env, args: actions.map((a): string[] => (a === 'install' ? [] : ['--installed-only'])), each: read });
         const last = stepAt(none.steps, none.steps.length - 1);
-        const locked = (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
+        const locked = LOCKED_HOOKS;   // stage 4c: copied and wired on every selection
         assert.deepStrictEqual(hooksIn(last), locked.map((h) => `${h}.js`).sort(), `${env.length} steps: the None holds`);
         assert.deepStrictEqual(last.off, shipped.filter((h) => !locked.includes(h)).sort(), `${env.length} steps: every other hook named off`);
     }
@@ -1424,7 +1359,7 @@ test('seed: on the plugin route the copied engines still run, with no copy-route
         });
         return { files: fs.readdirSync(path.join(repo, '.claude', 'hooks')).sort(), runs };
     } });
-    assert.deepStrictEqual(result.files, ['docs-command.mts', 'docs.js', 'handoff-command.mts', 'handoff.js', 'history-command.mts', 'history.js', 'layout.mts', 'model-windows.json', 'package.json', 'plan-status-command.mts', 'plan-status.js', 'secret-chain.mts', 'secrets-run-command.mts', 'secrets-run.js', 'workspace-file.mts'], 'only the engines, the window table and the CommonJS marker');
+    assert.deepStrictEqual(result.files, [...HOOK_ENGINES].sort(), 'only the engines, the window table and the CommonJS marker');
     for (const run of result.runs)
     {
         assert.strictEqual(run.status, 0, `${run.file}: ${run.stderr}`);
@@ -1453,7 +1388,7 @@ test('seed: the copied hooks run as CommonJS in a "type": "module" project, on b
             return { file, status: r.status, stderr: r.stderr };
         });
         const rm = fs.existsSync(path.join(hooks, 'guard-catastrophic-rm.js'))
-            ? (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).verdictOf(spawnSync(process.execPath, [path.join(hooks, 'guard-catastrophic-rm.js')], { cwd: repo, env, encoding: 'utf8',
+            ? verdictOf(spawnSync(process.execPath, [path.join(hooks, 'guard-catastrophic-rm.js')], { cwd: repo, env, encoding: 'utf8',
                 input: JSON.stringify({ session_id: 'esm', cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf ~' } }) }))
             : null;
         const marker = path.join(hooks, 'package.json');
@@ -1483,7 +1418,6 @@ test('seed: the copied hooks run as CommonJS in a "type": "module" project, on b
 // run on the copy route must not read that leftover as the user's None.
 test('seed update --installed-only: a plugin-route project with a leftover prelude keeps its hooks on the copy route', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const prepare = (off: string) => (repo: string) =>
     {
@@ -1525,7 +1459,6 @@ test('seed plan: --print-plan over a project with cut plugins prints no removal 
 const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json', 'package.json'];
 function hooksRouteSandbox(prefix: string, selection = 'skill markdown-style\n')
 {
-    const { main } = require('./install/alfred-code-command.mts') as { main(argv: string[], env: Record<string, string>, io: { out: (line: string) => unknown; err: () => unknown; cwd: string }): number };
     const work = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
     const repo = path.join(work, 'repo');
     fs.mkdirSync(repo);
@@ -1623,8 +1556,8 @@ test('seed: a copy-route None survives a plugin-route run that dies after the ma
 {
     const s = hooksRouteSandbox('m9-', 'skill markdown-style\nhook none\n');
     const fullCopy = { ...s.env, ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-    const locked = (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS.map((h) => `${h}.js`);   // stage 4c: copied on every selection
-    const stackHooks = () => s.onDisk().filter((f) => !HOOK_ENGINES.includes(f) && !(require('./install/alfred-code-command.mts') as typeof import('./install/alfred-code-command.mts')).HOOK_MODULES.includes(f) && !locked.includes(f));
+    const locked = LOCKED_HOOKS.map((h) => `${h}.js`);   // stage 4c: copied on every selection
+    const stackHooks = () => s.onDisk().filter((f) => !HOOK_ENGINES.includes(f) && !HOOK_MODULES.includes(f) && !locked.includes(f));
     try
     {
         // Step 1: the full copy route with the user's None - the stamp says 'copy', no stack hook copied.
@@ -1654,7 +1587,6 @@ test('seed: a copy-route None survives a plugin-route run that dies after the ma
 test('seed: a plugin-to-copy run that dies after some hook copies never reads the partial folder as picks (m8)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const kept = shipped.filter((h) => !OFF.includes(h));
     const variants: [string, string, string[]][] = [
@@ -1701,7 +1633,6 @@ test('seed: a plugin-to-copy run that dies after some hook copies never reads th
 test('seed: a copy-route run that dies after the hooks layer keeps the user\'s hook picks, never every hook (N7)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const kept = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))].filter((h) => !OFF.includes(h));
     for (const route of ['full copy', 'mixed'])
     {
@@ -1797,7 +1728,7 @@ test('routes: at project scope a route switch only settings.local.json holds is 
 // then the run's env. The hooks key keeps the reading above.
 const SKILLS = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const HOOKS = 'ALFRED_CODE_HOOKS_VIA_PLUGIN';
-const ledgeredAt = (value: string) => ({ [SKILLS]: (require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).valueHash(value) });
+const ledgeredAt = (value: string) => ({ [SKILLS]: valueHash(value) });
 const skillsRead = (input: RoutesInput) => { const logs: string[] = []; const out = P.committedRoutes({ ...input, log: (m) => logs.push(m) }); return { skills: out.skills, skillsFrom: out.skillsFrom, logs }; };
 
 test('routes: a ledgered local false decides over an empty run env at local, project and user scope', () =>
@@ -1924,7 +1855,6 @@ test('seed: a personal ALFRED_CODE_HOOKS_VIA_PLUGIN=false in settings.local.json
 // the copies and the wiring, both written there; settings.json is not written.
 test('seed: on a switch to the hooks copy route at project scope, settings.local.json\'s ALFRED_CODE_HOOKS_OFF decides the copies and the wiring it holds (was C5, N6)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(ROOT).catalogs.hooks.map(hookNameOf))];
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]);
     const { result } = seedRun(['install', 'update'], 'skill markdown-style\n', {
@@ -2252,8 +2182,8 @@ test('unreachedPlugins: a registered marketplace serving a relative-path entry r
     finally { fs.rmSync(work, { recursive: true, force: true }); }
 });
 
-// The session status file (2026-10-29, plan task 6): history-session.js and communication-reminder.js require session-status.mts
-// from beside them, so the copy route carries it with the other hook modules.
+// The session status file (2026-10-29, plan task 6): history-session-command.mts and communication-reminder-command.mts require
+// session-status.mts from beside them, so the copy route carries it with the other hook modules.
 test('T12 the copy route carries session-status.mts', POSIX_ONLY, () =>
 {
     const listing = JSON.stringify([{ id: 'alfred-code@envoydev', version: '3.3.0', scope: 'project', enabled: true }]);

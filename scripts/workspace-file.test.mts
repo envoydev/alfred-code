@@ -536,3 +536,19 @@ test('keptFor: a key that names a prototype member reads, renders and looks up l
     }
     assert.deepStrictEqual(wf.keptLinesFor(wf.viewOf(wf.emptyRecord()), 'constructor'), []);
 });
+
+// A top-level key that names a prototype member is an unknown key like any other: read as an own key, named, written back.
+test('readRecord: a top-level key naming a prototype member is kept as an unknown key and written back', () =>
+{
+    for (const key of ['constructor', 'toString', 'hasOwnProperty', '__proto__'])
+    {
+        const r = wf.readRecord(dirWith({ json: `{ "${key}": ["api"], "children": ["web"] }` }));
+        assert.strictEqual(r.state, 'ok', key);
+        assert.deepStrictEqual(r.record.children, ['web'], key);
+        assert.ok(Object.hasOwn(r.unknown, key), key);
+        assert.deepStrictEqual(r.problems, [`unknown key '${key}' kept`], key);
+        const back = wf.renderRecord(r.record, r.unknown, r.invalid);
+        assert.deepStrictEqual(Object.keys(back), ['children', key], key);
+        assert.deepStrictEqual(Object.getOwnPropertyDescriptor(back, key)?.value, ['api'], key);
+    }
+});

@@ -8,8 +8,7 @@ import test from 'node:test';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
 import * as wsLib from './install/workspace.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
-import { realLong } from './test-paths.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 const RULE = 'angular-conventions';
@@ -31,31 +30,14 @@ interface ChildOptions { links?: string[]; handMade?: string[]; shareRepo?: bool
 interface RunOptions<Step>
 {
     steps?: (string[] | null)[]; first?: string[]; env?: Record<string, string | undefined> | Record<string, string | undefined>[]; childOptions?: ChildOptions;
-    after?: (repo: string, step: number) => Step;
+    after: (repo: string, step: number) => Step;
 }
-
-// install/stamp.js has inferred types that do not hold here (the ledger's `settings` reads as `null`): the members this file uses.
-interface StampApi
-{
-    readLedger(file: string): { settings: Record<string, Record<string, string> | undefined> } | null;
-    readLinks(file: string): { path: string }[];
-}
-const stamp = stampLib as unknown as StampApi;
-
-// One step's answer of a seeded run, and one step's output: a failure where there is none.
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
-const outAt = (outs: readonly string[], index: number): string => stepAt(outs, index);
 
 const localOf = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
 const readJson = (file: string): LocalSettings | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as LocalSettings; } catch { return null; } };
 const overrides = (repo: string): Record<string, string> => (readJson(localOf(repo)) || {}).skillOverrides || {};
 const excludes = (repo: string): string[] => (readJson(localOf(repo)) || {}).claudeMdExcludes || [];
-const ledgerRows = (repo: string): string[] => Object.keys((stamp.readLedger(path.join(repo, '.claude', 'alfred-code.stamp')) || { settings: {} }).settings['settings.local.json'] || {});
+const ledgerRows = (repo: string): string[] => Object.keys(stampLib.readLedger(path.join(repo, '.claude', 'alfred-code.stamp'))?.settings?.['settings.local.json'] || {});
 const keyRows = (repo: string): string[] => ledgerRows(repo).filter((row) => row.startsWith('skillOverrides{'));
 const ruleGlob = (repo: string) => wsLib.excludeGlobs([path.join(repo, '.claude', 'rules', `${RULE}.md`)], process.platform)[0];
 
@@ -82,13 +64,13 @@ function child(repo: string, { links = ['javascript', DROPPED], handMade = ['han
 const seen = (repo: string): Seen => ({ over: overrides(repo), rows: keyRows(repo) });
 // Runs the actions with the child laid down after the first one; `steps` are the args of each step after the first (an update
 // by default), and `after` reads each step's tree and may change it for the next.
-const run = <Step = Seen,>(actions: string[], { steps = [], first = [], env = ACCOUNT_ON, childOptions = {}, after = seen as unknown as (repo: string, step: number) => Step }: RunOptions<Step> = {}) =>
+const run = <Step,>(actions: string[], { steps = [], first = [], env = ACCOUNT_ON, childOptions = {}, after }: RunOptions<Step>) =>
     seedRun<null, Step>(actions, SELECTION, { args: [[...SCOPE, ...first], ...actions.slice(1).map((_, i) => steps[i] || UPDATE)], env, each: (repo: string, i: number) => { if (i === 0) child(repo, childOptions); return after(repo, i); } });
 const NAMES = [`${CHILD}:javascript`, `${CHILD}:${DROPPED}`] as const;
 
 test('a root with a linked child hides the child\'s copy of each skill it lists, and no skill the child holds of its own', POSIX_ONLY, () =>
 {
-    const { outs, steps } = run(['install', 'update'], { childOptions: { links: ['javascript', DROPPED, 'csharp'] } });
+    const { outs, steps } = run(['install', 'update'], { childOptions: { links: ['javascript', DROPPED, 'csharp'] }, after: seen });
     assert.deepStrictEqual(stepAt(steps, 0).over, {}, 'the child was not there at the install');
     for (const name of NAMES) assert.strictEqual(stepAt(steps, 1).over[name], OFF, outAt(outs, 1));
     assert.ok(!Object.keys(stepAt(steps, 1).over).some((key) => /csharp|hand-made/.test(key)), `${JSON.stringify(stepAt(steps, 1).over)}: a skill the root does not list, and a folder no record names, stay visible`);
@@ -107,7 +89,7 @@ test('a re-run changes nothing: the settings file and the stamp\'s ledger line s
 });
 
 // What the child's stamp links after the run, and what the root links itself: the keys are the two lists' common names.
-const linkedNames = (repo: string, rel: string[]): string[] => stamp.readLinks(path.join(repo, ...rel, '.claude', 'alfred-code.stamp')).filter((e) => e.path.startsWith('skills/')).map((e) => e.path.slice(7));
+const linkedNames = (repo: string, rel: string[]): string[] => stampLib.readLinks(path.join(repo, ...rel, '.claude', 'alfred-code.stamp')).filter((e) => e.path.startsWith('skills/')).map((e) => e.path.slice(7));
 const rootLinks = (repo: string): string[] => fs.readdirSync(path.join(repo, '.claude', 'skills'));
 
 test('the first root run after a child joins writes a key for every skill the run links into the child, not the one the child held before', POSIX_ONLY, () =>
@@ -177,7 +159,7 @@ test('a project the workspace ignores loses its keys: a joined child has them, a
 
 test('a child that is a symlink to a project outside the root keeps its key path inside the root', POSIX_ONLY, () =>
 {
-    const { steps } = run(['install', 'update'], { childOptions: { symlinked: true } });
+    const { steps } = run(['install', 'update'], { childOptions: { symlinked: true }, after: seen });
     assert.strictEqual(stepAt(steps, 1).over[`${CHILD}:javascript`], OFF, JSON.stringify(Object.keys(stepAt(steps, 1).over).slice(0, 4)));
     assert.ok(!Object.keys(stepAt(steps, 1).over).some((key) => key.includes('..')), 'no key leaves the root');
 });
@@ -237,13 +219,13 @@ test('a skill the root drops loses its key at the next run, and a key the user t
 
 test('the workspace switch at 0 writes no key', POSIX_ONLY, () =>
 {
-    const { steps } = run(['install', 'update'], { env: { ...ACCOUNT_ON, ALFRED_CODE_WORKSPACE: '0' } });
+    const { steps } = run(['install', 'update'], { env: { ...ACCOUNT_ON, ALFRED_CODE_WORKSPACE: '0' }, after: seen });
     assert.deepStrictEqual(stepAt(steps, 1).over, {});
 });
 
 test('a print-plan run writes no key', POSIX_ONLY, () =>
 {
-    const { steps } = run(['install', 'update', 'update'], { steps: [[...UPDATE, '--print-plan']] });
+    const { steps } = run(['install', 'update', 'update'], { steps: [[...UPDATE, '--print-plan']], after: seen });
     assert.deepStrictEqual(stepAt(steps, 1).over, {});
     assert.ok(Object.keys(stepAt(steps, 2).over).length > 0, 'the next real run writes them');
 });
@@ -256,7 +238,7 @@ test('nothing is written into the child', POSIX_ONLY, () =>
 
 test('a child skill the root does not list, and a folder no record names, stay visible', POSIX_ONLY, () =>
 {
-    const { steps } = run(['install', 'update'], { childOptions: { links: [], handMade: ['javascript'] } });
+    const { steps } = run(['install', 'update'], { childOptions: { links: [], handMade: ['javascript'] }, after: seen });
     assert.deepStrictEqual(stepAt(steps, 1).over, {}, 'a javascript folder no record names is the child\'s own');
 });
 

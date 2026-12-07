@@ -2251,6 +2251,9 @@ const NO_CREDENTIALS = 'Skipped: no usable OAuth, WIF, or API key';
 // files) it names no file, only how many the scan kept after the excludes.
 const AGENTS_LOADED = /AGENTS\.md loaded: (.+?)\s*$/gm;
 const AGENTS_FOUND = /\(cc-plugin-agents-md\): AGENTS\.md, \.claude[\\/]AGENTS\.md found (\d+) of \d+ directories/;
+// A logged-out `claude` under a throwaway HOME on macOS opens the 'Keychain Not Found' dialog on the user's screen, and
+// its 'Reset To Defaults' can replace a keychain: a `security` that answers 'not found' goes first on the probe's PATH.
+const KEYCHAIN_STUB = '#!/bin/sh\ncase "$1" in find-*) exit 44;; esac\nexit 1\n';
 
 // Every AGENTS.md and .claude/AGENTS.md on disk in the project's folder and each folder above it, the filesystem root
 // left out - the folders the built-in plugin scans (2.1.310 logged 9 of them for a project 10 folders deep).
@@ -2298,7 +2301,7 @@ const pickEnv = (env: Env, name: string): string | undefined =>
 
 // One logged-out `claude -p hi` in the project: every loaded file an ancestor's excludes cover, and every ancestor seed
 // AGENTS.md the built-in plugin's debug line names, is a miss. Never inside a session - it costs one CLI start.
-export function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'claude', rt = runtime, now = () => new Date(), managedFile = managedSettingsFile() }: CheckLoadsOptions = ({} as CheckLoadsOptions)): { state: string, misses: string[], why?: string }
+export function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'claude', rt = runtime, now = () => new Date(), managedFile = managedSettingsFile(), platform = process.platform }: CheckLoadsOptions = ({} as CheckLoadsOptions)): { state: string, misses: string[], why?: string }
 {
     const root = realOf(projectRoot);
     const finish = (result: { state: string, misses: string[], why?: string }) =>
@@ -2341,6 +2344,13 @@ export function checkLoads({ projectRoot, env = process.env, configDir, claudeBi
         const log = path.join(tmp, 'run.log');
         const probeEnv: Record<string, string> = { CLAUDE_CONFIG_DIR: path.join(tmp, 'acct'), HOME: home, USERPROFILE: home };
         for (const name of PROBE_ENV) { const v = pickEnv(env, name); if (v !== undefined) probeEnv[name] = v; }
+        if (platform === 'darwin')
+        {
+            const bin = path.join(tmp, 'bin');
+            fs.mkdirSync(bin);
+            fs.writeFileSync(path.join(bin, 'security'), KEYCHAIN_STUB, { mode: 0o755 });
+            probeEnv.PATH = probeEnv.PATH ? `${bin}${path.delimiter}${probeEnv.PATH}` : bin;
+        }
         const r = rt.spawnCommand(claudeBin, ['-p', 'hi', '--debug', '--debug-file', log, '--settings', settingsFile], { cwd: root, env: probeEnv, encoding: 'utf8', stdio: 'pipe', timeout: 90000 });
         let text;
         try { text = fs.readFileSync(log, 'utf8'); }

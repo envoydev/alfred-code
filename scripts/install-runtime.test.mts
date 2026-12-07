@@ -6,47 +6,26 @@
 // `claude` as present and then every plugin and MCP call failed. These tests run on any OS: the
 // platform, the resolver and the spawn are handed in, and nothing real is started.
 import assert from 'node:assert';
-import { spawnSync } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
+import { ChildProcess, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 
-import { which, cliRunner, capture, resolveWin, resolveOnce, cmdArg, commandPlan, spawnCommandAsync, execCommand, locate, unrunnable } from './install/runtime.mts';
+import { which, cliRunner, capture, resolveWin, resolveOnce, cmdArg, commandPlan, spawnCommandAsync, execCommand, locate, unrunnable, gitRoot } from './install/runtime.mts';
 import type { CommandOptions, CommandResult } from './install/runtime.mts';
-import * as seedSandbox from './seed-sandbox.mts';
+import { foreignWords } from './hook-test-env.mts';
+import { seedRun, POSIX_ONLY, present } from './seed-sandbox.mts';
 
-// The JavaScript module whose inferred types do not hold here: the members this file uses.
-interface SeedRunOptions<Result>
-{
-    env?: Record<string, string>; prepare?: (repo: string, work: string) => void; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null>(action: string, selection: string, options?: SeedRunOptions<Result>): { out: string; calls: string[]; result: Result };
-    POSIX_ONLY: TestOptions;
-}
 interface Call { cmd: string; args: readonly string[]; opts: CommandOptions }
 // What a failed start throws: the status and the output the call carried.
 type CommandFailure = Error & { status?: number | null; stdout?: string; stderr?: string };
-
-const require = createRequire(import.meta.url);
-const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
 
 const NPM_SHIM = 'C:\\Users\\u\\AppData\\Roaming\\npm\\claude.cmd';
 // A name no machine carries: before the fix the runner ignored the injected spawn and started the
 // real binary, which for this name is a harmless ENOENT.
 const BIN = 'alfred-code-r104-no-such-bin';
 
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what: string): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
 const callAt = (calls: readonly Call[], index: number): Call => present(calls[index], `call ${index}`);
 const argAt = (calls: readonly Call[], call: number, arg: number): string => present(callAt(calls, call).args[arg], `argument ${arg} of call ${call}`);
 
@@ -60,7 +39,7 @@ function recorder(result: CommandResult = { status: 0, stdout: 'out\n', stderr: 
 function childRecorder()
 {
     const calls: Call[] = [];
-    const child = { on: () => {} } as unknown as ChildProcess;
+    const child = new ChildProcess();
     const spawn = (cmd: string, args: readonly string[], opts: CommandOptions): ChildProcess => { calls.push({ cmd, args, opts }); return child; };
     return { calls, spawn };
 }
@@ -208,7 +187,7 @@ test('install-runtime: resolveWin never looks in the current directory - an empt
 test('install-runtime: a path under a non-ASCII folder reaches the spawn exactly as Node holds it - .exe direct, .cmd through cmd.exe (I1)', () =>
 {
     // The folder name is generated from code points (foreignWords): no other language is written into this repo's code.
-    const DIR = (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).foreignWords(1, 31);
+    const DIR = foreignWords(1, 31);
     const env = { PATH: `C:\\${DIR}\\bin;C:\\Windows`, ComSpec: 'C:\\Windows\\system32\\cmd.exe' };
     const exe = files(`C:\\${DIR}\\bin\\${BIN}.exe`);
     const direct = recorder();
@@ -363,7 +342,7 @@ test('install-runtime: the seed with a claude it finds but cannot run says so ON
     let outside: string[] | null = null;
     const run = seedRun('install', 'skill csharp\n', {
         env,
-        prepare: (repo: string, work: string) =>
+        prepare: (_repo: string, work: string) =>
         {
             fs.writeFileSync(path.join(work, 'bin', 'claude'), '#!/nonexistent/alfred-code-r105\n', { mode: 0o755 });
             fs.mkdirSync(path.join(work, 'nodebin'));
@@ -391,7 +370,7 @@ test('install-runtime: the seed prints a line for a failed marketplace refresh a
         'if [ "$1" = "plugin" ] && [ "$2" = "marketplace" ] && [ "$3" = "update" ]; then echo "r105 refresh refused" >&2; exit 1; fi',
         'if [ "$1" = "plugin" ] && [ "$2" = "install" ] && [ "${3%%@*}" = "claude-hud" ]; then echo "r105 install refused" >&2; exit 1; fi',
         'exit 0', ''].join('\n');
-    const run = seedRun('install', 'skill csharp\nplugin claude-hud\n', { prepare: (repo: string, work: string) => fs.writeFileSync(path.join(work, 'bin', 'claude'), stub, { mode: 0o755 }) });
+    const run = seedRun('install', 'skill csharp\nplugin claude-hud\n', { prepare: (_repo: string, work: string) => fs.writeFileSync(path.join(work, 'bin', 'claude'), stub, { mode: 0o755 }) });
     const bangs = bangLines(run.out);
     const refreshes = run.calls.filter((c) => /^plugin marketplace update /.test(c));
     assert.ok(refreshes.length > 0, run.calls.join('\n'));
@@ -426,7 +405,6 @@ test('install-runtime: no script outside runtime.mts starts an external command 
 // directory while every hook read the launch directory as the project. The home directory is no project's git top.
 test('install-runtime: gitRoot never answers the home directory (seam m3)', () =>
 {
-    const { gitRoot } = require('./install/runtime.mts') as typeof import('./install/runtime.mts');
     const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gitroot-home-')));
     try
     {

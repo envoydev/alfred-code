@@ -1,62 +1,31 @@
 // scripts/install-scope.test.mts - T16, R29: the installer supports all three Claude Code plugin
 // scopes (project|user|local, 'global' an alias of user for a 1.x command body) while every
 // project's OWN files - library copies, rules, hook engines, settings and the stamp - stay in the
-// project's `.claude/` whatever scope was asked for. Only the plugins (and claude-hud, pinned to
-// user regardless) follow the scope. Driven end to end through the Node seed with a recording
+// project's `.claude/` whatever scope was asked for. Only the plugins follow the scope. Driven end to
+// end through the Node seed with a recording
 // `claude` stub - scripts/matrix-smoke.test.mts is the sibling proving the two delivery ROUTES; this
 // file is the sibling proving the three SCOPES.
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
-import * as seedSandbox from './seed-sandbox.mts';
+import { readDotenv } from '../stack/hooks/layout.mts';
+import { ruleAt } from './install/copy.mts';
+import { loadManifest } from './install/manifest.mts';
+import { readBackSettings } from './install/settings.mts';
+import { seedRun, POSIX_ONLY, plantSharedInstall, outAt, stepAt } from './seed-sandbox.mts';
 
-const require = createRequire(import.meta.url);
-
-// The JavaScript modules whose inferred types do not hold here (a default of `() => null` reads as the only shape, a `find` as
-// possibly absent): the members this file uses.
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
 type Json = ReturnType<typeof JSON.parse>;
 type Env = Record<string, string | undefined>;
-interface CopyApi { ruleAt(projectRoot: string, name: string): string }
-interface LayoutApi { readDotenv(file: string): { values?: Record<string, string> } | null }
 // What the `each` callbacks answer: the settings files and the stamp of a project, and those with the stamp's ledger rows.
 interface Snap { shared: string | null; local: string | null; stamp: string }
 interface Placed { shared: string | null; local: string }
 interface Ledgered { shared: string | null; ledger: RegExpMatchArray | null; stamp: string }
 interface DocsState { vars: Record<string, string> | undefined; local: Record<string, string>; ignore: string }
-// `Steps` is the tuple of what each step's `each` answered, one element per action.
-interface SeedRunOptions<Result, Steps extends readonly unknown[]>
-{
-    plugins?: string; args?: string[] | string[][]; env?: Env | Env[]; tools?: Record<string, string | null>; failOk?: boolean; scopeDefault?: string;
-    prepare?: (repo: string, work: string) => unknown; each?: (repo: string, step: number) => Steps[number]; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Steps extends readonly unknown[] = unknown[]>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Steps>):
-        { result: Result; out: string; outs: string[]; steps: Steps; calls: string[]; errs: string[]; codes: number[]; code: number; err: string };
-    POSIX_ONLY: TestOptions;
-    plantSharedInstall(repo: string): string;
-}
-const { seedRun, POSIX_ONLY, plantSharedInstall } = seedSandbox as SeedSandbox;
-// One step's output or answer of a run: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
 
 // A library skill (not part of the core's own closure) plus a rule, so BOTH kinds of project copy
 // actually land on the default plugin route - csharp is never core-carried, so it always copies.
@@ -76,7 +45,7 @@ for (const [scope, wantCliScope] of [['project', 'project'], ['user', 'user'], [
             args: ['--scope', scope],
             inspect: (repo) => ({
                 skill: exists(repo, '.claude', 'skills', 'csharp', 'SKILL.md'),
-                rule: fs.existsSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, 'markdown-docs')),
+                rule: fs.existsSync(ruleAt(repo, 'markdown-docs')),
                 stamp: exists(repo, '.claude', 'alfred-code.stamp'),
                 settingsFile: exists(repo, '.claude', 'settings.json') ? 'settings.json' : exists(repo, '.claude', 'settings.local.json') ? 'settings.local.json' : null,
                 stampText: fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8'),
@@ -163,7 +132,7 @@ for (const [label, env, dir, seen] of [['no CLAUDE_CONFIG_DIR', { CLAUDE_CONFIG_
         let work = '';
         const { calls, out } = seedRun('install', SELECTION, {
             env, tools: { claude: ENV_STUB },
-            prepare: (repo, w) => { work = w; },
+            prepare: (_repo, w) => { work = w; },
         });
         const want = path.join(work, dir);
         const spawned = seen === 'unset' ? 'unset' : want;
@@ -316,7 +285,6 @@ test('install-scope: a stamped scope of Global (un-lowercased) still maps to use
 // instead (absent at local scope), so every hook the user switched off would come back on.
 test('install-scope: a local-scope update --installed-only keeps the hooks the user already switched off (M7)', POSIX_ONLY, () =>
 {
-    const HOOKS_SEL = 'skill csharp\nrule markdown-docs\nhook guard-protected-force-push\n';
     let before = null as string | null;
     const { outs, result } = seedRun(['install', 'update'], HOOKS_SEL, {
         args: [['--scope', 'local'], ['--installed-only']],
@@ -344,7 +312,7 @@ test('install-scope: a local-scope update --installed-only keeps the hooks the u
 const OWN_SHARED = { env: { MY_OWN: 'x' }, permissions: { allow: ['Bash(ls)'] } };
 const plantWithOwn = (repo: string, extraEnv: Record<string, string> = {}) =>
 {
-    const file = (require('./seed-sandbox.mts') as SeedSandbox).plantSharedInstall(repo);
+    const file = plantSharedInstall(repo);
     const s = JSON.parse(fs.readFileSync(file, 'utf8'));
     Object.assign(s.env, OWN_SHARED.env, extraEnv);
     s.permissions = { ...(s.permissions || {}), allow: [...OWN_SHARED.permissions.allow] };
@@ -355,7 +323,6 @@ const plantWithOwn = (repo: string, extraEnv: Record<string, string> = {}) =>
 test('install-scope: update --scope local --installed-only keeps the hooks settings.json switched off, and settings.json keeps only what is not the stack\'s (N5)', POSIX_ONLY, () =>
 {
     const OFF = ['communication-reminder', 'instrument-tool-usage'];
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const kept = [...new Set(loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')))]
         .filter((h) => !OFF.includes(h));
     const offOf = (text: string) => String(JSON.parse(text).env.ALFRED_CODE_HOOKS_OFF || '').split(',').filter(Boolean).sort();
@@ -389,8 +356,6 @@ for (const [label, listFails] of [['a readable listing', false], ['a failing cla
             ALFRED_CODE_DOCS_PATH: 'docs/gen', ALFRED_CODE_PUSH_GATE: '0', ALFRED_CODE_HISTORY: '0',
             ALFRED_CODE_TURN_CHECK: '1', ALFRED_CODE_DOCS_VERSIONING: 'local',
         };
-        const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
-        const { readBackSettings } = require('./install/settings.mts') as typeof import('./install/settings.mts');
         const kept = [...new Set(loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')))]
             .filter((h) => !OFF.includes(h));
         const sharedFile = (repo: string) => path.join(repo, '.claude', 'settings.json');
@@ -465,7 +430,7 @@ test('install-scope: a user-scope project reads only its OWN stamp for the hooks
         // ever lands on its disk.
         runOn(projectB, selB, ['install', '--scope', 'user']);
         // Project A installs SECOND (same account), on the copy route, with an explicit None - its
-        // own stamp says 'copy' and its own ALFRED_CODE_HOOKS_OFF names all 17.
+        // own stamp says 'copy' and its own ALFRED_CODE_HOOKS_OFF names every hook but the two locked.
         runOn(projectA, selA, ['install', '--scope', 'user'], { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' });
 
         const stampOf = (repo: string) => fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8');
@@ -507,7 +472,7 @@ test('install-scope: at local scope a local docs path is the root the rule stamp
             fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_PATH: 'docs/mine' } }));
         },
         inspect: (repo) => ({
-            rule: fs.readFileSync((require('./install/copy.mts') as CopyApi).ruleAt(repo, 'alfred-docs-root'), 'utf8'),
+            rule: fs.readFileSync(ruleAt(repo, 'alfred-docs-root'), 'utf8'),
             shared: json(repo, path.join('.claude', 'settings.json')),
             local: json(repo, path.join('.claude', 'settings.local.json')),
         }),
@@ -522,7 +487,7 @@ test('install-scope: at local scope a local docs path is the root the rule stamp
 // install moved to project scope keeps its rows where they are - nothing carries into the committed settings.json.
 test('install-scope: a local install moved to project scope keeps its rows in settings.local.json and adds nothing to settings.json', POSIX_ONLY, () =>
 {
-    const { steps } = seedRun<null, [Snap, Snap, Snap]>(['install', 'update', 'update'], HOOKS_SEL, {
+    const { steps } = seedRun<null, Snap>(['install', 'update', 'update'], HOOKS_SEL, {
         args: [['--scope', 'local'], UPDATE, UPDATE],
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'local', enabled: true }]),
         each: (repo, i) =>
@@ -537,7 +502,8 @@ test('install-scope: a local install moved to project scope keeps its rows in se
             return snap(repo);
         },
     });
-    const [, after, again] = steps;
+    const after = stepAt(steps, 1);
+    const again = stepAt(steps, 2);
     assert.strictEqual(after.shared, null, `settings.json was written: ${after.shared}`);
     assert.ok(after.local !== null, 'settings.local.json is there');
     const local = JSON.parse(after.local);
@@ -559,11 +525,10 @@ test('install-scope: a local install moved to project scope keeps its rows in se
 // Otherwise configure's read-back lists the hook as on, and a --drop lands in settings.json, shadowed.
 test('install-scope: after a move off local, configure reads the locally switched-off hook as off, and a drop takes effect in the local file (R99)', POSIX_ONLY, () =>
 {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const shipped = [...new Set(loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((r) => (r.split('::')[0] ?? '').replace(/\.js$/, '')))];
     const selection = `skill markdown-style\n${shipped.filter((h) => h !== 'communication-reminder').map((h) => `hook ${h}`).join('\n')}\n`;
     const project = ['--scope', 'project', '--installed-only'];
-    const { outs, steps, result } = seedRun<{ shared: Json; local: Json }, [string, Placed, Json, Placed, Placed]>(['install', 'update', 'update', 'update', 'update'], selection, {
+    const { outs, steps, result } = seedRun<{ shared: Json; local: Json }, string | Placed | Json>(['install', 'update', 'update', 'update', 'update'], selection, {
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'local', enabled: true }]),
         args: [['--scope', 'local'], project, [...project, '--print-plan', '--plan-out', 'plan.json'], [...project, '--drop', 'hook guard-secret-value'], project],
         each: (repo, i) =>
@@ -577,9 +542,10 @@ test('install-scope: after a move off local, configure reads the locally switche
         inspect: (repo) => ({ shared: JSON.parse(read(repo, SHARED_FILE) || '{}'), local: json(repo, path.join('.claude', 'settings.local.json')) }),
     });
     assert.strictEqual(steps[0], 'communication-reminder', 'the walk at local scope named the unpicked hook off in settings.local.json');
-    assert.ok(!steps[2].hooks.includes('communication-reminder'), `configure's read-back lists the switched-off hook as on: ${steps[2].hooks.join(',')}`);
-    assert.ok(steps[2].hooks.includes('guard-secret-value'), steps[2].hooks.join(','));
-    assert.strictEqual(steps[2].hooks.length, shipped.length - 1);
+    const plan = stepAt(steps, 2);
+    assert.ok(!plan.hooks.includes('communication-reminder'), `configure's read-back lists the switched-off hook as on: ${plan.hooks.join(',')}`);
+    assert.ok(plan.hooks.includes('guard-secret-value'), plan.hooks.join(','));
+    assert.strictEqual(plan.hooks.length, shipped.length - 1);
     const off = (env: Record<string, string> | undefined) => String((env || {}).ALFRED_CODE_HOOKS_OFF || '').split(',').filter(Boolean).sort();
     assert.deepStrictEqual(off(result.local.env), ['communication-reminder', 'guard-secret-value'], 'the drop landed in the local file, where it applies');
     assert.deepStrictEqual(off({ ...result.shared.env, ...result.local.env }), ['communication-reminder', 'guard-secret-value'], 'in effect, both hooks are off');
@@ -606,7 +572,7 @@ test('install-scope: a move off local removes an older shipped seed and the docs
             const local = JSON.parse(fs.readFileSync(file, 'utf8'));
             // An older local install kept the stack's variables in settings.local.json (3.0.0 moved them to .variables).
             const vars = path.join(repo, '.alfred', '.variables');
-            Object.assign(local.env, ((require('../stack/hooks/layout.mts') as LayoutApi).readDotenv(vars) || {}).values || {});
+            Object.assign(local.env, (readDotenv(vars) || {}).values || {});
             fs.rmSync(vars);
             assert.strictEqual(local.env.ALFRED_CODE_DOCS_VERSIONING, 'local', 'the rule answered local for docs git ignores');
             local.env.ALFRED_CODE_CONTEXT_WINDOW_FOR_200K = '150000';
@@ -640,7 +606,7 @@ test('install-entry: no home and no CLAUDE_CONFIG_DIR is refused with one line, 
         env, failOk: true,
         // A start with no HOME must never reach the real account through os.homedir() - in this process
         // or a node child - whatever the seed does.
-        prepare: (repo, work) =>
+        prepare: (_repo, work) =>
         {
             const guard = path.join(work, 'home-guard.js');
             fs.writeFileSync(guard, `require('node:os').homedir = () => ${JSON.stringify(path.join(work, 'no-home'))};\n`);
@@ -661,7 +627,7 @@ test('install-entry: no home and no CLAUDE_CONFIG_DIR is refused with one line, 
 // `--add agent` copies the seat and writes no row; settings.json is never written.
 test('install-scope: --add agent at project scope copies the seat and writes no deny row anywhere (C4)', POSIX_ONLY, () =>
 {
-    const { steps, result } = seedRun<{ shared: boolean; local: Json; agents: string[] }, [boolean, null]>(['install', 'update'], 'skill markdown-style\n', {
+    const { steps, result } = seedRun<{ shared: boolean; local: Json; agents: string[] }, boolean | null>(['install', 'update'], 'skill markdown-style\n', {
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]),
         args: [[], ['--installed-only', '--add', 'agent evidence-gatherer']],
         each: (repo, i) => (i === 0 ? fs.existsSync(path.join(repo, '.claude', 'agents', 'evidence-gatherer')) : null),
@@ -748,7 +714,7 @@ test('install-scope: a hand-written seat deny row of the project\'s own stays th
 test('install-scope: an old stack seat deny row an earlier release wrote is taken out at the next update, the user\'s own rows stay', POSIX_ONLY, () =>
 {
     const OLD = 'Agent(alfred-code:evidence-gatherer)';
-    const { result, out } = seedRun(['install', 'update'], SELECTION, {
+    const { result } = seedRun(['install', 'update'], SELECTION, {
         args: [['--scope', 'local'], ['--installed-only']],
         plugins: LOCAL_PLUGINS,
         each: (repo, i) =>
@@ -816,7 +782,7 @@ const snap = (repo: string): Snap => ({ shared: read(repo, SHARED_FILE), local: 
 test('install-scope: a garbage settings.json keeps every ledger row naming it, and the run after the fix moves all of them', POSIX_ONLY, () =>
 {
     let good = '';
-    const { outs, steps } = seedRun<null, [null, Snap, Snap]>(['install', 'update', 'update'], HOOKS_SEL, {
+    const { outs, steps } = seedRun<null, Snap | null>(['install', 'update', 'update'], HOOKS_SEL, {
         plugins: PROJECT_PLUGINS, args: [['--scope', 'project'], UPDATE, UPDATE], env: COPY,
         each: (repo, i) =>
         {
@@ -829,13 +795,14 @@ test('install-scope: a garbage settings.json keeps every ledger row naming it, a
     });
     const denyRows = (stamp: string) => ((/^managed-deny: (.*)$/m.exec(stamp) || [])[1] || '').split(',').filter((r) => r.startsWith('settings.json:'));
     const hookRows = (stamp: string) => ((/^managed-hooks: (.*)$/m.exec(stamp) || [])[1] || '').split(',').filter((r) => r.startsWith('settings.json:'));
-    assert.ok(denyRows(steps[1].stamp).length > 0, 'the deny rows naming settings.json stay in the ledger');
-    assert.ok(hookRows(steps[1].stamp).length > 0, 'the hook wirings naming settings.json stay in the ledger');
+    assert.ok(denyRows(stepAt(steps, 1).stamp).length > 0, 'the deny rows naming settings.json stay in the ledger');
+    assert.ok(hookRows(stepAt(steps, 1).stamp).length > 0, 'the hook wirings naming settings.json stay in the ledger');
     assert.match(outAt(outs, 2), /settings: \d+ rows moved from settings\.json to settings\.local\.json/);
     // The move leaves settings.json holding `{}`, which the run removes (an update is a fresh install's equal): absent is empty.
-    const shared = steps[2].shared === null ? {} : JSON.parse(steps[2].shared);
-    assert.deepStrictEqual([shared.permissions, shared.hooks], [undefined, undefined], `${steps[2].shared}`);
-    assert.doesNotMatch(steps[2].stamp, ROWS);
+    const fixed = stepAt(steps, 2);
+    const shared = fixed.shared === null ? {} : JSON.parse(fixed.shared);
+    assert.deepStrictEqual([shared.permissions, shared.hooks], [undefined, undefined], `${fixed.shared}`);
+    assert.doesNotMatch(fixed.stamp, ROWS);
 });
 
 for (const scope of ['project', 'user'])
@@ -859,7 +826,7 @@ test('install-scope: an update over an install whose ledger names settings.json 
 {
     let planted = null as Json;
     let attribution = null as Json;
-    const { outs, steps } = seedRun<null, [null, Snap, Snap]>(['install', 'update', 'update'], HOOKS_SEL, {
+    const { outs, steps } = seedRun<null, Snap | null>(['install', 'update', 'update'], HOOKS_SEL, {
         plugins: PROJECT_PLUGINS, args: [['--scope', 'project'], UPDATE, UPDATE],
         each: (repo, i) =>
         {
@@ -879,18 +846,20 @@ test('install-scope: an update over an install whose ledger names settings.json 
             return snap(repo);
         },
     });
-    assert.ok(steps[1].shared !== null && steps[1].local !== null, 'both settings files are there');
-    assert.deepStrictEqual(JSON.parse(steps[1].shared), { enabledPlugins: { 'x@y': true }, env: { MY_OWN: '1' }, permissions: { allow: ['Bash(ls)'] },
+    const moved = stepAt(steps, 1);
+    const again = stepAt(steps, 2);
+    assert.ok(moved.shared !== null && moved.local !== null, 'both settings files are there');
+    assert.deepStrictEqual(JSON.parse(moved.shared), { enabledPlugins: { 'x@y': true }, env: { MY_OWN: '1' }, permissions: { allow: ['Bash(ls)'] },
         worktree: { baseRef: 'origin/main' } });
-    const local = JSON.parse(steps[1].local);
+    const local = JSON.parse(moved.local);
     assert.strictEqual(local.env.ALFRED_CODE_HOOKS_OFF, planted);
     assert.ok(local.permissions.deny.includes('Read(.env)'));
     assert.strictEqual(local.worktree, undefined);
     assert.deepStrictEqual(local.attribution, attribution, 'the attribution row is written on the moving run itself');
     assert.match(outAt(outs, 1), /settings: \d+ rows moved from settings\.json to settings\.local\.json - teammates and cloud sessions no longer get them/);
     assert.ok(outAt(outs, 1).includes('settings.json: worktree.baseRef stays - changed since the stack wrote it'), outAt(outs, 1));
-    assert.doesNotMatch(steps[1].stamp, ROWS);
-    assert.deepStrictEqual([steps[2].shared, steps[2].local], [steps[1].shared, steps[1].local]);
+    assert.doesNotMatch(moved.stamp, ROWS);
+    assert.deepStrictEqual([again.shared, again.local], [moved.shared, moved.local]);
     assert.doesNotMatch(outAt(outs, 2), /rows moved/);
 });
 
@@ -944,7 +913,7 @@ for (const [leg, env, spoil] of [
     test(`install-scope: a clone of a project-scope install gets its rows back, and not the off-list (local file ${leg})`, POSIX_ONLY, () =>
     {
         let before = null as Json;
-        const { steps } = seedRun<null, [null, Snap, Snap]>(['install', 'update', 'update'], HOOKS_SEL, {
+        const { steps } = seedRun<null, Snap | null>(['install', 'update', 'update'], HOOKS_SEL, {
             plugins: PROJECT_PLUGINS, args: [['--scope', 'project'], UPDATE, UPDATE], env,
             each: (repo, i) =>
             {
@@ -952,15 +921,17 @@ for (const [leg, env, spoil] of [
                 return snap(repo);
             },
         });
-        assert.ok(steps[1].local !== null, 'settings.local.json is there');
-        const local = JSON.parse(steps[1].local);
+        const moved = stepAt(steps, 1);
+        const again = stepAt(steps, 2);
+        assert.ok(moved.local !== null, 'settings.local.json is there');
+        const local = JSON.parse(moved.local);
         assert.ok(local.permissions.deny.includes('Read(.env)'));
         assert.deepStrictEqual(seats(local).sort(), seats(before).sort());
         if (env === COPY) assert.deepStrictEqual(Object.keys(local.hooks).sort(), Object.keys(before.hooks).sort());
         else assert.strictEqual(local.env.ALFRED_CODE_HOOKS_OFF, '');
         if (leg.startsWith('replaced')) assert.deepStrictEqual(local.permissions.allow, ['Bash(ls)']);
-        assert.strictEqual(steps[1].shared, null);
-        assert.deepStrictEqual([steps[2].shared, steps[2].local], [steps[1].shared, steps[1].local]);
+        assert.strictEqual(moved.shared, null);
+        assert.deepStrictEqual([again.shared, again.local], [moved.shared, moved.local]);
     });
 }
 
@@ -988,7 +959,7 @@ test('install-scope: a personal ALFRED_CODE_HISTORY in settings.local.json stays
 test('install-scope: an unusable local file stops the move, and the run after the fix moves everything', POSIX_ONLY, () =>
 {
     let planted = null as { shared: string | null; ledger: RegExpMatchArray | null } | null;
-    const { outs, steps } = seedRun<null, [null, Ledgered, Ledgered]>(['install', 'update', 'update'], HOOKS_SEL, {
+    const { outs, steps } = seedRun<null, Ledgered | null>(['install', 'update', 'update'], HOOKS_SEL, {
         plugins: PROJECT_PLUGINS, args: [['--scope', 'project'], UPDATE, UPDATE],
         each: (repo, i) =>
         {
@@ -1005,10 +976,10 @@ test('install-scope: an unusable local file stops the move, and the run after th
         },
     });
     assert.ok(planted !== null, 'setup: the plant was made');
-    assert.strictEqual(steps[1].shared, planted.shared);
-    assert.deepStrictEqual(steps[1].ledger, planted.ledger);
+    assert.strictEqual(stepAt(steps, 1).shared, planted.shared);
+    assert.deepStrictEqual(stepAt(steps, 1).ledger, planted.ledger);
     assert.ok(outAt(outs, 1).includes('!! settings: .claude/settings.local.json is not valid JSON'), outAt(outs, 1));
-    assert.doesNotMatch(steps[2].stamp, ROWS);
+    assert.doesNotMatch(stepAt(steps, 2).stamp, ROWS);
 });
 
 test('install-scope: a ledger naming rows that are in neither file is rebuilt without a word about a move', POSIX_ONLY, () =>
@@ -1053,7 +1024,7 @@ test('install-scope: a stack variable typed into settings.json at project scope 
 // docs out), with one line; a value the user typed, a --docs-versioning answer and a project ignore rule each keep local.
 const DOCS_KEY = 'ALFRED_CODE_DOCS_VERSIONING';
 const docsState = (repo: string): DocsState => ({
-    vars: ((require('../stack/hooks/layout.mts') as LayoutApi).readDotenv(path.join(repo, '.alfred', '.variables')) || { values: {} }).values,
+    vars: (readDotenv(path.join(repo, '.alfred', '.variables')) || { values: {} }).values,
     local: (JSON.parse(read(repo, LOCAL_FILE) || '{}').env || {}),
     ignore: read(repo, path.join('.alfred', '.gitignore')) || '',
 });
@@ -1061,15 +1032,16 @@ for (const to of ['project', 'user'])
 {
     test(`install-scope: a move off local to ${to} reseeds the stack's local docs seed as git, with a line; the re-run changes nothing`, POSIX_ONLY, () =>
     {
-        const { outs, steps } = seedRun<null, [DocsState, DocsState, DocsState]>(['install', 'update', 'update'], HOOKS_SEL, {
+        const { outs, steps } = seedRun<null, DocsState>(['install', 'update', 'update'], HOOKS_SEL, {
             plugins: LOCAL_PLUGINS, args: [['--scope', 'local'], ['--scope', to, '--installed-only'], ['--scope', to, '--installed-only']],
             each: (repo) => docsState(repo),
         });
-        assert.strictEqual(steps[0].vars?.[DOCS_KEY], 'local', 'the local install seeded local');
-        assert.strictEqual(steps[1].vars?.[DOCS_KEY], 'git', outAt(outs, 1));
-        assert.ok(!Object.hasOwn(steps[1].local, DOCS_KEY), JSON.stringify(steps[1].local));
+        const moved = stepAt(steps, 1);
+        assert.strictEqual(stepAt(steps, 0).vars?.[DOCS_KEY], 'local', 'the local install seeded local');
+        assert.strictEqual(moved.vars?.[DOCS_KEY], 'git', outAt(outs, 1));
+        assert.ok(!Object.hasOwn(moved.local, DOCS_KEY), JSON.stringify(moved.local));
         assert.match(outAt(outs, 1), new RegExp(`${DOCS_KEY} 'local' -> 'git' \\(the local scope's own seed, reseeded for ${to} scope\\)`), outAt(outs, 1));
-        assert.match(steps[1].ignore, /^!\/docs\/$/m, 'the data root re-includes the docs');
+        assert.match(moved.ignore, /^!\/docs\/$/m, 'the data root re-includes the docs');
         assert.deepStrictEqual(steps[2], steps[1], outAt(outs, 2));
         assert.doesNotMatch(outAt(outs, 2), /reseeded for/, outAt(outs, 2));
     });
@@ -1077,7 +1049,7 @@ for (const to of ['project', 'user'])
 
 test('install-scope: a move off local keeps a docs value the user typed, a --docs-versioning answer and a project ignore rule\'s local', POSIX_ONLY, () =>
 {
-    const typed = seedRun<null, [DocsState, DocsState]>(['install', 'update'], HOOKS_SEL, {
+    const typed = seedRun<null, DocsState>(['install', 'update'], HOOKS_SEL, {
         plugins: LOCAL_PLUGINS, args: [['--scope', 'local'], UPDATE],
         each: (repo, i) =>
         {
@@ -1090,16 +1062,16 @@ test('install-scope: a move off local keeps a docs value the user typed, a --doc
             return docsState(repo);
         },
     });
-    assert.strictEqual(typed.steps[1].local[DOCS_KEY], 'local', outAt(typed.outs, 1));
+    assert.strictEqual(stepAt(typed.steps, 1).local[DOCS_KEY], 'local', outAt(typed.outs, 1));
     assert.doesNotMatch(outAt(typed.outs, 1), /reseeded for/, outAt(typed.outs, 1));
-    const flag = seedRun<null, [DocsState, DocsState]>(['install', 'update'], HOOKS_SEL, { plugins: LOCAL_PLUGINS, args: [['--scope', 'local'], [...UPDATE, '--docs-versioning', 'local']], each: (repo) => docsState(repo) });
-    assert.strictEqual(flag.steps[1].vars?.[DOCS_KEY], 'local', outAt(flag.outs, 1));
+    const flag = seedRun<null, DocsState>(['install', 'update'], HOOKS_SEL, { plugins: LOCAL_PLUGINS, args: [['--scope', 'local'], [...UPDATE, '--docs-versioning', 'local']], each: (repo) => docsState(repo) });
+    assert.strictEqual(stepAt(flag.steps, 1).vars?.[DOCS_KEY], 'local', outAt(flag.outs, 1));
     assert.doesNotMatch(outAt(flag.outs, 1), /reseeded for/, outAt(flag.outs, 1));
-    const hidden = seedRun<null, [DocsState, DocsState]>(['install', 'update'], HOOKS_SEL, {
+    const hidden = seedRun<null, DocsState>(['install', 'update'], HOOKS_SEL, {
         plugins: LOCAL_PLUGINS, args: [['--scope', 'local'], UPDATE],
         prepare: (repo) => fs.writeFileSync(path.join(repo, '.gitignore'), '.alfred/\n'),
         each: (repo) => docsState(repo),
     });
-    assert.strictEqual({ ...hidden.steps[1].vars, ...hidden.steps[1].local }[DOCS_KEY], 'local', outAt(hidden.outs, 1));
+    assert.strictEqual({ ...stepAt(hidden.steps, 1).vars, ...stepAt(hidden.steps, 1).local }[DOCS_KEY], 'local', outAt(hidden.outs, 1));
     assert.doesNotMatch(outAt(hidden.outs, 1), /reseeded for/, outAt(hidden.outs, 1));
 });

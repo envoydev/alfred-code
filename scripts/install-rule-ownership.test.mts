@@ -9,7 +9,7 @@ import test from 'node:test';
 import { SOURCE, CHILD, TOP, at, join, demote, runSteps } from './child-world-fixture.mts';
 import * as nativeRules from './install/native-rules.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 
 const RULE = 'alfred-security';
 const MINE = 'MY OWN RULE TEXT\n';
@@ -20,15 +20,6 @@ const KEPT_LINE = new RegExp(`!! rule kept(, yours)?: (\\.claude/rules/)?${RULE}
 // What a step reads of a rule's two copies; the file as the user wrote it, or null where it is absent.
 interface ChildState { native: string | null; store: string | null }
 const isChildState = (value: unknown): value is ChildState => typeof value === 'object' && value !== null && 'native' in value && 'store' in value;
-
-// One step's answer of a seeded run, and one step's output: a failure where there is none.
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
-const outAt = (outs: readonly string[], index: number): string => stepAt(outs, index);
 
 const claudeRule = (repo: string, name = RULE): string => path.join(repo, '.claude', 'rules', `${name}.md`);
 const storeRule = (repo: string, name = RULE): string => path.join(repo, '.alfred', 'stack', 'rules', `${name}.md`);

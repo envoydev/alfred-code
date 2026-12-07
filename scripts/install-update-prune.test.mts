@@ -4,42 +4,23 @@
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as libraryLib from './install/library.mts';
+import { hashItem } from './install/library.mts';
+import { createReport } from './install/report.mts';
 import * as rt from './install/runtime.mts';
-import * as stampLib from './install/stamp-command.mts';
-import * as wsLib from './install/workspace.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { markLine, valueHash } from './install/stamp-command.mts';
+import { writeWorkspace, setParent, addChild } from './install/workspace.mts';
+import { seedRun, POSIX_ONLY, stepAt as itemAt } from './seed-sandbox.mts';
 
-const require = createRequire(import.meta.url);
-const { hashItem } = libraryLib;
-
-// A settings file and the stamp helpers this file reads; the workspace library's `writeWorkspace` takes no `env` option, which the
-// planted records pass and the library ignores. install/stamp.js and install/workspace.mts have inferred types that do not hold here.
+// A settings file the run wrote, and the plan file's `left_out`: the keys this file reads.
 interface LocalSettings { permissions?: { deny?: string[] }; claudeMdExcludes?: string[]; left_out?: string[]; [key: string]: unknown }
 // What a step of the shared world reads back: each level's tree, deny rows and excludes.
 interface Snap { root: string; child: string; rootDeny: string[]; childDeny: string[]; childExcludes: string[] }
 interface WorldStep { at?: string; act?: string; args?: string[]; seed?: string; before?: (work: string) => void; after?: (work: string) => unknown }
 interface Report { added: number; addedNames: string; updated: number; removed: number; removedNames: string; kept: number; keptNames: string }
-interface StampApi { markLine(file: string, key: string, value: string): boolean; valueHash(text: string): string }
-interface WorkspaceApi
-{
-    writeWorkspace(projectRoot: string, change: (record: unknown) => unknown, options?: { env: Record<string, string> }): { ok: boolean };
-    setParent(record: unknown, parent: string): unknown;
-    addChild(record: unknown, child: string): unknown;
-}
-const stamp = stampLib as unknown as StampApi;
 
-// One step's output of a seeded run, and one step's snapshot of the shared world: a failure where there is none.
-const itemAt = <Item,>(items: readonly Item[], index: number): Item =>
-{
-    const item = items[index];
-    assert.ok(item !== undefined, `entry ${index} exists`);
-    return item;
-};
 const isSnap = (value: unknown): value is Snap => typeof value === 'object' && value !== null && 'root' in value && 'child' in value && 'rootDeny' in value && 'childDeny' in value && 'childExcludes' in value;
 const snapAt = (steps: readonly unknown[], index: number): Snap =>
 {
@@ -47,7 +28,6 @@ const snapAt = (steps: readonly unknown[], index: number): Snap =>
     assert.ok(isSnap(step), `step ${index} read the trees`);
     return step;
 };
-const workspace = wsLib as unknown as WorkspaceApi;
 
 const SEED = path.join(import.meta.dirname, 'install', 'alfred-code.js');
 const CLI = path.join(import.meta.dirname, 'workspace.js');
@@ -72,7 +52,6 @@ const REPORT_START = /^==> report: /;
 const SESSION = '==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up';
 
 const at = (work: string, rel = '.'): string => path.join(work, 'ws', ...(rel === '.' ? [] : rel.split('/')));
-const acct = (work: string): Record<string, string> => ({ CLAUDE_CONFIG_DIR: path.join(work, 'acct'), ALFRED_CODE_WORKSPACE: '1' });
 const lstat = (p: string): fs.Stats | null => { try { return fs.lstatSync(p); } catch { return null; } };
 const read = (p: string): string | null => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
 const json = (p: string): LocalSettings | null => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) as LocalSettings; } catch { return null; } };
@@ -82,7 +61,7 @@ const homeOf = (work: string, rel: string, kind: string): string => (rel === '.'
 const claudeOf = (work: string, rel: string, ...rest: string[]): string => path.join(at(work, rel), '.claude', ...rest);
 const write = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 const lineOf = (text: string, key: string): string => new RegExp(`^${key}: ?(.*)$`, 'm').exec(text)?.[1] ?? '';
-const setLine = (file: string, key: string, fn: (line: string) => string): boolean => stamp.markLine(file, key, fn(lineOf(fs.readFileSync(file, 'utf8'), key)));
+const setLine = (file: string, key: string, fn: (line: string) => string): boolean => markLine(file, key, fn(lineOf(fs.readFileSync(file, 'utf8'), key)));
 const append = (line: string, row: string): string => (line ? `${line},${row}` : row);
 
 function layout(work: string): void
@@ -93,8 +72,8 @@ function layout(work: string): void
 }
 const join = (work: string): void =>
 {
-    assert.ok(workspace.writeWorkspace(at(work, CHILD), (m: unknown) => workspace.setParent(m, '..'), { env: acct(work) }).ok);
-    assert.ok(workspace.writeWorkspace(at(work), (m: unknown) => workspace.addChild(m, CHILD), { env: acct(work) }).ok);
+    assert.ok(writeWorkspace(at(work, CHILD), (record) => setParent(record, '..')).ok);
+    assert.ok(writeWorkspace(at(work), (record) => addChild(record, CHILD)).ok);
 };
 const denyRows = (work: string, rel: string): string[] => (json(claudeOf(work, rel, 'settings.local.json')) || {}).permissions?.deny || [];
 
@@ -120,7 +99,7 @@ function plant(work: string, rel: string): void
     // a stale exclude the ledger records, and one the user wrote by hand
     data.claudeMdExcludes = [...(data.claudeMdExcludes || []), STALE_EXCLUDE, HAND_EXCLUDE];
     write(local, `${JSON.stringify(data, null, 2)}\n`);
-    setLine(file, 'managed-settings', (l: string) => append(l, `settings.local.json:claudeMdExcludes[${stamp.valueHash(STALE_EXCLUDE)}]=${stamp.valueHash(STALE_EXCLUDE)}`));
+    setLine(file, 'managed-settings', (l: string) => append(l, `settings.local.json:claudeMdExcludes[${valueHash(STALE_EXCLUDE)}]=${valueHash(STALE_EXCLUDE)}`));
     // links into the store whose target is gone (a stack link), and one into somewhere else (the user's)
     fs.mkdirSync(claudeOf(work, rel, 'skills'), { recursive: true });
     fs.mkdirSync(claudeOf(work, rel, 'agents'), { recursive: true });
@@ -308,13 +287,13 @@ test('a second update changes nothing', POSIX_ONLY, () =>
 });
 
 // ---- carried in from the earlier reviews: the user's own file is kept, named once, and read the same on every run ----
-const SEAT = 'security-auditor';
+const SEAT = OLD_SEAT;
 const SEAT_TEXT = `---\nname: ${SEAT}\ndescription: mine\n---\nMY OWN SEAT\n`;
 const repoClaude = (repo: string, ...rest: string[]): string => path.join(repo, '.claude', ...rest);
 const dropLines = (repo: string, pattern: RegExp): void => fs.writeFileSync(repoClaude(repo, 'alfred-code.stamp'), fs.readFileSync(repoClaude(repo, 'alfred-code.stamp'), 'utf8').split('\n').filter((l) => !pattern.test(l)).join('\n'));
 const LEDGER_LINES = /^(managed-|workspace-(mcp|wrap))/;
 const stampLine = (repo: string, key: string): string => lineOf(fs.readFileSync(repoClaude(repo, 'alfred-code.stamp'), 'utf8'), key);
-const keptLines = (out: string, pattern: RegExp): string[] => out.split('\n').filter((l) => /agent kept:/.test(l) && pattern.test(l));
+const keptLines = (out: string, name: string): string[] => out.split('\n').filter((l) => /agent kept:/.test(l) && l.includes(name));
 
 test('a user\'s flat seat file whose name: is the seat is kept in a visible home on a plugin stamp, never taken over', POSIX_ONLY, () =>
 {
@@ -324,7 +303,7 @@ test('a user\'s flat seat file whose name: is the seat is kept in a visible home
         {
             if (i !== 0) return null;
             dropLines(repo, /^(managed-|workspace-(mcp|wrap)|library-agents:|links:)/);
-            stamp.markLine(repoClaude(repo, 'alfred-code.stamp'), 'seats-route', 'plugin');
+            markLine(repoClaude(repo, 'alfred-code.stamp'), 'seats-route', 'plugin');
             fs.rmSync(repoClaude(repo, 'agents', SEAT), { recursive: true, force: true });
             write(repoClaude(repo, 'agents', `${SEAT}.md`), SEAT_TEXT);
             return null;
@@ -335,8 +314,8 @@ test('a user\'s flat seat file whose name: is the seat is kept in a visible home
     assert.strictEqual(result.folder, null, 'no folder is written beside it');
     for (const out of outs.slice(1))
     {
-        assert.ok(!/taking over a copy the stamp did not record|agent moved to a folder: security-auditor/.test(out), out);
-        assert.strictEqual(keptLines(out, /security-auditor/).length, 1, out);
+        assert.ok(!out.includes('taking over a copy the stamp did not record') && !out.includes(`agent moved to a folder: ${SEAT}`), out);
+        assert.strictEqual(keptLines(out, SEAT).length, 1, out);
     }
 });
 
@@ -374,7 +353,7 @@ test('a store folder beside a user\'s flat seat file says the kept line once', P
             return null;
         },
     });
-    const lines = keptLines(itemAt(outs, 1), /security-auditor/);
+    const lines = keptLines(itemAt(outs, 1), SEAT);
     assert.strictEqual(lines.length, 1, lines.join('\n'));
 });
 
@@ -404,7 +383,6 @@ test('left_out names no seat for an Agent(alfred-code:<name>) row that is no shi
 
 test('the report line cuts a name list at 8 with ", ..." and leaves out the brackets of an empty one', () =>
 {
-    const { createReport } = require('./install/report.mts') as typeof import('./install/report.mts');
     const report = createReport();
     assert.strictEqual(report.line('.'), 'report: .: added 0, updated 0, removed 0, kept, yours 0');
     for (let i = 1; i <= 9; i++) report.remove('skill', `s${i}`);
@@ -417,7 +395,6 @@ test('the report line cuts a name list at 8 with ", ..." and leaves out the brac
 
 test('the seat deny rows are one report item, listed after the others', () =>
 {
-    const { createReport } = require('./install/report.mts') as typeof import('./install/report.mts');
     const report = createReport();
     for (const seat of ['a', 'b', 'c']) report.remove('deny', seat);
     report.remove('skill', 'old');
@@ -426,7 +403,6 @@ test('the seat deny rows are one report item, listed after the others', () =>
 
 test('a name removed and then added in one run is one updated item', () =>
 {
-    const { createReport } = require('./install/report.mts') as typeof import('./install/report.mts');
     const report = createReport();
     report.remove('rule', 'x');
     report.add('rule', 'x');

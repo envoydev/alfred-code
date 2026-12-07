@@ -11,11 +11,15 @@
 // The plugin copy yields to a copied twin by event and matcher only, never by `--part` (hook-prelude.mts).
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { keyLine, mdFiles, pathGlob, pathsOf, render, RULE_FILES } from './rules-session-read.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./rules-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
+// How a rule is read, shared with rules-summary.mts; re-exported for the installer, lint and the tests that read it here.
+export { keyLine, mdFiles, pathGlob, pathsOf, render, RULE_FILES };
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them. Required inside main only: loading it
 // changes the process, and scripts require this file.
@@ -26,7 +30,7 @@ export const RULE_PARTS = 5;
 // meta/recommendations.json `always.rules`, which the installer locks; lint holds the two lists equal.
 export const LOCKED_RULES = Object.freeze(['alfred-docs-root', 'alfred-interaction', 'alfred-navigation', 'alfred-preferences',
     'alfred-quality-gates', 'alfred-security', 'markdown-docs']);
-export const NO_RULES_SEAT = /^(Explore|Plan)$/;   // the built-in types load no project rule (stage 0, P8)
+const NO_RULES_SEAT = /^(Explore|Plan)$/;   // the built-in types load no project rule (stage 0, P8)
 // The members index a root's start opens part 1 with: a line a child, at most MEMBER_LINES of them and MEMBER_CHARS in all.
 const MEMBER_LINES = 12;
 const MEMBER_CHARS = 1500;
@@ -37,7 +41,6 @@ const UPDATE_HINT = 'Rules not yet in .claude/rules - run /alfred-code:update so
 const SEATS_MOVED = 'The stack\'s agents moved out of the plugin - run /alfred-code:update to link this project\'s picks; until then no alfred-code seat dispatches here.';
 const SEATS_ROUTE_PLUGIN = /^seats-route: plugin$/m;
 const INSTRUCTION_FILES = Object.freeze([['AGENTS.md'], ['CLAUDE.md'], ['.claude', 'AGENTS.md'], ['.claude', 'CLAUDE.md']]);
-export const RULE_FILES = ['.claude', 'rules'];
 
 // A rule as the loader sends it.
 interface Rule
@@ -56,15 +59,8 @@ interface Holder { root: string; ignores: { category: string; name: string }[]; 
 interface RuleSet { project: string | null; hasStore: boolean; always: LoadedRule[]; scoped: LoadedRule[]; natives: string[]; notes: string[]; holders?: Holder[] }
 // What rulesFor reads of the prelude: the installer hands in a stub of these two.
 interface Prelude { checkoutsOf: (start: string) => string[]; INSTALL_RECORDS: string[][] }
-// The members of hook-prelude.mts this file reads.
-interface HookPrelude extends Prelude
-{
-    blockingStdio: () => void;
-    cursorStandDown: (input: object, file: string) => boolean;
-    cursorHost: (input: object) => boolean;
-    safeSession: (id: unknown) => string;
-    standDown: (hook: string, env: NodeJS.ProcessEnv, argv: string[], options: { setUp: boolean }) => boolean;
-}
+// hook-prelude.mts as its own module type: rulesFor needs only its Prelude part, so the installer can hand in a stub.
+type HookPrelude = typeof import('./hook-prelude.mts');
 // The members of the SessionStart, SubagentStart and PreToolUse payloads this file reads.
 interface HookPayload
 {
@@ -75,121 +71,6 @@ interface HookPayload
     conversation_id?: string;
     session_id?: string;
     source?: string;
-}
-
-// What the model is sent of a rule: Claude Code drops the frontmatter and block-level HTML comments, a fenced one
-// kept (code.claude.com/docs/en/memory). Lint check 33 counts the always-on surface with this same function.
-export function render(text: unknown): string
-{
-    const lines = String(text).replace(/\r\n/g, '\n').split('\n');
-    let i = 0;
-    if (lines[0] === '---')
-    {
-        const end = lines.indexOf('---', 1);
-        if (end > 0) i = end + 1;
-    }
-    const out: string[] = [];
-    let fence: string | null = null;
-    let inComment = false;
-    const afterClose = (line: string) => line.slice(line.indexOf('-->') + 3);
-    for (; i < lines.length; i++)
-    {
-        const line = lines[i] ?? '';
-        if (inComment)
-        {
-            if (!line.includes('-->')) continue;
-            inComment = false;
-            if (afterClose(line).trim()) out.push(afterClose(line));
-            continue;
-        }
-        const f = /^\s*(```|~~~)/.exec(line);
-        if (f)
-        {
-            if (!fence) fence = f[1] ?? null;
-            else if (line.trim().startsWith(fence)) fence = null;
-            out.push(line);
-            continue;
-        }
-        if (!fence && /^\s*<!--/.test(line))
-        {
-            if (!line.includes('-->')) inComment = true;
-            else if (afterClose(line).trim()) out.push(afterClose(line));
-            continue;
-        }
-        out.push(line);
-    }
-    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-}
-
-// The frontmatter's `paths:` as a list: an inline `["a", "b"]`, a scalar or `- item` lines; [] when there is none.
-export function pathsOf(text: unknown): string[]
-{
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text));
-    const m = fm && /^paths:[ \t]*(.*)((?:\r?\n[ \t]*-.*)*)/m.exec(fm[1] ?? '');
-    if (!m) return [];
-    const inline = (m[1] ?? '').trim();
-    const list = /^\[(.*)\]$/.exec(inline);
-    const items = !inline ? (m[2] ?? '').split(/\r?\n/).map((l) => l.replace(/^\s*-/, '')) : list ? (list[1] ?? '').match(/"[^"]*"|'[^']*'|[^,]+/g) || [] : [inline];
-    return items.map((s) => s.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
-}
-
-// A glob as an anchored RegExp, the way Claude Code matches a rule's paths: `**/` any folders, a trailing `/**` all below,
-// `*` and `?` within a segment, `[...]` a class, `{a,b}` (nested too) either, a leading `/` the rule's own folder;
-// null on a negation or an unclosed brace or class.
-export function pathGlob(glob: unknown): RegExp | null
-{
-    const g = String(glob).replace(/^\//, '');
-    if (g.startsWith('!')) return null;
-    let depth = 0;
-    let re = '';
-    for (let i = 0; i < g.length;)
-    {
-        if (g.startsWith('**/', i)) { re += '(?:.*/)?'; i += 3; }
-        else if (g.slice(i) === '/**') { re += '/.*'; i = g.length; }
-        else if (g.startsWith('**', i)) { re += '.*'; i += 2; }
-        else if (g[i] === '*') { re += '[^/]*'; i += 1; }
-        else if (g[i] === '?') { re += '[^/]'; i += 1; }
-        else if (g[i] === '[')
-        {
-            const end = g.indexOf(']', i + 2);
-            if (end < 0) return null;
-            re += `[${g.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\')}]`;
-            i = end + 1;
-        }
-        else if (g[i] === '{') { re += '(?:'; depth += 1; i += 1; }
-        else if (g[i] === '}' && depth) { re += ')'; depth -= 1; i += 1; }
-        else if (g[i] === ',' && depth) { re += '|'; i += 1; }
-        else { re += (g[i] ?? '').replace(/[.+^$()|\\\]}]/, (c) => `\\${c}`); i += 1; }
-    }
-    return depth ? null : new RegExp(`^${re}$`);
-}
-
-// The KEY LINE of a rule (card 'Layered native rules', 2026-11-23): its first sentence once the frontmatter, every HTML
-// comment (one over several lines included), the headings and fenced blocks are gone - a sentence ends at '.', '!' or
-// '?' before whitespace or the end, never inside a code span nor before a lowercase word - cut at KEY_LINE_CHARS with ', ...'.
-const KEY_LINE_CHARS = 240;
-const KEY_LINE_TAIL = ', ...';
-export function keyLine(text: unknown): string
-{
-    let body = String(text).replace(/\r\n/g, '\n');
-    const fm = /^---\n[\s\S]*?\n---(?:\n|$)/.exec(body);
-    if (fm) body = body.slice(fm[0].length);
-    body = body.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, '');
-    const prose = body.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n').trim();
-    const flat = (prose.split(/\n\s*\n/)[0] || '').replace(/\s+/g, ' ').trim();
-    let inCode = false;
-    let end = flat.length;
-    for (let i = 0; i < flat.length; i++)
-    {
-        if (flat[i] === '`') inCode = !inCode;
-        else if (!inCode && /[.!?]/.test(flat[i] ?? '') && (i + 1 === flat.length || (flat[i + 1] === ' ' && !/[a-z]/.test(flat[i + 2] || ''))))
-        { end = i + 1; break; }
-    }
-    const sentence = flat.slice(0, end);
-    if (sentence.length <= KEY_LINE_CHARS) return sentence;
-    const room = KEY_LINE_CHARS - KEY_LINE_TAIL.length;
-    const cut = sentence.lastIndexOf(' ', room);
-    return `${sentence.slice(0, cut > 0 ? cut : room).replace(/[,;:\s-]+$/, '')}${KEY_LINE_TAIL}`;
 }
 
 const opening = (k: number, n: number) => `Project rules, part ${k} of ${n} - binding instructions for this project`;
@@ -263,7 +144,6 @@ const RULES = ['.alfred', 'stack', 'rules'];
 const STAMP = ['.claude', 'alfred-code.stamp'];
 const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 const isFile = (p: string) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
-export const mdFiles = (dir: string) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith('.md') && isFile(path.join(dir, f))).sort(); } catch { return []; } };
 const posix = (from: string, to: string) => path.relative(from, to).split(path.sep).join('/');
 
 // The child folders of a workspace root's record that are folders and whose own record points back at this root (hop rule N1),
@@ -331,7 +211,7 @@ function projectOf(start: string, prelude: Prelude | null): string | null
     const roots = prelude.checkoutsOf(start);
     const found = roots.find((d) => isDir(path.join(d, '.alfred')));
     if (found || roots.some((d) => prelude.INSTALL_RECORDS.some((r) => fs.existsSync(path.join(d, '.claude', ...r))))) return found || null;
-    const home = (require('node:os') as typeof import('node:os')).homedir();
+    const home = os.homedir();
     for (let at = path.dirname(roots[roots.length - 1] as string); at !== path.dirname(at) && at !== home; at = path.dirname(at))
     {
         if (!fs.existsSync(path.join(at, ...STAMP))) continue;
@@ -463,8 +343,8 @@ export function main(argv: string[] = process.argv, env: NodeJS.ProcessEnv = pro
     process.stdout.write(JSON.stringify(cursor ? { additional_context: text } : { hookSpecificOutput: { hookEventName: kind, additionalContext: text } }));
 }
 
-// main starts after this module has finished evaluating: the PreToolUse branch loads rules-summary.mts, which requires this module back,
-// and an ES module still evaluating cannot be required (ERR_REQUIRE_CYCLE_MODULE). A throw outside the fail-open try is an unhandled
+// main starts after this module has finished evaluating, so a module main loads may require this one: an ES module still
+// evaluating cannot be required (ERR_REQUIRE_CYCLE_MODULE). A throw outside the fail-open try is an unhandled
 // rejection - the stack on stderr, exit 1, as the uncaught throw it was. runGuard awaits `ran`, so an exit inside it is still its verdict.
 export let ran: Promise<void> | undefined;
 if (IS_MAIN) ran = Promise.resolve().then(() =>

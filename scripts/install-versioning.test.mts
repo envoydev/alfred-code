@@ -2,92 +2,25 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import * as copyModule from './install/copy.mts';
-import * as docsModule from './install/docs.mts';
-import * as stampModule from './install/stamp-command.mts';
-import * as effects from './install/versioning/effects.mts';
-import * as rankModule from './install/versioning/rank.mts';
-import * as seedSandbox from './seed-sandbox.mts';
+import * as copy from './install/copy.mts';
+import * as docs from './install/docs.mts';
+import type { Advice } from './install/docs.mts';
+import * as stampLib from './install/stamp-command.mts';
+import { effectiveVersioning } from './install/versioning/effects.mts';
+import { rankVersioning, seedLeaves, chainAnswers } from './install/versioning/rank.mts';
+import * as ws from './install/workspace.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
-
-// The JavaScript modules whose inferred types do not hold here (a default of `{}` reads as the only shape, a `log` default as the
-// only shape of one) and the rank module, which types an answer as the seed rule's advice where the table passes a plain flag
-// or an undefined chain: the members this file uses.
-interface Advice { value: string; firm: boolean }
-interface RankInput
-{
-    flag?: string; carry?: string; reseed?: string; own?: string; firm?: Advice; chain?: string | undefined; linked?: boolean;
-}
-interface LeavesInput
-{
-    value: string; atLedgerHash: boolean; answeredEnv: string[]; firm: boolean; chain: string | undefined; linked: boolean; heldElsewhere?: boolean; noRepo?: boolean;
-}
-interface RankApi
-{
-    rankVersioning(input: RankInput): { value: string; source: string };
-    seedLeaves(input: LeavesInput): boolean;
-    chainAnswers(input: { chain: string | undefined; advice: Advice }): string | undefined;
-}
-interface DocsApi
-{
-    docsVersioningAdvice(input: { projectRoot: string; docsPath: string; git?: { inRepo: () => boolean }; scope?: string; child?: boolean }): Advice;
-    ensureDataIgnore(input: { projectRoot: string; root: string; docsPath: string; mode: string }): string;
-    docsVersioningSeed(input: { projectRoot: string; docsPath: string }): string;
-}
-interface CopyApi
-{
-    resolveDocsVersioning(projectRoot: string, scope: string, options?: { ranked?: boolean; withSource?: boolean }): string | null | { value: string; source: string };
-}
-interface StampApi { valueHash(value: string): string }
-interface Ranking { value: string; source: string; linked: boolean; chain: string | undefined }
-interface RankingInput
-{
-    projectRoot: string; scope: string; docsPath: string; env: Record<string, string>; answeredEnv?: string[]; ledgerRows?: Record<string, string>; advice?: undefined;
-}
-interface EffectsApi { effectiveVersioning(input: RankingInput): Ranking }
-interface WorkspaceApi
-{
-    pruneVersioningSeed(projectRoot: string, options: { env: Record<string, string>; advice: { value?: string; firm: boolean }; answeredEnv: string[]; log: () => void }): { dropped: boolean; kept: string | null };
-    layerHolding(projectRoot: string, key: string, options: { env: Record<string, string> }): [string, string] | undefined;
-}
-interface SeedRunOptions<Result, Step>
-{
-    args?: string[]; env?: Record<string, string> | Record<string, string>[]; each?: (repo: string, step: number) => Step;
-    prepare?: (repo: string) => unknown; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>):
-        { result: Result; out: string; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-const { rankVersioning, seedLeaves, chainAnswers } = rankModule as unknown as RankApi;
-const { effectiveVersioning } = effects as unknown as EffectsApi;
-const docs = docsModule as unknown as DocsApi;
-const copy = copyModule as unknown as CopyApi;
-const stampLib = stampModule as unknown as StampApi;
-const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
-// One step's output or answer of a seeded run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
+type RankInput = Parameters<typeof rankVersioning>[0];
+type RankAdvice = NonNullable<RankInput['firm']>;
+type LeavesInput = Parameters<typeof seedLeaves>[0];
+type Ranking = ReturnType<typeof effectiveVersioning>;
+type RankingInput = Parameters<typeof effectiveVersioning>[0];
 
 const KEY = 'ALFRED_CODE_DOCS_VERSIONING';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-versioning-'));
@@ -105,9 +38,9 @@ const repo = (): string =>
 const put = (root: string, rel: string, text = 'x\n'): void => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const advice = (root: string, docsPath = '.alfred/docs', extra: { scope?: string; child?: boolean } = {}): Advice => docs.docsVersioningAdvice({ projectRoot: root, docsPath, ...extra });
 
-const GIT: Advice = { value: 'git', firm: false };
-const FIRM_LOCAL: Advice = { value: 'local', firm: true };
-const FIRM_GIT: Advice = { value: 'git', firm: true };
+const GIT: RankAdvice = { value: 'git', firm: false };
+const FIRM_LOCAL: RankAdvice = { value: 'local', firm: true };
+const FIRM_GIT: RankAdvice = { value: 'git', firm: true };
 
 const RANK_TABLE: [string, RankInput, string, string][] = [
     ['the flag wins over all', { flag: 'git', carry: 'local', reseed: 'local', own: 'local', firm: FIRM_LOCAL, chain: 'local', linked: true }, 'git', 'flag'],
@@ -177,7 +110,7 @@ test('no repository and local scope are firm local', () =>
 {
     const plain = path.join(TMP, 'plain');
     fs.mkdirSync(plain, { recursive: true });
-    const outside = docs.docsVersioningAdvice({ projectRoot: plain, docsPath: '.alfred/docs', git: { inRepo: () => false } });
+    const outside = docs.docsVersioningAdvice({ projectRoot: plain, docsPath: '.alfred/docs', git: { inRepo: () => false, tracked: () => false, ignored: () => false } });
     assert.deepStrictEqual([outside.value, outside.firm], ['local', true]);
     const scoped = advice(repo(), '.alfred/docs', { scope: 'local', child: true });
     assert.deepStrictEqual([scoped.value, scoped.firm], ['local', true]);
@@ -290,15 +223,17 @@ test('the ledger and the answers come from the project\'s own stamp when the cal
 test('copy.resolveDocsVersioning ranked falls back to the chain; unranked still reads the own value only', () =>
 {
     const at = joined();
-    const before = process.env.ALFRED_CODE_WORKSPACE;
-    process.env.ALFRED_CODE_WORKSPACE = '1';
+    // The ranked read takes the run's environment: the case sets the switch and its own account, never the caller's,
+    // whose settings.json may hold a workspace 0.
+    const before = { ALFRED_CODE_WORKSPACE: process.env.ALFRED_CODE_WORKSPACE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+    Object.assign(process.env, ON);
     try
     {
         assert.strictEqual(copy.resolveDocsVersioning(at.child, 'project'), null);
         assert.strictEqual(copy.resolveDocsVersioning(at.child, 'project', { ranked: true }), 'local');
         assert.deepStrictEqual(copy.resolveDocsVersioning(at.child, 'project', { ranked: true, withSource: true }), { value: 'local', source: 'chain' });
     }
-    finally { if (before === undefined) delete process.env.ALFRED_CODE_WORKSPACE; else process.env.ALFRED_CODE_WORKSPACE = before; }
+    finally { for (const [key, value] of Object.entries(before)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
     const typed = joined({ child: `${KEY}=git\n` });
     assert.strictEqual(copy.resolveDocsVersioning(typed.child, 'project', { ranked: true }), 'git');
     assert.deepStrictEqual(copy.resolveDocsVersioning(typed.child, 'project', { ranked: true, withSource: true }), { value: 'git', source: 'own' });
@@ -311,25 +246,28 @@ test('a seed another layer answers stays the child\'s own, in the ranking and in
     fs.writeFileSync(path.join(at.child, '.claude', 'settings.json'), JSON.stringify({ env: { [KEY]: 'local' } }));
     const got = rank(at, { ledgerRows, answeredEnv: [] });
     assert.deepStrictEqual([got.value, got.source], ['git', 'own'], 'the ranking keeps the line the loader reads first');
-    const kept = (require('./install/workspace.mts') as WorkspaceApi).pruneVersioningSeed(at.child, { env: ON, advice: { firm: false }, answeredEnv: [], log: () => {} });
+    const kept = ws.pruneVersioningSeed(at.child, { env: ON, advice: { firm: false }, answeredEnv: [], log: () => {} });
     assert.deepStrictEqual([kept.dropped, kept.kept], [false, 'git']);
 });
 
 test('layerHolding names the first layer between .variables and the members that holds the key', () =>
 {
-    const ws = require('./install/workspace.mts') as WorkspaceApi;
     const at = joined();
     const acct = path.join(TMP, 'acct');
     fs.mkdirSync(acct, { recursive: true });
-    assert.strictEqual(ws.layerHolding(at.child, KEY, { env: ON }), undefined);
-    assert.deepStrictEqual(ws.layerHolding(at.child, KEY, { env: { ...ON, [KEY]: 'git' } }), ['the run\'s environment', 'git']);
-    fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { [KEY]: 'local' } }));
-    assert.deepStrictEqual(ws.layerHolding(at.child, KEY, { env: ON }), ['account settings', 'local']);
-    fs.writeFileSync(path.join(at.child, '.claude', 'settings.json'), JSON.stringify({ env: { [KEY]: 'git' } }));
-    assert.deepStrictEqual(ws.layerHolding(at.child, KEY, { env: ON }), ['settings.json', 'git']);
-    fs.writeFileSync(path.join(at.child, '.claude', 'settings.json'), '{ not json');
-    assert.strictEqual(ws.layerHolding(at.child, KEY, { env: ON })?.[0], 'account settings', 'a garbage file reads as empty, as the loader reads it');
-    fs.rmSync(acct, { recursive: true, force: true });
+    try
+    {
+        assert.strictEqual(ws.layerHolding(at.child, KEY, { env: ON }), undefined);
+        assert.deepStrictEqual(ws.layerHolding(at.child, KEY, { env: { ...ON, [KEY]: 'git' } }), ['the run\'s environment', 'git']);
+        fs.writeFileSync(path.join(acct, 'settings.json'), JSON.stringify({ env: { [KEY]: 'local' } }));
+        assert.deepStrictEqual(ws.layerHolding(at.child, KEY, { env: ON }), ['account settings', 'local']);
+        fs.writeFileSync(path.join(at.child, '.claude', 'settings.json'), JSON.stringify({ env: { [KEY]: 'git' } }));
+        assert.deepStrictEqual(ws.layerHolding(at.child, KEY, { env: ON }), ['settings.json', 'git']);
+        fs.writeFileSync(path.join(at.child, '.claude', 'settings.json'), '{ not json');
+        assert.strictEqual(ws.layerHolding(at.child, KEY, { env: ON })?.[0], 'account settings', 'a garbage file reads as empty, as the loader reads it');
+    }
+    // The account every later case ranks with (ON) holds no settings.json again, on a failing path too.
+    finally { fs.rmSync(acct, { recursive: true, force: true }); }
 });
 
 // An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source,
@@ -372,11 +310,10 @@ test('a failed advice read says no docs versioning is seeded this run and that t
 // P7 (parked fixes): the remover reads the line as the ranking does, so `Local` over a `local` ledger row is the seed in both.
 test('the remover and the ranking agree on a seed typed with another case', () =>
 {
-    const ws = require('./install/workspace.mts') as WorkspaceApi;
     const stamp = `sha: x\nmanaged-env: .variables:${KEY}=${stampLib.valueHash('local')}\n`;
     const at = joined({ root: `${KEY}=git\n`, child: `${KEY}=Local\n`, childStamp: stamp });
-    assert.strictEqual(rank(at, { advice: undefined }).source, 'chain', 'the ranking takes the line for the seed');
-    const result = ws.pruneVersioningSeed(at.child, { env: ON, advice: { value: 'local', firm: false }, answeredEnv: [], log: () => {} });
+    assert.strictEqual(rank(at).source, 'chain', 'the ranking takes the line for the seed');
+    const result = ws.pruneVersioningSeed(at.child, { env: ON, advice: { firm: false }, answeredEnv: [], log: () => {} });
     assert.deepStrictEqual([result.dropped, result.kept], [true, null], 'the remover does the same');
     assert.doesNotMatch(fs.readFileSync(path.join(at.child, '.alfred', '.variables'), 'utf8'), /ALFRED_CODE_DOCS_VERSIONING/);
 });
@@ -430,5 +367,5 @@ test('chainAnswers: the chain answers unless the child holds a firm answer that 
     assert.strictEqual(chainAnswers({ chain: 'local', advice: { value: 'git', firm: false } }), 'local');
     assert.strictEqual(chainAnswers({ chain: 'local', advice: { value: 'local', firm: true } }), 'local');
     assert.strictEqual(chainAnswers({ chain: 'git', advice: { value: 'local', firm: true } }), undefined);
-    assert.strictEqual(chainAnswers({ chain: undefined, advice: { value: 'local', firm: true } }), undefined);
+    assert.strictEqual(chainAnswers({ advice: { value: 'local', firm: true } }), undefined);
 });

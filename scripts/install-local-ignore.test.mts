@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import * as seedSandbox from './seed-sandbox.mts';
 import * as dataRoot from '../stack/mcp/data-root.mts';
 import { OWN_COMMENT } from './git-hygiene-command.mts';
+import { outAt, present, stepAt } from './seed-sandbox.mts';
 
 // seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
 interface SeedRunOptions<Result, Step>
@@ -25,26 +26,6 @@ interface SeedSandbox
 }
 const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
 const { CLAUDE_IGNORE } = dataRoot;
-
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what = 'the value'): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
-// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
 
 const SEL = 'skill csharp\nrule markdown-docs\n';
 // The docs versioning is named: at local scope the seed becomes `local` only with the default-scope change beside this one.

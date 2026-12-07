@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { ROW } from './library-check/constants.mts';
 import { layoutRows } from './library-check/layout-rows.mts';
 import type { LayoutFacts, RuleFacts } from './library-check/layout-rows.mts';
-import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
+import { POSIX_ONLY, seedRun, outAt } from './seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -138,13 +138,6 @@ test('link-dangling: a link into the store whose target is gone fails; one to an
     assert.equal(r.code, 1);
 });
 
-// One step's output of a run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
 const addStoreLink = (repo: string, name: string, { record = false }: { record?: boolean } = {}): void =>
 {
     fs.mkdirSync(at(repo, '.alfred', 'stack', 'skills', name));

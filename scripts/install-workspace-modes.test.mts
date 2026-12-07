@@ -7,55 +7,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as layoutModule from '../stack/hooks/layout.mts';
+import * as layout from '../stack/hooks/layout.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
-import * as modesModule from './install/modes.mts';
-import * as settingsModule from './install/settings.mts';
-import * as stampModule from './install/stamp-command.mts';
-import * as wsModule from './install/workspace.mts';
+import * as modes from './install/modes.mts';
+import { applyEnv } from './install/settings.mts';
+import * as stampLib from './install/stamp-command.mts';
+import * as wsLib from './install/workspace.mts';
 import { realLong } from './test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { present as textHeld } from './seed-sandbox.mts';
 
 isolateHookSuite();
 
-// The JavaScript modules whose inferred types do not hold here (a default of `null` or `{}` reads as the only shape, a `log` default
-// as the only shape of one): the members this file uses.
 type Env = Record<string, string>;
-type Log = (line: string) => unknown;
-interface Carry { updates: Record<string, string>; rels: string; writeEnv: Env; autoRunFrom: string | null }
-interface LayoutApi { variablesOf(projectRoot: string, options?: { env?: Env }): { values: Record<string, string | undefined> } }
-interface ModesApi { refresh(options: { projectRoot: string; configDir: string; log: Log }): unknown }
-interface StampApi { valueHash(value: string): string }
-interface SettingsApi
-{
-    applyEnv(env: Env, options: { catalog: unknown[]; migrations: Record<string, unknown[]>; autoCompact: { value: string }; chain: { values: Env; ignored: unknown }; log: Log }): unknown;
-}
-interface WorkspaceApi
-{
-    chainModes(projectRoot: string, options: { env: Env }): Set<string>;
-    chainValues(projectRoot: string, options: { env: Env }): Env;
-    pruneChained(projectRoot: string, options: { env: Env; log: Log; seeds?: boolean }): { own: string[]; dropped: string[] };
-    chain(projectRoot: string, options: { env: Env }): { members: unknown[] };
-    envPlan(options: {
-        workspace: { on: boolean; members: unknown[]; ignores: unknown[] }; args: { action: string; scope: string }; projectRoot: string; env: Env; claudeDir: string; ledger: null;
-    }): { memberEnv: Env; ignored: unknown };
-    keepOnLeave(projectRoot: string, options: { env: Env; log: Log }): { carry: Carry; written: string[]; why?: string };
-    carryModes(projectRoot: string, carry: Carry, options: { log: Log }): string[];
-    locate(projectRoot: string): { lock: string };
-    applyRole(projectRoot: string, role: string, options: { env: Env }): { ok: boolean; code?: number; lines: string[] };
-    releaseChildren(options: { projectRoot: string; env: Env; log: Log }): string[];
-}
-const layout = layoutModule as unknown as LayoutApi;
-const modes = modesModule as unknown as ModesApi;
-const { applyEnv } = settingsModule as unknown as SettingsApi;
-const stampLib = stampModule as unknown as StampApi;
-const wsLib = wsModule as unknown as WorkspaceApi;
-// The text of a file the case reads: a failure where the file is not there.
-const textHeld = (text: string | null): string =>
-{
-    assert.ok(text !== null, 'the file is there');
-    return text;
-};
 
 const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'install-ws-modes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -177,12 +141,15 @@ test('envPlan with --auto-compact on keeps the child\'s own ALFRED_CODE_AUTO_COM
 {
     const at = rootAndChild(modeEnv({ [COMPACT]: '1' }), { stamp: true });
     const child = at('root/child');
-    const plan = wsLib.envPlan({ workspace: { on: true, members: wsLib.chain(child, { env: ON }).members, ignores: [] }, args: { action: 'update', scope: 'project' },
-        projectRoot: child, env: ON, claudeDir: path.join(child, '.claude'), ledger: null });
+    // A linked child's plan reads the members, its scope and its settings files; the rest of the run's context is given empty.
+    const plan = wsLib.envPlan({ workspace: { on: true, parent: null, members: wsLib.chain(child, { env: ON }).members, ignores: [], parentLines: null, ownPrior: null },
+        args: { action: 'update', scope: 'project' }, projectRoot: child, env: ON, claudeDir: path.join(child, '.claude'), ledger: null,
+        configDir: ACCT, source: { dir: TMP }, dataInfo: { root: '.alfred' }, lists: { rules: [] }, log: () => {}, note: () => {} });
+    assert.ok(plan !== null, 'a linked child has an env plan');
     assert.ok(!Object.hasOwn(plan.memberEnv, COMPACT), 'memberEnv reads .variables alone');
     const env = { [COMPACT]: '1' };
     const lines: string[] = [];
-    applyEnv(env, { catalog: [], migrations: { renames: [], reseed: [], retire: [], off: [] }, autoCompact: { value: '1' }, chain: { values: plan.memberEnv, ignored: plan.ignored }, log: (l) => lines.push(l) });
+    applyEnv(env, { catalog: [], migrations: { renames: [], reseed: [], retired: [] }, autoCompact: { value: '1' }, chain: { values: plan.memberEnv, ignored: plan.ignored }, log: (l) => lines.push(l) });
     assert.strictEqual(env[COMPACT], '1');
     assert.ok(!lines.some((l) => /comes from the workspace/.test(l)), lines.join('\n'));
 });
@@ -267,7 +234,8 @@ test('a locked leave leaves the child\'s mode file as it was and logs no carry l
     const at = rootAndChild(modeEnv({ [LEVEL]: '90', [AUTO_RUN]: '1' }), { local: `${JSON.stringify({ env: { [SCORING]: '1' } }, null, 2)}\n` });
     const [root, child] = [at('root'), at('root/child')];
     const before = textOf(modeFileOf(child));
-    const lock = wsLib.locate(root).lock;
+    const { lock } = wsLib.locate(root);
+    assert.ok(lock !== undefined, 'the root has a workspace lock');
     fs.writeFileSync(lock, '');
     try
     {

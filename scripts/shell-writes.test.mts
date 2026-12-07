@@ -10,18 +10,17 @@ import test from 'node:test';
 import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 isolateHookSuite();
-const require = createRequire(import.meta.url);
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const shell = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
-const prelude = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+// Imported after isolateHookSuite, never at the top: hook-prelude.mts applies the stack's variables when it loads.
+const shell = await import('../stack/hooks/shell-writes.mts');
+const prelude = await import('../stack/hooks/hook-prelude.mts');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shell-writes-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -31,8 +30,6 @@ const G = 'g' + 'it'; // the running session's own commit guard reads this file'
 // three warm runs): a quadratic parser takes seconds to minutes on these shapes, a linear one a few hundred ms even at
 // a load average of 130.
 const SANITY_MS = 2000;
-// carriedScripts returns an array that also carries the `unread` list the reader left.
-type CarriedScripts = Array<{ text: string; runner?: unknown }> & { unread: Array<{ force?: boolean }> };
 const cpuMs = <T,>(f: () => T) => {
   let r = f();
   let best = Infinity;
@@ -924,7 +921,7 @@ test('gitText: zsh flags, qualifier nests, long heredoc lines, blank runs and pr
 
 test('carriedScripts: an echo with no -e or -E is read both ways - bash prints its backslashes, zsh reads them (gate 12, win)', () => {
   const win = 'touch C:\\alfred\\temp\\projB/f';
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'g12-'));
+  const d = fs.mkdtempSync(path.join(TMP, 'g12-'));
   for (const c of [`echo '${win}' | sh`, `echo '${win}' | tee t.sh >/dev/null && bash t.sh`, `echo '${win}' > t.sh; bash t.sh`, `bash -c "$(echo '${win}')"`]) {
     const texts = shell.carriedScripts(c, { cwd: d }).map((s) => s.text);
     assert.ok(texts.some((t) => t.includes('C:\\alfred\\temp\\projB/f')), `${c}: ${JSON.stringify(texts)}`);
@@ -957,7 +954,7 @@ test('carriedScripts: printf \\c, stderr routed into the pipe, zsh multios, echo
 });
 
 test('carriedScripts: a backslash run, a bound literal or an expansion repeated past the scan budget stays linear and bounded (review 13, 7-9)', () => {
-  const total = (c: string) => { const t0 = Date.now(); const out = shell.carriedScripts(c) as CarriedScripts; return { ms: Date.now() - t0, len: out.reduce((n, s) => n + s.text.length, 0), unread: out.unread.length }; };
+  const total = (c: string) => { const t0 = Date.now(); const out = shell.carriedScripts(c); return { ms: Date.now() - t0, len: out.reduce((n, s) => n + s.text.length, 0), unread: out.unread?.length ?? 0 }; };
   const t0 = Date.now();
   const g = shell.gitText(`sh <<E\n$\n${'\\'.repeat(100000)}\nE\ngit push`, process.cwd());
   assert.ok(Date.now() - t0 < 2000, `a backslash run took ${Date.now() - t0} ms`);
@@ -1101,8 +1098,8 @@ test('review 15, 6: loop names cost the scan budget once', () => {
 });
 test('review 15, 7: a reader failure reaches every consumer as unread', () => {
   const bad = { get cwd(): string { throw new RangeError('the reader broke'); } };
-  const out = shell.carriedScripts('bash -c "git push"', bad) as CarriedScripts;
-  assert.ok(out.unread.length && out.unread.every((u) => u.force), 'the carried entry is forced');
+  const unread = shell.carriedScripts('bash -c "git push"', bad).unread ?? [];
+  assert.ok(unread.length && unread.every((u) => u.force), 'the carried entry is forced');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r15-'));
   const stub = path.join(dir, 'stub.mjs');
   // an ES module's exports cannot be replaced from outside: a load hook appends the reassignment to the module's own source
@@ -1151,6 +1148,21 @@ test('review 16, 3: repeated same-name loops cost linear work', () => {
   assert.ok(g.calls.length <= 1000, `${g.calls.length} calls`);
 });
 test('stage 1 A4: the dead exports are gone', () => {
-  const sw = require('../stack/hooks/shell-writes.mts') as typeof import('../stack/hooks/shell-writes.mts');
-  assert.deepEqual(['anchorer', 'joinContinuations', 'RUNNER_FILE', 'COPY_VERBS'].filter((n) => n in sw), []);
+  assert.deepEqual(['anchorer', 'joinContinuations', 'RUNNER_FILE', 'COPY_VERBS'].filter((n) => n in shell), []);
+});
+
+// A prefix assignment binds the command it leads, and bash expands that command's words BEFORE it: `WT=<dir> cd "$WT"`
+// does not move to <dir>, and `D=<dir> node -e "... '$D/f' ..."` writes no file under <dir>. shellVars leaves a prefix
+// assignment unknown; gitText's callDir and the runtime-script reader must too, or a commit in the project reads as one
+// in a detached scratch checkout and passes ungated.
+test('a prefix assignment is no literal for the words of its own command', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'prefix-'));
+  const scratch = path.join(dir, 'scratch');
+  fs.mkdirSync(scratch);
+  const dirsOf = (c: string) => { const g = shell.gitText(c, dir); return g.calls.map((call) => g.callDir(call)); };
+  assert.deepEqual(dirsOf(`WT=${scratch} cd "$WT" && ${G} commit -m x`), [dir], 'the prefix value is not where the cd goes');
+  assert.deepEqual(dirsOf(`WT=${scratch}; cd "$WT" && ${G} commit -m x`), [scratch], 'a statement assignment is still followed');
+  const raws = (c: string) => shell.scanShell(c, { cwd: dir }).targets.map((t) => t.raw);
+  assert.deepEqual(raws(`D=${scratch} node -e "require('fs').writeFileSync('$D/f', 'x')"`), ['$UNKNOWN_INTERPRETER_WRITE'], 'the prefix value is not the runtime path');
+  assert.deepEqual(raws(`D=${scratch}; node -e "require('fs').writeFileSync('$D/f', 'x')"`), [path.join(scratch, 'f')], 'a statement assignment is still the runtime path');
 });

@@ -538,3 +538,11 @@ test('a copy of the store: the route lead names the runner that reaches a comman
   const lead = (run({ tool_name: 'Bash', tool_input: { command: 'cp .alfred/.sensitive-data /tmp/out' }, cwd: dir, session_id: 'suite' }).stderr.split('\n')).find((line) => line.startsWith('Not asked - take this route instead:')) || '';
   assert.match(lead, /--with-sensitive -- "<command line>"/, lead);
 });
+
+test('SessionStart: a cwd that is not a path is no anchor - the hook ends 0 and no path call throws', () =>
+{
+    const { dir } = project('numeric-cwd');
+    const r = run({ hook_event_name: 'SessionStart', source: 'startup', cwd: 5, session_id: 'suite' }, { CLAUDE_PROJECT_DIR: dir });
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /ERR_INVALID_ARG_TYPE/, 'the numeric cwd reached a path call');
+});

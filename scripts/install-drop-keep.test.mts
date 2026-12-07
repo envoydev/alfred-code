@@ -1,48 +1,16 @@
 // Configure's unpick (`update --installed-only --drop '<kind> <name>'`) deletes only a copy the stack still owns: a skill or
 // seat copy edited since its record, or a project's own seat file, is kept and named, and its record survives the run.
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as seedSandbox from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt, present, stepAt } from './seed-sandbox.mts';
 import * as stamp from './install/stamp-command.mts';
 import * as library from './install/library.mts';
 
-// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; env?: Record<string, string | undefined>; plugins?: string; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; out: string; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
 const { readLedger, readLibrary, readPicked } = stamp;
 const { hashItem } = library;
 
-// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
-// A value the case needs: a failure where it is missing.
-const present = <Value,>(value: Value | null | undefined, what = 'the value'): Value =>
-{
-    assert.ok(value !== null && value !== undefined, `${what} is there`);
-    return value;
-};
 // What a stamp's lines record for the two copies, and the state of both on disk.
 interface Records { skill: string | null; seat: string | null }
 interface CopyState { skill: string | null; seat: string | null; records: Records }
@@ -75,9 +43,9 @@ const KEPT_ONLY = `skill ${OTHER_SKILL}\n`;
 // What the stamp records for the two copies, on either line.
 function recordsOf(repo: string): Records
 {
-    const copies = (readLibrary(stampOf(repo)) || {}) as { skills?: Record<string, string>; agents?: Record<string, string> };
-    const rows = (present(readLedger(stampOf(repo)), 'the stamp holds a ledger').files || {}) as Record<string, string>;
-    return { skill: (copies.skills || {})[SKILL] || rows[`skills/${SKILL}`] || null, seat: (copies.agents || {})[SEAT] || rows[`agents/${SEAT}.md`] || null };
+    const copies = readLibrary(stampOf(repo));
+    const rows: Record<string, string> = present(readLedger(stampOf(repo)), 'the stamp holds a ledger').files ?? {};
+    return { skill: copies?.skills[SKILL] || rows[`skills/${SKILL}`] || null, seat: copies?.agents[SEAT] || rows[`agents/${SEAT}.md`] || null };
 }
 const stateOf = (repo: string): CopyState => ({
     skill: fs.existsSync(skillFile(repo)) ? fs.readFileSync(skillFile(repo), 'utf8') : null,
@@ -161,7 +129,7 @@ for (const route of Object.keys(ROUTES) as (keyof typeof ROUTES)[])
 // copy back off the disk as a pick: the stamp tells the two apart - the record survives and the name left the picks lines.
 const DENY_ROW = `Agent(alfred-code:${SEAT})`;
 const nameOf = (entry: string): string => entry.split('@')[0] ?? entry;
-const pickedNames = (repo: string): Picked => { const picked = (readPicked(stampOf(repo)) || { skills: [], agents: [] }) as Picked; return { skills: picked.skills.map(nameOf), agents: picked.agents.map(nameOf) }; };
+const pickedNames = (repo: string): Picked => { const picked: Picked = readPicked(stampOf(repo)) ?? { skills: [], agents: [] }; return { skills: picked.skills.map(nameOf), agents: picked.agents.map(nameOf) }; };
 const denyRows = (repo: string): string[] => { const file = path.join(repo, '.claude', 'settings.local.json'); return fs.existsSync(file) ? ((JSON.parse(fs.readFileSync(file, 'utf8')) as { permissions?: { deny?: string[] } }).permissions || {}).deny || [] : []; };
 
 for (const route of Object.keys(ROUTES) as (keyof typeof ROUTES)[])

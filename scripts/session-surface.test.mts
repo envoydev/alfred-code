@@ -232,6 +232,17 @@ test('an enabled plugin missing from the cache is a dangling row of its own', ()
     assert.match(nth(flagsOf(fx.run(), 'dangling'), 0).detail, /ghost@envoydev is enabled \(project\) but not in the plugin cache/);
 });
 
+test('a registry row whose spec names no marketplace maps as a plugin of none, never a crash', () =>
+{
+    const fx = install();
+    const cache = path.join(fx.acct, 'plugins', 'cache', 'loose', '1.0.0');
+    write(cache, { 'skills/loose/SKILL.md': skill('loose', 'Use when loose.') });
+    write(fx.acct, { 'plugins/installed_plugins.json': { version: 2, plugins: { loose: [{ scope: 'project', projectPath: fx.proj, installPath: cache, version: '1.0.0' }] } } });
+    write(fx.proj, { '.claude/settings.json': { enabledPlugins: { loose: true } } });
+    const s = fx.run({ withUser: true });
+    assert.ok(rowsAt(s, 'session-start').some((r) => r.listing === 'skill' && /loose:loose$/.test(r.note)), 'its skill is listed');
+});
+
 test("a seat granted a server the install does not run is a dangling cite; a hidden plugin's server is not", () =>
 {
     const server = { command: 'node', args: ['server.js'] };

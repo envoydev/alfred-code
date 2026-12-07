@@ -4447,7 +4447,7 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
   const events = (parsed && parsed.assignEvents) || [];
   const literalAt = (name: string, at: number): string | null => {
     let v = null;
-    for (const e of events) if (e.kind === 'set' && e.name === name && e.at < at) v = /[$`]/.test(String(e.value)) ? null : e.value;
+    for (const e of events) if (e.kind === 'set' && !e.prefix && e.name === name && e.at < at) v = /[$`]/.test(String(e.value)) ? null : e.value;
     return v;
   };
   const resolveCd = (c: Cd): Cd => {

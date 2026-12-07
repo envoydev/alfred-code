@@ -1,41 +1,14 @@
 // A project's own skill under a catalog name gets no copy-route row, and a switch to the plugin route never overwrites it.
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as seedSandbox from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt } from './seed-sandbox.mts';
 import * as stamp from './install/stamp-command.mts';
 import * as library from './install/library.mts';
 
-// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; env?: Record<string, string | undefined>; plugins?: string; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; out: string; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
 const { readLedger } = stamp;
 const { hashItem } = library;
-
-// One step's output of a seeded run, or its answer: a failure where the run has no such step, or the step answered nothing.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly (Step | null | undefined)[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined && step !== null, `step ${index} answered`);
-    return step;
-};
 
 const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 const SKILL = 'csharp';
@@ -50,9 +23,9 @@ const stampOf = (repo: string): string => path.join(repo, '.claude', 'alfred-cod
 const layOwn = (repo: string): void => { fs.mkdirSync(path.dirname(ownFile(repo)), { recursive: true }); fs.writeFileSync(ownFile(repo), OWN_TEXT); };
 const rowOf = (repo: string): string | undefined =>
 {
-    const ledger = readLedger(stampOf(repo)) as { files: Record<string, string> | null } | null;
+    const ledger = readLedger(stampOf(repo));
     assert.ok(ledger !== null, 'the stamp holds a ledger');
-    return (ledger.files || {})[`skills/${SKILL}`];
+    return ledger.files?.[`skills/${SKILL}`];
 };
 const layRow = (repo: string): void =>
 {

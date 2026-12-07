@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import * as rt from './install/runtime.mts';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt } from './seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
 const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
@@ -17,13 +17,6 @@ const PLAN = ['--installed-only', '--print-plan'];
 const ROUTES_LINE = /^plan routes: .*$/m;
 const MEMBER = 'api';
 
-// One step's output of a seeded run: a failure where there is none.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} answered`);
-    return out;
-};
 const routesOf = (out: string): string => { const m = ROUTES_LINE.exec(out); assert.ok(m, `no plan routes line in: ${out}`); return m[0]; };
 const writeShared = (repo: string, value: string): void =>
 {

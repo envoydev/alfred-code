@@ -14,6 +14,7 @@ import type { TestOptions } from 'node:test';
 import GRAPH from '../meta/stack-graph.json' with { type: 'json' };
 import * as libraryLib from './install/library.mts';
 import * as placement from './plugin-placement.mts';
+import { outAt, stepAt } from './seed-sandbox.mts';
 
 // The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`, a
 // default of `[]` as `never[]`): the members this file uses.
@@ -28,19 +29,6 @@ interface SeedSandbox
 }
 // A settings file's keys this file reads.
 interface SettingsFile { permissions?: { deny?: string[] }; env?: Record<string, string> }
-// One step's output or answer of a seeded run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
 const require = createRequire(import.meta.url);
 const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 const { formerCore } = placement;

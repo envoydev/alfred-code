@@ -5,63 +5,28 @@ import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as layoutModule from '../stack/hooks/layout.mts';
+import * as layout from '../stack/hooks/layout.mts';
 import * as memoryDir from './install/memory-dir.mts';
 import * as stamp from './install/stamp-command.mts';
-import { seedRun, POSIX_ONLY, plantOlderRoot } from './seed-sandbox.mts';
+import * as workspace from './install/workspace.mts';
+import { seedRun, POSIX_ONLY, plantOlderRoot, stepAt as nth, stepAt } from './seed-sandbox.mts';
+import { realLong } from './test-paths.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
-
-type Env = Record<string, string | undefined>;
 // What settings.local.json holds that these tests read.
 interface LocalSettings { autoMemoryDirectory?: string; autoMemoryEnabled?: boolean; [key: string]: unknown }
-interface StaleLocal { file: string; dir: string; rootFile: string; rootSets: boolean }
-interface WorkspaceApi
-{
-    writeWorkspace(projectRoot: string, change: (record: unknown) => unknown, options: { env: Env }): { ok: boolean };
-    setParent(record: unknown, parent: string): unknown;
-    addChild(record: unknown, child: string): unknown;
-}
-// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
-interface LayoutApi
-{
-    readDotenv(file: string): { values?: Record<string, string> } | null;
-    docsMemoryDir(root: string, options?: { env: Env }): string;
-    memoryFiles(dir: string): string[];
-    memoryDirsOf(root: string, options: { env: Env; platform: string }): string[];
-    staleLocalMemory(root: string, options: { platform: string; home: string; tracked?: (file: string) => boolean }): StaleLocal | null;
-    staleLocalMemoryFiles(top: string, options: { platform: string; home?: string; tracked?: (file: string) => boolean; maxEntries?: number }): { found: StaleLocal[]; cut: boolean };
-}
-const layout = layoutModule as unknown as LayoutApi;
-// An item of a list the test has already shown to be there: the check names the missing one.
-// The result `each` read after a step, which the check asserts is there.
-function stepAt<T>(steps: readonly (T | null | undefined)[], index: number): T
-{
-    const step = steps[index];
-    assert.ok(step !== null && step !== undefined, `the result of step ${index} is there`);
-    return step;
-}
-function nth<T>(list: readonly T[], index: number): T
-{
-    const item = list[index];
-    assert.ok(item !== undefined, `item ${index} of the list exists`);
-    return item;
-}
 
 const SEL = 'rule markdown-docs\n';
-const real = (p: string): string => fs.realpathSync.native(p);
-const memOf = (repo: string, data = '.alfred'): string => path.join(real(repo), ...data.split('/'), 'docs', 'memory');
+const memOf = (repo: string, data = '.alfred'): string => path.join(realLong(repo), ...data.split('/'), 'docs', 'memory');
 const readOr = (f: string): string | null => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
 const json = (f: string): LocalSettings | null => { const t = readOr(f); return t === null ? null : JSON.parse(t); };
 const localOf = (repo: string) => json(path.join(repo, '.claude', 'settings.local.json'));
 const settingsOf = (repo: string): LocalSettings => json(path.join(repo, '.claude', 'settings.json')) || {};
 const stampOf = (repo: string): string => readOr(path.join(repo, '.claude', 'alfred-code.stamp')) || '';
-const modeOf = (repo: string): string | undefined => ((layout.readDotenv(path.join(repo, '.alfred', '.variables')) || {}).values || {}).ALFRED_CODE_MEMORY;
+const modeOf = (repo: string): string | undefined => layout.readDotenv(path.join(repo, '.alfred', '.variables'))?.values.ALFRED_CODE_MEMORY;
 // The stamp's row names the docs memory by its place under the project - `<project>/<data>/docs/memory` - the same on every
 // machine (P3 review finding 1), never this machine's absolute path.
 const rowHash = (want: string): string => crypto.createHash('sha256').update(JSON.stringify(`<project>/${want.split(path.sep).slice(-3).join('/')}`)).digest('hex');
@@ -114,7 +79,6 @@ test('docs: a second update changes nothing', POSIX_ONLY, () =>
 // its own row beside the workspace rows in the same file. The row's place in the stamp is fixed, so a re-run is byte-equal.
 test('docs: a joined child\'s second install leaves its stamp unchanged - the row keeps its place beside the workspace rows', POSIX_ONLY, () =>
 {
-    const ws = require('./install/workspace.mts') as WorkspaceApi;
     const r = seedRun(['install', 'install', 'install'], SEL, {
         args: [['--memory', 'docs'], [], []],
         cwds: ['repo', 'repo/api', 'repo/api'],
@@ -124,8 +88,8 @@ test('docs: a joined child\'s second install leaves its stamp unchanged - the ro
             const child = path.join(repo, 'api');
             if (i > 0) return { stamp: noDates(stampOf(child)), local: readOr(path.join(child, '.claude', 'settings.local.json')), want: memOf(child) };
             const env = { CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') };
-            assert.ok(ws.writeWorkspace(child, (m) => ws.setParent(m, '..'), { env }).ok);
-            assert.ok(ws.writeWorkspace(repo, (m) => ws.addChild(m, 'api'), { env }).ok);
+            assert.ok(workspace.writeWorkspace(child, (m) => workspace.setParent(m, '..'), { env }).ok);
+            assert.ok(workspace.writeWorkspace(repo, (m) => workspace.addChild(m, 'api'), { env }).ok);
             return null;
         },
     });
@@ -229,7 +193,7 @@ test('docs: a user value in settings.json is outranked and named once; a re-run 
 
 test('outrankLines: a managed autoMemoryDirectory is named as outranking the row; a settings.json one as outranked', () =>
 {
-    const top = real(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-outrank-')));
+    const top = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-outrank-')));
     try
     {
         const root = path.join(top, 'repo');
@@ -280,7 +244,7 @@ test('R171: an update names an old start-folder settings.local.json and the root
 // With the top's file setting its own key, Claude Code ignores the old one: rootSets, so the advice is to remove it.
 test('R171 review: staleLocalMemory offers no move for a tracked file, a linked .claude, or a folder holding the project or home; rootSets when the top sets its own', POSIX_ONLY, () =>
 {
-    const top = real(fs.mkdtempSync(path.join(os.tmpdir(), 'r171-trust-')));
+    const top = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'r171-trust-')));
     try
     {
         const home = path.join(top, 'home');
@@ -345,7 +309,7 @@ test('R171 review: an update offers no move for a tracked old file, and names a 
 
 test('R171: staleLocalMemoryFiles - win32 finds none; maxEntries 9 / 10 / 11 on a 10-entry tree; maxDepth 6 finds 5 and 6, not 7', () =>
 {
-    const top = real(fs.mkdtempSync(path.join(os.tmpdir(), 'r171-walk-')));
+    const top = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'r171-walk-')));
     try
     {
         assert.deepStrictEqual(layout.staleLocalMemoryFiles(top, { platform: 'win32' }), { found: [], cut: false });
@@ -455,11 +419,11 @@ test('docs: user scope writes the project\'s settings.local.json, never the acco
     assert.ok(!(gone.local && Object.hasOwn(gone.local, 'autoMemoryDirectory')), nth(r.outs, 1));
 });
 
-// The installer's project root is always the git top level (alfred-code.js, rt.gitRoot), so a same-repo child cannot be
-// installed through the seed: its half of OD5 is driven through gate and step over a hand-made layout.
+// The installer's project root is always the git top level (alfred-code-command.mts main, rt.gitRoot), so a same-repo
+// child cannot be installed through the seed: its half of OD5 is driven through gate and step over a hand-made layout.
 function sameRepoChild()
 {
-    const top = real(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-share-')));
+    const top = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-share-')));
     const parent = path.join(top, 'ws');
     const child = path.join(parent, 'api');
     fs.mkdirSync(child, { recursive: true });
@@ -483,7 +447,7 @@ function sameRepoChild()
 }
 
 // A place as the installer's lines show it: home-relative when it sits under the home folder (a temp dir under HOME).
-const homeShown = (p: string): string => { const rel = path.relative(fs.realpathSync.native(os.homedir()), p); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.split(path.sep).join('/')}` : p; };
+const homeShown = (p: string): string => { const rel = path.relative(realLong(os.homedir()), p); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.split(path.sep).join('/')}` : p; };
 test('docs: a same-repo workspace child sharing its parent\'s docs memory - no write, no !! line, no stamp row; a re-run changes nothing', { skip: process.platform === 'win32' && 'win32 reads the start folder\'s file - the child takes its own row' }, () =>
 {
     const t = sameRepoChild();
@@ -534,7 +498,7 @@ test('docs: uninstall removes the row and names the memory folder as kept', POSI
 
 // ---- Task 4: the copy (R5) and the attributes file (R10) ------------------------------------------------------------
 // The default place in the sandbox account: <work>/acct/projects/<repo path, every non-alphanumeric as ->/memory.
-const defaultPlace = (repo: string): string => path.join(path.dirname(repo), 'acct', 'projects', real(repo).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
+const defaultPlace = (repo: string): string => path.join(path.dirname(repo), 'acct', 'projects', realLong(repo).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
 const seedMemory = (dir: string, files: Record<string, string | null>): void =>
 {
     fs.mkdirSync(dir, { recursive: true });
@@ -547,10 +511,8 @@ const seedMemory = (dir: string, files: Record<string, string | null>): void =>
 const mtimeOf = (f: string): number => fs.statSync(f).mtimeMs;
 const ATTR = (repo: string): string => path.join(repo, '.alfred', 'docs', 'memory', '.gitattributes');
 
-// Final review (2026-11-10, Critical): a refactor changed warnUnignoredLocal to (root, file, { rt, log }) while memory-dir.mts
-// called it as (ctx, file), so every --memory docs run that created settings.local.json threw inside the row check and
-// reported a failed step. The row step creates the file in a repo that does not ignore it: the row lands, the !! line names
-// the file, and no step fails.
+// The row step creates settings.local.json in a repo that does not ignore it: the row lands, the !! line names the file,
+// and no step fails.
 test('memory row: --memory docs creating settings.local.json in a repo that does not ignore it warns and fails no step', POSIX_ONLY, () =>
 {
     const r = seedRun(['install', 'update'], SEL, {
@@ -675,7 +637,7 @@ test('copy: without --memory-copy nothing is copied', POSIX_ONLY, () =>
 // may never be the one it makes - the copy waits until a folder is there. Off Windows, and at 200 or under, it copies.
 test('copy: on win32 past 200, no copy until Claude Code has made the folder', () =>
 {
-    const top = real(fs.mkdtempSync(path.join(os.tmpdir(), 'g3-')));
+    const top = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'g3-')));
     const configDir = path.join(top, 'acct');
     const projects = path.join(configDir, 'projects');
     const from = path.join(top, 'old-memory');
@@ -789,7 +751,7 @@ test('attributes: git status shows memory/ under git and not under local', POSIX
 
 test('R10: two branches each adding a line to MEMORY.md merge clean', () =>
 {
-    const repo = real(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-r10-')));
+    const repo = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'mem-r10-')));
     const g = (...a: string[]): string => git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a);
     try
     {

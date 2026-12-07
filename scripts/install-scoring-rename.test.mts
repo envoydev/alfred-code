@@ -6,44 +6,15 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
-import * as layout from '../stack/hooks/layout.mts';
-import * as seedSandbox from './seed-sandbox.mts';
+import { variablesOf } from '../stack/hooks/layout.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 
-// The JavaScript modules whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
 type Json = ReturnType<typeof JSON.parse>;
 // What the `each` callbacks answer at the second step: the loader's values and the three files' texts, the two settings files, the tracked file's bytes.
 interface Held { values: Record<string, string | undefined>; texts: string[] }
 interface Settings { shared: Json; local: Json }
 interface Tracked { bytes: Buffer; localEnv: Json; value: string | undefined }
-interface SeedRunOptions<Result, Step>
-{
-    plugins?: string; args?: string[][]; prepare?: (repo: string, work: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>):
-        { result: Result; out: string; outs: string[]; steps: Step[]; codes: number[] };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
-interface LayoutApi { variablesOf(projectRoot: string, options?: { env?: Record<string, string>; layers?: string }): { values: Record<string, string | undefined> } }
-const { variablesOf } = layout as unknown as LayoutApi;
-// One step's output or answer of a run: a failure where the run has no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const stepAt = <Step,>(steps: readonly Step[], index: number): Step =>
-{
-    const step = steps[index];
-    assert.ok(step !== undefined, `step ${index} answered`);
-    return step;
-};
 
 const SEL = 'skill markdown-style\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'local', enabled: true }]);

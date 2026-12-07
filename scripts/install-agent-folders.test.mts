@@ -338,6 +338,34 @@ test('apply: a stack-to-stack rewrite does not say the folder is hidden now', ()
     assert.doesNotMatch(line, /hidden now/);
 });
 
+test('apply: a second pass whose rewrite fails says no link-homes line', ROOT_FREE, () =>
+{
+    const root = project();
+    put(root, '.claude/.gitignore', CLAUDE_IGNORE);
+    const file = path.join(root, '.claude', '.gitignore');
+    fs.chmodSync(file, 0o444);
+    let result: ReturnType<typeof run> | undefined;
+    try { result = run(root, { scope: 'project', versioning: 'local', second: true }); }
+    finally { fs.chmodSync(file, 0o644); }
+    assert.ok(result.lines.some((l) => l.startsWith('  !! .claude/.gitignore could not be written')), result.lines.join('\n'));
+    assert.ok(!result.lines.some((l) => l.includes('link homes')), result.lines.join('\n'));
+    assert.strictEqual(read(root, '.claude', '.gitignore'), CLAUDE_IGNORE);
+});
+
+test('apply: a .gitignore that cannot be read is left as it is with one !! line, never taken for absent', ROOT_FREE, () =>
+{
+    const root = project();
+    put(root, '.claude/.gitignore', '*.log\n');
+    const file = path.join(root, '.claude', '.gitignore');
+    fs.chmodSync(file, 0o200);
+    let result: ReturnType<typeof run> | undefined;
+    try { result = run(root, { scope: 'project', versioning: 'local' }); }
+    finally { fs.chmodSync(file, 0o644); }
+    assert.strictEqual(read(root, '.claude', '.gitignore'), '*.log\n', 'the project\'s file is not overwritten');
+    assert.deepStrictEqual(result.lines.filter((l) => l.includes('.claude/.gitignore')), ['  !! .claude/.gitignore could not be read (EACCES) - it stays as it is; the next run tries again']);
+    assert.deepStrictEqual(result.failed, ['.claude']);
+});
+
 const SEL = 'skill markdown-style\nskill javascript\n';
 const COPY = { ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
 const LOCAL_VERSIONING = ['--scope', 'project', '--docs-versioning', 'local'];

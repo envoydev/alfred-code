@@ -20,7 +20,9 @@ export const EXIT_REFUSED = 2;
 
 export const SOURCE = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-nested-source-'));
 test.after(() => fs.rmSync(SOURCE, { recursive: true, force: true }));
-cleanExport(REPO, SOURCE);
+// cleanExport throws outside a git checkout, and a module that fails to load runs no test.after: remove SOURCE first.
+try { cleanExport(REPO, SOURCE); }
+catch (err) { fs.rmSync(SOURCE, { recursive: true, force: true }); throw err; }
 
 export const hashOf = (file: string): string => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const filesUnder = (dir: string, skip: (file: string) => boolean = () => false): string[] => (!fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>

@@ -10,72 +10,21 @@
 //   8. managed scope is update-only - never installed to, removed from or overridden.
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import { isolateHookSuite } from './hook-test-env.mts';
+import { outAt } from './seed-sandbox.mts';
 
 isolateHookSuite();
 
-const require = createRequire(import.meta.url);
+// Loaded after the isolation above: modules they import read CLAUDE_PROJECT_DIR and ALFRED_CODE_AUTO_COMPACT at load.
+const P = await import('./install/plugins-command.mts');
+const settings = await import('./install/settings.mts');
+const stamp = await import('./install/stamp-command.mts');
+const { itemScopes } = await import('./install/selection.mts');
+const { seedRun, POSIX_ONLY } = await import('./seed-sandbox.mts');
 const ROOT = path.join(import.meta.dirname, '..');
-
-// The JavaScript modules whose inferred types do not hold here (a default of `[]` reads as `never[]`, a `() => {}` hook as the
-// only shape): the members this file uses.
-interface PluginRow { name: string; marketplace: string; version: string; scope: string; enabled: boolean; [key: string]: unknown }
-type CliCall = (argv: string[]) => boolean;
-type IsOn = (spec: string, scope: string) => boolean | undefined;
-interface PluginsApi
-{
-    parsePluginList(json: string, projectRoot: string, options?: { everyScope?: boolean }): PluginRow[];
-    scopesOf(rows: PluginRow[], spec: string): string[];
-    effectiveOn(isOn: IsOn, spec: string): boolean | undefined;
-    withEffective(rows: PluginRow[], isOn: IsOn): PluginRow[];
-    overrideScope(rowScope: string, runScope: string): string;
-    copyRouteStandDown(options: { rows: PluginRow[]; scope: string; isOn: IsOn; cli: CliCall; log?: (line: string) => void }): { scope: string; spec: string }[];
-    updatePlugins(options: { plugins: string[]; scope: string; before: PluginRow[]; rows: PluginRow[]; cli: CliCall; after: PluginRow[] }): unknown;
-    installPlugins(options: { plugins: string[]; scope: string; before: PluginRow[]; rows: PluginRow[]; cli: CliCall; log: (line: string) => void }): unknown;
-    prunedRetired(options: { rows: PluginRow[]; retired: string[]; scope: string; cli: CliCall; log: (line: string) => void }): unknown;
-    moveScoped(options: { plugins: string[]; rows: PluginRow[]; scope: string; scopes: Record<string, string>; cli: CliCall }): unknown[];
-    itemScope(spec: string, installScope: string, scopes: Record<string, string>): string;
-    scopeFor(spec: string, installScope: string, listing: PluginRow[], scopes: Record<string, string>): string;
-}
-interface SettingsApi
-{
-    applyMcpDeny(options: { file: string; add?: string[]; lift?: string[]; log?: (line: string) => void; note?: (note: string) => void }): { added: string[]; lifted: string[] } | null;
-}
-interface StampApi
-{
-    readMcpDenied(file: string): { scope: string; name: string }[];
-    renderStamp(fields: object): string;
-}
-interface ListedItem { name: string; version: string; scope: string }
-interface SelectionApi { itemScopes(listing: ListedItem[]): Record<string, string> }
-interface SeedRunOptions<Result, Step>
-{
-    plugins?: string; args?: string[] | string[][]; scopeDefault?: string; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>):
-        { result: Result; out: string; outs: string[]; steps: Step[]; calls: string[] };
-    POSIX_ONLY: TestOptions;
-}
-// One step's output of a run: a failure where the run had no such step.
-const outAt = (outs: readonly string[], index: number): string =>
-{
-    const out = outs[index];
-    assert.ok(out !== undefined, `step ${index} printed`);
-    return out;
-};
-const P = require('./install/plugins-command.mts') as PluginsApi;
-const settings = require('./install/settings.mts') as SettingsApi;
-const stamp = require('./install/stamp-command.mts') as StampApi;
-const { itemScopes } = require('./install/selection.mts') as SelectionApi;
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 
 function cli(fails: string[] = [])
 {
@@ -111,7 +60,7 @@ test('rule 2: one plugin at several scopes reads its narrowest row - local over 
 test('rule 2: the on/off this project loads is the narrowest settings file that names the plugin', () =>
 {
     const said: Record<string, Record<string, boolean>> = { 'x@envoydev': { user: true, project: false } };
-    const isOn = (spec: string, scope: string) => (said[spec] || {})[scope];
+    const isOn = (spec: string, scope: string | undefined) => (scope === undefined ? undefined : (said[spec] || {})[scope]);
     assert.strictEqual(P.effectiveOn(isOn, 'x@envoydev'), false, 'a project off beats a user on');
     assert.strictEqual(P.effectiveOn(() => undefined, 'x@envoydev'), undefined, 'no file names it');
     const rows = P.withEffective([row('x', 'user'), row('y', 'managed', { enabled: false })], isOn);
@@ -285,7 +234,7 @@ test('rule 5 (MCP): the stamp\'s mcp-denied line round-trips, and a hand-edited 
         fs.writeFileSync(file, 'version: 2.2.2\nmcp-denied: project:macos-control, local:chrome-control, user:x, managed:y, project:../evil\n');
         assert.deepStrictEqual(stamp.readMcpDenied(file), [{ scope: 'project', name: 'macos-control' }, { scope: 'local', name: 'chrome-control' }]);
         assert.deepStrictEqual(stamp.readMcpDenied(path.join(dir, 'none')), []);
-        const base = { sha: 'abc', hooks: [], alwaysRules: [], alwaysMcps: [] };
+        const base = { repoUrl: 'u', ref: 'r', sha: 'abc', version: '1', installed: 'i', action: 'install', scope: 'project', hooks: [], alwaysRules: [] };
         assert.match(stamp.renderStamp({ ...base, mcpDenied: [{ scope: 'project', name: 'macos-control' }] }), /^mcp-denied: project:macos-control$/m);
         assert.doesNotMatch(stamp.renderStamp(base), /mcp-denied/);
     }
