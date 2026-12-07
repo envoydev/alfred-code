@@ -1,11 +1,13 @@
 // fresh-session.mts - the fresh-session ARITHMETIC guard-stop-contract.js and
 // guard-fresh-session-start.js share: the trigger per window tier, which window this session runs
 // in, and what a resume would recover. An ENGINE, copied beside the hooks and never wired (the
-// docs.js / history.js pattern): both hooks require it through __dirname, so the plugin cache and a
+// docs.js / history.js pattern): both hooks require it from their own directory (import.meta.dirname), so the plugin cache and a
 // copied install find it the same way, and model-windows.json is read from beside it.
 // The two copies it replaces were identical, block for block, when they were moved here.
 import fs from 'fs';
 import { createRequire } from 'node:module';
+import os from 'os';
+import path from 'path';
 // Ships beside hook-prelude.mts on both routes (never among the three engines copied alone), so the
 // import is unconditional, the same assumption every other cross-file require here already makes.
 import * as prelude from './hook-prelude.mts';
@@ -67,10 +69,10 @@ export function freshAt(key: unknown, dflt: number): number {
 }
 // The default's seed, and what it reads as when unset or garbage: it fires before compaction in every window of 200K or
 // more, so a session the hook cannot place is never judged against a number past where the harness compacts.
-export const DEFAULT_SEED = 180000;
+const DEFAULT_SEED = 180000;
 export const DEFAULT_AT = freshAt('ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', DEFAULT_SEED);
-// The tier a window belongs to - the one rule the hooks and the installer's auto-compact seeding (settings.mts
-// compactWindowSeeds) both read: 1M and up, 300K and up, 200K and up; under 200K, or unknown, no tier (null).
+// The tier a window belongs to - the one rule the hooks and the auto-compact seeding (compactWindowSeeds below, which
+// mode-settings.mts writeModes calls) both read: 1M and up, 300K and up, 200K and up; under 200K, or unknown, no tier (null).
 export function tierKeyOf(window: unknown): TierKey | null {
   const w = Number(window) || 0;
   return w >= 1000000 ? 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M' : w >= 300000 ? 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K'
@@ -94,7 +96,7 @@ export const FRESH_AT_200K = freshAt('ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', DEFA
 const FRESH_AT = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: FRESH_AT_1M, ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: FRESH_AT_300K, ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: FRESH_AT_200K };
 // COMPACT INSTEAD (the user's rulings, 2026-10-14 and 2026-10-16): ALFRED_CODE_AUTO_COMPACT=1 makes the project compact where
 // it would have been offered a fresh session - the installer seeds each model's autoCompactWindow at its tier's trigger
-// above (settings.mts compactWindowSeeds), and every offer, ask, note and hold reads the gate as OFF: the switch, never a
+// above (compactWindowSeeds), and every offer, ask, note and hold reads the gate as OFF: the switch, never a
 // tier set to 0, is what turns the fresh-session hook off. `0` (the seed) keeps the offers; anything but `1` reads as `0`.
 export const COMPACT_INSTEAD = String(envOf(process.env, 'AUTO_COMPACT') || '').trim() === '1';
 // `0` on all three tiers AND the DEFAULT (the trigger of a session with no tier) is the other whole off switch. The
@@ -196,7 +198,7 @@ export function recordSessionModel(model: unknown): boolean {
     const kept = Object.entries(rows).filter(([, r]) => r && Number.isFinite(Date.parse(r.at || '')))
       .sort(([, a], [, b]) => Date.parse(a.at as string) - Date.parse(b.at as string)).slice(-SAVED_MODELS);
     const file = savedModelsFile();
-    fs.mkdirSync((require('path') as typeof import('path')).dirname(file), { recursive: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(kept), null, 1) + '\n');
     fs.renameSync(tmp, file);
@@ -225,13 +227,14 @@ export function tableWindow(): number | null {
   const id = sessionModelId();
   if (!id) return null;
   let models: Record<string, unknown> = {};
-  try { models = JSON.parse(fs.readFileSync((require('path') as typeof import('path')).join(import.meta.dirname, 'model-windows.json'), 'utf8')).models || {}; } catch { return null; }
+  try { models = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'model-windows.json'), 'utf8')).models || {}; } catch { return null; }
   const key = modelKey(id, Object.keys(models).filter((k) => Number(models[k]) >= 100000));
   return key ? Number(models[key]) : null;
 }
 // The install's own AUTO-COMPACT window, when it is set (code.claude.com/docs/en/model-config, 'Set the auto-compact
 // window': 'how full the context window can get before Claude Code compacts'; settings-reference `autoCompactWindow` /
-// `modelSettings`). Read in the documented order: the environment variable (both spellings the docs use), then each
+// `modelSettings`). Read in the documented order: the environment variable (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the docs'
+// one spelling; `CLAUDE_CODE_AUTOCOMPACT_WINDOW` too, which they do not name), then each
 // settings file from the highest scope down - a `modelSettings` entry for this session's model before that file's
 // top-level key. The top-level key counts in EVERY file, the user's included: the settings reference gives it 'Scope:
 // Any file' and no model limit (re-read 2026-10-14, audit HK03) - the Opus 5 / Fable 5.1 limit on the user file is
@@ -240,15 +243,16 @@ export function tableWindow(): number | null {
 // auto-compact window at the model's own.
 // The configured window and where it came from: `{ n, source, mtimeMs }` - the env name with no mtime, or the settings
 // file with its mtime (the moment the value could first take effect, at the next launch of claude).
+// The env value may carry a k or M suffix (Claude Code 2.1.304 and later: code.claude.com/docs/en/env-vars); a
+// plain number is tokens. The settings value takes no suffix.
+const suffixed = (v: unknown): unknown => { const m = /^(\d+)([kKmM])$/.exec(String(v || '').trim()); return m ? Number(m[1]) * (/[kK]/.test(m[2] as string) ? 1000 : 1000000) : v; };
 export function configuredCompactWindow(): CompactWindow | null {
   const valid = (v: unknown) => { const n = typeof v === 'number' ? v : /^\d+$/.test(String(v || '').trim()) ? parseInt(v as string, 10) : NaN; return n >= 100000 && n <= 1000000 ? n : null; };
   for (const k of ['CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_AUTOCOMPACT_WINDOW']) {
-    const n = valid(process.env[k]);
+    const n = valid(suffixed(process.env[k]));
     if (n) return { n, source: k, mtimeMs: null };
   }
   try {
-    const path = require('path') as typeof import('path');
-    const os = require('os') as typeof import('os');
     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
     const account = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir() || '', '.claude');
     const id = String(sessionModelId() || '').toLowerCase();
@@ -313,7 +317,7 @@ function transcriptHead(): string {
 }
 // When this session started: the transcript's first timestamped row (its first 64KB).
 let _started: number | null | undefined;
-export function sessionStartedAt(): number | null {
+function sessionStartedAt(): number | null {
   if (_started !== undefined) return _started;
   _started = null;
   const m = transcriptHead().match(/"timestamp"\s*:\s*"([^"]+)"/);
@@ -333,7 +337,6 @@ function sessionClearStarted(): boolean {
 // so the Stop offer could not fire before the harness compacted).
 const COMPACT_POINTS_DAYS = 30;
 export function compactPointsFile(write: boolean = false): string {
-  const path = require('path') as typeof import('path');
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   let layout = null;
   try { layout = require('./layout.mts') as typeof import('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
@@ -356,7 +359,7 @@ export function recordCompactPoint(tokens: unknown, model: unknown, { held }: { 
     rows.push({ at: new Date().toISOString(), session: String(payload.session_id || ''), model: String(model).toLowerCase(), tokens: n,
       ...(started ? { started: new Date(started).toISOString() } : {}), ...(held ? { held: true } : {}), cleared: sessionClearStarted() });
     const file = compactPointsFile(true);
-    fs.mkdirSync((require('path') as typeof import('path')).dirname(file), { recursive: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(rows.slice(-40), null, 1) + '\n');
     fs.renameSync(tmp, file);
@@ -367,7 +370,7 @@ export function recordCompactPoint(tokens: unknown, model: unknown, { held }: { 
 }
 // The points that count. A HELD one - a compaction after a 50-minute gap, so perhaps Claude Code's idle compaction
 // (hook-prelude.mts idleByTiming) - counts only once the settle pass found no idle notice after its boundary.
-export function truePoints(): Point[] {
+function truePoints(): Point[] {
   if (!_settleRan) { _settleRan = true; settleCompactPoints(); }
   return readCompactPoints().filter((r) => !r.held);
 }
@@ -388,7 +391,6 @@ export function settleCompactPoints({ now = Date.now(), budgetBytes = SETTLE_BUD
   try {
     const own = String(payload.transcript_path || '');
     const sid = String(payload.session_id || '');
-    const path = require('path') as typeof import('path');
     const byFile: Map<string, Point[]> = new Map();
     for (const r of readCompactPoints()) {
       const at = Date.parse(r.at as string);
@@ -469,7 +471,7 @@ export function settleCompactPoints({ now = Date.now(), budgetBytes = SETTLE_BUD
 // was measured to sit behind the newest before it (14.5 min over the twelve largest transcripts, 2026-10-30) - then one
 // forward read until the newest timestamp passes `toMs` + the slack, or `capBytes`. Only boundary and notice lines parse.
 // `reachedTo`: the newest timestamp the forward read saw, Infinity once it read to the file's end.
-export function readWindow(file: string, fromMs: number, toMs: number, { slackMs = READ_SLACK, capBytes = READ_CAP }: { slackMs?: number, capBytes?: number } = {}): { boundaries: Boundary[], notices: number[], bytes: number, reachedTo: number, capped: boolean } {
+function readWindow(file: string, fromMs: number, toMs: number, { slackMs = READ_SLACK, capBytes = READ_CAP }: { slackMs?: number, capBytes?: number } = {}): { boundaries: Boundary[], notices: number[], bytes: number, reachedTo: number, capped: boolean } {
   const out: { boundaries: Boundary[], notices: number[], bytes: number, reachedTo: number, capped: boolean } = { boundaries: [], notices: [], bytes: 0, reachedTo: NaN, capped: false };
   const TS_RE = /"timestamp"\s*:\s*"([^"]+)"/g;
   const newest = (text: string) => {
@@ -550,7 +552,7 @@ function rowText(o: Row | null | undefined): string {
   const c = o && o.message && o.message.content;
   return typeof c === 'string' ? c : Array.isArray(c) && c[0] && c[0].type === 'text' ? String(c[0].text || '') : '';
 }
-export function compactionFacts({ atBoundary = false }: { atBoundary?: boolean } = {}): { lastReplyAt: number, promptSince: boolean, start: number, preTokens: number, boundaryAt: number, notice: boolean } | null {
+function compactionFacts({ atBoundary = false }: { atBoundary?: boolean } = {}): { lastReplyAt: number, promptSince: boolean, start: number, preTokens: number, boundaryAt: number, notice: boolean } | null {
   const p = String(payload.transcript_path || '');
   if (!p) return null;
   const size = fs.statSync(p).size;
@@ -613,7 +615,7 @@ export function idleCompaction({ atBoundary = false, preTokens }: { atBoundary?:
     return { idle: !!idle, held: !!idle || !Number.isFinite(gapMs) || gapMs >= prelude.IDLE_GAP_MS };
   } catch { return { idle: false, held: false }; }
 }
-export function observedCompaction(): number | null {
+function observedCompaction(): number | null {
   const id = String(sessionModelId() || '').toLowerCase();
   if (!id) return null;
   const cut = Date.now() - COMPACT_POINTS_DAYS * 86400000;
@@ -737,7 +739,7 @@ function readFloor() {
 }
 export function coldFloor(): number | null { readFloor(); return _floor as number | null; }
 // The first reply's usage object (its cached share is reported beside the verdict); null when the floor is unread.
-export function firstUsage(): Usage | null { readFloor(); return _firstUsage as Usage | null; }
+function firstUsage(): Usage | null { readFloor(); return _firstUsage as Usage | null; }
 
 // --- the cache-aware VERDICT: does a fresh session pay back with the prompt cache warm? ---------------------------------
 // Prices in thousandths of the model's input price, held equal to meta/model-prices.json by fresh-verdict.test.mts: a
@@ -809,8 +811,8 @@ function readTtl(tail: number = 64 * 1024): Ttl {
 // HOST ADAPTER below). A host that keeps no such record, or a reply that wrote none, takes the neutral fallback - the
 // explicit setting, else one hour. An explicit hour count overrides on every host, and `0` turns the route off.
 export const AFTER_HOURS_FOLLOW = 'cache';   // the catalog's default word (meta/environment.json): anything not an hour count follows
-export const CACHE_LIFE_MS = Object.freeze({ '1h': 3600000, '5m': 300000 });
-export const IDLE_WAIT_FALLBACK_MS = 3600000;
+const CACHE_LIFE_MS = Object.freeze({ '1h': 3600000, '5m': 300000 });
+const IDLE_WAIT_FALLBACK_MS = 3600000;
 // The knob: a non-negative hour count (decimals work, `0` off) is the user's wait; anything else - unset, 'cache', garbage,
 // a negative - is null, follow the cache.
 export function afterHoursOf(env: Env = process.env): number | null {
@@ -828,7 +830,7 @@ function claudeCodeCacheLife(usage: unknown): number | null {
   if (Number(split.ephemeral_5m_input_tokens) > 0) return CACHE_LIFE_MS['5m'];
   return null;
 }
-export const CACHE_LIFE_READERS: Readonly<Record<string, (usage: unknown) => number | null>> = Object.freeze({ 'claude-code': claudeCodeCacheLife });
+const CACHE_LIFE_READERS: Readonly<Record<string, (usage: unknown) => number | null>> = Object.freeze({ 'claude-code': claudeCodeCacheLife });
 // The host that sent the payload: Cursor by the payload alone (hook-prelude.mts cursorHost, never the environment), else
 // Claude Code. A host this file cannot tell apart reads as Claude Code, whose reader finds no split in a record it did not write.
 export function hostOf(p: Record<string, unknown> = payload): string {
@@ -915,9 +917,9 @@ export function verdictRow(route: string, ctx: number, v: Verdict) {
 // it was written already or the marker cannot be.
 export function verdictProbe(route: string, ctx: number, v: Verdict): ReturnType<typeof verdictRow> | null {
   try {
-    const dir = envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir();
+    const dir = envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir();
     const key = String(payload.session_id || payload.transcript_path || 'nosession').replace(/[^\w-]/g, '_').slice(-80);
-    fs.writeFileSync((require('path') as typeof import('path')).join(dir, `guard-fresh-verdict-${key}-${String(route).replace(/[^\w-]/g, '_')}-${v.pays}`), new Date().toISOString(), { flag: 'wx' });
+    fs.writeFileSync(path.join(dir, `guard-fresh-verdict-${key}-${String(route).replace(/[^\w-]/g, '_')}-${v.pays}`), new Date().toISOString(), { flag: 'wx' });
     if (typeof prelude.sweepStale === 'function') prelude.sweepStale(dir, 'guard-fresh-verdict-');
   } catch { return null; }
   return verdictRow(route, ctx, v);
@@ -938,8 +940,7 @@ export function contextNow(tail: number = 64 * 1024): number {
     const start = Math.max(0, size - tail);
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     const lines = buf.toString('utf8').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       // A compaction boundary ends the read: a usage row above it is the PRE-compaction context, and reading it 12s after
@@ -969,8 +970,7 @@ function transcriptText(from: number = 0, max: number = 512 * 1024): string {
     if (start >= size) return '';
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     return buf.toString('utf8');
   } catch { return ''; }
 }
@@ -988,7 +988,7 @@ export function isTypedTurn(o: { message: { content?: unknown }, isMeta?: boolea
 // answered, and the fresh-session block on the close forced an identical second ask; task-solve's stop asks carry
 // 'Resume in a fresh session', and after 'Implement' the phase Skill call was denied with the same question. The
 // choice is made either way - 'Continue here' included. A Stop hook's own feedback row is no typed prompt. Fail-open.
-export const FRESH_ASK_RE = /(?:fresh session|new session|fresh chat)/i;
+const FRESH_ASK_RE = /(?:fresh session|new session|fresh chat)/i;
 // An AskUserQuestion input that puts the fresh-session choice - the one test every reader of an answered choice makes,
 // the idle ask route's too (review fix pass, run B, M4).
 export const isFreshAsk = (input: unknown): boolean => FRESH_ASK_RE.test(JSON.stringify(input || {}));
@@ -1104,7 +1104,7 @@ export const REOFFER_GROWTH = 1.5;
 // for the tick after it, and a tick hold the Stop has offered over since is released.
 export function stopOfferFile(p: Payload = payload): string {
   const key = String((p && p.transcript_path) || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-fresh-${key}.blocked`;
+  return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-fresh-${key}.blocked`;
 }
 export function stopOfferCtx(p: Payload = payload): number {
   try { return parseInt(fs.readFileSync(stopOfferFile(p), 'utf8'), 10) || 0; } catch { return 0; }

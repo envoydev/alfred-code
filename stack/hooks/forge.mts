@@ -79,7 +79,7 @@ interface ApiCall { method?: unknown; url?: unknown; body?: unknown; bodyHidden?
 interface CurlConfig { words?: string[]; why?: string }
 type ShellCmd = Cmd;
 type ShellWord = CommandWord;
-interface ShellRead { command: string; parsed?: Parsed | null; callDir?(word: { at: number }): string | null | undefined }
+interface ShellRead { command: string; parsed?: Parsed | null; callDir?(call: { at: number, dirs: string[] }): string | null | undefined }
 type ShellResults = ForgeResult[] & { command?: string };
 interface Fed { cmd: ShellCmd; at: number; text: string }
 interface McpOptions { forgeServers?: string[] | undefined; cwd?: string | undefined }
@@ -595,7 +595,7 @@ function classifyShell(c: Compiled, raw: unknown, cwd?: string, pre?: ShellRead 
     const inside = (d: Fed) => span && typeof d.at === 'number' && d.at > span.at && d.at < span.end;
     return fed.filter((d) => d.cmd === cmd || (cmd && d.cmd.elem === cmd.elem && d.cmd.stage < cmd.stage) || inside(d)).map((d) => d.text);
   };
-  const dirOf = (w: ShellWord): string => { try { return (shellRead.callDir && shellRead.callDir({ at: w.at })) || cwd || process.cwd(); } catch { return cwd || process.cwd(); } };
+  const dirOf = (w: ShellWord): string => { try { return (shellRead.callDir && shellRead.callDir({ at: w.at, dirs: [] })) || cwd || process.cwd(); } catch { return cwd || process.cwd(); } };
   for (const w of words) {
     const name = baseName(w.name);
     const argv = (w.argv || []).map(String);
@@ -727,9 +727,9 @@ function classifyMcp(c: Compiled, toolName: string, input: unknown, server: { na
 
 // ---- the one entry -------------------------------------------------------------------------------------------------
 // classify(payload, { lexicon?, forgeServers? }) - a PreToolUse payload (`tool_name`, `tool_input`, `mcp_server`, `cwd`) read as one
-// result: { concept, strength: 'known'|'unknown', transport: 'shell'|'api'|'mcp', change, ref, head, why } plus, on the
-// shell route, `at` / `end` - where the act sits in the (alias-expanded) command. Several acts in one command: the
-// strongest. Not a forge call: null.
+// ForgeResult: { concept, strength: 'known'|'unknown', transport: 'shell'|'api'|'mcp', change, ref, head, branch, why }, `armed`
+// on a merge that lands later, and on the shell route `at` / `end` - where the act sits in the (alias-expanded) command.
+// Several acts in one command: the strongest. Not a forge call: null.
 export function classify(payload: ClassifyPayload | null | undefined, opts: ClassifyOptions = {}): ForgeResult | null {
   if (!payload || typeof payload !== 'object') return null;
   const toolName = String(payload.tool_name || '');
@@ -791,7 +791,7 @@ export function forgeServersOf(root: string, env: NodeJS.ProcessEnv = process.en
 // credential helper (`credential.interactive=false`, git 2.46+; GCM_INTERACTIVE for Git Credential Manager); a stored
 // credential still answers. ssh in batch mode with a connect timeout - appended to the user's own GIT_SSH_COMMAND, and
 // left alone when core.sshCommand carries their key setup (the spawn cap still bounds it).
-export const LS_REMOTE_MS = 6000;
+const LS_REMOTE_MS = 6000;
 export const gitOut = (cwd: string, args: string[], ms = 5000): string | null => {
   const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd, timeout: ms, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true });
   return r.status === 0 ? String(r.stdout || '').trim() : null;
@@ -821,7 +821,7 @@ const tailOf = (line: string): string => {
 };
 // { ok, refs: Map<ref, sha>, reason } - `patterns` narrows the listing (`--heads --tags` by default; a symref answer for HEAD
 // when `symref` is set).
-export function lsRemote(cwd: string, remote: string | null | undefined, patterns: string[] | null = null, opts: LsRemoteOptions = {}): LsRemote {
+function lsRemote(cwd: string, remote: string | null | undefined, patterns: string[] | null = null, opts: LsRemoteOptions = {}): LsRemote {
   if (!remote) return { ok: false, refs: new Map(), reason: 'no remote' };
   // A remote from config that reads as an option (`--upload-pack=...`) is never handed to git.
   if (String(remote || '').startsWith('-')) return { ok: false, refs: new Map(), head: null, reason: 'a remote that reads as an option' };
@@ -848,7 +848,7 @@ export function lsRemote(cwd: string, remote: string | null | undefined, pattern
 // The head of change request `change` on the remote, by the ref each forge publishes it under - GitHub and Gitea
 // refs/pull/<n>/head, GitLab refs/merge-requests/<n>/head. Azure publishes only refs/pull/<n>/merge, a merge commit and
 // not the head, so it is not read. Null when no such ref (or no answer).
-export function changeHead(cwd: string, remote: string | null | undefined, change: unknown): string | null {
+function changeHead(cwd: string, remote: string | null | undefined, change: unknown): string | null {
   if (!/^\d+$/.test(String(change || ''))) return null;
   const want = [`refs/pull/${change}/head`, `refs/merge-requests/${change}/head`];
   const r = lsRemote(cwd, remote, want);
@@ -871,7 +871,7 @@ function tipOf(cwd: string, remote: string | null | undefined, name: string): st
   const r = lsRemote(cwd, remote, [ref]);
   return r.ok && r.refs.has(ref) ? r.refs.get(ref) as string : null;
 }
-export function branchHead(cwd: string, branch: unknown): string | null {
+function branchHead(cwd: string, branch: unknown): string | null {
   const b = branch === '@' ? gitOut(cwd, ['symbolic-ref', '--short', '-q', 'HEAD']) : String(branch || '');
   if (!b || !branchNameOk(b)) return null;
   const own = gitOut(cwd, ['config', `branch.${b}.remote`]);

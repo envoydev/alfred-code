@@ -45,8 +45,10 @@
 // every loss. Ceilings: a git probe past its 5s timeout fails open like every hook here, and a command with more
 // destructive git calls than the scan budget's `gitJudged` reads the rest as one whole-tree discard. A reflog
 // expire, a prune and a gc are not read (complexity stage 1 B6: 0 fires in 442 sessions).
+import { execFileSync } from 'child_process';
 import fs, { existsSync, realpathSync } from 'fs';
 import { createRequire } from 'node:module';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-catastrophic-rm.js', import.meta.url));
@@ -248,7 +250,7 @@ function setAnchors(payload: Payload)
 {
     const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return p ? path.resolve(p) : ''; } };
     const cwd = typeof payload.cwd === 'string' && payload.cwd ? real(payload.cwd) : '';
-    const home = real((require('os') as typeof import('os')).homedir());
+    const home = real(os.homedir());
     const project = process.env.CLAUDE_PROJECT_DIR ? real(process.env.CLAUDE_PROJECT_DIR) : '';
     ANCHORS.cwd = cwd;
     ANCHORS.dirs = [home, project, cwd].filter(Boolean);
@@ -1063,7 +1065,6 @@ function main()
     marketplaceGate(rawCommand);
     marketplaceGate(read.command);
     const losses: Loss[] = [];
-    const { execFileSync } = require('child_process') as typeof import('child_process');
     const budget = reader().newRun().budget;
     const overCap: GitCall[] = []; // the destructive calls past the cap: read conservatively below
     const gitIn = (gitCwd: string): GitRun => (argv) => execFileSync(...gitSafe(argv, { cwd: gitCwd, timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } })).toString();
