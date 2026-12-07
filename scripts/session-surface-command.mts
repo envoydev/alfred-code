@@ -15,18 +15,16 @@
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rulesFor } from '../stack/hooks/rules-session-command.mts';
 import { pluginsRoot } from '../stack/skills/capture-preferences/scripts/plugins-root.mts';
 import { frontmatterOf, frontmatterValue, injectedRuleText, listedTools } from './always-on-surface.mts';
 import { findDuplicates } from './find-duplicate-rules.mts';
 import { scrubbed, strayRoots, strayWrites } from './hook-test-env.mts';
 import { BRAND } from './install/brand.mts';
 import { spawnCommand } from './install/runtime.mts';
-
-const require = createRequire(import.meta.url);
 
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
 type Json = ReturnType<typeof JSON.parse>;
@@ -91,9 +89,7 @@ export interface SurfaceOptions
     configDir?: string | undefined; env?: NodeJS.ProcessEnv; home?: string; inventory?: Inventory; withUser?: boolean; runHooks?: boolean;
     window?: string | number | undefined; listingFraction?: string | number | undefined; model?: string | undefined;
 }
-// The members of the rule loader this file uses: a rule file and its name.
-interface LoaderRule { file: string; name: string }
-interface RulesSessionApi { rulesFor(projectRoot: string): { always: LoaderRule[]; scoped: LoaderRule[] } }
+
 const ENTRY_FILE = fileURLToPath(new URL('./session-surface.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
@@ -139,7 +135,7 @@ const grantedServers = (fm: string): string[] => [...new Set(listedTools(fm).rep
     .filter((t) => t.startsWith('mcp__')).map((t) => `mcp__${t.slice('mcp__'.length).split('__')[0]}`))];
 
 // The names this repo ships, so an installed copy reads as the stack's and anything else as the project's own.
-export function stackInventory(root: string = ROOT): Inventory
+function stackInventory(root: string = ROOT): Inventory
 {
     const names = (dir: string, pick: (file: string) => string): Set<string> => { try { return new Set(fs.readdirSync(dir).map(pick).filter(Boolean)); } catch { return new Set(); } };
     const skills = names(path.join(root, 'stack', 'skills'), (f: string) => f);
@@ -208,10 +204,10 @@ const ownerOfPlugin = (spec: string, inventory: Inventory): string =>
 
 // One enabled plugin's components, from its cache copy and its marketplace entry: the entry may carry every
 // manifest field inline (a marketplace entry is a full manifest), and the default folders load beside them.
-export function pluginComponents(spec: string, account: Account, projectRoot: string): Plugin
+function pluginComponents(spec: string, account: Account, projectRoot: string): Plugin
 {
-    // A spec is `<name>@<marketplace>`; one with no `@` leaves `market` undefined at run time, as it always did.
-    const [name, market] = spec.split('@') as [string, string];
+    // A spec is `<name>@<marketplace>`; one with no `@` reads as a plugin of no marketplace.
+    const [name = '', market = ''] = spec.split('@');
     const registry = readJson(path.join(account.plugins, 'installed_plugins.json')).value || {};
     const rows = ((registry.plugins || {})[spec] || []);
     const here = realOr(projectRoot);
@@ -280,12 +276,12 @@ export function pluginComponents(spec: string, account: Account, projectRoot: st
 // expand, four hops deep, skipping code spans and fenced blocks. The user's own ~/.claude/CLAUDE.md is --with-user's.
 const CLAUDE_FILES = ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md'];
 const AGENTS_FILES = ['AGENTS.md', path.join('.claude', 'AGENTS.md')];
-export function importsOf(text: unknown): string[]
+function importsOf(text: unknown): string[]
 {
     const prose = String(text).replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, '').replace(/`[^`\n]*`/g, '');
     return [...prose.matchAll(/(?:^|\s)@((?:~\/|\.{0,2}\/)?[^\s@`]*[/.][^\s@`]*)/g)].map((m) => (m[1] ?? '').replace(/[.,;:)]+$/, ''));
 }
-export function memoryFiles(projectRoot: string): MemoryFile[]
+function memoryFiles(projectRoot: string): MemoryFile[]
 {
     const chain: string[] = [];
     for (let dir = projectRoot; ; dir = path.dirname(dir))
@@ -523,11 +519,11 @@ export function surface(projectRoot: string, options: SurfaceOptions = {}): Surf
     // The rule loader's own (the store, a workspace root's included); a native file of the same name is counted above.
     try
     {
-        const r = (require('../stack/hooks/rules-session-command.mts') as RulesSessionApi).rulesFor(projectRoot);
+        const loaded = rulesFor(projectRoot);
         const real = fs.realpathSync.native(projectRoot);   // the loader's spelling; Windows expands an 8.3 name the root keeps
-        for (const x of [...r.always, ...r.scoped]) ruleFiles.push({ file: path.join(projectRoot, path.relative(real, x.file)), owner: ruleOwner(x.name), loader: true });
+        for (const x of [...loaded.always, ...loaded.scoped]) ruleFiles.push({ file: path.join(projectRoot, path.relative(real, x.file)), owner: ruleOwner(x.name), loader: true });
     }
-    catch { /* no loader: the native rules alone */ }
+    catch { /* a loader or a root that throws: the native rules alone */ }
     if (options.withUser) walkRules(path.join(account.dir, 'rules'), 'user');
 
     // Skills: the project's copies, the user's own (with --with-user), and every enabled plugin's.
@@ -771,7 +767,7 @@ export function surface(projectRoot: string, options: SurfaceOptions = {}): Surf
     const window = Number(options.window) || 200000;
     const fraction = Number(options.listingFraction) || 0;
     // The fraction is of the window in TOKENS and the harness counts the listing in chars, four to a token:
-    // measured '39 skills, 19901 chars > 8000 budget' at a 200K window and the 0.01 default (CLAUDE.md, 2.1.284).
+    // measured '39 skills, 19901 chars > 8000 budget' at a 200K window and the 0.01 default (AGENTS.md, 2.1.284).
     const listingBudget = fraction ? Math.floor(window * fraction * 4) : null;
     // Lint check 33's cap, read from its one home so the two never disagree.
     const cap = Number((/const ALWAYS_ON_MAX = (\d+);/.exec(readSoft(path.join(ROOT, 'scripts', 'lint-skills.mts')) || '') || [])[1]) || null;
@@ -842,8 +838,8 @@ export function render(s: Surface): string
 export function main(argv: string[]): number
 {
     const arg = (name: string): string | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
-    const valued = new Set(['--config-dir', '--window', '--listing-fraction', '--model']);
-    const positional = argv.filter((a, i) => !a.startsWith('--') && !valued.has(argv[i - 1] as string));
+    const valued = new Set<string | undefined>(['--config-dir', '--window', '--listing-fraction', '--model']);
+    const positional = argv.filter((a, i) => !a.startsWith('--') && !valued.has(argv[i - 1]));
     if (positional.length !== 1)
     {
         console.error('usage: session-surface.js <projectRoot> [--json] [--config-dir <dir>] [--window <n>] [--listing-fraction <f>] [--run-hooks] [--with-user] [--model <id>]');

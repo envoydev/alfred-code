@@ -1,21 +1,23 @@
 // The session status file (the session-status-file design of 2026-10-29): the plan
-// read's one home in history.js (openPlan, entryFor) and session-status.mts, the file a main session keeps under its cwd.
+// read's one home in history-command.mts (openPlan, entryFor) and session-status.mts, the file a main session keeps in its project's data root.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { spawnSync, execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+import * as LAYOUT from '../stack/hooks/layout.mts';
+import * as planStatus from '../stack/hooks/plan-status-command.mts';
+import * as sessionStatus from '../stack/hooks/session-status.mts';
 import { isolateHookSuite, scrubbed, strayRoots, statusAccount } from './hook-test-env.mts';
 const SUITE = isolateHookSuite();
-const require = createRequire(import.meta.url);
 
 type Env = Record<string, string | undefined>;
 type Deps = Record<string, unknown>;
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const history = require(path.join(HOOKS, 'history.js')) as typeof import('../stack/hooks/history.js');
+// Loaded here, after isolateHookSuite: history-command.mts sets the project's variables on process.env as it loads.
+const history = await import('../stack/hooks/history-command.mts');
 
 // The native resolve: a GitHub Windows runner's temp folder sits under an 8.3 short name (`RUNNER~1`), which only the
 // native call expands - git writes a worktree's paths in the long form, and a stub dirKey with no resolve must match them.
@@ -136,17 +138,11 @@ test('entryFor reads the record', () =>
 // --- session-status.mts (plan task 3) -----------------------------------------------------------------------------
 const SLOW_HOST_GIT_TIMEOUT_MS = 30000;
 const STATUS = path.join(HOOKS, 'session-status.mts');
-// session-status.js infers writeStatus's options from their defaults (`{ when? }`, no `deps`, `gate` or `on`) and removeStatus's result
-// without `late`; this states those two, and the rest of the module keeps its inferred types.
-type StatusJs = typeof import('../stack/hooks/session-status.mts');
-interface SessionStatus extends Omit<StatusJs, 'writeStatus' | 'removeStatus'>
-{
-    writeStatus(payload: Deps, fields: Deps, options?: { when?: string; deps?: Deps; gate?: unknown; on?: unknown }): ReturnType<StatusJs['writeStatus']>;
-    removeStatus(root: string, deps: Deps, options?: Deps): ReturnType<StatusJs['removeStatus']> & { late?: number };
-}
-const S = () => require(STATUS) as SessionStatus;
+const S = (): typeof sessionStatus => sessionStatus;
+type RemoveDeps = NonNullable<Parameters<typeof sessionStatus.removeStatus>[1]>;
+type RemoveOptions = Parameters<typeof sessionStatus.removeStatus>[2];
 // removeStatus checks the process's age against the exclude deadline; pinned, so a slow runner never reads 'late' (the Windows VM gate)
-const removeStatus = (root: string, deps: Deps, options?: Deps) => S().removeStatus(root, { uptime: () => 0, ...deps }, options);
+const removeStatus = (root: string, deps: RemoveDeps, options?: RemoveOptions) => S().removeStatus(root, { uptime: () => 0, ...deps }, options);
 const ACCOUNT = statusAccount();   // settings.json enabling alfred-mods: the one thing that opens the status gate
 const HOME = path.join(TMP, 'home');
 fs.mkdirSync(HOME, { recursive: true });
@@ -319,7 +315,7 @@ test('nobody at the terminal reads compact, autoRun false', () =>
 {
     const handWritten = (root: string, tp: string) =>
     {
-        const file = (require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts')).statePath(root, 'approvals', 'APPROVAL', {});
+        const file = LAYOUT.statePath(root, 'approvals', 'APPROVAL', {});
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, 'AUTO - the user is away\n');
         // the user TYPED the words the stamp quotes (audit 2026-10-30 HK-03, hook-prelude.mts autoStampVerified)
@@ -699,7 +695,7 @@ test('T11 probe rows and cost', (t) =>
     assert.strictEqual(failed[0].result, 'failed');
     assert.deepStrictEqual(fs.readdirSync(path.join(bad, '.alfred', 'state', 'sessions')), ['status'], 'no tmp left');
     const ticks = [0, 250];
-    const clock = () => (ticks.length ? ticks.shift() : 250);
+    const clock = () => ticks.shift() ?? 250;
     S().writeStatus({ session_id: 's1', cwd: root, hook_event_name: 'Stop' }, { entry: null, autoRun: true }, { when: 'always', deps: { env: { CLAUDE_CONFIG_DIR: ACCOUNT }, clock } });
     assert.strictEqual(rows().pop().result, 'slow');
     // the worst case: 200 records, a 1MB plan, a 9MB transcript whose only model row is its first line
@@ -917,7 +913,7 @@ test('SYS-03: no worktree listing, no sweep', () =>
     assert.strictEqual(fs.readFileSync(exclude, 'utf8'), pair('a'), 'today\'s behaviour: the unlisted pair stays');
 });
 
-const planStatus = require(path.join(HOOKS, 'plan-status.js')) as typeof import('../stack/hooks/plan-status.js');
+
 const planDir = (root: string, id = 'csv') => { const dir = path.join(root, PLANS, id); fs.mkdirSync(dir, { recursive: true }); return dir; };
 const putStatus = (dir: string, change: (status: Deps) => void = () => {}) => { const s = planStatus.emptyStatus('CSV export', '2026-11-13T10:00Z'); change(s); fs.writeFileSync(path.join(dir, 'status.json'), `${JSON.stringify(s, null, 2)}\n`); };
 
@@ -1084,7 +1080,7 @@ test('a plan call landing between a prompt\'s two reads is kept', () =>
 // --- the reader gate (status-file-root design, Part 2) -----------------------------------------------------------
 // readerOn: the file is written only while alfred-mods or session-inspector is enabled in the merged enabledPlugins;
 // nothing overrides it.
-const LAYOUT = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
+
 let gateSeq = 0;
 const enabled = (key = 'alfred-mods@market', value = true) => ({ enabledPlugins: { [key]: value } });
 function gateSetup()

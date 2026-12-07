@@ -26,7 +26,9 @@ const SESSIONS = '.alfred/state/sessions';
 const forty = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
 // a session where a review ran, kept outside every project tree: a commit receipt needs one since 2026-10-22
 // the user typed 'commit it': a trivial commit needs that word (N01, 2026-11-27)
-const REVIEWED = reviewedTranscript(fs.mkdtempSync(path.join(os.tmpdir(), 'session-scope-reviewed-')), [JSON.stringify({ type: 'user', timestamp: '2026-11-27T09:00:00Z', message: { role: 'user', content: 'commit it' } })]);
+const REVIEWED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'session-scope-reviewed-'));
+test.after(() => fs.rmSync(REVIEWED_DIR, { recursive: true, force: true }));
+const REVIEWED = reviewedTranscript(REVIEWED_DIR, [JSON.stringify({ type: 'user', timestamp: '2026-11-27T09:00:00Z', message: { role: 'user', content: 'commit it' } })]);
 
 function project() {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'session-scope-')));
