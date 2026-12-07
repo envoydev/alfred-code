@@ -3,15 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { isolateHookSuite } from './hook-test-env.mts';
+import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
 
 isolateHookSuite({ ownTmp: true });
 
-const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
@@ -35,6 +33,7 @@ test('the checkpoint review read keeps a merge and the index, reads a brand-new 
         assert.match(flat(skill), /the secret guard reads the files a command names and refuses the call when one holds a credential, its denial naming the file and the masked way to read it; a looped name is never in the command/);
         const blocks = [...((/Feed it the FULL change set([\s\S]*?)Name every file/.exec(skill) || ['', ''])[1] ?? '').matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => (m[1] as string).trim());
         assert.strictEqual(blocks.length, 2, 'the survey block and the per-file block');
+        const [surveyBlock = '', perFileBlock = ''] = blocks;
         for (const b of blocks) assert.doesNotMatch(b, /add -N|reset|while|xargs/);
         const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-review-read-'));
         try
@@ -59,7 +58,7 @@ test('the checkpoint review read keeps a merge and the index, reads a brand-new 
             const mergeHead = path.join(repo, '.git', 'MERGE_HEAD');
             assert.ok(fs.existsSync(mergeHead), 'the fixture is mid-merge');
             const staged = git('diff', '--cached', '--name-status');
-            const survey = execFileSync('sh', ['-c', blocks[0] as string], { cwd: repo, encoding: 'utf8' });
+            const survey = execFileSync('sh', ['-c', surveyBlock], { cwd: repo, encoding: 'utf8' });
             assert.match(survey, /^\+resolved$/m, 'the tracked change is in the review');
             const listed = ['.env', 'brand-new.txt'];
             for (const f of listed) assert.match(survey, new RegExp(`^${f.replace('.', '\\.')}$`, 'm'), `the survey lists ${f}`);
@@ -67,12 +66,16 @@ test('the checkpoint review read keeps a merge and the index, reads a brand-new 
             // on a client at the masker's floor. Swap 1 (2026-11-11): nothing is rewritten. A `--no-index` diff naming a file
             // that holds a credential is refused by name - a comparison's exit status is its own - so that file is printed
             // alone, where the masker covers it, and the rest goes through as written.
-            const unit = ((blocks[1] as string).split(';')[0] as string).trim();
+            const unit = (perFileBlock.split(';')[0] ?? '').trim();
             const perFile = (files: string[]): string => files.map((f) => unit.replace('<file-1>', f)).join('; ');
             const floor = path.join(os.tmpdir(), `sd-review-floor-${process.pid}.jsonl`);
             fs.writeFileSync(floor, JSON.stringify({ type: 'user', entrypoint: 'cli', version: '2.1.322' }) + '\n');
-            const guard = (payload: Record<string, unknown>): { status: number; stdout: string; stderr: string } => (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')], { cwd: repo, encoding: 'utf8',
-                input: JSON.stringify({ tool_name: 'Bash', session_id: 'suite', cwd: repo, transcript_path: floor, ...payload }), env: { ...process.env, CLAUDE_PROJECT_DIR: repo } })) as { status: number; stdout: string; stderr: string };
+            const guard = (payload: Record<string, unknown>): { status: number | null | undefined; stdout: string; stderr: string } =>
+            {
+                const run = legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')], { cwd: repo, encoding: 'utf8',
+                    input: JSON.stringify({ tool_name: 'Bash', session_id: 'suite', cwd: repo, transcript_path: floor, ...payload }), env: { ...process.env, CLAUDE_PROJECT_DIR: repo } }));
+                return { status: run.status, stdout: String(run.stdout), stderr: String(run.stderr) };
+            };
             const refused = guard({ tool_input: { command: perFile(listed) } });
             assert.strictEqual(refused.status, 2, 'the call naming the credential file is refused');
             assert.match(refused.stderr, /--presence ".*\.env"/, 'the denial names the file and the presence read');
@@ -128,7 +131,7 @@ test('no skill or seat text runs a bare jq', () =>
 const asksOf = (text: unknown): { question: string; options: string[] }[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) =>
 {
     const lines = (m[1] as string).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0] as string, options: lines.slice(1).map((l) => (/^- '(.*)'(?: - |$)/.exec(l) || [])[1]).filter(Boolean) as string[] };
+    return { question: lines[0] ?? '', options: lines.slice(1).map((l) => (/^- '(.*)'(?: - |$)/.exec(l) || [])[1]).filter((label): label is string => Boolean(label)) };
 });
 
 // 42951e5b#9: the close ask left the unpushed commit out; the user typed 'commit both and push them' in Other.

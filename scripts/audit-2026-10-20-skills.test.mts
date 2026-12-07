@@ -5,15 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import sharedRules from '../meta/shared-rules.json' with { type: 'json' };
+import { alwaysOnSurface } from './always-on-surface.mts';
 
-const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 
-interface SharedRules
-{
-    rules: Record<string, { owner: { file: string }; sites: unknown[] }>;
-}
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 const body = (rel: string): string => read(rel).replace(/^---\n[\s\S]*?\n---\n/, '');
@@ -126,7 +122,6 @@ test('C22 + C32: capture closes offer the next command here, then after /clear; 
     const impl = flat(read('stack/skills/task-implement/SKILL.md'));
     assert.doesNotMatch(impl, /Run this in a fresh session/);
     assert.match(impl, /offer one where a hook's fresh-session text says it pays back with the cache warm/);
-    const sharedRules: SharedRules = JSON.parse(fs.readFileSync(new URL('../meta/shared-rules.json', import.meta.url), 'utf8'));
     const reg = sharedRules.rules['fresh-option-mark'];
     assert.ok(reg && reg.owner.file === 'stack/skills/task-solve/SKILL.md', 'the shared line is registered, task-solve its owner');
     assert.equal(reg.sites.length, 8, 'every other copy is a site');
@@ -178,7 +173,6 @@ test('C46: the per-item gaps', () =>
 // The always-on budget the clauses above are charged to (lint 33 holds the cap; this holds the track's own share).
 test('the clauses stay inside the always-on budget, and task-solve inside its re-attach cap', () =>
 {
-    const { alwaysOnSurface } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const s = alwaysOnSurface({ rulesDir: path.join(ROOT, 'stack', 'rules'), agentsDir: path.join(ROOT, 'stack', 'agents'), skillsDir: path.join(ROOT, 'stack', 'skills') });
     assert.ok(s.total < 80000, `${s.total}`);
     assert.ok(body('stack/skills/task-solve/SKILL.md').length < 17700, 'task-solve stays under its re-attach cap (I29: 17,700)');

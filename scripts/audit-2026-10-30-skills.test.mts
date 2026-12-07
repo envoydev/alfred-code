@@ -6,9 +6,9 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import sharedRules from '../meta/shared-rules.json' with { type: 'json' };
+import { awarenessRuleText } from './always-on-surface.mts';
 
-const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 
 interface RegistrySite { file: string; marker: string }
@@ -23,7 +23,7 @@ const section = (text: string, heading: string): string =>
     assert.ok(first !== undefined);
     return first;
 };
-const registry = (): Record<string, RegistryEntry> => JSON.parse(read('meta/shared-rules.json')).rules;
+const registry = (): Record<string, RegistryEntry> => sharedRules.rules;
 
 test('SKF-03: no skill names the alfred-architecture rule 3.5.0 removed', () =>
 {
@@ -98,9 +98,9 @@ test('SKF-07: task-solve\'s Modes paragraph is in the reference read first, on e
     assert.ok(sites.includes('stack/skills/task-solve/references/full-spec.md'));
 });
 
-test('SKF-08: a findings-path hand-off reads as the diagnosed bug once the heredoc carries its lines', () =>
+test('SKF-08: a findings-path hand-off reads as the diagnosed bug once the heredoc carries its lines', async () =>
 {
-    const { classify } = require('../stack/skills/task-solve/scripts/spec-check-command.mts') as typeof import('../stack/skills/task-solve/scripts/spec-check-command.mts');
+    const { classify } = await import('../stack/skills/task-solve/scripts/spec-check-command.mts');
     const bare = classify('.alfred/docs/work/diagnoses/orders-sync-disposed.md');
     assert.strictEqual(bare.bug, '', 'the bare path reads bug: no (the defect)');
     assert.strictEqual(bare.sizeFloor, 'trivial');
@@ -166,7 +166,7 @@ test('SKF-13: every cross-folder skill read is a registered exception', () =>
     const names = new Set(fs.readdirSync(dir));
     const re = /(?:\.claude\/skills\/|\.\.\/|(?<![\w.-])skills\/)([a-z0-9-]+)\/((?:references|scripts|assets)\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]|SKILL\.md)/g;
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
-        e.isDirectory() ? walk(path.join(d, e.name)) : /\.(md|js)$/.test(e.name) ? [path.join(d, e.name)] : []);
+        e.isDirectory() ? walk(path.join(d, e.name)) : /\.(md|js|mts)$/.test(e.name) ? [path.join(d, e.name)] : []);
     const seen = new Set<string>();
     for (const f of walk(dir))
     {
@@ -347,9 +347,9 @@ test('SKC-09/10/11: no navigation server, the exclusion clause conditional, the 
     }
 });
 
-test('SKC-14: the three habit stops are ask templates, the recommended option first', () =>
+test('SKC-14: the three habit stops are ask templates, the recommended option first', async () =>
 {
-    const { lintAskTemplates } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
+    const { lintAskTemplates } = await import('./lint-skills.mts');
     for (const [name, first] of [['habits-root-cause', 'Redesign <the part> (Recommended)'], ['habits-execution-strategy', 'Run the trimmed plan (Recommended)'],
         ['dev-log-convert', '<the shape the latest correction implies> (Recommended)']] as const)
     {
@@ -411,9 +411,9 @@ test('RU-01: the imported usage policy recommends a fresh session only where a h
 
 // RU-17: the copy target's fixed sentence named the map even when no map exists; the clause now rides the script's map
 // line, which the rule carries only when the map does, and lint 33 measures the line in place of its slot.
-test('RU-17: the map clause is written only with the map, and the always-on measure counts the line, not its slot', () =>
+test('RU-17: the map clause is written only with the map, and the always-on measure counts the line, not its slot', async () =>
 {
-    const aw = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts') as typeof import('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
+    const aw = await import('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ru17-'));
     try
     {
@@ -429,7 +429,6 @@ test('RU-17: the map clause is written only with the map, and the always-on meas
         assert.match(withMap.text, /^Architecture map: `\.alfred\/docs\/awareness\/ARCHITECTURE-AWARENESS\.md` - only pointed at, never imported: read it by section before a structural change\.$/m);
     }
     finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-    const { awarenessRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     const measured = awarenessRuleText(skill('capture-awareness'));
     assert.doesNotMatch(measured, /<the script's/, 'no slot placeholder is counted');
     assert.ok(measured.includes(aw.MAP_LINE), 'the map line is counted in its slot');

@@ -4,9 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { injectedRuleText } from './always-on-surface.mts';
 
-const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const squash = (s: string): string => s.replace(/\s+/g, ' ');
@@ -97,7 +96,6 @@ test('RU-07: alfred-interaction.md records why the house voice ships at project 
     assert.ok(note, 'the tier note is there');
     assert.match(squash(note), /the answer budget is a rule/);
     assert.match(squash(note), /`preferences\/PERSONAL-PREFERENCES\.md` through `\/capture-preferences`/);
-    const { injectedRuleText } = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     assert.doesNotMatch(injectedRuleText(text), /Tier note/, 'stripped before injection');
 });
 
@@ -121,7 +119,13 @@ test('RU-12: the legacy secret-store name has one home, alfred-security.md', () 
 // .css families now attach it the way they attach the styling rule.
 test('RU-16: angular-repair-agents attaches on every stylesheet family the styling rule names', () =>
 {
-    const globs = (name: string): string[] => JSON.parse((read(`stack/rules/${name}.md`).match(/^paths:\s*(\[.*\])\s*$/m) ?? [])[1] ?? '');
+    const isGlob = (value: unknown): value is string => typeof value === 'string';
+    const globs = (name: string): string[] =>
+    {
+        const parsed: unknown = JSON.parse((read(`stack/rules/${name}.md`).match(/^paths:\s*(\[.*\])\s*$/m) ?? [])[1] ?? '');
+        assert.ok(Array.isArray(parsed) && parsed.every(isGlob), `${name}: paths is a list of globs`);
+        return parsed;
+    };
     const repair = globs('angular-repair-agents');
     for (const g of globs('angular-styling-conventions')) assert.ok(repair.includes(g), `${g} attaches the router too`);
 });

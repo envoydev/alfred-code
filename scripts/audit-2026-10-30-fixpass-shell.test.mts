@@ -13,7 +13,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -21,12 +20,12 @@ import { isolateHookSuite } from './hook-test-env.mts';
 
 isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
-const require = createRequire(import.meta.url);
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 const GUARD = path.join(HOOKS, 'guard-secret-value.js');
-const shell = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
+// Loaded after isolateHookSuite: shell-writes loads the hook prelude, which applies the project's variables to process.env as it loads.
+const shell = await import('../stack/hooks/shell-writes.mts');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fixpass-shell-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
@@ -59,7 +58,8 @@ function fire(dir: string, command: string) {
   let v: 0 | 2 | 'ask' | 'deny' | 'rewrite' = r.status === 2 ? 2 : 0;
   try {
     const o = JSON.parse(r.stdout).hookSpecificOutput || {};
-    if (v === 0 && (o.permissionDecision === 'deny' || o.permissionDecision === 'ask')) v = o.permissionDecision;
+    const decision: unknown = o.permissionDecision;
+    if (v === 0 && (decision === 'deny' || decision === 'ask')) v = decision;
     else if (v === 0 && o.updatedInput) v = 'rewrite';
   } catch { /* no JSON */ }
   return { v, out: `${r.stderr}${r.stdout}`, stdout: r.stdout };
@@ -156,7 +156,7 @@ test('FB 3: an 8,000-pair assignment chain over 8,000 rm operands is judged in s
   const timed = (cmd: string) => { const c0 = process.hrtime.bigint(); const r = fire(dir, cmd); return { r, ms: Number(process.hrtime.bigint() - c0) / 1e6 }; };
   const small = timed(shape(800));
   const { r, ms } = timed(shape(8000));
-  assert.notStrictEqual(r.v, null);
+  assert.strictEqual(r.v, small.r.v, 'the 8,000-pair chain gets the verdict of the 800-pair one');
   // 10.2s on the branch tip before the fix; the bound is a sanity bound only - the work count above is the verdict. A
   // loaded machine slows both runs alike, so the bound scales with the 800-pair run (linear work is about 10x it, the old
   // scan per lookup about 100x); 6.2s was seen with five suites running at once (2026-11-19).

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import repoConfig from '../.claude/kit/repo.json' with { type: 'json' };
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -18,7 +19,7 @@ interface AuditEntry
     notes?: string[];
     checks?: string[];
 }
-const auditMap = (): Record<string, AuditEntry> => JSON.parse(read('.claude/kit/repo.json')).audit;
+const auditMap = (): Record<string, AuditEntry> => repoConfig.audit;
 test('rules T1-1: every repo script a repo skill or the audit map runs exists', () => {
     const sources: [string, string][] = [...walk('.claude/skills').map((rel): [string, string] => [rel, read(rel)]),
         ...Object.entries(auditMap()).map(([kind, e]): [string, string] => [`.claude/kit/repo.json audit.${kind}`, [...(e.notes ?? []), ...(e.checks ?? [])].join('\n')])];

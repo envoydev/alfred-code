@@ -12,7 +12,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -21,17 +20,18 @@ import { isolateHookSuite } from './hook-test-env.mts';
 isolateHookSuite({ ownTmp: true });
 delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
-const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 const GUARD = path.join(HOOKS, 'guard-secret-value.js');
-const shell = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
+// Loaded after isolateHookSuite: shell-writes loads the hook prelude, which applies the project's variables to process.env as it loads.
+const shell = await import('../stack/hooks/shell-writes.mts');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fixpass-gaps-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const HOME = path.join(TMP, 'home');
 fs.mkdirSync(HOME, { recursive: true });
-process.env.CLAUDE_CONFIG_DIR = path.join(HOME, '.claude');
-fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
+const CONFIG_DIR = path.join(HOME, '.claude');
+process.env.CLAUDE_CONFIG_DIR = CONFIG_DIR;
+fs.mkdirSync(CONFIG_DIR, { recursive: true });
 for (const k of Object.keys(process.env))
   if (/^ALFRED_CODE_/.test(k) || k === 'CLAUDE_PLUGIN_ROOT' || k === 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE') delete process.env[k];
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
@@ -180,7 +180,7 @@ test('FC 3: the secret guard reads no script file - a 1MB one a shell runs passe
 
 test('FC 4: a session transcript is no write target - under the config dir\'s projects/ and the payload\'s own transcript_path', () => {
   const dir = project('fc4-');
-  const cfg = process.env.CLAUDE_CONFIG_DIR as string;
+  const cfg = CONFIG_DIR;
   const p = path.join(cfg, 'projects', '-fc4');
   const t = path.join(p, '0000-sess.jsonl');
   const seat = path.join(p, '0000-sess', 'subagents', 'agent-1.jsonl');
@@ -223,7 +223,7 @@ test('FC 4: a session transcript is no write target - under the config dir\'s pr
   }
   for (const [tool, input] of [['Write', { file_path: path.join(p, 'memory', 'x.md'), content: 'x' }],
     ['Write', { file_path: path.join(cfg, 'settings.json'), content: '{}' }],
-    ['Write', { file_path: path.join(dir, 'data', 'rows.jsonl'), content: '{}' }]] as [string, unknown][]) {
+    ['Write', { file_path: path.join(dir, 'data', 'rows.jsonl'), content: '{}' }]] satisfies [string, unknown][]) {
     const r = fire(dir, tool, input);
     assert.strictEqual(r.v, 0, `${tool} ${JSON.stringify(input)}\n${r.out}`);
   }

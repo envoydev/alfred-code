@@ -4,10 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { injectedRuleText } from './always-on-surface.mts';
 
-const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
@@ -60,13 +58,13 @@ test('R3: a code, architecture or git preference is stored and routed to /captur
 // capture's script) without adding it there or in the skill's restatement. Since 2026-10-21 the preferences rule ships
 // fixed and project-code-style.md is gone; since the 2026-10-29 merge alfred-architecture.md is retired into the map line
 // of alfred-awareness.md, so the list is the one rule a capture still writes - the installer still treats the old one as generated.
-test('R4: the markdown carve-out names every generated rule and no shipped one', () =>
+test('R4: the markdown carve-out names every generated rule and no shipped one', async () =>
 {
     const names = '(`alfred-awareness.md`)';
     assert.ok(injected('markdown-docs').includes(names), 'the rule');
     assert.ok(flat(read('stack/skills/markdown-style/SKILL.md')).includes(names), 'the skill restatement');
     assert.ok(!/alfred-architecture/.test(injected('markdown-docs')), 'the retired marker is no generated rule a capture writes');
-    const { RULE_EXCLUDE } = require('./install/selection.mts') as typeof import('./install/selection.mts');
+    const { RULE_EXCLUDE } = await import('./install/selection.mts');
     assert.ok(RULE_EXCLUDE.test('alfred-architecture') && RULE_EXCLUDE.test('alfred-awareness'), 'the installer treats them as generated');
     assert.ok(!RULE_EXCLUDE.test('alfred-preferences'), 'the preferences rule is shipped');
 });

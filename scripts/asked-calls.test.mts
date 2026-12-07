@@ -5,7 +5,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -15,15 +14,10 @@ isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
-const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const asked = require(path.join(HOOKS, 'asked-calls.mts')) as typeof import('../stack/hooks/asked-calls.mts');
-interface Prelude
-{
-    askOrBlock: (payload: Payload, reason: string, options: { env: NodeJS.ProcessEnv; guard: string }) => unknown;
-    blockVerdict: (payload: Payload, reason: string, options: { env: NodeJS.ProcessEnv; guard: string }) => unknown;
-}
-const prelude = require(path.join(HOOKS, 'hook-prelude.mts')) as Prelude;
+// Loaded after the env above: the prelude applies the project's variables to process.env as it loads.
+const asked = await import('../stack/hooks/asked-calls.mts');
+const prelude = await import('../stack/hooks/hook-prelude.mts');
 const DECLINED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
 const REASON = 'rewriting or deleting a shared branch (main/master/develop) is forbidden - run it yourself if you meant it.';
 
@@ -35,7 +29,7 @@ interface Scratch
     result: (id: string, text: string, isError: boolean) => void;
     rm: () => void;
 }
-interface Payload { session_id: string; tool_use_id: string; transcript_path: string; permission_mode: string; hook_event_name: string; tool_name: string }
+interface Payload { session_id: string; tool_use_id: string; transcript_path: string; permission_mode: string; hook_event_name: string; tool_name: string; [key: string]: unknown }
 
 function scratch(): Scratch
 {
