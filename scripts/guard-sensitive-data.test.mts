@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Suite for the project's sensitive data in stack/hooks/guard-secret-value.js: `<data root>/.sensitive-data`, a dotenv the
-// user fills by hand (the user's ruling of 2026-10-13). Its values are kept out of the chat by accident - a Read is blocked, a
+// Suite for the project's sensitive data in stack/hooks/guard-secret-value.js: `<data root>/.secrets` (`.sensitive-data` before
+// item 3, 2026-10-25 - both names are read), a dotenv the user fills by hand (the user's ruling of 2026-10-13). Its values are
+// kept out of the chat by accident - a Read is blocked, a
 // copy, link, archive or add of it is refused (the store check), what a shell read of it printed comes back masked, and
 // where no masker runs any command naming it is refused (the core; swap 1, 2026-11-11) - and a command that needs them runs through
 // `--with-sensitive`, which puts them in its environment and masks each one's exact text in its output (an encoded
@@ -32,7 +33,7 @@ interface WsExtra
     tool?: WsEntry;
 }
 
-isolateHookSuite();
+isolateHookSuite({ ownTmp: true });   // TMP below, and the temp state of every hook it spawns, go with the run
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-sensitive-')));
@@ -58,10 +59,13 @@ const NAMES = ['.secrets', '.sensitive-data'];
 const RE = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A block reads as the suite always read it - exit 2, the reason on stderr (legacyBlock); the ask and the deny are pinned in guard-secret-value.test.mts.
 const run = (payload: Payload, env: NodeJS.ProcessEnv = {}): Run => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } })) as Run;
-const updated = (r: Run): string | null => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput.command; } catch { return null; } };
-const verdict = (r: Run): number | string | null => (r.status === 2 ? 2 : updated(r) != null ? 'rewrite' : r.status);
+// A call's exit status, once it is checked that the guard rewrote nothing (swap 1 removed every rewrite).
+const verdict = (r: Run): number | null =>
+{
+    assert.ok(!/updatedInput/.test(r.stdout), `no rewrite: ${r.stdout}`);
+    return r.status;
+};
 const bash = (cwd: string, command: string) => verdict(run({ tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'suite' }));
-const shellVerdict = (tool: string, cwd: string, command: string) => verdict(run({ tool_name: tool, tool_input: { command }, cwd, session_id: 'suite' }));
 // `bash` above names no transcript: the guard's core mode, where no masker runs. `above` is a foreground Bash call on a
 // client at the masker's floor - judged by the store check and the three denies alone, never rewritten.
 const FLOOR = path.join(TMP, 'floor.jsonl');
@@ -245,7 +249,7 @@ test(`session start: a store git would commit is said - not ignored, or tracked;
     const { dir } = project('start-git', { file: FILE });
     git(dir, 'init', '-q');
     assert.match(context(started(dir)), new RegExp(`WARNING: git does not ignore \\.alfred/${RE(FILE)}`));
-    fs.writeFileSync(path.join(dir, '.alfred', '.gitignore'), dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs' } as Parameters<typeof dataRoot.dataIgnoreText>[0]));
+    fs.writeFileSync(path.join(dir, '.alfred', '.gitignore'), dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git' }));
     assert.doesNotMatch(context(started(dir)), /WARNING: git/, 'the root\'s own .gitignore covers it');
     git(dir, 'add', '-f', `.alfred/${FILE}`);
     assert.match(context(started(dir)), /WARNING: git does not ignore .*untrack it with git rm --cached/, 'a tracked store is said even under an ignore rule');
@@ -310,7 +314,7 @@ test(`final review C2: a case variant of the store's name or its data root is th
         const file = path.join(dir, rel);
         assert.strictEqual(run({ tool_name: 'Read', tool_input: { file_path: file }, cwd: dir, session_id: 'suite' }).status, 2, `Read ${rel}`);
         assert.strictEqual(run({ tool_name: 'Grep', tool_input: { pattern: 'DB_HOST', path: file, output_mode: 'content' }, cwd: dir, session_id: 'suite' }).status, 2, `Grep ${rel}`);
-        assert.notStrictEqual(bash(dir, `cat ${rel}`), 0, `cat ${rel}: rewritten or refused, never run as written`);
+        assert.strictEqual(bash(dir, `cat ${rel}`), 2, `cat ${rel}: refused where no masker runs`);
         assert.strictEqual(bash(dir, `source ${rel}`), 2, `source ${rel}`);
         assert.strictEqual(bash(dir, `cp ${rel} /tmp/x`), 2, `cp ${rel}`);
     }
@@ -420,7 +424,7 @@ test('workspace chain: a Read or Grep of the parent\'s store is denied from the 
 test('workspace chain: a shell command naming the parent\'s store is refused or masked', () =>
 {
     const at = wsThree();
-    assert.notStrictEqual(bash(at('ws/api'), 'cat ../.alfred/.secrets'), 0);
+    assert.strictEqual(bash(at('ws/api'), 'cat ../.alfred/.secrets'), 2, 'a cat of the parent store is refused where no masker runs');
     assert.strictEqual(bash(at('ws/api'), 'source ../.alfred/.secrets'), 2);
     assert.strictEqual(bash(at('ws/api'), 'cp ../.alfred/.secrets /tmp/out'), 2);
     assert.strictEqual(bash(at('ws/api'), 'ls -la ../.alfred'), 0, 'a look passes');
@@ -455,7 +459,7 @@ test('workspace chain: under the kill switch the parent\'s values do not flow, a
         assert.strictEqual(out.stdout.replace(/\r/g, ''), `A=${hex('child-a-value')}\nB=\n`, `${how}: the parent's B does not flow`);
         const store = path.join(at('ws'), '.alfred', '.secrets');
         assert.strictEqual(run({ tool_name: 'Read', tool_input: { file_path: store }, cwd: at('ws/api'), session_id: 'suite' }, env).status, 2, `${how}: the Read is denied by real path`);
-        assert.notStrictEqual(verdict(run({ tool_name: 'Bash', tool_input: { command: 'cat ../.alfred/.secrets' }, cwd: at('ws/api'), session_id: 'suite' }, env)), 0, `${how}: the cat is masked or refused`);
+        assert.strictEqual(verdict(run({ tool_name: 'Bash', tool_input: { command: 'cat ../.alfred/.secrets' }, cwd: at('ws/api'), session_id: 'suite' }, env)), 2, `${how}: the cat is refused where no masker runs`);
         assert.match(context(started(at('ws/api'), env)), /^Sensitive data: \.alfred\/\.secrets holds A - /, `${how}: the start line names the project's own keys alone`);
     }
 });
@@ -483,13 +487,6 @@ test('workspace chain: a parent\'s store reached through its 8.3 short name is s
     assert.strictEqual(out.status, 0, out.stderr);
     assert.match(out.stderr, /\.\.\/\.alfred\/\.secrets: B\b/, 'the parent is named from the child, not from the disk\'s root');
 });
-
-// R9 / SG1 rule 2 (the engine refusal: a run, a copy or a feed of the launcher or the chain reader) left with the shell
-// judging in swap 1 (ruling 1): above the masker's floor a run of one is a command like any other, its output masked;
-// in core mode a command naming one is refused - pinned in guard-secret-value.test.mts ('swap 1 core: the store, the key
-// file and an engine are names the core refuses').
-
-
 
 test('SG1 D2: the key file is guarded by name - a Read, a Grep, a copy of it and, where no masker runs, any command naming it', () => {
   const KEY = ['.mcps-sec', 'rets'].join('');

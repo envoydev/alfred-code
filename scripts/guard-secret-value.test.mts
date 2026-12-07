@@ -4,14 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { askText, blockText, isolateHookSuite, legacyBlock, userPick, verdictOf } from './hook-test-env.mts';
+import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPick, verdictOf } from './hook-test-env.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
-// The hook-test-env.mts load at the foreignWords call stays at the place that reads it.
-const require = createRequire(import.meta.url);
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-secret-'));
@@ -250,7 +247,7 @@ test('guard-secret-value: .variables passes a Read and a cat, .secrets stays den
   assert.equal(read(secrets, env), 2, 'a HOOKS_OFF line in .variables leaves the guard running');
   fs.appendFileSync(vars, `ALFRED_CODE_X_TOKEN=${FAKE_TOKEN}\n`);
   assert.equal(read(vars, env), 2, 'a credential key makes .variables a credential file');
-  assert.equal(bash(`cat ${vars}`, env), REFUSED, 'the shell gets the redacted view');
+  assert.equal(bash(`cat ${vars}`, env), REFUSED, 'and a cat of it is refused where no masker runs');
 });
 
 test('guard-secret-value: a label, a template value and a public key are not live credentials', () => {
@@ -341,7 +338,7 @@ test('guard-secret-value: INI, netrc, npmrc and URL-per-line credential files ar
   const template = w('app.ini.example', '[db]\npassword = changeme\n');
   const plainNetrc = w('other/.netrc', 'machine api.example.com\n  login someone\n');
   for (const [what, f] of [['aws', aws], ['pypirc (a colon pair)', pypirc], ['netrc', netrc], ['git-credentials', gitCred], ['npmrc', npmrc], ['a [section] file', appIni]] as const) {
-    assert.equal(bash(`cat ${f}`), REFUSED, `${what}: a shell dump becomes the redacted view`);
+    assert.equal(bash(`cat ${f}`), REFUSED, `${what}: a cat is refused where no masker runs`);
     assert.equal(read(f), 2, `${what}: the Read tool is blocked`);
     const view = cli('--redacted', f).stdout;
     assert.ok(!view.includes(FAKE_TOKEN), `${what}: the view masks the value`);
@@ -412,7 +409,7 @@ test('guard-secret-value: every credential file format is judged by content - YA
     ['a vault token', w('.vault-token', `${T}\n`), 'token'],
   ] as const;
   for (const [what, f, key] of formats) {
-    assert.equal(bash(`cat ${f}`), REFUSED, `${what}: a shell dump becomes the redacted view`);
+    assert.equal(bash(`cat ${f}`), REFUSED, `${what}: a cat is refused where no masker runs`);
     assert.equal(read(f), 2, `${what}: the Read tool is blocked`);
     const view = cli('--redacted', f).stdout;
     assert.ok(!view.includes(T), `${what}: the view masks the value`);
@@ -424,7 +421,7 @@ test('guard-secret-value: every credential file format is judged by content - YA
   // a binary key store is a credential by its kind: the view says so, never the bytes
   const p12 = path.join(dir, 'cert.p12');
   fs.writeFileSync(p12, Buffer.from([0x30, 0x82, 0x0a, 0x01, 0x02, 0x01, 0x03, 0x30, 0x82, 0x09, 0xc7]));
-  assert.equal(bash(`cat ${p12}`), REFUSED, 'a PKCS#12 key store: the dump becomes the view');
+  assert.equal(bash(`cat ${p12}`), REFUSED, 'a PKCS#12 key store: a cat is refused where no masker runs');
   assert.equal(read(p12), 2, 'a PKCS#12 key store: the Read tool is blocked');
   assert.match(cli('--redacted', p12).stdout, /<binary key store, 11 bytes>/);
   assert.match(cli('--presence', p12).stdout, /^key store=set \(11 bytes\)$/m);
@@ -472,7 +469,7 @@ test('guard-secret-value: the credential files beyond the named formats, their v
     ['a YAML flow map', w('ci/db.yml', `db: {user: app, password: ${T}}\n`), 'db.password'],
   ] as const;
   for (const [what, f, key] of judged) {
-    assert.equal(bash(`cat ${f}`), REFUSED, `${what}: a shell dump becomes the redacted view`);
+    assert.equal(bash(`cat ${f}`), REFUSED, `${what}: a cat is refused where no masker runs`);
     assert.equal(read(f), 2, `${what}: the Read tool is blocked`);
     const view = cli('--redacted', f).stdout;
     assert.ok(!view.includes(T), `${what}: the view masks the value`);
@@ -486,7 +483,7 @@ test('guard-secret-value: the credential files beyond the named formats, their v
   for (const store of ['vault.kdbx', 'server.jks', 'client.keystore', '.mylogin.cnf']) {
     const f = path.join(dir, store);
     fs.writeFileSync(f, Buffer.from([0x03, 0xd9, 0xa2, 0x9a, 0x67, 0xfb, 0x4b, 0xb5]));
-    assert.equal(bash(`cat ${f}`), REFUSED, `${store}: the dump becomes the view`);
+    assert.equal(bash(`cat ${f}`), REFUSED, `${store}: a cat is refused where no masker runs`);
     assert.match(cli('--redacted', f).stdout, /<binary key store, 8 bytes>/, `${store}: the view names the kind`);
     assert.match(cli('--presence', f).stdout, /^key store=set \(8 bytes\)$/m, `${store}: presence reads its size`);
   }
@@ -544,9 +541,6 @@ test('guard-secret-value: brace expansion is bounded - a pathological pattern co
   const ms = Date.now() - t0;
   assert.ok(ms < 2000, `took ${ms}ms - the brace recursion is unbounded (measured 4.8s at 24 groups before the cap)`);
 });
-
-// The rewrites must RUN in real pwsh and print presence, never the value.
-const hasPwsh = spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0']).status === 0;
 
 // Measured in an audited session (a .NET appsettings.Staging.json): the redacted view's header said 'A value
 // never enters the chat' while the view printed the Postgres and Redis passwords (inside their connection
@@ -610,7 +604,6 @@ test('guard-secret-value: a translation bundle holds labels, not credentials', (
   fs.mkdirSync(path.join(dir, 'i18n'), { recursive: true });
   const bundle = path.join(dir, 'i18n', 'uk.json');
   // The translated labels are generated from code points (foreignWords): no other language is written into this repo's code.
-  const { foreignWords } = require('./hook-test-env.mts') as typeof import('./hook-test-env.mts');
   const label = foreignWords(1, 51);
   fs.writeFileSync(bundle, JSON.stringify({ login: { password: label, token: foreignWords(1, 52), secret: 'Secret question' } }, null, 2));
   assert.equal(bash(`cat ${bundle}`), 0, 'a translation file is read as written');
@@ -635,8 +628,9 @@ test('guard-secret-value: a translation bundle holds labels, not credentials', (
 // C1: an exemption for self-assigned variables printed those in full). The printed label stays `key=`.
 function protocolSnippet() {
   const md = fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'references', 'source-protocol.md'), 'utf8');
-  const match = [...md.matchAll(/```bash\n([\s\S]*?)```/g)][0] as RegExpExecArray;
-  return match[1] as string;
+  const body = [...md.matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1];
+  assert.ok(body !== undefined, 'source-protocol.md holds a bash block');
+  return body;
 }
 test('guard-secret-value: the source-protocol snippet assigns no credential-shaped name, so it passes as written', () => {
   const snippet = protocolSnippet();
@@ -740,7 +734,6 @@ test('I2: the stream redactor masks credential values, URL passwords and PEM bod
 });
 
 // ---- 2.1.6 audit, hooks-guards: F1 the tree walk, F2 a tokened remote URL, F3 the stdin-login idiom, F4-F6 ----------
-const at = (cwd: string, command: string) => run({ tool_name: 'Bash', tool_input: { command }, session_id: 'suite', cwd }, { CLAUDE_PROJECT_DIR: cwd });
 
 test('audit 2026-10-08: the stream redactor masks INI, properties and .npmrc pairs - in a diff, a headerless show and a search', { skip: process.platform === 'win32' && 'sh pipeline' }, () => {
   const redact = (input: string) => shaped(input).stdout;
@@ -828,12 +821,6 @@ test('audit 2026-10-10 C12: --presence tells a key written with no value from a 
     'Jwt.Key=empty (present, no value)\nFirebase.ProjectId=empty (present, no value)\nFirebase.Type=set (15 chars)\nFirebase.Missing=absent\n');
 });
 
-const gitRepo = (dir: string, add: string[]) => {
-  const g = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
-  g('init', '-q'); g('config', 'user.email', 't@example.com'); g('config', 'user.name', 't');
-  g('add', ...add); g('commit', '-qm', 'init');
-};
-
 // Complexity stage 1 A1: the browser-upload branch (audit 2026-10-14 PL3) never fired in 442 sessions and the stack ships
 // no browser server since 2.10.1, so it went: an upload is not judged, and no manifest row wires the guard there.
 test('stage 1 A1: a browser file upload is not judged', () => {
@@ -884,12 +871,12 @@ test('both store names are all-secret; the project\'s own .secrets passes, the d
   for (const name of ['.secrets', '.sensitive-data']) {
     fs.writeFileSync(path.join(dir, '.alfred', name), 'DB_HOST=db.internal\n');
     assert.strictEqual(readOf(path.join(dir, '.alfred', name)), 2, `${name}: a Read of the store is refused`);
-    assert.notStrictEqual(at(`cat .alfred/${name}`), 0, `${name}: a dump is rewritten or refused, never run as written`);
+    assert.strictEqual(at(`cat .alfred/${name}`), 2, `${name}: a cat of the store is refused where no masker runs`);
     assert.strictEqual(at(`source .alfred/${name}`), 2, `${name}: a command naming the store is refused`);
   }
   fs.writeFileSync(path.join(dir, '.secrets'), '# the project\'s own act secrets\n');
   for (const cmd of ['act --secret-file .secrets', 'docker run --env-file .secrets img', 'cp .secrets.example .secrets', 'git rm --cached .secrets'])
-    assert.notStrictEqual(at(cmd), 2, cmd);
+    assert.strictEqual(at(cmd), 0, cmd);
   assert.strictEqual(at('tar cf - .'), 2, 'a tree above the data-root store is still refused');
 });
 
@@ -1101,12 +1088,6 @@ test('SG1 Bearer: a diff adding a Bearer token comes back masked; an interpolati
   assert.equal(verdict(call('git diff -- a.ts')), 0, 'and a diff of a source file is not');
 });
 
-// D7's own review (fresh opus, 2026-11-10): each reproduced IMPORTANT finding, one test each
-const d7Project = (files: Record<string, string>) => {
-  const dir = fs.mkdtempSync(path.join(TMP, 'd7r-'));
-  for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); }
-  return (command: string, pre: string | null = null) => verdict(legacyBlock(spawnSync(process.execPath, [...(pre ? ['-r', pre] : []), HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: 'suite', cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } })) as Run);
-};
 const D7E = ['.e', 'nv'].join('');
 // ---- swap 1 (complexity audit, stage 2): the output masker - PostToolUse and PostToolUseFailure ---------------------
 // Secrets are judged by what a Bash command PRINTED. Every planted value is built in code, and no assertion message
@@ -1192,13 +1173,13 @@ const preload = (name: string, body: string) => { const p = path.join(TMP, name)
 test('masker: whole tokens only, nothing under 6 characters, and the key file\'s slugs stay readable (A4)', () => {
   const fx = maskFixture();
   const TOKEN = 'kq9ZtW3vLm8RxP2s';
-  fx.w('.mcps-secrets', `JIRA_PROJECT=SPDIR\nJIRA_SITE=speechdirect\nJIRA_API_TOKEN=${TOKEN}\n`);
+  fx.w('.mcps-secrets', `JIRA_PROJECT=ACDIR\nJIRA_SITE=acmedirect\nJIRA_API_TOKEN=${TOKEN}\n`);
   try {
-    const text = `field SPDIRECTORY and isSPDIR; site speechdirect; token ${TOKEN}; glued x${TOKEN}y\n`;
+    const text = `field ACDIRECTORY and isACDIR; site acmedirect; token ${TOKEN}; glued x${TOKEN}y\n`;
     const r = masked('echo hi', { response: said(text) });
     const got = r.out ? answer(r).updatedToolOutput.stdout : text;
-    assert.ok(got.includes('SPDIRECTORY') && got.includes('isSPDIR'), 'a value inside a word is never masked');
-    assert.ok(got.includes('site speechdirect;'), 'a slug of the key file is no credential');
+    assert.ok(got.includes('ACDIRECTORY') && got.includes('isACDIR'), 'a value inside a word is never masked');
+    assert.ok(got.includes('site acmedirect;'), 'a slug of the key file is no credential');
     assert.ok(got.includes(`token ${SET(TOKEN)};`), 'the key file\'s token is masked as a whole token');
     assert.ok(got.includes(`x${TOKEN}y`), 'and only as one');
   } finally { fs.rmSync(path.join(fx.project, '.mcps-secrets'), { force: true }); }
@@ -1398,7 +1379,8 @@ test('swap 1: a wrong shape passes and writes one mask-shape row', () => {
     const r = masked('cat .env', { response });
     assert.deepStrictEqual([r.status, r.out], [0, ''], type);
     assert.strictEqual(r.rows.length, 1, type);
-    const [shapeRow] = r.rows as [HookRow];
+    const [shapeRow] = r.rows;
+    assert.ok(shapeRow, type);
     assert.deepStrictEqual([shapeRow.mode, shapeRow.detail.kind, shapeRow.detail.type], ['probe', 'mask-shape', type]);
     noPlanted(JSON.stringify(r.rows), type);
   }
@@ -1418,7 +1400,8 @@ test('swap 1: a failed call is observed, never answered', () => {
   const r = failed({ error: `Exit code 1\nGITHUB_TOKEN=${GH}\nDB_PASSWORD=${PW}\nPORT=3000\n` });
   assert.deepStrictEqual([r.status, r.out], [0, '']);
   assert.strictEqual(r.rows.length, 1);
-  const [row] = r.rows as [HookRow];
+  const [row] = r.rows;
+  assert.ok(row, 'one exposure row');
   assert.deepStrictEqual([row.mode, row.detail.kind, row.detail.count], ['probe', 'exposure', 2]);
   assert.deepStrictEqual([...row.detail.keys].sort(), ['DB_PASSWORD', 'GITHUB_TOKEN']);
   assert.deepStrictEqual(row.detail.files, ['.env']);
@@ -1527,7 +1510,8 @@ test('swap 1 Cursor: a postToolUse payload is observed, never answered', () => {
       const r = masked('cat .env', { response: null, payload: { cursor_version: '2.1.0', hook_event_name: 'postToolUse', tool_name, ...shape } });
       assert.deepStrictEqual([r.status, r.out], [0, ''], `${tool_name} ${Object.keys(shape)}`);
       assert.strictEqual(r.rows.length, 1);
-      const [row] = r.rows as [HookRow];
+      const [row] = r.rows;
+      assert.ok(row, 'one Cursor exposure row');
       assert.deepStrictEqual([row.mode, row.detail.kind, row.host, row.detail.count], ['probe', 'exposure', 'cursor', 2]);
       assert.deepStrictEqual([...row.detail.keys].sort(), ['DB_PASSWORD', 'GITHUB_TOKEN']);
       noPlanted(JSON.stringify(r.rows), 'the Cursor exposure row');
@@ -1547,7 +1531,8 @@ test('swap 1: an image passes untouched', () => {
 test('swap 1: the mask row names count, sources, basenames and ms - never a value', () => {
   const r = masked('cat .env', { response: said(`GITHUB_TOKEN=${GH}\nDB_PASSWORD=${PW}\nSTORE=${STORE_VAL}\n`), payload: { tool_use_id: 'toolu_mask1', agent_id: 'seat-7' } });
   assert.strictEqual(r.rows.length, 1);
-  const [row] = r.rows as [HookRow];
+  const [row] = r.rows;
+  assert.ok(row, 'one mask row');
   assert.deepStrictEqual([row.mode, row.hook, row.tool, row.tool_use_id, row.agent, row.detail.count], ['mask', 'guard-secret-value.js', 'Bash', 'toolu_mask1', 'seat-7', 3]);
   assert.deepStrictEqual([...row.detail.sources].sort(), ['named', 'store']);
   assert.ok(row.detail.files.includes('.env') && row.detail.files.every((f) => !/[\\/]/.test(f)), 'basenames only');
@@ -1904,10 +1889,12 @@ test('swap 1 ask: a SECRET-READ-ALLOW receipt opens nothing', () => {
     row({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_q1', content: `User has answered your questions: "Show it?"="${SHOW}".` }] },
       ...userPick(), toolUseResult: { questions: [{ question: 'Show it?', options: [] }], answers: { 'Show it?': SHOW } } }),
   ].join('\n') + '\n');
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  // Each receipt is dated after the transcript, as one written later in this session would be.
+  const later = new Date(fs.statSync(tp).mtimeMs + 2000);
   for (const dir of [path.join(fx.project, '.alfred', 'state', 'approvals'), path.join(fx.project, '.alfred', 'docs', 'flow')]) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, receiptName), `session: ${session}\n*\n`);
+    fs.utimesSync(path.join(dir, receiptName), later, later);
   }
   const live = { session_id: session, transcript_path: tp, permission_mode: 'default' };
   const kube = fileOf('deploy/kubeconfig.yaml');
@@ -2019,7 +2006,7 @@ test('SG1-F2: a credential in a .json / .jsonc the strict parser rejects is judg
     const bare = f2Masked(`node pick.js ${rel}`, `${F2_VAL}\n`, fx);
     assert.ok(!bare.includes(F2_VAL), `${rel}: the masker shows the bare value masked`);
     assert.ok(bare.includes(SET(F2_VAL)), `${rel}: as <set (N chars)>`);
-    assert.ok(!f2Masked(`cat ${rel}`, F2_SHAPES[rel] || '', fx).includes(F2_VAL), `${rel}: a cat`);
+    assert.ok(!f2Masked(`cat ${rel}`, fs.readFileSync(file, 'utf8'), fx).includes(F2_VAL), `${rel}: a cat`);
     // --presence: one key, and the keyless listing
     assert.strictEqual(presence(file, F2_KEY).stdout, `${F2_KEY}=set (${F2_VAL.length} chars)\n`, `${rel}: --presence KEY`);
     assert.match(presence(file).stdout, new RegExp(`^${F2_KEY}=set \\(${F2_VAL.length} chars\\)$`, 'm'), `${rel}: --presence lists the key`);
@@ -2086,15 +2073,15 @@ test('I3: find -path ... \\( -name -o -name \\) | xargs grep <a dotenv-naming pa
   const fx = coreProject({ [D7E]: `API_TOKEN=${CREDS_VAL}\n`, [`src/${D7E}`]: `SRC_TOKEN=${SUB_VAL}\n`,
     'src/a.ts': 'export const url = process.env.API_URL;\n', 'src/b.tsx': 'import "dotenv/config";\n' });
   const find = "find . -path '*/src/*' \\( -name '*.ts' -o -name '*.tsx' \\) | xargs grep";
-  const shapes = [`${find} -n '${D7E}'`, `${find} -n 'process${D7E}'`, `${find} -n "dotenv\\|\\${D7E}"`, `${find} -ln ${D7E}`];
+  const shapes = [`${find} -n '${D7E}'`, `${find} -n 'process${D7E}'`, `${find} -n "dotenv\\|\\${D7E}"`, `${find} -ln ${D7E}`] as const;
   for (const command of shapes) {
     const r = pre(command, { fx });
     assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, '', ''], command);
   }
   // Core mode (no masker: a client under the floor, Cursor, a background run) refuses a word that IS an existing
   // credential file's name, whatever its verb - ruling 3's stated cost; a pattern that only contains the name passes.
-  assert.strictEqual(pre(shapes[0] as string, { fx, ...CORE }).status, REFUSED, 'core: the bare dotenv name as a pattern');
-  assert.strictEqual(pre(shapes[1] as string, { fx, ...CORE }).status, 0, 'core: a pattern holding the name in a longer word');
+  assert.strictEqual(pre(shapes[0], { fx, ...CORE }).status, REFUSED, 'core: the bare dotenv name as a pattern');
+  assert.strictEqual(pre(shapes[1], { fx, ...CORE }).status, 0, 'core: a pattern holding the name in a longer word');
 });
 
 // SG1-F1 (seen 2026-11-10 on the 3.9.2 guard): a heredoc wrote a node script that hands the environment whole to a child
