@@ -85,10 +85,10 @@ const PINS = path.join(REPO, 'meta', 'mcp-pins.json');
 const TOOLS = path.join(REPO, 'meta', 'mcp-tools.json');
 const ADAPTERS = path.join(REPO, 'meta', 'tool-adapters.json');
 const CONTEXT_IN_WHEEL = 'serena/resources/config/contexts/claude-code.yml';
-export const UPSTREAM_LINE = /^serena-agent (\S+) claude-code\.yml sha256 ([0-9a-f]{64})$/;
+const UPSTREAM_LINE = /^serena-agent (\S+) claude-code\.yml sha256 ([0-9a-f]{64})$/;
 
 // registry: how to ask, and the spelling the pin takes inside the server's own command line.
-export const PACKAGES: Record<string, PackageSpec> = {
+const PACKAGES: Record<string, PackageSpec> = {
     'browser':    { registry: 'npm',  package: '@playwright/mcp',       spelling: '@<v>' },
     'alfred-navigation': { registry: 'pypi', package: 'serena-agent',   spelling: '@<v>' },
     // The memory pin is spelled '==<v>' INSIDE the extras brackets ('mcp-memory-service[sqlite]==<v>'),
@@ -114,7 +114,7 @@ function npmLatest(pkg: string): string | null
 // with - report only, never a refusal (appium-mcp 1.97.1 resolves 20 critical advisories its upstream pins, and no newer
 // release exists to move to). --write records the count on the row as `advisories`, which the
 // mobile launcher named until 2.10.1. Null when npm cannot resolve or audit the tree.
-export function npmAudit(pkg: string, version: string, before: string): Advisories | null
+function npmAudit(pkg: string, version: string, before: string): Advisories | null
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-audit-'));
     try
@@ -185,7 +185,7 @@ function pypiLatest(pkg: string, python = PYTHON): string | null
 // An npm row's own cut-off day (the header): `{ refreshed }` from `row` when it holds a day, else nothing. A PyPI row has none.
 const ownDay = (spec: PackageSpec, row: { refreshed?: string | undefined } | null | undefined): { refreshed?: string | undefined } => (spec.registry === 'npm' && row && /^\d{4}-\d{2}-\d{2}$/.test(String(row.refreshed || '')) ? { refreshed: row.refreshed } : {});
 
-export function readPins(file = PINS): PinsFile
+function readPins(file = PINS): PinsFile
 {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch { return { note: '', refreshed: null, pins: {} }; }
@@ -194,7 +194,7 @@ export function readPins(file = PINS): PinsFile
 // --- a wheel's files, read straight from PyPI (no pip, no unzip) ------------------------------------------
 // A wheel is a zip: the central directory at its end names each entry, its method (0 stored, 8 deflated), sizes
 // and local header. Enough for a py3 wheel; zip64 archives are not read (a wheel past 4GB is not one of ours).
-export function zipEntries(buf: Buffer, want: (name: string) => boolean): Record<string, string>
+function zipEntries(buf: Buffer, want: (name: string) => boolean): Record<string, string>
 {
     let end = -1;
     for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i -= 1) if (buf.readUInt32LE(i) === 0x06054b50) { end = i; break; }
@@ -248,7 +248,7 @@ const sha256 = (text: string): string => crypto.createHash('sha256').update(text
 
 // R7: may the navigation pin move from `was` to `now`? Only when the new release's claude-code.yml is the file the
 // serena adapter row's `off` list was checked against (its `upstream` field's sha256).
-export function serenaGate({ was, now, adaptersFile = ADAPTERS, fetch = upstreamContext }: { was: string | null; now: string | null; adaptersFile?: string; fetch?: (version: string) => string | null }): Gate
+function serenaGate({ was, now, adaptersFile = ADAPTERS, fetch = upstreamContext }: { was: string | null; now: string | null; adaptersFile?: string; fetch?: (version: string) => string | null }): Gate
 {
     if (!now || now === was) return { ok: true };
     let recorded: RegExpExecArray | null = null;
@@ -284,7 +284,7 @@ const DESKTOP_TOOL = /@mcp\.tool\(\s*name\s*=\s*['"]([A-Za-z0-9_-]+)['"]/g;
 // the desktop servers' `@mcp.tool(name=...)` names read from the wheel - they run only on their own OS. mobile-control's
 // tools/list needs no device: its session tool connects only when called. appium_ai is left out - it registers only
 // with AI_VISION_ENABLED=true and a vision API key, which the stack never sets.
-export async function listTools(name: string, row: Pick<PinRow, 'version'> | null | undefined, { cutoff = '' }: { cutoff?: string } = {}): Promise<string[] | null>
+async function listTools(name: string, row: Pick<PinRow, 'version'> | null | undefined, { cutoff = '' }: { cutoff?: string } = {}): Promise<string[] | null>
 {
     const v = row && row.version;
     const cut = cutoff ? ['--exclude-newer', cutoff] : [];
@@ -323,7 +323,7 @@ export async function listTools(name: string, row: Pick<PinRow, 'version'> | nul
 const NOTE = 'The MCP runtime versions the generated plugin entries pin to, and (refreshed) the day that is the uvx servers\' dependency cut-off: each starts with --exclude-newer <refreshed>T23:59:59Z, so the whole tree is fixed, not only the top package. An npm row carries its own refreshed day, the npx servers\' cut-off (npm_config_before=<day>T23:59:59Z), since an --only pin is newer than the shared day. Refreshed deliberately with `node scripts/refresh-mcp-pins.mts --write`, never during an install or by hand - a pin newer than the cut-off would not resolve. A null version ships unpinned.';
 
 // The servers with a tool list: every pinned package plus the hosted documentation server (no version).
-export const TOOL_SERVERS = [...Object.keys(PACKAGES), 'alfred-documentation'];
+const TOOL_SERVERS = [...Object.keys(PACKAGES), 'alfred-documentation'];
 
 export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<number>
 {

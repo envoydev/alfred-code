@@ -4,15 +4,15 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import * as LAYOUT from '../stack/hooks/layout.mts';
+import * as rulesSession from '../stack/hooks/rules-session-command.mts';
+import { injectedRuleText } from './always-on-surface.mts';
 import { MARKER as NATIVE_MARKER } from './install/native-rules-constants.mts';
 
 // No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
 isolateHookSuite();
 
-const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 const ENTRIES = path.join(ROOT, 'meta', 'plugin-entries.json');
 const LOADER = path.join(ROOT, 'stack', 'hooks', 'rules-session.js');
@@ -27,28 +27,9 @@ function nth<T>(list: readonly T[], index: number): T
     return item;
 }
 interface RuleText { name: string; rel: string; text: string }
-interface ScopedRule extends RuleText { globs: string[] }
-interface FoundRules { project: string | null; hasStore: boolean; always: RuleText[]; scoped: ScopedRule[]; notes: string[]; natives: string[] }
-interface PartsResult { parts: string[]; unsent: string[] }
-interface PartsOptions { natives?: string[]; index?: string; limit?: number }
-interface RulesForOptions { host?: string; prelude?: { checkoutsOf: () => string[]; INSTALL_RECORDS: string[] } }
 interface PluginEntry { name: string; hooks: Record<string, { matcher?: string; hooks: { args?: string[] }[] }[]> }
 interface WorkspaceOptions { apiIgnore?: string[]; libIgnore?: string[]; web?: boolean; lib2?: boolean }
 interface MemberOptions { ignored?: string[]; as?: Record<string, string>; rules?: Record<string, string>; unlinked?: string[]; elsewhere?: string[] }
-// rules-session.js infers its option objects from their defaults and its results from its bodies, which drops the keys this suite
-// passes and reads; this states the parts of its API the suite calls.
-interface RulesLoader
-{
-    PART_ROOM: number;
-    LOCKED_RULES: string[];
-    render(text: string): string;
-    pathsOf(text: string): string[];
-    pathGlob(glob: string): RegExp | null;
-    keyLine(text: string): string;
-    parts(rules: RuleText[], options?: PartsOptions): PartsResult;
-    memberIndex(project: string, env: Env): string;
-    rulesFor(start: string, env: Env, options?: RulesForOptions): FoundRules;
-}
 
 // Layered native rules, Task 3: one --part 1 row per start event, no PostToolUse row.
 test('rows: the plugin entry carries --part 1 for both start events, parts 2-5 for SessionStart only (Cursor), no PostToolUse row', () =>
@@ -63,9 +44,11 @@ test('rows: the plugin entry carries --part 1 for both start events, parts 2-5 f
     assert.deepStrictEqual(mine('PostToolUse'), []);
 });
 
-test('rows: the copy route carries the third slot in the command', () =>
-    assert.strictEqual((require('./install/settings.mts') as typeof import('./install/settings.mts')).hookCommand('rules-session.js', '--part 3').command,
-        '"$CLAUDE_PROJECT_DIR/.claude/hooks/rules-session.js" --part 3'));
+test('rows: the copy route carries the third slot in the command', async () =>
+{
+    const settings = await import('./install/settings.mts');
+    assert.strictEqual(settings.hookCommand('rules-session.js', '--part 3').command, '"$CLAUDE_PROJECT_DIR/.claude/hooks/rules-session.js" --part 3');
+});
 
 test('requiring the loader loads no prelude and no layout', () =>
 {
@@ -77,7 +60,7 @@ test('requiring the loader loads no prelude and no layout', () =>
 
 // Task 2: render, pathsOf, pathGlob, parts.
 const RULES_DIR = path.join(ROOT, 'stack', 'rules');
-const loader = (): RulesLoader => require(LOADER);
+const loader = (): typeof rulesSession => rulesSession;
 const OPEN = (k: number, n: number) => `Project rules, part ${k} of ${n} - binding instructions for this project`;
 const CLOSE = (k: number, n: number) => `End of project rules, part ${k} of ${n}`;
 // A rule of `chars` characters in 80-character lines, never ending on a line break.
@@ -96,11 +79,10 @@ const shippedPathless = () => shippedFiles().map((f) => ({ f, text: fs.readFileS
 
 test('render: equal to what check 33 counts', () =>
 {
-    const surface = require('./always-on-surface.mts') as typeof import('./always-on-surface.mts');
     for (const f of shippedFiles())
     {
         const text = fs.readFileSync(path.join(RULES_DIR, f), 'utf8');
-        assert.strictEqual(loader().render(text), surface.injectedRuleText(text), f);
+        assert.strictEqual(loader().render(text), injectedRuleText(text), f);
     }
     const text = '---\npaths: ["a"]\n---\n\nkeep\n<!-- a note -->\n```\n<!-- in a fence -->\n```\nend';
     assert.strictEqual(loader().render(text), 'keep\n```\n<!-- in a fence -->\n```\nend');
@@ -295,9 +277,11 @@ test('parts: the same input gives the same output', () =>
 });
 
 // Task 3: rulesFor.
+const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-')));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 function tree(spec: Record<string, string | null> = {})
 {
-    const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-')));
+    const top = fs.mkdtempSync(path.join(TMP, 'tree-'));
     for (const [rel, text] of Object.entries(spec))
     {
         const file = path.join(top, ...rel.split('/'));
@@ -608,7 +592,7 @@ test('rulesFor: an unsupported glob is named and the rule\'s other globs still m
 // Task 4: the row handlers, the record and the probe row.
 const SID = 'sess-1';
 // A home of the suite's own: never a folder of a test tree, which the project walk stops at.
-const HOME_DIR = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-home-')));
+const HOME_DIR = fs.mkdtempSync(path.join(TMP, 'home-'));
 const envFor = (dir: string, extra: Env = {}) => ({ ...scrubbed(), HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, '.claude'), CLAUDE_PROJECT_DIR: dir, ...extra });
 function run(dir: string, args: string[], payload: string | Payload, extra?: Env)
 {
@@ -1100,11 +1084,10 @@ test('start: a marked folder with no install prints nothing, on a Claude Code an
 // W3 Task 6 [F12]: the installer hands the loader a stub prelude, so it walks with that and loads no hook-prelude.mts.
 test('rulesFor: a prelude handed in is the one it walks with', () =>
 {
-    const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'rules-prelude-')));
+    const top = fs.mkdtempSync(path.join(TMP, 'prelude-'));
     const [a, b] = [path.join(top, 'a'), path.join(top, 'b')];
     for (const d of [path.join(a, '.alfred'), b]) fs.mkdirSync(d, { recursive: true });
-    const loader: RulesLoader = require(LOADER);
-    const got = loader.rulesFor(b, {}, { prelude: { checkoutsOf: () => [a], INSTALL_RECORDS: [] } });
+    const got = loader().rulesFor(b, {}, { prelude: { checkoutsOf: () => [a], INSTALL_RECORDS: [] } });
     assert.strictEqual(got.project, a);
 });
 

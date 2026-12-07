@@ -44,7 +44,7 @@ test('the CLI reads the stamp\'s version, prints only what is owed, and says so 
     const dir = tmp();
     const file = path.join(dir, 'h.md');
     fs.writeFileSync(file, MD);
-    const run = (...a: string[]) => execFileSync('node', [SCRIPT, '--file', file, ...a], { encoding: 'utf8' });
+    const run = (...a: string[]) => execFileSync(process.execPath, [SCRIPT, '--file', file, ...a], { encoding: 'utf8' });
     fs.mkdirSync(path.join(dir, '.claude'));
     fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'version: 2.1.0\nsha: abc\n');
     const out = run('--root', dir);
@@ -55,7 +55,7 @@ test('the CLI reads the stamp\'s version, prints only what is owed, and says so 
     assert.match(run('--since', '2.2.0'), /^release notes: none owed since 2\.2\.0/);
     fs.rmSync(path.join(dir, '.claude', 'alfred-code.stamp'));
     assert.match(run('--root', dir), /^release notes since no recorded version: 3 section\(s\)/, 'no stamp owes every dated section');
-    assert.match(execFileSync('node', [SCRIPT, '--file', path.join(dir, 'missing.md'), '--since', '1.0.0'], { encoding: 'utf8' }),
+    assert.match(execFileSync(process.execPath, [SCRIPT, '--file', path.join(dir, 'missing.md'), '--since', '1.0.0'], { encoding: 'utf8' }),
         /^release notes: unreadable \(ENOENT\)/, 'an unreadable file is one line and exit 0');
 });
 
