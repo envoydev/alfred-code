@@ -292,7 +292,7 @@ export const PREFS_DIR = 'preferences';
 const TYPE = /^(?:own:[a-z0-9][\w-]*|[A-Za-z][\w-]*)$/;
 const TOOL = /^[\w.-]+$/;
 // One server's listing; the capture runs them in parallel, so a capture takes about this long whatever it finds.
-export const LIST_TIMEOUT_MS = 30000;
+const LIST_TIMEOUT_MS = 30000;
 const PLUGIN_LIST_TIMEOUT_MS = 45000;
 
 const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
@@ -325,7 +325,7 @@ const isOwn = (type: unknown): boolean => String(type).startsWith('own:');
 // which every capture verb keeps.
 // The first doc in place, read; one that is a link or not a regular file (a FIFO would block the read) is returned as
 // `{ skipped, why }` unread, so the start line and lint can name it (R042).
-export function findToolsDoc(projectRoot: string, { dirs }: { dirs?: { dir: string; skip?: Set<string> }[] } = {}): FoundDoc | null
+function findToolsDoc(projectRoot: string, { dirs }: { dirs?: { dir: string; skip?: Set<string> }[] } = {}): FoundDoc | null
 {
     for (const { dir, skip } of dirs || prefs.prefsDirs(projectRoot).map((d): { dir: string; skip?: Set<string> } => ({ dir: d })))
     {
@@ -393,9 +393,6 @@ export function parseToolsDoc(text: string | null, adapters: Adapters = readAdap
 // The inventory server an own: type names on this machine, or null.
 const ownServer = (inventory: Inventory | null, type: string): InventoryEntry | null => Object.values((inventory && inventory.servers) || {}).find((s) => s && s.type === type) || null;
 
-// Problems fail lint; notes are true of this machine only (a teammate's own: type) or are a choice worth naming.
-// `shapeOnly` leaves out what is true of this machine or this release - a ranked tool its server or pin lacks: the start
-// line skips that rank and names it, and only a doc whose shape is broken loses the defaults.
 // Letters to add, drop or change to turn one name into the other - a job one or two from a table job is a typo of it.
 function editDistance(a: string, b: string): number
 {
@@ -409,6 +406,9 @@ function editDistance(a: string, b: string): number
     return prev[b.length] as number;
 }
 
+// Problems fail lint; notes are true of this machine only (a teammate's own: type) or are a choice worth naming.
+// `shapeOnly` leaves out what is true of this machine or this release - a ranked tool its server or pin lacks: the start
+// line skips that rank and names it, and only a doc whose shape is broken loses the defaults.
 export function lintToolsDoc(text: string | null, { adapters = readAdapters(), inventory = null, shapeOnly = false }: { adapters?: Adapters; inventory?: Inventory | null; shapeOnly?: boolean } = {}): { problems: string[]; notes: string[] }
 {
     const problems: string[] = [];
@@ -737,14 +737,7 @@ export async function takeInventory({ projectRoot, env = process.env, adapters =
 // type at its pin are re-read from the table, a registration whose launch changed is listed again (all in parallel, each
 // capped), one that is gone leaves, and every other server is never started. A server that cannot be listed keeps its entry and its old
 // registration, so the next update tries again. Written only when something changed; a scope it cannot read keeps its own.
-interface Next
-{
-    keep?: boolean;
-    gone?: boolean;
-    failed?: string;
-    entry?: InventoryEntry;
-    how?: string;
-}
+type Next = { kind: 'keep'; failed?: string } | { kind: 'gone' } | { kind: 'entry'; entry: InventoryEntry; how: 'table' | 'exchange' };
 export async function refreshInventory({ projectRoot, env = process.env, adapters = readAdapters(), list = client.listServer, listPlugins = claudePluginList }: { projectRoot: string; env?: Env; adapters?: Adapters; list?: typeof client.listServer; listPlugins?: ListPlugins }): Promise<{ state: string; lines: string[] }>
 {
     const raw = readInventory(projectRoot);
@@ -775,20 +768,20 @@ export async function refreshInventory({ projectRoot, env = process.env, adapter
     const fromTable = ({ why, ...e }: InventoryEntry, type: string, extra: Partial<InventoryEntry>): InventoryEntry => ({ ...e, type, version: (adapters.types[type] as AdapterType).version, ...extra, listed: 'table', tools: tableTools(adapters.types[type] as AdapterType) });
     async function next(e: InventoryEntry | null): Promise<Next>
     {
-        if (!e || typeof e !== 'object' || !e.prefix || e.scope === 'session' || !e.registration) return { keep: true };
+        if (!e || typeof e !== 'object' || !e.prefix || e.scope === 'session' || !e.registration) return { kind: 'keep' };
         const own = stackType(e);
-        if (own) return { entry: fromTable(e, own, { registration: e.registration }), how: 'table' };
+        if (own) return { kind: 'entry', entry: fromTable(e, own, { registration: e.registration }), how: 'table' };
         const now = await current(e);
-        if (now === 'unread') return { keep: true };
-        if (now === 'gone') return { gone: true };
+        if (now === 'unread') return { kind: 'keep' };
+        if (now === 'gone') return { kind: 'gone' };
         const hash = registrationHash(now.def);
         const cls = classify(now.def, { plugin: e.plugin || null, adapters });
-        if (cls.type && cls.atPin) return { entry: { ...fromTable(e, cls.type, { registration: hash }), version: cls.version }, how: 'table' };
-        if (hash === e.registration && e.listed !== 'table') return { keep: true };
+        if (cls.type && cls.atPin) return { kind: 'entry', entry: { ...fromTable(e, cls.type, { registration: hash }), version: cls.version }, how: 'table' };
+        if (hash === e.registration && e.listed !== 'table') return { kind: 'keep' };
         const r = await list(now.def, { env, pluginRoot: now.pluginRoot, timeoutMs: LIST_TIMEOUT_MS });
-        if (!r.ok) return { keep: true, failed: r.why || 'no answer' };
+        if (!r.ok) return { kind: 'keep', failed: r.why || 'no answer' };
         const { why, ...rest } = e;
-        return { entry: { ...rest, type: cls.type || (isOwn(e.type) ? e.type : ownLabel(e.name)), version: cls.version, registration: hash, listed: 'exchange', tools: listedTools(r.tools) }, how: 'exchange' };
+        return { kind: 'entry', entry: { ...rest, type: cls.type || (isOwn(e.type) ? e.type : ownLabel(e.name)), version: cls.version, registration: hash, listed: 'exchange', tools: listedTools(r.tools) }, how: 'exchange' };
     }
     const keys = Object.keys(raw.servers);
     const results = await Promise.all(keys.map((k) => next(raw.servers[k] as InventoryEntry)));
@@ -799,14 +792,14 @@ export async function refreshInventory({ projectRoot, env = process.env, adapter
     {
         const e = raw.servers[k] as InventoryEntry;
         const r = results[i] as Next;
-        if (r.gone) { lines.push(`tools: ${e.prefix} is no longer registered - dropped from the inventory`); return; }
-        if (r.keep)
+        if (r.kind === 'gone') { lines.push(`tools: ${e.prefix} is no longer registered - dropped from the inventory`); return; }
+        if (r.kind === 'keep')
         {
             if (r.failed) lines.push(`!! tools: ${e.prefix} could not be re-listed (${r.failed}) - its recorded tools stand`);
             servers[k] = e;
             return;
         }
-        const entry = r.entry as InventoryEntry;
+        const entry = r.entry;
         servers[k] = entry;
         if (JSON.stringify(entry) === JSON.stringify(e)) return;
         touched.push(entry);
@@ -930,7 +923,7 @@ const defaultEntries = (adapters: Adapters): ToolsEntry[] => Object.entries(adap
 // lose the job's line, and the main session its order.
 // No enabled plugin's language server, on PATH, maps a file type the project holds (lsp-coverage.mts).
 const NO_LSP = 'no language server covers this project';
-export function resolveOrder({ entries, adapters = readAdapters(), inventory = null, reach, agent = false }: { entries: ToolsEntry[]; adapters?: Adapters; inventory?: Inventory | null; reach: Reach; agent?: boolean }): Job[]
+function resolveOrder({ entries, adapters = readAdapters(), inventory = null, reach, agent = false }: { entries: ToolsEntry[]; adapters?: Adapters; inventory?: Inventory | null; reach: Reach; agent?: boolean }): Job[]
 {
     const types = adapters.types || {};
     const machine = reach.parent || reach;
@@ -1105,7 +1098,7 @@ export function memoryMode({ projectRoot, env = process.env }: { projectRoot: st
 // The `autoMemoryEnabled` in effect here: the narrowest file that sets the key (settings.local.json, settings.json, then the
 // account's), Claude Code's precedence - a broader value a narrower one outranks decides nothing. `file` is shown
 // project-relative, `~/`-relative, or in full; `project` says it is one of the project's own two files.
-export function memorySetting({ projectRoot, env = process.env, home = os.homedir() }: { projectRoot: string; env?: Env; home?: string }): MemorySetting | null
+function memorySetting({ projectRoot, env = process.env, home = os.homedir() }: { projectRoot: string; env?: Env; home?: string }): MemorySetting | null
 {
     const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json');
     for (const abs of [path.join(projectRoot, '.claude', 'settings.local.json'), path.join(projectRoot, '.claude', 'settings.json'), account])
@@ -1126,7 +1119,7 @@ export function memoryOffIn(opts: { projectRoot: string; env?: Env; home?: strin
 // The team's custom switch-off kept for a developer whose settings.local.json answers default: the team's files (the
 // project's .variables, settings.json beneath it) still say custom, so every update keeps its false (settings.mts, fix-pass
 // review I1) and only this developer's file can turn Claude's own memory back on.
-export function teamSwitchOff(projectRoot: string, setting: MemorySetting | null, env: Env = process.env): boolean
+function teamSwitchOff(projectRoot: string, setting: MemorySetting | null, env: Env = process.env): boolean
 {
     if (!setting || setting.value !== false || setting.abs !== path.join(projectRoot, '.claude', 'settings.json')) return false;
     const choice = memoryChoice(projectRoot, env, 'files');
@@ -1139,7 +1132,7 @@ export function teamSwitchOff(projectRoot: string, setting: MemorySetting | null
 // (final review M6). The old memory server's: an install from before its retirement never ledgered it, and the first update
 // past it lifts the false from the run's own file (alfred-code.js liftMemorySwitchOff, fix-pass review m5).
 const MEMORY_SERVER_RETIRED_IN = '2.10.1';
-export function stackSwitchOff(projectRoot: string, setting: MemorySetting | null): string | null
+function stackSwitchOff(projectRoot: string, setting: MemorySetting | null): string | null
 {
     if (!setting || !setting.project || setting.value !== false) return null;
     const text = readText(path.join(projectRoot, '.claude', 'alfred-code.stamp')) || '';
@@ -1198,7 +1191,7 @@ function gitTracked(file: string): boolean
 }
 // Docs mode's state here: { dir, shown, versioning, refusal, setting, share }, or null when the loader beside this file is
 // too old to know docs mode. `tracked` is git's check; the session start passes () => false, spawning nothing (D6).
-export function docsMemoryState({ projectRoot, env = process.env, tracked = gitTracked, home = os.homedir() }: { projectRoot: string; env?: Env; tracked?: (file: string) => boolean; home?: string }): DocsState | null
+function docsMemoryState({ projectRoot, env = process.env, tracked = gitTracked, home = os.homedir() }: { projectRoot: string; env?: Env; tracked?: (file: string) => boolean; home?: string }): DocsState | null
 {
     if (!loader || typeof loader.docsMemoryDir !== 'function') return null;
     const dir = loader.docsMemoryDir(projectRoot, { env });
@@ -1376,7 +1369,7 @@ function memoryLines({ projectRoot, env = process.env, preview = null }: { proje
 }
 
 // The seat 'agents' stands for in the mode lines: a stack seat holds built-ins only since 2.10.1 (seatReach).
-export const AGENT_PROBE = '---\ntools: LSP, Read, Grep, Glob, Bash\n---\n';
+const AGENT_PROBE = '---\ntools: LSP, Read, Grep, Glob, Bash\n---\n';
 // The memory mode, what navigation each actor gets and whether a language server answers here, one line each - the lines
 // init, configure and status paste verbatim. `memory` previews that mode and names its copy offer (the plan lines).
 export function modeLines({ projectRoot, env = process.env, memory = null }: { projectRoot: string; env?: Env; memory?: string | null }): string[]
@@ -1532,7 +1525,7 @@ export function validateRows(projectRoot: string, env: Env = process.env): strin
 
 // The language-server check run and written. A data root the file cannot be written to is one line, never a stack trace in
 // init's step 4 (final review M4): the last result stands.
-export function checkLsp(projectRoot: string): { result: lsp.Coverage | null; changed: boolean }
+function checkLsp(projectRoot: string): { result: lsp.Coverage | null; changed: boolean }
 {
     let result: lsp.Coverage | null = null;
     try
@@ -1637,5 +1630,6 @@ if (IS_MAIN)
     // A refresh the update stops at its cap, or a capture the user interrupts, takes the servers it is listing with it -
     // each leads a process group of its own - then dies of the signal as it would have.
     for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { client.stopAll(); process.kill(process.pid, signal); });
-    Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });
+    // A rejection here is a bug, not an outcome: Node's own report of it, with its stack, is the message and the exit 1.
+    void Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; });
 }

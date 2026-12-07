@@ -135,7 +135,7 @@ function errorDetail(e: unknown): string
 }
 
 // Every row, its 1-based line number kept; a line that is no JSON (a torn tail) is skipped, never fatal.
-export function load(file: string): Row[] {
+function load(file: string): Row[] {
   let text: string;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) { fail(`transcript-view: cannot read ${file} (${errorDetail(e)})`); }
   const rows: Row[] = [];
@@ -154,7 +154,7 @@ const resultText = (b: Block): string => (typeof b.content === 'string' ? b.cont
 const HARNESS = /^\s*(?:<system-reminder>|<task-notification>|<local-command-|<command-message>|Stop hook feedback:|Caveat: )/;
 
 // A row the user TYPED: a user row whose text is not a tool result and not text the harness wrote.
-export function typedText(o: Entry | null | undefined): string | null {
+function typedText(o: Entry | null | undefined): string | null {
   if (!o || o.type !== 'user' || o.isMeta) return null;
   const c = o.message && o.message.content;
   if (typeof c === 'string') return HARNESS.test(c) && !/<command-name>/.test(c) ? null : c;
@@ -192,11 +192,11 @@ function summary(r: Row): string | null {
   return null;
 }
 
-export function timeline(rows: Row[], from: number, to: number): string {
+function timeline(rows: Row[], from: number, to: number): string {
   return rows.filter((r) => r.L >= from && r.L <= to).map(summary).filter(Boolean).join('\n');
 }
 
-export function show(rows: Row[], spec: string, chars: number): string {
+function show(rows: Row[], spec: string, chars: number): string {
   const want = new Set<number>();
   for (const part of String(spec).split(',')) {
     const m = part.trim().match(/^L?(\d+)(?:-L?(\d+))?$/);
@@ -221,7 +221,7 @@ export function show(rows: Row[], spec: string, chars: number): string {
   return out.join('\n\n') || `no row at ${spec}`;
 }
 
-export function grep(rows: Row[], pattern: string, role: string | null): string {
+function grep(rows: Row[], pattern: string, role: string | null): string {
   let re: RegExp;
   try { re = new RegExp(pattern, 'i'); } catch (e) { fail(`transcript-view: bad regex (${errorDetail(e)})`); }
   const out: string[] = [];
@@ -246,7 +246,7 @@ export function grep(rows: Row[], pattern: string, role: string | null): string 
 }
 
 // The analyzer's flagged moments: one { kind, ts, detail } per timestamp its --json names.
-export function flagged(usage: UsageReport | null): Moment[] {
+function flagged(usage: UsageReport | null): Moment[] {
   const m: NonNullable<UsageReport['main']> = (usage && usage.main) || {};
   const e: Efficiency = m.efficiency || {};
   const out: Moment[] = [];
@@ -260,7 +260,7 @@ export function flagged(usage: UsageReport | null): Moment[] {
   return out.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
 }
 
-export function pack(file: string, rows: Row[], usage: UsageReport | null, max: number): string {
+function pack(file: string, rows: Row[], usage: UsageReport | null, max: number): string {
   const parts = [`# Evidence pack - ${path.basename(file)} (${rows.length} rows)`, '',
     'Every line is `L<n> <time>` - the locator a report row cites. `show <transcript> <L>` prints a row whole (bounded).', ''];
   const typed = rows.filter((r) => typedText(r.o) != null);

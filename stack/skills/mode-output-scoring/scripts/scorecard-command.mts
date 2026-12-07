@@ -37,7 +37,7 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 
 const require = createRequire(import.meta.url);
 
-// The plain-JS hook modules this script loads by a computed path, and the members it calls on them.
+// The hook modules this script loads by a computed path - layout.mts and the plan-status.js entry - and the members it calls on them.
 interface PlanOf
 {
     shape: string;
@@ -146,7 +146,7 @@ interface OkGrade extends GradeBase
     ceiling: number;
     blocked: string[];
 }
-export type GradeResult = BadGrade | OkGrade;
+type GradeResult = BadGrade | OkGrade;
 interface GradeInput
 {
     scoreText: unknown;
@@ -162,7 +162,7 @@ interface GradeLine
     kind: string | null;
     of: string | null;
 }
-export interface RoundsLog
+interface RoundsLog
 {
     output: string | null;
     target: string | null;
@@ -285,12 +285,12 @@ function errorText(e: unknown): string
   return String(e);
 }
 
-export const BLOCKER_CAP = 60;
-export const SELF_CAP = 99;
+const BLOCKER_CAP = 60;
+const SELF_CAP = 99;
 // A pass this close over the level is inside grader noise, so a closable MATERIAL earns the fix-on-pass offer - the
 // widest spread three Sonnet grades of one strong draft gave (one 15-point check flipping), docs/habits-scorer-evidence.md.
 // A fail is revised at once: re-grading it first was followed by the revision anyway in 10 of 10 A/B runs.
-export const NOISE_BAND = 15;
+const NOISE_BAND = 15;
 // A revise has to gain this much over the round before it, or the loop asks instead.
 const STALL = 5;
 const SLUG_RE = /^[a-z0-9-]{1,40}$/;
@@ -341,7 +341,7 @@ const envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined = fu
 };
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
-export const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
+const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 
 class Stop extends Error {
   code: number;
@@ -374,7 +374,7 @@ const isFile = (p: string): boolean => { try { return fs.statSync(p).isFile(); }
 
 // The project root: --root when it is an absolute folder that exists and no literal ${CLAUDE_PROJECT_DIR}, else
 // CLAUDE_PROJECT_DIR, else the git top of the cwd, else the cwd.
-export function projectRoot(flag: string | undefined, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string {
+function projectRoot(flag: string | undefined, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string {
   if (flag && path.isAbsolute(flag) && !flag.includes('${') && isDir(flag)) return flag;
   if (env.CLAUDE_PROJECT_DIR) return env.CLAUDE_PROJECT_DIR;
   try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || cwd; } catch { return cwd; }
@@ -382,12 +382,12 @@ export function projectRoot(flag: string | undefined, env: NodeJS.ProcessEnv = p
 // The stack's setting as the hooks read it at `root`: the loader's winner (settings.local.json, the project's .variables,
 // settings.json, the account file, the env, then a linked workspace member's .variables - spec D4); without the loader,
 // the env as it stands.
-export function setting(suffix: string, env: NodeJS.ProcessEnv = process.env, root: string = projectRoot(undefined, env)): string | undefined {
+function setting(suffix: string, env: NodeJS.ProcessEnv = process.env, root: string = projectRoot(undefined, env)): string | undefined {
   if (!loader) return envOf(env, suffix);
   return envOf(loader.variablesOf(root, { env }).values, suffix);
 }
 export const levelOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): number => wholeIn(value, 60, 100, null) ?? wholeIn(setting('SCORING_LEVEL', env, root), 60, 100, 80);
-export const roundsOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): number => wholeIn(value, 1, 10, null) ?? wholeIn(setting('SCORING_ROUNDS', env, root), 1, 10, 3);
+const roundsOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): number => wholeIn(value, 1, 10, null) ?? wholeIn(setting('SCORING_ROUNDS', env, root), 1, 10, 3);
 
 // The rubric's first fenced json block: { output, checks: { <id>: { points, na } } }, the points summing to 100 (within
 // a double's rounding, so twelve checks of 8.34 and 8.33 pass).
@@ -410,7 +410,7 @@ export function parseRubric(text: unknown): Rubric {
 export const sealOf = (body: unknown): string => crypto.createHash('sha256').update(String(body), 'utf8').digest('hex');
 
 // Line 1 is the seal or the self line; the body is everything after line 1's newline, the bytes the seal covers.
-export function readScoreFile(text: unknown): { seal: string | null; self: string | null; body: string } {
+function readScoreFile(text: unknown): { seal: string | null; self: string | null; body: string } {
   const s = String(text);
   const nl = s.indexOf('\n');
   const first = (nl < 0 ? s : s.slice(0, nl)).replace(/\r$/, '');
@@ -558,7 +558,7 @@ export function grade({ scoreText, rubric, level = 80, self = false }: GradeInpu
 }
 
 const listed = (items: string[], sep: string): string => (items.length ? items.join(sep) : 'none');
-export const gradeLines = (r: GradeResult): string[] => [
+const gradeLines = (r: GradeResult): string[] => [
   `total: ${r.total}`,
   `verdict: ${r.verdict}`,
   `blockers: ${r.blockers}`,
@@ -594,12 +594,12 @@ function runGrade(args: Args): number {
 
 // A session id as a folder name - hook-prelude.mts's safeSession, copied (R31): a separator, a space or any other
 // character outside [\w.-] becomes `_`, and a whole `.` or `..` is `_`, so no id names a path outside scoring/.
-export function safeSession(id: unknown): string {
+function safeSession(id: unknown): string {
   const s = String(id === undefined || id === null ? '' : id).replace(/[^\w.-]/g, '_');
   return /^\.*$/.test(s) ? '_' : s;
 }
 // --session, else CLAUDE_CODE_SESSION_ID when the flag is empty or a literal the harness left unsubstituted (R29).
-export function sessionOf(flag: unknown, env: NodeJS.ProcessEnv = process.env): string | null {
+function sessionOf(flag: unknown, env: NodeJS.ProcessEnv = process.env): string | null {
   const s = String(flag || '').trim();
   if (s && !s.includes('${')) return s;
   return env.CLAUDE_CODE_SESSION_ID || null;
@@ -624,7 +624,7 @@ function slugContext(args: Args, env: NodeJS.ProcessEnv = process.env, allocate 
 // rounds.log: the header lines, one grade line per grade (`<attempt> <round> <id>[ regrade-of|retry-of <id>]`), and the
 // loop's marks - `released`, `asked`, `bought`, `final`, `fixing` (with the count of grades before it, so the revision
 // is the first grade after it).
-export function readLog(file: string): RoundsLog {
+function readLog(file: string): RoundsLog {
   const log: RoundsLog = { output: null, target: null, grades: [], released: null, accepted: false, final: null, bought: [], offered: [], fixing: null, newest: '' };
   const gradeRe = new RegExp(`^(\\d+) (\\d+) (${ID_RE})(?: (regrade-of|retry-of) (${ID_RE}))?$`);
   for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {

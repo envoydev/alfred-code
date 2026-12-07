@@ -35,9 +35,9 @@ const ENTRY_FILE = fileURLToPath(new URL('./bundle-gate.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-export const BOUND = 12;
-export const BEGIN = '<!-- bundle-gate:bundles begin - rewritten by bundle-gate.js after each bundle; edit outside this block -->';
-export const END = '<!-- bundle-gate:bundles end -->';
+const BOUND = 12;
+const BEGIN = '<!-- bundle-gate:bundles begin - rewritten by bundle-gate.js after each bundle; edit outside this block -->';
+const END = '<!-- bundle-gate:bundles end -->';
 const USAGE = 'usage: bundle-gate.js --done <bundles closed this run> [--summary <usage-report dir>] [--bundles <rel>=<dir>]... [--transcript <session.jsonl>]';
 
 interface Bundle { rel: string; dir: string }
@@ -69,7 +69,7 @@ function args(argv: string[]): GateArgs | null
 const n = (x: number): string => Number(x).toLocaleString('en-US');
 
 // The live session's transcript: the named file, else CLAUDE_CODE_SESSION_ID's file under any project folder.
-export function liveTranscript(named: string | undefined): string | null
+function liveTranscript(named: string | undefined): string | null
 {
     if (named) return fs.existsSync(named) ? named : null;
     const sid = process.env.CLAUDE_CODE_SESSION_ID;
@@ -118,7 +118,7 @@ function largestGrowth(transcript: string, ctx: number): number
     return max;
 }
 
-export function gateLine(done: number, transcript: string | null): string
+function gateLine(done: number, transcript: string | null): string
 {
     const tail = `${done} of ${BOUND} bundles done`;
     if (done >= BOUND) return `BUNDLE-GATE: CLOSE - ${done} of ${BOUND} bundles, the batch bound - close the run: name every session left and the invocation that resumes it`;
@@ -186,7 +186,7 @@ const bundlesIn = (dir: string): string[] =>
 };
 // `bundles`: [{ rel, dir }] from --bundles; none lists the SUMMARY's own folder as before. With some, the SUMMARY's own
 // folder is listed as `.` too unless one of them names it - a run that passes only the other projects keeps its own rows.
-export function writeSummary(root: string, bundles: Bundle[] = []): string
+function writeSummary(root: string, bundles: Bundle[] = []): string
 {
     try { if (!fs.statSync(root).isDirectory()) throw new Error('not a folder'); }
     catch { return `SUMMARY: not written - ${root} is not a folder`; }

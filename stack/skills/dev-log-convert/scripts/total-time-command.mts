@@ -10,6 +10,11 @@
 // digit the units below do not account for ('30 min', '2-3h') is UNREADABLE: the run names the line, prints
 // no total and exits 2 - a silent drop once printed a day 1h short (audit 2026-10-11, session 5f9fec85).
 
+import { existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const ENTRY_FILE = fileURLToPath(new URL('./total-time.js', import.meta.url));
+const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+
 // Only a letter closes a unit: a digit after it starts the next duration, so `1h15m` reads whole. The log prints `h` / `m`
 // in every output language; a unit word of the notes' own language is normalised while drafting, so here it is unreadable.
 const UNIT = /(\d+(?:[.,]\d+)?)\s*(h|m)(?!\p{L})/giu;
@@ -72,31 +77,34 @@ function blockingStdio(streams = [process.stdout, process.stderr])
         catch { /* a stream that cannot block keeps Node's default */ }
     }
 }
-blockingStdio();
-
-let raw = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (c: string) => { raw += c; });
-process.stdin.on('end', () => {
-  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
-  if (lines.length === 0) {
-    console.error('total-time: no input. Pipe the drafted task lines in, one per line.');
-    process.exit(1);
-  }
-  let sum = 0, timed = 0, untimed = 0;
-  const unreadable: number[] = [];
-  lines.forEach((line, i) => {
-    const r = minutesOf(line);
-    let shown: string;
-    if (r.unreadable !== undefined) { unreadable.push(i + 1); shown = 'UNREADABLE'; }
-    else if (r.mins === null) { untimed += 1; shown = format(null); }
-    else { sum += r.mins; timed += 1; shown = format(r.mins); }
-    console.log(`${String(i + 1).padStart(2)}. ${shown.padEnd(20)} ${line}`);
+function main(): void {
+  blockingStdio();
+  let raw = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (c: string) => { raw += c; });
+  process.stdin.on('end', () => {
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      console.error('total-time: no input. Pipe the drafted task lines in, one per line.');
+      process.exit(1);
+    }
+    let sum = 0, timed = 0, untimed = 0;
+    const unreadable: number[] = [];
+    lines.forEach((line, i) => {
+      const r = minutesOf(line);
+      let shown: string;
+      if (r.unreadable !== undefined) { unreadable.push(i + 1); shown = 'UNREADABLE'; }
+      else if (r.mins === null) { untimed += 1; shown = format(null); }
+      else { sum += r.mins; timed += 1; shown = format(r.mins); }
+      console.log(`${String(i + 1).padStart(2)}. ${shown.padEnd(20)} ${line}`);
+    });
+    if (unreadable.length) {
+      console.log(`No total: ${unreadable.length} time token(s) UNREADABLE - respell as <n>h <n>m and re-run.`);
+      console.error(`total-time: unreadable time on line ${unreadable.join(', line ')} - no total is valid until every bracketed time reads as h / m.`);
+      process.exit(2);
+    }
+    console.log(`Total time: ${format(sum)}  (${sum}m over ${timed} timed line(s), ${untimed} without time)`);
   });
-  if (unreadable.length) {
-    console.log(`No total: ${unreadable.length} time token(s) UNREADABLE - respell as <n>h <n>m and re-run.`);
-    console.error(`total-time: unreadable time on line ${unreadable.join(', line ')} - no total is valid until every bracketed time reads as h / m.`);
-    process.exit(2);
-  }
-  console.log(`Total time: ${format(sum)}  (${sum}m over ${timed} timed line(s), ${untimed} without time)`);
-});
+}
+
+if (IS_MAIN) main();

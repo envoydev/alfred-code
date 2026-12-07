@@ -12,6 +12,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const ENTRY_FILE = fileURLToPath(new URL('./quality-state.js', import.meta.url));
+const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
 const PARTS: readonly (readonly [string, string, string])[] = [
     ['architecture-quality', 'ARCHITECTURE-ASSESSMENT.md', 'As of'],
@@ -83,6 +87,9 @@ function main()
     }
 }
 
-try { main(); }
-catch (err) { console.log(`quality-state: failed (${err instanceof Error ? err.message : String(err)})`); }
-process.exitCode = 0;
+if (IS_MAIN)
+{
+    try { main(); }
+    catch (err) { console.log(`quality-state: failed (${err instanceof Error ? err.message : String(err)})`); }
+    process.exitCode = 0;
+}

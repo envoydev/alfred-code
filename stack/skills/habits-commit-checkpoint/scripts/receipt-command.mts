@@ -63,7 +63,7 @@ interface Ctx
     docsPrefix?: string;
 }
 
-export function parseArgs(argv: string[]): Args {
+function parseArgs(argv: string[]): Args {
   const out: Args = { _: [], paths: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
