@@ -11,6 +11,8 @@ import { spawnSync } from 'node:child_process';
 import * as hud from './hud-statusline-command.mts';
 // This machine's own plugins root, read before the delete below: the PL7 version check reads its cache.
 import { pluginsRoot } from '../stack/skills/capture-preferences/scripts/plugins-root.mts';
+import { hudAccount } from './hud-statusline-fixture.mts';
+import type { AccountOptions } from './hud-statusline-fixture.mts';
 
 const { SHAPES, LAUNCHER, fill, planHud, applyHud, resolveConfigDir, nodeOnPath } = hud;
 
@@ -22,37 +24,8 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-statusline-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 let seq = 0;
-// A throwaway account dir: claude-hud registered and cached at each version, and a settings.json when given.
-interface AccountOptions { versions?: string[]; registry?: boolean; settings?: Record<string, unknown> | string; enabled?: boolean; config?: Record<string, unknown> }
-function account({ versions = ['0.8.0'], registry = true, settings, enabled, config }: AccountOptions = {}): string
-{
-    const dir = path.join(TMP, `acct-${seq++}`);
-    fs.mkdirSync(dir, { recursive: true });
-    for (const v of versions)
-    {
-        const root = path.join(dir, 'plugins', 'cache', 'claude-hud', 'claude-hud', v);
-        fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-        fs.writeFileSync(path.join(root, 'package.json'), '{ "type": "module" }\n');
-        fs.writeFileSync(path.join(root, 'dist', 'index.js'),
-            `export async function main() { console.log('hud ${v} cols=' + process.env.COLUMNS); }\nif (!process.env.HUD_AS_MODULE) await main();\n`);
-    }
-    if (registry)
-    {
-        const installPath = path.join(dir, 'plugins', 'cache', 'claude-hud', 'claude-hud', versions[versions.length - 1] || '0.8.0');
-        fs.mkdirSync(path.join(dir, 'plugins'), { recursive: true });
-        fs.writeFileSync(path.join(dir, 'plugins', 'installed_plugins.json'),
-            JSON.stringify({ version: 2, plugins: { 'claude-hud@claude-hud': [{ scope: 'user', installPath, version: versions[0] }] } }));
-    }
-    const doc = settings === undefined && enabled === undefined ? undefined : { ...(typeof settings === 'string' ? {} : settings || {}), ...(enabled === undefined ? {} : { enabledPlugins: { 'claude-hud@claude-hud': enabled } }) };
-    if (typeof settings === 'string') fs.writeFileSync(path.join(dir, 'settings.json'), settings);
-    else if (doc) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(doc, null, 2));
-    if (config)
-    {
-        fs.mkdirSync(path.join(dir, 'plugins', 'claude-hud'), { recursive: true });
-        fs.writeFileSync(path.join(dir, 'plugins', 'claude-hud', 'config.json'), JSON.stringify(config));
-    }
-    return dir;
-}
+// A throwaway account dir under this suite's TMP: claude-hud registered and cached at each version, and a settings.json when given.
+const account = (options: AccountOptions = {}): string => hudAccount(TMP, options);
 // The files the cases read back: the account's settings.json, claude-hud's own config and the plugin registry.
 interface SettingsFile { model?: string; statusLine: { type: string; command: string; refreshInterval?: number; padding?: number }; enabledPlugins: Record<string, boolean> }
 interface HudConfigFile { lineLayout: string; showSeparators: boolean; display: { showCost: boolean }; [key: string]: unknown }

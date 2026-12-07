@@ -45,7 +45,7 @@ test('machine: nothing installed - the kept language servers, then the hud; no s
     for (const platform of platforms)
     {
         const lines = render(plan({ inv: INV(), root, platform, env: E(), probe: NONE }));
-        assert.match(lineOf(lines, /^machine: csharp-ls /), /^machine: csharp-ls - blocked: needs the \.NET 10 SDK \(dotnet\) first/);
+        assert.match(lineOf(lines, /^machine: csharp-ls /), /^machine: csharp-ls - blocked: needs the \.NET SDK csharp-ls names \(dotnet\) first - https:\/\/github\.com\/razzmatazz\/csharp-language-server#quick-start, then dotnet tool install --global csharp-ls$/);
         const order = lines.filter((l) => l.startsWith('machine:')).map((l) => l.split(' - ')[0]);
         assert.deepStrictEqual(order, ['machine: csharp-ls', 'machine: claude-hud status line + compact layout'], platform);
         assert.ok(!lines.some((l) => /^machine: (uv|python|playwright|serena|memory)/.test(l)), `${platform}: ${lines.join('\n')}`);

@@ -36,20 +36,22 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { probeTsServer } from './ts-server/effects.mts';
-import { existsSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolveDocsRoot } from './install/copy.mts';
+import { planHud, resolveConfigDir } from './hud-statusline-command.mts';
+import * as autoUpdateLib from './install/marketplace-autoupdate-command.mts';
+import * as workspace from './install/workspace.mts';
+import { stampFiles } from './install/stamp-command.mts';
+import { dataRootOf } from '../stack/mcp/data-root.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./init-plan.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
 const require = createRequire(import.meta.url);
 const REPO = path.join(import.meta.dirname, '..');
-const { resolveDocsRoot } = require(path.join(REPO, 'scripts', 'install', 'copy.mts')) as typeof import('./install/copy.mts');
-const { planHud, resolveConfigDir } = require(path.join(REPO, 'scripts', 'hud-statusline.js')) as typeof import('./hud-statusline.js');
-const autoUpdateLib = require(path.join(REPO, 'scripts', 'install', 'marketplace-autoupdate.js')) as typeof import('./install/marketplace-autoupdate.js');
 
-type Workspace = typeof import('./install/workspace.mts');
+type Workspace = typeof workspace;
 const messageOf = (e: unknown): unknown => (e instanceof Error ? e.message : undefined);
 interface Inventory
 {
@@ -136,7 +138,7 @@ export const CAPTURES: Capture[] = [
     { skill: 'capture-awareness', topic: 'agents', seat: null, output: null },
 ];
 
-export const probes: Probes = {
+const probes: Probes = {
     // On Windows a tool counts only when it resolves to a file Node can start (R105): `where` also
     // lists npm's extensionless sh shim, which no Windows spawn runs.
     has: (bin: string, env: NodeJS.ProcessEnv = process.env): boolean => rt.which(bin, { env }),
@@ -156,7 +158,7 @@ export function plan({ inv, root, platform = process.platform, env = process.env
         const tool = path.join(home, '.dotnet', 'tools', win ? 'csharp-ls.exe' : 'csharp-ls');
         if (probe.has('csharp-ls', env) || (probe.file || fs.existsSync)(tool)) add('csharp-ls', 'present');
         else if (probe.has('dotnet', env)) add('csharp-ls', 'missing', 'dotnet tool install --global csharp-ls');
-        else add('csharp-ls', 'blocked', 'needs the .NET 10 SDK (dotnet) first - https://dot.net, then dotnet tool install --global csharp-ls');
+        else add('csharp-ls', 'blocked', 'needs the .NET SDK csharp-ls names (dotnet) first - https://github.com/razzmatazz/csharp-language-server#quick-start, then dotnet tool install --global csharp-ls');
     }
 
     // typescript-lsp's server, which the plugin names but never installs. npm comes with the node the stack already
@@ -187,8 +189,7 @@ export function plan({ inv, root, platform = process.platform, env = process.env
     const off = new Set(inv.left_out || []);
     const docs = resolveDocsRoot(root).replace(/[\\/]+$/, '');
     const rel = (p: string): string => shownPath(root, p);
-    const ws = require('./install/workspace.mts') as Workspace;
-    const bare = bareWorkspaceRoot(root, env, ws);
+    const bare = bareWorkspaceRoot(root, env, workspace);
     const captures = CAPTURES.map(({ skill, topic, seat, output }) =>
     {
         if (!skills.has(skill) || off.has(`skill ${skill}`)) return { skill, topic, state: 'skip', detail: 'the skill is not installed' };
@@ -203,7 +204,7 @@ export function plan({ inv, root, platform = process.platform, env = process.env
         return file ? { skill, topic, state: 'run', detail: `read ${rel(file)}` } : { skill, topic, state: 'skip', detail: 'its SKILL.md is in neither the project nor the plugin' };
     });
     // D5 (workspace layering): a joined child with a CLAUDE.md on its path, asked once per account.
-    const instructionsBoth = ws.instructionsBothState({ projectRoot: root, env, ...ws.accountPaths(env) });
+    const instructionsBoth = workspace.instructionsBothState({ projectRoot: root, env, ...workspace.accountPaths(env) });
     const autoUpdate = autoUpdateLib.autoUpdateState({ projectRoot: root, env, managedFile });
     return { machine, captures, instructionsBoth, autoUpdate };
 }
@@ -237,7 +238,7 @@ export function render({ machine, captures, instructionsBoth, autoUpdate }: Plan
     const lines = machine.map(({ what, state, detail }) => (state === 'present' ? `machine: ${what} - present` : `machine: ${what} - ${state}: ${detail}`));
     for (const { skill, topic, state, detail } of captures) lines.push(`capture: ${skill} ${topic} - ${state}: ${detail}`);
     if (autoUpdate) lines.push(autoUpdateLib.stateLine(autoUpdate));
-    const both = (require('./install/workspace.mts') as Workspace).instructionsBothLine(instructionsBoth);
+    const both = workspace.instructionsBothLine(instructionsBoth);
     if (both) lines.push(both);
     const count = (s: string): number => machine.filter((m) => m.state.startsWith(s)).length;
     lines.push(`init-plan: ${count('missing') + count('refresh')} to install, ${count('blocked')} blocked, ${captures.filter((c) => c.state === 'run').length} captures to run`);
@@ -249,15 +250,16 @@ export const isUnattended = (env: NodeJS.ProcessEnv = process.env): boolean => S
 // A machine line whose command REPLACES something already there (claude-hud's own status line in a
 // stale shape, after a backup) is destructive; `missing` ones only add. references/init-bootstrap.md defines the word.
 export const DESTRUCTIVE_MACHINE = ['refresh'];
-// The two modes step 4 reads (tools.js), so the unattended answers skip an ask that will not fire; unknown reads as default.
+// The two modes step 4 reads (tools-command.mts), so the unattended answers skip an ask that will not fire; unknown reads as default.
 // Memory P3: the plan lines step 4 asks from - whether docs mode can be written here, and how many memory files the copy
-// to the docs place would carry (`memory-docs:`, `memory-copy:`); a tools.js too old to print them reads as not writable.
+// to the docs place would carry (`memory-docs:`, `memory-copy:`); a read that fails reads as the defaults.
 function modesOf(root: string): Modes
 {
     try
     {
-        const tools = require(path.join(REPO, 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js')) as typeof import('../stack/skills/capture-preferences/scripts/tools.js');
-        const plan = typeof tools.memoryPlanLines === 'function' ? tools.memoryPlanLines({ projectRoot: root, target: 'docs' }) : [];
+        // Required here, not imported: tools-command.mts applies the project's variables as it loads, and only an unattended run reads it.
+        const tools = require('../stack/skills/capture-preferences/scripts/tools-command.mts') as typeof import('../stack/skills/capture-preferences/scripts/tools-command.mts');
+        const plan = tools.memoryPlanLines({ projectRoot: root, target: 'docs' });
         const copy = plan.map((l) => /^memory-copy: (\d+) memory files at /.exec(l)).find(Boolean);
         return {
             memory: tools.memoryMode({ projectRoot: root }), ownNavigation: tools.jobOrder({ projectRoot: root, job: 'navigation' }).own,
@@ -310,13 +312,13 @@ export function shownPath(root: string, p: string, pth: typeof path = path): str
 // 2026-11-10 (the user's report on 3.9.2): the state read not-installed while an earlier install's data root was there,
 // and nothing said so before the install. `--mode` names it: the data root (.alfred, or the folder an
 // older install named) of the cwd's git top level, or the cwd, when it holds anything and no stamp says an install is here.
-export function leftovers(cwd: string = process.cwd()): string
+function leftovers(cwd: string = process.cwd()): string
 {
     const r = rt.spawnCommand('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const top = r && r.status === 0 ? String(r.stdout || '').trim() : '';
     const projectRoot = top || cwd;
-    if ((require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts')).stampFiles({ projectRoot }).read) return 'none';
-    const root = (require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).dataRootOf({ projectDir: projectRoot }).root;
+    if (stampFiles({ projectRoot }).read) return 'none';
+    const root = dataRootOf({ projectDir: projectRoot }).root;
     let names: string[] = [];
     try { names = fs.readdirSync(path.join(projectRoot, ...root.split('/'))).sort(); } catch { /* no data root */ }
     return names.length ? `${root}/ (${names.join(', ')})` : 'none';
@@ -324,6 +326,7 @@ export function leftovers(cwd: string = process.cwd()): string
 
 if (IS_MAIN)
 {
+    // Required here, not imported: the prelude applies the project's variables and blocks stdio as it loads, which only the CLI wants.
     (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     const argv = process.argv.slice(2);
     const flag = (name: string): string | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
@@ -337,8 +340,12 @@ if (IS_MAIN)
     }
     const file = flag('--installed');
     let inv: Inventory;
-    // @ts-expect-error - a missing --installed value reaches readFileSync as undefined, and its own error text is the message printed; a guard would change that output
-    try { inv = JSON.parse(fs.readFileSync(file, 'utf8')); if (!inv || typeof inv !== 'object') throw new Error('not an object'); }
+    try
+    {
+        if (file === undefined) throw new Error('no file named');
+        inv = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (!inv || typeof inv !== 'object') throw new Error('not an object');
+    }
     catch (err)
     {
         console.error(`init-plan: cannot read --installed ${file || '(missing)'} (${messageOf(err)}) - it is update --installed-only --print-plan --plan-out's file`);

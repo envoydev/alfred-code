@@ -6,7 +6,7 @@
 //   node scripts/hud-statusline.js [--config-dir <dir>] [--project <dir>] [--catalog <file>]
 //
 // Two writes, both add-only, into the ACCOUNT dir (CLAUDE_CONFIG_DIR, else ~/.claude -
-// the installer's rule, stamp.js accountDir) - or, for the status line, into the project when claude-hud is
+// the installer's rule, stamp-command.mts accountDir) - or, for the status line, into the project when claude-hud is
 // installed for that project alone (2.2.0: an optional item at the scope the user chose; a project- or
 // local-scope row naming `--project`, and no user-scope row): `<project>/.claude/settings.local.json`, since the
 // command names this machine's node. claude-hud's own config.json is account-wide either way.
@@ -20,7 +20,7 @@
 //      reported with claude-hud's own setup route for the cached version, never replaced and never given a
 //      refresh interval. The node written is checked against the newest cached version's engines.node; a miss is said.
 //   2. the claude-hud row of meta/plugin-settings.json (the Compact layout among it), through
-//      plugin-settings.js - after the statusLine, because the row's refresh interval needs that block.
+//      plugin-settings-command.mts - after the statusLine, because the row's refresh interval needs that block.
 // claude-hud not installed, or switched off by the user: one skip line, nothing written. An account
 // settings.json that is not a JSON object: one blocked line, nothing written, exit 1. Before its first
 // write the account settings.json is copied to settings.json.bak.<YYYYMMDD-HHMMSS>; a copy that fails
@@ -43,22 +43,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 // R105 / M6: an external command starts through runtime.mts, the one Windows-safe spawn (a node.cmd shim resolves there).
-import * as rt from './install/runtime.mts';
-import * as stampLib from './install/stamp-command.mts';
-import * as jsonFile from './install/json-file.mts';
-import * as shellWrites from '../stack/hooks/shell-writes.mts';
+import { spawnCommand } from './install/runtime.mts';
+import { accountDir } from './install/stamp-command.mts';
+import { parseJson, formatOf, stringifyLike } from './install/json-file.mts';
+import { MOUNT_RE } from '../stack/hooks/shell-writes.mts';
 import { planFor, applyTargets, backupOnce, report, readDoc } from './plugin-settings-command.mts';
 // The plugins root (CLAUDE_CODE_PLUGIN_CACHE_DIR, else <account>/plugins) - one home, beside lsp-coverage.mts, its other reader.
 import { pluginsRoot, movedRoot } from '../stack/skills/capture-preferences/scripts/plugins-root.mts';
-import { existsSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./hud-statusline.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
-const { spawnCommand } = rt;
-const { accountDir } = stampLib;
-const { parseJson, formatOf, stringifyLike } = jsonFile;
 const require = createRequire(import.meta.url);
 
 type Env = Record<string, string | undefined>;
@@ -77,7 +73,6 @@ interface Expected { shell: 'bash' | 'cmd'; command: string; launcher: Launcher 
 interface Classified { state: 'absent' | 'current' | 'stale' | 'foreign'; label?: string }
 interface CachedVersion { version: string; dir: string }
 type HudInstall = { ok: false; why: string } | { ok: true; scope: 'user' | 'project'; newest: CachedVersion };
-interface RegistryRow { scope?: string; projectPath?: string }
 interface RuntimeMiss { line: string; note: string }
 interface StatusLinePlan extends Classified { command: string; launcher: Launcher | null }
 interface PlanItem { state: string; detail: string | null; note?: string }
@@ -220,7 +215,7 @@ function shapeRe(template: string, source: string | undefined): RegExp
 }
 
 // setup.md:478-485 - the label a statusLine that is not claude-hud's is reported under.
-export function sourceLabel(command: string): string
+function sourceLabel(command: string): string
 {
     if (command.includes('claude-pace')) return 'claude-pace';
     if (command.includes('cc-statusline') || command.includes('ccstatusline')) return 'cc-statusline';
@@ -240,8 +235,8 @@ function cmdPath(env: Env, exists: Exists): string
 function pathDirs(env: Env, platform: Platform): string[]
 {
     const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
-    const p = platform === 'win32' ? path.win32 : path.posix;
-    return String((key && env[key]) || '').split(platform === 'win32' ? ';' : ':').filter((d) => d && p.isAbsolute(d));
+    const pathApi = platform === 'win32' ? path.win32 : path.posix;
+    return String((key && env[key]) || '').split(platform === 'win32' ? ';' : ':').filter((d) => d && pathApi.isAbsolute(d));
 }
 
 const isExecutable = (platform: Platform) => (file: string): boolean =>
@@ -260,9 +255,9 @@ const isExecutable = (platform: Platform) => (file: string): boolean =>
 // binary: a Homebrew Cellar path or a version manager's target is gone after the next upgrade.
 export function nodeOnPath(env: Env = process.env, platform: Platform = process.platform, runnable: Exists = isExecutable(platform)): string
 {
-    const p = platform === 'win32' ? path.win32 : path.posix;
+    const pathApi = platform === 'win32' ? path.win32 : path.posix;
     const name = platform === 'win32' ? 'node.exe' : 'node';
-    return pathDirs(env, platform).map((d) => p.join(d, name)).find(runnable) || process.execPath;
+    return pathDirs(env, platform).map((d) => pathApi.join(d, name)).find(runnable) || process.execPath;
 }
 
 // Windows: is there a Git Bash for Claude Code to run the status line through? claude-hud decides by
@@ -271,7 +266,7 @@ export function nodeOnPath(env: Env = process.env, platform: Platform = process.
 // CLAUDE_CODE_GIT_BASH_PATH when it names an existing bash / sh, the two Program Files installs,
 // then bin\bash.exe of the git on PATH - skipping, as it does, a git in the launch folder (`cwd`), or
 // below it in a path holding node_modules or a virtual-environment folder (.venv, env).
-export function gitBash(env: Env, exists: Exists, cwd: string = process.cwd()): boolean
+function gitBash(env: Env, exists: Exists, cwd: string = process.cwd()): boolean
 {
     if (env.MSYSTEM || /^(msys|cygwin)/.test(env.OSTYPE || '')) return true;
     const pinned = env.CLAUDE_CODE_GIT_BASH_PATH;
@@ -319,7 +314,6 @@ export function expected({ platform, configDir, runtime, env, exists, bash }: { 
 
 // Git Bash spells a Windows path in mount form (`/c/...`, `/cygdrive/c/...`) - the regex the hooks read from
 // shell-writes.mts, its one home - and `command -v node` drops the .exe.
-const { MOUNT_RE } = shellWrites;
 const winRuntimeExists = (runtime: string, exists: Exists): boolean =>
 {
     const native = runtime.replace(MOUNT_RE, (m: string, d: string) => `${d.toUpperCase()}:`);
@@ -347,28 +341,30 @@ export function classify(statusLine: unknown, { platform, want, exists }: { plat
     const hudDir = want.hudDir || '';
     if (hudDir && !win)
     {
-        const m = LAUNCHER_POSIX_RE.exec(command);
-        const [, quotedRuntime = '', , quotedLauncher = ''] = m || [];
-        if (m && exists(unquote(quotedRuntime)) && unquote(quotedLauncher) === path.join(hudDir, 'statusline.mjs') && exists(unquote(quotedLauncher))) return { state: 'current' };
+        const launcherMatch = LAUNCHER_POSIX_RE.exec(command);
+        const [, quotedRuntime = '', , quotedLauncher = ''] = launcherMatch || [];
+        if (launcherMatch && exists(unquote(quotedRuntime)) && unquote(quotedLauncher) === path.join(hudDir, 'statusline.mjs') && exists(unquote(quotedLauncher))) return { state: 'current' };
     }
     if (hudDir && win && want.shell === 'bash' && command === LAUNCHER_GITBASH
         && exists(path.join(hudDir, 'statusline.cmd')) && exists(path.join(hudDir, 'statusline.mjs'))) return { state: 'current' };
     for (const [shape, source] of shapes)
     {
-        const m = shapeRe(shape, source).exec(command);
-        if (!m) continue;
+        const match = shapeRe(shape, source).exec(command);
+        if (!match) continue;
         if (shape === CMD)
         {
-            const [, , runtime = '', wrapper = ''] = m;
+            const [, , runtime = '', wrapper = ''] = match;
             const launcher = want.launcher;
             if (launcher && exists(runtime) && wrapper.toLowerCase() === launcher.wrapper.toLowerCase() && exists(launcher.file)) return { state: 'current' };
         }
-        else if (win ? winRuntimeExists(m[1] ?? '', exists) : exists(m[1] ?? '')) return { state: 'current' };
+        else if (win ? winRuntimeExists(match[1] ?? '', exists) : exists(match[1] ?? '')) return { state: 'current' };
     }
     return { state: 'stale' };
 }
 
 const readJsonFile = (file: string): JsonObject | null => { try { return parseJson(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+// A JSON value whose members can be read; what each member holds is checked where it is read.
+const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null;
 
 // A project-scope row names its project by `projectPath`; Windows compares without case.
 const samePath = (a: string, b: string): boolean =>
@@ -380,25 +376,34 @@ const samePath = (a: string, b: string): boolean =>
 // The project's own settings files, local over shared - where a project-scope claude-hud is switched off.
 const projectOff = (project: string, id: string): boolean => ['settings.local.json', 'settings.json']
     .map((f) => readJsonFile(path.join(project, '.claude', f)))
-    .map((doc) => (doc && doc.enabledPlugins ? (doc.enabledPlugins as Record<string, unknown>)[id] : undefined))
+    .map((doc) => (doc && isRecord(doc.enabledPlugins) ? doc.enabledPlugins[id] : undefined))
     .find((v) => v !== undefined) === false;
 
 // Installed = registered in the account's installed_plugins.json AND a runnable version in its cache
 // (the version dirs the launcher accepts, setup.md:250 and :277). The user's OFF wins. `scope` is where its
 // status line goes: `user` for a user-scope row (every project), `project` for a project- or local-scope row
 // naming `project` alone - a row of another project serves nothing here.
-export function hudInstall(configDir: string, settings: JsonObject | null | undefined, project: string | undefined, env: Env = process.env): HudInstall
+function hudInstall(configDir: string, settings: JsonObject | null | undefined, project: string | undefined, env: Env = process.env): HudInstall
 {
     const root = pluginsRoot(env, configDir);
     const reg = readJsonFile(path.join(root, 'installed_plugins.json'));
-    const rows = ((reg && reg.plugins && typeof reg.plugins === 'object') ? reg.plugins : {}) as Record<string, (RegistryRow | null)[]>;
-    const rowsOf = (id: string): (RegistryRow | null)[] => rows[id] ?? [];
-    const ids = Object.keys(rows).filter((id) => id.split('@')[0] === HUD && Array.isArray(rows[id]) && rowsOf(id).length);
+    const plugins = reg ? reg.plugins : undefined;
+    const rows: JsonObject = isRecord(plugins) ? plugins : {};
+    // A registry row is Claude Code's JSON: a member is used only where it holds the type the check needs.
+    const rowsOf = (id: string): unknown[] => { const list = rows[id]; return Array.isArray(list) ? list : []; };
+    const field = (row: unknown, key: 'scope' | 'projectPath'): unknown => (isRecord(row) ? row[key] : undefined);
+    const ids = Object.keys(rows).filter((id) => id.split('@')[0] === HUD && rowsOf(id).length);
     const none = project ? 'claude-hud is not installed for this project or this account' : 'claude-hud is not installed in this account';
-    const userIds = ids.filter((id) => rowsOf(id).some((r) => r && (r.scope || 'user') === 'user'));
-    const projectIds = project ? ids.filter((id) => rowsOf(id).some((r) => r && r.scope !== undefined && ['project', 'local'].includes(r.scope) && r.projectPath && samePath(r.projectPath, project))) : [];
+    const userIds = ids.filter((id) => rowsOf(id).some((row) => Boolean(row) && (field(row, 'scope') || 'user') === 'user'));
+    const projectIds = project ? ids.filter((id) => rowsOf(id).some((row) =>
+    {
+        const scope = field(row, 'scope');
+        const at = field(row, 'projectPath');
+        return typeof scope === 'string' && ['project', 'local'].includes(scope) && typeof at === 'string' && at !== '' && samePath(at, project);
+    })) : [];
     if (!userIds.length && !projectIds.length) return { ok: false, why: none };
-    const enabled = ((settings && settings.enabledPlugins) || {}) as Record<string, unknown>;
+    const enabledPlugins = settings ? settings.enabledPlugins : undefined;
+    const enabled: JsonObject = isRecord(enabledPlugins) ? enabledPlugins : {};
     const scope = userIds.some((id) => enabled[id] !== false) ? 'user'
         : project !== undefined && projectIds.some((id) => !projectOff(project, id)) ? 'project' : null;
     if (!scope) return { ok: false, why: projectIds.length ? 'claude-hud is switched off for this project' : 'claude-hud is switched off in this account' };
@@ -411,8 +416,8 @@ export function hudInstall(configDir: string, settings: JsonObject | null | unde
             let names: string[] = [];
             try { names = fs.readdirSync(path.join(cache, market, HUD)); }
             catch { continue; }
-            for (const v of names)
-                if (/^\d+\.\d+\.\d+(?:[-+].*)?$/.test(v) && fs.existsSync(path.join(cache, market, HUD, v, 'dist', 'index.js'))) versions.push({ version: v, dir: path.join(cache, market, HUD, v) });
+            for (const version of names)
+                if (/^\d+\.\d+\.\d+(?:[-+].*)?$/.test(version) && fs.existsSync(path.join(cache, market, HUD, version, 'dist', 'index.js'))) versions.push({ version, dir: path.join(cache, market, HUD, version) });
         }
     }
     catch { versions = []; }
@@ -434,9 +439,9 @@ const setupRoute = (newest: CachedVersion | undefined): string => (newest && !be
 export function versionOf(runtime: string): string | null
 {
     if (runtime === process.execPath) return process.versions.node;
-    const r = spawnCommand(runtime, ['--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
-    const m = /^v?(\d+\.\d+\.\d+)/.exec(String((r && r.stdout) || '').trim());
-    return m?.[1] ?? null;
+    const answer = spawnCommand(runtime, ['--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+    const found = /^v?(\d+\.\d+\.\d+)/.exec(String((answer && answer.stdout) || '').trim());
+    return found?.[1] ?? null;
 }
 
 // The node the run writes against the floor the newest cached claude-hud states - package.json `engines.node`, '>=22.18.0'
@@ -445,8 +450,8 @@ export function versionOf(runtime: string): string | null
 function runtimeCheck({ runtime, newest, runtimeVersion }: { runtime: string; newest: CachedVersion | undefined; runtimeVersion: (runtime: string) => string | null }): RuntimeMiss | null
 {
     const pkg = newest && readJsonFile(path.join(newest.dir, 'package.json'));
-    const engines = (pkg ? pkg.engines : undefined) as { node?: unknown } | null | undefined;
-    const range = engines && typeof engines.node === 'string' ? engines.node.trim() : '';
+    const engines = pkg ? pkg.engines : undefined;
+    const range = isRecord(engines) && typeof engines.node === 'string' ? engines.node.trim() : '';
     if (!range || !newest) return null;
     const who = `claude-hud ${newest.version}`;
     const floor = /^>=\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(range);
@@ -476,19 +481,19 @@ function lineAfter(doc: JsonObject | null | undefined, command: string): JsonObj
 // What the row adds, for the plan line: 'adds 13 claude-hud keys: lineLayout, display (8), ...'.
 function addsNote(targets: PlannedTarget[]): string
 {
-    const groups = new Map();
-    for (const t of targets)
-        for (const r of t.skipped ? [] : t.rows.filter((row) => row.status === 'missing'))
+    const groups = new Map<string, string[]>();
+    for (const target of targets)
+        for (const row of target.skipped ? [] : target.rows.filter((planned) => planned.status === 'missing'))
         {
-            const [head, ...rest] = r.key.split('.');
-            const g = groups.get(head) || { keys: [] };
-            g.keys.push(rest.length ? r.key : head);
-            groups.set(head, g);
+            const [head = '', ...rest] = row.key.split('.');
+            const keys = groups.get(head) ?? [];
+            keys.push(rest.length ? row.key : head);
+            groups.set(head, keys);
         }
-    const n = [...groups.values()].reduce((sum, g) => sum + g.keys.length, 0);
-    if (!n) return '';
-    const names = [...groups.entries()].map(([head, g]) => (g.keys.length > 1 ? `${head} (${g.keys.length})` : g.keys[0]));
-    return `adds ${n} claude-hud key${n === 1 ? '' : 's'}: ${names.join(', ')}`;
+    const count = [...groups.values()].reduce((sum, keys) => sum + keys.length, 0);
+    if (!count) return '';
+    const names = [...groups.entries()].map(([head, keys]) => (keys.length > 1 ? `${head} (${keys.length})` : keys[0]));
+    return `adds ${count} claude-hud key${count === 1 ? '' : 's'}: ${names.join(', ')}`;
 }
 
 // Everything the run would do, nothing written. `item` is init-plan's machine line state: skip,
@@ -519,7 +524,7 @@ export function planHud({ configDir, project, platform = process.platform, env =
     // scripts/statusline.mjs to this same path, and its hud.mjs reads no launcher's text - so a launcher someone else
     // wrote is left as it is. A missing one is written, and an older one of ours (OWN_LAUNCHER_SHAS) is refreshed
     // (E-batch m2); an unreadable path is no launcher of ours.
-    const ownOld = (): boolean => { try { if (!want.launcher) return false; const t = read(want.launcher.file); return OWN_LAUNCHER_SHAS.has(createHash('sha256').update(t).digest('hex')) && String(t) !== LAUNCHER; } catch { return false; } };
+    const ownOld = (): boolean => { try { if (!want.launcher) return false; const text = read(want.launcher.file); return OWN_LAUNCHER_SHAS.has(createHash('sha256').update(text).digest('hex')) && String(text) !== LAUNCHER; } catch { return false; } };
     // The refresh does not wait for the line (final review M4): a pre-3.7.0 Windows install without Git Bash holds a current
     // CMD line - unchanged since - beside the root-blind 1.0.0 launcher.
     plan.refreshesLauncher = (plan.writesLine || plan.statusLine.state === 'current') && want.launcher !== null && exists(want.launcher.file) && ownOld();
@@ -556,14 +561,14 @@ function rowTargets(plan: HudPlan, overlay: Record<string, unknown> = {}): Plann
         : t));
 }
 
-// `run` is this run's backup state (plugin-settings.js backupOnce): `now` and `copy` for tests.
+// `run` is this run's backup state (plugin-settings-command.mts backupOnce): `now` and `copy` for tests.
 export function applyHud(plan: HudPlan, run: BackupRun = {}): { code: number; lines: string[] }
 {
     if (!plan.install.ok) return { code: 0, lines: [`hud: skipped - ${plan.install.why}`] };
     if (plan.error) return { code: 1, lines: [`hud: blocked - ${plan.error} - nothing written; fix it and run this again`] };
     const lines = [];
     let changes = 0;
-    const sl = plan.statusLine;
+    const statusLine = plan.statusLine;
     // The account settings file is copied before the run's first write to it (setup.md:487-505); a project's own
     // settings.local.json is not (F13) - a .bak there is a stray file in the project's tree.
     if (plan.account && (plan.writesLine || plan.targets.some((t) => t.file === path.basename(plan.settingsFile) && !t.skipped && t.rows.some((r) => r.status === 'missing'))))
@@ -575,33 +580,32 @@ export function applyHud(plan: HudPlan, run: BackupRun = {}): { code: number; li
         }
         catch (e)
         {
-            const failure = e as Error & { backup?: unknown };
-            if (!failure.backup) throw e;
-            return { code: 1, lines: [`hud: blocked - ${failure.message} - nothing written; fix it and run this again`] };
+            if (!(e instanceof Error) || !('backup' in e) || !e.backup) throw e;
+            return { code: 1, lines: [`hud: blocked - ${e.message} - nothing written; fix it and run this again`] };
         }
     }
-    if (plan.writesLauncher && sl.launcher)
+    if (plan.writesLauncher && statusLine.launcher)
     {
-        fs.mkdirSync(path.dirname(sl.launcher.file), { recursive: true });
-        fs.writeFileSync(sl.launcher.file, LAUNCHER);
-        lines.push(plan.refreshesLauncher ? `hud: launcher refreshed - ${sl.launcher.file} held an older one this stack wrote` : `hud: launcher written - ${sl.launcher.file}`);
+        fs.mkdirSync(path.dirname(statusLine.launcher.file), { recursive: true });
+        fs.writeFileSync(statusLine.launcher.file, LAUNCHER);
+        lines.push(plan.refreshesLauncher ? `hud: launcher refreshed - ${statusLine.launcher.file} held an older one this stack wrote` : `hud: launcher written - ${statusLine.launcher.file}`);
         changes += 1;
     }
-    else if (plan.writesLine && sl.launcher) lines.push(`hud: launcher kept - ${sl.launcher.file} is there already`);
+    else if (plan.writesLine && statusLine.launcher) lines.push(`hud: launcher kept - ${statusLine.launcher.file} is there already`);
     if (plan.writesLine)
     {
         const doc = plan.settings.doc || {};
-        doc.statusLine = lineAfter(doc, sl.command);
+        doc.statusLine = lineAfter(doc, statusLine.command);
         fs.mkdirSync(path.dirname(plan.settingsFile), { recursive: true });
         fs.writeFileSync(plan.settingsFile, stringifyLike(doc, formatOf(plan.settings.text)));
-        lines.push(sl.state === 'absent'
+        lines.push(statusLine.state === 'absent'
             ? `hud: statusLine written - claude-hud's own shape for this platform${plan.where === 'account' ? '' : `, in the ${plan.where} - claude-hud is installed for this project`}`
             : 'hud: statusLine refreshed - the claude-hud line had a stale shape; its other keys kept');
         changes += 1;
         if (plan.runtimeMiss) lines.push(plan.runtimeMiss.line);
     }
-    else if (sl.state === 'current') lines.push('hud: statusLine current - left as it is');
-    else lines.push(`hud: statusLine kept - it is not claude-hud's (source: ${sl.label}); ${setupRoute(plan.install.newest)} replaces it, backing yours up first`);
+    else if (statusLine.state === 'current') lines.push('hud: statusLine current - left as it is');
+    else lines.push(`hud: statusLine kept - it is not claude-hud's (source: ${statusLine.label}); ${setupRoute(plan.install.newest)} replaces it, backing yours up first`);
 
     // Re-planned after the statusLine write: the row's refresh interval is gated on that block.
     const targets = rowTargets(plan);
@@ -616,24 +620,24 @@ const USAGE = 'usage: node scripts/hud-statusline.js [--config-dir <dir>] [--pro
 
 // Strict: a flag this script does not know, one without a value, the `--flag=value` form or a flag
 // given twice throws - never read as absent, which would fall back to the environment's account.
-export function parseArgs(argv: string[]): Record<string, string>
+function parseArgs(argv: string[]): Record<string, string>
 {
     const known = ['--config-dir', '--project', '--catalog'];
     const args: Record<string, string> = {};
     for (let i = 0; i < argv.length; i += 1)
     {
-        const a = argv[i] as string;
-        if (!known.includes(a)) throw new Error(`unknown argument '${a}'`);
-        if (Object.hasOwn(args, a)) throw new Error(`${a} is given twice`);
-        const v = argv[i + 1];
-        if (v === undefined || v === '' || v.startsWith('--')) throw new Error(`${a} needs a value`);
-        args[a] = v;
+        const flag = argv[i] as string;
+        if (!known.includes(flag)) throw new Error(`unknown argument '${flag}'`);
+        if (Object.hasOwn(args, flag)) throw new Error(`${flag} is given twice`);
+        const value = argv[i + 1];
+        if (value === undefined || value === '' || value.startsWith('--')) throw new Error(`${flag} needs a value`);
+        args[flag] = value;
         i += 1;
     }
     return args;
 }
 
-export function main(argv: string[], { env = process.env, out = (s: string) => process.stdout.write(s) }: { env?: Env; out?: (text: string) => unknown } = {}): number
+function main(argv: string[], { env = process.env, out = (s: string) => process.stdout.write(s) }: { env?: Env; out?: (text: string) => unknown } = {}): number
 {
     let configDir: string;
     let project: string | undefined;
@@ -645,7 +649,7 @@ export function main(argv: string[], { env = process.env, out = (s: string) => p
         project = args['--project'] ? path.resolve(args['--project']) : undefined;
         if (args['--catalog'] && !(catalog = readJsonFile(args['--catalog']))) throw new Error(`--catalog ${args['--catalog']} is not readable JSON`);
     }
-    catch (e) { out(`hud: ${(e as Error).message} - nothing written; ${USAGE}\n`); return 2; }
+    catch (e) { out(`hud: ${e instanceof Error ? e.message : String(e)} - nothing written; ${USAGE}\n`); return 2; }
     const res = applyHud(planHud({ configDir, project, env, catalog }));
     for (const line of res.lines) out(`${line}\n`);
     return res.code;
@@ -653,6 +657,7 @@ export function main(argv: string[], { env = process.env, out = (s: string) => p
 
 if (IS_MAIN)
 {
+    // Required here, not imported: the prelude applies the project's variables and blocks stdio as it loads, which only the CLI wants.
     (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
     process.exit(main(process.argv.slice(2)));
 }
