@@ -301,9 +301,11 @@ const FLOOR_LINE_PATTERN = /alfred-code needs Node 26\.13\.1 or newer to load it
 
 function runFloor(f: Fixture, { source = 'startup', version = '22.12.0', plugin = true, hook = HOOK }: FloorOptions = {}): string
 {
-    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: f.config, FAKE_NODE_VERSION: version };
+    // The runner's home and NVM_DIR stay out: on an nvm node they would add the nvm line to these startup cases.
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: f.config, FAKE_NODE_VERSION: version, HOME: f.config, USERPROFILE: f.config };
     if (plugin) env.CLAUDE_PLUGIN_ROOT = f.plugin; else delete env.CLAUDE_PLUGIN_ROOT;
     delete env.CLAUDE_PROJECT_DIR;
+    delete env.NVM_DIR;
     const payload: HookPayload = { cwd: f.project, hook_event_name: 'SessionStart' };
     if (source) payload.source = source;
     const r = spawnSync(process.execPath, ['--require', VERSION_PRELOAD, hook], { input: JSON.stringify(payload), env, encoding: 'utf8' });

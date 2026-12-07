@@ -11,7 +11,7 @@ interface PluginEntry { name: string; mcpServers?: Record<string, unknown> }
 
 const ROOT = path.join(import.meta.dirname, '..');
 const ROOTS = ['stack', 'setup-plugin', 'meta', 'scripts'];
-export const MCP_FIXTURE_MARKER = /(?:\/\/|#|<!--)[^\n]*?(?<![\w-])mcp-fixture(?![\w-])/;
+const MCP_FIXTURE_MARKER = /(?:\/\/|#|<!--)[^\n]*?(?<![\w-])mcp-fixture(?![\w-])/;
 // A tool (`mcp__plugin_<p>_<s>__<tool>`), a wildcard (`__*`, no tool group) or a whole-server grant ending the word
 // (`mcp__plugin_<p>_<s>`, the seats' generated lines - scripts/seat-tools.mts); a sentence's period is not the server's.
 const PLUGIN_TOOL_SPELLING = /mcp__plugin_([A-Za-z0-9][A-Za-z0-9.-]*)_([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?:__([A-Za-z0-9][A-Za-z0-9_-]*)?|(?![A-Za-z0-9_-]))/g;
@@ -70,7 +70,7 @@ export function lintMcpToolNames({ files, names }: { files?: SweepFile[]; names?
             const { successor, retired } = oldNames();
             bareNames = [...Object.keys(successor), ...retired];
         }
-        catch (err) { return [`the manifest could not be read, so the tool-name sweep did not run: ${(err as Error).message}`]; }
+        catch (err) { return [`the manifest could not be read, so the tool-name sweep did not run: ${err instanceof Error ? err.message : String(err)}`]; }
     }
     // a tool or wildcard (`mcp__<s>__...`), or a whole-server grant ending the word (`mcp__<s>`)
     const bare = new RegExp(`mcp__(${[...new Set(bareNames)].sort((a, b) => b.length - a.length).map(escape).join('|')})(?:__|(?![A-Za-z0-9_-]))`, 'g');
@@ -101,9 +101,9 @@ export function lintStaleMcpToolNames({ files, entries, aliases }: { files?: Swe
         // No RETIRED alias is listed since 2.2.1, so an old spelling is stale everywhere.
         if (!listed) listed = [];
     }
-    catch (err) { return [`the plugin manifest could not be read, so the stale tool-name sweep did not run: ${(err as Error).message}`]; }
-    const servers = new Map((shipped as PluginEntry[]).map((e): [string, Set<string>] => [e.name, new Set(Object.keys(e.mcpServers || {}))]));
-    const aliased = new Map((listed as PluginEntry[]).map((e): [string, Set<string>] => [e.name, new Set(Object.keys(e.mcpServers || {}))]));
+    catch (err) { return [`the plugin manifest could not be read, so the stale tool-name sweep did not run: ${err instanceof Error ? err.message : String(err)}`]; }
+    const servers = new Map(shipped.map((e): [string, Set<string>] => [e.name, new Set(Object.keys(e.mcpServers || {}))]));
+    const aliased = new Map(listed.map((e): [string, Set<string>] => [e.name, new Set(Object.keys(e.mcpServers || {}))]));
     const out: string[] = [];
     each(files, (file, n, line) =>
     {
@@ -131,7 +131,7 @@ export function lintStaleMcpToolNames({ files, entries, aliases }: { files?: Swe
 const BODY_FILE = /^(?:stack\/(?:skills|rules|agents)|setup-plugin\/(?:commands|references|skills))\/.*\.md$/;
 const RELEASE_RECORD = 'setup-plugin/references/update-history.md';
 const CONCRETE_SPELLING = /mcp__(?!plugin_[^A-Za-z0-9])(?=[A-Za-z0-9])[A-Za-z0-9][A-Za-z0-9._-]*/g;
-export function retiredServerIds(): string[]
+function retiredServerIds(): string[]
 {
     const { retired } = oldNames();
     const rows: { name: string; retiredIn?: string }[] = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'retired-plugins.json'), 'utf8')).plugins || [];
@@ -146,7 +146,7 @@ export function lintServerFreeBodies({ files, names }: { files?: SweepFile[]; na
     if (!ids)
     {
         try { ids = retiredServerIds(); }
-        catch (err) { return [`the manifest or meta/retired-plugins.json could not be read, so the server-free body sweep did not run: ${(err as Error).message}`]; }
+        catch (err) { return [`the manifest or meta/retired-plugins.json could not be read, so the server-free body sweep did not run: ${err instanceof Error ? err.message : String(err)}`]; }
     }
     const id = ids.length ? new RegExp(`(?<![\\w./<>-])(${[...ids].sort((a, b) => b.length - a.length).map(escape).join('|')})(?![\\w-]|\\.md)`) : null;
     const bodies = (files || shippedTextFiles(['stack', 'setup-plugin'])).filter((f) => BODY_FILE.test(f.file) && f.file !== RELEASE_RECORD);
