@@ -1,11 +1,13 @@
-// The installer's readers of a workspace member's mode file (mode inheritance D3b), beside workspace.js: `chainModes`, the
-// mode keys a member's MODE FILE wins in the loader, and the carry a leaving child takes into its own mode file. workspace.js
-// is past the size rule, so the new code sits here; its `chain`, `readWorkspace` and `realOf` are required inside each
-// function, since workspace.js requires this file first.
+// The installer's readers of a workspace member's mode file (mode inheritance D3b), beside workspace.mts: `chainModes`,
+// the mode keys a member's MODE FILE wins in the loader, and the carry a leaving child takes into its own mode file.
+// workspace.mts is past the size rule, so the new code sits here; its `chain`, `readWorkspace` and `realOf` are required
+// inside each function, since workspace.mts imports this file (an import cycle).
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
+import { autoRunInherited, said, writeModes, WHY } from '../../stack/hooks/mode-settings.mts';
 import { readJson } from './json-file.mts';
+import { ownsModeFile } from './modes.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -52,7 +54,6 @@ export function chainModes(projectRoot: string, { env = process.env }: { env?: E
 // untracked `1` stood.
 export function modeCarryOf(root: string, { env, values, from, modeUpdates }: { env: Env, values: Record<string, string | undefined>, from: Record<string, string>, modeUpdates: Record<string, string | null> }): { updates: Record<string, string | null>, rels: string, writeEnv: Env, autoRunFrom: string | null } | null
 {
-    const { autoRunInherited } = require('../../stack/hooks/mode-settings.mts') as typeof import('../../stack/hooks/mode-settings.mts');
     const standing = autoRunInherited(root, env);
     const keys = Object.keys(modeUpdates);
     const autoRunFrom = standing && standing.held === 'own' ? standing.from : null;
@@ -66,17 +67,16 @@ export function modeCarryOf(root: string, { env, values, from, modeUpdates }: { 
 export function carryModes(root: string, carry: ReturnType<typeof modeCarryOf> | undefined, { log = () => {} }: { log?: (line: string) => void } = {}): string[]
 {
     if (!carry) return [];
-    const { writeModes, WHY, said } = require('../../stack/hooks/mode-settings.mts') as typeof import('../../stack/hooks/mode-settings.mts');
     if (carry.autoRunFrom !== null)
         log(`workspace: auto-run was inherited from ${carry.autoRunFrom} - it ends here; /alfred-code:mode:auto-run on in this project keeps it`);
     const keys = Object.keys(carry.updates);
     if (!keys.length) return [];
-    const r = (require('./modes.mts') as typeof import('./modes.mts')).ownsModeFile(root) ? writeModes(root, carry.updates, carry.writeEnv) : { why: 'foreign' };
-    if (r.why)
+    const r = ownsModeFile(root) ? writeModes(root, carry.updates, carry.writeEnv) : null;
+    if (!r || r.why)
     {
-        log(`!! workspace: ${keys.join(', ')} were inherited from ${carry.rels}'s mode file and could not be kept here (${WHY[r.why] || FOREIGN_FILE}) - they read the stack's defaults now`);
+        log(`!! workspace: ${keys.join(', ')} were inherited from ${carry.rels}'s mode file and could not be kept here (${(r && r.why && WHY[r.why]) || FOREIGN_FILE}) - they read the stack's defaults now`);
         return [];
     }
-    log(`workspace: ${keys.length} ${keys.length === 1 ? 'value' : 'values'} this project read from ${carry.rels}'s mode file written into its own .claude/settings.local.json (${keys.join(', ')}) - each reads the same after it leaves${said(r as ReturnType<typeof writeModes>)}`);
+    log(`workspace: ${keys.length} ${keys.length === 1 ? 'value' : 'values'} this project read from ${carry.rels}'s mode file written into its own .claude/settings.local.json (${keys.join(', ')}) - each reads the same after it leaves${said(r)}`);
     return keys;
 }

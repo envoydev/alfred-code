@@ -20,7 +20,7 @@ import * as stamp from './stamp-command.mts';
 export type Env = NodeJS.ProcessEnv;
 export type SettingsData = { env?: Record<string, unknown> | undefined, [key: string]: unknown };
 export type LocalSettings = { file: string, data: SettingsData, text: string | null };
-export type LocalWithEnv = { file: string, data: { env: Record<string, unknown>, [key: string]: unknown }, text: string | null };
+type LocalWithEnv = { file: string, data: { env: Record<string, unknown>, [key: string]: unknown }, text: string | null };
 export type CatalogRow = { key: string, default?: unknown };
 export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined };
 export type Updates = Record<string, string | null>;
@@ -75,7 +75,8 @@ function applied(lines: string[], updates: Updates, order: readonly string[]): s
         const at = out.map((line, i) => (keyOf(line) === key ? i : -1)).filter((i) => i >= 0);
         if (value === null) { for (const i of at.reverse()) out.splice(i, 1); continue; }
         const line = `${key}=${quoted(String(value))}`;
-        if (at.length) out[(at[at.length - 1] as number)] = `${(/^\s*(?:export\s+)?/.exec((out[(at[at.length - 1] as number)] as string)) as RegExpExecArray)[0]}${line}`;
+        const last = at[at.length - 1];
+        if (last !== undefined) out[last] = `${/^\s*(?:export\s+)?/.exec(out[last] ?? '')?.[0] ?? ''}${line}`;
         else fresh.push([key, line]);
     }
     const rank = (key: string) => { const i = order.indexOf(key); return i < 0 ? order.length : i; };
@@ -232,7 +233,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const file = fileOf(root, { env });
     const rel = path.relative(root, file).split(path.sep).join('/') || FILE;
     let local = localSettings(root);
-    const result = { written: ([] as string[]), toLocal: ([] as string[]), toSettings: ([] as string[]), refused: ([] as string[]) };
+    const result: { written: string[], toLocal: string[], toSettings: string[], refused: string[] } = { written: [], toLocal: [], toSettings: [], refused: [] };
     const updates: Updates = {};
     const refuse = (key: string, why: string) => { result.refused.push(key); log(`!! variables: ${key} ${why}`); };
     let localChanged = false;
@@ -268,9 +269,10 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         }
         if (runScope !== 'local' && (verdict ??= ignoreVerdict(root, rootOf(root))).ignored)
         {
-            local = localForWrite(root, local);
-            if (value === null) delete (local as LocalWithEnv).data.env[key];
-            else (local as LocalWithEnv).data.env[key] = value;
+            const writable = localForWrite(root, local);
+            local = writable;
+            if (value === null) delete writable.data.env[key];
+            else writable.data.env[key] = value;
             localChanged = true;
             result.toSettings.push(key);
             continue;
@@ -314,7 +316,6 @@ export function show(projectRoot: string, { env = process.env, catalog = CATALOG
             const at = from[key];
             return { key, value: values[key], source: at === 'own' || at === LOCAL || at === 'env' ? at : `from ${at}` };
         }
-        const row = ((catalog.find((r) => r.key === key) || {}) as Partial<CatalogRow>);
-        return { key, value: String(row.default ?? ''), source: 'default' };
+        return { key, value: String(catalog.find((r) => r.key === key)?.default ?? ''), source: 'default' };
     });
 }

@@ -19,16 +19,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as dataRootMod from '../../stack/mcp/data-root.mts';
+import * as layout from '../../stack/hooks/layout.mts';
+import * as rulesSession from '../../stack/hooks/rules-session-command.mts';
 import * as workspaceFile from '../../stack/hooks/workspace-file.mts';
 import type { WorkspaceRecord, WorkspaceView, Role } from '../../stack/hooks/workspace-file.mts';
 import { inheritKept } from '../workspace-include/keep.mts';
 import * as brand from './brand.mts';
+import { envMigrations } from './env-migrations.mts';
 import { readJson, parseJson, formatOf, stringifyLike } from './json-file.mts';
 import { sleepMs, takeLock } from './file-lock.mts';
 import * as runtime from './runtime.mts';
 import * as stamp from './stamp-command.mts';
+import { KEY } from './versioning/constants.mts';
+import { lagLine, noticeRows } from './versioning/notices.mts';
+import { normaliseValue, seedLeaves } from './versioning/rank.mts';
 import { chainModes, modeCarryOf, carryModes } from './workspace-modes.mts';
 
+// The modules required inside a function each reach this file back - through stamp-command.mts and
+// derive-state-command.mts, or versioning/effects.mts and child-keep.mts, which load it - so they load at call time
+// (an import cycle).
 const require = createRequire(import.meta.url);
 
 const { CATEGORIES, PARENT_RE, JSON_NAME, LEGACY_NAME, LOCK_NAME, isChildPath, isIgnoreName, emptyRecord, readRecord, viewOf, renderRecord } = workspaceFile;
@@ -47,7 +56,7 @@ type AccountSettings = { state: 'ok', values: unknown[], data?: Record<string, u
 type WorkspaceRead = { file: string, state: 'ok' | 'absent' | 'garbage', source: 'json' | 'both' | 'legacy' | null, singular: boolean, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: undefined } | { file: null, state: 'unreadable', source: null, singular?: undefined, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: string | undefined };
 type SubtreeRow = { root: string, rel: string, depth: number, parentRel: string | null, state: 'ok' | 'gone' };
 type RefreshOptions = { projectRoot: string, env?: Env, log?: Log, warnUnignored?: (child: string, file: string) => void, maxDepth?: number, retryMs?: number, release?: string, compare?: (a: string, b: string) => number, aside?: Set<string> };
-type CheckLoadsOptions = { projectRoot: string, env?: Env, configDir?: string | undefined, claudeBin?: string, rt?: typeof runtime, now?: () => Date, managedFile?: string };
+type CheckLoadsOptions = { projectRoot: string, env?: Env, configDir?: string | undefined, claudeBin?: string, rt?: typeof runtime, now?: () => Date, managedFile?: string, platform?: NodeJS.Platform };
 type NoticeOptions = { scope: string, dataRoot?: string, before: unknown, after: unknown, value: string, source: string, seed: string, ownLine?: string | undefined, ledgerRow?: unknown, answered?: boolean | undefined, chain?: string | undefined, said?: string[], exec?: Exec };
 type WriteResult = { ok: true, view: WorkspaceView, wrote: boolean, changed: boolean, converted: boolean, why?: undefined } | { ok: false, why: string, view: WorkspaceView, wrote: false, changed: false, converted: false };
 type WriteOptions = { dataRoot?: string | null | undefined, runRoot?: string | undefined, plural?: boolean, log?: Log, now?: () => number, sleep?: (ms: number) => unknown, retryMs?: number, staleMs?: number, env?: Env | undefined };
@@ -172,7 +181,7 @@ export function removeIgnore(record: WorkspaceRecord, category: string, name: st
 // settings.local.json, the project's .variables, then the settings env over the launch env.
 export function workspaceOn({ env = {}, projectRoot }: { env?: Env, projectRoot: string }): boolean
 {
-    return (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')).workspaceOn({ env, projectRoot });
+    return layout.workspaceOn({ env, projectRoot });
 }
 
 // ------------------------------------------------------------------ the file
@@ -192,13 +201,6 @@ export function locate(projectRoot: string, { dataRoot }: { dataRoot?: string | 
     else root = dataRootMod.dataRootOf({ projectDir: projectRoot }).root;
     const dir = path.join(projectRoot, ...root.split('/'));
     return { root, dir, file: path.join(dir, JSON_NAME), legacy: path.join(dir, LEGACY_NAME), lock: path.join(dir, LOCK_NAME) };
-}
-
-export function workspacePath(projectRoot: string, opts: { dataRoot?: string | null | undefined, env?: Env | undefined } = {}): string
-{
-    const at = locate(projectRoot, opts);
-    if (!at.file) throw new Error(`workspace: data root refused - ${at.why}`);
-    return at.file;
 }
 
 // { file, state, source, record, view, problems } - `state` is `ok`, `absent`, `garbage` (workspace.json is no JSON
@@ -221,7 +223,7 @@ export function inWorkspace({ projectRoot, stampFile, dataRoot }: { projectRoot:
 }
 
 // The one line for a garbage record, `rel` the file's path from the folder the run reads from.
-export const garbageLine = (rel: string): string => `!! workspace: ${rel} is not valid JSON - fix it by hand; the workspace pass neither reads nor writes it until then`;
+const garbageLine = (rel: string): string => `!! workspace: ${rel} is not valid JSON - fix it by hand; the workspace pass neither reads nor writes it until then`;
 // Named once per run, wherever it is met first.
 const garbageSaid = new Set();
 export function sayGarbage(file: string, from: string, log: Log): void
@@ -266,6 +268,7 @@ export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, 
     catch { return fail('unwritable'); }
     const from = runRoot || projectRoot;
     let held = false;
+    let mutating = false;
     try
     {
         held = takeLock(at.lock, { now, sleep, retryMs, staleMs });
@@ -273,7 +276,9 @@ export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, 
         const current = readRecord(at.dir);
         if (current.state === 'garbage') { sayGarbage(current.file, from, log); return fail('garbage'); }
         const before = JSON.stringify(renderRecord(current.record, current.unknown, current.invalid, current.singular));
+        mutating = true;
         const record = mutate(current.record) || current.record;
+        mutating = false;
         const object = renderRecord(record, current.unknown, current.invalid, current.singular && !plural);
         const converting = current.source === 'legacy' || current.source === 'both';
         const changed = JSON.stringify(object) !== before;
@@ -309,8 +314,10 @@ export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, 
         }
         return { ok: true, view: viewOf(record), wrote: true, changed, converted: converting };
     }
-    catch
+    catch (e)
     {
+        // A mutator refuses a bad value by throwing: that is the caller's error, never an unwritable file.
+        if (mutating) throw e;
         return fail('unwritable');
     }
     finally
@@ -376,7 +383,7 @@ export const realOf = (p: string): string =>
 // One spelling per folder: the hooks' tree key (layout.mts pathKey) - the real path, `/` separated, case-folded where the
 // filesystem folds case by default. One home, so the installer and the hooks never key a folder two ways. The path alone:
 // callers hand realKey to Array.map, whose index must never reach pathKey's platform.
-export const realKey = (p: string): string => (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')).pathKey(p);
+export const realKey = (p: string): string => layout.pathKey(p);
 const relPosix = (from: string, to: string): string => path.relative(from, to).split(path.sep).join('/');
 const isStamped = (dir: string): boolean => fs.existsSync(path.join(dir, '.claude', brand.BRAND.stamp));
 const isDir = (dir: string): boolean => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
@@ -514,7 +521,7 @@ export function relName(root: string, rel: string | null | undefined): string
 }
 
 // `..` -> `.. (<name>)` for a line a person reads; a rel that is no climb, or a name the folder does not have, stays as it is.
-export function parentLabel(root: string, rel: string | null | undefined): string
+function parentLabel(root: string, rel: string | null | undefined): string
 {
     return /^\.\.(\/\.\.)*$/.test(String(rel)) ? relName(root, rel) : String(rel);
 }
@@ -644,7 +651,7 @@ function isSeed(key: string, value: unknown, rows: Record<string, string>, catal
     if (!catalogSeeds)
     {
         const meta = path.join(import.meta.dirname, '..', '..', 'meta');
-        const reseed = (require('./env-migrations.mts') as typeof import('./env-migrations.mts')).envMigrations(JSON.parse(fs.readFileSync(path.join(meta, 'migrations.json'), 'utf8'))).reseed;
+        const reseed = envMigrations(JSON.parse(fs.readFileSync(path.join(meta, 'migrations.json'), 'utf8'))).reseed;
         catalogSeeds = new Map((JSON.parse(fs.readFileSync(path.join(meta, 'environment.json'), 'utf8')) as { env: { key: string, default?: unknown }[] }).env
             .map((r): [string, string[]] => [r.key, [r.default ?? '', ...reseed.filter(([k]) => k === r.key).map(([, bad]) => bad)].map(String)]));
     }
@@ -661,7 +668,6 @@ function isSeed(key: string, value: unknown, rows: Record<string, string>, catal
 // value would answer once the own line left. Each is a [name, env object] pair; read through the loader's own `valueIn`.
 function heldLayers(projectRoot: string, env: Env): [string, Record<string, unknown>][]
 {
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const envIn = (f: string): Record<string, unknown> => { const e = (readJson(f) || {}).env; return e && typeof e === 'object' && !Array.isArray(e) ? e : {}; };
     return [['settings.json', envIn(path.join(projectRoot, '.claude', 'settings.json'))], ['account settings',
         envIn(path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'))], ['the run\'s environment', layout.launchEnv(env)]];
@@ -671,7 +677,6 @@ function heldLayers(projectRoot: string, env: Env): [string, Record<string, unkn
 // as empty, as the loader reads it. The one read both the installer's ranking and the remover use.
 export function layerHolding(projectRoot: string, key: string, { env = process.env }: { env?: Env } = {}): [string, unknown] | undefined
 {
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     return heldLayers(projectRoot, env).map(([name, e]): [string, unknown] => [name, layout.valueIn(e, key)]).find(([, v]) => v !== undefined);
 }
 
@@ -680,7 +685,6 @@ export function layerHolding(projectRoot: string, key: string, { env = process.e
 export function pruneChained(projectRoot: string, { env = process.env, log = () => {}, seeds = false, write = true }: { env?: Env, log?: Log, seeds?: boolean, write?: boolean } = {}): { dropped: string[], own: string[], kept?: string[] }
 {
     const variables = require('./variables.mts') as typeof import('./variables.mts');
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const file = variables.fileOf(projectRoot, { env });
     const values = variables.read(file).values;
     const chained = chainValues(projectRoot, { env });
@@ -737,8 +741,6 @@ export function pruneChained(projectRoot: string, { env = process.env, log = () 
 export function pruneVersioningSeed(projectRoot: string, { env = process.env, advice = null, answeredEnv = [], log = () => {}, write = true }: { env?: Env, advice?: { firm?: boolean, noRepo?: boolean } | null, answeredEnv?: string[], log?: Log, write?: boolean } = {}): { dropped: boolean, kept: string | null | undefined }
 {
     const variables = require('./variables.mts') as typeof import('./variables.mts');
-    const { KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
-    const { seedLeaves, normaliseValue } = require('./versioning/rank.mts') as typeof import('./versioning/rank.mts');
     const file = variables.fileOf(projectRoot, { env });
     const inFile = variables.read(file).values[KEY];
     if (inFile === undefined) return { dropped: false, kept: null };
@@ -776,7 +778,6 @@ export function pruneVersioningSeed(projectRoot: string, { env = process.env, ad
 // adds its key to it (an array handed in is appended to), so the next run stays silent. Git is asked whether it tracks the file.
 export function versioningNotices(projectRoot: string, { scope, dataRoot = dataRootMod.dataRootOf({ projectDir: projectRoot }).root, before, after, value, source, seed, ownLine, ledgerRow, answered, chain: chained, said = [], exec = runtime.execCommand }: NoticeOptions = ({} as NoticeOptions)): string[]
 {
-    const { noticeRows } = require('./versioning/notices.mts') as typeof import('./versioning/notices.mts');
     const file = `${dataRoot}/.gitignore`;
     let tracked = false;
     try { tracked = String(exec('git', ['ls-files', '--', file], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim() !== ''; }
@@ -791,7 +792,6 @@ export function versioningNotices(projectRoot: string, { scope, dataRoot = dataR
 function laggingLine(child: string, rel: string, childEnv: Env): string | null
 {
     const { effectiveVersioning } = require('./versioning/effects.mts') as typeof import('./versioning/effects.mts');
-    const { lagLine } = require('./versioning/notices.mts') as typeof import('./versioning/notices.mts');
     const copy = require('./copy.mts') as typeof import('./copy.mts');
     const dataRoot = dataRootMod.dataRootOf({ projectDir: child }).root;
     let text;
@@ -809,8 +809,6 @@ function laggingLine(child: string, rel: string, childEnv: Env): string | null
 export function keepOnLeave(projectRoot: string, { env = process.env, log = () => {}, ignored = null }: { env?: Env, log?: Log, ignored?: string | null } = {}): { written: string[], defaults: string[], carry?: ReturnType<typeof modeCarryOf>, why?: string }
 {
     const variables = require('./variables.mts') as typeof import('./variables.mts');
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
-    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
     const root = realOf(projectRoot);
     const view = readWorkspace(root, { env }).view;
     const members = chain(root, { env }).members;
@@ -835,7 +833,7 @@ export function keepOnLeave(projectRoot: string, { env = process.env, log = () =
         // A key a member's MODE FILE gave is one person's untracked choice: it never goes into the tracked `.variables`.
         if (modeFrom.has(key)) { modeUpdates[key] = values[key]; continue; }
         // A stale stack seed in a member outside any git repository hands nothing on (holdsStaleSeed), here too.
-        if (key === VERSIONING_KEY && holdsStaleSeed(member, values[key])) continue;
+        if (key === KEY && holdsStaleSeed(member, values[key])) continue;
         updates[key] = values[key];
         const memberStamp = stamp.stampFiles({ projectRoot: member.root }).read;
         const rows = ((memberStamp && stamp.readLedger(memberStamp)) || ({ env: {} } as LedgerEnv)).env?.['.variables'] || {};
@@ -858,7 +856,7 @@ export function keepOnLeave(projectRoot: string, { env = process.env, log = () =
 export function keepRules(child: string, { env = process.env, log = () => {} }: { env?: Env, log?: Log } = {}): string[]
 {
     const real = realOf(child);
-    const sent = (require('../../stack/hooks/rules-session-command.mts') as typeof import('../../stack/hooks/rules-session-command.mts')).rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
+    const sent = rulesSession.rulesFor(real, env, { prelude: { checkoutsOf: () => [real], INSTALL_RECORDS: [] } });
     if (!sent.project || realKey(sent.project) !== realKey(real)) return [];
     const store = (require('./links.mts') as typeof import('./links.mts')).storeOf(real, 'rules');
     const copied = [];
@@ -1082,7 +1080,7 @@ export function rescan(projectRoot: string, { maxDepth = 5, env = process.env, l
                 const read = readWorkspace(child);
                 // a garbage record is no project to offer: named, and left to be fixed by hand
                 if (read.state === 'garbage') sayGarbage(read.file, top, log);
-                else if (!read.view.parent && !read.view.parentNone && !read.view.role && !read.view.above && switchOn(child) && !(ignoredBy(child, { env }) || ({} as { ignored?: boolean })).ignored) found.push(relPosix(top, child));
+                else if (!read.view.parent && !read.view.parentNone && !read.view.role && !read.view.above && switchOn(child) && !ignoredBy(child, { env })?.ignored) found.push(relPosix(top, child));
                 continue;
             }
             if (depth + 1 < maxDepth) walk(child, depth + 1);
@@ -1172,7 +1170,6 @@ const csv = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.tr
 // removes it, and until then it is no chosen value to hand on.
 function holdsStaleSeed(member: { root: string }, value: unknown): boolean
 {
-    const { KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
     if (!(require('./docs.mts') as typeof import('./docs.mts')).outsideRepo(member.root)) return false;
     const file = stamp.stampFiles({ projectRoot: member.root }).read;
     if (!file) return false;
@@ -1187,8 +1184,6 @@ function holdsStaleSeed(member: { root: string }, value: unknown): boolean
 // member's `rel` for the run's one line.
 export function chainValues(projectRoot: string, { env = process.env, stale }: { env?: Env, stale?: string[] } = {}): Record<string, string>
 {
-    const { KEY: VERSIONING_KEY } = require('./versioning/constants.mts') as typeof import('./versioning/constants.mts');
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const out: Record<string, string> = {};
     if (!layout.workspaceOn({ env, projectRoot })) return out;
     // The installer's own chain: a member whose data an update has not moved yet is read where it sits.
@@ -1203,7 +1198,7 @@ export function chainValues(projectRoot: string, { env = process.env, stale }: {
             if (!read || layout.MEMBER_NEVER.has(key) || skip.has(key) || Object.hasOwn(out, key)) continue;
             const value = layout.valueIn(read.values, key);
             if (value === undefined) continue;
-            if (key === VERSIONING_KEY && holdsStaleSeed(member, value))
+            if (key === KEY && holdsStaleSeed(member, value))
             {
                 if (stale && !stale.includes(member.rel)) stale.push(member.rel);
                 continue;
@@ -1249,7 +1244,6 @@ export function envPlan(ctx: Ctx): EnvPlan | null
     plan.memberEnv = chainValues(ctx.projectRoot, { env: ctx.env });
     const read = stamp.stampFiles({ projectRoot: ctx.projectRoot }).read;
     const own = read ? stamp.readOwnEnv(read) : null;
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     // The stack's file at every scope since mode v2 stage 2 is settings.local.json; at project and user scope an older
     // install's rows still sit in settings.json until this run's settings pass carries them there, so both are judged.
     const files = ctx.args.scope === 'local' ? ['settings.local.json'] : ['settings.json', 'settings.local.json'];
@@ -1305,7 +1299,7 @@ export function stampedAncestors(projectRoot: string, { env = process.env, exec 
         out.push(found.root);
         at = found.root;
     }
-    const i = [projectRoot, ...out].findIndex((dir) => (ignoredBy(dir, { env, exec }) || ({} as { ignored?: boolean })).ignored);
+    const i = [projectRoot, ...out].findIndex((dir) => ignoredBy(dir, { env, exec })?.ignored);
     out.ignored = i < 0 ? null : realOf(([projectRoot, ...out][i] as string));
     out.cut = i < 0 ? [] : out.slice(i);
     return out;
@@ -1470,14 +1464,6 @@ export function addToStore({ root, kind, name, copy, route = 'plugin', from = ro
 
 // ------------------------------------------------------------------ refresh below (2026-11-10)
 
-// The user's report: a child session loaded the root's rules twice. A project's own run writes `claudeMdExcludes` for
-// every stamped folder above it (workspaceStep), so the duplicates came from a child installed before its root, or a rule
-// the root added later - until that child's own next run. This brings that write forward from the root's install or
-// update: every stamped project below (depth `maxDepth`, RESCAN_SKIP, no link followed, a stamped folder walked into)
-// whose own switch is on gets the excludes its own run would write, synced against ITS OWN ledger, under its workspace
-// lock. Only that array moves, a member its ledger does not hold is the user's and stays, and every other ledger row is
-// re-rendered byte for byte. A failed stamp write puts the settings file back (or removes it, when this made it), so no
-// row is ever on disk without its ledger row. Returns { refreshed, current, skipped } as relative posix paths.
 // Workspace stage 3: a moved member below `top` re-links what it links plus the top's own items of each linked kind, less
 // what it or a member between ignores, under its own lock. A child with no `links:` line is not moved yet: its update does it.
 function relink(child: string, top: string, rel: string, ignores: Ignore[], log: Log, { aside = false }: { aside?: boolean } = {}): void
@@ -1507,6 +1493,14 @@ function relink(child: string, top: string, rel: string, ignores: Ignore[], log:
     finally { try { fs.unlinkSync(at.lock); } catch { /* already gone */ } }
 }
 
+// The user's report: a child session loaded the root's rules twice. A project's own run writes `claudeMdExcludes` for
+// every stamped folder above it (workspaceStep), so the duplicates came from a child installed before its root, or a rule
+// the root added later - until that child's own next run. This brings that write forward from the root's install or
+// update: every stamped project below (depth `maxDepth`, RESCAN_SKIP, no link followed, a stamped folder walked into)
+// whose own switch is on gets the excludes its own run would write, synced against ITS OWN ledger, under its workspace
+// lock. Only that array moves, a member its ledger does not hold is the user's and stays, and every other ledger row is
+// re-rendered byte for byte. A failed stamp write puts the settings file back (or removes it, when this made it), so no
+// row is ever on disk without its ledger row. Returns { refreshed, current, skipped } as relative posix paths.
 export function refreshBelow({ projectRoot, env = process.env, log = () => {}, warnUnignored = () => {}, maxDepth = 5, retryMs = 500, release = '', compare, aside = new Set() }: RefreshOptions = ({} as RefreshOptions)): { refreshed: string[], current: string[], skipped: string[] }
 {
     const { syncMembers, MEMBER_PATH } = require('./settings.mts') as typeof import('./settings.mts');
@@ -1750,9 +1744,9 @@ export function listLines(lists: Record<string, string[] | undefined>): string[]
 // excludes made settings.local.json, which the caller names when git does not ignore it.
 export function workspaceStep(ctx: Ctx): { created: boolean }
 {
-    const w = ((ctx.workspace || { on: false, members: [], ownPrior: null }) as Prepared);
-    ctx.ownPicks = w.ownPrior;
-    if (!w.on) { mcpHint(ctx); return { created: false }; }
+    const w = ctx.workspace;
+    ctx.ownPicks = w ? w.ownPrior : null;
+    if (!w || !w.on) { mcpHint(ctx); return { created: false }; }
     const ancestors = stampedAncestors(ctx.projectRoot, { env: ctx.env });
     // What this root hides of its children's here: the globs of the rules it keeps for a set-aside child. The skill keys are synced at the end of the run (child-hide.mts syncSkillKeys).
     const hidden = (require('./child-hide.mts') as typeof import('./child-hide.mts')).wantedRules(ctx);
@@ -1804,7 +1798,6 @@ export function editDenyRule(p: string, platform: NodeJS.Platform = process.plat
 // of such a folder (its memory branch).
 export function ancestorAccess(ctx: Ctx, w: Prepared): { dirs: string[], deny: string[] }
 {
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const docsRootIgnored = (ignores: Ignore[] | undefined) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
     const ownMemory = layout.memoryDirsOf(ctx.projectRoot, { env: ctx.env });
     const own = new Set(ownMemory.map(realKey));
@@ -1846,7 +1839,7 @@ export function mcpJsonIgnores(ancestors: Ancestors, ignores: Ignore[], self: st
 const foldKey = (p: string): string => String(p).replace(/\\/g, '/').replace(/(.)\/+$/, '$1').toLowerCase();
 // The account file's local-scope registrations for `root`: { state, servers, keys, user } - state 'ok', 'unreadable' (the
 // file cannot be read, parsed or is no object), 'ambiguous' (two or more `projects` keys name the folder) or 'nokey' (none
-// does, or there is no file); `user` is the top-level (user-scope) list. Read only, through json-file.js.
+// does, or there is no file); `user` is the top-level (user-scope) list. Read only, through json-file.mts.
 function localRegistrations({ accountFile, root }: { accountFile: string, root: string }): { state: string, servers: Record<string, unknown>, keys: string[], user: Record<string, unknown> }
 {
     const none = (state: string, keys: string[] = [], user: Record<string, unknown> = {}) => ({ state, servers: {}, keys, user });
@@ -1918,7 +1911,7 @@ export const keptCopiesLine = (names: string[]): string => `workspace: the MCP r
 // An earlier release's D2 copies: the stamp's `workspace-mcp` rows and `state/workspace-mcp.json` go, the registrations
 // stay as the user's, named in one line. Never a registration or the account file. Runs after the hint, which skips a
 // server registered here, so a copy is never hinted.
-export function retireMcpCopies(ctx: Ctx): { rows: number, stateRemoved: boolean }
+function retireMcpCopies(ctx: Ctx): { rows: number, stateRemoved: boolean }
 {
     const names = Object.keys(((ctx.ledger && ctx.ledger.workspaceMcp) || {}).local || {}).sort();
     const stateFile = path.join(ctx.projectRoot, ctx.dataInfo.root, 'state', 'workspace-mcp.json');
@@ -1931,7 +1924,7 @@ export function retireMcpCopies(ctx: Ctx): { rows: number, stateRemoved: boolean
 
 // After the excludes, in a child: the hint, then the older copies' record goes. Off, it is frozen: the rows stay as
 // recorded and nothing is printed.
-export function mcpHint(ctx: Ctx): void
+function mcpHint(ctx: Ctx): void
 {
     const w = ctx.workspace || { on: false, members: [] };
     const prior = ((ctx.ledger && ctx.ledger.workspaceMcp) || {}).local || {};
@@ -1959,14 +1952,12 @@ export function accountPaths(env: Env = process.env): { configDir: string, accou
 // Workspace stage 4c: what keeps a rule from being sent here, one `rules:` line each - for the install run and status.
 export function ruleNotes({ projectRoot, env = process.env }: { projectRoot: string, env?: Env }): string[]
 {
-    const loader = require('../../stack/hooks/rules-session-command.mts') as typeof import('../../stack/hooks/rules-session-command.mts');
-    const r = loader.rulesFor(projectRoot, env);
-    const out = [...r.notes, ...loader.parts(r.always, { limit: 1 }).unsent.map((u) => `not sent - ${u}`)];
+    const r = rulesSession.rulesFor(projectRoot, env);
+    const out = [...r.notes, ...rulesSession.parts(r.always, { limit: 1 }).unsent.map((u) => `not sent - ${u}`)];
     const files: [string, true?][] = [['.claude/settings.json'], ['.claude/settings.local.json'], [path.join(accountPaths(env).configDir, 'settings.json'), true]];
     const jsonOf = (f: string) => { try { return parseJson(fs.readFileSync(f, 'utf8')) || {}; } catch { return {}; } };
     const read = files.map(([f, abs]) => [f, jsonOf(abs ? f : path.join(projectRoot, f))]);
-    const lay = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
-    const offList = [env.ALFRED_CODE_HOOKS_OFF, lay.hooksOffOf(projectRoot, { env }), ...read.map(([, d]) => d.env?.ALFRED_CODE_HOOKS_OFF)];
+    const offList = [env.ALFRED_CODE_HOOKS_OFF, layout.hooksOffOf(projectRoot, { env }), ...read.map(([, d]) => d.env?.ALFRED_CODE_HOOKS_OFF)];
     if (offList.join(',').split(',').some((h) => /^rules-session(\.js)?$/i.test(h.trim())))
         out.push('rules-session is named in the off-list - it carries the project\'s rules and still runs; leave a rule out with ignore rule');
     for (const [f, d] of read) if (d.disableAllHooks === true) out.push(`disableAllHooks is true in ${f}`);
@@ -1975,7 +1966,7 @@ export function ruleNotes({ projectRoot, env = process.env }: { projectRoot: str
 
 // The first CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md in the project or a folder above it - the account dir's
 // own CLAUDE.md is the user's memory, not a project file.
-export function claudeMdAbove(projectRoot: string, { env = process.env }: { env?: Env } = {}): string | null
+function claudeMdAbove(projectRoot: string, { env = process.env }: { env?: Env } = {}): string | null
 {
     const account = realKey(accountPaths(env).configDir);
     let dir = realOf(projectRoot);
@@ -2071,7 +2062,7 @@ function linkTarget(file: string): string
     throw Object.assign(new Error(`${file}: too many levels of symbolic links`), { code: 'ELOOP' });
 }
 
-// The file written back in its own shape (json-file.js formatOf: its BOM, line ends and indent) - through a
+// The file written back in its own shape (json-file.mts formatOf: its BOM, line ends and indent) - through a
 // temp file beside it and a rename. A LINK is written through, never replaced (review fix pass, run B, m7: a dotfiles
 // link at the account settings.json became a plain file): the temp file and the rename go to the link's real file, in
 // that file's own folder. Every writer here is an account settings.json writer - D5's apply and remove, and the
@@ -2114,15 +2105,17 @@ export function removeAccountInstructions({ configDir, hash }: { configDir: stri
     const file = path.join(configDir, 'settings.json');
     const held = accountValue(configDir);
     if (held.state === 'unreadable') return { removed: false, why: `${file} is not valid JSON - left as it is` };
-    const entry = held.data && isObj(held.data.pluginConfigs) ? held.data.pluginConfigs[INSTRUCTION_IDS[0]] : null;
-    const options = isObj(entry) && isObj(entry.options) ? entry.options : null;
-    if (!options || !Object.hasOwn(options, 'instructionFiles')) return { removed: false, why: 'absent' };
+    const data = held.data;
+    const configs = isObj(data) && isObj(data.pluginConfigs) ? data.pluginConfigs : null;
+    const entry = configs ? configs[INSTRUCTION_IDS[0]] : null;
+    if (!isObj(data) || !configs || !isObj(entry) || !isObj(entry.options) || !Object.hasOwn(entry.options, 'instructionFiles')) return { removed: false, why: 'absent' };
+    const options = entry.options;
     if (stamp.valueHash(JSON.stringify(options.instructionFiles)) !== hash) return { removed: false, why: 'changed since it was written - kept as the user\'s' };
     delete options.instructionFiles;
-    if (!Object.keys(options).length) delete (entry as Record<string, unknown>).options;
-    if (!Object.keys((entry as Record<string, unknown>)).length) delete (((held.data as Record<string, unknown>).pluginConfigs as Record<string, unknown>) as Record<string, unknown>)[INSTRUCTION_IDS[0]];
-    if (!Object.keys(((held.data as Record<string, unknown>).pluginConfigs as Record<string, unknown>)).length) delete (held.data as Record<string, unknown>).pluginConfigs;
-    try { writeLike(file, (held.text as string), held.data); }
+    if (!Object.keys(options).length) delete entry.options;
+    if (!Object.keys(entry).length) delete configs[INSTRUCTION_IDS[0]];
+    if (!Object.keys(configs).length) delete data.pluginConfigs;
+    try { writeLike(file, held.text ?? '{}', data); }
     catch (e) { return { removed: false, why: `${file} could not be written (${(e as NodeJS.ErrnoException).code || (e as Error).message})` }; }
     return { removed: true };
 }
@@ -2242,16 +2235,10 @@ export function garbageOnLeave({ projectRoot, env = process.env, dataRoot }: { p
 // ------------------------------------------------------------------ the exclude check (spec 3)
 
 // The managed settings file and its drop-in folder sit in one system directory per OS
-// (https://code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file': macOS
-// /Library/Application Support/ClaudeCode/, Linux and WSL /etc/claude-code/, Windows C:\Program Files\ClaudeCode\ - the
-// legacy C:\ProgramData path is not read). An MDM profile, an HKLM value or a server-managed policy is no file here; an
+// (https://code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file'); layout.mts holds the one
+// definition, which the hooks read too. An MDM profile, an HKLM value or a server-managed policy is no file here; an
 // auth key one of them sets is the residual the no-credentials line still catches.
-export function managedSettingsFile(platform: NodeJS.Platform = process.platform, env: Env = process.env): string
-{
-    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
-    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
-    return '/etc/claude-code/managed-settings.json';
-}
+export const managedSettingsFile = layout.managedSettingsFile;
 
 // The process gets these names from the caller's env and nothing else (the probes' method,
 // docs/workspace-layering-evidence.md); CLAUDE_CONFIG_DIR, HOME and USERPROFILE are the throwaway ones.

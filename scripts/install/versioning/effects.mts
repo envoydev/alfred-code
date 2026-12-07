@@ -1,14 +1,12 @@
 // The one place the ranked docs versioning answer reads the disk: the project's own value, the seed rule's advice, the
 // workspace chain and the last stamp. Computed once per installer run; every later step reads it (spec D2).
-import { createRequire } from 'node:module';
 import * as copy from '../copy.mts';
 import * as docs from '../docs.mts';
 import * as stamp from '../stamp-command.mts';
+import * as variables from '../variables.mts';
 import * as workspace from '../workspace.mts';
 import { KEY } from './constants.mts';
 import { rankVersioning, seedLeaves, normaliseValue } from './rank.mts';
-
-const require = createRequire(import.meta.url);
 
 // The chain's value for the key, undefined when the workspace is off, unreadable or holds none. `stale` (an array) collects
 // the members whose stale seed handed nothing on (workspace.chainValues).
@@ -41,7 +39,6 @@ export function effectiveVersioning({ projectRoot, scope, docsPath, dataRoot, en
 // answers a missing or unreadable file itself; any other failure is a defect and is thrown to the caller.
 export function ownVersioningLine({ projectRoot, dataRoot, readVariables }: { projectRoot: string, dataRoot?: string | undefined, readVariables?: ((file: string) => { values: Record<string, string> }) | undefined }): string | undefined
 {
-    const variables = require('../variables.mts') as typeof import('../variables.mts');
     const read = readVariables ?? variables.read;
     return normaliseValue(read(variables.fileOf(projectRoot, { env: {}, dataRoot })).values[KEY]);
 }
