@@ -2,23 +2,25 @@
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as agentModels from '../stack/hooks/agent-models.mts';
 import * as ws from './install/workspace.mts';
 import * as stampModule from './install/stamp-command.mts';
+import { renderPlanTable } from './workspace-command.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
 const { valueHash } = stampModule;
 
 const CLI = path.join(import.meta.dirname, 'workspace.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-cli-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 type EnvVars = Record<string, string | undefined>;
-const ENV: EnvVars & { CLAUDE_CONFIG_DIR: string } = { ...process.env, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct') };
+// The caller's stack variables and plugin options stay out: an inherited ALFRED_CODE_HOOKS_OFF, ALFRED_CODE_UNATTENDED or
+// CLAUDE_PLUGIN_OPTION_HOOK_PROFILE changes what status and include print. A case that needs one sets it.
+const callerEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('ALFRED_CODE_') && !key.startsWith('CLAUDE_PLUGIN_OPTION_')));
+const ENV: EnvVars & { CLAUDE_CONFIG_DIR: string } = { ...callerEnv, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct') };
 ENV.ALFRED_CODE_WORKSPACE = '1';   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
 
 // { rel: { stamp, git, record, file } } under a fresh folder; returns rel -> real path.
@@ -442,7 +444,9 @@ test('cascade writes each row as it finishes, so a call stopped mid-run leaves t
 {
     const at = cascadeTree();
     const { src } = fakeSource('==> done\n', { hangIn: 'web' });
-    const r = spawnSync(process.execPath, [CLI, 'cascade', '--root', at('ws'), '--source', src], { encoding: 'utf8', env: ENV, timeout: 8000 });
+    // The stopped call never removes its own temp folder: it is made inside this suite's TMP, which test.after removes.
+    const temp = fs.mkdtempSync(path.join(TMP, 'stopped-'));
+    const r = spawnSync(process.execPath, [CLI, 'cascade', '--root', at('ws'), '--source', src], { encoding: 'utf8', env: { ...ENV, TMPDIR: temp, TMP: temp, TEMP: temp }, timeout: 8000 });
     assert.strictEqual(r.signal, 'SIGTERM', 'the call was stopped while web ran');
     assert.strictEqual(r.stdout, 'cascade: api\tupdated\ncascade: api/tool\tupdated\n');
 });
@@ -597,7 +601,6 @@ test('plan at a root carries a child\'s role-ask row from its preflight, never a
 // row is there, the case update-workspace.md is read in.
 test('renderPlanTable: a header, one row per project, then the total', () =>
 {
-    const { renderPlanTable } = require('./workspace-command.mts') as typeof import('./workspace-command.mts');
     const lines = renderPlanTable([
         { rel: '.', scope: 'project', version: '3.2.1->3.3.0', add: '-', drop: '-', asks: [] },
         { rel: 'api', scope: 'local', version: '3.2.1->3.3.0', add: 'skill x', drop: '-', asks: ['docs-move: offer', 'workspace: role-ask between ..'] },

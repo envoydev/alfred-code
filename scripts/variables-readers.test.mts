@@ -53,7 +53,6 @@ const ALLOWED: Record<string, string> = {
     'stack/hooks/hook-prelude.mts:SCORING_OUTPUTS': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude.mts:SCORING_ROUNDS': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude.mts:TURN_CHECK': 'the strict profile\'s switch list - no read',
-    'stack/hooks/check-turn-build-command.mts:TURN_CHECK': 'switchOn reads the process env, which applyVariables fills',
     'stack/hooks/session-status.mts:env-lookup': 'envOf reads the env it is handed - the hook\'s own env, which applyVariables fills (the fallback spells ALFRED_CODE_<suffix> on that same env); the settings files readerOn reads give enabledPlugins only, never a moved key',
     'stack/hooks/session-status.mts:HISTORY': 'the plan lookup reads the env it is handed - the hook\'s env, which applyVariables fills',
     'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_DEFAULT': 'freshAt reads the process env, which applyVariables fills',
@@ -133,9 +132,11 @@ test('no tracked .js outside the tests reads or writes a moved key in a settings
     assert.deepStrictEqual(gone, [], 'a converted reader leaves PENDING in the same step');
 });
 
-test('PENDING is empty: no reader of a moved key is left to convert (AC22)', () =>
+test('PENDING is empty and every ALLOWED row still names a read the scan finds (AC22)', () =>
 {
     assert.strictEqual(PENDING.length, 0);
+    const found = hits();
+    assert.deepStrictEqual(Object.keys(ALLOWED).filter((row) => !found.has(row)), [], 'a reader that no longer reads leaves ALLOWED in the same step');
 });
 
 test('the scan sees each access shape and passes over a process env read, a message and a comment', () =>

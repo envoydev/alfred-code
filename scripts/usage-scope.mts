@@ -6,19 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as layout from '../stack/hooks/layout.mts';
-import * as workspace from './install/workspace.mts';
+import * as ws from './install/workspace.mts';
 
 interface WalkRow { root: string; rel: string; parentRel: string | null; state: string }
-interface IgnoredBy { ignored?: boolean; root: string }
-interface WorkspaceApi
-{
-    readWorkspace(root: string): { state: string; view: { ignoredChildren: string[] } };
-    chain(root: string, opts?: { maxDepth?: number }): { members: { root: string }[] };
-    realKey(p: string): string;
-    ignoredBy(folder: string, opts: { env: NodeJS.ProcessEnv }): IgnoredBy | null;
-    workspaceOn(opts: { env: NodeJS.ProcessEnv; projectRoot: string }): boolean;
-    subtree(top: string, opts: { env: NodeJS.ProcessEnv; log: (line: string) => void }): WalkRow[];
-}
 export interface UsageScope
 {
     projects: { rel: string; root: string; dirs: string[] }[];
@@ -26,13 +16,12 @@ export interface UsageScope
     notes: string[];
 }
 
-const ws = workspace as WorkspaceApi;
-
 // Review finding 10: the project's own transcripts folder, `<config>/projects/<name>`. Claude Code names it from the
 // NATIVE path, every non-alphanumeric character a '-' (the documented rule), so on Windows 'C:\\Users\\me\\repo' is
 // 'C--Users-me-repo'. Derived from the analyzer's own cwd, never in a command body: a shell's `pwd | sed` gets
 // '-c-Users-me-repo' under Git Bash.
-export function sessionsDirOf(cwd: unknown, configDir: string): string {
+export function sessionsDirOf(cwd: unknown, configDir: string): string
+{
   return path.join(configDir, 'projects', String(cwd).replace(/[^a-zA-Z0-9]/g, '-'));
 }
 
@@ -56,11 +45,13 @@ function dirsOf(root: string, given: string[], { env, configDir, rel, notes }: {
 }
 
 // A walked row whose own record reads and whose chain's first member is not the row above it in the walk.
-function namesAnother(row: WalkRow, parentRow: WalkRow): boolean
+function namesAnother(row: WalkRow, parentRow: WalkRow | undefined): boolean
 {
   if (ws.readWorkspace(row.root).state === 'garbage') return false;
   const first = ws.chain(row.root, { maxDepth: 1 }).members[0];
-  return !first || ws.realKey(first.root) !== ws.realKey(parentRow.root);
+  if (!first) return true;
+  if (!parentRow) throw new Error(`usage scope: the walk names ${row.parentRel} as the parent of ${row.rel} and lists no such row`);
+  return ws.realKey(first.root) !== ws.realKey(parentRow.root);
 }
 
 // The project a start belongs to. In a repository, layout.projectRootOf's; in none (where it answers the start alone), the
@@ -98,7 +89,7 @@ export function usageScope(start: string, { env = process.env }: { env?: NodeJS.
   const whole = ws.workspaceOn({ env, projectRoot: top }) && ws.chain(top).members.length === 0;
   const rows = whole ? ws.subtree(top, { env, log: (l) => notes.push(l) }) : [{ root: realOf(top), rel: '.', parentRel: null, state: 'ok' }];
   const byRel = new Map(rows.map((r) => [r.rel, r]));
-  const left = new Map();
+  const left = new Map<string, string>();
   const projects = [];
   for (const row of rows)
   {
@@ -106,8 +97,7 @@ export function usageScope(start: string, { env = process.env }: { env?: NodeJS.
     {
       const why = left.has(row.parentRel) ? `under ${row.parentRel}`
         : row.state === 'gone' ? 'gone'
-          : (ws.ignoredBy(row.root, { env }) || {}).ignored ? 'ignored'
-            // @ts-expect-error - Map.get may be undefined; a parent row always precedes its children in the walk, and a guard would change what a missing one does
+          : ws.ignoredBy(row.root, { env })?.ignored ? 'ignored'
             : namesAnother(row, byRel.get(row.parentRel)) ? 'names another parent' : null;
       if (why) { left.set(row.rel, why); continue; }
     }
