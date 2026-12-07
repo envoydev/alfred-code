@@ -26,7 +26,6 @@
 // there is no separate hooks entry, so a project that has the core has the guards.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import * as pluginPlacement from './plugin-placement.mts';
 import * as installSettings from './install/settings.mts';
 import { loadManifest } from './install/manifest.mts';
@@ -36,7 +35,6 @@ import * as fileGuards from '../stack/hooks/file-guards-command.mts';
 import * as historySession from '../stack/hooks/history-session-command.mts';
 import { BRAND } from './install/brand.mts';
 
-const require = createRequire(import.meta.url);
 const { placement, CORE } = pluginPlacement;
 const { timeoutFor, asyncFor, onFailureFor } = installSettings;
 const { HOOK_PROFILES } = hookPrelude;
@@ -297,17 +295,21 @@ export function hooksBlock(wirings?: Wiring[]): HooksBlock
 
 function main(argv: string[]): number
 {
-    const arg = (flag: string, fallback?: string): string | undefined =>
+    const arg = (flag: string): string | undefined =>
     {
         const i = argv.indexOf(flag);
-        return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
+        return i >= 0 && argv[i + 1] ? argv[i + 1] : undefined;
     };
-    const entriesFile = path.resolve(arg('--entries', ENTRIES_FILE) ?? ENTRIES_FILE);
+    const fileArg = (flag: string): string =>
+    {
+        const value = arg(flag);
+        if (value === undefined) throw new Error(`build-marketplace: ${flag} needs a file after it`);
+        return path.resolve(value);
+    };
+    const entriesFile = path.resolve(arg('--entries') ?? ENTRIES_FILE);
     const options: BuildOptions = {};
-    // @ts-expect-error - arg() is undefined when the flag is the last word, and path.resolve then throws as before; a fix would reject that input first
-    if (argv.includes('--graph')) options.graph = readJson(path.resolve(arg('--graph')), 'stack-graph');
-    // @ts-expect-error - same as --graph: path.resolve throws on a missing value, and a fix would reject that input first
-    if (argv.includes('--recs')) options.recs = readJson(path.resolve(arg('--recs')), 'recommendations');
+    if (argv.includes('--graph')) options.graph = readJson(fileArg('--graph'), 'stack-graph');
+    if (argv.includes('--recs')) options.recs = readJson(fileArg('--recs'), 'recommendations');
 
     const place = placement(options);
     const entries = buildEntries({ ...options, placement: place });
@@ -331,7 +333,7 @@ function main(argv: string[]): number
     }
     if (argv.includes('--write-manifest'))
     {
-        const file = path.resolve(arg('--manifest-file', MANIFEST) ?? MANIFEST);
+        const file = path.resolve(arg('--manifest-file') ?? MANIFEST);
         const after = JSON.stringify(entries.find((e) => e.name === CORE), null, 2) + '\n';
         let before = null;
         try { before = fs.readFileSync(file, 'utf8'); } catch { /* absent: written below */ }
@@ -353,7 +355,7 @@ function main(argv: string[]): number
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    hookPrelude.blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
     catch (err) { console.error(String((err instanceof Error ? err.message : undefined) || err)); process.exit(1); }
 }

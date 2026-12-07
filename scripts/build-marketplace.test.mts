@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { buildEntries, coreEntry, hooksBlock, parseHookWirings, mergeHooks, MANIFEST, type CoreEntry } from './build-marketplace.mts';
 import * as installPlugins from './install/plugins-command.mts';
 import * as pluginPlacement from './plugin-placement.mts';
@@ -235,6 +235,15 @@ test('malformed input fails loudly rather than emitting a short list', () => {
     assert.match(out, /stack-graph|JSON/i, 'the failure names what could not be read');
     assert.ok(!fs.existsSync(path.join(tmp, 'e.json')), 'nothing is written on a failed read');
     fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test('--graph or --recs as the last word is a usage error that names the flag', () => {
+    for (const flag of ['--graph', '--recs'])
+    {
+        const result = spawnSync(process.execPath, [SCRIPT, '--check', flag], { encoding: 'utf8' });
+        assert.strictEqual(result.status, 1, `${flag}: ${result.stderr}`);
+        assert.match(result.stderr, new RegExp(`${flag} needs a file after it`), 'the error names the flag, not an undefined path');
+    }
 });
 
 // Phase 4. The dependency edges were generated in Phase 1; from here they are load-bearing, because

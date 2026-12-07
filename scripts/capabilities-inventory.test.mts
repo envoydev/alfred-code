@@ -4,14 +4,14 @@
 // listed, a count tallied by hand, a compare verdict the model improvised, an MCP row with no
 // 'first call:', a frontmatter check that died on a missing PyYAML and reported green anyway.
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import * as CI from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
+import { policyLines, routingRows } from './awareness-fixture.mts';
 
-const require = createRequire(import.meta.url);
 const SKILL_DIR = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-awareness');
 const SCRIPT = path.join(SKILL_DIR, 'scripts', 'awareness-state.js');
 const SKILL_MD = path.join(SKILL_DIR, 'SKILL.md');
@@ -434,19 +434,7 @@ test('compare: no rule yet is a write, and trailing-newline drift alone is not',
 
 // The written rule has to carry the policy block VERBATIM, so the fixtures build it from the
 // skill's own copy - a policy edit moves both sides at once and never silently rots this suite.
-function policyFrom(skillText: string, docsRoot: string)
-{
-    const lines = skillText.split('\n');
-    const at = lines.findIndex((l) => /<!--\s*policy-rev:/.test(l));
-    const body: string[] = [];
-    for (let i = at + 1; i < lines.length; i++)
-    {
-        const line = lines[i] ?? '';
-        if (/^#{1,6} /.test(line) || /^```/.test(line)) break;
-        body.push(line);
-    }
-    return [lines[at] ?? '', ...body].join('\n').split('<docs-path>').join(docsRoot);
-}
+const policyFrom = (skillText: string, docsRoot: string): string => policyLines(skillText).join('\n').split('<docs-path>').join(docsRoot);
 
 // The doc is imported whole, so it carries no frontmatter.
 const validRule = (docsRoot = '.alfred/docs') => [
@@ -583,7 +571,6 @@ test('report: an unreadable skill frontmatter is reported as unreadable, never f
 // empty, the rule said 'None registered in .mcp.json', and the model made 0 MCP calls in 12 cells.
 // A plugin-provided server reaches the session under `mcp__plugin_<plugin>_<server>__` - it gets the
 // same row a registration gets, in that spelling.
-const routingRows = (out: string) => out.split('\n').filter((l) => /^\s+- `/.test(l)).map((l) => l.trim());
 const PLUGIN_LIST = JSON.stringify([
     { id: 'alfred-code@envoydev', enabled: true },
     { id: 'serena@acme', enabled: true, mcpServers: { serena: {} } },
@@ -806,7 +793,6 @@ test('policy: a skill is not loaded only for a question the code or the conversa
 // (a case-exact projectPath compare) and stamped another `enabled` while the CLI listed it disabled (the first row that
 // passed the filter decided) - both into the always-on rule, both through --verify. These run on EVERY OS: the input is
 // the Windows shape itself, never a POSIX stand-in.
-const CI = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
 
 test('SD07 7be545ce#1: a Windows projectPath is this project whatever its drive or folder case and separators', () =>
 {
@@ -981,10 +967,9 @@ test('--rule: a run-book pointer goes in each release\'s shape, and is kept once
 
 test('--rule: an absolute docs root is imported as it stands, a space escaped; a malformed watch.json is said and left', { skip: posixOnly }, () =>
 {
-    const CI2 = require(SCRIPT) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js');
-    assert.strictEqual(CI2.awarenessImport('/srv/my docs', 'PROJECT-AWARENESS.md'), '@/srv/my\\ docs/awareness/PROJECT-AWARENESS.md');
-    assert.strictEqual(CI2.awarenessImport('C:\\work\\docs\\', 'AGENTS-AWARENESS.md'), '@C:/work/docs/awareness/AGENTS-AWARENESS.md');
-    assert.strictEqual(CI2.awarenessImport('.alfred/docs/', 'AGENTS-AWARENESS.md'), '@../../.alfred/docs/awareness/AGENTS-AWARENESS.md');
+    assert.strictEqual(CI.awarenessImport('/srv/my docs', 'PROJECT-AWARENESS.md'), '@/srv/my\\ docs/awareness/PROJECT-AWARENESS.md');
+    assert.strictEqual(CI.awarenessImport('C:\\work\\docs\\', 'AGENTS-AWARENESS.md'), '@C:/work/docs/awareness/AGENTS-AWARENESS.md');
+    assert.strictEqual(CI.awarenessImport('.alfred/docs/', 'AGENTS-AWARENESS.md'), '@../../.alfred/docs/awareness/AGENTS-AWARENESS.md');
 
     const root = project('rule-watch', { rule: false });
     run(['--write'], { cwd: root });
